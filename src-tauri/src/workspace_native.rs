@@ -653,7 +653,10 @@ pub fn register_file_intake(
             let _ = std::fs::read_dir(parent);
         }
     }
-    register(
+    // A read grant changes nothing on disk, so a deadline is safe here: the capture bar's
+    // job thread must not hang on a sidecar that never answers.
+    register_with(
+        Some(FILE_INTAKE_TIMEOUT),
         address,
         token,
         api_token,
@@ -661,6 +664,10 @@ pub fn register_file_intake(
         json!({"paths":paths,"access":"read"}),
     )
 }
+
+/// Deadline for a file-intake read grant (state-changing routes such as storage cleanup
+/// keep no native deadline; their outcome is only known when the service answers).
+const FILE_INTAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 fn validate_reveal_ids(job_id: &str, item_id: &str) -> Result<(), String> {
     for value in [job_id, item_id] {
@@ -1031,11 +1038,21 @@ fn register(
     route: &str,
     body: Value,
 ) -> Result<Value, String> {
-    // A registration that never answers must not hang the caller's thread.
+    register_with(None, address, token, api_token, route, body)
+}
+
+fn register_with(
+    timeout: Option<std::time::Duration>,
+    address: std::net::SocketAddr,
+    token: &str,
+    api_token: &str,
+    route: &str,
+    body: Value,
+) -> Result<Value, String> {
     let agent = ureq::Agent::new_with_config(
         ureq::config::Config::builder()
             .max_redirects(0)
-            .timeout_global(Some(std::time::Duration::from_secs(20)))
+            .timeout_global(timeout)
             .build(),
     );
     let response = agent

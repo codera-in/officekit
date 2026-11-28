@@ -173,6 +173,17 @@ pub fn backup(dir: &Path, card_id: Uuid, src: &Path) -> Result<PathBuf, CaptureE
     Ok(destination)
 }
 
+/// Called on the private temporary file just before it is moved into place: copy
+/// metadata onto it and run any last check there. An error cancels the move. Doing this on
+/// the staged file means no step after publication looks the destination up by name.
+pub type Prepare<'a> = &'a dyn Fn(&Path) -> Result<(), CaptureError>;
+
+#[cfg(test)]
+fn no_prepare(_: &Path) -> Result<(), CaptureError> {
+    Ok(())
+}
+
+#[cfg(test)]
 /// Replaces `target` with `bytes` only when `bytes` is non-empty and passes `verify`.
 pub fn replace_verified(
     target: &Path,
@@ -180,9 +191,24 @@ pub fn replace_verified(
     verify: impl Fn(&[u8]) -> bool,
     fs: &dyn Fs,
 ) -> Result<(), CaptureError> {
+    replace_prepared(target, bytes, verify, &no_prepare, fs)
+}
+
+/// `replace_verified` with a `prepare` step on the staged file.
+pub fn replace_prepared(
+    target: &Path,
+    bytes: &[u8],
+    verify: impl Fn(&[u8]) -> bool,
+    prepare: Prepare,
+    fs: &dyn Fs,
+) -> Result<(), CaptureError> {
     let temporary = stage(target, bytes, verify, fs)?;
     if target.exists() {
         fs.copy_metadata(target, &temporary);
+    }
+    if let Err(error) = prepare(&temporary) {
+        let _ = fs.remove(&temporary);
+        return Err(error);
     }
     if fs.rename(&temporary, target).is_err() {
         let _ = fs.remove(&temporary);
@@ -191,6 +217,7 @@ pub fn replace_verified(
     Ok(())
 }
 
+#[cfg(test)]
 /// Publishes `bytes` at `target` only if no file has that name at the moment of the move.
 /// A file another app created there after any earlier check is kept, and the result is
 /// `NameTaken`; nothing is ever overwritten.
@@ -200,7 +227,22 @@ pub fn create_verified(
     verify: impl Fn(&[u8]) -> bool,
     fs: &dyn Fs,
 ) -> Result<(), CaptureError> {
+    create_prepared(target, bytes, verify, &no_prepare, fs)
+}
+
+/// `create_verified` with a `prepare` step on the staged file.
+pub fn create_prepared(
+    target: &Path,
+    bytes: &[u8],
+    verify: impl Fn(&[u8]) -> bool,
+    prepare: Prepare,
+    fs: &dyn Fs,
+) -> Result<(), CaptureError> {
     let temporary = stage(target, bytes, verify, fs)?;
+    if let Err(error) = prepare(&temporary) {
+        let _ = fs.remove(&temporary);
+        return Err(error);
+    }
     match fs.rename_new(&temporary, target) {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -238,24 +280,27 @@ fn stage(
     Ok(temporary)
 }
 
-/// Copies the backup to `target`, which must not exist (a restore after a convert, when
-/// the original's name is free). `NameTaken` if a file appeared there meanwhile.
-pub fn restore_new(backup: &Path, target: &Path, fs: &dyn Fs) -> Result<(), CaptureError> {
-    let bytes = read_backup(backup)?;
-    create_verified(target, &bytes, |_| true, fs)
-}
-
-fn read_backup(backup: &Path) -> Result<Vec<u8>, CaptureError> {
+/// Reads a card's backup (`OriginalMissing` when it is gone).
+pub fn read_backup(backup: &Path) -> Result<Vec<u8>, CaptureError> {
     fs::read(backup).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => CaptureError::OriginalMissing,
         _ => CaptureError::Io,
     })
 }
 
+#[cfg(test)]
 /// Copies the backup back over `target`, byte for byte.
 pub fn restore(backup: &Path, target: &Path, fs: &dyn Fs) -> Result<(), CaptureError> {
     let bytes = read_backup(backup)?;
     replace_verified(target, &bytes, |_| true, fs)
+}
+
+#[cfg(test)]
+/// Copies the backup to `target`, which must not exist (a restore after a convert, when
+/// the original's name is free). `NameTaken` if a file appeared there meanwhile.
+pub fn restore_new(backup: &Path, target: &Path, fs: &dyn Fs) -> Result<(), CaptureError> {
+    let bytes = read_backup(backup)?;
+    create_verified(target, &bytes, |_| true, fs)
 }
 
 /// Deletes regular files in `dir` whose modification time is older than `days`. Returns the count.
