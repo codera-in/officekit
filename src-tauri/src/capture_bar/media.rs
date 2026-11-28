@@ -13,7 +13,7 @@ use super::settings::{AutoAction, ConvertFormat};
 const POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 350 });
 const JOB_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 60_000 });
 const MAX_JSON_BYTES: u64 = 1024 * 1024;
-const MAX_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ARTIFACT_BYTES: u64 = if cfg!(test) { 1024 } else { 64 * 1024 * 1024 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
@@ -480,6 +480,25 @@ mod tests {
         assert_eq!(
             sidecar.run(&file, vec![]).map(|output| output.bytes),
             Err(CaptureError::CompressFailed)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_artifact_over_the_cap_is_a_failure_and_one_at_the_cap_is_kept() {
+        static AT_CAP: [u8; MAX_ARTIFACT_BYTES as usize] = [b'x'; MAX_ARTIFACT_BYTES as usize];
+        static OVER_CAP: [u8; MAX_ARTIFACT_BYTES as usize + 1] =
+            [b'x'; MAX_ARTIFACT_BYTES as usize + 1];
+        let (dir, file) = screenshot();
+        let (over, _) = stub(job_route("ready", &OVER_CAP));
+        assert_eq!(
+            over.run(&file, vec![]).map(|output| output.bytes.len()),
+            Err(CaptureError::CompressFailed)
+        );
+        let (at, _) = stub(job_route("ready", &AT_CAP));
+        assert_eq!(
+            at.run(&file, vec![]).map(|output| output.bytes.len()),
+            Ok(MAX_ARTIFACT_BYTES as usize)
         );
         let _ = std::fs::remove_dir_all(dir);
     }

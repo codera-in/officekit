@@ -191,12 +191,16 @@ impl CaptureBarRuntime {
 
     /// True when the OfficeKit capture shortcut should feed the bar.
     pub fn owns_shortcut(&self) -> bool {
-        lock(&self.settings).shortcut_on() && (self.licensed)()
+        self.live(Feed::Shortcut)
     }
 
     /// True when the native clipboard watcher handles images (the Media Toolkit loop pauses).
     pub fn owns_clipboard(&self) -> bool {
-        lock(&self.settings).clipboard_on() && (self.licensed)()
+        self.live(Feed::Clipboard)
+    }
+
+    fn live(&self, source: Feed) -> bool {
+        source_live(&lock(&self.settings), source, (self.licensed)())
     }
 
     /// Where an OfficeKit shortcut capture is written; the folder watcher will not report it.
@@ -503,7 +507,11 @@ impl CaptureBarRuntime {
                     runtime.finish(id, result.map(Some));
                 });
             }
-            "edit" | "crop" => self.open_editor(id, action == "crop"),
+            "edit" | "crop" => {
+                // Reading and encoding up to 64 MiB must not hold up the ordered panel events.
+                let (runtime, crop) = (self.clone(), action == "crop");
+                std::thread::spawn(move || runtime.open_editor(id, crop));
+            }
             "settings" => {
                 show_main(&self.app);
                 let _ = self.app.emit("capture-bar-settings", ());
@@ -598,7 +606,7 @@ fn folder_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
     let mut location: Option<(PathBuf, Instant)> = None;
     let mut last_modified: Option<SystemTime> = None;
     move |runtime| {
-        if !lock(&runtime.settings).folder_on() || !(runtime.licensed)() {
+        if !runtime.live(Feed::Folder) {
             location = None;
             last_modified = None;
             return;
@@ -640,10 +648,14 @@ fn clipboard_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
     let mut last: Option<i64> = None;
     move |runtime| {
         let (images, trim) = {
+            let licensed = (runtime.licensed)();
             let settings = lock(&runtime.settings);
-            (settings.clipboard_on(), settings.trim_on())
+            (
+                source_live(&settings, Feed::Clipboard, licensed),
+                source_live(&settings, Feed::Trim, licensed),
+            )
         };
-        if (!images && !trim) || !(runtime.licensed)() {
+        if !images && !trim {
             last = None;
             return;
         }
@@ -738,6 +750,26 @@ fn card_view(
         "currentFormat": normalize_ext(&extension),
         "pipelines": pipelines.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
     })
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Feed {
+    Shortcut,
+    Folder,
+    Clipboard,
+    Trim,
+}
+
+/// Whether a feed is live now: its own switch, the master switch, and an Active
+/// licence (owner, 2026-11-28: "Pause it"). The one place this rule lives (P-004).
+fn source_live(settings: &CaptureBarSettings, feed: Feed, licensed: bool) -> bool {
+    licensed
+        && match feed {
+            Feed::Shortcut => settings.shortcut_on(),
+            Feed::Folder => settings.folder_on(),
+            Feed::Clipboard => settings.clipboard_on(),
+            Feed::Trim => settings.trim_on(),
+        }
 }
 
 /// Validates and persists an update. Nothing changes in memory unless the file was written
@@ -1162,6 +1194,29 @@ mod tests {
             deadline_ms: Some(5_000),
             hovered: false,
             menu_open: false,
+        }
+    }
+
+    #[test]
+    fn a_locked_licence_pauses_every_source_and_trimming() {
+        let mut settings = CaptureBarSettings {
+            enabled: true,
+            trim_copied_text: true,
+            ..Default::default()
+        };
+        settings.sources.shortcut = true;
+        settings.sources.folder = true;
+        settings.sources.clipboard = true;
+        for source in [Feed::Shortcut, Feed::Folder, Feed::Clipboard, Feed::Trim] {
+            assert!(source_live(&settings, source, true), "{source:?} on");
+            assert!(!source_live(&settings, source, false), "{source:?} paused");
+        }
+        settings.enabled = false;
+        for source in [Feed::Shortcut, Feed::Folder, Feed::Clipboard, Feed::Trim] {
+            assert!(
+                !source_live(&settings, source, true),
+                "{source:?} off with the bar"
+            );
         }
     }
 
