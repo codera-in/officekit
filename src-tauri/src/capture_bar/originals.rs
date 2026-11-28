@@ -44,12 +44,18 @@ impl CaptureError {
 /// The file operations replacement needs. Tests inject a failing implementation.
 pub trait Fs {
     fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+    /// A replacing rename; production replaces through `swap` (`replace_if`) instead.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Moves `from` to `to` only if nothing is at `to`, atomically (`AlreadyExists` otherwise).
     fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
         crate::workspace_native::publish_new(from, to)
     }
     fn remove(&self, path: &Path) -> io::Result<()>;
+    /// Exchanges the two names atomically (both must exist).
+    fn swap(&self, a: &Path, b: &Path) -> io::Result<()> {
+        swap_names(a, b)
+    }
     /// Gives `to` the permissions and extended attributes of `from` (best effort).
     fn copy_metadata(&self, _from: &Path, _to: &Path) {}
 }
@@ -191,30 +197,126 @@ pub fn replace_verified(
     verify: impl Fn(&[u8]) -> bool,
     fs: &dyn Fs,
 ) -> Result<(), CaptureError> {
-    replace_prepared(target, bytes, verify, &no_prepare, fs)
-}
-
-/// `replace_verified` with a `prepare` step on the staged file.
-pub fn replace_prepared(
-    target: &Path,
-    bytes: &[u8],
-    verify: impl Fn(&[u8]) -> bool,
-    prepare: Prepare,
-    fs: &dyn Fs,
-) -> Result<(), CaptureError> {
     let temporary = stage(target, bytes, verify, fs)?;
     if target.exists() {
         fs.copy_metadata(target, &temporary);
-    }
-    if let Err(error) = prepare(&temporary) {
-        let _ = fs.remove(&temporary);
-        return Err(error);
     }
     if fs.rename(&temporary, target).is_err() {
         let _ = fs.remove(&temporary);
         return Err(CaptureError::Io);
     }
     Ok(())
+}
+
+/// Replaces `target` only while it is the expected file. The staged file and `target` are
+/// exchanged atomically, then the file that came out is checked with `expected`: if it is
+/// not the file that was meant to be replaced, the exchange is undone and nothing is lost
+/// (`Changed`). So the check covers the very file the replacement displaced.
+pub fn replace_if(
+    target: &Path,
+    bytes: &[u8],
+    verify: impl Fn(&[u8]) -> bool,
+    prepare: Prepare,
+    expected: &dyn Fn(&Path) -> bool,
+    fs: &dyn Fs,
+) -> Result<(), CaptureError> {
+    let temporary = stage(target, bytes, verify, fs)?;
+    fs.copy_metadata(target, &temporary);
+    if let Err(error) = prepare(&temporary) {
+        let _ = fs.remove(&temporary);
+        return Err(error);
+    }
+    if let Err(error) = fs.swap(&temporary, target) {
+        let _ = fs.remove(&temporary);
+        return Err(if error.kind() == io::ErrorKind::NotFound {
+            CaptureError::Changed
+        } else {
+            CaptureError::Io
+        });
+    }
+    // `temporary` now holds what was at `target`.
+    if expected(&temporary) {
+        let _ = fs.remove(&temporary);
+        return Ok(());
+    }
+    if fs.swap(&temporary, target).is_ok() {
+        let _ = fs.remove(&temporary);
+    } else {
+        keep_visible(&temporary, target, fs);
+    }
+    Err(CaptureError::Changed)
+}
+
+/// Removes `path` only if it is the expected file: it is first moved to a private name, so
+/// the check and the removal act on the same file. A different file is put back under its
+/// name, or a free visible name beside it if that was taken meanwhile. Returns whether the
+/// expected file was removed.
+pub fn retire_if(path: &Path, expected: &dyn Fn(&Path) -> bool, fs: &dyn Fs) -> bool {
+    let Some(hidden) = hidden_sibling(path, "officekit-retire") else {
+        return false;
+    };
+    if fs.rename_new(path, &hidden).is_err() {
+        return false;
+    }
+    if expected(&hidden) {
+        return fs.remove(&hidden).is_ok();
+    }
+    keep_visible(&hidden, path, fs);
+    false
+}
+
+/// Moves a file that must not be lost from a private name back to `name`, or to the first
+/// free name beside it.
+fn keep_visible(hidden: &Path, name: &Path, fs: &dyn Fs) {
+    if fs.rename_new(hidden, name).is_ok() {
+        return;
+    }
+    let dir = name.parent().unwrap_or_else(|| Path::new("."));
+    let Some(file_name) = name.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    for _ in 0..3 {
+        let free = super::filters::unique_path(dir, file_name, |candidate| {
+            fs::symlink_metadata(candidate).is_ok()
+        });
+        if fs.rename_new(hidden, &free).is_ok() {
+            return;
+        }
+    }
+}
+
+fn hidden_sibling(path: &Path, tag: &str) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    Some(path.with_file_name(format!(".{name}.{}.{tag}", Uuid::new_v4().simple())))
+}
+
+#[cfg(target_os = "macos")]
+fn swap_names(a: &Path, b: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn renamex_np(
+            from: *const std::ffi::c_char,
+            to: *const std::ffi::c_char,
+            flags: u32,
+        ) -> i32;
+    }
+    let a = std::ffi::CString::new(a.as_os_str().as_bytes())?;
+    let b = std::ffi::CString::new(b.as_os_str().as_bytes())?;
+    // macOS SDK sys/stdio.h: RENAME_SWAP = 0x00000002.
+    const RENAME_SWAP: u32 = 0x00000002;
+    if unsafe { renamex_np(a.as_ptr(), b.as_ptr(), RENAME_SWAP) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn swap_names(_a: &Path, _b: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "atomic swap needs macOS",
+    ))
 }
 
 #[cfg(test)]
@@ -707,6 +809,104 @@ mod tests {
             Err(CaptureError::Io)
         );
         assert!(entry_names(&dir).is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn ok_prepare(_: &Path) -> Result<(), CaptureError> {
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_conditional_replace_writes_only_over_the_expected_file() {
+        let dir = scratch();
+        let target = dir.join("Shot.png");
+        fs::write(&target, b"mine").unwrap();
+        let mine = |displaced: &Path| fs::read(displaced).unwrap() == b"mine";
+        replace_if(&target, b"new", |_| true, &ok_prepare, &mine, &RealFs).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert_eq!(
+            entry_names(&dir),
+            vec!["Shot.png".to_string()],
+            "no temporary left"
+        );
+        // The file now there is not the expected one: the exchange is undone.
+        fs::write(&target, b"theirs").unwrap();
+        assert_eq!(
+            replace_if(&target, b"newer", |_| true, &ok_prepare, &mine, &RealFs),
+            Err(CaptureError::Changed)
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"theirs");
+        assert_eq!(entry_names(&dir), vec!["Shot.png".to_string()]);
+        // A vanished target is a change, not an error, and leaves nothing behind.
+        fs::remove_file(&target).unwrap();
+        assert_eq!(
+            replace_if(&target, b"x", |_| true, &ok_prepare, &|_| true, &RealFs),
+            Err(CaptureError::Changed)
+        );
+        assert!(entry_names(&dir).is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_prepare_cancels_the_replace() {
+        let dir = scratch();
+        let target = dir.join("Shot.png");
+        fs::write(&target, b"mine").unwrap();
+        let refuse = |_: &Path| -> Result<(), CaptureError> { Err(CaptureError::Changed) };
+        assert_eq!(
+            replace_if(&target, b"new", |_| true, &refuse, &|_| true, &RealFs),
+            Err(CaptureError::Changed)
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"mine");
+        assert_eq!(entry_names(&dir), vec!["Shot.png".to_string()]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn retiring_removes_only_the_expected_file() {
+        let dir = scratch();
+        let path = dir.join("Shot.webp");
+        fs::write(&path, b"mine").unwrap();
+        assert!(!retire_if(&path, &|_| false, &RealFs));
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            b"mine",
+            "a different file is put back"
+        );
+        assert!(retire_if(
+            &path,
+            &|moved| fs::read(moved).unwrap() == b"mine",
+            &RealFs
+        ));
+        assert!(entry_names(&dir).is_empty());
+        assert!(!retire_if(&path, &|_| true, &RealFs), "nothing to retire");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_that_must_be_kept_stays_visible_when_its_name_was_taken() {
+        let dir = scratch();
+        let path = dir.join("Shot.webp");
+        fs::write(&path, b"theirs").unwrap();
+        // While the file is at its private name, another file takes the name.
+        let take_name = |_: &Path| {
+            fs::write(&path, b"newer").unwrap();
+            false
+        };
+        assert!(!retire_if(&path, &take_name, &RealFs));
+        assert_eq!(fs::read(&path).unwrap(), b"newer");
+        let names = entry_names(&dir);
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.iter().all(|name| !name.starts_with('.')), "{names:?}");
+        let kept: Vec<Vec<u8>> = names
+            .iter()
+            .map(|name| fs::read(dir.join(name)).unwrap())
+            .collect();
+        assert!(kept.contains(&b"theirs".to_vec()));
         let _ = fs::remove_dir_all(dir);
     }
 
