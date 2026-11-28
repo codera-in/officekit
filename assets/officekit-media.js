@@ -969,7 +969,7 @@
       try {
         // The screenshot capture bar's native watcher handles clipboard images while it is on.
         const capturesClipboard = await window.__TAURI__?.core?.invoke('capture_bar_owns_clipboard').catch(() => false);
-        captureNote.hidden = !capturesClipboard;
+        if (captureNote) captureNote.hidden = !capturesClipboard;
         if (capturesClipboard) { clipboardRevision = null; return; }
         const revision = await readRevision();
         if (clipboardRevision === null) { clipboardRevision = revision; return; }
@@ -989,7 +989,7 @@
     };
     toggle.addEventListener('change', async () => {
       localStorage.setItem(enabledKey, String(toggle.checked));
-      if (!toggle.checked) captureNote.hidden = true;
+      if (!toggle.checked && captureNote) captureNote.hidden = true;
       bypassClipboardOnce = false;
       clipboardRevision = toggle.checked ? await readRevision().catch(() => null) : null;
       officekitOutcome.show(statusNode, { state: 'info', text: toggle.checked ? 'Monitoring is on. Only changed clipboard images are read; text is ignored.' : 'Monitoring is off. Clipboard contents are not read.' });
