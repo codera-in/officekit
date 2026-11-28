@@ -45,6 +45,10 @@ impl CaptureError {
 pub trait Fs {
     fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// Moves `from` to `to` only if nothing is at `to`, atomically (`AlreadyExists` otherwise).
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        crate::workspace_native::publish_new(from, to)
+    }
     fn remove(&self, path: &Path) -> io::Result<()>;
     /// Gives `to` the permissions and extended attributes of `from` (best effort).
     fn copy_metadata(&self, _from: &Path, _to: &Path) {}
@@ -176,6 +180,47 @@ pub fn replace_verified(
     verify: impl Fn(&[u8]) -> bool,
     fs: &dyn Fs,
 ) -> Result<(), CaptureError> {
+    let temporary = stage(target, bytes, verify, fs)?;
+    if target.exists() {
+        fs.copy_metadata(target, &temporary);
+    }
+    if fs.rename(&temporary, target).is_err() {
+        let _ = fs.remove(&temporary);
+        return Err(CaptureError::Io);
+    }
+    Ok(())
+}
+
+/// Publishes `bytes` at `target` only if no file has that name at the moment of the move.
+/// A file another app created there after any earlier check is kept, and the result is
+/// `NameTaken`; nothing is ever overwritten.
+pub fn create_verified(
+    target: &Path,
+    bytes: &[u8],
+    verify: impl Fn(&[u8]) -> bool,
+    fs: &dyn Fs,
+) -> Result<(), CaptureError> {
+    let temporary = stage(target, bytes, verify, fs)?;
+    match fs.rename_new(&temporary, target) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = fs.remove(&temporary);
+            Err(if error.kind() == io::ErrorKind::AlreadyExists {
+                CaptureError::NameTaken
+            } else {
+                CaptureError::Io
+            })
+        }
+    }
+}
+
+/// Verifies `bytes` and writes them to a private temporary file beside `target`.
+fn stage(
+    target: &Path,
+    bytes: &[u8],
+    verify: impl Fn(&[u8]) -> bool,
+    fs: &dyn Fs,
+) -> Result<PathBuf, CaptureError> {
     if bytes.is_empty() || !verify(bytes) {
         return Err(CaptureError::CompressFailed);
     }
@@ -190,22 +235,26 @@ pub fn replace_verified(
         let _ = fs.remove(&temporary);
         return Err(CaptureError::Io);
     }
-    if target.exists() {
-        fs.copy_metadata(target, &temporary);
-    }
-    if fs.rename(&temporary, target).is_err() {
-        let _ = fs.remove(&temporary);
-        return Err(CaptureError::Io);
-    }
-    Ok(())
+    Ok(temporary)
+}
+
+/// Copies the backup to `target`, which must not exist (a restore after a convert, when
+/// the original's name is free). `NameTaken` if a file appeared there meanwhile.
+pub fn restore_new(backup: &Path, target: &Path, fs: &dyn Fs) -> Result<(), CaptureError> {
+    let bytes = read_backup(backup)?;
+    create_verified(target, &bytes, |_| true, fs)
+}
+
+fn read_backup(backup: &Path) -> Result<Vec<u8>, CaptureError> {
+    fs::read(backup).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => CaptureError::OriginalMissing,
+        _ => CaptureError::Io,
+    })
 }
 
 /// Copies the backup back over `target`, byte for byte.
 pub fn restore(backup: &Path, target: &Path, fs: &dyn Fs) -> Result<(), CaptureError> {
-    let bytes = fs::read(backup).map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => CaptureError::OriginalMissing,
-        _ => CaptureError::Io,
-    })?;
+    let bytes = read_backup(backup)?;
     replace_verified(target, &bytes, |_| true, fs)
 }
 
@@ -557,6 +606,84 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"original bytes");
         assert_eq!(entry_names(&dir), vec!["shot.png".to_string()]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn creating_never_replaces_a_file_that_appeared_at_the_name() {
+        let dir = scratch();
+        let target = dir.join("Shot.png");
+        fs::write(&target, b"someone else's").unwrap();
+        assert_eq!(
+            create_verified(&target, b"ours", |_| true, &RealFs),
+            Err(CaptureError::NameTaken)
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"someone else's");
+        assert_eq!(
+            entry_names(&dir),
+            vec!["Shot.png".to_string()],
+            "no temporary left"
+        );
+        create_verified(&dir.join("Free.png"), b"ours", |_| true, &RealFs).unwrap();
+        assert_eq!(fs::read(dir.join("Free.png")).unwrap(), b"ours");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn creating_refuses_an_unverified_result_before_touching_the_disk() {
+        let dir = scratch();
+        assert_eq!(
+            create_verified(&dir.join("Shot.png"), b"bad", |_| false, &RealFs),
+            Err(CaptureError::CompressFailed)
+        );
+        assert!(entry_names(&dir).is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_create_move_removes_its_temporary_and_reports_io() {
+        struct FailRenameNew;
+        impl Fs for FailRenameNew {
+            fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+                RealFs.write_new(path, bytes)
+            }
+            fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+                unreachable!("create never replaces")
+            }
+            fn rename_new(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+                Err(io::Error::other("disk full"))
+            }
+            fn remove(&self, path: &Path) -> io::Result<()> {
+                RealFs.remove(path)
+            }
+        }
+        let dir = scratch();
+        assert_eq!(
+            create_verified(&dir.join("Shot.png"), b"ours", |_| true, &FailRenameNew),
+            Err(CaptureError::Io)
+        );
+        assert!(entry_names(&dir).is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restoring_to_a_name_taken_meanwhile_keeps_that_file() {
+        let dir = scratch();
+        let (backup, target) = (dir.join("backup.png"), dir.join("Shot.png"));
+        fs::write(&backup, b"original").unwrap();
+        fs::write(&target, b"new file").unwrap();
+        assert_eq!(
+            restore_new(&backup, &target, &RealFs),
+            Err(CaptureError::NameTaken)
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"new file");
+        fs::remove_file(&target).unwrap();
+        restore_new(&backup, &target, &RealFs).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(
+            restore_new(&dir.join("gone.png"), &dir.join("x.png"), &RealFs),
+            Err(CaptureError::OriginalMissing)
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

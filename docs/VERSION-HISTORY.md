@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.3.0 → 1.3.1 | PR #10 review: no-overwrite commit — automatic actions claim the card file before replacing it, new names and restores are created only if free at the moment of the move, 2026-11-28. |
 | 2026-11-28 | docs/PRD.md | 1.0.43 → 1.0.44 | PR #9 review: card capture exclusion is best effort (macOS 15+ may still capture it), restore refuses a reused name, Lossless per format, decode check on results, request deadlines, 2026-11-28. |
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.2.0 → 1.3.0 | PR #9 review: card capture exclusion is best effort (macOS 15+ may still capture it), restore refuses a reused name, Lossless per format, decode check on results, request deadlines, 2026-11-28. |
 | 2026-11-28 | docs/TESTING.md | 1.12.422 → 1.12.423 | PR #9 review: card capture exclusion is best effort (macOS 15+ may still capture it), restore refuses a reused name, Lossless per format, decode check on results, request deadlines, 2026-11-28. |

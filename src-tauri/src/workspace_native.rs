@@ -726,7 +726,10 @@ pub async fn file_job_reveal(
 }
 
 #[cfg(target_os = "macos")]
-fn publish_new(source: &std::path::Path, destination: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn publish_new(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     unsafe extern "C" {
         fn renamex_np(
@@ -748,12 +751,18 @@ fn publish_new(source: &std::path::Path, destination: &std::path::Path) -> std::
 }
 
 #[cfg(target_os = "windows")]
-fn publish_new(source: &std::path::Path, destination: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn publish_new(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> std::io::Result<()> {
     std::fs::rename(source, destination)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn publish_new(source: &std::path::Path, destination: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn publish_new(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> std::io::Result<()> {
     std::fs::hard_link(source, destination)?;
     std::fs::remove_file(source)
 }

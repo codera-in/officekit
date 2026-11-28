@@ -444,20 +444,7 @@ impl CaptureBarRuntime {
             Replace::Changed => return Err(CaptureError::Changed),
             Replace::Write => {}
         }
-        let target = if same_format {
-            info.original_path.clone()
-        } else {
-            convert_target(&info.original_path, &info.current, &extension, |path| {
-                path.exists()
-            })
-        };
-        originals::replace_verified(&target, &bytes, output_decodes, &RealFs)?;
-        // A convert writes a new file that takes over the superseded file's permissions and
-        // tags; the old one is removed (the original stays backed up).
-        if target != info.current && info.current.exists() {
-            originals::copy_metadata(&info.current, &target);
-            let _ = std::fs::remove_file(&info.current);
-        }
+        let target = commit(info, source, &bytes, &extension, same_format, policy)?;
         originals::set_marker(&target);
         let dims = image_dims(&target);
         if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
@@ -563,7 +550,13 @@ impl CaptureBarRuntime {
         if restore_blocked(&info.original_path, &info.current, |path| path.exists()) {
             return Err(CaptureError::NameTaken);
         }
-        originals::restore(&backup, &info.original_path, &RealFs)?;
+        if info.current == info.original_path {
+            originals::restore(&backup, &info.original_path, &RealFs)?;
+        } else {
+            // The original's name is not the card's file any more: create it, never replace
+            // a file another app put there after the check above.
+            originals::restore_new(&backup, &info.original_path, &RealFs)?;
+        }
         if info.current != info.original_path && info.current.exists() {
             originals::copy_metadata(&info.current, &info.original_path);
             let _ = std::fs::remove_file(&info.current);
@@ -953,6 +946,137 @@ pub fn normalize_ext(extension: &str) -> String {
 }
 
 /// Recognises the image containers the media engine emits.
+/// How many times a new name is re-picked when another app takes it between the pick and
+/// the move.
+const PUBLISH_ATTEMPTS: usize = 3;
+
+/// Writes a job's result and retires the card's previous file. Returns where it went.
+///
+/// * The card's own file (same name, same format) is replaced in place.
+/// * Any other name — a convert, or a return to the original format after a convert — is
+///   created only if free at the moment of the move; a file another app put there is never
+///   overwritten, and a fresh free name is picked instead.
+/// * Automatic actions first move the card's file aside and check it still matches the
+///   original, so an edit saved at any point is kept: it is either seen as a change, or it
+///   lands as a new file that the commit refuses to replace.
+fn commit(
+    info: &CardInfo,
+    source: &Path,
+    bytes: &[u8],
+    extension: &str,
+    same_format: bool,
+    policy: Policy,
+) -> Result<PathBuf, CaptureError> {
+    let owned = same_format && info.current == info.original_path;
+    let claim = if policy == Policy::Menu {
+        None
+    } else {
+        Some(claim_unchanged(&info.current, source)?)
+    };
+    let published = if owned && claim.is_none() {
+        originals::replace_verified(&info.current, bytes, output_decodes, &RealFs)
+            .map(|()| info.current.clone())
+    } else {
+        publish_free(info, bytes, extension, same_format)
+    };
+    match (published, claim) {
+        (Ok(target), Some(claim)) => {
+            originals::copy_metadata(&claim, &target);
+            let _ = std::fs::remove_file(&claim);
+            Ok(target)
+        }
+        (Ok(target), None) => {
+            if target != info.current && info.current.exists() {
+                originals::copy_metadata(&info.current, &target);
+                let _ = std::fs::remove_file(&info.current);
+            }
+            Ok(target)
+        }
+        // The card's name was taken while it was claimed: that is the user's new save.
+        // The claimed copy matches the backup, so it is dropped.
+        (Err(CaptureError::NameTaken), Some(claim)) if owned => {
+            let _ = std::fs::remove_file(&claim);
+            Err(CaptureError::Changed)
+        }
+        (Err(error), Some(claim)) => {
+            release_claim(&claim, &info.current);
+            Err(error)
+        }
+        (Err(error), None) => Err(error),
+    }
+}
+
+/// Publishes to a name that is not the card's own file, never overwriting one.
+fn publish_free(
+    info: &CardInfo,
+    bytes: &[u8],
+    extension: &str,
+    same_format: bool,
+) -> Result<PathBuf, CaptureError> {
+    // A same-format result keeps the original's spelling of the extension (jpg, not jpeg).
+    let name_extension = if same_format {
+        extension_of(&info.original_path)
+    } else {
+        extension.to_string()
+    };
+    let owned = same_format && info.current == info.original_path;
+    for _ in 0..PUBLISH_ATTEMPTS {
+        let candidate = if owned {
+            info.original_path.clone()
+        } else {
+            convert_target(
+                &info.original_path,
+                &info.current,
+                &name_extension,
+                |path| path.exists(),
+            )
+        };
+        match originals::create_verified(&candidate, bytes, output_decodes, &RealFs) {
+            Err(CaptureError::NameTaken) if !owned => continue,
+            other => return other.map(|()| candidate),
+        }
+    }
+    Err(CaptureError::NameTaken)
+}
+
+/// Moves the card's file to a hidden name beside it and checks it still matches `source`.
+/// Nothing else writes the hidden name, so what was checked is what the commit retires.
+fn claim_unchanged(current: &Path, source: &Path) -> Result<PathBuf, CaptureError> {
+    let name = current
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(CaptureError::Io)?;
+    let claim = current.with_file_name(format!(
+        ".{name}.{}.officekit-claim",
+        Uuid::new_v4().simple()
+    ));
+    crate::workspace_native::publish_new(current, &claim).map_err(|_| CaptureError::Changed)?;
+    if same_contents(&claim, source) {
+        return Ok(claim);
+    }
+    release_claim(&claim, current);
+    Err(CaptureError::Changed)
+}
+
+/// Puts a claimed file back under its name; if that name was taken meanwhile, under a free
+/// visible name beside it, so the user's file is never left hidden.
+fn release_claim(claim: &Path, current: &Path) {
+    if crate::workspace_native::publish_new(claim, current).is_ok() {
+        return;
+    }
+    let dir = current.parent().unwrap_or(Path::new("/"));
+    let name = current
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("Screenshot.png");
+    for _ in 0..PUBLISH_ATTEMPTS {
+        let free = filters::unique_path(dir, name, |path| path.exists());
+        if crate::workspace_native::publish_new(claim, &free).is_ok() {
+            return;
+        }
+    }
+}
+
 /// The format's own end marker or declared length is present, so a cut-off file is refused
 /// even where a lenient decoder would still draw it. HEIC/AVIF and TIFF rely on the decode.
 fn container_complete(bytes: &[u8]) -> bool {
@@ -1474,6 +1598,123 @@ mod tests {
             "a signature alone is not enough"
         );
         assert!(!output_decodes(b""));
+    }
+
+    fn one_pixel_png() -> Vec<u8> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+            .unwrap()
+    }
+
+    /// A folder with the original's backup, plus a card for `current` / `original` in it.
+    fn commit_fixture(current: &str, original: &str) -> (PathBuf, PathBuf, CardInfo) {
+        let dir = std::env::temp_dir().join(format!("officekit-commit-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let backup = dir.join("backup.png");
+        std::fs::write(&backup, b"ORIGINAL").unwrap();
+        let mut card = info(
+            dir.join(current).to_str().unwrap(),
+            dir.join(original).to_str().unwrap(),
+        );
+        card.backup = Some(backup.clone());
+        (dir, backup, card)
+    }
+
+    fn hidden_files(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .filter(|name| name.starts_with('.'))
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_automatic_commit_never_overwrites_an_edit_saved_before_it() {
+        let (dir, backup, card) = commit_fixture("Shot.png", "Shot.png");
+        std::fs::write(&card.current, b"EDITED!!").unwrap(); // same size as the original
+        let result = commit(
+            &card,
+            &backup,
+            &one_pixel_png(),
+            "png",
+            true,
+            Policy::AutoShrink,
+        );
+        assert_eq!(result, Err(CaptureError::Changed));
+        assert_eq!(std::fs::read(&card.current).unwrap(), b"EDITED!!");
+        assert!(hidden_files(&dir).is_empty(), "{:?}", hidden_files(&dir));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_automatic_commit_replaces_an_unchanged_file_and_leaves_nothing_behind() {
+        let (dir, backup, card) = commit_fixture("Shot.png", "Shot.png");
+        std::fs::write(&card.current, b"ORIGINAL").unwrap();
+        let png = one_pixel_png();
+        let target = commit(&card, &backup, &png, "png", true, Policy::AutoShrink).unwrap();
+        assert_eq!(target, card.current);
+        assert_eq!(std::fs::read(&target).unwrap(), png);
+        assert!(hidden_files(&dir).is_empty(), "{:?}", hidden_files(&dir));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_automatic_convert_keeps_an_edit_and_writes_no_new_file() {
+        let (dir, backup, card) = commit_fixture("Shot.png", "Shot.png");
+        std::fs::write(&card.current, b"EDITED").unwrap();
+        let webp_bytes = one_pixel_png(); // any decodable image; the name is what matters
+        let result = commit(&card, &backup, &webp_bytes, "webp", false, Policy::AutoKeep);
+        assert_eq!(result, Err(CaptureError::Changed));
+        assert_eq!(std::fs::read(&card.current).unwrap(), b"EDITED");
+        assert!(!dir.join("Shot.webp").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_result_back_in_the_original_format_never_overwrites_an_unrelated_file_there() {
+        // Shot.png was converted to Shot.webp; the user then saved an unrelated Shot.png.
+        let (dir, backup, card) = commit_fixture("Shot.webp", "Shot.png");
+        std::fs::write(&card.current, b"WEBP").unwrap();
+        std::fs::write(&card.original_path, b"UNRELATED").unwrap();
+        let png = one_pixel_png();
+        let target = commit(&card, &backup, &png, "png", true, Policy::Menu).unwrap();
+        assert_ne!(target, card.original_path);
+        assert_eq!(target.extension().unwrap(), "png");
+        assert_eq!(std::fs::read(&card.original_path).unwrap(), b"UNRELATED");
+        assert_eq!(std::fs::read(&target).unwrap(), png);
+        assert!(
+            !card.current.exists(),
+            "the card's superseded WebP is retired"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_released_claim_whose_name_was_taken_stays_visible() {
+        let dir = std::env::temp_dir().join(format!("officekit-claim-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (current, claim) = (
+            dir.join("Shot.png"),
+            dir.join(".Shot.png.x.officekit-claim"),
+        );
+        std::fs::write(&claim, b"MINE").unwrap();
+        std::fs::write(&current, b"THEIRS").unwrap();
+        release_claim(&claim, &current);
+        assert_eq!(std::fs::read(&current).unwrap(), b"THEIRS");
+        assert!(!claim.exists());
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| std::fs::read(entry.ok()?.path()).ok())
+            .collect();
+        assert!(kept.contains(&b"MINE".to_vec()));
+        assert!(hidden_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
