@@ -161,13 +161,9 @@ impl Sidecar {
             .map_err(|_| CaptureError::CompressFailed)
     }
 
-    fn post_json(&self, path: &str, body: Value, native: bool) -> Result<Value, CaptureError> {
-        let mut request = ureq::post(self.url(path))
-            .header("Authorization", &format!("Bearer {}", self.api_token));
-        if native {
-            request = request.header("X-OfficeKit-Native-Grant", &self.native_token);
-        }
-        request
+    fn post_json(&self, path: &str, body: Value) -> Result<Value, CaptureError> {
+        ureq::post(self.url(path))
+            .header("Authorization", &format!("Bearer {}", self.api_token))
             .send_json(body)
             .map_err(|_| CaptureError::CompressFailed)?
             .into_body()
@@ -217,11 +213,15 @@ impl Sidecar {
 
     /// Runs `operations` on one local file and returns the artifact bytes.
     pub fn run(&self, path: &Path, operations: Vec<Value>) -> Result<JobOutput, CaptureError> {
-        let selection = self.post_json(
-            "/api/file-selections",
-            json!({ "paths": [path], "access": "read" }),
-            true,
-        )?;
+        // The shared intake registration: rejects folders and symlinks, canonicalizes,
+        // and sends the native grant header.
+        let selection = crate::workspace_native::register_file_intake(
+            vec![path.to_path_buf()],
+            self.address,
+            &self.native_token,
+            &self.api_token,
+        )
+        .map_err(|_| CaptureError::CompressFailed)?;
         let selection_id = selection["id"]
             .as_str()
             .ok_or(CaptureError::CompressFailed)?
@@ -237,7 +237,6 @@ impl Sidecar {
                 "source": { "kind": "selection", "selectionId": selection_id, "fileId": file_id },
                 "operations": operations,
             }] }),
-            false,
         )?;
         let job_id = job["id"].as_str().ok_or(CaptureError::CompressFailed)?;
         let started = Instant::now();

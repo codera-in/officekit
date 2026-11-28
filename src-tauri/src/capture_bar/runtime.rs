@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::filters;
 use super::media::{self, MediaAction, Sidecar};
 use super::originals::{self, CaptureError, RealFs};
-use super::settings::{self, CaptureBarSettings, CaptureBarSettingsUpdate, Corner};
+use super::settings::{self, CaptureBarSettings, CaptureBarSettingsUpdate};
 use super::sources::{self, ClipboardAction, FolderScan, PasteboardKind};
 use super::stack::{self, CardStack, CardState, Effect, Event, Source};
 
@@ -43,6 +43,8 @@ extern "C" {
 struct CardInfo {
     /// The file the card currently shows (changes when a convert writes a new extension).
     current: PathBuf,
+    /// Size of `current`, kept here so a render never touches the disk.
+    current_len: u64,
     /// The path the capture first had; Restore puts the original back here.
     original_path: PathBuf,
     backup: Option<PathBuf>,
@@ -102,7 +104,7 @@ pub fn start(app: &tauri::AppHandle, sidecar: Sidecar) {
     unsafe {
         officekit_capture_bar_register(panel_action);
     }
-    runtime.prune();
+    // Each loop runs its body before sleeping, so the first prune happens off the launch path.
     spawn_loop("officekit-capture-tick", TICK, |rt| rt.tick());
     spawn_loop("officekit-capture-folder", FOLDER_POLL, folder_loop());
     spawn_loop(
@@ -121,10 +123,10 @@ fn spawn_loop(
     let _ = std::thread::Builder::new()
         .name(name.into())
         .spawn(move || loop {
-            std::thread::sleep(every);
             if let Some(runtime) = runtime() {
                 body(&runtime);
             }
+            std::thread::sleep(every);
         });
 }
 
@@ -180,14 +182,12 @@ impl CaptureBarRuntime {
 
     /// True when the OfficeKit capture shortcut should feed the bar.
     pub fn owns_shortcut(&self) -> bool {
-        let settings = self.settings();
-        settings.enabled && settings.sources.shortcut
+        lock(&self.settings).shortcut_on()
     }
 
     /// True when the native clipboard watcher handles images (the Media Toolkit loop pauses).
     pub fn owns_clipboard(&self) -> bool {
-        let settings = self.settings();
-        settings.enabled && settings.sources.clipboard
+        lock(&self.settings).clipboard_on()
     }
 
     /// Where an OfficeKit shortcut capture is written; the folder watcher will not report it.
@@ -217,18 +217,19 @@ impl CaptureBarRuntime {
         if !metadata.is_file() || metadata.len() == 0 {
             return;
         }
+        // Nothing slow runs before the card shows: dimensions and the pipeline list are
+        // read on the compress thread (`run_auto`).
         let id = Uuid::new_v4();
-        let pipelines = self.sidecar.image_pipelines();
         let effects = {
             let mut inner = lock(&self.inner);
-            inner.pipelines = pipelines;
             inner.info.insert(
                 id,
                 CardInfo {
                     current: path.clone(),
+                    current_len: metadata.len(),
                     original_path: path.clone(),
                     backup: None,
-                    dims: image_dims(&path),
+                    dims: None,
                     error: None,
                 },
             );
@@ -313,9 +314,26 @@ impl CaptureBarRuntime {
     }
 
     fn run_auto(self: &Arc<Self>, id: Uuid, action: Option<MediaAction>) {
-        let Some(info) = lock(&self.inner).info.get(&id).cloned() else {
+        let Some(path) = lock(&self.inner)
+            .info
+            .get(&id)
+            .map(|info| info.original_path.clone())
+        else {
             return;
         };
+        let dims = image_dims(&path);
+        let pipelines = self.sidecar.image_pipelines();
+        let Some(info) = ({
+            let mut inner = lock(&self.inner);
+            inner.pipelines = pipelines;
+            inner.info.get_mut(&id).map(|info| {
+                info.dims = dims;
+                info.clone()
+            })
+        }) else {
+            return;
+        };
+        self.render(id);
         let too_large = std::fs::metadata(&info.original_path)
             .map_or(true, |metadata| metadata.len() > filters::MAX_INPUT_BYTES);
         if too_large {
@@ -403,9 +421,11 @@ impl CaptureBarRuntime {
         if target != info.current && info.current.exists() {
             let _ = std::fs::remove_file(&info.current);
         }
+        let dims = image_dims(&target);
         if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
             entry.current = target.clone();
-            entry.dims = image_dims(&target);
+            entry.current_len = bytes.len() as u64;
+            entry.dims = dims;
         }
         Ok(Some(bytes.len() as u64))
     }
@@ -500,13 +520,16 @@ impl CaptureBarRuntime {
         if info.current != info.original_path && info.current.exists() {
             let _ = std::fs::remove_file(&info.current);
         }
+        let len = std::fs::metadata(&info.original_path)
+            .map(|metadata| metadata.len())
+            .map_err(|_| CaptureError::OriginalMissing)?;
+        let dims = image_dims(&info.original_path);
         if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
             entry.current = info.original_path.clone();
-            entry.dims = image_dims(&info.original_path);
+            entry.current_len = len;
+            entry.dims = dims;
         }
-        std::fs::metadata(&info.original_path)
-            .map(|metadata| metadata.len())
-            .map_err(|_| CaptureError::OriginalMissing)
+        Ok(len)
     }
 
     fn open_editor(&self, id: Uuid, crop: bool) {
@@ -553,8 +576,7 @@ fn folder_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
     let mut location: Option<(PathBuf, Instant)> = None;
     let mut last_modified: Option<SystemTime> = None;
     move |runtime| {
-        let settings = runtime.settings();
-        if !settings.enabled || !settings.sources.folder {
+        if !lock(&runtime.settings).folder_on() {
             location = None;
             last_modified = None;
             return;
@@ -595,9 +617,10 @@ fn folder_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
 fn clipboard_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
     let mut last: Option<i64> = None;
     move |runtime| {
-        let settings = runtime.settings();
-        let images = settings.enabled && settings.sources.clipboard;
-        let trim = settings.enabled && settings.trim_copied_text;
+        let (images, trim) = {
+            let settings = lock(&runtime.settings);
+            (settings.clipboard_on(), settings.trim_on())
+        };
         if !images && !trim {
             last = None;
             return;
@@ -647,9 +670,7 @@ fn card_view(
     pipelines: &[(String, String)],
     now_ms: u64,
 ) -> Value {
-    let current_len = std::fs::metadata(&info.current)
-        .map(|metadata| metadata.len())
-        .unwrap_or(card.input_bytes);
+    let current_len = info.current_len;
     let extension = extension_of(&info.current);
     let detail = match card.output_bytes {
         Some(output) => format!(
@@ -691,20 +712,11 @@ fn card_view(
         "message": message,
         "timerMs": stack::remaining_ms(card, now_ms).unwrap_or(0),
         "closeAfterMs": close_after,
-        "corner": corner_name(settings.corner),
+        "corner": settings.corner,
         "index": index,
         "currentFormat": normalize_ext(&extension),
         "pipelines": pipelines.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
     })
-}
-
-fn corner_name(corner: Corner) -> &'static str {
-    match corner {
-        Corner::TopLeft => "top-left",
-        Corner::TopRight => "top-right",
-        Corner::BottomLeft => "bottom-left",
-        Corner::BottomRight => "bottom-right",
-    }
 }
 
 fn extension_of(path: &Path) -> String {
@@ -745,7 +757,29 @@ pub fn parse_sips_dims(output: &str) -> Option<(u32, u32)> {
     Some((value("pixelWidth:")?, value("pixelHeight:")?))
 }
 
+/// Width and height from a PNG's IHDR chunk (the first 24 bytes).
+pub fn png_dims(header: &[u8]) -> Option<(u32, u32)> {
+    if header.len() < 24 || !header.starts_with(b"\x89PNG\r\n\x1a\n") || &header[12..16] != b"IHDR"
+    {
+        return None;
+    }
+    let read = |at: usize| {
+        u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
+    Some((read(16), read(20))).filter(|(width, height)| *width > 0 && *height > 0)
+}
+
 fn image_dims(path: &Path) -> Option<(u32, u32)> {
+    // Screenshots are PNG: read the header rather than starting a process.
+    let mut header = [0u8; 24];
+    if let Ok(mut file) = std::fs::File::open(path) {
+        use std::io::Read;
+        if file.read_exact(&mut header).is_ok() {
+            if let Some(dims) = png_dims(&header) {
+                return Some(dims);
+            }
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         let output = std::process::Command::new("/usr/bin/sips")
@@ -955,6 +989,22 @@ mod tests {
         assert_eq!(parse_sips_dims(output), Some((2880, 1800)));
         assert_eq!(parse_sips_dims("pixelWidth: x\npixelHeight: 3"), None);
         assert_eq!(parse_sips_dims(""), None);
+    }
+
+    #[test]
+    fn png_dimensions_come_from_the_ihdr_header() {
+        let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        header.extend_from_slice(&2880u32.to_be_bytes());
+        header.extend_from_slice(&1800u32.to_be_bytes());
+        assert_eq!(png_dims(&header), Some((2880, 1800)));
+        assert_eq!(png_dims(&header[..20]), None);
+        let mut not_ihdr = header.clone();
+        not_ihdr[12..16].copy_from_slice(b"tEXt");
+        assert_eq!(png_dims(&not_ihdr), None);
+        let mut zero = header.clone();
+        zero[16..20].copy_from_slice(&0u32.to_be_bytes());
+        assert_eq!(png_dims(&zero), None);
+        assert_eq!(png_dims(&[0xFF, 0xD8, 0xFF, 0xE0]), None);
     }
 
     #[test]

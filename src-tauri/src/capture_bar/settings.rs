@@ -168,6 +168,26 @@ impl CaptureBarSettings {
             seconds => Some(u64::from(seconds) * 1000),
         }
     }
+
+    /// The bar is on and the OfficeKit capture shortcut feeds it.
+    pub fn shortcut_on(&self) -> bool {
+        self.enabled && self.sources.shortcut
+    }
+
+    /// The bar is on and watches the macOS screenshot folder.
+    pub fn folder_on(&self) -> bool {
+        self.enabled && self.sources.folder
+    }
+
+    /// The bar is on and captures images copied to the clipboard.
+    pub fn clipboard_on(&self) -> bool {
+        self.enabled && self.sources.clipboard
+    }
+
+    /// The bar is on and trims copied plain text.
+    pub fn trim_on(&self) -> bool {
+        self.enabled && self.trim_copied_text
+    }
 }
 
 /// Reads the settings file. Missing, oversized or unparseable files mean defaults; nothing is written.

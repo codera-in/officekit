@@ -1441,6 +1441,28 @@ fn screenshot_shortcut_configure(choice: i32, app: tauri::AppHandle) -> Result<(
     }
 }
 
+/// Runs the interactive macOS area capture into `path`. `Ok(false)` means the user cancelled.
+#[cfg(target_os = "macos")]
+fn run_screencapture(path: &std::path::Path) -> Result<bool, String> {
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-i", "-s", "-x", "-t", "png"])
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|_| "Screenshot capture could not start".to_string())?;
+    if path.exists() {
+        return Ok(true);
+    }
+    if !status.success() && unsafe { officekit_dictation_screen_recording_permission_status() } != 0
+    {
+        return Err(
+            "Allow Screen Recording access for OfficeKit before capturing a screenshot".into(),
+        );
+    }
+    Ok(false)
+}
+
 #[tauri::command]
 async fn screenshot_capture(app: tauri::AppHandle) -> Result<Option<String>, String> {
     #[cfg(target_os = "macos")]
@@ -1453,37 +1475,39 @@ async fn screenshot_capture(app: tauri::AppHandle) -> Result<Option<String>, Str
         // With the capture bar on for this shortcut, the capture is saved into the screenshot
         // folder and shown in the bar; the main window stays where it is.
         let bar = capture_bar::runtime().filter(|runtime| runtime.owns_shortcut());
-        let bar_target = bar.as_ref().map(|runtime| runtime.shortcut_target());
         let result = tauri::async_runtime::spawn_blocking(move || {
-            let path = bar_target.clone().unwrap_or_else(|| {
-                std::env::temp_dir().join(format!("officekit-capture-{}.png", Uuid::new_v4()))
-            });
-            let result: Result<Option<String>, String> = (|| {
-                let status = std::process::Command::new("/usr/sbin/screencapture")
-                    .args(["-i", "-s", "-x", "-t", "png"])
-                    .arg(&path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-                    .status().map_err(|_| "Screenshot capture could not start".to_string())?;
-                if !path.exists() {
-                    if !status.success() && unsafe { officekit_dictation_screen_recording_permission_status() } != 0 {
-                        return Err("Allow Screen Recording access for OfficeKit before capturing a screenshot".into());
-                    }
-                    return Ok(None);
+            if let Some(runtime) = bar {
+                // The capture stays in the screenshot folder; the bar owns it from here.
+                let path = runtime.shortcut_target();
+                if run_screencapture(&path)? {
+                    runtime.capture(capture_bar::Source::Shortcut, path);
                 }
-                if let Some(runtime) = bar {
-                    runtime.capture(capture_bar::Source::Shortcut, path.clone());
-                    return Ok(None);
-                }
-                let file = std::fs::File::open(&path).map_err(|_| "Screenshot could not be read".to_string())?;
-                let mut bytes = Vec::new();
-                file.take(64 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| "Screenshot could not be read".to_string())?;
-                if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 { return Err("Screenshot exceeds the 64 MiB limit".into()); }
-                Ok(Some(base64::engine::general_purpose::STANDARD.encode(bytes)))
-            })();
-            if bar_target.is_none() {
-                let _ = std::fs::remove_file(path);
+                return Ok(None);
             }
+            let path =
+                std::env::temp_dir().join(format!("officekit-capture-{}.png", Uuid::new_v4()));
+            let result: Result<Option<String>, String> = (|| {
+                if !run_screencapture(&path)? {
+                    return Ok(None);
+                }
+                let file = std::fs::File::open(&path)
+                    .map_err(|_| "Screenshot could not be read".to_string())?;
+                let mut bytes = Vec::new();
+                file.take(64 * 1024 * 1024 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "Screenshot could not be read".to_string())?;
+                if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+                    return Err("Screenshot exceeds the 64 MiB limit".into());
+                }
+                Ok(Some(
+                    base64::engine::general_purpose::STANDARD.encode(bytes),
+                ))
+            })();
+            let _ = std::fs::remove_file(path);
             result
-        }).await.map_err(|_| "Screenshot capture is unavailable".to_string());
+        })
+        .await
+        .map_err(|_| "Screenshot capture is unavailable".to_string());
         CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
         let result = result??;
         if result.is_some() {
