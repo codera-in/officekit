@@ -2149,6 +2149,12 @@
               </div>
             </details>
           </div>
+          <section id="screenshot-capture-bar-settings" class="ok-capture-bar rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-3 space-y-2" aria-labelledby="screenshot-capture-bar-heading" hidden>
+            <h2 id="screenshot-capture-bar-heading" class="text-sm font-semibold text-[var(--ok-text)]">Capture bar</h2>
+            <p class="text-xs text-[var(--ok-muted)]">Each change saves as soon as you make it.</p>
+            <div id="screenshot-capture-bar-rows" class="grid gap-2"></div>
+            <p id="screenshot-capture-bar-status" role="status" aria-live="polite" class="ok-setup-status"></p>
+          </section>
           <footer id="screenshot-action-dock" class="ok-action-dock" aria-label="Screenshot image actions">
             <p id="screenshot-export-status" role="status" aria-live="polite" class="ok-action-dock__status"></p>
             <a id="screenshot-download-link" class="hidden px-3 py-2 text-sm font-semibold text-[var(--ok-accent)] underline" download></a>
@@ -6897,6 +6903,24 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('screenshot-capture-button').addEventListener('click', event => { event.preventDefault(); officekitCaptureScreenshot(); });
             try {
                 await window.__TAURI__.event.listen('screenshot-requested', officekitCaptureScreenshot);
+                // The capture bar's Edit / Crop and resize open the capture here.
+                await window.__TAURI__.event.listen('capture-bar-edit', async ({ payload }) => {
+                    try {
+                        const bytes = Uint8Array.from(atob(payload.image), character => character.charCodeAt(0));
+                        const name = String(payload.name || 'Screenshot.png');
+                        const type = /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : 'image/png';
+                        switchTab('screenshot');
+                        await officekitLoadScreenshot(new File([bytes], name, { type }));
+                        officekitScreenshotSetTool(payload.tool === 'crop' ? 'crop' : 'rectangle');
+                    } catch (error) {
+                        switchTab('screenshot');
+                        officekitScreenshotStatus(error?.message || String(error));
+                    }
+                });
+                await window.__TAURI__.event.listen('capture-bar-settings', () => {
+                    switchTab('screenshot');
+                    document.getElementById('screenshot-capture-bar-settings')?.scrollIntoView({ block: 'start' });
+                });
                 await configure();
             } catch (error) { officekitScreenshotStatus(error?.message || String(error)); }
         }
@@ -17519,6 +17543,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-media.js"></script>
 <script src="./assets/officekit-storage.js"></script>
 <script src="./assets/officekit-screenshot.js"></script>
+<script src="./assets/officekit-capture-bar.js"></script>
 <link rel="stylesheet" href="./assets/officekit-pdf-editor.css">
 <script src="./assets/officekit-pdf-editor.js"></script>
 <script src="./assets/officekit-activity.js"></script>

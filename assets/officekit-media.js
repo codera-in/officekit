@@ -965,6 +965,8 @@
       if (!toggle.checked || document.hidden || clipboardProcessing) return;
       clipboardProcessing = true;
       try {
+        // The screenshot capture bar's native watcher handles clipboard images while it is on.
+        if (await window.__TAURI__?.core?.invoke('capture_bar_owns_clipboard').catch(() => false)) { clipboardRevision = null; return; }
         const revision = await readRevision();
         if (clipboardRevision === null) { clipboardRevision = revision; return; }
         if (revision === clipboardRevision) return;
