@@ -504,18 +504,18 @@ async function smoke(dmgPath) {
       }
       const cliPresetSchema = JSON.parse(run(mediaCliPath, ['settings', 'schema', 'image', '--json'], { env: settingsEnvironment }));
       if (!cliPresetSchema['image-optimize']?.properties?.quality || Object.keys(cliPresetSchema).some(id => !id.startsWith('image-'))) {
-        throw new Error('Packaged media-app-style CLI settings schema did not filter typed image operations.');
+        throw new Error('Packaged CLI settings schema did not filter typed image operations.');
       }
       const qualitySchema = JSON.parse(run(mediaCliPath, ['settings', 'schema', 'quality', '--json'], { env: settingsEnvironment }));
       if (!qualitySchema['image-optimize']?.properties?.quality) {
-        throw new Error('Packaged media-app-style CLI settings schema did not match an option name.');
+        throw new Error('Packaged CLI settings schema did not match an option name.');
       }
       const cliPresetSettings = JSON.parse(run(mediaCliPath, [
         'settings', 'set', 'image-optimize', '{"quality":69,"preserveMetadata":false}', '--json',
       ], { env: settingsEnvironment }));
       const cliPresetGet = JSON.parse(run(mediaCliPath, ['settings', 'get', 'image-optimize', '--json'], { env: settingsEnvironment }));
       if (cliPresetSettings.quality !== 69 || cliPresetGet.quality !== 69) {
-        throw new Error('Packaged media-app-style CLI settings did not share the private typed defaults store.');
+        throw new Error('Packaged CLI settings did not share the private typed defaults store.');
       }
       const inlineInput = path.join(root, 'tests', 'fixtures', 'similar-images', 'cc0', 'dog-on-road.jpg');
       const inlineSourceHash = createHash('sha256').update(fs.readFileSync(inlineInput)).digest('hex');
@@ -620,7 +620,7 @@ async function smoke(dmgPath) {
         || inlineSavedResult.state !== 'complete' || typeof inlineSavedResult.results?.[0]?.output !== 'string'
         || !inlineSavedResult.results[0].output.endsWith('.webp')
         || createHash('sha256').update(fs.readFileSync(inlineInput)).digest('hex') !== inlineSourceHash) {
-        throw new Error('Packaged media-app-style pipeline add did not save and run typed steps safely.');
+        throw new Error('Packaged pipeline add did not save and run typed steps safely.');
       }
       const inlineCropResult = JSON.parse(run(mediaCliPath, [
         'pipeline', 'run', 'crop(aspectRatio: 1:1) -> convert(to: webp)', inlineInput,
@@ -1136,7 +1136,7 @@ async function smoke(dmgPath) {
           '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
           '-i', directCompressionPath, '-f', 'null', '-',
         ], { timeout: 130_000 });
-        videoFfmpegOutputStatuses.push('media-app-style --compression 55 flag passed');
+        videoFfmpegOutputStatuses.push('--compression 55 flag passed');
         if (createHash('sha256').update(fs.readFileSync(videoDownscaleInput)).digest('hex') !== sourceHash) {
           throw new Error('Optional FFmpeg video conversion or compression changed its selected original.');
         }

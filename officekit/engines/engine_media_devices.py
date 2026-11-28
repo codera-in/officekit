@@ -1,6 +1,6 @@
 """Screen aspect ratios for supported Apple devices.
 
-Derived from public specifications device pixel dimensions: public manufacturer specifications
+Device pixel sizes from public manufacturer specifications; paper sizes from ISO 216 / ANSI standards.
 """
 
 DEVICE_ASPECTS = {
@@ -109,7 +109,7 @@ DEVICE_ASPECTS = {
 
 
 def resolve_device_aspect(name):
-    """Resolve a standard device name without accepting fuzzy matches."""
+    """Resolve a known device name without accepting fuzzy matches."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Choose a supported device name")
     normalized = name.strip().casefold()
@@ -138,7 +138,7 @@ def resolve_paper_aspect(name):
 def supported_paper_sizes():
     return tuple(sorted(PAPER_SIZE_ASPECTS, key=str.casefold))
 
-# Dimensions are from the public specifications paper-size catalog, reduced to ratios.
+# Device pixel sizes from public manufacturer specifications; paper sizes from ISO 216 / ANSI standards.
 PAPER_SIZE_ASPECTS = {
     "A0": "29:41",
     "A1": "594:841",

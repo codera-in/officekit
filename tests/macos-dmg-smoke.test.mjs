@@ -64,7 +64,7 @@ test('mounted DMG smoke exercises typed CLI settings in an isolated home directo
   assert.match(script, /settingsEnvironment/);
 });
 
-test('mounted DMG smoke exercises the typed media-app-style convert verb without changing the source', () => {
+test('mounted DMG smoke exercises the typed convert verb without changing the source', () => {
   assert.match(script, /'convert', '--operation-id', 'image-convert'/);
   assert.ok(script.includes("'--options-json', '{\"targetFormat\":\"webp\",\"quality\":75}'"));
   assert.match(script, /Packaged typed convert verb did not create a valid WebP copy while preserving its source/);
@@ -97,9 +97,9 @@ test('mounted DMG smoke publishes inline fork snapshots and the continued pipeli
   assert.match(script, /Packaged inline fork did not publish its intermediate and final copies while preserving the source/);
 });
 
-test('mounted DMG smoke saves media-app-style typed pipeline steps as a paused local pipeline', () => {
+test('mounted DMG smoke saves typed pipeline steps as a paused local pipeline', () => {
   assert.match(script, /'pipeline', 'add', 'Smoke inline pipeline', 'convert\(to: webp\)', '--file-type', 'image'/);
-  assert.match(script, /Packaged media-app-style pipeline add did not save and run typed steps safely/);
+  assert.match(script, /Packaged pipeline add did not save and run typed steps safely/);
 });
 
 test('mounted DMG smoke maps inline targetSize to a bounded output copy', () => {
@@ -141,7 +141,7 @@ test('mounted DMG smoke verifies optional H.264, VP9, and software HEVC video en
   assert.match(script, /attributes\?\.compression !== 55/);
   assert.match(script, /H\.264 compression factor 55 passed/);
   assert.match(script, /'optimise', '--compression', '55'/);
-  assert.match(script, /media-app-style --compression 55 flag passed/);
+  assert.match(script, /--compression 55 flag passed/);
   assert.match(script, /Optional FFmpeg video conversion or compression changed its selected original/);
 });
 

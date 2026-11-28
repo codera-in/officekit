@@ -101,6 +101,62 @@ def test_image_compression_factor_maps_to_quality_and_preserves_source(monkeypat
     assert source == image_bytes("JPEG")
 
 
+def screenshot_like_png(size=(640, 400), mode="RGB"):
+    """A UI-like image: flat panels, text-like strokes and a gradient, as a screenshot has."""
+    image = Image.new(mode, size, (246, 247, 249) if mode == "RGB" else (246, 247, 249, 255))
+    pixels = image.load()
+    for x in range(size[0]):
+        for y in range(0, 60):
+            pixels[x, y] = (40 + x * 150 // size[0], 60, 120) + (() if mode == "RGB" else (255,))
+    for row in range(80, size[1] - 20, 18):
+        for x in range(40, size[0] - 80):
+            if (x // 7 + row) % 5:
+                pixels[x, row] = (30, 34, 48) + (() if mode == "RGB" else (255,))
+                pixels[x, row + 1] = (90, 96, 110) + (() if mode == "RGB" else (255,))
+    stream = io.BytesIO()
+    image.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+def test_lossy_png_optimize_quantizes_to_a_smaller_png_and_keeps_size():
+    source = screenshot_like_png()
+    result = MediaOptimizerEngine.execute(source, "shot.png", [operation("image-optimize", {"lossyPng": True})])
+    assert result.extension == "png" and result.media_type == "image/png"
+    assert len(result.data) < len(source)
+    assert result.attributes["lossy_png"] is True
+    with Image.open(io.BytesIO(result.data)) as image:
+        assert image.format == "PNG" and image.size == (640, 400) and image.mode in {"P", "PA", "RGBA"}
+
+
+def test_lossy_png_keeps_transparency():
+    source = screenshot_like_png(mode="RGBA")
+    transparent = Image.open(io.BytesIO(source)).convert("RGBA")
+    transparent.putpixel((0, 399), (0, 0, 0, 0))
+    stream = io.BytesIO()
+    transparent.save(stream, format="PNG")
+    result = MediaOptimizerEngine.execute(stream.getvalue(), "shot.png", [operation("image-optimize", {"lossyPng": True})])
+    with Image.open(io.BytesIO(result.data)) as image:
+        assert image.convert("RGBA").getpixel((0, 399))[3] == 0
+
+
+def test_png_optimize_without_lossy_png_stays_lossless():
+    source = screenshot_like_png()
+    result = MediaOptimizerEngine.execute(source, "shot.png", [operation("image-optimize", {})])
+    assert "lossy_png" not in result.attributes
+    with Image.open(io.BytesIO(source)) as original, Image.open(io.BytesIO(result.data)) as optimized:
+        assert list(original.convert("RGB").getdata()) == list(optimized.convert("RGB").getdata())
+
+
+def test_lossy_png_is_ignored_for_jpeg_input():
+    result = MediaOptimizerEngine.execute(image_bytes("JPEG"), "photo.jpg", [operation("image-optimize", {"lossyPng": True})])
+    assert result.extension == "jpg" and "lossy_png" not in result.attributes
+
+
+def test_lossy_png_option_must_be_a_boolean():
+    with pytest.raises(ValueError):
+        operation("image-optimize", {"lossyPng": "yes"})
+
+
 def test_heic_image_optimize_uses_local_bounded_decoder_and_emits_webp_copy():
     if platform.system() != "Darwin" or not native.native_heif_decoder_available():
         pytest.skip("macOS ImageIO via sips is not available")

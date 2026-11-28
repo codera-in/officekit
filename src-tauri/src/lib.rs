@@ -277,6 +277,7 @@ fn should_show_main_window_after_reopen(
 mod agent_settings;
 mod app_settings;
 mod call_detect;
+mod capture_bar;
 mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
@@ -1440,6 +1441,28 @@ fn screenshot_shortcut_configure(choice: i32, app: tauri::AppHandle) -> Result<(
     }
 }
 
+/// Runs the interactive macOS area capture into `path`. `Ok(false)` means the user cancelled.
+#[cfg(target_os = "macos")]
+fn run_screencapture(path: &std::path::Path) -> Result<bool, String> {
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-i", "-s", "-x", "-t", "png"])
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|_| "Screenshot capture could not start".to_string())?;
+    if path.exists() {
+        return Ok(true);
+    }
+    if !status.success() && unsafe { officekit_dictation_screen_recording_permission_status() } != 0
+    {
+        return Err(
+            "Allow Screen Recording access for OfficeKit before capturing a screenshot".into(),
+        );
+    }
+    Ok(false)
+}
+
 #[tauri::command]
 async fn screenshot_capture(app: tauri::AppHandle) -> Result<Option<String>, String> {
     #[cfg(target_os = "macos")]
@@ -1449,28 +1472,42 @@ async fn screenshot_capture(app: tauri::AppHandle) -> Result<Option<String>, Str
         if CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("Screenshot capture is already open".into());
         }
-        let result = tauri::async_runtime::spawn_blocking(|| {
-            let path = std::env::temp_dir().join(format!("officekit-capture-{}.png", Uuid::new_v4()));
+        // With the capture bar on for this shortcut, the capture is saved into the screenshot
+        // folder and shown in the bar; the main window stays where it is.
+        let bar = capture_bar::runtime().filter(|runtime| runtime.owns_shortcut());
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            if let Some(runtime) = bar {
+                // The capture stays in the screenshot folder; the bar owns it from here.
+                let path = runtime.shortcut_target();
+                if run_screencapture(&path)? {
+                    runtime.capture(capture_bar::Source::Shortcut, path);
+                }
+                return Ok(None);
+            }
+            let path =
+                std::env::temp_dir().join(format!("officekit-capture-{}.png", Uuid::new_v4()));
             let result: Result<Option<String>, String> = (|| {
-                let status = std::process::Command::new("/usr/sbin/screencapture")
-                    .args(["-i", "-s", "-x", "-t", "png"])
-                    .arg(&path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-                    .status().map_err(|_| "Screenshot capture could not start".to_string())?;
-                if !path.exists() {
-                    if !status.success() && unsafe { officekit_dictation_screen_recording_permission_status() } != 0 {
-                        return Err("Allow Screen Recording access for OfficeKit before capturing a screenshot".into());
-                    }
+                if !run_screencapture(&path)? {
                     return Ok(None);
                 }
-                let file = std::fs::File::open(&path).map_err(|_| "Screenshot could not be read".to_string())?;
+                let file = std::fs::File::open(&path)
+                    .map_err(|_| "Screenshot could not be read".to_string())?;
                 let mut bytes = Vec::new();
-                file.take(64 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| "Screenshot could not be read".to_string())?;
-                if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 { return Err("Screenshot exceeds the 64 MiB limit".into()); }
-                Ok(Some(base64::engine::general_purpose::STANDARD.encode(bytes)))
+                file.take(64 * 1024 * 1024 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "Screenshot could not be read".to_string())?;
+                if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+                    return Err("Screenshot exceeds the 64 MiB limit".into());
+                }
+                Ok(Some(
+                    base64::engine::general_purpose::STANDARD.encode(bytes),
+                ))
             })();
             let _ = std::fs::remove_file(path);
             result
-        }).await.map_err(|_| "Screenshot capture is unavailable".to_string());
+        })
+        .await
+        .map_err(|_| "Screenshot capture is unavailable".to_string());
         CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
         let result = result??;
         if result.is_some() {
@@ -5952,6 +5989,21 @@ pub fn run() {
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             global_clipboard::start(app.handle());
         }
+        // The capture bar pauses while the licence is not Active (owner, 2026-11-28).
+        let capture_gate = app.state::<LicenseGate>().inner().clone();
+        let capture_dev_unlock =
+            license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref());
+        capture_bar::start(
+            app.handle(),
+            capture_bar::Sidecar {
+                address,
+                api_token: api_token.clone(),
+                native_token: native_token.clone(),
+            },
+            Box::new(move || {
+                capture_dev_unlock || license_gate::require_paid(&capture_gate, unix_now()).is_ok()
+            }),
+        );
         app.manage(workspace_native::NativeGrantToken(native_token));
         app.manage(BackendProcess(Mutex::new(Some(child))));
         if let Err(error) = workspace_native::install_tray(app.handle()) {
@@ -6149,6 +6201,10 @@ pub fn run() {
                 global_desktop::global_desktop_default_shortcuts,
                 screenshot_shortcut_configure,
                 screenshot_capture,
+                capture_bar::runtime::capture_bar_settings,
+                capture_bar::runtime::capture_bar_settings_save,
+                capture_bar::runtime::capture_bar_screenshot_folder,
+                capture_bar::runtime::capture_bar_owns_clipboard,
                 quick_controls_status,
                 quick_controls_set_tool,
                 quick_controls_set_hud_position,
@@ -6232,6 +6288,10 @@ pub fn run() {
                 license_state,
                 screenshot_shortcut_configure,
                 screenshot_capture,
+                capture_bar::runtime::capture_bar_settings,
+                capture_bar::runtime::capture_bar_settings_save,
+                capture_bar::runtime::capture_bar_screenshot_folder,
+                capture_bar::runtime::capture_bar_owns_clipboard,
                 ergonomics::ergonomics_quick_controls_status,
                 ergonomics::ergonomics_quick_controls_set_enabled,
                 quick_controls_status,

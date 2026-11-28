@@ -6,7 +6,7 @@ import math
 import os
 import tempfile
 
-from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError, features
 
 from .engine_conversion_errors import ConversionInputError
 from .engine_file_converter import FileConverterEngine
@@ -188,6 +188,9 @@ class MediaOptimizerEngine:
                 if compression is not None:
                     attributes["compression"] = compression
                 return data, MediaOutput(data, "webp", media_type, attributes)
+            if format_name == "PNG" and options.get("lossy_png"):
+                data = cls._quantize_png(input_bytes, quality)
+                return data, MediaOutput(data, "png", "image/png", {"width": width, "height": height, "lossy_png": True})
             data, media_type = FileConverterEngine.convert_image(
                 input_bytes, format_name.lower(), quality,
                 preserve_metadata=preserve_metadata, preserve_color_profile=preserve_metadata,
@@ -318,6 +321,18 @@ class MediaOptimizerEngine:
                 return axes
         except (UnidentifiedImageError, Image.DecompressionBombError, OSError, OverflowError, TypeError, ValueError):
             raise ConversionInputError() from None
+
+    @staticmethod
+    def _quantize_png(input_bytes: bytes, quality: int) -> bytes:
+        """Palette-quantize a PNG (pngquant-style) with dithering; alpha is kept."""
+        colors = 256 if quality >= 82 else 128 if quality >= 60 else 64
+        method = Image.Quantize.LIBIMAGEQUANT if features.check("libimagequant") else Image.Quantize.FASTOCTREE
+        with Image.open(io.BytesIO(input_bytes)) as source:
+            image = source.convert("RGBA")
+        quantized = image.quantize(colors=colors, method=method, dither=Image.Dither.FLOYDSTEINBERG)
+        output = io.BytesIO()
+        quantized.save(output, format="PNG", optimize=True)
+        return output.getvalue()
 
     @classmethod
     def _fit_image(cls, input_bytes: bytes, options: dict) -> MediaOutput:
