@@ -763,6 +763,10 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("global_desktop_default_shortcuts", Paid),
     ("screenshot_shortcut_configure", Paid),
     ("screenshot_capture", Paid),
+    ("capture_bar_settings", Paid),
+    ("capture_bar_settings_save", Paid),
+    ("capture_bar_screenshot_folder", Paid),
+    ("capture_bar_owns_clipboard", Paid),
     // Dictation and meetings.
     ("dictation_model_status", Paid),
     ("dictation_model_inventory", Paid),
@@ -1912,15 +1916,20 @@ mod tests {
     // ----- command classification -----------------------------------------
 
     fn source_files() -> Vec<(String, String)> {
-        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // Walks module folders too (e.g. `src/capture_bar/`), so no command escapes the table.
+        let mut pending = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(directory).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "rs") {
-                files.push((
-                    path.file_name().unwrap().to_string_lossy().into_owned(),
-                    std::fs::read_to_string(&path).unwrap(),
-                ));
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    files.push((
+                        path.file_name().unwrap().to_string_lossy().into_owned(),
+                        std::fs::read_to_string(&path).unwrap(),
+                    ));
+                }
             }
         }
         files
@@ -2061,6 +2070,10 @@ mod tests {
             "file_selection_open",
             "dictation_capture_start",
             "screenshot_capture",
+            "capture_bar_settings",
+            "capture_bar_settings_save",
+            "capture_bar_screenshot_folder",
+            "capture_bar_owns_clipboard",
         ] {
             assert_eq!(class_of(command), Some(Paid), "{command}");
         }

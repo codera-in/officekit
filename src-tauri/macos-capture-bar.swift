@@ -1,0 +1,927 @@
+import AppKit
+import Foundation
+import ImageIO
+import Quartz
+import UniformTypeIdentifiers
+
+// Native floating preview cards for the screenshot capture bar (HLD docs/hld/screenshot-capture-bar.md, §2 and §4).
+// Rust owns card state and decides when cards close. This file only draws cards and reports user actions
+// back as {"cardId": "...", "action": "..."} through the callback registered with officekit_capture_bar_register.
+
+// MARK: - Wire types
+
+private struct CaptureBarPipeline: Decodable {
+    let id: String
+    let name: String
+}
+
+private struct CaptureBarCard: Decodable {
+    let id: String
+    let imagePath: String
+    let originalPath: String?
+    let name: String
+    let format: String
+    let sizeLabel: String
+    let savingLabel: String?
+    let detailSize: String
+    let dims: String
+    let state: String
+    let message: String?
+    let timerMs: Int
+    let closeAfterMs: Int
+    let corner: String
+    let index: Int
+    let currentFormat: String
+    let pipelines: [CaptureBarPipeline]
+}
+
+private enum CaptureBarMetrics {
+    static let maxJSONBytes = 64 * 1024
+    static let inset: CGFloat = 16
+    static let stackGap: CGFloat = 8
+    static let previewSize = NSSize(width: 220, height: 138)
+    static let olderSize = NSSize(width: 176, height: 110)
+    static let detailSize = NSSize(width: 300, height: 310)
+    static let timerHeight: CGFloat = 3
+    static let fadeDuration = 0.2
+    static let growDuration = 0.15
+}
+
+private let captureBarMarkerType = NSPasteboard.PasteboardType("app.officekit.capture-bar")
+
+private func captureBarColor(_ hex: UInt32, alpha: CGFloat = 1) -> NSColor {
+    NSColor(
+        srgbRed: CGFloat((hex >> 16) & 0xff) / 255,
+        green: CGFloat((hex >> 8) & 0xff) / 255,
+        blue: CGFloat(hex & 0xff) / 255,
+        alpha: alpha
+    )
+}
+
+private func captureBarLabel(
+    _ text: String = "",
+    size: CGFloat = 11,
+    weight: NSFont.Weight = .regular,
+    color: NSColor = .white
+) -> NSTextField {
+    let field = NSTextField(labelWithString: text)
+    field.font = .systemFont(ofSize: size, weight: weight)
+    field.textColor = color
+    field.lineBreakMode = .byTruncatingTail
+    field.maximumNumberOfLines = 1
+    field.isSelectable = false
+    return field
+}
+
+private func captureBarButton(_ title: String, fill: UInt32?, size: CGFloat, color: UInt32) -> NSButton {
+    let button = NSButton(title: title, target: nil, action: nil)
+    button.isBordered = false
+    button.focusRingType = .none
+    button.wantsLayer = true
+    button.layer?.cornerRadius = 7
+    if let fill {
+        button.layer?.backgroundColor = captureBarColor(fill).cgColor
+    }
+    button.attributedTitle = NSAttributedString(
+        string: title,
+        attributes: [
+            .foregroundColor: captureBarColor(color),
+            .font: NSFont.systemFont(ofSize: size, weight: .medium),
+        ]
+    )
+    return button
+}
+
+private func captureBarThumbnail(path: String) -> CGImage? {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 640,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+}
+
+// MARK: - Actions
+
+/// One menu item or button. Sends its action through the controller, which reports it to Rust.
+private final class CaptureBarPick: NSObject {
+    var cardId: String
+    let action: String
+
+    init(cardId: String, action: String) {
+        self.cardId = cardId
+        self.action = action
+        super.init()
+    }
+
+    @objc func runAction() {
+        CaptureBarController.shared.perform(cardId: cardId, action: action)
+    }
+}
+
+private final class CaptureBarContextMenu: NSMenu {
+    var cardId = ""
+    /// Keeps the actions alive; NSMenuItem.target is weak.
+    var picks: [CaptureBarPick] = []
+}
+
+private struct CaptureBarMenuBuilder {
+    let menu: CaptureBarContextMenu
+
+    func item(_ title: String, _ action: String, key: String = "", enabled: Bool = true, checked: Bool = false) -> NSMenuItem {
+        let pick = CaptureBarPick(cardId: menu.cardId, action: action)
+        menu.picks.append(pick)
+        let item = NSMenuItem(title: title, action: #selector(CaptureBarPick.runAction), keyEquivalent: key)
+        item.target = pick
+        item.isEnabled = enabled
+        item.state = checked ? .on : .off
+        if key == " " {
+            item.keyEquivalentModifierMask = []
+        }
+        return item
+    }
+
+    func submenu(_ title: String, enabled: Bool, _ children: [NSMenuItem]) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu(title: title)
+        sub.autoenablesItems = false
+        for child in children {
+            sub.addItem(child)
+        }
+        parent.submenu = sub
+        parent.isEnabled = enabled
+        return parent
+    }
+
+    func header(_ title: String) -> NSMenuItem {
+        if #available(macOS 14.0, *) {
+            return NSMenuItem.sectionHeader(title: title)
+        }
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+}
+
+// MARK: - Card view
+
+/// Image view that can be dragged out of the app as a file (NSDraggingSource, copy).
+private final class CaptureBarDragView: NSView, NSDraggingSource {
+    var fileURL: URL?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        // Intentionally empty: a drag starts from mouseDragged; a plain click does nothing.
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let url = fileURL else { return }
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(bounds, contents: NSImage(contentsOf: url))
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+}
+
+private final class CaptureBarContentView: NSView {
+    weak var owner: CaptureBarPanel?
+    private var card: CaptureBarCard?
+    private var hovered = false
+    private var loadedPath: String?
+    private var trackingArea: NSTrackingArea?
+
+    // Resting preview (not hovered)
+    private let restingImage = CaptureBarDragView()
+    private let overlay = NSView()
+    private let overlayLabel = captureBarLabel("Compressing…", size: 12, weight: .semibold)
+    private let pill = NSView()
+    private let pillLabel = captureBarLabel()
+    private let timerBar = NSView()
+
+    // Detail card (hovered)
+    private let detail = NSView()
+    private let detailImage = CaptureBarDragView()
+    private let nameLabel = captureBarLabel(size: 12, weight: .semibold, color: captureBarColor(0xf1f1f4))
+    private let badgeLabel = captureBarLabel(size: 10, weight: .bold, color: captureBarColor(0xcfd2da))
+    private let sizeLabel = captureBarLabel(color: captureBarColor(0xa3a3ad))
+    private let dimsLabel = captureBarLabel(color: captureBarColor(0xa3a3ad))
+    private let legendLabel = NSTextField(wrappingLabelWithString: "")
+    private let divider = NSView()
+    private let closeButton = captureBarButton("×", fill: nil, size: 15, color: 0x8c8c96)
+    private let copyButton = captureBarButton("Copy", fill: 0x4f8cff, size: 12, color: 0xffffff)
+    private let editButton = captureBarButton("Edit", fill: 0x26262e, size: 12, color: 0xf1f1f4)
+    private let pickClose = CaptureBarPick(cardId: "", action: "dismiss")
+    private let pickCopy = CaptureBarPick(cardId: "", action: "copy")
+    private let pickEdit = CaptureBarPick(cardId: "", action: "edit")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setUp()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("CaptureBarContentView is created in code only")
+    }
+
+    private func setUp() {
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.cornerRadius = 10
+        layer?.borderWidth = 1
+        layer?.borderColor = captureBarColor(0xffffff, alpha: 0.33).cgColor
+
+        restingImage.wantsLayer = true
+        restingImage.layer?.contentsGravity = .resizeAspectFill
+        restingImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
+        addSubview(restingImage)
+
+        overlay.wantsLayer = true
+        overlay.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.7).cgColor
+        overlay.addSubview(overlayLabel)
+        addSubview(overlay)
+
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.85).cgColor
+        pill.layer?.cornerRadius = 6
+        pill.addSubview(pillLabel)
+        addSubview(pill)
+
+        timerBar.wantsLayer = true
+        timerBar.layer?.backgroundColor = captureBarColor(0x4f8cff).cgColor
+        addSubview(timerBar)
+
+        detail.wantsLayer = true
+        detail.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.97).cgColor
+        detail.layer?.cornerRadius = 12
+        detail.layer?.borderWidth = 1
+        detail.layer?.borderColor = captureBarColor(0xffffff, alpha: 0.13).cgColor
+        detailImage.wantsLayer = true
+        detailImage.layer?.contentsGravity = .resizeAspectFill
+        detailImage.layer?.cornerRadius = 8
+        detailImage.layer?.masksToBounds = true
+        detailImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
+        detail.addSubview(detailImage)
+        detail.addSubview(nameLabel)
+        detail.addSubview(closeButton)
+        badgeLabel.alignment = .center
+        badgeLabel.wantsLayer = true
+        badgeLabel.layer?.borderWidth = 1
+        badgeLabel.layer?.borderColor = captureBarColor(0xffffff, alpha: 0.2).cgColor
+        badgeLabel.layer?.cornerRadius = 4
+        detail.addSubview(badgeLabel)
+        detail.addSubview(sizeLabel)
+        detail.addSubview(dimsLabel)
+        detail.addSubview(copyButton)
+        detail.addSubview(editButton)
+        divider.wantsLayer = true
+        divider.layer?.backgroundColor = captureBarColor(0xffffff, alpha: 0.1).cgColor
+        detail.addSubview(divider)
+        legendLabel.attributedStringValue = captureBarLegend()
+        legendLabel.maximumNumberOfLines = 2
+        legendLabel.isSelectable = false
+        detail.addSubview(legendLabel)
+        addSubview(detail)
+
+        closeButton.target = pickClose
+        closeButton.action = #selector(CaptureBarPick.runAction)
+        copyButton.target = pickCopy
+        copyButton.action = #selector(CaptureBarPick.runAction)
+        editButton.target = pickEdit
+        editButton.action = #selector(CaptureBarPick.runAction)
+    }
+
+    private func captureBarLegend() -> NSAttributedString {
+        let items: [(key: String, label: String)] = [
+            ("⌘C", "Copy"), ("⌘S", "Save as"), ("⌘E", "Edit"), ("⌘K", "Crop"),
+            ("⌘A", "Aggressive"), ("⌘Z", "Restore"), ("Space", "Quick Look"), ("⌘⌫", "Dismiss"),
+        ]
+        let keyAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: captureBarColor(0xe3e3e8),
+        ]
+        let labelAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: captureBarColor(0xa3a3ad),
+        ]
+        let text = NSMutableAttributedString()
+        for (index, item) in items.enumerated() {
+            if index > 0 {
+                text.append(NSAttributedString(string: "   ", attributes: labelAttributes))
+            }
+            text.append(NSAttributedString(string: item.key + " ", attributes: keyAttributes))
+            text.append(NSAttributedString(string: item.label, attributes: labelAttributes))
+        }
+        return text
+    }
+
+    // MARK: Events
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        owner?.setHovered(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        owner?.setHovered(false)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        owner?.presentMenu(event: event)
+    }
+
+    /// Labels would swallow right-clicks and hover; route them to the card instead.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit is NSTextField ? self : hit
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutContent()
+    }
+
+    // MARK: Rendering
+
+    func render(_ card: CaptureBarCard, hovered: Bool) {
+        self.card = card
+        self.hovered = hovered
+        if loadedPath != card.imagePath {
+            loadedPath = card.imagePath
+            let image = captureBarThumbnail(path: card.imagePath)
+            let url = URL(fileURLWithPath: card.imagePath)
+            restingImage.layer?.contents = image
+            detailImage.layer?.contents = image
+            restingImage.fileURL = url
+            detailImage.fileURL = url
+        }
+        pillLabel.attributedStringValue = pillText(card)
+        nameLabel.stringValue = card.name
+        badgeLabel.stringValue = card.format.uppercased()
+        sizeLabel.attributedStringValue = detailSizeText(card)
+        dimsLabel.stringValue = card.dims
+        pickClose.cardId = card.id
+        pickCopy.cardId = card.id
+        pickEdit.cardId = card.id
+        layoutDetail()
+        restartTimer(card)
+        layoutContent()
+    }
+
+    private func pillText(_ card: CaptureBarCard) -> NSAttributedString {
+        let base: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+            .foregroundColor: NSColor.white,
+        ]
+        if card.state == "failed" || card.state == "optimal" {
+            return NSAttributedString(string: card.message ?? "", attributes: base)
+        }
+        let text = NSMutableAttributedString(string: card.sizeLabel, attributes: base)
+        if let saving = card.savingLabel {
+            text.append(NSAttributedString(string: " " + saving, attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                .foregroundColor: captureBarColor(0x5fe39a),
+            ]))
+        }
+        return text
+    }
+
+    private func detailSizeText(_ card: CaptureBarCard) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: card.detailSize, attributes: [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: captureBarColor(0xa3a3ad),
+        ])
+        if let saving = card.savingLabel {
+            text.append(NSAttributedString(string: "  " + saving, attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .foregroundColor: captureBarColor(0x5fe39a),
+            ]))
+        }
+        return text
+    }
+
+    /// Runs the countdown bar from timerMs down to zero. No bar when timerMs is 0 or the card is hovered.
+    private func restartTimer(_ card: CaptureBarCard) {
+        timerBar.layer?.removeAllAnimations()
+        guard !hovered, card.timerMs > 0 else {
+            timerBar.isHidden = true
+            return
+        }
+        timerBar.isHidden = false
+        let total = card.closeAfterMs > 0 ? card.closeAfterMs : card.timerMs
+        let fraction = min(1, max(0, CGFloat(card.timerMs) / CGFloat(total)))
+        timerBar.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: bounds.width * fraction,
+            height: CaptureBarMetrics.timerHeight
+        )
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Double(card.timerMs) / 1000
+            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            timerBar.animator().setFrameSize(NSSize(width: 0, height: CaptureBarMetrics.timerHeight))
+        })
+    }
+
+    private func layoutContent() {
+        let width = bounds.width
+        let height = bounds.height
+        let isDetail = hovered
+        let compressing = card?.state == "compressing"
+        let corner = card?.corner ?? "bottom-right"
+
+        layer?.cornerRadius = isDetail ? 12 : 10
+        layer?.borderWidth = isDetail ? 0 : 1
+
+        restingImage.frame = bounds
+        restingImage.isHidden = isDetail
+
+        overlay.frame = bounds
+        overlay.isHidden = isDetail || !compressing
+        overlayLabel.sizeToFit()
+        overlayLabel.frame.origin = NSPoint(
+            x: (width - overlayLabel.frame.width) / 2,
+            y: (height - overlayLabel.frame.height) / 2
+        )
+
+        pill.isHidden = isDetail || compressing
+        pillLabel.sizeToFit()
+        let pillWidth = pillLabel.frame.width + 12
+        let pillHeight = pillLabel.frame.height + 4
+        pill.frame = NSRect(x: width - 8 - pillWidth, y: 8, width: pillWidth, height: pillHeight)
+        pillLabel.frame = NSRect(x: 6, y: 2, width: pillLabel.frame.width, height: pillLabel.frame.height)
+
+        // The detail card keeps its size and stays anchored to the card's corner while the panel animates.
+        let size = CaptureBarMetrics.detailSize
+        let right = corner.hasSuffix("right")
+        let bottom = corner.hasPrefix("bottom")
+        detail.isHidden = !isDetail
+        detail.frame = NSRect(
+            x: right ? width - size.width : 0,
+            y: bottom ? 0 : height - size.height,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    /// Fixed positions inside the 300 x 310 detail card (top-down offsets).
+    private func layoutDetail() {
+        let size = CaptureBarMetrics.detailSize
+        func place(_ view: NSView, x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
+            view.frame = NSRect(x: x, y: size.height - top - height, width: width, height: height)
+        }
+        place(detailImage, x: 10, top: 10, width: 280, height: 150)
+        place(nameLabel, x: 10, top: 168, width: 252, height: 16)
+        place(closeButton, x: 268, top: 164, width: 22, height: 22)
+        badgeLabel.sizeToFit()
+        let badgeWidth = badgeLabel.frame.width + 8
+        place(badgeLabel, x: 10, top: 188, width: badgeWidth, height: 14)
+        place(sizeLabel, x: 10 + badgeWidth + 6, top: 188, width: 280 - badgeWidth - 6, height: 14)
+        place(dimsLabel, x: 10, top: 204, width: 280, height: 14)
+        place(copyButton, x: 10, top: 224, width: 136, height: 26)
+        place(editButton, x: 154, top: 224, width: 136, height: 26)
+        place(divider, x: 10, top: 258, width: 280, height: 1)
+        place(legendLabel, x: 10, top: 266, width: 280, height: 34)
+    }
+}
+
+// MARK: - Panel
+
+private final class CaptureBarPanel: NSPanel {
+    private(set) var card: CaptureBarCard
+    let homeScreen: NSScreen
+    private(set) var hovered = false
+    /// Only while hovered does the panel accept key presses, so typing in the app underneath is never intercepted.
+    private var hoverKeysEnabled = false
+    private var menuOpen = false
+    private let content = CaptureBarContentView(frame: NSRect(origin: .zero, size: CaptureBarMetrics.previewSize))
+
+    init(card: CaptureBarCard, screen: NSScreen) {
+        self.card = card
+        self.homeScreen = screen
+        super.init(
+            contentRect: NSRect(origin: .zero, size: CaptureBarMetrics.previewSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        level = .floating
+        sharingType = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        content.owner = self
+        contentView = content
+        content.render(card, hovered: false)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("CaptureBarPanel is created in code only")
+    }
+
+    override var canBecomeKey: Bool { hoverKeysEnabled }
+    override var canBecomeMain: Bool { false }
+
+    func apply(_ card: CaptureBarCard) {
+        self.card = card
+        content.render(card, hovered: hovered)
+    }
+
+    func setHovered(_ on: Bool) {
+        guard on != hovered else { return }
+        hovered = on
+        hoverKeysEnabled = on
+        content.render(card, hovered: on)
+        CaptureBarController.shared.send(card.id, on ? "hover-enter" : "hover-leave")
+        if on {
+            makeKey()
+        } else {
+            resignKey()
+        }
+        CaptureBarController.shared.relayoutAll()
+    }
+
+    func prepareForClose() {
+        hovered = false
+        hoverKeysEnabled = false
+        if isKeyWindow {
+            resignKey()
+        }
+    }
+
+    func presentMenu(event: NSEvent) {
+        let menu = CaptureBarController.shared.buildMenu(card)
+        menuOpen = true
+        CaptureBarController.shared.send(card.id, "menu-open")
+        NSMenu.popUpContextMenu(menu, with: event, for: content)
+        endMenu()
+    }
+
+    /// Sends menu-close once, whichever of the menu delegate or the popup return runs first.
+    func endMenu() {
+        guard menuOpen else { return }
+        menuOpen = false
+        CaptureBarController.shared.send(card.id, "menu-close")
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard hoverKeysEnabled, event.type == .keyDown else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard modifiers == .command else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let action: String?
+        if event.keyCode == 51 {
+            action = "dismiss"
+        } else {
+            switch event.charactersIgnoringModifiers?.lowercased() ?? "" {
+            case "c": action = "copy"
+            case "s": action = "save"
+            case "e": action = "edit"
+            case "k": action = "crop"
+            case "a": action = "aggressive"
+            case "z": action = "restore"
+            case "d": action = "compare"
+            case "f": action = "finder"
+            case "1": action = "convert:jpeg"
+            case "2": action = "convert:webp"
+            case "3": action = "convert:avif"
+            default: action = nil
+            }
+        }
+        guard let action else {
+            return super.performKeyEquivalent(with: event)
+        }
+        CaptureBarController.shared.perform(cardId: card.id, action: action)
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard hoverKeysEnabled else {
+            super.keyDown(with: event)
+            return
+        }
+        switch event.keyCode {
+        case 49: // space
+            CaptureBarController.shared.perform(cardId: card.id, action: "quicklook")
+        case 53: // escape
+            CaptureBarController.shared.perform(cardId: card.id, action: "dismiss")
+        default:
+            super.keyDown(with: event)
+        }
+    }
+}
+
+// MARK: - Controller
+
+private final class CaptureBarPreviewSource: NSObject, QLPreviewPanelDataSource {
+    var urls: [NSURL] = []
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        urls.count
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        urls[index]
+    }
+}
+
+private final class CaptureBarController: NSObject, NSMenuDelegate {
+    static let shared = CaptureBarController()
+
+    /// Set once from the main queue by officekit_capture_bar_register.
+    var callback: (@convention(c) (UnsafePointer<CChar>) -> Void)?
+    private var panels: [String: CaptureBarPanel] = [:]
+    private let previews = CaptureBarPreviewSource()
+
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    // MARK: Reporting
+
+    func send(_ cardId: String, _ action: String) {
+        guard let callback else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: ["cardId": cardId, "action": action]),
+              let text = String(data: data, encoding: .utf8) else { return }
+        text.withCString { callback($0) }
+    }
+
+    // MARK: Cards
+
+    func show(_ card: CaptureBarCard) {
+        if let panel = panels[card.id] {
+            panel.apply(card)
+            relayoutAll()
+            return
+        }
+        guard let screen = screenUnderMouse() else { return }
+        let panel = CaptureBarPanel(card: card, screen: screen)
+        panels[card.id] = panel
+        panel.setFrame(frame(for: panel), display: false)
+        panel.orderFrontRegardless()
+        relayoutAll()
+    }
+
+    func close(_ cardId: String) {
+        guard let panel = panels.removeValue(forKey: cardId) else { return }
+        panel.prepareForClose()
+        relayoutAll()
+        if reduceMotion {
+            panel.orderOut(nil)
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = CaptureBarMetrics.fadeDuration
+            panel.animator().alphaValue = 0
+        }, completionHandler: {
+            panel.orderOut(nil)
+        })
+    }
+
+    func relayoutAll() {
+        for panel in panels.values {
+            let target = frame(for: panel)
+            guard panel.frame != target else { continue }
+            if reduceMotion {
+                panel.setFrame(target, display: true)
+            } else {
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = CaptureBarMetrics.growDuration
+                    panel.animator().setFrame(target, display: true)
+                })
+            }
+        }
+    }
+
+    private func restingSize(index: Int) -> NSSize {
+        index == 0 ? CaptureBarMetrics.previewSize : CaptureBarMetrics.olderSize
+    }
+
+    /// The corner edge stays fixed; the stack grows away from it, newest (index 0) nearest the corner.
+    private func frame(for panel: CaptureBarPanel) -> NSRect {
+        let visible = panel.homeScreen.visibleFrame
+        let card = panel.card
+        let size = panel.hovered ? CaptureBarMetrics.detailSize : restingSize(index: card.index)
+        var offset: CGFloat = 0
+        for other in panels.values where other !== panel && other.homeScreen === panel.homeScreen && other.card.index < card.index {
+            offset += restingSize(index: other.card.index).height + CaptureBarMetrics.stackGap
+        }
+        let inset = CaptureBarMetrics.inset
+        let right = card.corner.hasSuffix("right")
+        let bottom = card.corner.hasPrefix("bottom")
+        let x = right ? visible.maxX - inset - size.width : visible.minX + inset
+        let y = bottom
+            ? visible.minY + inset + offset
+            : visible.maxY - inset - offset - size.height
+        return NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    private func screenUnderMouse() -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+
+    // MARK: Actions
+
+    func perform(cardId: String, action: String) {
+        send(cardId, action)
+        guard let card = panels[cardId]?.card else { return }
+        switch action {
+        case "copy":
+            copyImage(card)
+        case "save":
+            saveCopy(card)
+        case "finder":
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: card.imagePath)])
+        case "quicklook":
+            previewFiles([card.imagePath])
+        case "compare":
+            if let original = card.originalPath {
+                previewFiles([original, card.imagePath])
+            }
+        default:
+            break
+        }
+    }
+
+    private func copyImage(_ card: CaptureBarCard) {
+        let url = URL(fileURLWithPath: card.imagePath)
+        let tiff = NSImage(contentsOf: url)?.tiffRepresentation
+        let png = tiff.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+        var types: [NSPasteboard.PasteboardType] = [.fileURL, captureBarMarkerType]
+        if png != nil { types.append(.png) }
+        if tiff != nil { types.append(.tiff) }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.declareTypes(types, owner: nil)
+        pasteboard.setString(url.absoluteString, forType: .fileURL)
+        if let png {
+            pasteboard.setData(png, forType: .png)
+        }
+        if let tiff {
+            pasteboard.setData(tiff, forType: .tiff)
+        }
+        pasteboard.setData(Data("1".utf8), forType: captureBarMarkerType)
+    }
+
+    private func saveCopy(_ card: CaptureBarCard) {
+        let source = URL(fileURLWithPath: card.imagePath)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = card.name
+        if let type = UTType(filenameExtension: (card.name as NSString).pathExtension) {
+            panel.allowedContentTypes = [type]
+        }
+        panel.begin { response in
+            guard response == .OK, let destination = panel.url,
+                  destination.standardizedFileURL != source.standardizedFileURL else { return }
+            do {
+                // The save panel has already asked the user to confirm an overwrite.
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.copyItem(at: source, to: destination)
+            } catch {
+                NSSound.beep()
+            }
+        }
+    }
+
+    private func previewFiles(_ paths: [String]) {
+        previews.urls = paths.map { URL(fileURLWithPath: $0) as NSURL }
+        guard let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = previews
+        panel.reloadData()
+        panel.currentPreviewItemIndex = 0
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Menu
+
+    func buildMenu(_ card: CaptureBarCard) -> CaptureBarContextMenu {
+        let menu = CaptureBarContextMenu(title: "")
+        menu.autoenablesItems = false
+        menu.delegate = self
+        menu.cardId = card.id
+        let m = CaptureBarMenuBuilder(menu: menu)
+        let busy = card.state == "compressing"
+        let hasOriginal = card.originalPath != nil
+
+        menu.addItem(m.item("Dismiss", "dismiss", key: "\u{7F}"))
+        menu.addItem(m.item("Restore original", "restore", key: "z", enabled: hasOriginal))
+        menu.addItem(.separator())
+        menu.addItem(m.item("Quick Look", "quicklook", key: " "))
+        menu.addItem(m.item("Compare with original", "compare", key: "d", enabled: hasOriginal))
+        menu.addItem(.separator())
+        menu.addItem(m.header("File"))
+        menu.addItem(m.item("Save as…", "save", key: "s"))
+        menu.addItem(m.item("Copy to clipboard", "copy", key: "c"))
+        menu.addItem(m.item("Show in Finder", "finder", key: "f"))
+        menu.addItem(.separator())
+        menu.addItem(m.header("Edit"))
+        menu.addItem(m.item("Open in Screenshot Editor", "edit", key: "e"))
+        menu.addItem(m.item("Crop and resize…", "crop", key: "k"))
+        menu.addItem(.separator())
+        menu.addItem(m.header("Transform"))
+        menu.addItem(m.item("Aggressive optimisation", "aggressive", key: "a", enabled: !busy))
+
+        let downscale: [(String, String)] = [("75 %", "75"), ("50 %", "50"), ("25 %", "25")]
+        menu.addItem(m.submenu("Downscale", enabled: !busy, downscale.map { m.item($0.0, "downscale:\($0.1)", enabled: !busy) }))
+
+        let compression: [(String, String)] = [("Lossless", "lossless"), ("Balanced", "balanced"), ("Smallest", "smallest")]
+        menu.addItem(m.submenu("Compression", enabled: !busy, compression.map { m.item($0.0, "compression:\($0.1)", enabled: !busy) }))
+
+        let formats: [(title: String, id: String, key: String)] = [
+            ("PNG", "png", ""), ("JPEG", "jpeg", "1"), ("WebP", "webp", "2"),
+            ("AVIF", "avif", "3"), ("HEIC", "heic", ""), ("PDF", "pdf", ""),
+        ]
+        let current = card.currentFormat.lowercased()
+        let convert = formats.map { format in
+            m.item(format.title, "convert:\(format.id)", key: format.key,
+                   enabled: !busy && format.id != current, checked: format.id == current)
+        }
+        menu.addItem(m.submenu("Convert to", enabled: !busy, convert))
+
+        let fit: [(String, String)] = [
+            ("500 KB", "500000"), ("1 MB", "1000000"), ("2 MB", "2000000"),
+            ("5 MB", "5000000"), ("10 MB", "10000000"),
+        ]
+        menu.addItem(m.submenu("Fit under size", enabled: !busy, fit.map { m.item($0.0, "fit:\($0.1)", enabled: !busy) }))
+
+        menu.addItem(.separator())
+        menu.addItem(m.header("Advanced"))
+        menu.addItem(m.item("Strip metadata", "strip", enabled: !busy))
+        if !card.pipelines.isEmpty {
+            let pipelines = card.pipelines.map { pipeline in
+                m.item(pipeline.name, "pipeline:\(pipeline.id)", enabled: !busy)
+            }
+            menu.addItem(m.submenu("Run pipeline", enabled: !busy, pipelines))
+        }
+        menu.addItem(.separator())
+        menu.addItem(m.item("Capture bar settings…", "settings", key: ","))
+        return menu
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard let menu = menu as? CaptureBarContextMenu else { return }
+        panels[menu.cardId]?.endMenu()
+    }
+}
+
+// MARK: - C ABI
+
+/// Registers the Rust callback that receives {"cardId", "action"} JSON for every user action.
+@_cdecl("officekit_capture_bar_register")
+public func officekitCaptureBarRegister(_ callback: @escaping @convention(c) (UnsafePointer<CChar>) -> Void) {
+    DispatchQueue.main.async {
+        CaptureBarController.shared.callback = callback
+    }
+}
+
+/// Creates the card with that id, or updates it in place. Oversize or invalid JSON is ignored.
+@_cdecl("officekit_capture_bar_show")
+public func officekitCaptureBarShow(_ json: UnsafePointer<CChar>) {
+    let length = strnlen(json, CaptureBarMetrics.maxJSONBytes + 1)
+    guard length <= CaptureBarMetrics.maxJSONBytes else { return }
+    let data = Data(bytes: json, count: length)
+    guard let card = try? JSONDecoder().decode(CaptureBarCard.self, from: data) else { return }
+    DispatchQueue.main.async {
+        CaptureBarController.shared.show(card)
+    }
+}
+
+/// Fades the card out and releases it. Unknown ids are ignored.
+@_cdecl("officekit_capture_bar_close")
+public func officekitCaptureBarClose(_ id: UnsafePointer<CChar>) {
+    let cardId = String(cString: id)
+    DispatchQueue.main.async {
+        CaptureBarController.shared.close(cardId)
+    }
+}
