@@ -287,6 +287,12 @@ private final class CaptureBarContentView: NSView {
         detail.addSubview(legendLabel)
         addSubview(detail)
 
+        // VoiceOver: "Dismiss", not "multiplication sign"; each preview names its capture.
+        closeButton.setAccessibilityLabel("Dismiss")
+        for image in [restingImage, detailImage] {
+            image.setAccessibilityElement(true)
+            image.setAccessibilityRole(.image)
+        }
         closeButton.target = pickClose
         closeButton.action = #selector(CaptureBarPick.runAction)
         copyButton.target = pickCopy
@@ -379,7 +385,15 @@ private final class CaptureBarContentView: NSView {
         nameLabel.stringValue = card.name
         badgeLabel.stringValue = card.format.uppercased()
         sizeLabel.attributedStringValue = detailSizeText(card)
-        dimsLabel.stringValue = card.dims
+        // A failed or "Already optimal" card says why on the hover card too.
+        if let message = card.message, !message.isEmpty, card.state == "failed" || card.state == "optimal" {
+            dimsLabel.stringValue = card.dims.isEmpty ? message : message + " · " + card.dims
+        } else {
+            dimsLabel.stringValue = card.dims
+        }
+        let imageLabel = "Screenshot " + card.name
+        restingImage.setAccessibilityLabel(imageLabel)
+        detailImage.setAccessibilityLabel(imageLabel)
         pickClose.cardId = card.id
         pickCopy.cardId = card.id
         pickEdit.cardId = card.id
@@ -465,11 +479,13 @@ private final class CaptureBarContentView: NSView {
         )
 
         pill.isHidden = isDetail || compressing
+        // Never wider than the card: a long message truncates; the hover card shows it in full.
         pillLabel.sizeToFit()
-        let pillWidth = pillLabel.frame.width + 12
+        let labelWidth = min(pillLabel.frame.width, max(0, width - 16 - 12))
+        let pillWidth = labelWidth + 12
         let pillHeight = pillLabel.frame.height + 4
         pill.frame = NSRect(x: width - 8 - pillWidth, y: 8, width: pillWidth, height: pillHeight)
-        pillLabel.frame = NSRect(x: 6, y: 2, width: pillLabel.frame.width, height: pillLabel.frame.height)
+        pillLabel.frame = NSRect(x: 6, y: 2, width: labelWidth, height: pillLabel.frame.height)
 
         // The detail card keeps its size and stays anchored to the card's corner while the panel animates.
         let size = CaptureBarMetrics.detailSize
@@ -538,6 +554,20 @@ private final class CaptureBarPanel: NSPanel {
         content.owner = self
         contentView = content
         content.render(card, hovered: false)
+        updateOpacity()
+    }
+
+    /// Older cards rest at 0.85 opacity, as in the approved mock; a hovered card is opaque.
+    private func updateOpacity() {
+        alphaValue = card.index > 0 && !hovered ? 0.85 : 1
+    }
+
+    /// Gives keyboard focus back. `resignKey()` is only AppKit's notification hook and does
+    /// not do this; ordering the panel out and back (it can no longer become key) does.
+    private func giveUpKey() {
+        guard isKeyWindow else { return }
+        orderOut(nil)
+        orderFrontRegardless()
     }
 
     required init?(coder: NSCoder) {
@@ -550,6 +580,7 @@ private final class CaptureBarPanel: NSPanel {
     func apply(_ card: CaptureBarCard) {
         self.card = card
         content.render(card, hovered: hovered)
+        updateOpacity()
     }
 
     func setHovered(_ on: Bool) {
@@ -557,11 +588,12 @@ private final class CaptureBarPanel: NSPanel {
         hovered = on
         hoverKeysEnabled = on
         content.render(card, hovered: on)
+        updateOpacity()
         CaptureBarController.shared.send(card.id, on ? "hover-enter" : "hover-leave")
         if on {
             makeKey()
         } else {
-            resignKey()
+            giveUpKey()
         }
         CaptureBarController.shared.relayoutAll()
     }
@@ -569,9 +601,7 @@ private final class CaptureBarPanel: NSPanel {
     func prepareForClose() {
         hovered = false
         hoverKeysEnabled = false
-        if isKeyWindow {
-            resignKey()
-        }
+        giveUpKey()
     }
 
     func presentMenu(event: NSEvent) {

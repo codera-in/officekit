@@ -179,6 +179,8 @@ struct MacOSGlobalLogicTests {
         require(!globalPasteboardShouldCapture(types: ["public.utf8-plain-text"], frontmostBundleID: "com.1password.1password", skipBundleIDs: skip), "Skip-listed apps are skipped")
         require(!globalPasteboardShouldCapture(types: ["public.utf8-plain-text"], frontmostBundleID: "COM.1PASSWORD.1PASSWORD", skipBundleIDs: skip), "Skip-listed apps match ignoring case")
         require(globalPasteboardShouldCapture(types: [], frontmostBundleID: nil, skipBundleIDs: skip), "An unknown frontmost app is captured")
+        require(!globalPasteboardShouldCapture(types: ["public.utf8-plain-text", "app.officekit.capture-bar"], frontmostBundleID: nil, skipBundleIDs: skip), "The capture bar's trimmed text is not recorded a second time")
+        require(!globalPasteboardShouldCapture(types: ["public.png", "app.officekit.capture-bar"], frontmostBundleID: nil, skipBundleIDs: skip), "The capture bar's compressed image is not recorded")
 
         // Keyword buffer and matcher
         let start = Date(timeIntervalSince1970: 1_000)

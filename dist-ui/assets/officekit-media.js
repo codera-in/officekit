@@ -958,6 +958,8 @@
     if (!toggle) return;
     const statusNode = $('clipboard-status');
     const bypass = $('clipboard-bypass');
+    // Shown next to the switch only while the capture bar's native watcher owns clipboard images.
+    const captureNote = $('clipboard-capture-note');
     const enabledKey = 'officekit.media.clipboardAutomation';
     toggle.checked = localStorage.getItem(enabledKey) === 'true';
     const readRevision = () => window.__TAURI__?.core?.invoke('media_clipboard_revision');
@@ -966,7 +968,9 @@
       clipboardProcessing = true;
       try {
         // The screenshot capture bar's native watcher handles clipboard images while it is on.
-        if (await window.__TAURI__?.core?.invoke('capture_bar_owns_clipboard').catch(() => false)) { clipboardRevision = null; return; }
+        const capturesClipboard = await window.__TAURI__?.core?.invoke('capture_bar_owns_clipboard').catch(() => false);
+        captureNote.hidden = !capturesClipboard;
+        if (capturesClipboard) { clipboardRevision = null; return; }
         const revision = await readRevision();
         if (clipboardRevision === null) { clipboardRevision = revision; return; }
         if (revision === clipboardRevision) return;
@@ -985,6 +989,7 @@
     };
     toggle.addEventListener('change', async () => {
       localStorage.setItem(enabledKey, String(toggle.checked));
+      if (!toggle.checked) captureNote.hidden = true;
       bypassClipboardOnce = false;
       clipboardRevision = toggle.checked ? await readRevision().catch(() => null) : null;
       officekitOutcome.show(statusNode, { state: 'info', text: toggle.checked ? 'Monitoring is on. Only changed clipboard images are read; text is ignored.' : 'Monitoring is off. Clipboard contents are not read.' });

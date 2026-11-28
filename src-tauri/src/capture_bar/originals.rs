@@ -43,6 +43,8 @@ pub trait Fs {
     fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn remove(&self, path: &Path) -> io::Result<()>;
+    /// Gives `to` the permissions and extended attributes of `from` (best effort).
+    fn copy_metadata(&self, _from: &Path, _to: &Path) {}
 }
 
 pub struct RealFs;
@@ -67,6 +69,83 @@ impl Fs for RealFs {
 
     fn remove(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
+    }
+
+    fn copy_metadata(&self, from: &Path, to: &Path) {
+        copy_metadata(from, to);
+    }
+}
+
+/// Largest single extended attribute value copied (Finder tags and the screen-capture flag
+/// are a few hundred bytes).
+const MAX_XATTR_BYTES: usize = 64 * 1024;
+
+/// Copies the permissions and extended attributes of `from` onto `to`, except OfficeKit's own
+/// marker (callers set it afterwards). A replaced screenshot keeps its mode, its macOS
+/// screen-capture flag and its Finder tags. Best effort: a failure leaves `to` as it is.
+pub fn copy_metadata(from: &Path, to: &Path) {
+    if let Ok(metadata) = fs::metadata(from) {
+        let _ = fs::set_permissions(to, metadata.permissions());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let (Ok(c_from), Ok(c_to)) = (
+            CString::new(from.as_os_str().as_bytes()),
+            CString::new(to.as_os_str().as_bytes()),
+        ) else {
+            return;
+        };
+        for name in xattr_names(from) {
+            if name == MARKER_XATTR {
+                continue;
+            }
+            let Ok(c_name) = CString::new(name) else {
+                continue;
+            };
+            // SAFETY: valid NUL-terminated strings; a null buffer with size 0 asks for the length.
+            let length = unsafe {
+                libc::getxattr(
+                    c_from.as_ptr(),
+                    c_name.as_ptr(),
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                )
+            };
+            if length < 0 || length as usize > MAX_XATTR_BYTES {
+                continue;
+            }
+            let mut value = vec![0u8; length as usize];
+            // SAFETY: `value` has exactly `value.len()` writable bytes, as passed in `size`.
+            let read = unsafe {
+                libc::getxattr(
+                    c_from.as_ptr(),
+                    c_name.as_ptr(),
+                    value.as_mut_ptr().cast(),
+                    value.len(),
+                    0,
+                    0,
+                )
+            };
+            if read < 0 {
+                continue;
+            }
+            value.truncate(read as usize);
+            // SAFETY: valid strings, and `value` is a live buffer of `value.len()` bytes.
+            unsafe {
+                libc::setxattr(
+                    c_to.as_ptr(),
+                    c_name.as_ptr(),
+                    value.as_ptr().cast(),
+                    value.len(),
+                    0,
+                    0,
+                );
+            }
+        }
     }
 }
 
@@ -102,10 +181,14 @@ pub fn replace_verified(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or(CaptureError::Io)?;
-    let temporary = dir.join(format!(".{name}.officekit-tmp"));
+    // Unique per call: a failed write only ever removes its own temporary file (CR-1).
+    let temporary = dir.join(format!(".{name}.{}.officekit-tmp", Uuid::new_v4().simple()));
     if fs.write_new(&temporary, bytes).is_err() {
         let _ = fs.remove(&temporary);
         return Err(CaptureError::Io);
+    }
+    if target.exists() {
+        fs.copy_metadata(target, &temporary);
     }
     if fs.rename(&temporary, target).is_err() {
         let _ = fs.remove(&temporary);
@@ -335,6 +418,80 @@ mod tests {
         assert_eq!(result, Err(CaptureError::Io));
         assert_eq!(fs::read(&target).unwrap(), b"original bytes");
         assert_eq!(entry_names(&dir), vec!["shot.png".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_write_does_not_remove_another_jobs_temporary_file() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+        // A temporary file another job is still writing for the same target.
+        let other = dir.join(".shot.png.0000.officekit-tmp");
+        fs::write(&other, b"in flight").unwrap();
+
+        let result = replace_verified(&target, b"smaller", |_| true, &FailWrite);
+
+        assert_eq!(result, Err(CaptureError::Io));
+        assert_eq!(fs::read(&other).unwrap(), b"in flight");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_replaced_file_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+
+        replace_verified(&target, b"small", |_| true, &RealFs).unwrap();
+
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644, "not narrowed to the temporary file's 0600");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_replaced_file_keeps_its_extended_attributes_but_not_our_marker() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+        let c_path = CString::new(target.as_os_str().as_bytes()).unwrap();
+        let name = CString::new("com.apple.metadata:kMDItemIsScreenCapture").unwrap();
+        let value = b"1";
+        // SAFETY: valid strings and a live buffer of `value.len()` bytes.
+        let status = unsafe {
+            libc::setxattr(
+                c_path.as_ptr(),
+                name.as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+                0,
+            )
+        };
+        assert_eq!(status, 0);
+        assert!(set_marker(&target));
+        let other = dir.join("other.png");
+        fs::write(&other, b"x").unwrap();
+
+        copy_metadata(&target, &other);
+
+        let names = xattr_names(&other);
+        assert!(names
+            .iter()
+            .any(|name| name == "com.apple.metadata:kMDItemIsScreenCapture"));
+        assert!(!names.iter().any(|name| name == MARKER_XATTR));
+
+        replace_verified(&target, b"small", |_| true, &RealFs).unwrap();
+        assert!(xattr_names(&target)
+            .iter()
+            .any(|name| name == "com.apple.metadata:kMDItemIsScreenCapture"));
         let _ = fs::remove_dir_all(&dir);
     }
 

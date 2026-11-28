@@ -1,6 +1,6 @@
 # Screenshot capture bar
 
-Version: 1.1.0 · 2026-11-28 · As built: `image-optimize` gains opt-in `lossyPng` (PNG palette quantization), the folder watcher polls the folder's modification time instead of adding `notify`, the Media Toolkit clipboard loop pauses instead of being removed, HEIC conversion uses `sips`, and auto-compress refuses a file changed meanwhile. Earlier: 1.0.0 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
+Version: 1.2.0 · 2026-11-28 · Review round 1: busy-card refusal in the state machine, ordered panel events, original-based Downscale, shared clipboard skip list with clipboard history, licence pause, as-built settings list and extra hover keys (see §1a and §3). Earlier: 1.1.0 · As built: `image-optimize` gains opt-in `lossyPng` (PNG palette quantization), the folder watcher polls the folder's modification time instead of adding `notify`, the Media Toolkit clipboard loop pauses instead of being removed, HEIC conversion uses `sips`, and auto-compress refuses a file changed meanwhile. Earlier: 1.0.0 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
 
 ## 1. Problem and scope
 
@@ -17,19 +17,21 @@ No tenancy, database or hosted service: this is a single-user local desktop feat
 - **Default card (0 buttons):** only the screenshot, 220×138, in the chosen corner, with a pill "412 KB −77%" (or "Compressing…"). A 3 pt blue line counts down the auto-close. Older captures stack away from the corner at 176×110, up to 3.
 - **Hover (2 buttons):** the card grows in place, anchored to the corner, to a 300 pt detail card: image, name, format badge, "1.8 MB → 412 KB −77%", dimensions, **Copy** (primary) and **Edit**, × to dismiss, and the shortcut legend (⌘C Copy · ⌘S Save as · ⌘E Edit · ⌘K Crop · ⌘A Aggressive · ⌘Z Restore · Space Quick Look · ⌘⌫ Dismiss). The timer pauses and restarts in full on leave.
 - **Right-click (0 buttons, native menu):** Dismiss, Restore original, Quick Look, Compare with original · File: Save as…, Copy to clipboard, Show in Finder · Edit: Open in Screenshot Editor, Crop and resize… · Transform: Aggressive optimisation, Downscale ›, Compression ›, Convert to ›, Fit under size › · Advanced: Strip metadata, Run pipeline › (hidden with no image pipelines) · Capture bar settings….
-- **Settings (0 buttons):** a Capture bar section in the Screenshot tool with switches (Show the capture bar, OfficeKit capture shortcut, macOS screenshots, Images copied to the clipboard, Trim copied text) and selects (Auto-compress, Close the preview after 6/3/10 s/Never, Keep originals 7/1/30 days), plus a corner segment. Every change saves immediately.
+- **Settings (0 buttons):** a Capture bar section in the Screenshot tool with switches (Show the capture bar, OfficeKit capture shortcut, macOS screenshots, Images copied to the clipboard, Trim copied text) and selects (Auto-compress, Close the preview after 6/3/10 s/Never, Keep originals 7/1/30 days), plus a corner segment. Every change saves immediately. As built (1.2.0, accepted in review): the Auto-compress select lists "Compress, keep format", one "Compress and convert to JPEG / WebP / AVIF / HEIC" entry per format (no PNG entry, which would repeat "keep format"), one "Run pipeline: <name>" entry per saved image pipeline (owner: "Run a saved pipeline"), and "Off — just show the preview", in place of the mock's single "Compress and convert to…" plus a follow-up picker. The shortcut row's hint names the shortcut chosen on the same screen. With the bar off, every other row dims. The section is hidden off macOS.
+- **Extra hover keys (owner, 2026-11-28: "Keep them"):** ⌘F Show in Finder and ⌘1/⌘2/⌘3 Convert to JPEG/WebP/AVIF, beside the legend's keys. Older cards rest at 0.85 opacity. A failed or "Already optimal" card's pill truncates to the card width; the hover card shows the full message.
 - Sharing (AirDrop, Dropshare, Shortcuts) is deliberately left out.
 
 ## 2. Components
 
 ```
-macOS sources                     Rust  src-tauri/src/capture_bar.rs              Python sidecar (unchanged)
+macOS sources                     Rust  src-tauri/src/capture_bar/ (module)       Python sidecar (unchanged)
 ─────────────                     ─────────────────────────────────              ───────────────────────────
-OfficeKit shortcut ─┐             CaptureBarRuntime                               POST /api/file-selections
-Screenshot folder ──┼─► Capture ─►  settings (capture-bar.json)                    POST /api/media-jobs
-  (FSEvents)        │   events      CardStack  ── step(now, event) ─► effects      GET  /api/media-jobs/{id}
-Clipboard watcher ──┘               originals store (App Support, 0600, 7 days)    GET  /api/media-artifacts/{id}
-  (changeCount, 500 ms)             media client (Sidecar::request)
+OfficeKit shortcut ─┐             runtime.rs  CaptureBarRuntime                   POST   /api/file-selections
+Screenshot folder ──┼─► Capture ─►  settings.rs (capture-bar.json)                 POST   /api/media-jobs
+  (mtime poll 400 ms)│  events      stack.rs CardStack ── step(now, event) ─► fx   GET    /api/media-jobs/{id}
+Clipboard watcher ──┘               originals.rs (App Support, 0600, 7 days)       GET    /api/media-artifacts/{id}
+  (changeCount, 500 ms)             media.rs Sidecar (job client)                  DELETE /api/file-selections/{id}
+                                    sources.rs · filters.rs (pure)
                                          │  show / update / close (JSON over C FFI)
                                          ▼
                                   Swift  src-tauri/macos-capture-bar.swift
@@ -52,7 +54,11 @@ Main webview: Screenshot tool → Capture bar settings section (0 buttons); "Edi
 | Screenshot folder | Every 400 ms the folder from `com.apple.screencapture` `location` (else `~/Desktop`) is checked for a new modification time, and listed only when it changed or a file is still settling (no new dependency). Files there at start are never reported. A file counts when it is new, PNG/JPEG/HEIC/TIFF, not hidden, carries `kMDItemIsScreenCapture`, and its size is stable across two reads 250 ms apart. Location re-read on settings change and every 60 s. | Files OfficeKit writes get the xattr `app.officekit.capture-bar` and are skipped. |
 | Clipboard | One native watcher polls `NSPasteboard.changeCount` every 500 ms (pixels read only after a change). Image → private temp file → card. Plain text → trim (§5). | Items OfficeKit writes carry the pasteboard type `app.officekit.capture-bar`. |
 
-The Media Toolkit's own opt-in clipboard monitoring (JavaScript, in the main window) stays as it is, but pauses while the capture bar owns the clipboard (`capture_bar_owns_clipboard`), so one image is never compressed twice. The capture bar's watcher is native, so it also works while the window is hidden.
+The Media Toolkit's own opt-in clipboard monitoring (JavaScript, in the main window) stays as it is, but pauses while the capture bar owns the clipboard (`capture_bar_owns_clipboard`), so one image is never compressed twice; its screen then says "Copied images go to the capture bar". The capture bar's watcher is native, so it also works while the window is hidden.
+
+Clipboard history (`macos-global.swift`) is a second native pasteboard poller. The two share one skip list, `globalConcealedPasteboardTypes` in `macos-global-logic.swift`: history ignores writes carrying `app.officekit.capture-bar` (a trimmed text or a compressed image put back), and the capture bar ignores concealed, transient and auto-generated writes, which covers a clipboard-history paste and password managers. History therefore keeps what the user copied (untrimmed); what pastes next is the trimmed text.
+
+**Review round 1 changes (1.2.0):** a second action on a busy card is refused inside `stack::step` (`Working` on a `Compressing` card is a no-op), so the menu and the keys get one answer; panel events go through one ordered worker; Downscale scales the original's dimensions; each replace uses its own temporary name and keeps the user's permissions, screen-capture flag and Finder tags; the file-selection grant is released after each job; a saved settings file with out-of-range values loads the defaults; the bar takes no new captures and trims nothing while the licence is not Active (owner: "Pause it"); off macOS the runtime does not start.
 
 ## 4. Card lifecycle
 

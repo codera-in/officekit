@@ -14,11 +14,16 @@ public func officekitCaptureClipboardChangeCount() -> Int64 {
 }
 
 /// 0 = other / ours / empty, 1 = plain text only, 2 = an image (not a copied file).
+/// Concealed, transient and auto-generated writes are "other": that covers OfficeKit's own
+/// clipboard-history paste, password managers and the capture bar's marker, through the one
+/// list the clipboard-history watcher uses (`globalConcealedPasteboardTypes`).
 @_cdecl("officekit_capture_clipboard_kind")
 public func officekitCaptureClipboardKind() -> Int32 {
     let pasteboard = NSPasteboard.general
     guard let types = pasteboard.types, !types.isEmpty else { return 0 }
-    if types.contains(captureBarMarkerType) || types.contains(.fileURL) { return 0 }
+    if types.contains(where: { globalConcealedPasteboardTypes.contains($0.rawValue) }) || types.contains(.fileURL) {
+        return 0
+    }
     let rich: [NSPasteboard.PasteboardType] = [.rtf, .rtfd, .html, .pdf, .URL]
     let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff]
     if types.contains(where: { imageTypes.contains($0) }) { return 2 }

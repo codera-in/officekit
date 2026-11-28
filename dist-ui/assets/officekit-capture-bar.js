@@ -9,15 +9,22 @@
   const FOLDER_FALLBACK = 'your screenshot folder';
   const SAVE_FALLBACK = 'That change could not be saved. Nothing was changed.';
 
-  const CONVERT_FORMATS = [['jpeg', 'JPEG'], ['webp', 'WebP'], ['avif', 'AVIF'], ['png', 'PNG'], ['heic', 'HEIC']];
+  const CONVERT_FORMATS = [['jpeg', 'JPEG'], ['webp', 'WebP'], ['avif', 'AVIF'], ['heic', 'HEIC']];
   const CLOSE_OPTIONS = [[6, '6 seconds'], [3, '3 seconds'], [10, '10 seconds'], [0, 'Never — until dismissed']];
   const KEEP_OPTIONS = [[7, '7 days'], [1, '1 day'], [30, '30 days']];
   const CORNERS = [['top-left', '↖', 'Top left'], ['top-right', '↗', 'Top right'], ['bottom-left', '↙', 'Bottom left'], ['bottom-right', '↘', 'Bottom right']];
 
+  // The capture shortcut is chosen in the Screenshot screen's "Screenshot shortcut" select; its label names the key.
+  function shortcutHelp() {
+    const option = byId('screenshot-shortcut')?.selectedOptions?.[0];
+    const label = option && option.value !== '0' ? option.textContent.trim() : '';
+    return label ? `${label} opens the preview instead of the main window` : 'Your capture shortcut opens the preview instead of the main window';
+  }
+
   // Each switch's value and the partial update that changes it. Only the changed field is sent.
   const SWITCHES = {
     enabled: { label: 'Show the capture bar', help: 'A floating preview in the corner after each screenshot', read: s => s.enabled, write: v => ({ enabled: v }) },
-    shortcut: { label: 'OfficeKit capture shortcut', help: 'Opens the preview instead of the main window', read: s => s.sources.shortcut, write: v => ({ sources: { shortcut: v } }) },
+    shortcut: { label: 'OfficeKit capture shortcut', help: shortcutHelp, read: s => s.sources.shortcut, write: v => ({ sources: { shortcut: v } }) },
     folder: { label: 'macOS screenshots (⌘⇧3 / 4 / 5)', help: '', read: s => s.sources.folder, write: v => ({ sources: { folder: v } }) },
     clipboard: { label: 'Images copied to the clipboard', help: 'Compresses and puts the smaller image back on the clipboard', read: s => s.sources.clipboard, write: v => ({ sources: { clipboard: v } }) },
     trimCopiedText: { label: 'Trim copied text', help: 'Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.', read: s => s.trimCopiedText, write: v => ({ trimCopiedText: v }) },
@@ -54,14 +61,18 @@
       ['off', 'Off — just show the preview'],
     ];
     const value = autoValue(action);
+    const listed = options.some(([option]) => option === value);
     // A saved pipeline that is not in the list (its request failed, or it was deleted) still shows as the saved choice.
-    if (value.startsWith('pipeline:') && !options.some(([option]) => option === value)) options.splice(options.length - 1, 0, [value, 'Run pipeline: saved pipeline']);
+    if (value.startsWith('pipeline:') && !listed) options.splice(options.length - 1, 0, [value, 'Run pipeline: saved pipeline']);
+    // A convert choice saved before a format was dropped from the list still shows as the saved choice.
+    if (value.startsWith('convert:') && !listed) options.splice(options.length - 1, 0, [value, `Compress and convert to ${value.slice('convert:'.length).toUpperCase()}`]);
     return options;
   }
 
   function switchRow(key) {
     const spec = SWITCHES[key];
-    return `<div class="ok-gs-row" data-cb-row="${key}"><label class="ok-setup-copy" for="cb-${key}"><strong>${escapeText(spec.label)}</strong><small id="cb-${key}-help">${escapeText(spec.help)}</small></label><input id="cb-${key}" class="toggle" type="checkbox" data-cb-switch="${key}" aria-label="${escapeText(spec.label)}" aria-describedby="cb-${key}-help"></div>`;
+    const help = typeof spec.help === 'function' ? spec.help() : spec.help;
+    return `<div class="ok-gs-row" data-cb-row="${key}"><label class="ok-setup-copy" for="cb-${key}"><strong>${escapeText(spec.label)}</strong><small id="cb-${key}-help">${escapeText(help)}</small></label><input id="cb-${key}" class="toggle" type="checkbox" data-cb-switch="${key}" aria-label="${escapeText(spec.label)}" aria-describedby="cb-${key}-help"></div>`;
   }
 
   function selectRow(key, label, help, options) {
@@ -70,7 +81,7 @@
   }
 
   function rowsMarkup() {
-    const corners = CORNERS.map(([value, arrow, name]) => `<button type="button" class="ok-capture-bar-corner__option" data-cb-corner="${value}" aria-label="${name}" aria-pressed="false">${arrow}</button>`).join('');
+    const corners = CORNERS.map(([value, arrow, name]) => `<button type="button" data-cb-corner="${value}" aria-label="${name}" aria-pressed="false">${arrow}</button>`).join('');
     return [
       switchRow('enabled'),
       switchRow('shortcut'),
@@ -80,7 +91,7 @@
       selectRow('autoAction', 'Auto-compress', 'Runs as soon as the screenshot lands', autoOptions(null)),
       selectRow('closeAfterSeconds', 'Close the preview after', 'Hovering or right-clicking pauses it', CLOSE_OPTIONS.map(([value, text]) => [String(value), text])),
       selectRow('keepOriginalsDays', 'Keep originals', 'For Restore original. Stored privately in OfficeKit\'s app data', KEEP_OPTIONS.map(([value, text]) => [String(value), text])),
-      `<div class="ok-gs-row" data-cb-row="corner"><span class="ok-setup-copy"><strong id="cb-corner-label">Corner</strong></span><div class="ok-capture-bar-corner" role="group" aria-labelledby="cb-corner-label">${corners}</div></div>`,
+      `<div class="ok-gs-row" data-cb-row="corner"><span class="ok-setup-copy"><strong id="cb-corner-label">Corner</strong></span><div class="ok-segmented" role="group" aria-labelledby="cb-corner-label">${corners}</div></div>`,
     ].join('');
   }
 
@@ -108,11 +119,11 @@
     if (!settings) return;
     const on = settings.enabled === true;
     byId('cb-folder-help').textContent = `Watches ${state.folder} (from Screenshot.app › Options › Save to)`;
+    byId('cb-shortcut-help').textContent = shortcutHelp();
     for (const key of SWITCH_KEYS) {
       const input = byId(`cb-${key}`);
       input.checked = SWITCHES[key].read(settings) === true;
       input.disabled = !on && key !== 'enabled';
-      input.closest('[data-cb-row]').classList.toggle('is-off', !on && key !== 'enabled');
     }
     const auto = byId('cb-autoAction');
     auto.innerHTML = autoOptions(settings.autoAction).map(([value, text]) => `<option value="${escapeText(value)}">${escapeText(text)}</option>`).join('');
@@ -126,6 +137,8 @@
       button.setAttribute('aria-pressed', String(button.dataset.cbCorner === settings.corner));
       button.disabled = !on;
     }
+    // Every row except the master switch dims while the bar is off.
+    for (const row of section().querySelectorAll('[data-cb-row]')) row.classList.toggle('is-off', !on && row.dataset.cbRow !== 'enabled');
   }
 
   // Shows the new value at once, saves it, then takes the saved settings back. A failed save restores the last saved values.
@@ -203,6 +216,7 @@
     rows.innerHTML = rowsMarkup();
     root.addEventListener('change', onChange);
     root.addEventListener('click', onClick);
+    byId('screenshot-shortcut')?.addEventListener('change', () => { if (byId('cb-shortcut-help')) byId('cb-shortcut-help').textContent = shortcutHelp(); });
     global.document.addEventListener('officekit:tab-shown', () => { if (visible()) load(); });
     if (visible()) load();
   }

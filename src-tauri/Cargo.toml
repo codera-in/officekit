@@ -38,7 +38,7 @@ objc2-app-kit = { version = "=0.3.2", features = ["NSPasteboard", "NSWorkspace"]
 objc2-foundation = { version = "=0.3.2", features = ["NSString"] }
 fluidaudio-rs = { path = "vendor/fluidaudio-rs", default-features = false, features = ["asr"] }
 security-framework = "3.7"
-libc = "0.2"
+libc = "=0.2.190"
 whisper-rs = { version = "=0.16.0", features = ["metal"] }
 
 [patch.crates-io]

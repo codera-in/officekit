@@ -1,11 +1,15 @@
 # Version history
 
+| 2026-11-28 | docs/PRD.md | 1.0.41 → 1.0.42 | Capture bar AC-1/5/7: owner decisions on licence pause, extra hover keys, larger converted results; busy-card refusal; concealed clipboard writes skipped. |
+| 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.1.0 → 1.2.0 | Review round 1: module diagram, as-built settings list, extra keys, shared clipboard skip list with history, licence pause. |
+| 2026-11-28 | docs/ARCHITECTURE.md | 1.2.0 → 1.2.1 | Capture bar ADR corrected to the module, folder polling and the paused JS clipboard loop. |
+| 2026-11-28 | docs/TESTING.md | 1.12.420 → 1.12.421 | Capture bar: shared operations fixture, job-client stub tests, routing spec, coverage note, checklist 9–13. |
+| 2026-11-28 | DESIGN_SYSTEM.md | 1.9.25 → 1.9.26 | Floating capture card rules. |
 | 2026-11-28 | docs/lld/screenshot-capture-bar.md | 1.1.0 → 1.1.1 | Simplify pass: slow work moved off the capture path, shared file-intake registration, launch-time prune removed. |
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.0.0 → 1.1.0 | As built: lossyPng PNG quantization, mtime-polled folder, clipboard loop pause, HEIC via sips, changed-file guard; approved UI recorded after the mock was removed. |
 | 2026-11-28 | docs/lld/screenshot-capture-bar.md | 1.0.0 → 1.1.0 | As-built file map changes. |
 | 2026-11-28 | API-CONTRACT.md | 1.99.0 → 1.100.0 | Capture bar native commands; `image-optimize` opt-in `lossyPng`. |
 | 2026-11-28 | docs/TESTING.md | 1.12.419 → 1.12.420 | Screenshot capture bar tests and installed-Mac checklist. |
-
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | new → 1.0.0 | Screenshot capture bar design: native panel, three sources, auto-compress with original backup, trim copied text. |
 | 2026-11-28 | docs/lld/screenshot-capture-bar.md | new → 1.0.0 | File-by-file plan, interfaces, test hooks and checkpoint commits for the capture bar. |
 | 2026-11-28 | docs/ARCHITECTURE.md | 1.1.9 → 1.2.0 | ADR: the screenshot capture bar is a native macOS panel (option A). |
