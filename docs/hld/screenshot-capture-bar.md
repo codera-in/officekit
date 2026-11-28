@@ -1,6 +1,6 @@
 # Screenshot capture bar
 
-Version: 1.0.0 · 2026-11-28 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
+Version: 1.1.0 · 2026-11-28 · As built: `image-optimize` gains opt-in `lossyPng` (PNG palette quantization), the folder watcher polls the folder's modification time instead of adding `notify`, the Media Toolkit clipboard loop pauses instead of being removed, HEIC conversion uses `sips`, and auto-compress refuses a file changed meanwhile. Earlier: 1.0.0 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
 
 ## 1. Problem and scope
 
@@ -11,6 +11,14 @@ In scope: a floating preview card per capture; hover detail card with Copy/Edit 
 Out of scope (v1): AirDrop, upload/Dropshare, Shortcuts, shelf, video/PDF captures, Windows/Linux.
 
 No tenancy, database or hosted service: this is a single-user local desktop feature. Settings belong to the local macOS user.
+
+## 1a. Approved UI (owner "mock approved..", 2026-11-28; the mock file was removed after approval)
+
+- **Default card (0 buttons):** only the screenshot, 220×138, in the chosen corner, with a pill "412 KB −77%" (or "Compressing…"). A 3 pt blue line counts down the auto-close. Older captures stack away from the corner at 176×110, up to 3.
+- **Hover (2 buttons):** the card grows in place, anchored to the corner, to a 300 pt detail card: image, name, format badge, "1.8 MB → 412 KB −77%", dimensions, **Copy** (primary) and **Edit**, × to dismiss, and the shortcut legend (⌘C Copy · ⌘S Save as · ⌘E Edit · ⌘K Crop · ⌘A Aggressive · ⌘Z Restore · Space Quick Look · ⌘⌫ Dismiss). The timer pauses and restarts in full on leave.
+- **Right-click (0 buttons, native menu):** Dismiss, Restore original, Quick Look, Compare with original · File: Save as…, Copy to clipboard, Show in Finder · Edit: Open in Screenshot Editor, Crop and resize… · Transform: Aggressive optimisation, Downscale ›, Compression ›, Convert to ›, Fit under size › · Advanced: Strip metadata, Run pipeline › (hidden with no image pipelines) · Capture bar settings….
+- **Settings (0 buttons):** a Capture bar section in the Screenshot tool with switches (Show the capture bar, OfficeKit capture shortcut, macOS screenshots, Images copied to the clipboard, Trim copied text) and selects (Auto-compress, Close the preview after 6/3/10 s/Never, Keep originals 7/1/30 days), plus a corner segment. Every change saves immediately.
+- Sharing (AirDrop, Dropshare, Shortcuts) is deliberately left out.
 
 ## 2. Components
 
@@ -34,17 +42,17 @@ Main webview: Screenshot tool → Capture bar settings section (0 buttons); "Edi
 
 - **Rust owns state and decisions.** Every card lives in one `CardStack` inside `CaptureBarRuntime`. Timer, hover pause, menu pause, stacking limit and dismissal are one pure function `step(stack, now, event) -> Vec<Effect>`, unit-tested at each boundary (P-001).
 - **Swift only draws and reports.** It receives a bounded `CardView` JSON (id, image path, labels, sizes, state, timer fraction, menu model) and sends back `{cardId, action}`. It never decides when to close.
-- **Media work reuses the queue.** The file is registered through the existing native `file-selections` grant (as `register_media_drop` does), then a normal typed job runs `image-optimize` / `image-convert` / `image-resize` / `image-fit-size` / `image-strip-metadata` or a saved pipeline. No new Python routes or engines.
+- **Media work reuses the queue.** The file is registered through the existing native `file-selections` grant (as `register_media_drop` does), then a normal typed job runs `image-optimize` / `image-convert` / `image-resize` / `image-fit-size` / `image-strip-metadata` or a saved pipeline's operations. No new Python routes. One engine change: PNG `image-optimize` was lossless only (a re-save that barely shrinks a screenshot), so it gains an opt-in `lossyPng` option that palette-quantizes like pngquant (256 colours at quality ≥ 82, 128 at ≥ 60, dithered, alpha kept). The Media Toolkit does not set it, so its behaviour is unchanged. HEIC output is not an `image-convert` target, so Convert to › HEIC uses macOS `sips`.
 
 ## 3. Capture sources
 
 | Source | Detection | Loop guard |
 |---|---|---|
 | OfficeKit shortcut | `screenshot_capture` keeps running `screencapture -i`. With the bar on, the capture is saved into the screenshot folder as `Screenshot YYYY-MM-DD at HH.MM.SS.png` and a card opens instead of the main window. Bar off: unchanged behaviour. | The folder watcher ignores a path the shortcut path already announced. |
-| Screenshot folder | `notify` (FSEvents) on the folder from `com.apple.screencapture` `location` (else `~/Desktop`), non-recursive. A file counts when it is new, PNG/JPEG/HEIC/TIFF, not hidden, carries `kMDItemIsScreenCapture`, and its size is stable across two reads 250 ms apart. Location re-read on settings change and every 60 s. | Files OfficeKit writes get the xattr `app.officekit.capture-bar` and are skipped. |
+| Screenshot folder | Every 400 ms the folder from `com.apple.screencapture` `location` (else `~/Desktop`) is checked for a new modification time, and listed only when it changed or a file is still settling (no new dependency). Files there at start are never reported. A file counts when it is new, PNG/JPEG/HEIC/TIFF, not hidden, carries `kMDItemIsScreenCapture`, and its size is stable across two reads 250 ms apart. Location re-read on settings change and every 60 s. | Files OfficeKit writes get the xattr `app.officekit.capture-bar` and are skipped. |
 | Clipboard | One native watcher polls `NSPasteboard.changeCount` every 500 ms (pixels read only after a change). Image → private temp file → card. Plain text → trim (§5). | Items OfficeKit writes carry the pasteboard type `app.officekit.capture-bar`. |
 
-The existing Media Toolkit "clipboard monitoring" switch and the capture bar's clipboard source become the same native watcher: the Automations toggle keeps its look and now drives the native setting; the JavaScript polling loop in `assets/officekit-media.js` is removed. This also fixes the loop skipping while the window is hidden.
+The Media Toolkit's own opt-in clipboard monitoring (JavaScript, in the main window) stays as it is, but pauses while the capture bar owns the clipboard (`capture_bar_owns_clipboard`), so one image is never compressed twice. The capture bar's watcher is native, so it also works while the window is hidden.
 
 ## 4. Card lifecycle
 
@@ -60,7 +68,7 @@ Closing a card only hides it; files and the backup stay. Card state lives in the
 ## 5. Behaviours
 
 - **Auto-compress (default):** `image-optimize` (quality 82) in the same format. A result that is not smaller is discarded and the card shows "Already optimal". Other choices: compress and convert to a format; run a saved image pipeline; off.
-- **Replace safely (P-002):** copy the original to `~/Library/Application Support/OfficeKit/capture-originals/<cardId>.<ext>` (0600) first; write the result to a sibling temp file; verify it decodes; rename over the original; set the xattr. Any failure before the rename leaves the user's file untouched and removes the temp file. The "done" xattr is set only after a verified rename (P-003).
+- **Replace safely (P-002):** copy the original to `~/Library/Application Support/OfficeKit/capture-originals/<cardId>.<ext>` (0600) first; write the result to a sibling temp file; verify it decodes; rename over the original; set the xattr. Any failure before the rename leaves the user's file untouched and removes the temp file. The "done" xattr is set only after a verified rename (P-003). Auto-compress refuses ("File changed while compressing") when the file's size no longer matches the backup, so an edit made meanwhile is never overwritten. A file over 64 MiB gets a card saying "File is over 64 MB" and is not processed.
 - **Restore original:** copies the backup back byte-identical and refreshes the card.
 - **Transforms:** each menu item runs one typed operation **on the backed-up original**, then replaces the result, so ⌘Z always returns the original. Compression submenu maps to `image-optimize` presets (Lossless / Balanced 82 / Smallest 60 adaptive); Aggressive = Smallest.
 - **Clipboard cards:** the compressed image is written back to the clipboard (with the marker) automatically; Save as writes it to a file.
@@ -70,7 +78,7 @@ Closing a card only hides it; files and the backup stay. Card state lives in the
 
 ## 6. Contract surface
 
-No new HTTP routes. New native commands (see `API-CONTRACT.md` → Screenshot capture bar):
+No new HTTP routes. New native commands (see `API-CONTRACT.md` → Native Tauri IPC commands); a fourth, `capture_bar_owns_clipboard → boolean`, lets the Media Toolkit clipboard loop pause:
 
 | Command | Input | Output | Errors |
 |---|---|---|---|

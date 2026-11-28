@@ -1,6 +1,6 @@
 # Screenshot capture bar — LLD
 
-Version: 1.0.0 · 2026-11-28 · Implements `docs/hld/screenshot-capture-bar.md` (HLD §n) and `API-CONTRACT.md` → Screenshot capture bar (C-1 `capture_bar_settings`, C-2 `capture_bar_settings_save`, C-3 `capture_bar_screenshot_folder`).
+Version: 1.1.0 · 2026-11-28 · As built — see "As-built changes" at the end. Earlier: 1.0.0 · Implements `docs/hld/screenshot-capture-bar.md` (HLD §n) and `API-CONTRACT.md` → Screenshot capture bar (C-1 `capture_bar_settings`, C-2 `capture_bar_settings_save`, C-3 `capture_bar_screenshot_folder`).
 
 ## File map
 
@@ -50,6 +50,17 @@ Swift ⇄ Rust: `CardView {id, imagePath, name, format, sizeLabel, savingLabel, 
 - `license_gate`: C-1…C-3 Paid.
 - Playwright `ui-tests/screenshot-capture-bar.spec.mjs`: section renders, toggles save via mocked invoke, button count 0.
 - Manual: `docs/TESTING.md` installed-Mac checklist.
+
+## As-built changes (1.1.0)
+
+- `src-tauri/src/capture_bar/runtime.rs` (new) holds `CaptureBarRuntime`, the effect executor, the tick, folder, clipboard and prune loops, the Swift callback and the four commands. `mod.rs` only declares the modules. Tauri commands are registered as `capture_bar::runtime::*`.
+- `src-tauri/macos-capture-clipboard.swift` (new) is a pasteboard bridge: change count, kind (plain text only / image / other), copy and set text with a change-count guard, save the image as PNG, and set the image with the marker type.
+- No `notify` dependency. `sources.rs` polls the folder's mtime every 400 ms and lists it only on change. Cargo gains `libc` (xattrs) and the `uuid` `serde` feature.
+- `officekit/engines/engine_media_models.py` and `engine_media_optimizer.py`: `image-optimize` option `lossyPng` (strict bool) quantizes PNG input. Tests: `tests/test_media_optimizer_unittest.py` (`lossy_png` cases) and `tests/test_capture_bar_ops_unittest.py` (every operation `media.rs` sends validates).
+- `assets/officekit-media.js`: the clipboard loop skips while `capture_bar_owns_clipboard` is true (row 14 changed from "remove the loop").
+- `assets/officekit-capture-bar.js` (new) holds the settings section (row 15). `index.html` listens for `capture-bar-edit` (loads the capture into the editor; Crop selects the crop tool) and `capture-bar-settings`.
+- `src-tauri/src/license_gate.rs`: the classification test now scans module folders too, so commands under `src/capture_bar/` are covered.
+- `CaptureError`: `TooLarge` shows on a card for files over 64 MiB; `Changed` stops auto-compress from overwriting a file edited meanwhile. `FolderUnavailable` was dropped.
 
 ## Checkpoint commits
 

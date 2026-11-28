@@ -40,7 +40,7 @@ Owner-approved direction (Option A): native window drops and macOS Finder **Open
 
 ### Screenshot capture bar acceptance
 
-Approved mock: `design/mocks/screenshot-capture-bar.html` (owner, 2026-11-28). Requirements: `review/screenshot-capture-bar/requirements.md`.
+Approved mock (owner, 2026-11-28), recorded in `docs/hld/screenshot-capture-bar.md` §1a after the mock file was removed.
 
 1. **AC-1 Sources.** A new screenshot from the OfficeKit capture shortcut, a new screenshot file in the macOS screenshot folder (from `com.apple.screencapture location`, else Desktop), or an image copied to the clipboard opens a preview. Each source has its own setting; all default off until the owner turns on the capture bar. Files and clipboard items OfficeKit itself wrote never open a second preview.
 2. **AC-2 Preview.** The default card shows only the image and a "size — saving %" pill (or "Compressing…"), in the chosen corner of the screen holding the pointer. It never takes keyboard focus or activates OfficeKit, joins all Spaces, and is excluded from screen capture. Up to 3 stack; a 4th closes the oldest.
