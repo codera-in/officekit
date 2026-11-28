@@ -1,5 +1,14 @@
 # Version history
 
+| 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.0.0 → 1.1.0 | As built: lossyPng PNG quantization, mtime-polled folder, clipboard loop pause, HEIC via sips, changed-file guard; approved UI recorded after the mock was removed. |
+| 2026-11-28 | docs/lld/screenshot-capture-bar.md | 1.0.0 → 1.1.0 | As-built file map changes. |
+| 2026-11-28 | API-CONTRACT.md | 1.99.0 → 1.100.0 | Capture bar native commands; `image-optimize` opt-in `lossyPng`. |
+| 2026-11-28 | docs/TESTING.md | 1.12.419 → 1.12.420 | Screenshot capture bar tests and installed-Mac checklist. |
+
+| 2026-11-28 | docs/hld/screenshot-capture-bar.md | new → 1.0.0 | Screenshot capture bar design: native panel, three sources, auto-compress with original backup, trim copied text. |
+| 2026-11-28 | docs/lld/screenshot-capture-bar.md | new → 1.0.0 | File-by-file plan, interfaces, test hooks and checkpoint commits for the capture bar. |
+| 2026-11-28 | docs/ARCHITECTURE.md | 1.1.9 → 1.2.0 | ADR: the screenshot capture bar is a native macOS panel (option A). |
+
 | 2026-11-21 | DESIGN_SYSTEM.md | 1.9.19 → 1.9.20 | Deactivate this Mac: text link in the licence details and a confirm step (approved mock). |
 | 2026-11-21 | API-CONTRACT.md | 1.95.0 → 1.96.0 | Native `license_deactivate` command frees this Mac's seat, then locks. |
 | 2026-11-20 | DESIGN_SYSTEM.md | 1.9.18 → 1.9.19 | Activated chip opens a licence-details dialog instead of the activation form (approved mock). |
