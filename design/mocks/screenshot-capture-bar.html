@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screenshot capture bar</title>
+<style>
+:root{--bg:#eef1f6;--ink:#1d2330;--mute:#5b6476;--panel:#1c1c22;--panel2:#26262e;--line:#ffffff1a;--txt:#f1f1f4;--sub:#a3a3ad;--acc:#4f8cff;--ok:#38c172;--card:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;padding:32px 16px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 6px}p{margin:0 0 10px;color:var(--mute);max-width:860px}
+.wrap{max-width:1120px;margin:0 auto}
+.frame{background:var(--card);border:1px solid #d6dbe4;border-radius:14px;padding:18px;margin:22px 0;box-shadow:0 2px 10px #0000000d}
+.cap{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#6b7385;border-radius:6px;padding:2px 8px;margin-bottom:8px}
+.cap.after{background:#2f7d4f}
+.count{float:right;font-size:12px;color:var(--mute);background:#f1f3f7;border-radius:6px;padding:2px 8px}
+/* desktop */
+.desk{position:relative;height:460px;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,#3a4a6b,#6a4f7a 55%,#c27a68);border:1px solid #00000022}
+.menubar{height:24px;background:#ffffff30;backdrop-filter:blur(8px);display:flex;align-items:center;gap:16px;padding:0 12px;font-size:12px;color:#fff}
+.appwin{position:absolute;left:40px;top:54px;width:520px;height:300px;border-radius:10px;background:#f7f7f9;box-shadow:0 10px 30px #0004;padding:14px;color:#333;font-size:12px}
+.appwin .dots{display:flex;gap:6px;margin-bottom:12px}.appwin .dots i{width:11px;height:11px;border-radius:50%;background:#ff5f57}.appwin .dots i:nth-child(2){background:#febc2e}.appwin .dots i:nth-child(3){background:#28c840}
+.ln{height:9px;border-radius:4px;background:#dfe2e8;margin:8px 0}
+/* capture bar card */
+.stack{position:absolute;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.cb{width:300px;background:var(--panel);color:var(--txt);border:1px solid #ffffff22;border-radius:12px;box-shadow:0 14px 40px #0007;overflow:hidden;font-size:12px}
+.cb.mini{width:300px;opacity:.82}
+.cb .row{display:flex;gap:10px;padding:10px;align-items:center}
+.thumb{width:64px;height:44px;border-radius:6px;background:linear-gradient(135deg,#dfe7f5,#b7c6e6);flex:none;position:relative;overflow:hidden}
+.thumb:after{content:"";position:absolute;left:8px;top:8px;right:16px;height:6px;border-radius:3px;background:#7c8db5;box-shadow:0 10px 0 #9fb0d6,0 20px 0 #9fb0d6}
+.meta{flex:1;min-width:0}.name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.size{color:var(--sub);margin-top:2px}.size b{color:var(--ok);font-weight:600}
+.badge{font-size:10px;font-weight:700;border:1px solid #ffffff33;border-radius:4px;padding:0 4px;color:#cfd2da;margin-left:4px}
+.x{background:none;border:0;color:#8c8c96;font-size:15px;cursor:pointer;padding:2px 4px;align-self:flex-start}
+.acts{display:flex;gap:6px;padding:0 10px 10px}
+.btn{font:inherit;font-size:12px;border-radius:7px;padding:5px 10px;border:1px solid #ffffff26;background:var(--panel2);color:var(--txt);cursor:pointer}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.keys{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 10px;border-top:1px solid var(--line);color:var(--sub);font-size:11px}
+kbd{font:11px -apple-system,system-ui;background:#ffffff14;border:1px solid #ffffff22;border-radius:4px;padding:0 4px;color:#e3e3e8}
+/* preview-only resting card */
+.pv{position:relative;width:220px;height:138px;border-radius:10px;overflow:hidden;border:1px solid #ffffff55;box-shadow:0 14px 40px #0007;background:linear-gradient(135deg,#eef2fa,#c3d0ea)}
+.pv.sm{width:176px;height:110px;opacity:.85}
+.pv .shot{position:absolute;inset:14px 18px;border-radius:6px;background:#fff;box-shadow:0 1px 4px #0002}
+.pv .shot:before{content:"";position:absolute;left:10px;top:12px;width:60%;height:8px;border-radius:4px;background:#7c8db5;box-shadow:0 16px 0 #b6c3df,0 32px 0 #b6c3df,0 48px 0 #d5dcec}
+.pv .pill{position:absolute;right:8px;bottom:8px;font-size:11px;font-weight:700;color:#fff;background:#1c1c22d9;border-radius:6px;padding:2px 6px}
+.pv .pill b{color:#5fe39a}
+.pv .timer{position:absolute;left:0;bottom:0;height:3px;width:58%;background:var(--acc)}
+.pv .spin{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#1c1c22b3;color:#fff;font-size:12px;font-weight:600;text-shadow:0 1px 2px #000}
+.cb .big{width:100%;height:150px;border-radius:8px;margin-bottom:8px}
+.progress{height:3px;background:#ffffff14}.progress i{display:block;height:100%;width:62%;background:var(--acc)}
+/* menu */
+.menu{position:absolute;width:268px;background:#2a2a31f2;color:var(--txt);border:1px solid #ffffff22;border-radius:9px;box-shadow:0 18px 44px #0009;padding:5px;font-size:12.5px}
+.mi{display:flex;justify-content:space-between;align-items:center;padding:3px 10px;border-radius:5px}
+.mi span:last-child{color:#8f8f99;font-size:11.5px}.mi.hl{background:var(--acc)}.mi.hl span:last-child{color:#fff}
+.sep{height:1px;background:var(--line);margin:4px 6px}.sec{color:#7d7d87;font-size:11px;font-weight:600;padding:3px 10px 1px}
+.sub{position:absolute;width:190px}
+/* settings */
+.win{border:1px solid #d6dbe4;border-radius:10px;overflow:hidden}
+.wtitle{background:#f4f5f8;border-bottom:1px solid #e3e6ec;padding:8px 14px;font-weight:600;font-size:13px}
+.wbody{padding:16px 20px;display:grid;gap:14px;max-width:720px}
+.set{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid #eef0f4;padding-bottom:12px}
+.set:last-child{border:0}.set small{display:block;color:var(--mute);font-size:12px}
+.tog{width:34px;height:20px;border-radius:10px;background:#34c759;position:relative;flex:none}.tog:after{content:"";position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003}
+.tog.off{background:#d0d4dc}.tog.off:after{right:auto;left:2px}
+.seg{display:inline-flex;border:1px solid #cfd5df;border-radius:7px;overflow:hidden;font-size:12px;flex:none}
+.seg span{padding:4px 10px;border-right:1px solid #cfd5df}.seg span:last-child{border:0}.seg span.on{background:#1d2330;color:#fff}
+select{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid #cfd5df;background:#fff}
+.notes{background:#f7f8fb;border:1px dashed #cfd5df;border-radius:10px;padding:12px 16px;color:var(--mute);font-size:13px}
+.notes li{margin:3px 0}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px}
+.flow div{background:#f4f6fa;border:1px solid #e1e5ec;border-radius:8px;padding:10px;font-size:12.5px}
+.flow b{display:block;margin-bottom:2px;color:var(--ink)}
+@media (max-width:760px){.flow{grid-template-columns:1fr 1fr}.appwin{width:70%}}
+</style></head>
+<body><div class="wrap">
+<h1>Screenshot capture bar</h1>
+<p>A floating bar (like the third-party app's) that appears in the bottom-right corner after every screenshot. It shows the auto-compressed result, gives one-key shortcuts while you hover it, and has a right-click menu for Save, Convert, Downscale, Fit under size and pipelines. The bar never takes keyboard focus from the app you're in.</p>
+
+<div class="flow">
+  <div><b>1 · Intercept</b>OfficeKit shortcut, new file in the macOS screenshot folder, or an image copied to the clipboard.</div>
+  <div><b>2 · Auto-compress</b>Same format, lossy-optimised in place. The original goes to a 7-day backup.</div>
+  <div><b>3 · Preview appears</b>Just the image, in the corner, without taking focus. It closes by itself after 6 s; hovering pauses the timer.</div>
+  <div><b>4 · Act</b>Hover to see details, buttons and shortcuts. Right-click for the full menu. Drag the preview to drop the file anywhere.</div>
+</div>
+
+<!-- BEFORE -->
+<div class="frame">
+  <span class="cap">Before</span><span class="count">Buttons: 0</span>
+  <h2>Today: capture opens the full app</h2>
+  <p>The OfficeKit shortcut runs <code>screencapture -i</code>, then brings the main window to the front with the Screenshot Editor. ⌘⇧3/4/5 screenshots and copied images get nothing. No compression, and you leave the app you were working in.</p>
+  <div class="desk"><div class="menubar"> Finder &nbsp; File &nbsp; Edit</div>
+    <div class="appwin" style="left:120px;top:60px;width:640px;height:360px"><div class="dots"><i></i><i></i><i></i></div><b>OfficeKit — Screenshot Editor</b><div class="ln" style="width:90%"></div><div style="height:220px;background:#e4e8ef;border-radius:8px;margin-top:10px"></div></div>
+  </div>
+</div>
+
+<!-- AFTER A: resting card -->
+<div class="frame">
+  <span class="cap after">After · default (not hovered)</span><span class="count">Buttons: 0/3</span>
+  <h2>Default: just the preview, then it closes itself</h2>
+  <p>Only the screenshot appears, with a small pill showing the size saved. The blue line along the bottom counts down; at 6 s the preview fades out (the compressed file is already saved). While compressing, the preview shows "Compressing…" instead of the pill. A newer capture pushes older ones up, smaller, up to 3, and each has its own timer.</p>
+  <div class="desk"><div class="menubar"> Slack &nbsp; File &nbsp; Edit &nbsp; View</div>
+    <div class="appwin"><div class="dots"><i></i><i></i><i></i></div><b>Slack — #design</b><div class="ln" style="width:80%"></div><div class="ln" style="width:60%"></div><div class="ln" style="width:72%"></div></div>
+    <div class="stack">
+      <div class="pv sm"><div class="shot"></div><div class="pill">412 KB <b>−77%</b></div><div class="timer" style="width:20%"></div></div>
+      <div class="pv"><div class="shot"></div><div class="spin">Compressing…</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- AFTER B: hovered -->
+<div class="frame">
+  <span class="cap after">After · hovered</span><span class="count">Buttons: 2/3</span>
+  <h2>Hover: the preview turns into the detail card</h2>
+  <p>Moving the pointer onto the preview grows it in place (anchored to the corner, so nothing jumps under the pointer) to show the name, sizes, Copy and Edit, and the shortcuts. The auto-close timer pauses; when the pointer leaves, it shrinks back to the preview and the timer restarts. The shortcut keys work only while hovering, so typing in your app is not intercepted. You can drag the image straight into Slack, Mail or Finder.</p>
+  <div class="desk"><div class="menubar"> Slack &nbsp; File &nbsp; Edit &nbsp; View</div>
+    <div class="appwin"><div class="dots"><i></i><i></i><i></i></div><b>Slack — #design</b><div class="ln" style="width:80%"></div><div class="ln" style="width:60%"></div></div>
+    <div class="stack">
+      <div class="cb" style="outline:2px solid var(--acc)"><div style="padding:10px 10px 0"><div class="pv big" style="box-shadow:none;border-color:#ffffff22"><div class="shot"></div></div></div><div class="row" style="padding-top:0"><div class="meta"><div class="name">Screenshot 2026-11-28 at 10.41.png</div><div class="size"><span class="badge" style="margin:0 4px 0 0">PNG</span>1.8 MB → 412 KB <b>−77%</b></div><div class="size">2880 × 1800 · metadata stripped</div></div><span class="x">×</span></div>
+        <div class="acts"><button class="btn primary">Copy</button><button class="btn">Edit</button></div>
+        <div class="keys"><span><kbd>⌘C</kbd> Copy</span><span><kbd>⌘S</kbd> Save as</span><span><kbd>⌘E</kbd> Edit</span><span><kbd>⌘K</kbd> Crop</span><span><kbd>⌘A</kbd> Aggressive</span><span><kbd>⌘Z</kbd> Restore</span><span><kbd>Space</kbd> Quick Look</span><span><kbd>⌘⌫</kbd> Dismiss</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AFTER C: context menu (native NSMenu) -->
+<div class="frame">
+  <span class="cap after">After · right-click menu</span><span class="count">Buttons: 0/3 (menu is a native NSMenu, not counted)</span>
+  <h2>Right-click the preview: context menu</h2>
+  <p>Right-clicking the preview (hovered or not) opens the menu and pauses the timer until the menu closes. It's a native macOS menu with the same groups as a third-party media app. Each Transform item runs one existing media operation (compress, resize, convert, fit-to-size, strip metadata) on the original and replaces the card's result, so ⌘Z still restores the original. <b>Run pipeline</b> lists your saved media pipelines. Sharing (AirDrop, Dropshare, Shortcuts) is left for later.</p>
+  <div class="desk" style="height:620px"><div class="menubar"> Slack &nbsp; File &nbsp; Edit &nbsp; View</div>
+    <div class="appwin" style="width:380px"><div class="dots"><i></i><i></i><i></i></div><b>Slack — #design</b><div class="ln" style="width:80%"></div></div>
+    <div class="stack"><div class="pv"><div class="shot"></div><div class="pill">412 KB <b>−77%</b></div></div></div>
+    <div class="menu" style="right:60px;top:34px">
+      <div class="mi"><span>Dismiss</span><span>⌘⌫</span></div>
+      <div class="mi"><span>Restore original</span><span>⌘Z</span></div>
+      <div class="sep"></div>
+      <div class="mi"><span>Quick Look</span><span>Space</span></div>
+      <div class="mi"><span>Compare with original</span><span>⌘D</span></div>
+      <div class="sep"></div><div class="sec">File</div>
+      <div class="mi"><span>Save as…</span><span>⌘S</span></div>
+      <div class="mi"><span>Copy to clipboard</span><span>⌘C</span></div>
+      <div class="mi"><span>Show in Finder</span><span>⌘F</span></div>
+      <div class="sep"></div><div class="sec">Edit</div>
+      <div class="mi"><span>Open in Screenshot Editor</span><span>⌘E</span></div>
+      <div class="mi"><span>Crop and resize…</span><span>⌘K</span></div>
+      <div class="sep"></div><div class="sec">Transform</div>
+      <div class="mi"><span>Aggressive optimisation</span><span>⌘A</span></div>
+      <div class="mi"><span>Downscale</span><span>›</span></div>
+      <div class="mi"><span>Compression</span><span>›</span></div>
+      <div class="mi hl"><span>Convert to</span><span>›</span></div>
+      <div class="mi"><span>Fit under size</span><span>›</span></div>
+      <div class="sep"></div><div class="sec">Advanced</div>
+      <div class="mi"><span>Strip metadata</span><span></span></div>
+      <div class="mi"><span>Run pipeline</span><span>›</span></div>
+      <div class="sep"></div>
+      <div class="mi"><span>Capture bar settings…</span><span>⌘,</span></div>
+    </div>
+    <div class="menu sub" style="right:330px;top:350px">
+      <div class="mi"><span>PNG</span><span>✓ current</span></div>
+      <div class="mi hl"><span>JPEG</span><span>⌘1</span></div>
+      <div class="mi"><span>WebP</span><span>⌘2</span></div>
+      <div class="mi"><span>AVIF</span><span>⌘3</span></div>
+      <div class="mi"><span>HEIC</span><span></span></div>
+      <div class="mi"><span>PDF</span><span></span></div>
+    </div>
+  </div>
+  <p style="margin-top:10px">Submenus: <b>Downscale</b> 75 / 50 / 25 % · <b>Compression</b> Lossless / Balanced (default) / Smallest · <b>Fit under size</b> 500 KB / 1 MB / 2 MB / 5 MB / 10 MB · <b>Run pipeline</b> → saved pipelines.</p>
+</div>
+
+<!-- AFTER D: settings -->
+<div class="frame">
+  <span class="cap after">After · settings</span><span class="count">Buttons: 0/3</span>
+  <h2>Screenshot tool → Capture bar settings</h2>
+  <p>A new section in the existing Screenshot tool. Everything saves when you change it, so there is no Save button. The screenshot folder comes from the macOS setting and is shown here, not chosen here.</p>
+  <div class="win"><div class="wtitle">Screenshot · Capture bar</div><div class="wbody">
+    <div class="set"><div><b>Show the capture bar</b><small>A floating card in the corner after each screenshot</small></div><span class="tog"></span></div>
+    <div class="set"><div><b>OfficeKit capture shortcut</b><small>⌃⇧4 — opens the bar instead of the main window</small></div><span class="tog"></span></div>
+    <div class="set"><div><b>macOS screenshots (⌘⇧3 / 4 / 5)</b><small>Watches ~/Desktop (from Screenshot.app › Options › Save to)</small></div><span class="tog"></span></div>
+    <div class="set"><div><b>Images copied to the clipboard</b><small>Compresses and puts the smaller image back on the clipboard</small></div><span class="tog"></span></div>
+    <div class="set" style="background:#fffbe6;margin:0 -8px;padding:8px 8px 12px;border-radius:6px"><div><b>Trim copied text</b> <span class="badge" style="color:#8a6d00;border-color:#e0c96b">NEW</span><small>Removes spaces, tabs and blank lines from the start and end of any text you copy. "  hello world \n" → "hello world". Spaces inside the text are kept.</small></div><span class="tog"></span></div>
+    <div class="set"><div><b>Auto-compress</b><small>Runs as soon as the screenshot lands</small></div><select><option>Compress, keep format</option><option>Compress and convert to…</option><option>Off — just show the bar</option></select></div>
+    <div class="set"><div><b>Close the preview after</b><small>Hovering or right-clicking pauses it</small></div><select><option>6 seconds</option><option>3 seconds</option><option>10 seconds</option><option>Never — until dismissed</option></select></div>
+    <div class="set"><div><b>Keep originals</b><small>For Restore original. Stored privately in OfficeKit's app data</small></div><select><option>7 days</option><option>1 day</option><option>30 days</option></select></div>
+    <div class="set"><div><b>Corner</b></div><span class="seg" aria-pressed="true"><span>↖</span><span>↗</span><span>↙</span><span class="on">↘</span></span></div>
+  </div></div>
+</div>
+
+<div class="notes"><b>Notes</b><ul>
+<li>Narrow windows: the bar is a separate floating panel pinned to the active screen's corner, so the main window's size doesn't affect it. Cards are 300 pt wide on every display.</li>
+<li>Everything runs on this Mac through the existing media engine (<code>/api/media-jobs</code>). Nothing is uploaded.</li>
+<li>Files OfficeKit writes are tagged so the folder watch and clipboard poll don't pick them up again.</li>
+<li>Button count per screen: default preview 0, hovered 2, menu 0 (menu items are native), settings 0.</li>
+<li>Esc or ⌘⌫ while hovering dismisses at once. Auto-close only hides the preview; the compressed file and the original backup stay.</li>
+</ul></div>
+</div></body></html>

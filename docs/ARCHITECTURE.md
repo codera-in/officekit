@@ -1,8 +1,15 @@
 # OfficeKit architecture decisions
 
-Version: 1.1.9 · Merge the System Stats and shared file-intake architecture decisions. Earlier: 1.1.6.
+Version: 1.2.0 · Screenshot capture bar: native panel decision. Earlier: 1.1.9 · Merge the System Stats and shared file-intake architecture decisions. Earlier: 1.1.6.
 
 ## Key decisions
+
+### 2026-11-28 — Screenshot capture bar is a native macOS panel
+
+- **Status:** Owner approved the mock ("mock approved..") and chose option A ("A · Native panel") with the recommended defaults, 2026-11-28.
+- **Decision:** The media-app-style capture bar is a Swift `NSPanel` (borderless, non-activating, excluded from screen sharing, on all Spaces), following `DictationOverlayPanel`. Rust (`capture_bar.rs`) owns card state, the auto-close timer as a pure step function, the three capture sources (OfficeKit shortcut, macOS screenshot folder, clipboard) and the calls to the existing `/api/media-jobs` queue. Clipboard watching moves from the main webview's JavaScript to one native watcher, so it works while the window is hidden; the same watcher trims copied text.
+- **Alternatives considered:** A transparent always-on-top Tauri webview window (option B). Rejected: it must take focus for shortcuts, file drag-out from a webview is unreliable, Quick Look needs native code anyway, and each window costs 30–60 MB.
+- **Consequences:** The panel is not covered by Playwright; its logic lives in Rust and is unit-tested, and the panel gets an installed-Mac acceptance checklist in `docs/TESTING.md`.
 
 ### 2026-10-26 — Invoice working folder and global configuration
 

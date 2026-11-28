@@ -38,6 +38,23 @@ Owner-approved direction (Option A): native window drops and macOS Finder **Open
 
 ## Media Toolkit: unified local media preparation
 
+### Screenshot capture bar acceptance
+
+Approved mock: `design/mocks/screenshot-capture-bar.html` (owner, 2026-11-28). Requirements: `review/screenshot-capture-bar/requirements.md`.
+
+1. **AC-1 Sources.** A new screenshot from the OfficeKit capture shortcut, a new screenshot file in the macOS screenshot folder (from `com.apple.screencapture location`, else Desktop), or an image copied to the clipboard opens a preview. Each source has its own setting; all default off until the owner turns on the capture bar. Files and clipboard items OfficeKit itself wrote never open a second preview.
+2. **AC-2 Preview.** The default card shows only the image and a "size — saving %" pill (or "Compressing…"), in the chosen corner of the screen holding the pointer. It never takes keyboard focus or activates OfficeKit, joins all Spaces, and is excluded from screen capture. Up to 3 stack; a 4th closes the oldest.
+3. **AC-3 Hover.** Hovering expands the card in place to name, format, before → after size, dimensions, Copy and Edit, and the shortcut list. Leaving shrinks it back.
+4. **AC-4 Auto-close.** A card closes after the configured delay (default 6 s; 3 s, 10 s, Never). Hover and an open context menu pause it; leaving restarts the full delay. Closing hides the card only; files are kept.
+5. **AC-5 Shortcuts.** While hovered: ⌘C copy, ⌘S save as, ⌘E edit, ⌘K crop, ⌘A aggressive, ⌘Z restore, Space Quick Look, ⌘⌫/Esc dismiss, ⌘D compare. Keys typed while not hovering reach the frontmost app unchanged.
+6. **AC-6 Context menu.** Right-click opens a native menu with the approved groups (Dismiss, Restore original, Quick Look, Compare, File, Edit, Transform with Downscale / Compression / Convert to / Fit under size submenus, Advanced with Strip metadata and Run pipeline, Settings). Run pipeline lists saved image pipelines and is hidden when there are none.
+7. **AC-7 Auto-compress.** By default each capture is lossy-optimised in its own format through the existing media job queue. Options: compress and convert to a chosen format; run a saved pipeline; off. A result larger than the input is discarded and the original kept.
+8. **AC-8 Originals.** Before a file is replaced, the original is copied to OfficeKit's private app data. Restore original puts it back byte-identical. Originals are deleted after the configured period (default 7 days). A failed compress or transform leaves the user's file unchanged.
+9. **AC-9 Transforms.** Each Transform item runs one existing typed media operation on the original and replaces the card's result; Restore still returns the original.
+10. **AC-10 Trim copied text.** When on, a plain-text clipboard item with leading or trailing whitespace is replaced by the same text without it; inner whitespace, rich-text items, files and images are untouched; a whitespace-only copy is left as is. Off by default.
+11. **AC-11 Settings.** The Screenshot tool gains a Capture bar section matching the mock (0 buttons); every change saves immediately and survives restart.
+12. **AC-12 Privacy and bounds.** Processing stays local; no file contents or paths are logged; inputs over 64 MiB are skipped with a message; the clipboard check reads pixels only after the change count moves.
+
 ### Animated meeting countdown acceptance
 
 Approved scope: `docs/ui-research/2026-10-21-approved-meeting-countdown.md`.
