@@ -5011,6 +5011,7 @@ dependencies = [
  "fluidaudio-rs",
  "harper-core",
  "jsonwebtoken",
+ "libc",
  "objc2-app-kit",
  "objc2-foundation",
  "p256",

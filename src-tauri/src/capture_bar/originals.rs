@@ -1,0 +1,555 @@
+//! Original backups and safe replacement for the capture bar.
+//!
+//! Order of work (P-002): copy the original to a private backup, write the result to a sibling
+//! temporary file, verify it, then rename it over the original. Any failure before the rename
+//! leaves the user's file untouched and removes the temporary file. The "done" marker is set
+//! only after the rename succeeds (P-003, see `set_marker`).
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use uuid::Uuid;
+
+use super::filters::MARKER_XATTR;
+
+const SECONDS_PER_DAY: u64 = 86_400;
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum CaptureError {
+    TooLarge,
+    CompressFailed,
+    Changed,
+    OriginalMissing,
+    Io,
+}
+
+impl CaptureError {
+    /// Fixed user-facing text. Never a path or OS error text.
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::TooLarge => "File is over 64 MB",
+            Self::CompressFailed => "Couldn't compress — original kept",
+            Self::Changed => "File changed while compressing",
+            Self::OriginalMissing => "Original no longer available",
+            Self::Io => "Couldn't save the file — original kept",
+        }
+    }
+}
+
+/// The file operations replacement needs. Tests inject a failing implementation.
+pub trait Fs {
+    fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+    fn remove(&self, path: &Path) -> io::Result<()>;
+}
+
+pub struct RealFs;
+
+impl Fs for RealFs {
+    fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(path)?;
+        file.write_all(bytes)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
+    }
+
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        fs::remove_file(path)
+    }
+}
+
+/// Copies `src` to `dir/<card_id>.<ext>` with private permissions and returns the backup path.
+pub fn backup(dir: &Path, card_id: Uuid, src: &Path) -> Result<PathBuf, CaptureError> {
+    fs::create_dir_all(dir).map_err(|_| CaptureError::Io)?;
+    set_mode(dir, 0o700)?;
+    let name = match src.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) => format!("{card_id}.{ext}"),
+        None => card_id.to_string(),
+    };
+    let destination = dir.join(name);
+    fs::copy(src, &destination).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => CaptureError::OriginalMissing,
+        _ => CaptureError::Io,
+    })?;
+    set_mode(&destination, 0o600)?;
+    Ok(destination)
+}
+
+/// Replaces `target` with `bytes` only when `bytes` is non-empty and passes `verify`.
+pub fn replace_verified(
+    target: &Path,
+    bytes: &[u8],
+    verify: impl Fn(&[u8]) -> bool,
+    fs: &dyn Fs,
+) -> Result<(), CaptureError> {
+    if bytes.is_empty() || !verify(bytes) {
+        return Err(CaptureError::CompressFailed);
+    }
+    let dir = target.parent().unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(CaptureError::Io)?;
+    let temporary = dir.join(format!(".{name}.officekit-tmp"));
+    if fs.write_new(&temporary, bytes).is_err() {
+        let _ = fs.remove(&temporary);
+        return Err(CaptureError::Io);
+    }
+    if fs.rename(&temporary, target).is_err() {
+        let _ = fs.remove(&temporary);
+        return Err(CaptureError::Io);
+    }
+    Ok(())
+}
+
+/// Copies the backup back over `target`, byte for byte.
+pub fn restore(backup: &Path, target: &Path, fs: &dyn Fs) -> Result<(), CaptureError> {
+    let bytes = fs::read(backup).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => CaptureError::OriginalMissing,
+        _ => CaptureError::Io,
+    })?;
+    replace_verified(target, &bytes, |_| true, fs)
+}
+
+/// Deletes regular files in `dir` whose modification time is older than `days`. Returns the count.
+pub fn prune(dir: &Path, now: SystemTime, days: u32) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let max_age = Duration::from_secs(u64::from(days) * SECONDS_PER_DAY);
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        let age = now.duration_since(modified).unwrap_or_default();
+        if age > max_age && fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) -> Result<(), CaptureError> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|_| CaptureError::Io)
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _mode: u32) -> Result<(), CaptureError> {
+    Ok(())
+}
+
+/// Sets the "OfficeKit wrote this" extended attribute. Returns whether it was set.
+#[cfg(target_os = "macos")]
+pub fn set_marker(path: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let (Ok(c_path), Ok(c_name)) = (
+        CString::new(path.as_os_str().as_bytes()),
+        CString::new(MARKER_XATTR),
+    ) else {
+        return false;
+    };
+    let value = b"1";
+    // SAFETY: both strings are valid NUL-terminated C strings for the duration of the call, and
+    // `value` is a live buffer of exactly `value.len()` bytes.
+    let status = unsafe {
+        libc::setxattr(
+            c_path.as_ptr(),
+            c_name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    status == 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn set_marker(_path: &Path) -> bool {
+    false
+}
+
+/// Extended attribute names on `path`; empty when unavailable.
+#[cfg(target_os = "macos")]
+pub fn xattr_names(path: &Path) -> Vec<String> {
+    use std::ffi::{CString, OsStr};
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return Vec::new();
+    };
+    // SAFETY: `c_path` is a valid NUL-terminated string. A null buffer with size 0 asks only for
+    // the required length.
+    let length = unsafe { libc::listxattr(c_path.as_ptr(), std::ptr::null_mut(), 0, 0) };
+    if length <= 0 {
+        return Vec::new();
+    }
+    let mut buffer = vec![0u8; length as usize];
+    // SAFETY: `buffer` has exactly `buffer.len()` writable bytes, as passed in `size`.
+    let written =
+        unsafe { libc::listxattr(c_path.as_ptr(), buffer.as_mut_ptr().cast(), buffer.len(), 0) };
+    if written <= 0 {
+        return Vec::new();
+    }
+    buffer.truncate(written as usize);
+    buffer
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| OsStr::from_bytes(name).to_string_lossy().into_owned())
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn xattr_names(_path: &Path) -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn scratch() -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("officekit-capture-originals-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn entry_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Fails the rename, as a disk error after the temp write would.
+    struct FailRename;
+
+    impl Fs for FailRename {
+        fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+            RealFs.write_new(path, bytes)
+        }
+        fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+            Err(io::Error::other("disk full"))
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            RealFs.remove(path)
+        }
+    }
+
+    /// Fails the temporary write itself, after creating a partial file.
+    struct FailWrite;
+
+    impl Fs for FailWrite {
+        fn write_new(&self, path: &Path, _bytes: &[u8]) -> io::Result<()> {
+            fs::write(path, b"partial")?;
+            Err(io::Error::other("disk full"))
+        }
+        fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+            unreachable!("rename must not run after a failed write")
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            RealFs.remove(path)
+        }
+    }
+
+    /// Refuses to remove anything, to prove cleanup failure is ignored.
+    struct FailRemove;
+
+    impl Fs for FailRemove {
+        fn write_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+            RealFs.write_new(path, bytes)
+        }
+        fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+            Err(io::Error::other("disk full"))
+        }
+        fn remove(&self, _path: &Path) -> io::Result<()> {
+            Err(io::Error::other("busy"))
+        }
+    }
+
+    #[test]
+    fn backup_then_replace_keeps_the_original_copy() {
+        let dir = scratch();
+        let backups = dir.join("backups");
+        let src = dir.join("shot.png");
+        fs::write(&src, b"original bytes").unwrap();
+        let id = Uuid::new_v4();
+
+        let copy = backup(&backups, id, &src).unwrap();
+        assert_eq!(copy, backups.join(format!("{id}.png")));
+        assert_eq!(fs::read(&copy).unwrap(), b"original bytes");
+
+        replace_verified(&src, b"small", |_| true, &RealFs).unwrap();
+        assert_eq!(fs::read(&src).unwrap(), b"small");
+        assert_eq!(fs::read(&copy).unwrap(), b"original bytes");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_the_target_identical_and_no_temp_file() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+
+        let result = replace_verified(&target, b"smaller", |_| true, &FailRename);
+
+        assert_eq!(result, Err(CaptureError::Io));
+        assert_eq!(fs::read(&target).unwrap(), b"original bytes");
+        assert_eq!(entry_names(&dir), vec!["shot.png".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_temp_write_leaves_the_target_and_removes_the_partial_file() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+
+        let result = replace_verified(&target, b"smaller", |_| true, &FailWrite);
+
+        assert_eq!(result, Err(CaptureError::Io));
+        assert_eq!(fs::read(&target).unwrap(), b"original bytes");
+        assert_eq!(entry_names(&dir), vec!["shot.png".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_cleanup_is_ignored_and_the_error_is_still_io() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+
+        let result = replace_verified(&target, b"smaller", |_| true, &FailRemove);
+
+        assert_eq!(result, Err(CaptureError::Io));
+        assert_eq!(fs::read(&target).unwrap(), b"original bytes");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn output_that_fails_verification_is_never_written() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+        let writes = Cell::new(0);
+
+        struct Counting<'a>(&'a Cell<u32>);
+        impl Fs for Counting<'_> {
+            fn write_new(&self, _path: &Path, _bytes: &[u8]) -> io::Result<()> {
+                self.0.set(self.0.get() + 1);
+                Ok(())
+            }
+            fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+                Ok(())
+            }
+            fn remove(&self, _path: &Path) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let result = replace_verified(&target, b"smaller", |_| false, &Counting(&writes));
+
+        assert_eq!(result, Err(CaptureError::CompressFailed));
+        assert_eq!(
+            writes.get(),
+            0,
+            "nothing is written when verification fails"
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"original bytes");
+        assert_eq!(entry_names(&dir), vec!["shot.png".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_output_is_refused_without_writing() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"original bytes").unwrap();
+
+        let result = replace_verified(&target, b"", |_| true, &RealFs);
+
+        assert_eq!(result, Err(CaptureError::CompressFailed));
+        assert_eq!(fs::read(&target).unwrap(), b"original bytes");
+        assert_eq!(entry_names(&dir), vec!["shot.png".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_gives_back_the_original_bytes_exactly() {
+        let dir = scratch();
+        let backups = dir.join("backups");
+        let src = dir.join("shot.png");
+        let original: Vec<u8> = (0..=255u8).cycle().take(4_096).collect();
+        fs::write(&src, &original).unwrap();
+        let copy = backup(&backups, Uuid::new_v4(), &src).unwrap();
+        replace_verified(&src, b"tiny", |_| true, &RealFs).unwrap();
+
+        restore(&copy, &src, &RealFs).unwrap();
+
+        assert_eq!(fs::read(&src).unwrap(), original);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_with_a_missing_backup_reports_original_missing() {
+        let dir = scratch();
+        let target = dir.join("shot.png");
+        fs::write(&target, b"current").unwrap();
+
+        let result = restore(&dir.join("gone.png"), &target, &RealFs);
+
+        assert_eq!(result, Err(CaptureError::OriginalMissing));
+        assert_eq!(fs::read(&target).unwrap(), b"current");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_of_a_missing_source_reports_original_missing() {
+        let dir = scratch();
+        let result = backup(&dir.join("backups"), Uuid::new_v4(), &dir.join("nope.png"));
+        assert_eq!(result, Err(CaptureError::OriginalMissing));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn backups_are_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch();
+        let backups = dir.join("backups");
+        let src = dir.join("shot.png");
+        fs::write(&src, b"original").unwrap();
+        let copy = backup(&backups, Uuid::new_v4(), &src).unwrap();
+        let file_mode = fs::metadata(&copy).unwrap().permissions().mode() & 0o777;
+        let dir_mode = fs::metadata(&backups).unwrap().permissions().mode() & 0o777;
+        assert_eq!(file_mode, 0o600);
+        assert_eq!(dir_mode, 0o700);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prune_keeps_fresh_files_and_deletes_old_ones() {
+        let dir = scratch();
+        let fresh = dir.join("fresh.png");
+        let old = dir.join("old.png");
+        fs::write(&fresh, b"a").unwrap();
+        fs::write(&old, b"b").unwrap();
+        let now = SystemTime::now();
+        let ten_days_ago = now - Duration::from_secs(10 * SECONDS_PER_DAY);
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(ten_days_ago)
+            .unwrap();
+
+        let removed = prune(&dir, now, 7);
+
+        assert_eq!(removed, 1);
+        assert!(fresh.exists());
+        assert!(!old.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prune_keeps_a_file_exactly_at_the_limit_and_skips_directories() {
+        let dir = scratch();
+        let edge = dir.join("edge.png");
+        fs::write(&edge, b"a").unwrap();
+        let now = SystemTime::now();
+        let exactly_seven_days = now - Duration::from_secs(7 * SECONDS_PER_DAY);
+        fs::File::options()
+            .write(true)
+            .open(&edge)
+            .unwrap()
+            .set_modified(exactly_seven_days)
+            .unwrap();
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+
+        assert_eq!(
+            prune(&dir, now, 7),
+            0,
+            "older than, not equal to, the limit"
+        );
+        assert!(edge.exists());
+        assert!(sub.is_dir());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prune_of_a_missing_folder_removes_nothing() {
+        assert_eq!(
+            prune(
+                &std::env::temp_dir().join(Uuid::new_v4().to_string()),
+                SystemTime::now(),
+                1
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn every_error_has_a_fixed_message() {
+        assert_eq!(CaptureError::TooLarge.message(), "File is over 64 MB");
+        assert_eq!(
+            CaptureError::CompressFailed.message(),
+            "Couldn't compress — original kept"
+        );
+        assert_eq!(
+            CaptureError::Changed.message(),
+            "File changed while compressing"
+        );
+        assert_eq!(
+            CaptureError::OriginalMissing.message(),
+            "Original no longer available"
+        );
+        assert_eq!(
+            CaptureError::Io.message(),
+            "Couldn't save the file — original kept"
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_marker_attribute_can_be_set_and_read_back() {
+        let dir = scratch();
+        let file = dir.join("shot.png");
+        fs::write(&file, b"x").unwrap();
+        assert!(set_marker(&file));
+        assert!(xattr_names(&file).iter().any(|name| name == MARKER_XATTR));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn marker_helpers_are_inert_off_macos() {
+        assert!(!set_marker(Path::new("/tmp/none")));
+        assert!(xattr_names(Path::new("/tmp/none")).is_empty());
+    }
+}

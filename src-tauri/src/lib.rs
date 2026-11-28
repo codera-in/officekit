@@ -277,6 +277,7 @@ fn should_show_main_window_after_reopen(
 mod agent_settings;
 mod app_settings;
 mod call_detect;
+mod capture_bar;
 mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
@@ -1449,8 +1450,14 @@ async fn screenshot_capture(app: tauri::AppHandle) -> Result<Option<String>, Str
         if CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("Screenshot capture is already open".into());
         }
-        let result = tauri::async_runtime::spawn_blocking(|| {
-            let path = std::env::temp_dir().join(format!("officekit-capture-{}.png", Uuid::new_v4()));
+        // With the capture bar on for this shortcut, the capture is saved into the screenshot
+        // folder and shown in the bar; the main window stays where it is.
+        let bar = capture_bar::runtime().filter(|runtime| runtime.owns_shortcut());
+        let bar_target = bar.as_ref().map(|runtime| runtime.shortcut_target());
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let path = bar_target.clone().unwrap_or_else(|| {
+                std::env::temp_dir().join(format!("officekit-capture-{}.png", Uuid::new_v4()))
+            });
             let result: Result<Option<String>, String> = (|| {
                 let status = std::process::Command::new("/usr/sbin/screencapture")
                     .args(["-i", "-s", "-x", "-t", "png"])
@@ -1462,13 +1469,19 @@ async fn screenshot_capture(app: tauri::AppHandle) -> Result<Option<String>, Str
                     }
                     return Ok(None);
                 }
+                if let Some(runtime) = bar {
+                    runtime.capture(capture_bar::Source::Shortcut, path.clone());
+                    return Ok(None);
+                }
                 let file = std::fs::File::open(&path).map_err(|_| "Screenshot could not be read".to_string())?;
                 let mut bytes = Vec::new();
                 file.take(64 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| "Screenshot could not be read".to_string())?;
                 if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 { return Err("Screenshot exceeds the 64 MiB limit".into()); }
                 Ok(Some(base64::engine::general_purpose::STANDARD.encode(bytes)))
             })();
-            let _ = std::fs::remove_file(path);
+            if bar_target.is_none() {
+                let _ = std::fs::remove_file(path);
+            }
             result
         }).await.map_err(|_| "Screenshot capture is unavailable".to_string());
         CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -5952,6 +5965,14 @@ pub fn run() {
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             global_clipboard::start(app.handle());
         }
+        capture_bar::start(
+            app.handle(),
+            capture_bar::Sidecar {
+                address,
+                api_token: api_token.clone(),
+                native_token: native_token.clone(),
+            },
+        );
         app.manage(workspace_native::NativeGrantToken(native_token));
         app.manage(BackendProcess(Mutex::new(Some(child))));
         if let Err(error) = workspace_native::install_tray(app.handle()) {
@@ -6149,6 +6170,10 @@ pub fn run() {
                 global_desktop::global_desktop_default_shortcuts,
                 screenshot_shortcut_configure,
                 screenshot_capture,
+                capture_bar::runtime::capture_bar_settings,
+                capture_bar::runtime::capture_bar_settings_save,
+                capture_bar::runtime::capture_bar_screenshot_folder,
+                capture_bar::runtime::capture_bar_owns_clipboard,
                 quick_controls_status,
                 quick_controls_set_tool,
                 quick_controls_set_hud_position,
@@ -6232,6 +6257,10 @@ pub fn run() {
                 license_state,
                 screenshot_shortcut_configure,
                 screenshot_capture,
+                capture_bar::runtime::capture_bar_settings,
+                capture_bar::runtime::capture_bar_settings_save,
+                capture_bar::runtime::capture_bar_screenshot_folder,
+                capture_bar::runtime::capture_bar_owns_clipboard,
                 ergonomics::ergonomics_quick_controls_status,
                 ergonomics::ergonomics_quick_controls_set_enabled,
                 quick_controls_status,
