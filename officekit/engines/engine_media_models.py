@@ -6,7 +6,7 @@ import re
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
 
 from .engine_media_devices import resolve_device_aspect, resolve_paper_aspect
 from .engine_media_naming import validate_output_name_template
@@ -44,6 +44,8 @@ class ImageOptimizeOptions(StrictModel):
     preserve_metadata: bool = Field(default=False, alias="preserveMetadata")
     compression: StrictInt | Literal["adaptive"] | None = None
     adaptive: bool = False
+    # Opt-in palette quantization for PNG input (the screenshot capture bar); other formats ignore it.
+    lossy_png: StrictBool = Field(default=False, alias="lossyPng")
 
     @field_validator("compression")
     @classmethod
