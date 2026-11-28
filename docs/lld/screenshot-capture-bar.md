@@ -1,6 +1,6 @@
 # Screenshot capture bar — LLD
 
-Version: 1.1.0 · 2026-11-28 · As built — see "As-built changes" at the end. Earlier: 1.0.0 · Implements `docs/hld/screenshot-capture-bar.md` (HLD §n) and `API-CONTRACT.md` → Screenshot capture bar (C-1 `capture_bar_settings`, C-2 `capture_bar_settings_save`, C-3 `capture_bar_screenshot_folder`).
+Version: 1.1.1 · 2026-11-28 · As built — see "As-built changes" at the end. Earlier: 1.0.0 · Implements `docs/hld/screenshot-capture-bar.md` (HLD §n) and `API-CONTRACT.md` → Screenshot capture bar (C-1 `capture_bar_settings`, C-2 `capture_bar_settings_save`, C-3 `capture_bar_screenshot_folder`).
 
 ## File map
 
@@ -61,6 +61,7 @@ Swift ⇄ Rust: `CardView {id, imagePath, name, format, sizeLabel, savingLabel, 
 - `assets/officekit-capture-bar.js` (new) holds the settings section (row 15). `index.html` listens for `capture-bar-edit` (loads the capture into the editor; Crop selects the crop tool) and `capture-bar-settings`.
 - `src-tauri/src/license_gate.rs`: the classification test now scans module folders too, so commands under `src/capture_bar/` are covered.
 - `CaptureError`: `TooLarge` shows on a card for files over 64 MiB; `Changed` stops auto-compress from overwriting a file edited meanwhile. `FolderUnavailable` was dropped.
+- 1.1.1 (simplify pass): the card shows before anything slow runs. Dimensions (PNG IHDR header, `sips` fallback) and the pipeline list are read on the compress thread. `media.rs` registers the file through `workspace_native::register_file_intake` (row 13: reused as-is, not a new helper). The first originals prune runs on the prune thread, not at launch. `CaptureBarSettings::{shortcut_on, folder_on, clipboard_on, trim_on}` hold the "bar on and source on" rule.
 
 ## Checkpoint commits
 

@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-28 | docs/lld/screenshot-capture-bar.md | 1.1.0 → 1.1.1 | Simplify pass: slow work moved off the capture path, shared file-intake registration, launch-time prune removed. |
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.0.0 → 1.1.0 | As built: lossyPng PNG quantization, mtime-polled folder, clipboard loop pause, HEIC via sips, changed-file guard; approved UI recorded after the mock was removed. |
 | 2026-11-28 | docs/lld/screenshot-capture-bar.md | 1.0.0 → 1.1.0 | As-built file map changes. |
 | 2026-11-28 | API-CONTRACT.md | 1.99.0 → 1.100.0 | Capture bar native commands; `image-optimize` opt-in `lossyPng`. |
