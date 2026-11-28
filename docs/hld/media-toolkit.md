@@ -1,22 +1,22 @@
 # Media Toolkit
 
-Version: 1.1.56 · Release-profile references removed (S3 commit 3a), 2026-10-21; 1.1.55: Verify packaged aspect-ratio crop parity, 2026-10-19.
+Version: 1.1.57 · Remove a third-party product name, 2026-11-28. Earlier: 1.1.56 · Release-profile references removed (S3 commit 3a), 2026-10-21; 1.1.55: Verify packaged aspect-ratio crop parity, 2026-10-19.
 
 Video metadata removal is an allowlisted `video-strip-metadata` operation. The macOS helper composes the source video/audio tracks, performs a pass-through MOV export, and explicitly clears asset metadata. It runs in the existing private bounded workspace; the source remains unchanged and publication uses a new sibling output.
 
-The media-app-style factor downscale command and MCP preset now cover audio alongside image and video. A bounded AVFoundation probe supplies duration; the adapter estimates average bitrate from source bytes, scales it by the requested factor, clamps to the typed audio encoder range, and outputs a separate M4A through `audio-optimize`. Factor one copies the source unchanged without encoding.
+The factor downscale command and MCP preset now cover audio alongside image and video. A bounded AVFoundation probe supplies duration; the adapter estimates average bitrate from source bytes, scales it by the requested factor, clamps to the typed audio encoder range, and outputs a separate M4A through `audio-optimize`. Factor one copies the source unchanged without encoding.
 
 The fresh Apple Silicon DMG smoke now passes this path through both the packaged CLI and MCP. It verifies decoded M4A output, byte-identical factor-one output, and unchanged source hashes; notarization is skipped when Apple credentials are absent.
 
-media-app-style centered aspect-ratio crop is available through the local CLI and MCP for single-frame images and supported video. It calculates a bounded integer crop rectangle and uses the existing typed `image-crop` or `video-crop` operation; outputs are sibling copies and inputs remain unchanged.
+Centered aspect-ratio crop is available through the local CLI and MCP for single-frame images and supported video. It calculates a bounded integer crop rectangle and uses the existing typed `image-crop` or `video-crop` operation; outputs are sibling copies and inputs remain unchanged.
 
 ## Problem and scope
 
 The Automation view lets users set an optional safe output-name template when creating a local pipeline. The same template is applied to manual runs, clipboard preparation, watched-folder jobs, CLI, and MCP. Private local pipeline-trigger bindings let a user pin an existing allowlisted pipeline to clipboard or the general drop zone. Clipboard pins accept image pipelines only and are used by the explicit shortcut; explicit drops run the pinned drop-zone recipe. Bindings store no paths or media.
 
-OfficeKit's image converter, resizer, and metadata remover are separate tools. PDF compression lives in the PDF workbench. Screenshot editing and audio transcription solve different tasks. There is no shared media optimization job/queue, no video/audio optimizer, and no media automation layer. a third-party media app 3.6.0 provides a useful capability reference across images, video, PDFs, audio, batch, size targeting, clipboard/folder triggers, pipelines, hotkeys, CLI/MCP, and external handoffs.
+OfficeKit's image converter, resizer, and metadata remover are separate tools. PDF compression lives in the PDF workbench. Screenshot editing and audio transcription solve different tasks. There is no shared media optimization job/queue, no video/audio optimizer, and no media automation layer. A third-party media app provides a useful capability reference across images, video, PDFs, audio, batch, size targeting, clipboard/folder triggers, pipelines, hotkeys, CLI/MCP, and external handoffs.
 
-This HLD proposes one OfficeKit Media Toolkit integrated with existing engines and native file authority. It does not add a a third-party media app runtime dependency. The complete user scope and acceptance criteria are in [requirements](../../review/media-toolkit/requirements.md) and [PRD](../PRD.md). Delivery is staged; a capability is not exposed as ready before its engine, bounds, route, packaging, and UI flow exist.
+This HLD proposes one OfficeKit Media Toolkit integrated with existing engines and native file authority. It does not add a runtime dependency. The complete user scope and acceptance criteria are in [requirements](../../review/media-toolkit/requirements.md) and [PRD](../PRD.md). Delivery is staged; a capability is not exposed as ready before its engine, bounds, route, packaging, and UI flow exist.
 
 AVIF and JPEG XL output reuse the Pillow converter and are advertised only after the current runtime successfully encodes a bounded 1×1 probe image. JPEG XL uses the optional BSD-3-Clause `pylibjxl` plugin on macOS 14+ and Windows x64 builds. The UI reads output formats from capability discovery, so a package without a codec does not offer that format.
 
@@ -32,7 +32,7 @@ HEVC conversion uses macOS `avconvert`'s `PresetHEVCHighestQuality` only when th
 - `officekit/engines/engine_file_converter.py` contains bounded image conversion/resizing and metadata handling. Its formats include JPEG, PNG, WebP, BMP, ICO, TIFF, and PDF; animation and multipage behavior is deliberately constrained/preserved by operation.
 - PDF compression uses `pikepdf` and named lossless profiles. Existing PDF compression must keep its identity and fidelity promise.
 - Media Toolkit now adds a bounded raster-based PDF visual optimizer/size fitter with PyPDFium2 + ReportLab and a vector-preserving centered crop via pypdf. The selected operation displays the fidelity loss and page boundary behavior before execution. Visual output loses searchable text, clickable links, fillable form fields, accessibility structure, and cryptographic signatures; annotation appearances may be rasterized.
-- PDF crop accepts a named built-in page target, custom ratio, a third-party media app 3.6.0 device name, or paper-size name through the shared job and pipeline operation contract. The CLI lists device and paper catalogs, can force page orientation, extend page bounds without clipping visible content, and recursively scan a bounded folder tree without following symlinks. All outputs remain vector-preserving copies.
+- PDF crop accepts a named built-in page target, custom ratio, known device name, or paper-size name through the shared job and pipeline operation contract. The CLI lists device and paper catalogs, can force page orientation, extend page bounds without clipping visible content, and recursively scan a bounded folder tree without following symlinks. All outputs remain vector-preserving copies.
 - The typed `pdf-uncrop` operation restores each page's CropBox to its MediaBox in a new PDF copy. The `uncrop-pdf` CLI/MCP preset uses the same operation; it retains searchable text and never writes to the source.
 - Screenshot Editor already reads/writes image clipboard content through native/browser bridges and provides editing/annotation operations.
 - Voice Transcription and Meeting Notes process audio for recognition/notes; they do not convert/compress audio.
@@ -48,7 +48,7 @@ Tauri remains responsible for native selection, scoped folder grants, hotkeys, c
 ### Alternatives considered
 
 1. **Integrated OfficeKit engines (recommended):** preserve the local sidecar and native authority, reuse current engines, add pinned open-source adapters and shared queue. Highest integration/release effort; keeps OfficeKit behavior and portability under its own support policy.
-2. **Delegate to installed a third-party media app:** call a third-party media app SDK/CLI for transformations and add OfficeKit navigation around it. Lower media-engine effort, but depends on a third-party media app being installed/licensed, relies on another product's API and settings, and does not cover OfficeKit's Windows/Linux builds.
+2. **Delegate to an installed third-party media app:** call its SDK/CLI for transformations and add OfficeKit navigation around it. Lower media-engine effort, but depends on being installed/licensed, relies on another product's API and settings, and does not cover OfficeKit's Windows/Linux builds.
 3. **Keep independent tools and wrap with shortcuts:** add separate media-app-style screens around current engines. Lowest initial integration cost, but duplicates conversion/resizing/compression forms and leaves common batches, results, and automation inconsistent.
 
 The approved mock and owner instruction select the integrated-workbench direction and option 1 for operation ownership. PDF fidelity and URL import mocks were subsequently approved on 2026-10-18. Platform-engine research uses [Apple's AVAssetExportSession documentation](https://developer.apple.com/documentation/avfoundation/avassetexportsession), [FFmpeg's license guidance](https://www.ffmpeg.org/legal.html), [pypdfium2's Python API](https://pypdfium2-team.github.io/pypdfium2/python_api.html) and [PDFium's BSD-style license](https://pdfium.googlesource.com/pdfium/+/refs/heads/main/LICENSE).
@@ -128,4 +128,4 @@ The local MCP surface also supports deleting saved pipelines and managing durabl
 
 ## Owner decision
 
-Approved: OfficeKit-owned local engines/adapters, one integrated workbench, all scoped a third-party media app capabilities (including video/audio, explicit URL import, upload/shelf integrations, and automation), and honest platform-by-platform capability reporting. The user response was “go ahead” on 2026-10-18.
+Approved: OfficeKit-owned local engines/adapters, one integrated workbench, all scoped capabilities (including video/audio, explicit URL import, upload/shelf integrations, and automation), and honest platform-by-platform capability reporting. The user response was “go ahead” on 2026-10-18.

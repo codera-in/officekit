@@ -63,6 +63,21 @@ test('a capture-bar edit opens the editor on the Screenshot tab with the image a
   await expect(page.locator('#screenshot-tool-crop')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('in a build without the Screenshot tool, a capture-bar edit or settings event leaves the page as it is', async ({ page }) => {
+  await mockTauri(page);
+  await routeAuthenticatedApi(page);
+  // Routes added later win: this build's release profile does not include the Screenshot tool.
+  await page.route('**/api/release', route => route.fulfill({ json: { profile: 'private-beta', tool_ids: ['bank_statement'] } }));
+  await page.goto('/');
+  await waitForAppReady(page);
+  await page.waitForFunction(() => officekitReleaseProfileState === 'ready');
+  await fire(page, 'capture-bar-edit', { image: PNG_BASE64, name: 'capture.png', mime: 'image/png', tool: 'crop' });
+  await fire(page, 'capture-bar-settings', null);
+  await expect(page.locator('#tab-screenshot')).toBeHidden();
+  await expect(page.locator('#screenshot-file-name')).not.toHaveText('capture.png');
+  await expect(page.locator('#screenshot-canvas')).toBeHidden();
+});
+
 test('a capture-bar edit with a malformed image shows the error on the Screenshot tab', async ({ page }) => {
   await mockTauri(page);
   await openApp(page);

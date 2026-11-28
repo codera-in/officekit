@@ -57,17 +57,23 @@ public func officekitCaptureClipboardSetText(_ text: UnsafePointer<CChar>, _ exp
     return Int64(pasteboard.changeCount)
 }
 
-/// Writes the pasteboard image to `path` as PNG. Returns 1 on success, 0 otherwise.
+/// Writes the pasteboard image to `path` as PNG, but only the pasteboard item classified at
+/// `expectedChangeCount`: if another app replaced it meanwhile (it may be concealed or
+/// transient), nothing is written. Returns 1 on success, 0 otherwise.
 @_cdecl("officekit_capture_clipboard_save_image")
-public func officekitCaptureClipboardSaveImage(_ path: UnsafePointer<CChar>) -> Int32 {
+public func officekitCaptureClipboardSaveImage(_ path: UnsafePointer<CChar>, _ expectedChangeCount: Int64) -> Int32 {
     let pasteboard = NSPasteboard.general
     let url = URL(fileURLWithPath: String(cString: path))
+    guard Int64(pasteboard.changeCount) == expectedChangeCount,
+          officekitCaptureClipboardKind() == 2 else { return 0 }
     var png = pasteboard.data(forType: .png)
     if png == nil, let tiff = pasteboard.data(forType: .tiff), tiff.count <= captureBarMaxImageBytes,
        let rep = NSBitmapImageRep(data: tiff) {
         png = rep.representation(using: .png, properties: [:])
     }
-    guard let data = png, !data.isEmpty, data.count <= captureBarMaxImageBytes else { return 0 }
+    // The bytes read must still belong to the same pasteboard generation.
+    guard Int64(pasteboard.changeCount) == expectedChangeCount,
+          let data = png, !data.isEmpty, data.count <= captureBarMaxImageBytes else { return 0 }
     do {
         try data.write(to: url, options: [.withoutOverwriting])
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

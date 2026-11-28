@@ -1,6 +1,6 @@
 # Screenshot capture bar
 
-Version: 1.2.0 · 2026-11-28 · Review round 1: busy-card refusal in the state machine, ordered panel events, original-based Downscale, shared clipboard skip list with clipboard history, licence pause, as-built settings list and extra hover keys (see §1a and §3). Earlier: 1.1.0 · As built: `image-optimize` gains opt-in `lossyPng` (PNG palette quantization), the folder watcher polls the folder's modification time instead of adding `notify`, the Media Toolkit clipboard loop pauses instead of being removed, HEIC conversion uses `sips`, and auto-compress refuses a file changed meanwhile. Earlier: 1.0.0 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
+Version: 1.3.0 · PR #9 review: card capture exclusion is best effort (macOS 15+ may still capture it), restore refuses a reused name, Lossless per format, decode check on results, request deadlines, 2026-11-28. Earlier: 1.2.0 · 2026-11-28 · Review round 1: busy-card refusal in the state machine, ordered panel events, original-based Downscale, shared clipboard skip list with clipboard history, licence pause, as-built settings list and extra hover keys (see §1a and §3). Earlier: 1.1.0 · As built: `image-optimize` gains opt-in `lossyPng` (PNG palette quantization), the folder watcher polls the folder's modification time instead of adding `notify`, the Media Toolkit clipboard loop pauses instead of being removed, HEIC conversion uses `sips`, and auto-compress refuses a file changed meanwhile. Earlier: 1.0.0 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
 
 ## 1. Problem and scope
 
@@ -104,7 +104,7 @@ All three commands are classified `Paid` in `license_gate.rs`, like `screenshot_
 
 ## 8. Privacy and bounds
 
-Local only. No paths or contents in logs (fixed messages only). 64 MiB input cap; 3 cards max; clipboard text examined up to 1 MiB; backups private (0600) and time-limited. The panel has `sharingType = .none` so it never appears in recordings or screen shares.
+Local only. No paths or contents in logs (fixed messages only). 64 MiB input cap; 3 cards max; clipboard text examined up to 1 MiB; backups private (0600) and time-limited. The panel sets `sharingType = .none`, which asks macOS to leave it out of recordings and screen shares; on macOS 15 and later ScreenCaptureKit may ignore it, so this is best effort and checked by hand (TESTING checklist item 6). A job result replaces a file only after it fully decodes (ImageIO; a PDF needs a page and its end marker). Every sidecar request has a 20 s deadline. Restore refuses when another file now has the original's name. Lossless is pixel-exact: PNG re-packs, WebP re-encodes losslessly, and the menu hides it for JPEG, AVIF and HEIC.
 
 ## 9. Test strategy
 

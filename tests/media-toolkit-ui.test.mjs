@@ -150,7 +150,7 @@ test('media workbench exposes manual automation controls and honest build availa
   assert.match(client, /original preserved/);
 });
 
-test('Media Toolkit labels non-operation a third-party media app workflows that are not implemented yet', () => {
+test('Media Toolkit labels non-operation workflows that are not implemented yet', () => {
   assert.match(html, /Image watermark overlay/);
   assert.match(html, /id="media-toolkit-format-bar"/);
   assert.match(client, /function renderFormatBar/);

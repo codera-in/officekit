@@ -1022,7 +1022,15 @@ fn register(
     route: &str,
     body: Value,
 ) -> Result<Value, String> {
-    let response = ureq::post(format!("http://{address}/api/{route}"))
+    // A registration that never answers must not hang the caller's thread.
+    let agent = ureq::Agent::new_with_config(
+        ureq::config::Config::builder()
+            .max_redirects(0)
+            .timeout_global(Some(std::time::Duration::from_secs(20)))
+            .build(),
+    );
+    let response = agent
+        .post(format!("http://{address}/api/{route}"))
         .header("Authorization", &format!("Bearer {api_token}"))
         .header("X-OfficeKit-Native-Grant", token)
         .send_json(body)

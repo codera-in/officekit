@@ -22,6 +22,8 @@ pub enum CaptureError {
     CompressFailed,
     Changed,
     OriginalMissing,
+    /// Restore would overwrite a different file now saved under the original's name.
+    NameTaken,
     Io,
 }
 
@@ -33,6 +35,7 @@ impl CaptureError {
             Self::CompressFailed => "Couldn't compress — original kept",
             Self::Changed => "File changed while compressing",
             Self::OriginalMissing => "Original no longer available",
+            Self::NameTaken => "Another file now has the original's name",
             Self::Io => "Couldn't save the file — original kept",
         }
     }

@@ -90,6 +90,30 @@ fn op(id: &str, options: Value) -> Value {
     json!({ "operationId": id, "options": options })
 }
 
+/// Formats Compression › Lossless can keep pixel-exact. JPEG, AVIF and HEIC have no lossless
+/// re-encode here, so the menu hides Lossless for them (owner, 2026-11-28: "WebP lossless,
+/// hide for JPEG").
+pub fn lossless_supported(format: &str) -> bool {
+    matches!(format, "png" | "webp")
+}
+
+/// Operations for an action on a source in `format` (normalised extension). Lossless is
+/// pixel-exact: PNG re-packs, WebP re-encodes losslessly, anything else is refused.
+pub fn operations_for(
+    action: &MediaAction,
+    dims: Option<(u32, u32)>,
+    format: &str,
+) -> Option<Vec<Value>> {
+    match (action, format) {
+        (MediaAction::Optimize(Preset::Lossless), "webp") => Some(vec![op(
+            "image-convert",
+            json!({ "targetFormat": "webp", "lossless": true }),
+        )]),
+        (MediaAction::Optimize(Preset::Lossless), other) if !lossless_supported(other) => None,
+        _ => operations(action, dims),
+    }
+}
+
 /// Typed operations for an action. `dims` is the source size, needed only for Downscale;
 /// pipelines are resolved by the caller from the saved pipeline.
 pub fn operations(action: &MediaAction, dims: Option<(u32, u32)>) -> Option<Vec<Value>> {
@@ -144,13 +168,30 @@ pub struct JobOutput {
     pub output_name: String,
 }
 
+/// Every sidecar request has a deadline, so a hung sidecar can never stall a job past
+/// `JOB_TIMEOUT` or keep the file grant from being released.
+const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 20_000 });
+
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::new_with_config(
+            ureq::config::Config::builder()
+                .max_redirects(0)
+                .timeout_global(Some(REQUEST_TIMEOUT))
+                .build(),
+        )
+    })
+}
+
 impl Sidecar {
     fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.address)
     }
 
     fn get_json(&self, path: &str) -> Result<Value, CaptureError> {
-        ureq::get(self.url(path))
+        agent()
+            .get(self.url(path))
             .header("Authorization", &format!("Bearer {}", self.api_token))
             .call()
             .map_err(|_| CaptureError::CompressFailed)?
@@ -162,7 +203,8 @@ impl Sidecar {
     }
 
     fn post_json(&self, path: &str, body: Value) -> Result<Value, CaptureError> {
-        ureq::post(self.url(path))
+        agent()
+            .post(self.url(path))
             .header("Authorization", &format!("Bearer {}", self.api_token))
             .send_json(body)
             .map_err(|_| CaptureError::CompressFailed)?
@@ -226,7 +268,8 @@ impl Sidecar {
             .to_string();
         let result = self.run_selection(&selection_id, operations);
         // The read grant is released whether the job worked or not (ARCH-6).
-        let _ = ureq::delete(self.url(&format!("/api/file-selections/{selection_id}")))
+        let _ = agent()
+            .delete(self.url(&format!("/api/file-selections/{selection_id}")))
             .header("Authorization", &format!("Bearer {}", self.api_token))
             .call();
         result
@@ -270,7 +313,8 @@ impl Sidecar {
             .ok_or(CaptureError::CompressFailed)?;
         let mut bytes = Vec::new();
         use std::io::Read;
-        ureq::get(self.url(&format!("/api/media-artifacts/{artifact_id}")))
+        agent()
+            .get(self.url(&format!("/api/media-artifacts/{artifact_id}")))
             .header("Authorization", &format!("Bearer {}", self.api_token))
             .call()
             .map_err(|_| CaptureError::CompressFailed)?
@@ -470,6 +514,57 @@ mod tests {
             .unwrap()
             .iter()
             .any(|request| request.method == "DELETE"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn lossless_is_pixel_exact_for_each_format_or_refused() {
+        let lossless = MediaAction::Optimize(Preset::Lossless);
+        assert_eq!(
+            operations_for(&lossless, None, "png"),
+            operations(&lossless, None),
+            "PNG re-packs without quality loss"
+        );
+        assert_eq!(
+            operations_for(&lossless, None, "webp"),
+            Some(vec![op(
+                "image-convert",
+                json!({ "targetFormat": "webp", "lossless": true })
+            )])
+        );
+        for lossy in ["jpeg", "avif", "heic"] {
+            assert_eq!(operations_for(&lossless, None, lossy), None, "{lossy}");
+            assert!(!lossless_supported(lossy));
+        }
+        assert!(lossless_supported("png") && lossless_supported("webp"));
+        // Other actions are unaffected by the format.
+        let balanced = MediaAction::Optimize(Preset::Balanced);
+        assert_eq!(
+            operations_for(&balanced, None, "jpeg"),
+            operations(&balanced, None)
+        );
+    }
+
+    #[test]
+    fn a_sidecar_that_stops_answering_cannot_stall_the_job() {
+        let ready = job_route("running", b"unused");
+        let (sidecar, _) = stub(Arc::new(move |method, path| {
+            if path == "/api/media-jobs/job-1" {
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            ready(method, path)
+        }));
+        let (dir, file) = screenshot();
+        let started = Instant::now();
+        assert_eq!(
+            sidecar.run(&file, vec![]).map(|output| output.bytes),
+            Err(CaptureError::CompressFailed)
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "returned after {:?}",
+            started.elapsed()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

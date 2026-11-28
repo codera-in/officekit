@@ -1,13 +1,13 @@
 # OfficeKit architecture decisions
 
-Version: 1.2.1 · Screenshot capture bar ADR corrected to the as-built module, folder polling and clipboard arrangement. Earlier: 1.2.0 · Screenshot capture bar: native panel decision. Earlier: 1.1.9 · Merge the System Stats and shared file-intake architecture decisions. Earlier: 1.1.6.
+Version: 1.2.2 · Remove a third-party product name, 2026-11-28. Earlier: 1.2.1 · Screenshot capture bar ADR corrected to the as-built module, folder polling and clipboard arrangement. Earlier: 1.2.0 · Screenshot capture bar: native panel decision. Earlier: 1.1.9 · Merge the System Stats and shared file-intake architecture decisions. Earlier: 1.1.6.
 
 ## Key decisions
 
 ### 2026-11-28 — Screenshot capture bar is a native macOS panel
 
 - **Status:** Owner approved the mock ("mock approved..") and chose option A ("A · Native panel") with the recommended defaults, 2026-11-28.
-- **Decision:** The media-app-style capture bar is a Swift `NSPanel` (borderless, non-activating, excluded from screen sharing, on all Spaces), following `DictationOverlayPanel`. Rust (the `src-tauri/src/capture_bar/` module) owns card state, the auto-close timer and the one-job-per-card rule as a pure step function, the three capture sources (OfficeKit shortcut, macOS screenshot folder polled by modification time, clipboard) and the calls to the existing `/api/media-jobs` queue. The capture bar has its own native clipboard watcher, so it works while the window is hidden, and the same watcher trims copied text. The Media Toolkit's JavaScript clipboard loop is kept but stands down while the bar owns the clipboard, and the bar and clipboard history skip each other's writes through one shared list of skipped pasteboard types.
+- **Decision:** The screenshot capture bar is a Swift `NSPanel` (borderless, non-activating, excluded from screen sharing, on all Spaces), following `DictationOverlayPanel`. Rust (the `src-tauri/src/capture_bar/` module) owns card state, the auto-close timer and the one-job-per-card rule as a pure step function, the three capture sources (OfficeKit shortcut, macOS screenshot folder polled by modification time, clipboard) and the calls to the existing `/api/media-jobs` queue. The capture bar has its own native clipboard watcher, so it works while the window is hidden, and the same watcher trims copied text. The Media Toolkit's JavaScript clipboard loop is kept but stands down while the bar owns the clipboard, and the bar and clipboard history skip each other's writes through one shared list of skipped pasteboard types.
 - **Alternatives considered:** A transparent always-on-top Tauri webview window (option B). Rejected: it must take focus for shortcuts, file drag-out from a webview is unreliable, Quick Look needs native code anyway, and each window costs 30–60 MB.
 - **Consequences:** The panel is not covered by Playwright; its logic lives in Rust and is unit-tested, and the panel gets an installed-Mac acceptance checklist in `docs/TESTING.md`.
 
@@ -79,9 +79,9 @@ Owner approved macOS-first EventKit integration and full watch-check/tap/point/w
 ### ADR-lite: OfficeKit-owned Media Toolkit
 
 - **Status:** Selected by the owner with “go ahead”, 2026-10-18.
-- **Decision:** Build the desktop media preparation capabilities as one OfficeKit Media Toolkit, reusing current local engines and adding OfficeKit-owned media adapters. Do not require a third-party media app to be installed at runtime.
-- **Reason:** The owner asked to include the third-party app's tools and merge them with OfficeKit's existing tools. A shared local workbench avoids duplicate image/PDF workflows and remains under OfficeKit's platform, privacy, packaging, and support rules.
-- **Alternatives considered:** (1) delegate to installed a third-party media app, which makes an external app/license and macOS-only runtime dependency; (2) separate wrapper screens, which duplicate current converter/resize/compress flows and leave batch/results inconsistent.
+- **Decision:** Build the desktop media preparation capabilities as one OfficeKit Media Toolkit, reusing current local engines and adding OfficeKit-owned media adapters. Do not require a third-party app to be installed at runtime.
+- **Reason:** The owner asked for a desktop media-preparation toolset merged with OfficeKit's existing tools. A shared local workbench avoids duplicate image/PDF workflows and remains under OfficeKit's platform, privacy, packaging, and support rules.
+- **Alternatives considered:** (1) delegate to an installed third-party media app, which makes an external app/license and macOS-only runtime dependency; (2) separate wrapper screens, which duplicate current converter/resize/compress flows and leave batch/results inconsistent.
 - **Constraints:** Every encoder/runtime must pass provenance, license, codec patent, packaging size, platform, and update review before bundling. Media processing remains local by default. Public URL import and upload/shelf handoff require explicit user actions and strict network boundaries. Clipboard and folder automation default off. Original files remain unchanged; PDF lossless behavior remains distinct from visual compression.
 - **Compatibility:** Existing image conversion/resizing/metadata IDs remain exact searchable destinations into the unified image mode. Screenshot Editor, PDF page tools, voice transcription, and meeting notes stay independently accessible and may hand off results to the optimizer.
 

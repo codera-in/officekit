@@ -32,6 +32,8 @@ private struct CaptureBarCard: Decodable {
     let corner: String
     let index: Int
     let currentFormat: String
+    /// False for JPEG, AVIF and HEIC originals, which have no pixel-exact re-encode.
+    let losslessAvailable: Bool
     let pipelines: [CaptureBarPipeline]
 }
 
@@ -832,13 +834,21 @@ private final class CaptureBarController: NSObject, NSMenuDelegate {
         panel.begin { response in
             guard response == .OK, let destination = panel.url,
                   destination.standardizedFileURL != source.standardizedFileURL else { return }
+            // Copy beside the destination first; an existing file (the save panel already asked
+            // about overwriting it) is replaced only once the copy is complete, so a failed copy
+            // never loses it.
+            let fileManager = FileManager.default
+            let staged = destination.deletingLastPathComponent()
+                .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).officekit-tmp")
             do {
-                // The save panel has already asked the user to confirm an overwrite.
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
+                try fileManager.copyItem(at: source, to: staged)
+                if fileManager.fileExists(atPath: destination.path) {
+                    _ = try fileManager.replaceItemAt(destination, withItemAt: staged)
+                } else {
+                    try fileManager.moveItem(at: staged, to: destination)
                 }
-                try FileManager.default.copyItem(at: source, to: destination)
             } catch {
+                try? fileManager.removeItem(at: staged)
                 NSSound.beep()
             }
         }
@@ -885,7 +895,8 @@ private final class CaptureBarController: NSObject, NSMenuDelegate {
         let downscale: [(String, String)] = [("75 %", "75"), ("50 %", "50"), ("25 %", "25")]
         menu.addItem(m.submenu("Downscale", enabled: !busy, downscale.map { m.item($0.0, "downscale:\($0.1)", enabled: !busy) }))
 
-        let compression: [(String, String)] = [("Lossless", "lossless"), ("Balanced", "balanced"), ("Smallest", "smallest")]
+        let compression: [(String, String)] = (card.losslessAvailable ? [("Lossless", "lossless")] : [])
+            + [("Balanced", "balanced"), ("Smallest", "smallest")]
         menu.addItem(m.submenu("Compression", enabled: !busy, compression.map { m.item($0.0, "compression:\($0.1)", enabled: !busy) }))
 
         let formats: [(title: String, id: String, key: String)] = [
@@ -954,4 +965,22 @@ public func officekitCaptureBarClose(_ id: UnsafePointer<CChar>) {
     DispatchQueue.main.async {
         CaptureBarController.shared.close(cardId)
     }
+}
+
+/// 1 when `bytes` fully decode: an image through ImageIO (pixels decoded, not only the
+/// header), or a PDF with at least one page. A truncated or corrupt result returns 0, so it
+/// never replaces the user's screenshot. Safe to call from any thread.
+@_cdecl("officekit_capture_bar_output_decodes")
+public func officekitCaptureBarOutputDecodes(_ bytes: UnsafePointer<UInt8>, _ length: Int) -> Int32 {
+    guard length > 0 else { return 0 }
+    let data = Data(bytes: bytes, count: length) as CFData
+    if length >= 5, Data(bytes: bytes, count: 5) == Data("%PDF-".utf8) {
+        guard let provider = CGDataProvider(data: data), let pdf = CGPDFDocument(provider) else { return 0 }
+        return pdf.numberOfPages > 0 ? 1 : 0
+    }
+    guard let source = CGImageSourceCreateWithData(data, nil), CGImageSourceGetCount(source) > 0 else { return 0 }
+    let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+    guard let image = CGImageSourceCreateImageAtIndex(source, 0, options), image.width > 0, image.height > 0 else { return 0 }
+    // A truncated file can still yield an image object; the source reports incomplete data.
+    return CGImageSourceGetStatus(source) == .statusComplete ? 1 : 0
 }

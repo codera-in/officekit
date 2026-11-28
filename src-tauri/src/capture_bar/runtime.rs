@@ -34,8 +34,25 @@ extern "C" {
     fn officekit_capture_clipboard_kind() -> i32;
     fn officekit_capture_clipboard_copy_text(buffer: *mut u8, capacity: usize) -> isize;
     fn officekit_capture_clipboard_set_text(text: *const c_char, expected: i64) -> i64;
-    fn officekit_capture_clipboard_save_image(path: *const c_char) -> i32;
+    fn officekit_capture_clipboard_save_image(path: *const c_char, expected_count: i64) -> i32;
     fn officekit_capture_clipboard_set_image(path: *const c_char) -> i32;
+    fn officekit_capture_bar_output_decodes(bytes: *const u8, length: usize) -> i32;
+}
+
+/// The check a job's output must pass before it replaces a file: a known signature, then a
+/// full decode by macOS (a truncated PNG with a valid header fails here).
+fn output_decodes(bytes: &[u8]) -> bool {
+    if !looks_like_image(bytes) || !container_complete(bytes) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { officekit_capture_bar_output_decodes(bytes.as_ptr(), bytes.len()) == 1 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
 }
 
 /// Per-card data the pure stack does not need.
@@ -380,7 +397,7 @@ impl CaptureBarRuntime {
         let Some(action) = action else {
             return self.finish(id, Ok(None));
         };
-        let result = self.transform(id, &backup, &info, &action, true);
+        let result = self.transform(id, &backup, &info, &action, auto_policy(&action));
         self.finish(id, result);
     }
 
@@ -392,7 +409,7 @@ impl CaptureBarRuntime {
         source: &Path,
         info: &CardInfo,
         action: &MediaAction,
-        only_if_smaller: bool,
+        policy: Policy,
     ) -> Result<Option<u64>, CaptureError> {
         let input_len = std::fs::metadata(source)
             .map_err(|_| CaptureError::OriginalMissing)?
@@ -415,19 +432,13 @@ impl CaptureBarRuntime {
         };
         let same_format =
             normalize_ext(&extension) == normalize_ext(&extension_of(&info.original_path));
-        let current_len = if only_if_smaller {
-            std::fs::metadata(&info.current)
-                .map(|metadata| metadata.len())
-                .ok()
-        } else {
-            None
-        };
+        let unchanged = policy == Policy::Menu || same_contents(&info.current, source);
         match replace_decision(
-            only_if_smaller,
+            policy,
             same_format,
             input_len,
             bytes.len() as u64,
-            current_len,
+            unchanged,
         ) {
             Replace::Discard => return Ok(None),
             Replace::Changed => return Err(CaptureError::Changed),
@@ -440,7 +451,7 @@ impl CaptureBarRuntime {
                 path.exists()
             })
         };
-        originals::replace_verified(&target, &bytes, looks_like_image, &RealFs)?;
+        originals::replace_verified(&target, &bytes, output_decodes, &RealFs)?;
         // A convert writes a new file that takes over the superseded file's permissions and
         // tags; the old one is removed (the original stays backed up).
         if target != info.current && info.current.exists() {
@@ -531,7 +542,9 @@ impl CaptureBarRuntime {
                         return;
                     };
                     let result = match info.backup.clone() {
-                        Some(backup) => runtime.transform(id, &backup, &info, &media_action, false),
+                        Some(backup) => {
+                            runtime.transform(id, &backup, &info, &media_action, Policy::Menu)
+                        }
                         None => Err(CaptureError::OriginalMissing),
                     };
                     runtime.finish(id, result);
@@ -547,6 +560,9 @@ impl CaptureBarRuntime {
             .cloned()
             .ok_or(CaptureError::OriginalMissing)?;
         let backup = info.backup.clone().ok_or(CaptureError::OriginalMissing)?;
+        if restore_blocked(&info.original_path, &info.current, |path| path.exists()) {
+            return Err(CaptureError::NameTaken);
+        }
         originals::restore(&backup, &info.original_path, &RealFs)?;
         if info.current != info.original_path && info.current.exists() {
             originals::copy_metadata(&info.current, &info.original_path);
@@ -569,12 +585,9 @@ impl CaptureBarRuntime {
         let Some((path, mime)) = lock(&self.inner).info.get(&id).and_then(editor_source) else {
             return;
         };
-        let Ok(bytes) = std::fs::read(&path) else {
+        let Some(bytes) = read_bounded(&path, filters::MAX_INPUT_BYTES) else {
             return;
         };
-        if bytes.len() as u64 > filters::MAX_INPUT_BYTES {
-            return;
-        }
         use base64::Engine;
         let payload = json!({
             "image": base64::engine::general_purpose::STANDARD.encode(bytes),
@@ -687,7 +700,7 @@ fn clipboard_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
                     .map(|elapsed| elapsed.as_secs())
                     .unwrap_or_default();
                 let path = dir.join(clipboard_file_name(stamp, Uuid::new_v4()));
-                if clipboard_save_image(&path) {
+                if clipboard_save_image(&path, count) {
                     runtime.capture(Source::Clipboard, path);
                 }
             }
@@ -748,6 +761,7 @@ fn card_view(
         "corner": settings.corner,
         "index": index,
         "currentFormat": normalize_ext(&extension),
+        "losslessAvailable": media::lossless_supported(&normalize_ext(&extension_of(&info.original_path))),
         "pipelines": pipelines.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
     })
 }
@@ -797,25 +811,56 @@ enum Replace {
     Write,
 }
 
-/// Auto-compress (`only_if_smaller`) keeps a same-format result only when it is smaller, and
-/// never replaces a file whose size moved since the job started. Menu actions always write.
+/// Who asked for the job, which decides what may replace the user's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Policy {
+    /// A menu or hover action: the user asked for exactly this result.
+    Menu,
+    /// Auto-compress in the same format: keep the result only when it is smaller.
+    AutoShrink,
+    /// Auto convert or saved pipeline: keep the result even when larger (owner, 2026-11-28:
+    /// "Keep the converted file").
+    AutoKeep,
+}
+
+/// Auto jobs never replace a file whose contents changed since the job started (`unchanged`
+/// compares the bytes, not only the size). Menu actions always write.
 fn replace_decision(
-    only_if_smaller: bool,
+    policy: Policy,
     same_format: bool,
     input_len: u64,
     output_len: u64,
-    current_len: Option<u64>,
+    unchanged: bool,
 ) -> Replace {
-    if !only_if_smaller {
+    if policy == Policy::Menu {
         return Replace::Write;
     }
-    if same_format && output_len >= input_len {
+    if policy == Policy::AutoShrink && same_format && output_len >= input_len {
         return Replace::Discard;
     }
-    if current_len != Some(input_len) {
+    if !unchanged {
         return Replace::Changed;
     }
     Replace::Write
+}
+
+/// The auto policy for an action: only plain compression is shrink-only.
+fn auto_policy(action: &MediaAction) -> Policy {
+    match action {
+        MediaAction::Optimize(_) => Policy::AutoShrink,
+        _ => Policy::AutoKeep,
+    }
+}
+
+/// True when `current` still holds exactly the bytes of `original` (bounded reads).
+fn same_contents(current: &Path, original: &Path) -> bool {
+    match (
+        read_bounded(current, filters::MAX_INPUT_BYTES),
+        read_bounded(original, filters::MAX_INPUT_BYTES),
+    ) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// Where a convert writes: the original's name with the new extension, reusing the card's
@@ -842,7 +887,9 @@ fn convert_target(
 
 /// The media operations for a card's action; sizes come from the original (CR-2).
 fn job_operations(action: &MediaAction, info: &CardInfo) -> Option<Vec<Value>> {
-    media::operations(action, info.original_dims)
+    // Transforms run on the original, so its format decides what Lossless can do.
+    let format = normalize_ext(&extension_of(&info.original_path));
+    media::operations_for(action, info.original_dims, &format)
 }
 
 /// Only a clipboard card that finished with a new file puts that file back on the clipboard.
@@ -906,6 +953,47 @@ pub fn normalize_ext(extension: &str) -> String {
 }
 
 /// Recognises the image containers the media engine emits.
+/// The format's own end marker or declared length is present, so a cut-off file is refused
+/// even where a lenient decoder would still draw it. HEIC/AVIF and TIFF rely on the decode.
+fn container_complete(bytes: &[u8]) -> bool {
+    const PNG_END: &[u8] = b"IEND\xAE\x42\x60\x82";
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return bytes.ends_with(PNG_END);
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        let tail = &bytes[bytes.len().saturating_sub(16)..];
+        return tail.windows(2).any(|pair| pair == [0xFF, 0xD9]);
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let declared = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+        return declared + 8 == bytes.len() || declared + 9 == bytes.len();
+    }
+    if bytes.starts_with(b"%PDF-") {
+        let tail = &bytes[bytes.len().saturating_sub(1024)..];
+        return tail.windows(5).any(|window| window == b"%%EOF");
+    }
+    true
+}
+
+/// After a convert the card's file has a new name; a different file saved under the original
+/// name since then must not be overwritten by Restore.
+fn restore_blocked(original: &Path, current: &Path, exists: impl Fn(&Path) -> bool) -> bool {
+    original != current && exists(original)
+}
+
+/// Reads at most `limit` bytes; a file longer than that (even one that grew) is refused
+/// without allocating it.
+fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= limit).then_some(bytes)
+}
+
 pub fn looks_like_image(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
@@ -1111,16 +1199,20 @@ fn path_cstring(path: &Path) -> Option<CString> {
     CString::new(path.to_str()?).ok()
 }
 
-fn clipboard_save_image(path: &Path) -> bool {
+/// Saves the clipboard image only if the pasteboard is still the one classified at
+/// `expected_count` (a newer, possibly concealed, item is never written).
+fn clipboard_save_image(path: &Path, expected_count: i64) -> bool {
     #[cfg(target_os = "macos")]
     {
-        path_cstring(path).is_some_and(
-            |path| unsafe { officekit_capture_clipboard_save_image(path.as_ptr()) } == 1,
-        )
+        path_cstring(path).is_some_and(|path| {
+            let saved =
+                unsafe { officekit_capture_clipboard_save_image(path.as_ptr(), expected_count) };
+            saved == 1
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = path;
+        let _ = (path, expected_count);
         false
     }
 }
@@ -1279,16 +1371,17 @@ mod tests {
 
     #[test]
     fn auto_compress_discards_a_same_format_result_that_is_not_smaller() {
+        let shrink = Policy::AutoShrink;
         assert_eq!(
-            replace_decision(true, true, 1_000, 1_000, Some(1_000)),
+            replace_decision(shrink, true, 1_000, 1_000, true),
             Replace::Discard
         );
         assert_eq!(
-            replace_decision(true, true, 1_000, 1_200, Some(1_000)),
+            replace_decision(shrink, true, 1_000, 1_200, true),
             Replace::Discard
         );
         assert_eq!(
-            replace_decision(true, true, 1_000, 999, Some(1_000)),
+            replace_decision(shrink, true, 1_000, 999, true),
             Replace::Write
         );
     }
@@ -1297,27 +1390,127 @@ mod tests {
     fn auto_compress_keeps_a_larger_converted_file_the_owner_chose() {
         // Owner, 2026-11-28: "Keep the converted file" even when it is bigger.
         assert_eq!(
-            replace_decision(true, false, 1_000, 5_000, Some(1_000)),
+            replace_decision(Policy::AutoShrink, false, 1_000, 5_000, true),
             Replace::Write
         );
     }
 
     #[test]
+    fn a_saved_pipeline_keeps_a_larger_result_in_the_same_format() {
+        // A PNG → PNG pipeline that grows the file is still what the owner asked for.
+        assert_eq!(
+            replace_decision(Policy::AutoKeep, true, 1_000, 5_000, true),
+            Replace::Write
+        );
+        let pipeline = MediaAction::Pipeline(Uuid::nil());
+        assert_eq!(auto_policy(&pipeline), Policy::AutoKeep);
+        assert_eq!(auto_policy(&MediaAction::Convert("webp")), Policy::AutoKeep);
+        assert_eq!(
+            auto_policy(&MediaAction::Optimize(media::Preset::Balanced)),
+            Policy::AutoShrink
+        );
+    }
+
+    #[test]
     fn auto_compress_never_overwrites_a_file_that_changed_meanwhile() {
-        assert_eq!(
-            replace_decision(true, true, 1_000, 500, Some(1_001)),
-            Replace::Changed
+        for policy in [Policy::AutoShrink, Policy::AutoKeep] {
+            assert_eq!(
+                replace_decision(policy, true, 1_000, 500, false),
+                Replace::Changed
+            );
+            assert_eq!(
+                replace_decision(policy, false, 1_000, 500, false),
+                Replace::Changed
+            );
+        }
+    }
+
+    #[test]
+    fn an_edit_that_keeps_the_size_still_counts_as_changed() {
+        let dir = std::env::temp_dir().join(format!("officekit-capture-same-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (original, current) = (dir.join("backup.png"), dir.join("Shot.png"));
+        std::fs::write(&original, b"AAAA").unwrap();
+        std::fs::write(&current, b"AAAA").unwrap();
+        assert!(same_contents(&current, &original));
+        std::fs::write(&current, b"AABA").unwrap();
+        assert!(
+            !same_contents(&current, &original),
+            "same length, different bytes"
+        );
+        assert!(!same_contents(&dir.join("gone.png"), &original));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_never_overwrites_a_new_file_under_the_original_name() {
+        let (original, converted) = (Path::new("/s/Shot.png"), Path::new("/s/Shot.webp"));
+        assert!(restore_blocked(original, converted, |_| true));
+        assert!(!restore_blocked(original, converted, |_| false));
+        assert!(
+            !restore_blocked(original, original, |_| true),
+            "same file is restored"
         );
         assert_eq!(
-            replace_decision(true, false, 1_000, 500, None),
-            Replace::Changed
+            CaptureError::NameTaken.message(),
+            "Another file now has the original's name"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_an_output_that_fully_decodes_may_replace_a_file() {
+        use base64::Engine;
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+            .unwrap();
+        assert!(output_decodes(&png), "a whole PNG decodes");
+        assert!(
+            !output_decodes(&png[..png.len() - 20]),
+            "a truncated PNG with a valid header does not"
+        );
+        assert!(
+            !output_decodes(b"\x89PNG\r\n\x1a\ngarbage"),
+            "a signature alone is not enough"
+        );
+        assert!(!output_decodes(b""));
+    }
+
+    #[test]
+    fn a_cut_off_container_is_refused_before_any_decode() {
+        let mut png = b"\x89PNG\r\n\x1a\n...IDAT...".to_vec();
+        assert!(!container_complete(&png));
+        png.extend_from_slice(b"\0\0\0\0IEND\xAE\x42\x60\x82");
+        assert!(container_complete(&png));
+        assert!(container_complete(&[
+            0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 0xFF, 0xD9
+        ]));
+        assert!(!container_complete(&[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4]));
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8 data".to_vec();
+        let declared = (webp.len() - 8) as u32;
+        webp[4..8].copy_from_slice(&declared.to_le_bytes());
+        assert!(container_complete(&webp));
+        assert!(!container_complete(&webp[..webp.len() - 2]));
+        assert!(container_complete(b"%PDF-1.7 ... %%EOF\n"));
+        assert!(!container_complete(b"%PDF-1.7 ... cut"));
+    }
+
+    #[test]
+    fn reading_for_the_editor_refuses_a_file_over_the_limit() {
+        let dir = std::env::temp_dir().join(format!("officekit-capture-read-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Shot.png");
+        std::fs::write(&file, b"12345").unwrap();
+        assert_eq!(read_bounded(&file, 5).as_deref(), Some(&b"12345"[..]));
+        assert_eq!(read_bounded(&file, 4), None);
+        assert_eq!(read_bounded(&dir.join("missing.png"), 5), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn menu_actions_always_write() {
         assert_eq!(
-            replace_decision(false, true, 1_000, 5_000, None),
+            replace_decision(Policy::Menu, true, 1_000, 5_000, false),
             Replace::Write
         );
     }
@@ -1450,6 +1643,7 @@ mod tests {
         assert_eq!(ready["name"], "Shot.png");
         assert_eq!(ready["format"], "PNG");
         assert_eq!(ready["currentFormat"], "png");
+        assert_eq!(ready["losslessAvailable"], true);
         assert_eq!(ready["dims"], "400 × 200");
         assert_eq!(ready["index"], 1);
         assert_eq!(ready["timerMs"], 3_000);
