@@ -1,0 +1,97 @@
+# Screenshot capture bar
+
+Version: 1.0.0 · 2026-11-28 · Approved mock `design/mocks/screenshot-capture-bar.html` (owner: "mock approved.."); option A, native panel (ADR in `docs/ARCHITECTURE.md`). Acceptance: `docs/PRD.md` → Screenshot capture bar acceptance (AC-1 … AC-12).
+
+## 1. Problem and scope
+
+After a screenshot, people want a smaller file and a quick next step (copy, save, convert, edit) without leaving the app they are in. Today the OfficeKit shortcut brings the whole main window forward, and ⌘⇧3/4/5 screenshots and copied images get nothing.
+
+In scope: a floating preview card per capture; hover detail card with Copy/Edit and shortcuts; auto-close; native right-click menu; auto-compress with a 7-day original backup; three capture sources; trimming whitespace from copied plain text; a Capture bar settings section in the Screenshot tool. macOS only.
+
+Out of scope (v1): AirDrop, upload/Dropshare, Shortcuts, shelf, video/PDF captures, Windows/Linux.
+
+No tenancy, database or hosted service: this is a single-user local desktop feature. Settings belong to the local macOS user.
+
+## 2. Components
+
+```
+macOS sources                     Rust  src-tauri/src/capture_bar.rs              Python sidecar (unchanged)
+─────────────                     ─────────────────────────────────              ───────────────────────────
+OfficeKit shortcut ─┐             CaptureBarRuntime                               POST /api/file-selections
+Screenshot folder ──┼─► Capture ─►  settings (capture-bar.json)                    POST /api/media-jobs
+  (FSEvents)        │   events      CardStack  ── step(now, event) ─► effects      GET  /api/media-jobs/{id}
+Clipboard watcher ──┘               originals store (App Support, 0600, 7 days)    GET  /api/media-artifacts/{id}
+  (changeCount, 500 ms)             media client (Sidecar::request)
+                                         │  show / update / close (JSON over C FFI)
+                                         ▼
+                                  Swift  src-tauri/macos-capture-bar.swift
+                                    CaptureBarPanel (NSPanel, non-activating) per card
+                                    hover tracking · NSMenu · QLPreviewPanel · drag-out · NSSavePanel
+                                         │  user action (JSON over C callback)
+                                         └──────────────► Rust handles it ──► effects
+Main webview: Screenshot tool → Capture bar settings section (0 buttons); "Edit" opens the existing Screenshot Editor.
+```
+
+- **Rust owns state and decisions.** Every card lives in one `CardStack` inside `CaptureBarRuntime`. Timer, hover pause, menu pause, stacking limit and dismissal are one pure function `step(stack, now, event) -> Vec<Effect>`, unit-tested at each boundary (P-001).
+- **Swift only draws and reports.** It receives a bounded `CardView` JSON (id, image path, labels, sizes, state, timer fraction, menu model) and sends back `{cardId, action}`. It never decides when to close.
+- **Media work reuses the queue.** The file is registered through the existing native `file-selections` grant (as `register_media_drop` does), then a normal typed job runs `image-optimize` / `image-convert` / `image-resize` / `image-fit-size` / `image-strip-metadata` or a saved pipeline. No new Python routes or engines.
+
+## 3. Capture sources
+
+| Source | Detection | Loop guard |
+|---|---|---|
+| OfficeKit shortcut | `screenshot_capture` keeps running `screencapture -i`. With the bar on, the capture is saved into the screenshot folder as `Screenshot YYYY-MM-DD at HH.MM.SS.png` and a card opens instead of the main window. Bar off: unchanged behaviour. | The folder watcher ignores a path the shortcut path already announced. |
+| Screenshot folder | `notify` (FSEvents) on the folder from `com.apple.screencapture` `location` (else `~/Desktop`), non-recursive. A file counts when it is new, PNG/JPEG/HEIC/TIFF, not hidden, carries `kMDItemIsScreenCapture`, and its size is stable across two reads 250 ms apart. Location re-read on settings change and every 60 s. | Files OfficeKit writes get the xattr `app.officekit.capture-bar` and are skipped. |
+| Clipboard | One native watcher polls `NSPasteboard.changeCount` every 500 ms (pixels read only after a change). Image → private temp file → card. Plain text → trim (§5). | Items OfficeKit writes carry the pasteboard type `app.officekit.capture-bar`. |
+
+The existing Media Toolkit "clipboard monitoring" switch and the capture bar's clipboard source become the same native watcher: the Automations toggle keeps its look and now drives the native setting; the JavaScript polling loop in `assets/officekit-media.js` is removed. This also fixes the loop skipping while the window is hidden.
+
+## 4. Card lifecycle
+
+```
+captured ─► Compressing (timer not running) ─► Ready (timer runs) ─► closed
+                 │ failure ─► Failed ("Couldn't compress — original kept", timer runs)
+hover enter ─► paused ; hover leave ─► full delay restarts ; menu open ─► paused until it closes
+4th card ─► oldest closes ; Esc / ⌘⌫ / × ─► closes now ; closeAfter = Never ─► no timer
+```
+
+Closing a card only hides it; files and the backup stay. Card state lives in the card; ending a card goes through one `close_card` path.
+
+## 5. Behaviours
+
+- **Auto-compress (default):** `image-optimize` (quality 82) in the same format. A result that is not smaller is discarded and the card shows "Already optimal". Other choices: compress and convert to a format; run a saved image pipeline; off.
+- **Replace safely (P-002):** copy the original to `~/Library/Application Support/OfficeKit/capture-originals/<cardId>.<ext>` (0600) first; write the result to a sibling temp file; verify it decodes; rename over the original; set the xattr. Any failure before the rename leaves the user's file untouched and removes the temp file. The "done" xattr is set only after a verified rename (P-003).
+- **Restore original:** copies the backup back byte-identical and refreshes the card.
+- **Transforms:** each menu item runs one typed operation **on the backed-up original**, then replaces the result, so ⌘Z always returns the original. Compression submenu maps to `image-optimize` presets (Lossless / Balanced 82 / Smallest 60 adaptive); Aggressive = Smallest.
+- **Clipboard cards:** the compressed image is written back to the clipboard (with the marker) automatically; Save as writes it to a file.
+- **Edit / Crop and resize:** open the main window's Screenshot Editor with the result (Crop selects the crop tool).
+- **Trim copied text:** only when the pasteboard holds plain text and nothing richer (no RTF/HTML/file URL). Leading/trailing Unicode whitespace is removed; inner text kept; whitespace-only copies are left alone; at most 1 MiB is examined. Written back with the marker type so it is not processed twice.
+- **Pruning:** originals older than the setting (1 / 7 / 30 days) are deleted at launch and hourly.
+
+## 6. Contract surface
+
+No new HTTP routes. New native commands (see `API-CONTRACT.md` → Screenshot capture bar):
+
+| Command | Input | Output | Errors |
+|---|---|---|---|
+| `capture_bar_settings` | none | `CaptureBarSettings` | — |
+| `capture_bar_settings_save` | `CaptureBarSettingsUpdate` (strict, camelCase, unknown fields rejected) | `CaptureBarSettings` | fixed message per invalid field; nothing saved |
+| `capture_bar_screenshot_folder` | none | `{displayPath}` (`~/Desktop` form) | `"The screenshot folder could not be read"` |
+
+`CaptureBarSettings`: `{version:1, enabled:bool, sources:{shortcut:bool, folder:bool, clipboard:bool}, autoAction:{kind:"compress"} | {kind:"convert", format:"png"|"jpeg"|"webp"|"avif"|"heic"} | {kind:"pipeline", pipelineId:uuid} | {kind:"off"}, closeAfterSeconds:3|6|10|0, keepOriginalsDays:1|7|30, corner:"top-left"|"top-right"|"bottom-left"|"bottom-right", trimCopiedText:bool}`. Defaults: everything off, compress, 6, 7, bottom-right, trim off. Stored in `capture-bar.json` beside the other app settings; an unreadable file falls back to defaults without being overwritten.
+
+All three commands are classified `Paid` in `license_gate.rs`, like `screenshot_capture`.
+
+## 7. Pitfalls check
+
+- **P-001:** card state is in `Card`; one `close_card`; the timer is the pure `step` function with tests for 0 s, delay − 1 ms, delay, hover pause/resume, menu pause, Never.
+- **P-002:** backup first, replace last; failure paths tested with an injected failing writer; a card always closes whatever the save outcome.
+- **P-003:** the processed xattr and "done" state are set only after the output is verified.
+
+## 8. Privacy and bounds
+
+Local only. No paths or contents in logs (fixed messages only). 64 MiB input cap; 3 cards max; clipboard text examined up to 1 MiB; backups private (0600) and time-limited. The panel has `sharingType = .none` so it never appears in recordings or screen shares.
+
+## 9. Test strategy
+
+Rust unit tests (state machine, filters, trim, settings DTO, replace/backup/restore with a temp dir, prune). Python: none new (existing media tests cover operations). Playwright: Capture bar settings section renders, saves, and shows 0 buttons. Manual installed-Mac checklist (focus never stolen, hover keys, drag-out, menu, Quick Look, Spaces/full-screen, multi-monitor corner) in `docs/TESTING.md`.
