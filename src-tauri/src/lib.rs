@@ -5989,6 +5989,10 @@ pub fn run() {
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             global_clipboard::start(app.handle());
         }
+        // The capture bar pauses while the licence is not Active (owner, 2026-11-28).
+        let capture_gate = app.state::<LicenseGate>().inner().clone();
+        let capture_dev_unlock =
+            license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref());
         capture_bar::start(
             app.handle(),
             capture_bar::Sidecar {
@@ -5996,6 +6000,9 @@ pub fn run() {
                 api_token: api_token.clone(),
                 native_token: native_token.clone(),
             },
+            Box::new(move || {
+                capture_dev_unlock || license_gate::require_paid(&capture_gate, unix_now()).is_ok()
+            }),
         );
         app.manage(workspace_native::NativeGrantToken(native_token));
         app.manage(BackendProcess(Mutex::new(Some(child))));

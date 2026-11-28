@@ -195,6 +195,28 @@ mod tests {
     }
 
     #[test]
+    fn listing_a_folder_reports_names_sizes_and_kinds() {
+        let dir =
+            std::env::temp_dir().join(format!("officekit-capture-list-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("Shot.png"), b"12345").unwrap();
+        let mut entries = list_dir(&dir).unwrap();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            (
+                entries[0].name.to_str(),
+                entries[0].size,
+                entries[0].is_file
+            ),
+            (Some("Shot.png"), 5, true)
+        );
+        assert!(!entries[1].is_file);
+        assert!(list_dir(&dir.join("missing")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn files_present_at_start_are_never_reported() {
         let mut scan = FolderScan::default();
         let dir = Path::new("/d");
@@ -208,9 +230,14 @@ mod tests {
         let mut scan = FolderScan::default();
         let dir = Path::new("/d");
         scan.observe(dir, &[], screenshot_xattrs);
+        assert!(!scan.has_pending());
         assert!(scan
             .observe(dir, &[entry("Screenshot a.png", 100)], screenshot_xattrs)
             .is_empty());
+        assert!(
+            scan.has_pending(),
+            "a growing file keeps the next scan coming"
+        );
         assert!(scan
             .observe(dir, &[entry("Screenshot a.png", 250)], screenshot_xattrs)
             .is_empty());
@@ -218,6 +245,7 @@ mod tests {
             scan.observe(dir, &[entry("Screenshot a.png", 250)], screenshot_xattrs),
             vec![PathBuf::from("/d/Screenshot a.png")]
         );
+        assert!(!scan.has_pending());
         assert!(scan
             .observe(dir, &[entry("Screenshot a.png", 250)], screenshot_xattrs)
             .is_empty());
@@ -228,15 +256,48 @@ mod tests {
         let mut scan = FolderScan::default();
         let dir = Path::new("/d");
         scan.observe(dir, &[], screenshot_xattrs);
-        let entries = [
-            entry("photo.png", 5),
-            entry("notes.txt", 5),
-            entry(".hidden.png", 5),
-            entry("empty.png", 0),
-        ];
         let plain = |_: &Path| Vec::new();
-        scan.observe(dir, &entries, plain);
-        assert!(scan.observe(dir, &entries, plain).is_empty());
+        let photo = [entry("photo.png", 5)];
+        scan.observe(dir, &photo, plain);
+        assert!(
+            scan.observe(dir, &photo, plain).is_empty(),
+            "no screen-capture flag"
+        );
+
+        // Each of these carries the screen-capture flag, so only the filter named can reject it.
+        let folder = Entry {
+            name: "Screenshot folder.png".into(),
+            size: 5,
+            is_file: false,
+        };
+        for (label, rejected) in [
+            ("not an image type", entry("notes.txt", 5)),
+            ("hidden", entry(".hidden.png", 5)),
+            ("empty", entry("empty.png", 0)),
+            (
+                "over the size limit",
+                entry("big.png", filters::MAX_INPUT_BYTES + 1),
+            ),
+            ("a folder", folder),
+        ] {
+            let mut scan = FolderScan::default();
+            scan.observe(dir, &[], screenshot_xattrs);
+            let entries = [rejected];
+            scan.observe(dir, &entries, screenshot_xattrs);
+            assert!(
+                scan.observe(dir, &entries, screenshot_xattrs).is_empty(),
+                "{label} is skipped"
+            );
+        }
+        let mut scan = FolderScan::default();
+        scan.observe(dir, &[], screenshot_xattrs);
+        let at_limit = [entry("Screenshot max.png", filters::MAX_INPUT_BYTES)];
+        scan.observe(dir, &at_limit, screenshot_xattrs);
+        assert_eq!(
+            scan.observe(dir, &at_limit, screenshot_xattrs).len(),
+            1,
+            "exactly 64 MiB is still a screenshot"
+        );
 
         let mut scan = FolderScan::default();
         scan.observe(dir, &[], screenshot_xattrs);
@@ -317,5 +378,6 @@ mod tests {
             "~/Desktop"
         );
         assert_eq!(display_path(Path::new("/Volumes/X"), home), "/Volumes/X");
+        assert_eq!(display_path(home, home), "~");
     }
 }

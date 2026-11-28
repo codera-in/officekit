@@ -48,7 +48,10 @@ struct CardInfo {
     /// The path the capture first had; Restore puts the original back here.
     original_path: PathBuf,
     backup: Option<PathBuf>,
+    /// Size of `current`, for display.
     dims: Option<(u32, u32)>,
+    /// Size of the original. Every transform runs on the original, so Downscale scales this.
+    original_dims: Option<(u32, u32)>,
     error: Option<CaptureError>,
 }
 
@@ -67,8 +70,11 @@ pub struct CaptureBarRuntime {
     inner: Mutex<Inner>,
     folder: Mutex<FolderScan>,
     sidecar: Sidecar,
+    licensed: Licensed,
     started: Instant,
 }
+
+pub type Licensed = Box<dyn Fn() -> bool + Send + Sync>;
 
 static RUNTIME: OnceLock<Arc<CaptureBarRuntime>> = OnceLock::new();
 
@@ -83,7 +89,11 @@ pub fn runtime() -> Option<Arc<CaptureBarRuntime>> {
 }
 
 /// Starts the capture bar at app launch (macOS only; a no-op elsewhere).
-pub fn start(app: &tauri::AppHandle, sidecar: Sidecar) {
+/// `licensed` answers "is the licence Active now"; the bar takes no new captures while it is not.
+pub fn start(app: &tauri::AppHandle, sidecar: Sidecar, licensed: Licensed) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
     let (Ok(data_dir), Ok(home)) = (app.path().app_data_dir(), app.path().home_dir()) else {
         return;
     };
@@ -95,6 +105,7 @@ pub fn start(app: &tauri::AppHandle, sidecar: Sidecar) {
         inner: Mutex::new(Inner::default()),
         folder: Mutex::new(FolderScan::default()),
         sidecar,
+        licensed,
         started: Instant::now(),
     });
     if RUNTIME.set(runtime.clone()).is_err() {
@@ -144,11 +155,9 @@ impl CaptureBarRuntime {
         update: CaptureBarSettingsUpdate,
     ) -> Result<CaptureBarSettings, String> {
         let mut current = lock(&self.settings);
-        let mut next = current.clone();
-        next.apply(update)?;
-        settings::save(&self.data_dir, &next)?;
-        let folder_changed =
-            next.sources.folder != current.sources.folder || next.enabled != current.enabled;
+        let (next, folder_changed) = next_settings(&current, update, |next| {
+            settings::save(&self.data_dir, next)
+        })?;
         *current = next.clone();
         drop(current);
         if folder_changed {
@@ -182,12 +191,12 @@ impl CaptureBarRuntime {
 
     /// True when the OfficeKit capture shortcut should feed the bar.
     pub fn owns_shortcut(&self) -> bool {
-        lock(&self.settings).shortcut_on()
+        lock(&self.settings).shortcut_on() && (self.licensed)()
     }
 
     /// True when the native clipboard watcher handles images (the Media Toolkit loop pauses).
     pub fn owns_clipboard(&self) -> bool {
-        lock(&self.settings).clipboard_on()
+        lock(&self.settings).clipboard_on() && (self.licensed)()
     }
 
     /// Where an OfficeKit shortcut capture is written; the folder watcher will not report it.
@@ -230,6 +239,7 @@ impl CaptureBarRuntime {
                     original_path: path.clone(),
                     backup: None,
                     dims: None,
+                    original_dims: None,
                     error: None,
                 },
             );
@@ -250,6 +260,22 @@ impl CaptureBarRuntime {
             effects
         };
         self.apply(effects);
+    }
+
+    /// Marks the card busy. False when it is already busy (or gone): the caller starts nothing.
+    fn begin_work(self: &Arc<Self>, id: Uuid) -> bool {
+        let effects = {
+            let mut inner = lock(&self.inner);
+            stack::step(
+                &mut inner.stack,
+                self.now_ms(),
+                self.settings().close_after_ms(),
+                Event::Working(id),
+            )
+        };
+        let accepted = !effects.is_empty();
+        self.apply(effects);
+        accepted
     }
 
     fn event(self: &Arc<Self>, event: Event) {
@@ -328,6 +354,7 @@ impl CaptureBarRuntime {
             inner.pipelines = pipelines;
             inner.info.get_mut(&id).map(|info| {
                 info.dims = dims;
+                info.original_dims = dims;
                 info.clone()
             })
         }) else {
@@ -370,10 +397,8 @@ impl CaptureBarRuntime {
             MediaAction::Convert("heic") => (convert_heic(source)?, "heic".to_string()),
             _ => {
                 let operations = match action {
-                    MediaAction::Pipeline(pipeline) => self.sidecar.pipeline(*pipeline)?.0,
-                    other => {
-                        media::operations(other, info.dims).ok_or(CaptureError::CompressFailed)?
-                    }
+                    MediaAction::Pipeline(pipeline) => self.sidecar.pipeline(*pipeline)?,
+                    other => job_operations(other, info).ok_or(CaptureError::CompressFailed)?,
                 };
                 let output = self.sidecar.run(source, operations)?;
                 let extension = Path::new(&output.output_name)
@@ -386,41 +411,39 @@ impl CaptureBarRuntime {
         };
         let same_format =
             normalize_ext(&extension) == normalize_ext(&extension_of(&info.original_path));
-        if only_if_smaller && same_format && bytes.len() as u64 >= input_len {
-            return Ok(None);
-        }
-        // Auto-compress never overwrites a screenshot that was edited or moved meanwhile.
-        if only_if_smaller {
-            let current_len = std::fs::metadata(&info.current).map(|metadata| metadata.len());
-            if current_len.ok() != Some(input_len) {
-                return Err(CaptureError::Changed);
-            }
+        let current_len = if only_if_smaller {
+            std::fs::metadata(&info.current)
+                .map(|metadata| metadata.len())
+                .ok()
+        } else {
+            None
+        };
+        match replace_decision(
+            only_if_smaller,
+            same_format,
+            input_len,
+            bytes.len() as u64,
+            current_len,
+        ) {
+            Replace::Discard => return Ok(None),
+            Replace::Changed => return Err(CaptureError::Changed),
+            Replace::Write => {}
         }
         let target = if same_format {
             info.original_path.clone()
         } else {
-            let name = format!(
-                "{}.{}",
-                info.original_path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .unwrap_or("Screenshot"),
-                extension
-            );
-            let dir = info.original_path.parent().unwrap_or(Path::new("/"));
-            let candidate = dir.join(&name);
-            if candidate == info.current {
-                candidate
-            } else {
-                filters::unique_path(dir, &name, |path| path.exists())
-            }
+            convert_target(&info.original_path, &info.current, &extension, |path| {
+                path.exists()
+            })
         };
         originals::replace_verified(&target, &bytes, looks_like_image, &RealFs)?;
-        originals::set_marker(&target);
-        // A convert writes a new file; the old one is removed (the original stays backed up).
+        // A convert writes a new file that takes over the superseded file's permissions and
+        // tags; the old one is removed (the original stays backed up).
         if target != info.current && info.current.exists() {
+            originals::copy_metadata(&info.current, &target);
             let _ = std::fs::remove_file(&info.current);
         }
+        originals::set_marker(&target);
         let dims = image_dims(&target);
         if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
             entry.current = target.clone();
@@ -441,15 +464,15 @@ impl CaptureBarRuntime {
                 (CardState::Failed, None)
             }
         };
-        let clipboard_card = {
+        let write_back = {
             let inner = lock(&self.inner);
             inner
                 .stack
                 .get(id)
-                .filter(|card| matches!(card.source, Source::Clipboard))
+                .filter(|card| writes_back_to_clipboard(card.source, state))
                 .and_then(|_| inner.info.get(&id).map(|info| info.current.clone()))
         };
-        if let (Some(path), CardState::Ready) = (clipboard_card, state) {
+        if let Some(path) = write_back {
             clipboard_set_image(&path);
         }
         self.event(Event::Finished {
@@ -471,7 +494,9 @@ impl CaptureBarRuntime {
             "menu-close" => self.event(Event::MenuClose(id)),
             "dismiss" => self.event(Event::Dismiss(id)),
             "restore" => {
-                self.event(Event::Working(id));
+                if !self.begin_work(id) {
+                    return;
+                }
                 let runtime = self.clone();
                 std::thread::spawn(move || {
                     let result = runtime.restore(id);
@@ -489,18 +514,17 @@ impl CaptureBarRuntime {
                 let Some(media_action) = media::parse_action(other) else {
                     return;
                 };
-                self.event(Event::Working(id));
+                if !self.begin_work(id) {
+                    return;
+                }
                 let runtime = self.clone();
                 std::thread::spawn(move || {
-                    let info = lock(&runtime.inner).info.get(&id).cloned();
-                    let result = match info {
-                        Some(info) => match info.backup.clone() {
-                            Some(backup) => {
-                                runtime.transform(id, &backup, &info, &media_action, false)
-                            }
-                            None => Err(CaptureError::OriginalMissing),
-                        },
-                        None => return,
+                    let Some(info) = lock(&runtime.inner).info.get(&id).cloned() else {
+                        return;
+                    };
+                    let result = match info.backup.clone() {
+                        Some(backup) => runtime.transform(id, &backup, &info, &media_action, false),
+                        None => Err(CaptureError::OriginalMissing),
                     };
                     runtime.finish(id, result);
                 });
@@ -516,10 +540,11 @@ impl CaptureBarRuntime {
             .ok_or(CaptureError::OriginalMissing)?;
         let backup = info.backup.clone().ok_or(CaptureError::OriginalMissing)?;
         originals::restore(&backup, &info.original_path, &RealFs)?;
-        originals::set_marker(&info.original_path);
         if info.current != info.original_path && info.current.exists() {
+            originals::copy_metadata(&info.current, &info.original_path);
             let _ = std::fs::remove_file(&info.current);
         }
+        originals::set_marker(&info.original_path);
         let len = std::fs::metadata(&info.original_path)
             .map(|metadata| metadata.len())
             .map_err(|_| CaptureError::OriginalMissing)?;
@@ -533,11 +558,7 @@ impl CaptureBarRuntime {
     }
 
     fn open_editor(&self, id: Uuid, crop: bool) {
-        let Some(path) = lock(&self.inner)
-            .info
-            .get(&id)
-            .map(|info| info.current.clone())
-        else {
+        let Some((path, mime)) = lock(&self.inner).info.get(&id).and_then(editor_source) else {
             return;
         };
         let Ok(bytes) = std::fs::read(&path) else {
@@ -550,6 +571,7 @@ impl CaptureBarRuntime {
         let payload = json!({
             "image": base64::engine::general_purpose::STANDARD.encode(bytes),
             "name": path.file_name().and_then(|name| name.to_str()).unwrap_or("Screenshot.png"),
+            "mime": mime,
             "tool": if crop { "crop" } else { "edit" },
         });
         show_main(&self.app);
@@ -576,7 +598,7 @@ fn folder_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
     let mut location: Option<(PathBuf, Instant)> = None;
     let mut last_modified: Option<SystemTime> = None;
     move |runtime| {
-        if !lock(&runtime.settings).folder_on() {
+        if !lock(&runtime.settings).folder_on() || !(runtime.licensed)() {
             location = None;
             last_modified = None;
             return;
@@ -621,15 +643,14 @@ fn clipboard_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
             let settings = lock(&runtime.settings);
             (settings.clipboard_on(), settings.trim_on())
         };
-        if !images && !trim {
+        if (!images && !trim) || !(runtime.licensed)() {
             last = None;
             return;
         }
         let count = clipboard_change_count();
-        let Some(previous) = last.replace(count) else {
-            return;
-        };
-        if previous == count {
+        let (baseline, changed) = clipboard_tick(last, count);
+        last = baseline;
+        if !changed {
             return;
         }
         match sources::clipboard_step(clipboard_kind(), trim, images) {
@@ -653,7 +674,7 @@ fn clipboard_loop() -> impl FnMut(&Arc<CaptureBarRuntime>) + Send + 'static {
                     .duration_since(UNIX_EPOCH)
                     .map(|elapsed| elapsed.as_secs())
                     .unwrap_or_default();
-                let path = dir.join(format!("Clipboard {stamp}.png"));
+                let path = dir.join(clipboard_file_name(stamp, Uuid::new_v4()));
                 if clipboard_save_image(&path) {
                     runtime.capture(Source::Clipboard, path);
                 }
@@ -717,6 +738,123 @@ fn card_view(
         "currentFormat": normalize_ext(&extension),
         "pipelines": pipelines.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
     })
+}
+
+/// Validates and persists an update. Nothing changes in memory unless the file was written
+/// (pitfall P-002); the flag says whether the folder watcher must take a new baseline.
+fn next_settings(
+    current: &CaptureBarSettings,
+    update: CaptureBarSettingsUpdate,
+    save: impl FnOnce(&CaptureBarSettings) -> Result<(), String>,
+) -> Result<(CaptureBarSettings, bool), String> {
+    let mut next = current.clone();
+    next.apply(update)?;
+    save(&next)?;
+    let folder_changed =
+        next.sources.folder != current.sources.folder || next.enabled != current.enabled;
+    Ok((next, folder_changed))
+}
+
+/// What to do with a job's output.
+#[derive(Debug, PartialEq, Eq)]
+enum Replace {
+    /// Auto-compress made nothing smaller: keep the screenshot as it is ("Already optimal").
+    Discard,
+    /// The screenshot changed on disk while the job ran: never overwrite it.
+    Changed,
+    Write,
+}
+
+/// Auto-compress (`only_if_smaller`) keeps a same-format result only when it is smaller, and
+/// never replaces a file whose size moved since the job started. Menu actions always write.
+fn replace_decision(
+    only_if_smaller: bool,
+    same_format: bool,
+    input_len: u64,
+    output_len: u64,
+    current_len: Option<u64>,
+) -> Replace {
+    if !only_if_smaller {
+        return Replace::Write;
+    }
+    if same_format && output_len >= input_len {
+        return Replace::Discard;
+    }
+    if current_len != Some(input_len) {
+        return Replace::Changed;
+    }
+    Replace::Write
+}
+
+/// Where a convert writes: the original's name with the new extension, reusing the card's
+/// current file when it already has that name, otherwise a free name beside it.
+fn convert_target(
+    original: &Path,
+    current: &Path,
+    extension: &str,
+    exists: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let stem = original
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("Screenshot");
+    let name = format!("{stem}.{extension}");
+    let dir = original.parent().unwrap_or(Path::new("/"));
+    let candidate = dir.join(&name);
+    if candidate == current {
+        candidate
+    } else {
+        filters::unique_path(dir, &name, exists)
+    }
+}
+
+/// The media operations for a card's action; sizes come from the original (CR-2).
+fn job_operations(action: &MediaAction, info: &CardInfo) -> Option<Vec<Value>> {
+    media::operations(action, info.original_dims)
+}
+
+/// Only a clipboard card that finished with a new file puts that file back on the clipboard.
+fn writes_back_to_clipboard(source: Source, state: CardState) -> bool {
+    source == Source::Clipboard && state == CardState::Ready
+}
+
+/// One clipboard poll: the new baseline, and whether the content changed since the last one.
+/// The first poll only records the baseline, so whatever was copied before is never read.
+fn clipboard_tick(last: Option<i64>, count: i64) -> (Option<i64>, bool) {
+    (Some(count), last.is_some_and(|previous| previous != count))
+}
+
+/// File name for a clipboard capture; unique per capture, so two copies in one second both show.
+fn clipboard_file_name(stamp_secs: u64, id: Uuid) -> String {
+    let short = id.simple().to_string();
+    format!("Clipboard {stamp_secs} {}.png", &short[..8])
+}
+
+/// Formats the Screenshot Editor opens.
+const EDITOR_FORMATS: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpeg", "image/jpeg"),
+    ("webp", "image/webp"),
+];
+
+/// The file Edit and Crop hand to the editor, with its MIME type. After a convert to a format
+/// the editor cannot open (AVIF, HEIC, PDF), the backed-up original is used instead.
+fn editor_source(info: &CardInfo) -> Option<(PathBuf, &'static str)> {
+    let mime_of = |path: &Path| {
+        let extension = normalize_ext(&extension_of(path));
+        EDITOR_FORMATS
+            .iter()
+            .find(|(format, _)| *format == extension)
+            .map(|(_, mime)| *mime)
+    };
+    [
+        Some(&info.current),
+        info.backup.as_ref(),
+        Some(&info.original_path),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|path| mime_of(path).map(|mime| (path.clone(), mime)))
 }
 
 fn extension_of(path: &Path) -> String {
@@ -846,9 +984,23 @@ extern "C" fn panel_action(json: *const c_char) {
     ) else {
         return;
     };
-    if let Some(runtime) = runtime() {
-        std::thread::spawn(move || runtime.handle_action(id, &action));
-    }
+    // One ordered worker: hover-enter is always applied before the hover-leave that follows it.
+    // Slow actions start their own job thread from `handle_action`, so the queue never stalls.
+    static PANEL_EVENTS: OnceLock<std::sync::mpsc::Sender<(Uuid, String)>> = OnceLock::new();
+    let sender = PANEL_EVENTS.get_or_init(|| {
+        let (sender, receiver) = std::sync::mpsc::channel::<(Uuid, String)>();
+        let _ = std::thread::Builder::new()
+            .name("officekit-capture-panel".into())
+            .spawn(move || {
+                for (id, action) in receiver {
+                    if let Some(runtime) = runtime() {
+                        runtime.handle_action(id, &action);
+                    }
+                }
+            });
+        sender
+    });
+    let _ = sender.send((id, action));
 }
 
 fn panel_show(view: &Value) {
@@ -970,7 +1122,11 @@ pub fn capture_bar_settings_save(
 
 #[tauri::command]
 pub fn capture_bar_screenshot_folder() -> Result<Value, String> {
-    let runtime = runtime().ok_or_else(|| "The screenshot folder could not be read".to_string())?;
+    let unreadable = || "The screenshot folder could not be read".to_string();
+    let runtime = runtime().ok_or_else(unreadable)?;
+    if !runtime.screenshot_folder().is_dir() {
+        return Err(unreadable());
+    }
     Ok(json!({ "displayPath": runtime.display_folder() }))
 }
 
@@ -982,6 +1138,342 @@ pub fn capture_bar_owns_clipboard() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn info(current: &str, original: &str) -> CardInfo {
+        CardInfo {
+            current: PathBuf::from(current),
+            current_len: 4_000,
+            original_path: PathBuf::from(original),
+            backup: Some(PathBuf::from("/data/capture-originals/id.png")),
+            dims: Some((400, 200)),
+            original_dims: Some((2880, 1800)),
+            error: None,
+        }
+    }
+
+    fn card(state: CardState, output: Option<u64>) -> stack::Card {
+        stack::Card {
+            id: Uuid::nil(),
+            source: Source::Folder,
+            path: PathBuf::from("/Desktop/Shot.png"),
+            input_bytes: 10_000,
+            output_bytes: output,
+            state,
+            deadline_ms: Some(5_000),
+            hovered: false,
+            menu_open: false,
+        }
+    }
+
+    #[test]
+    fn a_settings_save_that_fails_to_write_changes_nothing() {
+        let current = CaptureBarSettings::default();
+        let update = CaptureBarSettingsUpdate {
+            enabled: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            next_settings(&current, update, |_| Err("disk full".into())),
+            Err("disk full".to_string())
+        );
+        let invalid = CaptureBarSettingsUpdate {
+            close_after_seconds: Some(999),
+            ..Default::default()
+        };
+        let mut saved = false;
+        assert!(next_settings(&current, invalid, |_| {
+            saved = true;
+            Ok(())
+        })
+        .is_err());
+        assert!(!saved, "an invalid update is never written");
+    }
+
+    #[test]
+    fn the_folder_watcher_resets_only_when_its_source_or_the_master_switch_changes() {
+        let current = CaptureBarSettings::default();
+        let changed = |update: CaptureBarSettingsUpdate| {
+            next_settings(&current, update, |_| Ok(())).unwrap().1
+        };
+        assert!(changed(CaptureBarSettingsUpdate {
+            enabled: Some(true),
+            ..Default::default()
+        }));
+        assert!(changed(CaptureBarSettingsUpdate {
+            sources: Some(settings::SourcesUpdate {
+                folder: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }));
+        assert!(!changed(CaptureBarSettingsUpdate {
+            close_after_seconds: Some(10),
+            ..Default::default()
+        }));
+        let (next, _) = next_settings(
+            &current,
+            CaptureBarSettingsUpdate {
+                close_after_seconds: Some(10),
+                ..Default::default()
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(next.close_after_seconds, 10);
+    }
+
+    #[test]
+    fn auto_compress_discards_a_same_format_result_that_is_not_smaller() {
+        assert_eq!(
+            replace_decision(true, true, 1_000, 1_000, Some(1_000)),
+            Replace::Discard
+        );
+        assert_eq!(
+            replace_decision(true, true, 1_000, 1_200, Some(1_000)),
+            Replace::Discard
+        );
+        assert_eq!(
+            replace_decision(true, true, 1_000, 999, Some(1_000)),
+            Replace::Write
+        );
+    }
+
+    #[test]
+    fn auto_compress_keeps_a_larger_converted_file_the_owner_chose() {
+        // Owner, 2026-11-28: "Keep the converted file" even when it is bigger.
+        assert_eq!(
+            replace_decision(true, false, 1_000, 5_000, Some(1_000)),
+            Replace::Write
+        );
+    }
+
+    #[test]
+    fn auto_compress_never_overwrites_a_file_that_changed_meanwhile() {
+        assert_eq!(
+            replace_decision(true, true, 1_000, 500, Some(1_001)),
+            Replace::Changed
+        );
+        assert_eq!(
+            replace_decision(true, false, 1_000, 500, None),
+            Replace::Changed
+        );
+    }
+
+    #[test]
+    fn menu_actions_always_write() {
+        assert_eq!(
+            replace_decision(false, true, 1_000, 5_000, None),
+            Replace::Write
+        );
+    }
+
+    #[test]
+    fn a_convert_uses_the_original_name_with_the_new_extension() {
+        let original = Path::new("/Desktop/Shot.png");
+        assert_eq!(
+            convert_target(original, original, "webp", |_| false),
+            PathBuf::from("/Desktop/Shot.webp")
+        );
+    }
+
+    #[test]
+    fn a_second_convert_to_the_same_format_reuses_the_cards_file() {
+        let original = Path::new("/Desktop/Shot.png");
+        let current = Path::new("/Desktop/Shot.webp");
+        assert_eq!(
+            convert_target(original, current, "webp", |_| true),
+            PathBuf::from("/Desktop/Shot.webp")
+        );
+    }
+
+    #[test]
+    fn a_convert_never_overwrites_someone_elses_file() {
+        let original = Path::new("/Desktop/Shot.png");
+        let target = convert_target(original, original, "jpeg", |path| {
+            path == Path::new("/Desktop/Shot.jpeg")
+        });
+        assert_ne!(target, PathBuf::from("/Desktop/Shot.jpeg"));
+        assert_eq!(target.parent(), Some(Path::new("/Desktop")));
+        assert_eq!(
+            target.extension().and_then(|ext| ext.to_str()),
+            Some("jpeg")
+        );
+    }
+
+    #[test]
+    fn downscale_scales_the_original_not_the_last_result() {
+        let card = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        let first = job_operations(&MediaAction::Downscale(50), &card).unwrap();
+        let mut after = card.clone();
+        after.dims = Some((1440, 900));
+        let second = job_operations(&MediaAction::Downscale(50), &after).unwrap();
+        assert_eq!(
+            first, second,
+            "two 50 % downscales both give half the original"
+        );
+        assert_eq!(first[0]["options"]["maxWidth"], 1440);
+        assert_eq!(first[0]["options"]["maxHeight"], 900);
+    }
+
+    #[test]
+    fn only_a_ready_clipboard_card_writes_back() {
+        assert!(writes_back_to_clipboard(
+            Source::Clipboard,
+            CardState::Ready
+        ));
+        for state in [
+            CardState::Compressing,
+            CardState::Failed,
+            CardState::AlreadyOptimal,
+        ] {
+            assert!(!writes_back_to_clipboard(Source::Clipboard, state));
+        }
+        assert!(!writes_back_to_clipboard(Source::Folder, CardState::Ready));
+        assert!(!writes_back_to_clipboard(
+            Source::Shortcut,
+            CardState::Ready
+        ));
+    }
+
+    #[test]
+    fn the_first_clipboard_poll_only_records_the_baseline() {
+        assert_eq!(clipboard_tick(None, 7), (Some(7), false));
+        assert_eq!(clipboard_tick(Some(7), 7), (Some(7), false));
+        assert_eq!(clipboard_tick(Some(7), 8), (Some(8), true));
+    }
+
+    #[test]
+    fn two_clipboard_captures_in_one_second_get_different_names() {
+        let first = clipboard_file_name(100, Uuid::new_v4());
+        let second = clipboard_file_name(100, Uuid::new_v4());
+        assert_ne!(first, second);
+        assert!(first.starts_with("Clipboard 100 ") && first.ends_with(".png"));
+        assert!(filters::is_candidate_name(Path::new(&first)));
+    }
+
+    #[test]
+    fn edit_opens_the_current_file_or_falls_back_to_the_original() {
+        let png = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        assert_eq!(
+            editor_source(&png),
+            Some((PathBuf::from("/Desktop/Shot.png"), "image/png"))
+        );
+        let webp = info("/Desktop/Shot.webp", "/Desktop/Shot.png");
+        assert_eq!(
+            editor_source(&webp),
+            Some((PathBuf::from("/Desktop/Shot.webp"), "image/webp"))
+        );
+        let jpg = info("/Desktop/Shot.JPG", "/Desktop/Shot.png");
+        assert_eq!(
+            editor_source(&jpg).map(|(_, mime)| mime),
+            Some("image/jpeg")
+        );
+        let avif = info("/Desktop/Shot.avif", "/Desktop/Shot.png");
+        assert_eq!(
+            editor_source(&avif),
+            Some((PathBuf::from("/data/capture-originals/id.png"), "image/png"))
+        );
+        let mut nothing = info("/Desktop/Shot.pdf", "/Desktop/Shot.heic");
+        nothing.backup = None;
+        assert_eq!(editor_source(&nothing), None);
+    }
+
+    #[test]
+    fn card_view_describes_each_state_for_the_panel() {
+        let settings = CaptureBarSettings::default();
+        let pipelines = vec![("p1".to_string(), "Web".to_string())];
+        let ready = card_view(
+            &card(CardState::Ready, Some(4_000)),
+            &info("/Desktop/Shot.png", "/Desktop/Shot.png"),
+            1,
+            &settings,
+            &pipelines,
+            2_000,
+        );
+        assert_eq!(ready["state"], "ready");
+        assert_eq!(ready["message"], Value::Null);
+        assert_eq!(ready["name"], "Shot.png");
+        assert_eq!(ready["format"], "PNG");
+        assert_eq!(ready["currentFormat"], "png");
+        assert_eq!(ready["dims"], "400 × 200");
+        assert_eq!(ready["index"], 1);
+        assert_eq!(ready["timerMs"], 3_000);
+        assert_eq!(
+            ready["closeAfterMs"],
+            settings.close_after_ms().unwrap_or(0)
+        );
+        assert_eq!(
+            ready["corner"],
+            serde_json::to_value(settings.corner).unwrap()
+        );
+        assert_eq!(ready["pipelines"], json!([{ "id": "p1", "name": "Web" }]));
+        assert_eq!(
+            ready["detailSize"],
+            format!(
+                "{} → {}",
+                filters::human_size(10_000),
+                filters::human_size(4_000)
+            )
+        );
+        assert_eq!(
+            ready["savingLabel"],
+            json!(filters::saving_label(10_000, 4_000))
+        );
+        assert_eq!(ready["originalPath"], "/data/capture-originals/id.png");
+
+        let compressing = card_view(
+            &card(CardState::Compressing, None),
+            &info("/Desktop/Shot.png", "/Desktop/Shot.png"),
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(compressing["state"], "compressing");
+        assert_eq!(compressing["detailSize"], filters::human_size(4_000));
+        assert_eq!(compressing["savingLabel"], Value::Null);
+
+        let optimal = card_view(
+            &card(CardState::AlreadyOptimal, None),
+            &info("/Desktop/Shot.png", "/Desktop/Shot.png"),
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(optimal["state"], "optimal");
+        assert_eq!(optimal["message"], "Already optimal");
+
+        for error in [
+            CaptureError::TooLarge,
+            CaptureError::CompressFailed,
+            CaptureError::Changed,
+            CaptureError::OriginalMissing,
+            CaptureError::Io,
+        ] {
+            let mut failed_info = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+            failed_info.error = Some(error);
+            let failed = card_view(
+                &card(CardState::Failed, None),
+                &failed_info,
+                0,
+                &settings,
+                &[],
+                0,
+            );
+            assert_eq!(failed["state"], "failed");
+            assert_eq!(failed["message"], error.message());
+        }
+        let unknown = card_view(
+            &card(CardState::Failed, None),
+            &info("/Desktop/Shot.png", "/Desktop/Shot.png"),
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(unknown["message"], CaptureError::CompressFailed.message());
+    }
 
     #[test]
     fn sips_dimensions_parse_and_reject_garbage() {

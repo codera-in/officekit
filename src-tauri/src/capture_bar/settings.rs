@@ -201,8 +201,19 @@ pub fn load(dir: &Path) -> CaptureBarSettings {
     }
     std::fs::read(&path)
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice::<CaptureBarSettings>(&bytes).ok())
+        .filter(CaptureBarSettings::is_valid)
         .unwrap_or_default()
+}
+
+impl CaptureBarSettings {
+    /// A stored file must hold the same values an update may set; a hand-edited or older
+    /// file with, say, a 999 s delay or a 0-day keep period loads the defaults instead.
+    fn is_valid(&self) -> bool {
+        self.version == VERSION
+            && CLOSE_CHOICES.contains(&self.close_after_seconds)
+            && KEEP_CHOICES.contains(&self.keep_originals_days)
+    }
 }
 
 /// Writes the settings through a temporary file, then renames it into place.
@@ -431,6 +442,75 @@ mod tests {
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_out_of_range_saved_delay_or_keep_period_loads_defaults() {
+        for (field, value) in [
+            ("closeAfterSeconds", 999),
+            ("keepOriginalsDays", 0),
+            ("version", 2),
+        ] {
+            let dir = scratch("range");
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut stored = serde_json::to_value(CaptureBarSettings {
+                enabled: true,
+                ..CaptureBarSettings::default()
+            })
+            .unwrap();
+            stored[field] = serde_json::json!(value);
+            let bytes = serde_json::to_vec(&stored).unwrap();
+            std::fs::write(dir.join(FILE), &bytes).unwrap();
+            assert_eq!(
+                load(&dir),
+                CaptureBarSettings::default(),
+                "{field} = {value}"
+            );
+            assert_eq!(
+                std::fs::read(dir.join(FILE)).unwrap(),
+                bytes,
+                "left untouched"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn each_source_needs_the_master_switch_and_its_own_switch() {
+        type Probe = fn(&CaptureBarSettings) -> bool;
+        let probes: [(&str, Probe, fn(&mut CaptureBarSettings, bool)); 4] = [
+            ("shortcut", CaptureBarSettings::shortcut_on, |s, v| {
+                s.sources.shortcut = v
+            }),
+            ("folder", CaptureBarSettings::folder_on, |s, v| {
+                s.sources.folder = v
+            }),
+            ("clipboard", CaptureBarSettings::clipboard_on, |s, v| {
+                s.sources.clipboard = v
+            }),
+            ("trim", CaptureBarSettings::trim_on, |s, v| {
+                s.trim_copied_text = v
+            }),
+        ];
+        for (name, probe, set) in probes {
+            for (enabled, source, expected) in [
+                (false, true, false),
+                (true, false, false),
+                (false, false, false),
+                (true, true, true),
+            ] {
+                let mut settings = CaptureBarSettings {
+                    enabled,
+                    ..CaptureBarSettings::default()
+                };
+                set(&mut settings, source);
+                assert_eq!(
+                    probe(&settings),
+                    expected,
+                    "{name}: enabled={enabled} source={source}"
+                );
+            }
+        }
     }
 
     #[test]

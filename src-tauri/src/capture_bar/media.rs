@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::originals::CaptureError;
 use super::settings::{AutoAction, ConvertFormat};
 
-const POLL_INTERVAL: Duration = Duration::from_millis(350);
-const JOB_TIMEOUT: Duration = Duration::from_secs(60);
+const POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 350 });
+const JOB_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 60_000 });
 const MAX_JSON_BYTES: u64 = 1024 * 1024;
 const MAX_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -173,8 +173,8 @@ impl Sidecar {
             .map_err(|_| CaptureError::CompressFailed)
     }
 
-    /// The operations and output template of a saved image pipeline.
-    pub fn pipeline(&self, id: Uuid) -> Result<(Vec<Value>, Option<String>), CaptureError> {
+    /// The operations of a saved image pipeline.
+    pub fn pipeline(&self, id: Uuid) -> Result<Vec<Value>, CaptureError> {
         let list = self.get_json("/api/media-pipelines")?;
         let pipeline = list
             .as_array()
@@ -185,12 +185,10 @@ impl Sidecar {
             })
             .filter(|item| item["media"].as_str() == Some("image"))
             .ok_or(CaptureError::CompressFailed)?;
-        let ops = pipeline["operations"]
+        pipeline["operations"]
             .as_array()
             .cloned()
-            .ok_or(CaptureError::CompressFailed)?;
-        let template = pipeline["outputNameTemplate"].as_str().map(str::to_string);
-        Ok((ops, template))
+            .ok_or(CaptureError::CompressFailed)
     }
 
     /// Saved image pipelines as `(id, name)` for the menu.
@@ -226,6 +224,19 @@ impl Sidecar {
             .as_str()
             .ok_or(CaptureError::CompressFailed)?
             .to_string();
+        let result = self.run_selection(&selection_id, operations);
+        // The read grant is released whether the job worked or not (ARCH-6).
+        let _ = ureq::delete(self.url(&format!("/api/file-selections/{selection_id}")))
+            .header("Authorization", &format!("Bearer {}", self.api_token))
+            .call();
+        result
+    }
+
+    fn run_selection(
+        &self,
+        selection_id: &str,
+        operations: Vec<Value>,
+    ) -> Result<JobOutput, CaptureError> {
         let manifest = self.get_json(&format!("/api/file-selections/{selection_id}"))?;
         let file_id = manifest["files"][0]["id"]
             .as_str()
@@ -281,6 +292,277 @@ impl Sidecar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    /// One request the stub saw: method, path, and the two auth headers.
+    #[derive(Debug, Clone)]
+    struct Seen {
+        method: String,
+        path: String,
+        bearer: Option<String>,
+        grant: Option<String>,
+        body: Value,
+    }
+
+    type Route = dyn Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync;
+
+    /// A loopback HTTP stub answering each request from `route(method, path)`.
+    fn stub(route: Arc<Route>) -> (Sidecar, Arc<Mutex<Vec<Seen>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line.is_empty() {
+                    continue;
+                }
+                let mut parts = line.split_whitespace();
+                let method = parts.next().unwrap_or_default().to_string();
+                let path = parts.next().unwrap_or_default().to_string();
+                let (mut length, mut bearer, mut grant) = (0usize, None, None);
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
+                        break;
+                    }
+                    let (name, value) = header.split_once(':').unwrap_or_default();
+                    let value = value.trim().to_string();
+                    match name.to_ascii_lowercase().as_str() {
+                        "content-length" => length = value.parse().unwrap_or(0),
+                        "authorization" => bearer = Some(value),
+                        "x-officekit-native-grant" => grant = Some(value),
+                        _ => {}
+                    }
+                }
+                let mut body = vec![0u8; length];
+                let _ = reader.read_exact(&mut body);
+                log.lock().unwrap().push(Seen {
+                    method: method.clone(),
+                    path: path.clone(),
+                    bearer,
+                    grant,
+                    body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+                });
+                let (status, payload) = route(&method, &path);
+                let mut stream = reader.into_inner();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = stream.write_all(&payload);
+            }
+        });
+        let sidecar = Sidecar {
+            address,
+            api_token: "api-token".into(),
+            native_token: "grant-token".into(),
+        };
+        (sidecar, seen)
+    }
+
+    fn json_body(value: Value) -> (u16, Vec<u8>) {
+        (200, value.to_string().into_bytes())
+    }
+
+    /// The selection → manifest → job → status → artifact sequence, with a chosen job state.
+    fn job_route(state: &'static str, artifact: &'static [u8]) -> Arc<Route> {
+        Arc::new(move |method, path| match (method, path) {
+            ("POST", "/api/file-selections") => json_body(json!({ "id": "sel-1" })),
+            ("GET", "/api/file-selections/sel-1") => {
+                json_body(json!({ "files": [{ "id": "file-1" }] }))
+            }
+            ("DELETE", "/api/file-selections/sel-1") => (204, Vec::new()),
+            ("POST", "/api/media-jobs") => json_body(json!({ "id": "job-1" })),
+            ("GET", "/api/media-jobs/job-1") => json_body(json!({
+                "state": state,
+                "items": [{ "artifactId": "art-1", "outputName": "Shot.webp" }],
+            })),
+            ("GET", "/api/media-artifacts/art-1") => (200, artifact.to_vec()),
+            _ => (404, b"{}".to_vec()),
+        })
+    }
+
+    fn screenshot() -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("officekit-capture-media-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Shot.png");
+        std::fs::write(&file, b"\x89PNG\r\n\x1a\nfake").unwrap();
+        (dir, file)
+    }
+
+    #[test]
+    fn a_ready_job_returns_the_artifact_and_releases_the_selection() {
+        let (sidecar, seen) = stub(job_route("ready", b"RIFF0000WEBPdata"));
+        let (dir, file) = screenshot();
+        let ops =
+            vec![json!({ "operationId": "image-convert", "options": { "targetFormat": "webp" } })];
+
+        let output = sidecar.run(&file, ops.clone()).unwrap();
+
+        assert_eq!(output.bytes, b"RIFF0000WEBPdata");
+        assert_eq!(output.output_name, "Shot.webp");
+        let seen = seen.lock().unwrap().clone();
+        let selection = &seen[0];
+        assert_eq!(
+            (selection.method.as_str(), selection.path.as_str()),
+            ("POST", "/api/file-selections")
+        );
+        assert_eq!(
+            selection.grant.as_deref(),
+            Some("grant-token"),
+            "native grant on the selection"
+        );
+        assert_eq!(selection.body["access"], "read");
+        assert!(seen
+            .iter()
+            .all(|request| request.bearer.as_deref() == Some("Bearer api-token")));
+        let job = seen
+            .iter()
+            .find(|request| request.path == "/api/media-jobs")
+            .unwrap();
+        assert_eq!(job.body["items"][0]["operations"], Value::Array(ops));
+        assert_eq!(job.body["items"][0]["source"]["selectionId"], "sel-1");
+        assert_eq!(job.body["items"][0]["source"]["fileId"], "file-1");
+        assert_eq!(job.grant, None, "the grant is only for the selection");
+        assert_eq!(seen.last().unwrap().method, "DELETE");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_partial_or_cancelled_job_fails_and_still_releases_the_selection() {
+        for state in ["failed", "partial", "cancelled"] {
+            let (sidecar, seen) = stub(job_route(state, b"unused"));
+            let (dir, file) = screenshot();
+            assert_eq!(
+                sidecar.run(&file, vec![]).map(|output| output.bytes),
+                Err(CaptureError::CompressFailed),
+                "{state}"
+            );
+            assert!(
+                seen.lock()
+                    .unwrap()
+                    .iter()
+                    .any(|request| request.method == "DELETE"),
+                "{state}"
+            );
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_job_that_never_finishes_times_out() {
+        let (sidecar, seen) = stub(job_route("running", b"unused"));
+        let (dir, file) = screenshot();
+        let started = Instant::now();
+        assert_eq!(
+            sidecar.run(&file, vec![]).map(|output| output.bytes),
+            Err(CaptureError::CompressFailed)
+        );
+        assert!(started.elapsed() >= JOB_TIMEOUT);
+        assert!(seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.method == "DELETE"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_empty_artifact_is_a_failure() {
+        let (sidecar, _) = stub(job_route("ready", b""));
+        let (dir, file) = screenshot();
+        assert_eq!(
+            sidecar.run(&file, vec![]).map(|output| output.bytes),
+            Err(CaptureError::CompressFailed)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_missing_file_or_an_unreachable_sidecar_fails_without_a_panic() {
+        let (sidecar, seen) = stub(job_route("ready", b"x"));
+        assert_eq!(
+            sidecar
+                .run(Path::new("/nonexistent/Shot.png"), vec![])
+                .map(|output| output.bytes),
+            Err(CaptureError::CompressFailed)
+        );
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "nothing is registered for a missing file"
+        );
+
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let down = Sidecar {
+            address: closed,
+            ..sidecar
+        };
+        let (dir, file) = screenshot();
+        assert_eq!(
+            down.run(&file, vec![]).map(|output| output.bytes),
+            Err(CaptureError::CompressFailed)
+        );
+        assert!(down.image_pipelines().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn pipelines_route() -> Arc<Route> {
+        Arc::new(|_, path| match path {
+            "/api/media-pipelines" => json_body(json!([
+                { "id": "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b", "name": "Web", "media": "image",
+                  "operations": [{ "operationId": "image-optimize", "options": {} }] },
+                { "id": "11111111-2222-4333-8444-555555555555", "name": "Podcast", "media": "audio",
+                  "operations": [] },
+                { "id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "name": "x".repeat(100), "media": "image",
+                  "operations": [] },
+            ])),
+            _ => (404, b"{}".to_vec()),
+        })
+    }
+
+    #[test]
+    fn saved_image_pipelines_are_listed_and_others_are_not() {
+        let (sidecar, _) = stub(pipelines_route());
+        let list = sidecar.image_pipelines();
+        assert_eq!(list.len(), 2, "the audio pipeline is left out");
+        assert_eq!(
+            list[0],
+            (
+                "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b".to_string(),
+                "Web".to_string()
+            )
+        );
+        assert_eq!(
+            list[1].1.chars().count(),
+            64,
+            "long names are cut to 64 characters"
+        );
+    }
+
+    #[test]
+    fn running_a_pipeline_uses_its_operations_and_only_for_images() {
+        let (sidecar, _) = stub(pipelines_route());
+        let image = Uuid::parse_str("4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b").unwrap();
+        assert_eq!(
+            sidecar.pipeline(image).unwrap(),
+            vec![json!({ "operationId": "image-optimize", "options": {} })]
+        );
+        let audio = Uuid::parse_str("11111111-2222-4333-8444-555555555555").unwrap();
+        assert_eq!(sidecar.pipeline(audio), Err(CaptureError::CompressFailed));
+        assert_eq!(
+            sidecar.pipeline(Uuid::new_v4()),
+            Err(CaptureError::CompressFailed)
+        );
+    }
 
     #[test]
     fn every_menu_action_parses_and_nothing_else_does() {
@@ -319,6 +601,90 @@ mod tests {
             "convert:png;rm",
         ] {
             assert!(parse_action(action).is_none(), "{action}");
+        }
+    }
+
+    #[test]
+    fn each_action_string_maps_to_exactly_its_action() {
+        let id = Uuid::parse_str("4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b").unwrap();
+        for (input, expected) in [
+            ("aggressive", MediaAction::Optimize(Preset::Smallest)),
+            ("strip", MediaAction::Strip),
+            (
+                "compression:lossless",
+                MediaAction::Optimize(Preset::Lossless),
+            ),
+            (
+                "compression:balanced",
+                MediaAction::Optimize(Preset::Balanced),
+            ),
+            (
+                "compression:smallest",
+                MediaAction::Optimize(Preset::Smallest),
+            ),
+            ("convert:png", MediaAction::Convert("png")),
+            ("convert:jpeg", MediaAction::Convert("jpeg")),
+            ("convert:webp", MediaAction::Convert("webp")),
+            ("convert:avif", MediaAction::Convert("avif")),
+            ("convert:heic", MediaAction::Convert("heic")),
+            ("convert:pdf", MediaAction::Convert("pdf")),
+            ("downscale:75", MediaAction::Downscale(75)),
+            ("downscale:50", MediaAction::Downscale(50)),
+            ("downscale:25", MediaAction::Downscale(25)),
+            ("fit:500000", MediaAction::Fit(500_000)),
+            ("fit:1000000", MediaAction::Fit(1_000_000)),
+            ("fit:2000000", MediaAction::Fit(2_000_000)),
+            ("fit:5000000", MediaAction::Fit(5_000_000)),
+            ("fit:10000000", MediaAction::Fit(10_000_000)),
+            (
+                "pipeline:4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b",
+                MediaAction::Pipeline(id),
+            ),
+        ] {
+            assert_eq!(parse_action(input), Some(expected), "{input}");
+        }
+    }
+
+    /// The fixture the Python contract test validates against the media engine, so a renamed
+    /// option fails in both suites instead of on a user's screenshot.
+    #[test]
+    fn operations_match_the_shared_contract_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/capture-bar-operations.json");
+        let fixture: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let dims = (
+            fixture["dims"][0].as_u64().unwrap() as u32,
+            fixture["dims"][1].as_u64().unwrap() as u32,
+        );
+        let entries = fixture["actions"].as_array().unwrap();
+        for entry in entries {
+            let input = entry["action"].as_str().unwrap();
+            let action = parse_action(input).unwrap_or_else(|| panic!("{input} parses"));
+            assert_eq!(
+                Value::Array(operations(&action, Some(dims)).unwrap()),
+                entry["operations"],
+                "{input}"
+            );
+        }
+        // Every job-backed action is in the fixture; only HEIC and pipelines are native.
+        let listed: Vec<&str> = entries
+            .iter()
+            .filter_map(|e| e["action"].as_str())
+            .collect();
+        for format in CONVERT_FORMATS.iter().filter(|format| **format != "heic") {
+            assert!(
+                listed.contains(&format!("convert:{format}").as_str()),
+                "{format}"
+            );
+        }
+        for pct in DOWNSCALE {
+            assert!(
+                listed.contains(&format!("downscale:{pct}").as_str()),
+                "{pct}"
+            );
+        }
+        for bytes in FIT_BYTES {
+            assert!(listed.contains(&format!("fit:{bytes}").as_str()), "{bytes}");
         }
     }
 

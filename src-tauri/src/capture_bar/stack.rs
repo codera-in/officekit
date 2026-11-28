@@ -128,8 +128,13 @@ pub fn step(
             effects.push(Effect::Compress(id));
             push_updates(stack, &mut effects, Some(id));
         }
+        // One job per card: a second action while one runs is refused here, so the menu,
+        // the hover keys and anything else that reaches Rust get the same answer.
         Event::Working(id) => {
-            if let Some(card) = stack.get_mut(id) {
+            if let Some(card) = stack
+                .get_mut(id)
+                .filter(|card| card.state != CardState::Compressing)
+            {
                 card.state = CardState::Compressing;
                 card.deadline_ms = None;
                 effects.push(Effect::Update(id));
@@ -409,6 +414,55 @@ mod tests {
         step(&mut stack, 100, Some(DELAY), Event::Working(id));
         assert_eq!(stack.get(id).unwrap().state, CardState::Compressing);
         assert_eq!(deadline(&stack, id), None);
+    }
+
+    #[test]
+    fn a_second_job_on_a_busy_card_is_refused() {
+        let mut stack = CardStack::default();
+        let id = captured(&mut stack, 0, Some(DELAY), "/a.png");
+        assert_eq!(
+            step(&mut stack, 10, Some(DELAY), Event::Working(id)),
+            vec![],
+            "auto-compress is still running"
+        );
+        finish(&mut stack, 20, Some(DELAY), id, CardState::Ready);
+        assert_eq!(
+            step(&mut stack, 30, Some(DELAY), Event::Working(id)),
+            vec![Effect::Update(id)]
+        );
+        assert_eq!(
+            step(&mut stack, 40, Some(DELAY), Event::Working(id)),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn leaving_a_compressing_card_does_not_start_the_timer() {
+        let mut stack = CardStack::default();
+        let id = captured(&mut stack, 0, Some(DELAY), "/a.png");
+        step(&mut stack, 10, Some(DELAY), Event::HoverEnter(id));
+        step(&mut stack, 20, Some(DELAY), Event::HoverLeave(id));
+        assert_eq!(deadline(&stack, id), None);
+        assert_eq!(
+            step(&mut stack, DELAY * 10, Some(DELAY), Event::Tick),
+            vec![]
+        );
+        assert!(stack.get(id).is_some());
+    }
+
+    #[test]
+    fn closing_the_menu_on_a_working_card_does_not_start_the_timer() {
+        let mut stack = CardStack::default();
+        let id = ready_card(&mut stack, 0, Some(DELAY), "/a.png");
+        step(&mut stack, 10, Some(DELAY), Event::MenuOpen(id));
+        step(&mut stack, 20, Some(DELAY), Event::Working(id));
+        step(&mut stack, 30, Some(DELAY), Event::MenuClose(id));
+        assert_eq!(deadline(&stack, id), None);
+        assert_eq!(
+            step(&mut stack, DELAY * 10, Some(DELAY), Event::Tick),
+            vec![]
+        );
+        assert!(stack.get(id).is_some());
     }
 
     #[test]

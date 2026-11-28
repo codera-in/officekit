@@ -28,6 +28,7 @@ test('generated font assets preserve the upstream font files and Quick Controls 
     ['node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2', 'dist-ui/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2'],
     ['node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2', 'dist-ui/assets/fonts/jetbrains-mono-latin-wght-normal.woff2'],
     ['assets/quick-controls.js', 'dist-ui/assets/quick-controls.js'],
+    ['assets/officekit-capture-bar.js', 'dist-ui/assets/officekit-capture-bar.js'],
   ];
   for (const [source, output] of pairs) {
     assert.deepEqual(await fs.readFile(output), await fs.readFile(source), `${output} must match ${source}`);
