@@ -7,10 +7,6 @@ import ServiceManagement
 
 private let globalDiagnosticLogger = Logger(subsystem: "app.officekit.desktop", category: "global-desktop")
 
-private func onMainSync<T>(_ operation: () -> T) -> T {
-    Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)
-}
-
 /// Bytes from the system's secure random generator (used for generated passwords and UUIDs).
 private func secureRandomBytes(_ count: Int) -> [UInt8] {
     var bytes = [UInt8](repeating: 0, count: count)

@@ -12,13 +12,21 @@ public typealias DesktopsColorCallback = @convention(c) (UnsafePointer<UInt8>?, 
 public typealias DesktopsBannerCallback = @convention(c) (Int32) -> Void
 public typealias DesktopsReportCallback = @convention(c) () -> Void
 
-private let desktopsAccessibilityURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-private let desktopsKeyboardURL = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
 private let desktopsDrawerWidth: CGFloat = 292
 private let desktopsMaxModelBytes = 64 * 1024
 
-private func desktopsOnMain<T>(_ operation: () -> T) -> T {
-    Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)
+/// Decodes the model Rust pushes. Only `officekit_desktops_update` uses it, on the main thread.
+private let desktopsDecoder = JSONDecoder()
+
+/// Sends two UTF-8 strings to a rename or colour callback as a pair of byte buffers.
+private func sendUTF8Pair(_ first: String, _ second: String, to callback: DesktopsRenameCallback) {
+    let firstBytes = Array(first.utf8)
+    let secondBytes = Array(second.utf8)
+    firstBytes.withUnsafeBufferPointer { firstBuffer in
+        secondBytes.withUnsafeBufferPointer { secondBuffer in
+            callback(firstBuffer.baseAddress, UInt64(firstBuffer.count), secondBuffer.baseAddress, UInt64(secondBuffer.count))
+        }
+    }
 }
 
 // MARK: - Private space reader
@@ -62,17 +70,46 @@ private enum DesktopsReader {
         UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
     }
 
-    static func report() -> DesktopReport {
-        let shortcuts = symbolicHotkeyStates(hotkeys())
-        let accessibility = AXIsProcessTrusted()
+    /// The space list with the settings the caller has read. Reading the list is cheap; the settings are not.
+    static func report(accessibility: Bool, shortcuts: [DesktopShortcutState]) -> DesktopReport {
         guard let snapshot = snapshot() else {
             return DesktopReport(available: false, accessibility: accessibility, shortcuts: shortcuts, displays: [])
         }
         return DesktopReport(available: true, accessibility: accessibility, shortcuts: shortcuts, displays: snapshot.displays)
     }
+}
 
-    static func appName(for processID: Int) -> String? {
-        NSRunningApplication(processIdentifier: pid_t(processID))?.localizedName
+/// The app names of full-screen spaces, by process ID. An entry lasts until that process terminates.
+private enum DesktopsAppNames {
+    private static var names: [Int: String] = [:]
+    private static var terminationObserver: NSObjectProtocol?
+
+    static func name(for processID: Int) -> String? {
+        if let cached = names[processID] { return cached }
+        guard let resolved = NSRunningApplication(processIdentifier: pid_t(processID))?.localizedName else { return nil }
+        names[processID] = resolved
+        return resolved
+    }
+
+    /// Called with the observer on; main thread only, like every other entry point here.
+    static func observeTerminations() {
+        guard terminationObserver == nil else { return }
+        terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            names[Int(app.processIdentifier)] = nil
+        }
+    }
+
+    static func stopObserving() {
+        if let terminationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(terminationObserver)
+        }
+        terminationObserver = nil
+        names = [:]
     }
 }
 
@@ -91,6 +128,9 @@ struct DesktopsModel: Decodable {
         let id: String
         let name: String
         let spaces: [Space]
+
+        /// The user desktops on this display ("Desktop N" of M).
+        var userCount: Int { spaces.filter { $0.kind == .user }.count }
     }
 
     struct Space: Decodable {
@@ -99,7 +139,7 @@ struct DesktopsModel: Decodable {
         let index: Int
         /// The number macOS uses for ⌃N and Go to, counted across displays.
         let globalIndex: Int
-        let kind: String
+        let kind: DesktopSpaceKind
         let current: Bool
         let name: String
         let color: String
@@ -111,7 +151,7 @@ struct DesktopsModel: Decodable {
 
     /// The desktops that can be numbered with ⌃N, counted across displays, so the notices name only desktops that exist.
     var userDesktopCount: Int {
-        displays.reduce(0) { $0 + $1.spaces.filter { $0.kind == "user" }.count }
+        displays.reduce(0) { $0 + $1.userCount }
     }
 }
 
@@ -168,8 +208,18 @@ private let desktopsColorNames: [(id: String, title: String)] = [
 /// A coloured dot, or a hollow ring for a full-screen space.
 private final class DesktopDotView: NSView {
     var fill: NSColor?
+    private let dotSize: CGFloat
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 9, height: 9) }
+    init(size: CGFloat) {
+        dotSize = size
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("DesktopDotView is built in code only")
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: dotSize, height: dotSize) }
 
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
@@ -231,44 +281,23 @@ private struct DesktopBannerItem {
     let subtitle: String
 }
 
-/// Never takes focus and ignores the mouse, so a switch cannot interrupt typing or a click.
-private final class DesktopBannerPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-}
-
-/// Shows one name banner at a time. A switch during a banner replaces it at once, and only the latest shows.
+/// Shows one name banner at a time. A switch during a banner replaces it at once.
 private final class DesktopBannerController {
     static let shared = DesktopBannerController()
 
-    private var coalescer = BannerCoalescer<DesktopBannerItem>()
-    private var panel: DesktopBannerPanel?
+    /// A `DictationOverlayPanel`: borderless, never key or main, so a switch cannot take focus.
+    private var panel: DictationOverlayPanel?
     /// Bumped on every step, so a timer or animation from an earlier banner does nothing.
     private var generation: UInt64 = 0
 
     func show(_ item: DesktopBannerItem) {
-        if coalescer.request(item) {
-            present(item)
-        } else {
-            generation &+= 1
-            advance()
-        }
+        present(item)
     }
 
     func stop() {
         generation &+= 1
-        coalescer = BannerCoalescer<DesktopBannerItem>()
         panel?.orderOut(nil)
         panel = nil
-    }
-
-    /// Shows the next waiting banner, or takes the panel off screen when none waits.
-    private func advance() {
-        if let next = coalescer.finish() {
-            present(next)
-        } else {
-            panel?.orderOut(nil)
-        }
     }
 
     private func present(_ item: DesktopBannerItem) {
@@ -288,7 +317,7 @@ private final class DesktopBannerController {
                 guard let self, self.generation == token else { return }
                 self.setAlpha(0, animated: !reduceMotion, duration: desktopsBannerFade) {
                     guard self.generation == token else { return }
-                    self.advance()
+                    self.panel?.orderOut(nil)
                 }
             }
         }
@@ -306,8 +335,8 @@ private final class DesktopBannerController {
         }, completionHandler: then)
     }
 
-    private func makePanel() -> DesktopBannerPanel {
-        let panel = DesktopBannerPanel(
+    private func makePanel() -> DictationOverlayPanel {
+        let panel = DictationOverlayPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -327,10 +356,8 @@ private final class DesktopBannerController {
     }
 
     private func bannerContent(_ item: DesktopBannerItem) -> NSView {
-        let dot = DesktopDotView()
+        let dot = DesktopDotView(size: 14)
         dot.fill = desktopsColor(item.color)
-        dot.widthAnchor.constraint(equalToConstant: 14).isActive = true
-        dot.heightAnchor.constraint(equalToConstant: 14).isActive = true
 
         let name = NSTextField(labelWithString: item.name)
         name.font = .systemFont(ofSize: 26, weight: .bold)
@@ -404,6 +431,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private var displayIdentifiers: [String] = []
     /// The current space's UUID per display identifier at the last read. A change between reads is a switch.
     private var lastCurrentSpaces: [String: String] = [:]
+    /// Accessibility and the shortcut states, read when the drawer opens, when the launcher asks and at start.
+    private var accessibility = false
+    private var shortcuts = [DesktopShortcutState](repeating: .off, count: desktopsShortcutCount)
+    /// The bytes of the last report sent to Rust. A re-read that gives the same bytes sends nothing.
+    private var lastReport: Data?
     private var spaceObserver: NSObjectProtocol?
     private var model: DesktopsModel?
     private var popover: NSPopover?
@@ -434,6 +466,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                 self?.spaceDidChange()
             }
         }
+        DesktopsAppNames.observeTerminations()
+        readSettings()
         sendReport()
     }
 
@@ -451,7 +485,23 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         pendingColors = [:]
         displayIdentifiers = []
         lastCurrentSpaces = [:]
+        lastReport = nil
+        DesktopsAppNames.stopObserving()
         DesktopBannerController.shared.stop()
+    }
+
+    /// Reads Accessibility and the shortcut states. They change rarely, so they are not read on each space change.
+    func readSettings() {
+        accessibility = AXIsProcessTrusted()
+        shortcuts = symbolicHotkeyStates(DesktopsReader.hotkeys())
+    }
+
+    /// Called from Rust before the launcher lists its Go to rows: fresh settings, then the space list.
+    func refreshFromLauncher() {
+        // Nothing is shown while stopped, so there is nothing to refresh.
+        guard item != nil else { return }
+        readSettings()
+        sendReport()
     }
 
     func update(_ next: DesktopsModel) {
@@ -477,16 +527,18 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// Rust pushes synchronously on the main thread, so the model is current when the banners are decided.
     private func sendReport() {
         guard let changeCallback else { return }
-        let report = DesktopsReader.report()
+        let report = DesktopsReader.report(accessibility: accessibility, shortcuts: shortcuts)
         let displays = report.available ? report.displays : []
         displayIdentifiers = displays.map(\.identifier)
         let current = desktopsCurrentSpaces(displays)
         let switched = desktopsSwitchedDisplays(previous: lastCurrentSpaces, current: current)
         lastCurrentSpaces = current
-        if let data = desktopReportJSON(report, appName: { DesktopsReader.appName(for: $0) }) {
-            data.withUnsafeBytes { raw in
-                changeCallback(raw.baseAddress?.assumingMemoryBound(to: UInt8.self), UInt64(raw.count))
-            }
+        guard let data = desktopReportJSON(report, appName: { DesktopsAppNames.name(for: $0) }) else { return }
+        // A re-read with the same bytes changed nothing, so Rust is not called and no banner is due.
+        guard data != lastReport else { return }
+        lastReport = data
+        data.withUnsafeBytes { raw in
+            changeCallback(raw.baseAddress?.assumingMemoryBound(to: UInt8.self), UInt64(raw.count))
         }
         refreshTitle()
         showBanners(for: switched)
@@ -499,9 +551,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             guard let index = displayIdentifiers.firstIndex(of: identifier),
                   let current = desktopsCurrentSpace(in: model, displayIndex: index) else { continue }
             let subtitle: String
-            if current.space.kind == "user" {
-                let count = current.display.spaces.filter { $0.kind == "user" }.count
-                subtitle = "Desktop \(current.space.index) of \(count)"
+            if current.space.kind == .user {
+                subtitle = "Desktop \(current.space.index) of \(current.display.userCount)"
             } else {
                 subtitle = "Full-screen app"
             }
@@ -537,18 +588,17 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         }
         let (display, space) = current
         let dot: NSAttributedString
-        if space.kind == "fullscreen" {
+        if space.kind == .fullscreen {
             dot = NSAttributedString(string: "○ ", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
         } else {
-            dot = NSAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: desktopsColor(pendingColors[space.uuid] ?? space.color)])
+            dot = NSAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: desktopsColor(colorID(for: space))])
         }
         title.append(dot)
         title.append(NSAttributedString(string: desktopsMenuBarName(space.name), attributes: [.font: font]))
         button.attributedTitle = title
         button.toolTip = space.name
-        if space.kind == "user" {
-            let count = display.spaces.filter { $0.kind == "user" }.count
-            button.setAccessibilityLabel("Desktop: \(space.name), \(space.index) of \(count)")
+        if space.kind == .user {
+            button.setAccessibilityLabel("Desktop: \(space.name), \(space.index) of \(display.userCount)")
         } else {
             button.setAccessibilityLabel("Full-screen app: \(space.name)")
         }
@@ -563,6 +613,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         }
         guard let button = item?.button else { return }
         // A fresh read on open picks up accessibility and shortcut changes made outside OfficeKit.
+        readSettings()
         sendReport()
         let view = drawerView()
         let controller = NSViewController()
@@ -578,16 +629,19 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     private func closePopover() {
+        // performClose reaches popoverDidClose, which clears the drawer's state.
         popover?.performClose(nil)
-        popover = nil
-        drawerController = nil
-        editingUUID = nil
     }
 
     func popoverDidClose(_ notification: Notification) {
         popover = nil
         drawerController = nil
         editingUUID = nil
+    }
+
+    /// The colour a desktop shows: a pick made while editing, until Rust's next push confirms it.
+    private func colorID(for space: DesktopsModel.Space) -> String {
+        pendingColors[space.uuid] ?? space.color
     }
 
     private func rebuildDrawer() {
@@ -612,7 +666,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         if !model.available {
             subtitle = "Not available"
         } else if model.displays.count == 1 {
-            subtitle = "\(model.displays[0].spaces.filter { $0.kind == "user" }.count) desktops"
+            subtitle = "\(model.displays[0].userCount) desktops"
         } else {
             subtitle = "\(model.displays.count) displays"
         }
@@ -636,8 +690,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             }
             for display in model.displays {
                 if model.displays.count > 1 {
-                    let userCount = display.spaces.filter { $0.kind == "user" }.count
-                    stack.addArrangedSubview(label("\(display.name) · \(userCount) desktops", size: 11, color: .secondaryLabelColor))
+                    stack.addArrangedSubview(label("\(display.name) · \(display.userCount) desktops", size: 11, color: .secondaryLabelColor))
                 }
                 for space in display.spaces {
                     let row = editingUUID == space.uuid
@@ -678,14 +731,12 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     /// One desktop: dot, name (click to rename), the ⌃N hint, then Go to, "✓ Here" or the shortcut state.
     private func deskRow(for space: DesktopsModel.Space, model: DesktopsModel) -> NSView {
-        let color = desktopsColor(pendingColors[space.uuid] ?? space.color)
-        let dot = DesktopDotView()
-        dot.fill = space.kind == "fullscreen" ? nil : color
-        dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
-        dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
+        let color = desktopsColor(colorID(for: space))
+        let dot = DesktopDotView(size: 9)
+        dot.fill = space.kind == .fullscreen ? nil : color
 
         let nameBlock: NSView
-        if space.kind == "user" {
+        if space.kind == .user {
             let hit = DesktopHitView()
             hit.identifier = NSUserInterfaceItemIdentifier(space.uuid)
             hit.onClick = { [weak self] in self?.beginRename(space.uuid) }
@@ -712,10 +763,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
         // ⌃N and Go to use macOS's numbering across displays, so the hint shows the global number.
         var trailing: [NSView] = []
-        if space.kind == "user" && space.globalIndex <= desktopsShortcutCount {
+        if space.kind == .user && space.globalIndex <= desktopsShortcutCount {
             trailing.append(label("⌃\(space.globalIndex)", size: 11, color: .secondaryLabelColor))
         }
-        if space.kind == "fullscreen" {
+        if space.kind == .fullscreen {
             trailing.append(label("—", size: 12, color: .tertiaryLabelColor))
         } else if space.current {
             trailing.append(label("✓ Here", size: 11, weight: .semibold))
@@ -758,12 +809,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         field.placeholderString = "Name"
         field.setAccessibilityLabel("Name for \(space.name)")
         editingField = field
-        let length = label("\(space.name.count)/32", size: 10, color: .secondaryLabelColor)
+        let length = label("\(space.name.count)/\(desktopsMaxNameCharacters)", size: 10, color: .secondaryLabelColor)
         editingLength = length
-        let dot = DesktopDotView()
-        dot.fill = desktopsColor(pendingColors[space.uuid] ?? space.color)
-        dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
-        dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
+        let dot = DesktopDotView(size: 9)
+        dot.fill = desktopsColor(colorID(for: space))
         let nameRow = NSStackView(views: [dot, field, length])
         nameRow.orientation = .horizontal
         nameRow.alignment = .centerY
@@ -772,7 +821,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         let swatches = NSStackView()
         swatches.orientation = .horizontal
         swatches.spacing = 6
-        let chosen = pendingColors[space.uuid] ?? space.color
+        let chosen = colorID(for: space)
         for color in desktopsColorNames {
             let swatch = DesktopSwatchView()
             swatch.color = desktopsColor(color.id)
@@ -784,7 +833,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             swatches.addArrangedSubview(swatch)
         }
 
-        let hintField = hint("Return saves · Esc cancels · 1–32 characters")
+        let hintField = hint(editingHintText)
         editingHint = hintField
         let stack = NSStackView(views: [nameRow, swatches, hintField])
         stack.orientation = .vertical
@@ -799,8 +848,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     private func noticeView(for model: DesktopsModel) -> NSView? {
         if !model.accessibility {
-            let button = NSButton(title: "Open Accessibility settings", target: self, action: #selector(openAccessibilitySettings(_:)))
-            button.bezelStyle = .rounded
+            let button = settingsButton(title: "Open Accessibility settings", pane: "accessibility")
             return card([
                 label("Allow Accessibility to use Go to", size: 12, weight: .semibold),
                 wrapped("OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with Accessibility access."),
@@ -827,9 +875,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         if !off.isEmpty {
             views.append(wrapped("Go to uses macOS's own shortcuts, and these are off. Desktops whose shortcut is on keep working.", color: .secondaryLabelColor))
         }
-        let button = NSButton(title: "Open Keyboard settings", target: self, action: #selector(openKeyboardSettings(_:)))
-        button.bezelStyle = .rounded
-        views.append(button)
+        views.append(settingsButton(title: "Open Keyboard settings", pane: "keyboard"))
         return card(views)
     }
 
@@ -872,26 +918,25 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         }
         let name = field.stringValue
         guard desktopsNameIsValid(name) else {
-            editingHint?.stringValue = "Use 1–32 letters, numbers or symbols."
+            editingHint?.stringValue = "Use 1–\(desktopsMaxNameCharacters) letters, numbers or symbols."
             return
         }
         editingUUID = nil
         if let renameCallback {
-            let uuidBytes = Array(uuid.utf8)
-            let nameBytes = Array(name.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
-            uuidBytes.withUnsafeBufferPointer { uuidBuffer in
-                nameBytes.withUnsafeBufferPointer { nameBuffer in
-                    renameCallback(uuidBuffer.baseAddress, UInt64(uuidBuffer.count), nameBuffer.baseAddress, UInt64(nameBuffer.count))
-                }
-            }
+            sendUTF8Pair(uuid, name.trimmingCharacters(in: .whitespacesAndNewlines), to: renameCallback)
         }
         DispatchQueue.main.async { [weak self] in self?.rebuildDrawer() }
     }
 
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSTextField, field === editingField else { return }
-        editingLength?.stringValue = "\(field.stringValue.count)/32"
-        editingHint?.stringValue = "Return saves · Esc cancels · 1–32 characters"
+        editingLength?.stringValue = "\(field.stringValue.count)/\(desktopsMaxNameCharacters)"
+        editingHint?.stringValue = editingHintText
+    }
+
+    /// The hint under the rename field while it is open; the limit is the one the name check uses.
+    private var editingHintText: String {
+        "Return saves · Esc cancels · 1–\(desktopsMaxNameCharacters) characters"
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
@@ -915,13 +960,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func pickColor(_ id: String, for uuid: String) {
         guard let colorCallback else { return }
         pendingColors[uuid] = id
-        let uuidBytes = Array(uuid.utf8)
-        let colorBytes = Array(id.utf8)
-        uuidBytes.withUnsafeBufferPointer { uuidBuffer in
-            colorBytes.withUnsafeBufferPointer { colorBuffer in
-                colorCallback(uuidBuffer.baseAddress, UInt64(uuidBuffer.count), colorBuffer.baseAddress, UInt64(colorBuffer.count))
-            }
-        }
+        sendUTF8Pair(uuid, id, to: colorCallback)
         rebuildDrawer()
     }
 
@@ -931,12 +970,17 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         bannerCallback?(sender.state == .on ? 1 : 0)
     }
 
-    @objc private func openAccessibilitySettings(_ sender: Any?) {
-        if let url = URL(string: desktopsAccessibilityURL) { NSWorkspace.shared.open(url) }
+    /// Opens the System Settings pane named by the button's identifier (a key of `menuDrawerSettingsPanes`).
+    @objc private func openSettingsPane(_ sender: NSButton) {
+        guard let key = sender.identifier?.rawValue else { return }
+        openMenuDrawerSettingsPane(key)
     }
 
-    @objc private func openKeyboardSettings(_ sender: Any?) {
-        if let url = URL(string: desktopsKeyboardURL) { NSWorkspace.shared.open(url) }
+    private func settingsButton(title: String, pane: String) -> NSButton {
+        let button = NSButton(title: title, target: self, action: #selector(openSettingsPane(_:)))
+        button.identifier = NSUserInterfaceItemIdentifier(pane)
+        button.bezelStyle = .rounded
+        return button
     }
 
     @objc private func reportUnavailable(_ sender: Any?) {
@@ -1050,23 +1094,34 @@ public func officekitDesktopsSetBannerCallback(_ callback: @escaping DesktopsBan
 
 @_cdecl("officekit_desktops_start")
 public func officekitDesktopsStart() {
-    desktopsOnMain { DesktopsController.shared.start() }
+    onMainSync { DesktopsController.shared.start() }
 }
 
 @_cdecl("officekit_desktops_stop")
 public func officekitDesktopsStop() {
-    desktopsOnMain { DesktopsController.shared.stop() }
+    onMainSync { DesktopsController.shared.stop() }
+}
+
+/// Re-reads Accessibility and the shortcut states and sends the space list again. Rust calls it before
+/// it lists the launcher's Go to rows, so their refusal reasons are current.
+@_cdecl("officekit_desktops_refresh")
+public func officekitDesktopsRefresh() {
+    onMainSync { DesktopsController.shared.refreshFromLauncher() }
 }
 
 /// Replaces the model the drawer shows. Returns 4 for invalid content, 0 when accepted.
 @_cdecl("officekit_desktops_update")
 public func officekitDesktopsUpdate(_ bytes: UnsafePointer<UInt8>?, _ length: UInt64) -> Int32 {
-    guard let bytes, length > 0, length <= UInt64(desktopsMaxModelBytes),
-          let model = try? JSONDecoder().decode(DesktopsModel.self, from: Data(bytes: bytes, count: Int(length))),
-          model.shortcuts.count == desktopsShortcutCount,
-          model.displays.count <= desktopsMaxDisplays else { return 4 }
-    desktopsOnMain { DesktopsController.shared.update(model) }
-    return 0
+    guard let bytes, length > 0, length <= UInt64(desktopsMaxModelBytes) else { return 4 }
+    let data = Data(bytes: bytes, count: Int(length))
+    // The decoder is shared, so it runs on the main thread only.
+    return onMainSync { () -> Int32 in
+        guard let model = try? desktopsDecoder.decode(DesktopsModel.self, from: data),
+              model.shortcuts.count == desktopsShortcutCount,
+              model.displays.count <= desktopsMaxDisplays else { return 4 }
+        DesktopsController.shared.update(model)
+        return 0
+    }
 }
 
 /// Goes to desktop `index` (1 to 9) by pressing ⌃N. Returns 0 when sent, 2 without Accessibility access,

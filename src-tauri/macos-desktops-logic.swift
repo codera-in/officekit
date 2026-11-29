@@ -1,7 +1,7 @@
 import Foundation
 
-// Pure logic for the Desktops menu-bar item: parsing macOS's space list and symbolic hotkeys, the
-// banner coalescing state machine, name rules and the JSON the Rust side reads as `SpaceSnapshot`.
+// Pure logic for the Desktops menu-bar item: parsing macOS's space list and symbolic hotkeys, name
+// rules and the JSON the Rust side reads as `SpaceSnapshot`.
 // No AppKit, so the Swift test runner compiles this file alone. The private CoreGraphics calls and
 // the AppKit drawer live in macos-desktops.swift.
 
@@ -25,7 +25,7 @@ enum DesktopShortcutState: String, Equatable {
     case changed
 }
 
-enum DesktopSpaceKind: String, Equatable {
+enum DesktopSpaceKind: String, Equatable, Decodable {
     /// A numbered desktop (type 0 in the space list).
     case user
     /// A full-screen app space (type 4).
@@ -67,17 +67,7 @@ struct DesktopReport: Equatable {
 
 /// True for the 8-4-4-4-12 hex form, in either case. Matches the Rust validator.
 func desktopsIsUUID(_ value: String) -> Bool {
-    let bytes = Array(value.utf8)
-    guard bytes.count == 36 else { return false }
-    for (offset, byte) in bytes.enumerated() {
-        if [8, 13, 18, 23].contains(offset) {
-            guard byte == UInt8(ascii: "-") else { return false }
-        } else {
-            let isHex = (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 70) || (byte >= 97 && byte <= 102)
-            guard isHex else { return false }
-        }
-    }
-    return true
+    value.utf8.count == 36 && UUID(uuidString: value) != nil
 }
 
 /// A name is 1 to 32 characters once trimmed, with no control characters. Matches the Rust rule.
@@ -221,30 +211,6 @@ func desktopsGoToOutcome(index: Int, trusted: Bool, shortcutStates: () -> [Deskt
     case .on: return 0
     case .off: return 4
     case .changed: return 5
-    }
-}
-
-/// Keeps one banner on screen at a time. A switch while one shows replaces any waiting switch, so a
-/// quick run of switches shows only the last one.
-struct BannerCoalescer<Item> {
-    private(set) var showing: Item?
-    private(set) var pending: Item?
-
-    /// True when the item should appear now. Otherwise it waits and replaces any older pending item.
-    mutating func request(_ item: Item) -> Bool {
-        if showing == nil {
-            showing = item
-            return true
-        }
-        pending = item
-        return false
-    }
-
-    /// Called when the shown banner has finished. Returns the next item to show, if one waits.
-    mutating func finish() -> Item? {
-        showing = pending
-        pending = nil
-        return showing
     }
 }
 

@@ -144,11 +144,29 @@
     }
   });
 
-  // The Desktops status follows the current desktop, so the panel re-reads it when the state changes.
-  // Without the event API the panel keeps the state it last read.
+  // The event carries the whole Desktops status, so only the Desktops row is updated from it; the rest
+  // of the panel is not re-read. While the panel is hidden nothing is drawn, and it refreshes when shown.
+  function applyDesktopsStatus(status) {
+    const current = status?.enabled && status.available
+      ? (status.displays ?? []).flatMap(display => display.spaces ?? []).find(space => space.current)?.name ?? null
+      : null;
+    if (snapshot) {
+      snapshot.desktops = Boolean(status?.enabled);
+      snapshot.desktopsCurrent = current;
+    }
+    const label = !status?.enabled ? 'Off' : current ? 'On · ' + current : 'On';
+    const row = controls.find(item => item.dataset.tool === 'desktops');
+    if (row) row.querySelector('[data-state]').textContent = label;
+  }
+
   try {
-    void Promise.resolve(window.__TAURI__?.event?.listen?.('desktops-changed', () => { void refresh(); })).catch(() => {});
+    void Promise.resolve(window.__TAURI__?.event?.listen?.('desktops-changed', event => {
+      if (!document.hidden) applyDesktopsStatus(event?.payload);
+    })).catch(() => {});
   } catch (_) {}
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refresh();
+  });
 
   void refresh();
 })();

@@ -2218,7 +2218,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         WebviewUrl::App("quick-controls.html".into()),
     )
     .title("OfficeKit Quick Controls")
-    .inner_size(360.0, 880.0)
+    .inner_size(QUICK_CONTROLS_WIDTH, QUICK_CONTROLS_HEIGHT)
     .resizable(false)
     .decorations(false)
     .transparent(true)

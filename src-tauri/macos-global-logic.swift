@@ -3,6 +3,12 @@ import Foundation
 // Pure logic for the global desktop layer. Foundation only, so the same file compiles into the
 // app and into the Swift test binary without AppKit or Carbon.
 
+/// Runs `operation` on the main thread and waits for it; runs it at once when already there. Shared by
+/// every native entry point that AppKit calls from Rust on another thread.
+func onMainSync<T>(_ operation: () -> T) -> T {
+    Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)
+}
+
 /// Modifier bits shared with the Rust settings and the dictation shortcut editor:
 /// 1 control, 2 option, 4 shift, 8 command.
 let globalModifierControl: UInt8 = 0b0001
@@ -484,6 +490,8 @@ let menuDrawerSettingsPanes: [String: (title: String, url: String)] = [
     "battery": ("Open Battery settings", "x-apple.systempreferences:com.apple.Battery-Settings.extension"),
     "bluetooth": ("Open Bluetooth settings", "x-apple.systempreferences:com.apple.BluetoothSettings"),
     "network": ("Open Network settings", "x-apple.systempreferences:com.apple.Network-Settings.extension"),
+    "accessibility": ("Open Accessibility settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
+    "keyboard": ("Open Keyboard settings", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
 ]
 
 /// Clamps a usage figure to the 0 to 100 range the gauges and bars can draw.

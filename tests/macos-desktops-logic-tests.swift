@@ -1,11 +1,5 @@
 import Foundation
 
-enum DesktopBannerTest: Equatable {
-    case one
-    case two
-    case three
-}
-
 @main
 struct MacOSDesktopsLogicTests {
     static var passed = 0
@@ -111,16 +105,6 @@ struct MacOSDesktopsLogicTests {
         require(remappedStates[4] == .changed, "An enabled shortcut without parameters is changed")
         require(symbolicHotkeyStates(["118": "not a dictionary"])[0] == .off, "A malformed entry is off")
 
-        // Banner coalescing.
-        var coalescer = BannerCoalescer<String>()
-        require(coalescer.request("Writing") == true, "The first switch shows at once")
-        require(coalescer.request("Design") == false, "A switch during a banner waits")
-        require(coalescer.request("Research") == false, "A second waiting switch replaces the first")
-        require(coalescer.pending == "Research", "The pending banner is the latest switch")
-        require(coalescer.finish() == "Research", "When the banner ends the latest waiting switch shows")
-        require(coalescer.finish() == nil, "With nothing waiting the coalescer goes idle")
-        require(coalescer.request("Mail") == true, "After idle a switch shows at once")
-
         // Names.
         require(desktopsNameIsValid("  Writing  "), "A trimmed name of 1 to 32 characters is valid")
         require(!desktopsNameIsValid("   "), "A blank name is refused")
@@ -209,14 +193,6 @@ struct MacOSDesktopsLogicTests {
         require(desktopsGoToOutcome(index: 3, trusted: true, shortcutStates: { changedStates }) == 5, "A changed shortcut gives 5")
         require(desktopsGoToOutcome(index: 2, trusted: true, shortcutStates: { changedStates }) == 0, "Other desktops are not affected by one changed shortcut")
         require(desktopsGoToOutcome(index: 3, trusted: false, shortcutStates: { offStates }) == 2, "Access is checked before the shortcut")
-
-        // Banner coalescing keeps only the latest switch while one is showing.
-        var bannerQueue = BannerCoalescer<DesktopBannerTest>()
-        require(bannerQueue.request(.one) == true, "The first banner shows at once")
-        require(bannerQueue.request(.two) == false, "A banner during another waits")
-        require(bannerQueue.request(.three) == false, "The waiting banner is replaced by the latest")
-        require(bannerQueue.finish() == .three, "Only the latest switch shows after the first")
-        require(bannerQueue.finish() == nil, "Then the coalescer goes idle")
 
         print("macOS desktops logic tests passed: \(passed)")
     }

@@ -524,7 +524,7 @@ impl CaptureBarRuntime {
                 std::thread::spawn(move || runtime.open_editor(id, crop));
             }
             "settings" => {
-                show_main(&self.app);
+                crate::show_main_window(&self.app);
                 let _ = self.app.emit("capture-bar-settings", ());
             }
             // Handled entirely by the panel (pasteboard, Save panel, Finder, Quick Look).
@@ -588,7 +588,7 @@ impl CaptureBarRuntime {
             "mime": mime,
             "tool": if crop { "crop" } else { "edit" },
         });
-        show_main(&self.app);
+        crate::show_main_window(&self.app);
         let _ = self.app.emit("capture-bar-edit", payload);
     }
 
@@ -597,14 +597,6 @@ impl CaptureBarRuntime {
         let now = SystemTime::now();
         originals::prune(&self.originals_dir(), now, days);
         originals::prune(&self.clipboard_dir(), now, days);
-    }
-}
-
-fn show_main(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
     }
 }
 

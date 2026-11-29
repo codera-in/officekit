@@ -605,11 +605,7 @@ fn tool_icon(icon: Option<&str>, category: &str) -> String {
 fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
     match row.reason {
         None => format!("Desktop {}", row.index),
-        Some("accessibility") => "Accessibility off · Return opens Accessibility settings".into(),
-        Some("shortcut_off") => "Shortcut off · Return opens Keyboard settings".into(),
-        Some("shortcut_changed") => "Shortcut changed · Return opens Keyboard settings".into(),
-        Some("out_of_range") => format!("Desktop {} · no shortcut past desktop 9", row.index),
-        Some(_) => "Unavailable".into(),
+        Some(refusal) => refusal.subtitle(row.index),
     }
 }
 
@@ -1177,7 +1173,7 @@ pub fn set_history_enabled(app: &AppHandle, enabled: bool) -> Result<(), String>
     Ok(())
 }
 
-unsafe fn slice_from<'a>(bytes: *const u8, length: u64) -> &'a [u8] {
+pub(crate) unsafe fn slice_from<'a>(bytes: *const u8, length: u64) -> &'a [u8] {
     if bytes.is_null() || length == 0 {
         &[]
     } else {
@@ -1638,19 +1634,11 @@ impl Worker {
             });
     }
 
-    /// Goes to a desktop from the launcher. A refusal shows a notice and, for a missing permission or
-    /// shortcut, opens the System Settings pane that fixes it. Notices never name a desktop.
+    /// Goes to a desktop from the launcher. A refusal shows its notice; `run_from_launcher` opens the
+    /// System Settings pane that fixes a missing permission or shortcut. Notices never name a desktop.
     fn run_desktop(&self, uuid: &str) {
-        if !crate::desktops::valid_uuid(uuid) {
-            return;
-        }
-        let Err(reason) = crate::desktops::launcher_go_to(&self.app, uuid) else {
-            return;
-        };
-        let (code, message, settings) = crate::desktops::go_to_notice(&reason);
-        self.notice(code, message);
-        if let Some(url) = settings {
-            crate::desktops::open_settings(url);
+        if let Some((code, message)) = crate::desktops::run_from_launcher(&self.app, uuid) {
+            self.notice(code, message);
         }
     }
 
@@ -1813,6 +1801,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::desktops::GoToRefusal;
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -2617,7 +2606,7 @@ mod tests {
     fn desktop_row(
         name: &str,
         index: u32,
-        reason: Option<&'static str>,
+        reason: Option<crate::desktops::GoToRefusal>,
     ) -> crate::desktops::LauncherRow {
         crate::desktops::LauncherRow {
             uuid: format!("6b2f4c1e-0a1b-4c2d-8e3f-{index:012}"),
@@ -2633,10 +2622,10 @@ mod tests {
         let desktops = [
             desktop_row("Mail & calendar", 1, None),
             desktop_row("Design", 3, None),
-            desktop_row("Research", 4, Some("shortcut_off")),
-            desktop_row("Notes", 5, Some("accessibility")),
-            desktop_row("Ideas", 6, Some("shortcut_changed")),
-            desktop_row("Archive", 12, Some("out_of_range")),
+            desktop_row("Research", 4, Some(GoToRefusal::ShortcutOff)),
+            desktop_row("Notes", 5, Some(GoToRefusal::Accessibility)),
+            desktop_row("Ideas", 6, Some(GoToRefusal::ShortcutChanged)),
+            desktop_row("Archive", 12, Some(GoToRefusal::OutOfRange)),
         ];
         let sources = LauncherSources {
             apps: &[],

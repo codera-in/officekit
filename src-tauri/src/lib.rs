@@ -1590,20 +1590,35 @@ fn dictation_permission_settings_url(kind: &str) -> Option<&'static str> {
         "removable" => {
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_RemovableVolume")
         }
+        "keyboard" => Some("x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
         _ => None,
     }
 }
 
-#[cfg(target_os = "macos")]
-#[tauri::command]
-fn dictation_open_permission_settings(kind: String) -> Result<(), String> {
-    let url = dictation_permission_settings_url(&kind)
+/// Opens one of the allowlisted System Settings panes by its kind.
+fn open_settings_pane(kind: &str) -> Result<(), String> {
+    let url = dictation_permission_settings_url(kind)
         .ok_or_else(|| "Unsupported permission settings page".to_string())?;
     std::process::Command::new("open")
         .arg(url)
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("Could not open System Settings: {error}"))
+}
+
+/// Shows the main window, unminimised and focused.
+pub(crate) fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn dictation_open_permission_settings(kind: String) -> Result<(), String> {
+    open_settings_pane(&kind)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -7357,6 +7372,10 @@ mod tests {
         assert_eq!(
             dictation_permission_settings_url("accessibility"),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        );
+        assert_eq!(
+            dictation_permission_settings_url("keyboard"),
+            Some("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
         );
         assert_eq!(dictation_permission_settings_url("arbitrary"), None);
     }

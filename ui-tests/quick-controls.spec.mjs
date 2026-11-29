@@ -253,13 +253,30 @@ test('Desktops switch toggles through the app and follows desktop changes', asyn
   await expect(desktops).toBeChecked();
   await expect(row.locator('[data-state]')).toHaveText('On · Writing');
   await expect(page.getByText('Desktops enabled.')).toBeVisible();
-  // A change in the current desktop re-reads the status and leaves the switch on.
-  await page.evaluate(() => {
-    window.__quickState.desktopsCurrent = 'Design';
-    window.__desktopsHandlers.forEach(handler => handler({ payload: {} }));
+  // A change in the current desktop sets the row from the event's status and leaves the switch on.
+  const status = (name, enabled = true) => ({
+    enabled, banner: true, available: true, accessibility: true, shortcuts: [],
+    displays: [{ id: 'display-1', name: 'Display 1', spaces: [
+      { uuid: 'a', index: 1, globalIndex: 1, kind: 'user', current: name === 'Design', name: 'Design', color: 'blue' },
+      { uuid: 'b', index: 2, globalIndex: 2, kind: 'user', current: name !== 'Design', name: 'Mail', color: 'blue' },
+    ] }],
   });
+  await page.evaluate(status => {
+    window.__quickState.desktopsCurrent = 'Design';
+    window.__desktopsHandlers.forEach(handler => handler({ payload: status }));
+  }, status('Design'));
   await expect(row.locator('[data-state]')).toHaveText('On · Design');
   await expect(desktops).toBeChecked();
+  // A hidden panel draws nothing from the event; it refreshes when it is shown again.
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+  await page.evaluate(status => window.__desktopsHandlers.forEach(handler => handler({ payload: status })), status('Mail'));
+  await expect(row.locator('[data-state]')).toHaveText('On · Design');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    window.__quickState.desktopsCurrent = 'Mail';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(row.locator('[data-state]')).toHaveText('On · Mail');
   await desktops.uncheck();
   await expect(row.locator('[data-state]')).toHaveText('Off');
   expect(await page.evaluate(() => window.__quickControlCalls)).toEqual([
