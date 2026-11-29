@@ -1,5 +1,11 @@
 import Foundation
 
+enum DesktopBannerTest: Equatable {
+    case one
+    case two
+    case three
+}
+
 @main
 struct MacOSDesktopsLogicTests {
     static var passed = 0
@@ -147,6 +153,70 @@ struct MacOSDesktopsLogicTests {
         let unresolved = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: [], displays: parsed?.displays ?? []), appName: { _ in nil })
         let unresolvedSpaces = ((try? JSONSerialization.jsonObject(with: unresolved!)) as? [String: Any])?["displays"] as? [[String: Any]]
         require((unresolvedSpaces?.first?["spaces"] as? [[String: Any]])?[2]["appName"] is NSNull, "An unresolved owner writes a null app name")
+
+        // Global numbering: two displays with 3 and 2 user desktops number 1 to 5 across them.
+        let threeAndTwo: [Any] = [
+            display("Main", [["uuid": uuidA, "type": 0], ["uuid": uuidB, "type": 0], ["uuid": uuidFull, "type": 0]]),
+            display("External", [["uuid": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "type": 0], ["uuid": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", "type": 0]]),
+        ]
+        let globals = parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.displays.flatMap { $0.spaces.map(\.globalIndex) } ?? []
+        require(globals == [1, 2, 3, 4, 5], "Global indexes count user desktops across displays in order")
+        let perDisplay = parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.displays.flatMap { $0.spaces.map(\.index) } ?? []
+        require(perDisplay == [1, 2, 3, 1, 2], "Per-display indexes restart on each display")
+        let withFullScreen: [Any] = [display("Main", [["uuid": uuidFull, "type": 4], ["uuid": uuidA, "type": 0]])]
+        let fullGlobal = parseManagedDisplaySpaces(withFullScreen, activeSpaceID: nil)?.displays[0].spaces.map(\.globalIndex) ?? []
+        require(fullGlobal == [0, 1], "Full-screen spaces take no global number")
+        let globalJSON = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: [], displays: parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.displays ?? []), appName: { _ in nil })
+        let globalObject = globalJSON.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let jsonDisplays = globalObject?["displays"] as? [[String: Any]]
+        require((jsonDisplays?[1]["spaces"] as? [[String: Any]])?.first?["globalIndex"] as? Int == 4, "The JSON carries globalIndex, and a second display continues the count")
+
+        // Display matching: the screen's UUID picks the display, case-insensitively, else the first display.
+        let identifiers = ["AAAAAAAA-1111-4222-8333-444444444444", "Main"]
+        require(desktopsDisplayIndex(identifiers: identifiers, screenUUID: "aaaaaaaa-1111-4222-8333-444444444444") == 0, "A screen UUID matches its display ignoring case")
+        require(desktopsDisplayIndex(identifiers: identifiers, screenUUID: "AAAAAAAA-1111-4222-8333-444444444444") == 0, "An upper-case screen UUID matches too")
+        require(desktopsDisplayIndex(identifiers: identifiers, screenUUID: "BBBBBBBB-1111-4222-8333-444444444444") == 0, "An unmatched screen falls back to the first display")
+        require(desktopsDisplayIndex(identifiers: ["Main"], screenUUID: nil) == 0, "The single Main list uses the first display when no screen is known")
+        require(desktopsDisplayIndex(identifiers: ["x", "AAAAAAAA-1111-4222-8333-444444444444"], screenUUID: "aaaaaaaa-1111-4222-8333-444444444444") == 1, "The matched display can be the second one")
+        require(desktopsDisplayIndex(identifiers: [], screenUUID: "aaaaaaaa-1111-4222-8333-444444444444") == nil, "No displays gives no index")
+
+        // Switch detection: only a display whose current space changed counts, and not the first read.
+        let firstRead = desktopsCurrentSpaces(parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.displays ?? [])
+        require(firstRead.isEmpty, "Without a current space nothing is recorded")
+        let before = ["main": uuidA.lowercased(), "external": uuidB.lowercased()]
+        let after = ["main": uuidB.lowercased(), "external": uuidB.lowercased()]
+        require(desktopsSwitchedDisplays(previous: before, current: after) == ["main"], "Only the display whose current space changed is reported")
+        require(desktopsSwitchedDisplays(previous: before, current: before).isEmpty, "The same space on a second read is not a switch")
+        require(desktopsSwitchedDisplays(previous: [:], current: after).isEmpty, "A display seen for the first time is not a switch")
+        require(desktopsSwitchedDisplays(previous: before, current: [:]).isEmpty, "A display with no current space now is not a switch")
+        let sample = parseManagedDisplaySpaces([display("Main", [["uuid": uuidA, "type": 0], ["uuid": uuidB, "type": 0]], current: ["uuid": uuidB, "ManagedSpaceID": 42])], activeSpaceID: nil)?.displays ?? []
+        require(desktopsCurrentSpaces(sample) == ["Main": uuidB.lowercased()], "The current space is recorded lower-case per display identifier")
+
+        // Go to outcomes: the first failed check wins, and the shortcut is read only for a valid number.
+        let onStates = [DesktopShortcutState](repeating: .on, count: 9)
+        var reads = 0
+        let read: () -> [DesktopShortcutState] = { reads += 1; return onStates }
+        require(desktopsGoToOutcome(index: 1, trusted: true, shortcutStates: read) == 0, "An on shortcut with access sends the key")
+        require(desktopsGoToOutcome(index: 9, trusted: false, shortcutStates: read) == 2, "No Accessibility access gives 2")
+        require(desktopsGoToOutcome(index: 0, trusted: true, shortcutStates: read) == 3, "Zero is out of range, code 3")
+        require(desktopsGoToOutcome(index: 10, trusted: true, shortcutStates: read) == 3, "Ten is out of range, code 3")
+        require(reads == 1, "The shortcut is read only for a number that is in range")
+        var offStates = onStates
+        offStates[2] = .off
+        var changedStates = onStates
+        changedStates[2] = .changed
+        require(desktopsGoToOutcome(index: 3, trusted: true, shortcutStates: { offStates }) == 4, "An off shortcut gives 4")
+        require(desktopsGoToOutcome(index: 3, trusted: true, shortcutStates: { changedStates }) == 5, "A changed shortcut gives 5")
+        require(desktopsGoToOutcome(index: 2, trusted: true, shortcutStates: { changedStates }) == 0, "Other desktops are not affected by one changed shortcut")
+        require(desktopsGoToOutcome(index: 3, trusted: false, shortcutStates: { offStates }) == 2, "Access is checked before the shortcut")
+
+        // Banner coalescing keeps only the latest switch while one is showing.
+        var bannerQueue = BannerCoalescer<DesktopBannerTest>()
+        require(bannerQueue.request(.one) == true, "The first banner shows at once")
+        require(bannerQueue.request(.two) == false, "A banner during another waits")
+        require(bannerQueue.request(.three) == false, "The waiting banner is replaced by the latest")
+        require(bannerQueue.finish() == .three, "Only the latest switch shows after the first")
+        require(bannerQueue.finish() == nil, "Then the coalescer goes idle")
 
         print("macOS desktops logic tests passed: \(passed)")
     }

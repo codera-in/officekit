@@ -10,6 +10,7 @@ public typealias DesktopsChangeCallback = @convention(c) (UnsafePointer<UInt8>?,
 public typealias DesktopsRenameCallback = @convention(c) (UnsafePointer<UInt8>?, UInt64, UnsafePointer<UInt8>?, UInt64) -> Void
 public typealias DesktopsColorCallback = @convention(c) (UnsafePointer<UInt8>?, UInt64, UnsafePointer<UInt8>?, UInt64) -> Void
 public typealias DesktopsBannerCallback = @convention(c) (Int32) -> Void
+public typealias DesktopsReportCallback = @convention(c) () -> Void
 
 private let desktopsAccessibilityURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 private let desktopsKeyboardURL = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
@@ -94,7 +95,10 @@ struct DesktopsModel: Decodable {
 
     struct Space: Decodable {
         let uuid: String
+        /// "Desktop N" on its own display; the drawer's own name for it.
         let index: Int
+        /// The number macOS uses for ⌃N and Go to, counted across displays.
+        let globalIndex: Int
         let kind: String
         let current: Bool
         let name: String
@@ -105,18 +109,25 @@ struct DesktopsModel: Decodable {
         shortcuts.map { DesktopShortcutState(rawValue: $0) ?? .off }
     }
 
-    /// The desktop the item shows: the first current desktop, taken from the first display that has one.
-    var currentSpace: (display: Display, space: Space)? {
-        for display in displays {
-            if let space = display.spaces.first(where: \.current) { return (display, space) }
-        }
-        return nil
-    }
-
-    /// The largest "Desktop N" number on any display, so the notices only name desktops that exist.
+    /// The desktops that can be numbered with ⌃N, counted across displays, so the notices name only desktops that exist.
     var userDesktopCount: Int {
-        displays.map { $0.spaces.filter { $0.kind == "user" }.count }.max() ?? 0
+        displays.reduce(0) { $0 + $1.spaces.filter { $0.kind == "user" }.count }
     }
+}
+
+/// The current desktop of the display at `index` in the model, if it has one.
+private func desktopsCurrentSpace(in model: DesktopsModel, displayIndex index: Int?) -> (display: DesktopsModel.Display, space: DesktopsModel.Space)? {
+    guard let index, index < model.displays.count else { return nil }
+    let display = model.displays[index]
+    guard let space = display.spaces.first(where: \.current) else { return nil }
+    return (display, space)
+}
+
+/// The UUID string of a screen's display, the value CGS lists as its "Display Identifier".
+private func desktopsScreenUUID(_ screen: NSScreen?) -> String? {
+    guard let number = screen?.deviceDescription[NSDeviceDescriptionKey(rawValue: "NSScreenNumber")] as? NSNumber,
+          let uuid = CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID(number.uint32Value))?.takeRetainedValue() else { return nil }
+    return CFUUIDCreateString(nil, uuid) as String?
 }
 
 // MARK: - Colours
@@ -206,6 +217,177 @@ private final class DesktopHitView: NSView {
     }
 }
 
+// MARK: - Switch banner
+
+private let desktopsBannerFade: TimeInterval = 0.1
+private let desktopsBannerHold: TimeInterval = 0.3
+
+/// What the banner shows for one switch.
+private struct DesktopBannerItem {
+    /// The CGS identifier of the display that switched; it picks the screen the banner is centred on.
+    let displayIdentifier: String
+    let name: String
+    let color: String
+    let subtitle: String
+}
+
+/// Never takes focus and ignores the mouse, so a switch cannot interrupt typing or a click.
+private final class DesktopBannerPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Shows one name banner at a time. A switch during a banner replaces it at once, and only the latest shows.
+private final class DesktopBannerController {
+    static let shared = DesktopBannerController()
+
+    private var coalescer = BannerCoalescer<DesktopBannerItem>()
+    private var panel: DesktopBannerPanel?
+    /// Bumped on every step, so a timer or animation from an earlier banner does nothing.
+    private var generation: UInt64 = 0
+
+    func show(_ item: DesktopBannerItem) {
+        if coalescer.request(item) {
+            present(item)
+        } else {
+            generation &+= 1
+            advance()
+        }
+    }
+
+    func stop() {
+        generation &+= 1
+        coalescer = BannerCoalescer<DesktopBannerItem>()
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    /// Shows the next waiting banner, or takes the panel off screen when none waits.
+    private func advance() {
+        if let next = coalescer.finish() {
+            present(next)
+        } else {
+            panel?.orderOut(nil)
+        }
+    }
+
+    private func present(_ item: DesktopBannerItem) {
+        generation &+= 1
+        let token = generation
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        let content = bannerContent(item)
+        panel.contentView = content
+        panel.setFrame(bannerFrame(identifier: item.displayIdentifier, size: content.fittingSize), display: true)
+        panel.alphaValue = reduceMotion ? 1 : 0
+        panel.orderFrontRegardless()
+        announce(item)
+        setAlpha(1, animated: !reduceMotion, duration: desktopsBannerFade) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + desktopsBannerHold) {
+                guard let self, self.generation == token else { return }
+                self.setAlpha(0, animated: !reduceMotion, duration: desktopsBannerFade) {
+                    guard self.generation == token else { return }
+                    self.advance()
+                }
+            }
+        }
+    }
+
+    private func setAlpha(_ alpha: CGFloat, animated: Bool, duration: TimeInterval, then: @escaping () -> Void) {
+        guard let panel else { return then() }
+        guard animated else {
+            panel.alphaValue = alpha
+            return then()
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            panel.animator().alphaValue = alpha
+        }, completionHandler: then)
+    }
+
+    private func makePanel() -> DesktopBannerPanel {
+        let panel = DesktopBannerPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.ignoresMouseEvents = true
+        // Kept out of screen shares and recordings, like the dictation coach HUD.
+        panel.sharingType = .none
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        return panel
+    }
+
+    private func bannerContent(_ item: DesktopBannerItem) -> NSView {
+        let dot = DesktopDotView()
+        dot.fill = desktopsColor(item.color)
+        dot.widthAnchor.constraint(equalToConstant: 14).isActive = true
+        dot.heightAnchor.constraint(equalToConstant: 14).isActive = true
+
+        let name = NSTextField(labelWithString: item.name)
+        name.font = .systemFont(ofSize: 26, weight: .bold)
+        name.lineBreakMode = .byTruncatingTail
+        name.maximumNumberOfLines = 1
+        let subtitle = NSTextField(labelWithString: item.subtitle)
+        subtitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        subtitle.textColor = .secondaryLabelColor
+        let text = NSStackView(views: [name, subtitle])
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = 2
+
+        let row = NSStackView(views: [dot, text])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 12
+        row.edgeInsets = NSEdgeInsets(top: 16, left: 24, bottom: 16, right: 24)
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        let card = NSVisualEffectView()
+        card.material = .hudWindow
+        card.blendingMode = .behindWindow
+        card.state = .active
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 16
+        card.layer?.masksToBounds = true
+        card.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            row.topAnchor.constraint(equalTo: card.topAnchor),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+        ])
+        card.layoutSubtreeIfNeeded()
+        return card
+    }
+
+    /// Centred across the display that switched (the main screen when its identifier has no screen match),
+    /// with the centre 52% down from the top, as in the approved mock.
+    private func bannerFrame(identifier: String, size: NSSize) -> NSRect {
+        let screen = NSScreen.screens.first { desktopsScreenUUID($0)?.caseInsensitiveCompare(identifier) == .orderedSame }
+            ?? NSScreen.main ?? NSScreen.screens.first
+        let frame = screen?.frame ?? NSRect(origin: .zero, size: size)
+        let centreY = frame.maxY - frame.height * 0.52
+        return NSRect(x: frame.midX - size.width / 2, y: centreY - size.height / 2, width: size.width, height: size.height)
+    }
+
+    private func announce(_ item: DesktopBannerItem) {
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [.announcement: "Switched to \(item.name)"]
+        )
+    }
+}
+
 // MARK: - Controller
 
 private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextFieldDelegate {
@@ -215,8 +397,13 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     var renameCallback: DesktopsRenameCallback?
     var colorCallback: DesktopsColorCallback?
     var bannerCallback: DesktopsBannerCallback?
+    var reportCallback: DesktopsReportCallback?
 
     private var item: NSStatusItem?
+    /// The CGS display identifiers from the last read, in the order Rust's model lists the displays.
+    private var displayIdentifiers: [String] = []
+    /// The current space's UUID per display identifier at the last read. A change between reads is a switch.
+    private var lastCurrentSpaces: [String: String] = [:]
     private var spaceObserver: NSObjectProtocol?
     private var model: DesktopsModel?
     private var popover: NSPopover?
@@ -262,6 +449,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         item = nil
         model = nil
         pendingColors = [:]
+        displayIdentifiers = []
+        lastCurrentSpaces = [:]
+        DesktopBannerController.shared.stop()
     }
 
     func update(_ next: DesktopsModel) {
@@ -284,11 +474,43 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     /// Reads the spaces and passes the report to Rust, which stores it and pushes the model back.
+    /// Rust pushes synchronously on the main thread, so the model is current when the banners are decided.
     private func sendReport() {
         guard let changeCallback else { return }
-        guard let data = desktopReportJSON(DesktopsReader.report(), appName: { DesktopsReader.appName(for: $0) }) else { return }
-        data.withUnsafeBytes { raw in
-            changeCallback(raw.baseAddress?.assumingMemoryBound(to: UInt8.self), UInt64(raw.count))
+        let report = DesktopsReader.report()
+        let displays = report.available ? report.displays : []
+        displayIdentifiers = displays.map(\.identifier)
+        let current = desktopsCurrentSpaces(displays)
+        let switched = desktopsSwitchedDisplays(previous: lastCurrentSpaces, current: current)
+        lastCurrentSpaces = current
+        if let data = desktopReportJSON(report, appName: { DesktopsReader.appName(for: $0) }) {
+            data.withUnsafeBytes { raw in
+                changeCallback(raw.baseAddress?.assumingMemoryBound(to: UInt8.self), UInt64(raw.count))
+            }
+        }
+        refreshTitle()
+        showBanners(for: switched)
+    }
+
+    /// One banner per display that switched, shown only when Desktops and the banner are on.
+    private func showBanners(for identifiers: [String]) {
+        guard let model, model.enabled, model.banner, model.available else { return }
+        for identifier in identifiers {
+            guard let index = displayIdentifiers.firstIndex(of: identifier),
+                  let current = desktopsCurrentSpace(in: model, displayIndex: index) else { continue }
+            let subtitle: String
+            if current.space.kind == "user" {
+                let count = current.display.spaces.filter { $0.kind == "user" }.count
+                subtitle = "Desktop \(current.space.index) of \(count)"
+            } else {
+                subtitle = "Full-screen app"
+            }
+            DesktopBannerController.shared.show(DesktopBannerItem(
+                displayIdentifier: identifier,
+                name: current.space.name,
+                color: current.space.color,
+                subtitle: subtitle
+            ))
         }
     }
 
@@ -306,7 +528,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             button.setAccessibilityLabel("Desktops: not available")
             return
         }
-        guard let current = model.currentSpace else {
+        // The display that holds the active menu bar: the screen of NSScreen.main, matched by its UUID.
+        let displayIndex = desktopsDisplayIndex(identifiers: displayIdentifiers, screenUUID: desktopsScreenUUID(NSScreen.main))
+        guard let current = desktopsCurrentSpace(in: model, displayIndex: displayIndex) else {
             button.attributedTitle = NSAttributedString(string: "Desktops", attributes: [.font: font])
             button.toolTip = nil
             return
@@ -399,6 +623,13 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                 "This version of macOS is not sharing its desktop list with OfficeKit, so naming and Go to are off. The rest of OfficeKit works as usual.",
                 color: .secondaryLabelColor
             ))
+            // The in-text "Report this" link: opens Help & feedback with the macOS version filled in.
+            let report = NSButton(title: "Report this", target: self, action: #selector(reportUnavailable(_:)))
+            report.isBordered = false
+            report.font = .systemFont(ofSize: 11)
+            report.contentTintColor = .controlAccentColor
+            report.setAccessibilityLabel("Report this to OfficeKit support")
+            stack.addArrangedSubview(report)
         } else {
             if let notice = noticeView(for: model) {
                 stack.addArrangedSubview(notice)
@@ -479,18 +710,19 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         }
         nameBlock.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
+        // ⌃N and Go to use macOS's numbering across displays, so the hint shows the global number.
         var trailing: [NSView] = []
-        if space.kind == "user" && space.index <= desktopsShortcutCount {
-            trailing.append(label("⌃\(space.index)", size: 11, color: .secondaryLabelColor))
+        if space.kind == "user" && space.globalIndex <= desktopsShortcutCount {
+            trailing.append(label("⌃\(space.globalIndex)", size: 11, color: .secondaryLabelColor))
         }
         if space.kind == "fullscreen" {
             trailing.append(label("—", size: 12, color: .tertiaryLabelColor))
         } else if space.current {
             trailing.append(label("✓ Here", size: 11, weight: .semibold))
-        } else if space.index <= desktopsShortcutCount {
-            let state = model.shortcutStates[space.index - 1]
+        } else if space.globalIndex >= 1 && space.globalIndex <= desktopsShortcutCount {
+            let state = model.shortcutStates[space.globalIndex - 1]
             if state == .on {
-                trailing.append(goToLink(index: space.index, enabled: model.accessibility))
+                trailing.append(goToLink(index: space.globalIndex, enabled: model.accessibility))
             } else {
                 trailing.append(label(state == .changed ? "Shortcut changed" : "Shortcut off", size: 11, color: .secondaryLabelColor))
             }
@@ -507,9 +739,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         let text = label("Go to", size: 11, weight: .medium, color: enabled ? .controlAccentColor : .tertiaryLabelColor)
         link.addSubview(text)
         pin(text, to: link)
-        link.onClick = {
-            // The switch arrives with the Go to slice; until then the link does nothing.
-            _ = desktopsGoTo(Int32(index))
+        link.onClick = { [weak self] in
+            // A refused switch keeps the drawer open; its notice already says what is missing.
+            if officekitDesktopsGoTo(Int32(index)) == 0 {
+                self?.closePopover()
+            }
         }
         link.setAccessibilityRole(.button)
         link.setAccessibilityLabel("Go to desktop \(index)")
@@ -705,6 +939,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         if let url = URL(string: desktopsKeyboardURL) { NSWorkspace.shared.open(url) }
     }
 
+    @objc private func reportUnavailable(_ sender: Any?) {
+        reportCallback?()
+    }
+
     // MARK: View helpers
 
     private func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
@@ -765,12 +1003,30 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 }
 
-/// Go to is a stub until the switch slice: it reports 1 (Accessibility) and does nothing.
-private func desktopsGoTo(_ index: Int32) -> Int32 {
-    1
+/// Presses ⌃N for desktop `index` (macOS's global number). Returns the code `desktopsGoToOutcome` gives,
+/// or 1 when the key event cannot be made. Only the key events are sent; no window is touched.
+private func desktopsPressControlDigit(_ index: Int) -> Int32 {
+    let outcome = desktopsGoToOutcome(
+        index: index,
+        trusted: AXIsProcessTrusted(),
+        shortcutStates: { symbolicHotkeyStates(DesktopsReader.hotkeys()) }
+    )
+    guard outcome == 0 else { return outcome }
+    let keyCode = CGKeyCode(desktopsDigitKeyCodes[index - 1])
+    for keyDown in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: keyDown) else { return 1 }
+        event.flags = .maskControl
+        event.post(tap: .cghidEventTap)
+    }
+    return 0
 }
 
 // MARK: - Exports called from Rust
+
+@_cdecl("officekit_desktops_set_report_callback")
+public func officekitDesktopsSetReportCallback(_ callback: @escaping DesktopsReportCallback) {
+    DesktopsController.shared.reportCallback = callback
+}
 
 @_cdecl("officekit_desktops_set_change_callback")
 public func officekitDesktopsSetChangeCallback(_ callback: @escaping DesktopsChangeCallback) {
@@ -813,8 +1069,10 @@ public func officekitDesktopsUpdate(_ bytes: UnsafePointer<UInt8>?, _ length: UI
     return 0
 }
 
-/// Switching is the next slice. This returns 1 (Accessibility) and does nothing.
+/// Goes to desktop `index` (1 to 9) by pressing ⌃N. Returns 0 when sent, 2 without Accessibility access,
+/// 3 when out of range, 4 when the macOS shortcut is off, 5 when it is changed, and 1 when the event fails.
+/// Runs on the calling thread: CGEvent posting and the trust check do not need the main thread.
 @_cdecl("officekit_desktops_go_to")
 public func officekitDesktopsGoTo(_ index: Int32) -> Int32 {
-    desktopsGoTo(index)
+    desktopsPressControlDigit(Int(index))
 }

@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-29 | docs/hld/desktops-menu-bar.md | 1.0.1 → 1.0.2 | Desktops switch banner and Go to: Go to and the ⌃N hint use the global desktop number across displays (two-display behaviour still to confirm on a Mac), "Report this" opens Help & feedback with the macOS version, 2026-11-29. |
 | 2026-11-29 | docs/hld/desktops-menu-bar.md | 1.0.0 → 1.0.1 | desktops_status reports each Switch-to-Desktop shortcut as "on", "off" or "changed" (a remapped shortcut is distinct from a missing one), 2026-11-29. |
 | 2026-11-29 | docs/hld/desktops-menu-bar.md | — → 1.0.0 | Desktops menu-bar item: private CGS space list behind one fail-open reader: item, native drawer, banner, Go to via ⌃N, launcher rows, 2026-11-29. |
 | 2026-11-29 | docs/lld/desktops-menu-bar.md | — → 1.0.0 | Desktops build plan in five slices (state, reader/drawer, banner/Go to, Quick controls/launcher, docs), 2026-11-29. |

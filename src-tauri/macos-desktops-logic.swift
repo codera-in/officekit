@@ -45,6 +45,8 @@ struct DesktopSpace: Equatable {
 }
 
 struct DesktopDisplay: Equatable {
+    /// The CoreGraphics "Display Identifier": a display UUID, or "Main" when Spaces are shared.
+    let identifier: String
     let id: String
     let name: String
     let spaces: [DesktopSpace]
@@ -101,7 +103,7 @@ func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapsh
     var globalIndex = 0
     for rawDisplay in rawDisplays.prefix(desktopsMaxDisplays) {
         guard let display = rawDisplay as? [String: Any],
-              display["Display Identifier"] is String,
+              let identifier = display["Display Identifier"] as? String,
               let rawSpaces = display["Spaces"] as? [Any] else { return nil }
         let currentSpace = display["Current Space"] as? [String: Any]
         let currentUUID = currentSpace?["uuid"] as? String
@@ -149,7 +151,12 @@ func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapsh
             ))
         }
         let number = displays.count + 1
-        displays.append(DesktopDisplay(id: "display-\(number)", name: "Display \(number)", spaces: spaces))
+        displays.append(DesktopDisplay(
+            identifier: identifier,
+            id: "display-\(number)",
+            name: "Display \(number)",
+            spaces: spaces
+        ))
     }
     guard displays.contains(where: { !$0.spaces.isEmpty }) else { return nil }
     return DesktopSnapshot(displays: displays)
@@ -170,6 +177,50 @@ func symbolicHotkeyStates(_ plist: Any?) -> [DesktopShortcutState] {
             desktopsControlModifierParameter,
         ]
         return parameters == expected ? .on : .changed
+    }
+}
+
+/// The index of the display the menu-bar item shows: the display whose identifier matches the screen's
+/// UUID (case-insensitive). No match, as with the single "Main" list, falls back to the first display.
+/// Nil only when there are no displays.
+func desktopsDisplayIndex(identifiers: [String], screenUUID: String?) -> Int? {
+    guard !identifiers.isEmpty else { return nil }
+    if let screenUUID, let index = identifiers.firstIndex(where: { $0.caseInsensitiveCompare(screenUUID) == .orderedSame }) {
+        return index
+    }
+    return 0
+}
+
+/// The current space's UUID for each display identifier, for displays that have one.
+func desktopsCurrentSpaces(_ displays: [DesktopDisplay]) -> [String: String] {
+    var current: [String: String] = [:]
+    for display in displays {
+        if let space = display.spaces.first(where: \.current) {
+            current[display.identifier] = space.uuid.lowercased()
+        }
+    }
+    return current
+}
+
+/// The display identifiers whose current space changed between two reads, sorted. A display that was
+/// not seen before, or that has no current space in either read, does not count as a switch.
+func desktopsSwitchedDisplays(previous: [String: String], current: [String: String]) -> [String] {
+    current.compactMap { identifier, uuid -> String? in
+        guard let before = previous[identifier], before != uuid else { return nil }
+        return identifier
+    }.sorted()
+}
+
+/// The code `officekit_desktops_go_to` returns: 0 when the ⌃N key was sent, otherwise the first check
+/// that failed. Accessibility is checked first, then the number, then the macOS shortcut for it.
+/// `shortcutStates` is read only once the number is known to be in range.
+func desktopsGoToOutcome(index: Int, trusted: Bool, shortcutStates: () -> [DesktopShortcutState]) -> Int32 {
+    guard trusted else { return 2 }
+    guard (1...desktopsShortcutCount).contains(index) else { return 3 }
+    switch shortcutStates()[index - 1] {
+    case .on: return 0
+    case .off: return 4
+    case .changed: return 5
     }
 }
 
@@ -209,6 +260,7 @@ func desktopReportJSON(_ report: DesktopReport, appName: (Int) -> String?) -> Da
             return [
                 "uuid": space.uuid,
                 "index": space.index,
+                "globalIndex": space.globalIndex,
                 "kind": space.kind.rawValue,
                 "current": space.current,
                 "appName": owner,

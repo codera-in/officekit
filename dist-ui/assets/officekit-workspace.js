@@ -101,6 +101,7 @@ async function officekitBindQuickAccess() {
     else if (action === 'drawer-quit-cancel') { const pid = event.payload?.pid; if (Number.isInteger(pid)) await officekitCancelMenuDrawerQuit(pid); }
     else if (action === 'drawer-open') { if (event.payload?.tool === 'storage') { switchTab('workspace'); officekitOpenDirectFileTool('storage'); } }
     else if (action === 'network-check') void officekitRunMenuNetworkHealthCheck();
+    else if (action === 'report-desktops') officekitReportDesktopsUnavailable(event.payload?.osVersion);
     else if (action === 'open') switchTab('home');
     else if(action==='quit'){
       const active=window.officekitTrayRecording || typeof meetingRecordingActive!=='undefined'&&meetingRecordingActive || typeof officekitDirectFilesState!=='undefined'&&officekitDirectFilesState.busy;
@@ -108,6 +109,22 @@ async function officekitBindQuickAccess() {
     }
   });
   await listen('quick-access-recording',event=>{window.officekitTrayRecording=event.payload?.recording===true;});
+}
+
+/** Opens Help & feedback as a bug report about Desktops being unavailable. Only the macOS version goes in; no desktop names. */
+function officekitReportDesktopsUnavailable(osVersion) {
+  const version = typeof osVersion === 'string' && /^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(osVersion) ? osVersion : 'unknown';
+  openSupportModal();
+  const type = document.getElementById('ticket-type');
+  if (type) type.value = 'bug';
+  if (typeof updateSupportFeedbackFields === 'function') updateSupportFeedbackFields();
+  const title = document.getElementById('ticket-title');
+  if (title) title.value = `Desktops unavailable on macOS ${version}`;
+  const description = document.getElementById('ticket-desc');
+  if (description) {
+    description.value = `The Desktops menu-bar item could not read this Mac's desktop list. macOS ${version}.`;
+    description.focus();
+  }
 }
 
 let officekitDrawerNames = new Map();

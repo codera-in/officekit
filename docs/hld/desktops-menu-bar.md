@@ -1,6 +1,6 @@
 # Desktops in the menu bar
 
-Version: 1.0.1 · desktops_status reports each Switch-to-Desktop shortcut as "on", "off" or "changed" (a remapped shortcut is distinct from a missing one), 2026-11-29. Earlier: 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
+Version: 1.0.2 · Go to and the banner are specified against macOS's global desktop numbering (a Go to uses `globalIndex`, counted across displays when Spaces are shared); the "Report this" link and the two-display confirmation are added to §4, 2026-11-29. Earlier: 1.0.1 · desktops_status reports each Switch-to-Desktop shortcut as "on", "off" or "changed" (a remapped shortcut is distinct from a missing one), 2026-11-29. 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
 
 ## 1. Problem and scope
 
@@ -80,6 +80,8 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A UUID that n
   - It is non-activating, click-through (`ignoresMouseEvents`) and excluded from capture (`sharingType = .none`), on all Spaces and stationary.
   - It holds 0.3 s with 0.1 s fades; with Reduce motion on there are no fades.
   - A quick run of switches shows only the last one.
+- **Numbering.** macOS numbers "Switch to Desktop N" across all user desktops in Mission Control order, display after display, when "Displays have separate Spaces" is on. With it off there is one display list. So the ⌃N hint, the shortcut state and Go to all use `globalIndex`: the count of user desktops across displays in order. The per-display "Desktop N" name and the banner's "Desktop N of M" keep the per-display number.
+  - **To confirm on a real two-display Mac** (not yet checked): with separate Spaces on, a display with 3 desktops and one with 2 give ⌃1 to ⌃5 across them, and Go to lands on the desktop the drawer labels with that hint.
 - **Go to.** For desktop N from 1 to 9, it posts ⌃N through `CGEvent`. This needs:
   - Accessibility access (`AXIsProcessTrusted`). When it is missing, the drawer shows one notice with "Open Accessibility settings". Names, colours and the banner still work.
   - The macOS "Switch to Desktop N" shortcut, read from `com.apple.symbolichotkeys` keys 118–126. When a shortcut is off, the notice lists which ones and how to turn them on, with "Open Keyboard settings". If both are missing, only the Accessibility notice shows.
@@ -89,6 +91,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A UUID that n
   - The current desktop is left out.
   - A row whose shortcut or access is missing says so, and Return opens the right settings pane.
 - **Unavailable (DK-6).** The item reads "Desktops" with a hollow dot, and the drawer explains why, with a "Report this" link. Saved names are kept, and launcher rows are hidden.
+  - "Report this" opens Help & feedback as a bug report titled "Desktops unavailable on macOS <version>". Only the macOS version is sent, never a desktop name.
 - **Quick controls.** The "Desktops" row is off by default.
   - "Disable all" turns it off (decision 2).
   - The licence works as today: when locked, Quick controls is refused as a whole, and no Desktops item, banner or launcher rows exist (decision 5). The mock's "locked look" is that existing refusal; no new locked style is added.

@@ -71,6 +71,9 @@ pub struct Space {
     pub uuid: String,
     /// The 1-based "Desktop N" number on its display.
     pub index: u32,
+    /// The number macOS uses for ⌃N and Go to: user desktops counted across displays in order.
+    /// Zero for a full-screen space, which has no number.
+    pub global_index: u32,
     pub kind: SpaceKind,
     pub current: bool,
     pub app_name: Option<String>,
@@ -99,6 +102,7 @@ pub struct SpaceSnapshot {
 pub struct DesktopStatus {
     pub uuid: String,
     pub index: u32,
+    pub global_index: u32,
     pub kind: SpaceKind,
     pub current: bool,
     pub name: String,
@@ -130,6 +134,27 @@ pub struct DesktopsRuntime {
     state: Mutex<DesktopsState>,
     directory: Mutex<Option<PathBuf>>,
     snapshot: Mutex<Option<SpaceSnapshot>>,
+    /// The merged status last emitted and pushed to native code. Nothing is sent when it is unchanged.
+    published: Mutex<Option<DesktopsStatus>>,
+}
+
+/// True when the merged status differs from the last one published. The comparison behind `publish`.
+pub fn status_changed(last: Option<&DesktopsStatus>, next: &DesktopsStatus) -> bool {
+    last != Some(next)
+}
+
+/// Turns the code `officekit_desktops_go_to` returns into the reason `plan_go_to` uses. 0 is success;
+/// a code not listed here is treated as unavailable.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
+pub fn go_to_reason(code: i32) -> Result<(), &'static str> {
+    match code {
+        0 => Ok(()),
+        2 => Err("accessibility"),
+        3 => Err("out_of_range"),
+        4 => Err("shortcut_off"),
+        5 => Err("shortcut_changed"),
+        _ => Err("unavailable"),
+    }
 }
 
 /// True for the 8-4-4-4-12 hex form, in either case.
@@ -252,6 +277,7 @@ fn desktop_status(space: &Space, state: &DesktopsState) -> DesktopStatus {
     DesktopStatus {
         uuid: space.uuid.clone(),
         index: space.index,
+        global_index: space.global_index,
         kind: space.kind,
         current: space.current,
         name,
@@ -335,10 +361,11 @@ pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, &'
     if space.kind == SpaceKind::Fullscreen {
         return Err("fullscreen");
     }
-    if !(1..=SHORTCUT_COUNT as u32).contains(&space.index) {
+    // ⌃N follows macOS's numbering across displays, so the check and the key use the global number.
+    if !(1..=SHORTCUT_COUNT as u32).contains(&space.global_index) {
         return Err("out_of_range");
     }
-    let number = space.index as u8;
+    let number = space.global_index as u8;
     match snapshot.shortcuts[usize::from(number) - 1] {
         ShortcutState::On => Ok(number),
         ShortcutState::Off => Err("shortcut_off"),
@@ -367,7 +394,7 @@ mod native {
 mod native {
     use std::sync::{Once, OnceLock};
 
-    use tauri::{AppHandle, Emitter, Runtime};
+    use tauri::{AppHandle, Emitter, Manager, Runtime};
 
     use super::{ShortcutState, SpaceSnapshot, SHORTCUT_COUNT};
 
@@ -377,6 +404,7 @@ mod native {
         fn rename(&self, uuid: &str, name: &str);
         fn color(&self, uuid: &str, color: &str);
         fn banner(&self, enabled: bool);
+        fn report(&self);
     }
 
     static SINK: OnceLock<Box<dyn Sink>> = OnceLock::new();
@@ -394,23 +422,61 @@ mod native {
                 shortcuts: [ShortcutState::Off; SHORTCUT_COUNT],
                 displays: Vec::new(),
             });
+            // accept_snapshot publishes the status, and only when it changed.
             let _ = super::accept_snapshot(self, snapshot);
-            super::push(self);
-            let _ = self.emit("desktops-changed", super::status(self));
         }
 
         fn rename(&self, uuid: &str, name: &str) {
+            // A change publishes the new status itself.
             let _ = super::rename_space(self, uuid, name);
-            super::push(self);
         }
 
         fn color(&self, uuid: &str, color: &str) {
             let _ = super::color_space(self, uuid, color);
-            super::push(self);
         }
 
         fn banner(&self, enabled: bool) {
             let _ = super::banner_set(self, enabled);
+        }
+
+        fn report(&self) {
+            report_unavailable(self);
+        }
+    }
+
+    /// The "Report this" link in the drawer's unavailable state. Opens the main window and asks it to
+    /// open Help & feedback with the macOS version. No desktop names leave this function.
+    fn report_unavailable<R: Runtime>(app: &AppHandle<R>) {
+        let version = macos_version();
+        let _ = app.emit(
+            "quick-access",
+            serde_json::json!({"action": "report-desktops", "osVersion": version}),
+        );
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+
+    /// The macOS product version from `sw_vers`, or "unknown" when it is not a plain dotted number.
+    fn macos_version() -> String {
+        let output = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .unwrap_or_default();
+        let version = output.trim();
+        let plain = !version.is_empty()
+            && version.len() <= 20
+            && version
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.');
+        if plain {
+            version.to_string()
+        } else {
+            "unknown".to_string()
         }
     }
 
@@ -423,6 +489,7 @@ mod native {
             callback: extern "C" fn(*const u8, u64, *const u8, u64),
         );
         fn officekit_desktops_set_banner_callback(callback: extern "C" fn(i32));
+        fn officekit_desktops_set_report_callback(callback: extern "C" fn());
         fn officekit_desktops_start();
         fn officekit_desktops_stop();
         fn officekit_desktops_update(model: *const u8, length: u64) -> i32;
@@ -475,6 +542,12 @@ mod native {
         }
     }
 
+    extern "C" fn on_report() {
+        if let Some(sink) = SINK.get() {
+            sink.report();
+        }
+    }
+
     /// Starts the observer and the item. The first call also registers the callbacks, once.
     pub fn start<R: Runtime>(app: &AppHandle<R>) {
         let _ = SINK.set(Box::new(app.clone()));
@@ -483,6 +556,7 @@ mod native {
             officekit_desktops_set_rename_callback(on_rename);
             officekit_desktops_set_color_callback(on_color);
             officekit_desktops_set_banner_callback(on_banner);
+            officekit_desktops_set_report_callback(on_report);
         });
         unsafe { officekit_desktops_start() }
     }
@@ -496,18 +570,10 @@ mod native {
         let _ = unsafe { officekit_desktops_update(model_json.as_ptr(), model_json.len() as u64) };
     }
 
-    /// Codes match the reason strings in `desktops::plan_go_to`; 0 means the switch ran.
+    /// Asks Swift to go to desktop `index` (its global number). The code is mapped by `go_to_reason`.
     pub fn go_to(index: u8) -> Result<(), String> {
-        let reason = match unsafe { officekit_desktops_go_to(i32::from(index)) } {
-            0 => return Ok(()),
-            1 => "accessibility",
-            2 => "shortcut_off",
-            3 => "shortcut_changed",
-            4 => "out_of_range",
-            5 => "fullscreen",
-            _ => "unavailable",
-        };
-        Err(reason.into())
+        let code = unsafe { officekit_desktops_go_to(i32::from(index)) };
+        super::go_to_reason(code).map_err(str::to_string)
     }
 }
 
@@ -589,15 +655,40 @@ fn change<R: Runtime>(
     }
     *state = next;
     drop(state);
-    let _ = app.emit("desktops-changed", status(app));
-    push(app);
+    publish(app);
     Ok(())
 }
 
-/// Hands the merged status to native code after every change. Called without any lock held.
-fn push<R: Runtime>(app: &AppHandle<R>) {
-    if let Ok(json) = serde_json::to_string(&status(app)) {
+/// Emits `desktops-changed` and pushes the model to native code, but only when the merged status
+/// differs from the last one published. Called without any lock held.
+fn publish<R: Runtime>(app: &AppHandle<R>) {
+    let next = status(app);
+    let runtime = app.state::<DesktopsRuntime>();
+    let changed = {
+        let mut last = match runtime.published.lock() {
+            Ok(last) => last,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let changed = status_changed(last.as_ref(), &next);
+        if changed {
+            *last = Some(next.clone());
+        }
+        changed
+    };
+    if !changed {
+        return;
+    }
+    let _ = app.emit("desktops-changed", next.clone());
+    if let Ok(json) = serde_json::to_string(&next) {
         native::update(&json);
+    }
+}
+
+/// Forgets the last published status, so the next publish sends the model again. Used when the
+/// native side starts or stops, because it holds no model of its own while stopped.
+fn forget_published<R: Runtime>(app: &AppHandle<R>) {
+    if let Ok(mut last) = app.state::<DesktopsRuntime>().published.lock() {
+        *last = None;
     }
 }
 
@@ -632,6 +723,8 @@ pub fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// Turns the menu-bar item on or off. Off also forgets the last space list.
 pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
+    // Native code starts with no model, so the first status after a switch is always sent.
+    forget_published(app);
     change(app, |state| {
         state.set_enabled(enabled);
         Ok(())
@@ -643,6 +736,7 @@ pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), 
         if let Ok(mut slot) = app.state::<DesktopsRuntime>().snapshot.lock() {
             *slot = None;
         }
+        publish(app);
     }
     Ok(())
 }
@@ -673,6 +767,7 @@ pub fn accept_snapshot<R: Runtime>(
             Ok(())
         })?;
     }
+    publish(app);
     Ok(())
 }
 
@@ -737,10 +832,16 @@ mod tests {
         directory
     }
 
+    /// A user desktop whose global number equals its index, as on a single display.
     fn user(uuid: &str, index: u32, current: bool) -> Space {
+        user_numbered(uuid, index, index, current)
+    }
+
+    fn user_numbered(uuid: &str, index: u32, global_index: u32, current: bool) -> Space {
         Space {
             uuid: uuid.into(),
             index,
+            global_index,
             kind: SpaceKind::User,
             current,
             app_name: None,
@@ -751,6 +852,7 @@ mod tests {
         Space {
             uuid: uuid.into(),
             index,
+            global_index: 0,
             kind: SpaceKind::Fullscreen,
             current: false,
             app_name: app.map(str::to_string),
@@ -1034,6 +1136,63 @@ mod tests {
 
         let full = snapshot_with(vec![fullscreen(UUID_FULL, 2, Some("Keynote"))]);
         assert_eq!(plan_go_to(Some(&full), UUID_FULL), Err("fullscreen"));
+    }
+
+    #[test]
+    fn go_to_codes_map_to_the_reasons_and_unknown_codes_are_unavailable() {
+        assert_eq!(go_to_reason(0), Ok(()));
+        assert_eq!(go_to_reason(1), Err("unavailable"));
+        assert_eq!(go_to_reason(2), Err("accessibility"));
+        assert_eq!(go_to_reason(3), Err("out_of_range"));
+        assert_eq!(go_to_reason(4), Err("shortcut_off"));
+        assert_eq!(go_to_reason(5), Err("shortcut_changed"));
+        assert_eq!(go_to_reason(99), Err("unavailable"));
+        assert_eq!(go_to_reason(-1), Err("unavailable"));
+    }
+
+    #[test]
+    fn go_to_uses_the_global_number_for_the_range_and_the_key() {
+        // The second display's first desktop is ⌃2 on a Mac with separate Spaces.
+        let mut snapshot = snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]);
+        snapshot.displays.push(Display {
+            id: "display-2".into(),
+            name: "Display 2".into(),
+            spaces: vec![user_numbered(UUID_FULL, 1, 3, false)],
+        });
+        assert_eq!(plan_go_to(Some(&snapshot), UUID_FULL), Ok(3));
+        // Desktop 2 of the first display is ⌃2 when Spaces are shared.
+        let beyond = snapshot_with(vec![user_numbered(UUID_A, 2, 10, false)]);
+        assert_eq!(plan_go_to(Some(&beyond), UUID_A), Err("out_of_range"));
+        let within = snapshot_with(vec![user_numbered(UUID_A, 10, 9, false)]);
+        assert_eq!(plan_go_to(Some(&within), UUID_A), Ok(9));
+    }
+
+    #[test]
+    fn the_status_is_published_only_when_it_changed() {
+        let state = DesktopsState::default();
+        let snapshot = snapshot_with(vec![user(UUID_A, 1, true)]);
+        let first = merged_status(&state, Some(&snapshot));
+        assert!(status_changed(None, &first), "nothing published yet");
+        assert!(
+            !status_changed(Some(&first), &first),
+            "the same status is not sent again"
+        );
+        let moved = snapshot_with(vec![user(UUID_A, 1, false), user(UUID_B, 2, true)]);
+        let second = merged_status(&state, Some(&moved));
+        assert!(status_changed(Some(&first), &second), "a switch is sent");
+        let mut renamed_state = state.clone();
+        renamed_state.rename(UUID_A, "Writing").unwrap();
+        let renamed = merged_status(&renamed_state, Some(&snapshot));
+        assert!(status_changed(Some(&first), &renamed), "a rename is sent");
+    }
+
+    #[test]
+    fn the_global_number_is_in_the_status_for_the_drawer() {
+        let state = DesktopsState::default();
+        let snapshot = snapshot_with(vec![user_numbered(UUID_A, 2, 5, true)]);
+        let status = merged_status(&state, Some(&snapshot));
+        assert_eq!(status.displays[0].spaces[0].global_index, 5);
+        assert_eq!(status.displays[0].spaces[0].index, 2);
     }
 
     #[test]
