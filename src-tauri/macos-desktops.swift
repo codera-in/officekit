@@ -309,6 +309,20 @@ private final class DesktopNameButton: ClosureButton {
     }
 }
 
+/// A part of a desktop's row that is not a button (the dot, the ⌃N hint). A click on it goes to the name
+/// button, as a click on the name does, so the whole name area behaves the same.
+private final class DesktopRowAreaView: NSView {
+    weak var forwardTo: NSButton?
+
+    override func mouseDown(with event: NSEvent) {
+        guard let forwardTo else {
+            super.mouseDown(with: event)
+            return
+        }
+        forwardTo.mouseDown(with: event)
+    }
+}
+
 /// A colour circle for a swatch. The chosen one has a ring drawn inside it.
 private func swatchImage(color: NSColor, chosen: Bool) -> NSImage {
     NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
@@ -505,6 +519,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private weak var editingField: NSTextField?
     private weak var editingHint: NSTextField?
     private weak var editingLength: NSTextField?
+    /// The text in the rename field when a colour pick rebuilds the drawer. The rebuilt field starts with it.
+    private var carriedName: String?
     /// Colour picks made while editing, shown before Rust's next push confirms them.
     private var pendingColors: [String: String] = [:]
     /// Shown under the list when Rust refuses a rename or colour. Cleared by the next model or action.
@@ -706,6 +722,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         popover = nil
         drawerController = nil
         editingUUID = nil
+        carriedName = nil
     }
 
     /// The colour a desktop shows: a pick made while editing, until Rust's next push confirms it.
@@ -835,6 +852,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         } else {
             nameView = label(space.name, size: 12)
         }
+        let nameButton = nameView as? NSButton
         let nameStack = NSStackView(views: [nameView])
         nameStack.orientation = .vertical
         nameStack.alignment = .leading
@@ -847,7 +865,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
         var trailing: [NSView] = []
         if numbered {
-            trailing.append(label("⌃\(number)", size: 11, color: .secondaryLabelColor))
+            trailing.append(clickForwarding(label("⌃\(number)", size: 11, color: .secondaryLabelColor), to: nameButton))
         }
         if space.kind == .fullscreen {
             trailing.append(label("—", size: 12, color: .tertiaryLabelColor))
@@ -860,7 +878,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                 trailing.append(label(state == .changed ? "Shortcut changed" : "Shortcut off", size: 11, color: .secondaryLabelColor))
             }
         }
-        let row = NSStackView(views: [dot, nameStack] + trailing)
+        let row = NSStackView(views: [clickForwarding(dot, to: nameButton), nameStack] + trailing)
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
@@ -871,6 +889,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         tinted.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
         pin(row, to: tinted)
         return tinted
+    }
+
+    /// Wraps a non-button part of a row so a click on it goes to the name button (see `DesktopRowAreaView`).
+    private func clickForwarding(_ view: NSView, to button: NSButton?) -> NSView {
+        let area = DesktopRowAreaView()
+        area.forwardTo = button
+        area.addSubview(view)
+        pin(view, to: area)
+        return area
     }
 
     /// Go to for a desktop. Without Accessibility access it is greyed out and says why.
@@ -894,13 +921,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     /// The row being renamed: the field, the eight colour circles, a hint and a length count.
     private func editingRow(for space: DesktopsModel.Space, model: DesktopsModel) -> NSView {
-        let field = NSTextField(string: space.name)
+        let text = carriedName ?? space.name
+        carriedName = nil
+        let field = NSTextField(string: text)
         field.font = .systemFont(ofSize: 12)
         field.delegate = self
         field.placeholderString = "Name"
         field.setAccessibilityLabel("Name for \(space.name)")
         editingField = field
-        let length = label("\(desktopsNameLength(space.name))/\(desktopsMaxNameCharacters)", size: 10, color: .secondaryLabelColor)
+        let length = label("\(desktopsNameLength(text))/\(desktopsMaxNameCharacters)", size: 10, color: .secondaryLabelColor)
         editingLength = length
         let dot = DesktopDotView(size: 9)
         dot.fill = desktopsColor(colorID(for: space))
@@ -914,6 +943,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         let swatches = NSStackView()
         swatches.orientation = .horizontal
         swatches.spacing = 6
+        swatches.setAccessibilityRole(.radioGroup)
+        swatches.setAccessibilityLabel("Colour")
         let chosen = colorID(for: space)
         let uuid = space.uuid
         for color in desktopsColorNames {
@@ -999,6 +1030,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func beginRename(_ uuid: String) {
         guard model?.available == true else { return }
         drawerError = nil
+        carriedName = nil
         editingUUID = uuid
         rebuildDrawer()
     }
@@ -1054,6 +1086,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     private func pickColor(_ id: String, for uuid: String) {
         guard let colorCallback else { return }
+        // Picking a colour mid-rename rebuilds the drawer: the field keeps what was typed, and focus returns to it.
+        if editingUUID == uuid {
+            carriedName = editingField?.stringValue
+        }
         pendingColors[uuid] = id
         if sendUTF8Pair(uuid, id, to: colorCallback) != 0 {
             pendingColors[uuid] = nil

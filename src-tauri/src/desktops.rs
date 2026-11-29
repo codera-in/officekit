@@ -30,6 +30,9 @@ const MAX_SPACES_PER_DISPLAY: usize = 16;
 const MAX_APP_NAME_CHARS: usize = 64;
 const MAX_IDENTIFIER_CHARS: usize = 64;
 const SHORTCUT_COUNT: usize = 9;
+/// Pushes one publish may make while the status keeps changing under it. A publish that reaches the cap
+/// forgets the model, so the next publish sends it again.
+const MAX_PUBLISH_PUSHES: usize = 8;
 /// The colour of a desktop nobody has coloured. It is stored as an empty colour.
 const NO_COLOR: &str = "none";
 const COLORS: [&str; 8] = [
@@ -359,6 +362,21 @@ impl DesktopsState {
 
     /// Drops a name only when its desktop is gone from a display that is still listed. A name whose
     /// display is not listed (unplugged, or never recorded) is kept. Returns true when a name was dropped.
+    /// Records the display of each name that has none yet, when its desktop is in a complete list. Until
+    /// then such a name is kept, so this is what lets a later removal forget it. Returns true when one was recorded.
+    pub fn adopt_displays(&mut self, live: &LiveSpaces) -> bool {
+        let mut adopted = false;
+        for (uuid, entry) in self.names.iter_mut() {
+            if entry.display.is_empty() {
+                if let Some(display) = live.spaces.get(uuid) {
+                    entry.display = display.clone();
+                    adopted = true;
+                }
+            }
+        }
+        adopted
+    }
+
     pub fn forget_missing(&mut self, live: &LiveSpaces) -> bool {
         let before = self.names.len();
         self.names.retain(|uuid, entry| {
@@ -763,7 +781,15 @@ mod native {
     pub fn refresh() {}
 
     pub fn go_to(_index: u8) -> Result<(), GoToRefusal> {
+        #[cfg(test)]
+        GO_TO_CALLS.with(|calls| calls.borrow_mut().push(_index));
         Err(GoToRefusal::Unavailable)
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// Every desktop number native code was asked to switch to on this thread.
+        pub static GO_TO_CALLS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 }
 
@@ -1164,7 +1190,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) -> bool {
     // The push runs without the lock, because native code may call back into Rust on the main thread.
     // A status stored while a push is in flight is pushed after it, so native code always ends on the
     // last status, even when the older push lands last.
-    loop {
+    for _ in 0..MAX_PUBLISH_PUSHES {
         if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
             return true;
         }
@@ -1187,6 +1213,9 @@ fn publish<R: Runtime>(app: &AppHandle<R>) -> bool {
             _ => return true,
         }
     }
+    // The status kept changing under every push: stop here and send the model again on the next publish.
+    forget_published(app);
+    true
 }
 
 /// Forgets the last published status, so the next publish sends the model again. Used when the
@@ -1281,16 +1310,20 @@ pub fn accept_snapshot<R: Runtime>(
     }
     let snapshot = sanitize_snapshot(snapshot);
     let live = live_spaces(&snapshot);
-    let forgets = live.as_ref().is_some_and(|live| {
+    let changes = live.as_ref().is_some_and(|live| {
         let mut probe = read_state(&runtime);
-        probe.forget_missing(live)
+        // Both run on the probe: a display can be recorded and a name forgotten from the same list.
+        let adopted = probe.adopt_displays(live);
+        let forgot = probe.forget_missing(live);
+        adopted || forgot
     });
     if let Ok(mut slot) = runtime.snapshot.lock() {
         *slot = Some(snapshot);
     }
     match live {
-        Some(live) if forgets => {
+        Some(live) if changes => {
             let result = change(app, |state| {
+                state.adopt_displays(&live);
                 state.forget_missing(&live);
                 Ok(())
             });
@@ -2260,6 +2293,134 @@ mod tests {
         licensed.store(true, Ordering::SeqCst);
         licence_changed(handle);
         assert!(!native_should_run(&DesktopsState::default(), true));
+    }
+
+    /// A licensed app with the switch on and two desktops listed. The licence flag is returned, so a test
+    /// can turn it off without calling `licence_changed`: the listed snapshot is still held.
+    fn lapsed_after_a_listing() -> (
+        tauri::App<tauri::test::MockRuntime>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let licensed = std::sync::Arc::new(AtomicBool::new(true));
+        let app = tauri::test::mock_app();
+        let flag = std::sync::Arc::clone(&licensed);
+        app.manage(DesktopsRuntime::new(Box::new(move || {
+            flag.load(Ordering::SeqCst)
+        })));
+        let handle = app.handle();
+        change(handle, |state| {
+            state.set_enabled(true);
+            Ok(())
+        })
+        .unwrap();
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
+        )
+        .unwrap();
+        assert_eq!(launcher_rows_for(handle).len(), 1, "listed while licensed");
+        (app, licensed)
+    }
+
+    #[test]
+    fn a_lapsed_licence_hides_the_launcher_rows_before_licence_changed_runs() {
+        use std::sync::atomic::Ordering;
+        let (app, licensed) = lapsed_after_a_listing();
+        licensed.store(false, Ordering::SeqCst);
+        assert!(
+            read_snapshot(&app.state::<DesktopsRuntime>()).is_some(),
+            "the snapshot is still held"
+        );
+        assert!(
+            launcher_rows_for(app.handle()).is_empty(),
+            "no rows once unlicensed"
+        );
+    }
+
+    #[test]
+    fn a_lapsed_licence_refuses_go_to_for_a_listed_desktop_before_licence_changed_runs() {
+        use std::sync::atomic::Ordering;
+        let (app, licensed) = lapsed_after_a_listing();
+        licensed.store(false, Ordering::SeqCst);
+        let runtime = app.state::<DesktopsRuntime>();
+        assert_eq!(go_to_space(&runtime, UUID_B), Err(GoToRefusal::Unavailable));
+        assert!(
+            native::GO_TO_CALLS.with(|calls| calls.borrow().is_empty()),
+            "native code is never asked to switch"
+        );
+    }
+
+    /// Makes every push flip `enabled` in the published status, so each push finds a newer status to send.
+    fn flip_the_published_status_during_every_push(
+        handle: tauri::AppHandle<tauri::test::MockRuntime>,
+    ) {
+        native::DURING_PUSH.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                let runtime = handle.state::<DesktopsRuntime>();
+                let current = runtime.published.lock().unwrap().clone();
+                if let Some(mut next) = current {
+                    next.enabled = !next.enabled;
+                    *runtime.published.lock().unwrap() = Some(next);
+                }
+                flip_the_published_status_during_every_push(handle.clone());
+            }));
+        });
+    }
+
+    #[test]
+    fn a_status_that_never_settles_stops_at_the_push_cap_and_is_sent_again_later() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle();
+        change(handle, |state| {
+            state.set_enabled(true);
+            Ok(())
+        })
+        .unwrap();
+        forget_published(handle);
+        native::PUSHED.with(|pushed| pushed.borrow_mut().clear());
+        flip_the_published_status_during_every_push(handle.clone());
+        assert!(publish(handle));
+        let pushes = native::PUSHED.with(|pushed| pushed.borrow().len());
+        assert_eq!(pushes, MAX_PUBLISH_PUSHES, "the loop stops at the cap");
+        assert!(
+            app.state::<DesktopsRuntime>()
+                .published
+                .lock()
+                .unwrap()
+                .is_none(),
+            "the model is forgotten, so the next publish sends it again"
+        );
+    }
+
+    #[test]
+    fn a_saved_name_with_no_display_takes_its_display_when_its_desktop_is_next_listed() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle();
+        change(handle, |state| {
+            state.set_enabled(true);
+            state.rename(UUID_A, "Writing")
+        })
+        .unwrap();
+        let display_of = |handle: &tauri::AppHandle<tauri::test::MockRuntime>| {
+            read_state(&handle.state::<DesktopsRuntime>()).names[&key(UUID_A)]
+                .display
+                .clone()
+        };
+        assert_eq!(display_of(handle), "", "saved with no display");
+        // Its desktop is not listed yet, so the name is kept.
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_B, 1, true)])).unwrap();
+        assert_eq!(display_of(handle), "", "kept while nothing is known");
+        // Its desktop is listed on the display: the display is recorded.
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
+        assert_eq!(display_of(handle), DISPLAY_ONE);
+        // Now a complete list on that display without it forgets the name, as for any other name.
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_B, 1, true)])).unwrap();
+        assert!(!read_state(&app.state::<DesktopsRuntime>())
+            .names
+            .contains_key(&key(UUID_A)));
     }
 
     #[test]
