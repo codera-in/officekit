@@ -144,26 +144,17 @@
     }
   });
 
-  // The event carries the whole Desktops status, so only the Desktops row is updated from it; the rest
-  // of the panel is not re-read. While the panel is hidden nothing is drawn, and it refreshes when shown.
-  function applyDesktopsStatus(status) {
-    const current = status?.enabled && status.available
-      ? (status.displays ?? []).flatMap(display => display.spaces ?? []).find(space => space.current)?.name ?? null
-      : null;
-    if (snapshot) {
-      snapshot.desktops = Boolean(status?.enabled);
-      snapshot.desktopsCurrent = current;
-    }
-    const label = !status?.enabled ? 'Off' : current ? 'On · ' + current : 'On';
-    const row = controls.find(item => item.dataset.tool === 'desktops');
-    if (row) row.querySelector('[data-state]').textContent = label;
+  // The panel does not listen for app events (dictation text travels on them). It polls the bounded
+  // status command while visible, and refreshes when shown. A poll is skipped while a change is in
+  // flight, so a stale snapshot cannot overwrite a switch the user has just flipped.
+  const POLL_MS = 2000;
+  function changeInFlight() {
+    return controls.some(row => row.querySelector('input').disabled)
+      || document.getElementById('quick-controls-disable-all').disabled;
   }
-
-  try {
-    void Promise.resolve(window.__TAURI__?.event?.listen?.('desktops-changed', event => {
-      if (!document.hidden) applyDesktopsStatus(event?.payload);
-    })).catch(() => {});
-  } catch (_) {}
+  setInterval(() => {
+    if (!document.hidden && !changeInFlight()) void refresh();
+  }, POLL_MS);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void refresh();
   });

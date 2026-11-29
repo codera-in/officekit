@@ -220,12 +220,36 @@ test('Listen In starts solo practice and stays synced with Speech Coach', async 
   ]);
 });
 
-test('Desktops switch toggles through the app and follows desktop changes', async ({ page }) => {
+test('a long current desktop name stays on one line and does not scroll the panel', async ({ page }) => {
+  const name = 'AbcdefghijklmnopqrstuvwxyzABCDEF'; // 32 ASCII letters
+  await page.setViewportSize({ width: 360, height: 880 });
+  await page.addInitScript((desktopName) => {
+    const state = { desktops: true, desktopsCurrent: desktopName, hudPosition: 'top_center' };
+    window.__TAURI__ = { core: { invoke: async (command) => {
+      if (command === 'quick_controls_status') return { ...state };
+      throw new Error(`Unexpected command: ${command}`);
+    } } };
+  }, name);
+  await page.goto('/quick-controls.html');
+  const row = page.locator('label.quick-control-row[data-tool="desktops"]');
+  const state = row.locator('[data-state]');
+  await expect(state).toHaveText(`On · ${name}`);
+  const box = await state.boundingBox();
+  const line = await state.evaluate(element => {
+    const style = getComputedStyle(element);
+    return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+  });
+  expect(box.height).toBeLessThan(2 * line);
+  const scrolls = await page.locator('#quick-controls').evaluate(element => element.scrollHeight - element.clientHeight);
+  expect(scrolls).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('button')).toHaveCount(1);
+});
+
+test('Desktops switch toggles through the app and follows the status poll', async ({ page }) => {
   await page.addInitScript(() => {
     const state = { desktops: false, desktopsCurrent: null, hudPosition: 'top_center' };
     window.__quickState = state;
     window.__quickControlCalls = [];
-    window.__desktopsHandlers = [];
     window.__TAURI__ = {
       core: { invoke: async (command, args = {}) => {
         if (command === 'quick_controls_status') return { ...state };
@@ -236,10 +260,6 @@ test('Desktops switch toggles through the app and follows desktop changes', asyn
           return { ...state };
         }
         throw new Error(`Unexpected command: ${command}`);
-      } },
-      event: { listen: async (name, handler) => {
-        if (name === 'desktops-changed') window.__desktopsHandlers.push(handler);
-        return () => {};
       } },
     };
   });
@@ -253,27 +273,19 @@ test('Desktops switch toggles through the app and follows desktop changes', asyn
   await expect(desktops).toBeChecked();
   await expect(row.locator('[data-state]')).toHaveText('On · Writing');
   await expect(page.getByText('Desktops enabled.')).toBeVisible();
-  // A change in the current desktop sets the row from the event's status and leaves the switch on.
-  const status = (name, enabled = true) => ({
-    enabled, banner: true, available: true, accessibility: true, shortcuts: [],
-    displays: [{ id: 'display-1', name: 'Display 1', spaces: [
-      { uuid: 'a', index: 1, globalIndex: 1, kind: 'user', current: name === 'Design', name: 'Design', color: 'blue' },
-      { uuid: 'b', index: 2, globalIndex: 2, kind: 'user', current: name !== 'Design', name: 'Mail', color: 'blue' },
-    ] }],
-  });
-  await page.evaluate(status => {
-    window.__quickState.desktopsCurrent = 'Design';
-    window.__desktopsHandlers.forEach(handler => handler({ payload: status }));
-  }, status('Design'));
-  await expect(row.locator('[data-state]')).toHaveText('On · Design');
+  // The status poll moves the row to the current desktop and leaves the switch where the user set it.
+  await page.evaluate(() => { window.__quickState.desktopsCurrent = 'Design'; });
+  await expect(row.locator('[data-state]')).toHaveText('On · Design', { timeout: 5000 });
   await expect(desktops).toBeChecked();
-  // A hidden panel draws nothing from the event; it refreshes when it is shown again.
-  await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
-  await page.evaluate(status => window.__desktopsHandlers.forEach(handler => handler({ payload: status })), status('Mail'));
+  // A hidden panel does not poll; it refreshes when it is shown again.
+  await page.evaluate(() => {
+    window.__quickState.desktopsCurrent = 'Mail';
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+  });
+  await page.waitForTimeout(2500);
   await expect(row.locator('[data-state]')).toHaveText('On · Design');
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
-    window.__quickState.desktopsCurrent = 'Mail';
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(row.locator('[data-state]')).toHaveText('On · Mail');

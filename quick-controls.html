@@ -16,6 +16,8 @@
     .quick-control-copy { display: grid; min-width: 0; flex: 1; gap: var(--ok-space-1); }
     .quick-control-copy strong { font-size: var(--ok-text-sm); line-height: 1.2; }
     .quick-control-copy small { color: var(--ok-muted); font-size: var(--ok-text-xs); }
+    /* The state line stays on one line; a long desktop name is cut with an ellipsis, never wrapped. */
+    .quick-control-copy small[data-state] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .quick-control-row[hidden] { display: none; }
     .quick-control-row[data-enabled="true"] { background: color-mix(in srgb, var(--ok-success) 24%, var(--ok-surface-raised)); }
     .quick-control-row[data-enabled="true"] .quick-control-icon { background: var(--ok-accent); color: var(--ok-on-accent); }
