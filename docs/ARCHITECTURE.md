@@ -1,8 +1,15 @@
 # OfficeKit architecture decisions
 
-Version: 1.2.2 · Remove a third-party product name, 2026-11-28. Earlier: 1.2.1 · Screenshot capture bar ADR corrected to the as-built module, folder polling and clipboard arrangement. Earlier: 1.2.0 · Screenshot capture bar: native panel decision. Earlier: 1.1.9 · Merge the System Stats and shared file-intake architecture decisions. Earlier: 1.1.6.
+Version: 1.2.3 · Desktops menu-bar item: private CGS space list behind one fail-open reader, 2026-11-29. Earlier: 1.2.2 · Remove a third-party product name, 2026-11-28. Earlier: 1.2.1 · Screenshot capture bar ADR corrected to the as-built module, folder polling and clipboard arrangement. Earlier: 1.2.0 · Screenshot capture bar: native panel decision. Earlier: 1.1.9 · Merge the System Stats and shared file-intake architecture decisions. Earlier: 1.1.6.
 
 ## Key decisions
+
+### 2026-11-29 — Desktops reads macOS Spaces through one fail-open native reader
+
+- **Status:** Owner approved the mock and its recommended answers ("go with your recommendations for desktops"), 2026-11-29; placement "Its own item" and scope "Core + switch banner + launcher" chosen 2026-11-28.
+- **Decision:** A Swift file (`macos-desktops.swift`) owns the menu-bar item, its native drawer, the switch banner and Go to. The list of Spaces and their stable UUIDs come from private CoreGraphics calls (`CGSCopyManagedDisplaySpaces`, `CGSGetActiveSpace`) resolved with `dlsym` and parsed by a pure, unit-tested function with hard caps; the public `NSWorkspace.activeSpaceDidChangeNotification` triggers reads. Go to posts ⌃1–⌃9 through `CGEvent` (Accessibility), after checking the user's "Switch to Desktop N" shortcuts. Rust (`desktops.rs`) owns names, colours and switches, persists them, validates every callback and feeds the launcher.
+- **Alternatives considered:** Public APIs only: no space list or identity exists, so names could not survive reordering (DK-3). AppleScript/System Events: cannot list or switch Spaces. Accessibility-driving Mission Control: slow, visible and fragile.
+- **Consequences:** A macOS update can remove or change the private calls; the reader then reports "unavailable", the item degrades to "Desktops" and the rest of OfficeKit is unaffected (DK-6). Native UI is covered by the installed-Mac checklist; the parser, hotkey reader and state by unit tests.
 
 ### 2026-11-28 — Screenshot capture bar is a native macOS panel
 
