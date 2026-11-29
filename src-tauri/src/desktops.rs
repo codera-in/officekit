@@ -2,8 +2,9 @@
 //! and the banner choice (DK-1, DK-3, DK-4, DK-7).
 //!
 //! Names and colours are stored here, keyed by a space's UUID, and never leave the Mac. Native code
-//! reads the space list (slice 2) and performs the switch (slice 3). Until it does, the `native`
-//! module is a stub, so `desktops_go_to` reports `unavailable` and the status has no spaces.
+//! (`macos-desktops.swift`) reads the space list and draws the drawer; Rust validates every change it
+//! reports back. The switch itself is slice 3. Outside macOS, and in tests, the `native` module is a
+//! stub, so `desktops_go_to` reports `unavailable` and the status has no spaces.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -345,15 +346,16 @@ pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, &'
     }
 }
 
-/// Native switching. The real version (the `desktops_native` feature, enabled in slice 2) calls the
-/// Swift side; this stub is used everywhere else and never switches.
-#[cfg(not(all(target_os = "macos", not(test), feature = "desktops_native")))]
+/// Native reading, drawing and switching. On macOS (not tests) the real module talks to
+/// `macos-desktops.swift`; elsewhere and in tests the stub is used and never switches.
+#[cfg(not(all(target_os = "macos", not(test))))]
 mod native {
-    pub fn start() {}
+    use tauri::{AppHandle, Runtime};
+
+    pub fn start<R: Runtime>(_app: &AppHandle<R>) {}
 
     pub fn stop() {}
 
-    #[allow(dead_code)] // Slice 2 pushes the space model to native code here.
     pub fn update(_model_json: &str) {}
 
     pub fn go_to(_index: u8) -> Result<(), String> {
@@ -361,17 +363,127 @@ mod native {
     }
 }
 
-#[cfg(all(target_os = "macos", not(test), feature = "desktops_native"))]
+#[cfg(all(target_os = "macos", not(test)))]
 mod native {
+    use std::sync::{Once, OnceLock};
+
+    use tauri::{AppHandle, Emitter, Runtime};
+
+    use super::{ShortcutState, SpaceSnapshot, SHORTCUT_COUNT};
+
+    /// Where the Swift callbacks land. Implemented for every app handle, so the callbacks need no runtime type.
+    trait Sink: Send + Sync {
+        fn space_list(&self, json: &str);
+        fn rename(&self, uuid: &str, name: &str);
+        fn color(&self, uuid: &str, color: &str);
+        fn banner(&self, enabled: bool);
+    }
+
+    static SINK: OnceLock<Box<dyn Sink>> = OnceLock::new();
+    static REGISTERED: Once = Once::new();
+    /// Names and colours from Swift are checked by the same validators as the commands, and capped here first.
+    const MAX_TEXT_BYTES: u64 = 256;
+    const MAX_SPACE_LIST_BYTES: u64 = 256 * 1024;
+
+    impl<R: Runtime> Sink for AppHandle<R> {
+        fn space_list(&self, json: &str) {
+            // A list that does not parse is unavailable, never a crash and never a half-read.
+            let snapshot = serde_json::from_str::<SpaceSnapshot>(json).unwrap_or(SpaceSnapshot {
+                available: false,
+                accessibility: false,
+                shortcuts: [ShortcutState::Off; SHORTCUT_COUNT],
+                displays: Vec::new(),
+            });
+            let _ = super::accept_snapshot(self, snapshot);
+            super::push(self);
+            let _ = self.emit("desktops-changed", super::status(self));
+        }
+
+        fn rename(&self, uuid: &str, name: &str) {
+            let _ = super::rename_space(self, uuid, name);
+            super::push(self);
+        }
+
+        fn color(&self, uuid: &str, color: &str) {
+            let _ = super::color_space(self, uuid, color);
+            super::push(self);
+        }
+
+        fn banner(&self, enabled: bool) {
+            let _ = super::banner_set(self, enabled);
+        }
+    }
+
     unsafe extern "C" {
+        fn officekit_desktops_set_change_callback(callback: extern "C" fn(*const u8, u64));
+        fn officekit_desktops_set_rename_callback(
+            callback: extern "C" fn(*const u8, u64, *const u8, u64),
+        );
+        fn officekit_desktops_set_color_callback(
+            callback: extern "C" fn(*const u8, u64, *const u8, u64),
+        );
+        fn officekit_desktops_set_banner_callback(callback: extern "C" fn(i32));
         fn officekit_desktops_start();
         fn officekit_desktops_stop();
-        #[allow(dead_code)]
-        fn officekit_desktops_update(model: *const u8, length: u64);
+        fn officekit_desktops_update(model: *const u8, length: u64) -> i32;
         fn officekit_desktops_go_to(index: i32) -> i32;
     }
 
-    pub fn start() {
+    /// Reads bytes from Swift as UTF-8 text. None for a bad pointer, a bad encoding or an over-long value.
+    fn text<'a>(bytes: *const u8, length: u64, cap: u64) -> Option<&'a str> {
+        if length == 0 {
+            return Some("");
+        }
+        if bytes.is_null() || length > cap {
+            return None;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(bytes, length as usize) };
+        std::str::from_utf8(slice).ok()
+    }
+
+    extern "C" fn on_space_list(bytes: *const u8, length: u64) {
+        if let Some(sink) = SINK.get() {
+            sink.space_list(text(bytes, length, MAX_SPACE_LIST_BYTES).unwrap_or(""));
+        }
+    }
+
+    extern "C" fn on_rename(uuid: *const u8, uuid_len: u64, name: *const u8, name_len: u64) {
+        let (Some(sink), Some(uuid), Some(name)) = (
+            SINK.get(),
+            text(uuid, uuid_len, MAX_TEXT_BYTES),
+            text(name, name_len, MAX_TEXT_BYTES),
+        ) else {
+            return;
+        };
+        sink.rename(uuid, name);
+    }
+
+    extern "C" fn on_color(uuid: *const u8, uuid_len: u64, color: *const u8, color_len: u64) {
+        let (Some(sink), Some(uuid), Some(color)) = (
+            SINK.get(),
+            text(uuid, uuid_len, MAX_TEXT_BYTES),
+            text(color, color_len, MAX_TEXT_BYTES),
+        ) else {
+            return;
+        };
+        sink.color(uuid, color);
+    }
+
+    extern "C" fn on_banner(enabled: i32) {
+        if let Some(sink) = SINK.get() {
+            sink.banner(enabled != 0);
+        }
+    }
+
+    /// Starts the observer and the item. The first call also registers the callbacks, once.
+    pub fn start<R: Runtime>(app: &AppHandle<R>) {
+        let _ = SINK.set(Box::new(app.clone()));
+        REGISTERED.call_once(|| unsafe {
+            officekit_desktops_set_change_callback(on_space_list);
+            officekit_desktops_set_rename_callback(on_rename);
+            officekit_desktops_set_color_callback(on_color);
+            officekit_desktops_set_banner_callback(on_banner);
+        });
         unsafe { officekit_desktops_start() }
     }
 
@@ -379,9 +491,9 @@ mod native {
         unsafe { officekit_desktops_stop() }
     }
 
-    #[allow(dead_code)] // Slice 2 pushes the space model to native code here.
+    /// Hands the merged status to the drawer. Swift keeps it and redraws what it shows.
     pub fn update(model_json: &str) {
-        unsafe { officekit_desktops_update(model_json.as_ptr(), model_json.len() as u64) }
+        let _ = unsafe { officekit_desktops_update(model_json.as_ptr(), model_json.len() as u64) };
     }
 
     /// Codes match the reason strings in `desktops::plan_go_to`; 0 means the switch ran.
@@ -439,6 +551,9 @@ pub fn restore(app: &AppHandle) {
     if let Ok(mut slot) = runtime.directory.lock() {
         *slot = directory;
     };
+    if enabled(app) {
+        native::start(app);
+    }
 }
 
 fn read_state(runtime: &DesktopsRuntime) -> DesktopsState {
@@ -475,7 +590,34 @@ fn change<R: Runtime>(
     *state = next;
     drop(state);
     let _ = app.emit("desktops-changed", status(app));
+    push(app);
     Ok(())
+}
+
+/// Hands the merged status to native code after every change. Called without any lock held.
+fn push<R: Runtime>(app: &AppHandle<R>) {
+    if let Ok(json) = serde_json::to_string(&status(app)) {
+        native::update(&json);
+    }
+}
+
+/// Renames a user desktop after checking that it is in the current list.
+fn rename_space<R: Runtime>(app: &AppHandle<R>, uuid: &str, name: &str) -> Result<(), String> {
+    check_user_space(&app.state::<DesktopsRuntime>(), uuid)?;
+    change(app, |state| state.rename(uuid, name))
+}
+
+/// Sets the colour of a user desktop after checking that it is in the current list.
+fn color_space<R: Runtime>(app: &AppHandle<R>, uuid: &str, color: &str) -> Result<(), String> {
+    check_user_space(&app.state::<DesktopsRuntime>(), uuid)?;
+    change(app, |state| state.set_color(uuid, color))
+}
+
+fn banner_set<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
+    change(app, |state| {
+        state.set_banner(enabled);
+        Ok(())
+    })
 }
 
 pub fn status<R: Runtime>(app: &AppHandle<R>) -> DesktopsStatus {
@@ -495,7 +637,7 @@ pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), 
         Ok(())
     })?;
     if enabled {
-        native::start();
+        native::start(app);
     } else {
         native::stop();
         if let Ok(mut slot) = app.state::<DesktopsRuntime>().snapshot.lock() {
@@ -512,7 +654,7 @@ pub fn disable<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 
 /// Stores a newer space list from native code. A removed desktop has its name forgotten, but only
 /// when the list is valid and non-empty.
-#[allow(dead_code)] // Slice 2: the native space-list callback stores each snapshot here.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
 pub fn accept_snapshot<R: Runtime>(
     app: &AppHandle<R>,
     snapshot: SpaceSnapshot,
@@ -554,8 +696,7 @@ pub fn desktops_rename(
     uuid: String,
     name: String,
 ) -> Result<DesktopsStatus, String> {
-    check_user_space(&app.state::<DesktopsRuntime>(), &uuid)?;
-    change(&app, |state| state.rename(&uuid, &name))?;
+    rename_space(&app, &uuid, &name)?;
     Ok(status(&app))
 }
 
@@ -565,17 +706,13 @@ pub fn desktops_set_color(
     uuid: String,
     color: String,
 ) -> Result<DesktopsStatus, String> {
-    check_user_space(&app.state::<DesktopsRuntime>(), &uuid)?;
-    change(&app, |state| state.set_color(&uuid, &color))?;
+    color_space(&app, &uuid, &color)?;
     Ok(status(&app))
 }
 
 #[tauri::command]
 pub fn desktops_set_banner(app: AppHandle, enabled: bool) -> Result<DesktopsStatus, String> {
-    change(&app, |state| {
-        state.set_banner(enabled);
-        Ok(())
-    })?;
+    banner_set(&app, enabled)?;
     Ok(status(&app))
 }
 
@@ -901,8 +1038,9 @@ mod tests {
 
     #[test]
     fn the_native_stub_never_switches() {
+        let app = tauri::test::mock_app();
         assert_eq!(native::go_to(1), Err("unavailable".to_string()));
-        native::start();
+        native::start(app.handle());
         native::stop();
     }
 

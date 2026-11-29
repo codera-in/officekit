@@ -9,10 +9,6 @@ edition = "2021"
 name = "officekit_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-[features]
-# Links the native Desktops bridge (slice 2). Off until the Swift side exists, so builds stay green.
-desktops_native = []
-
 [build-dependencies]
 tauri-build = { version = "2.1", features = [] }
 

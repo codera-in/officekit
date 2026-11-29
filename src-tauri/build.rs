@@ -32,6 +32,8 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-calendar.swift");
     println!("cargo:rerun-if-changed=macos-capture-bar.swift");
     println!("cargo:rerun-if-changed=macos-capture-clipboard.swift");
+    println!("cargo:rerun-if-changed=macos-desktops-logic.swift");
+    println!("cargo:rerun-if-changed=macos-desktops.swift");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         compile_macos_dictation_bridge();
         // FluidAudio links Swift Concurrency dynamically. Resolve it from the
@@ -150,6 +152,8 @@ fn compile_macos_dictation_bridge() {
             "macos-calendar.swift",
             "macos-capture-bar.swift",
             "macos-capture-clipboard.swift",
+            "macos-desktops-logic.swift",
+            "macos-desktops.swift",
             "-o",
         ])
         .arg(&object)
@@ -173,4 +177,5 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=CoreMotion");
     println!("cargo:rustc-link-lib=framework=EventKit");
     println!("cargo:rustc-link-lib=framework=Quartz");
+    println!("cargo:rustc-link-lib=framework=ApplicationServices");
 }
