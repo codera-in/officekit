@@ -1,6 +1,6 @@
 # Desktops in the menu bar
 
-Version: 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
+Version: 1.0.1 · desktops_status reports each Switch-to-Desktop shortcut as "on", "off" or "changed" (a remapped shortcut is distinct from a missing one), 2026-11-29. Earlier: 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
 
 ## 1. Problem and scope
 
@@ -96,7 +96,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A UUID that n
 ## 5. Contract surface
 
 - **Tauri commands, all Paid in `COMMAND_CLASSES`:**
-  - `desktops_status` returns `{enabled, banner, available, accessibility, displays:[{id, name, spaces:[{uuid, index, kind, current, name, color}]}], shortcuts:[bool;9]}`.
+  - `desktops_status` returns `{enabled, banner, available, accessibility, displays:[{id, name, spaces:[{uuid, index, kind, current, name, color}]}], shortcuts:["on"|"off"|"changed"; 9]}`.
   - `desktops_rename {uuid, name}`.
   - `desktops_set_color {uuid, color}`, where color is one of 8 token ids.
   - `desktops_set_banner {enabled}`.
