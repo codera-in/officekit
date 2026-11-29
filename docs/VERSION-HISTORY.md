@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-11-29 | docs/TESTING.md | 1.12.423 → 1.12.424 | Desktops menu-bar item: Rust tests for the switch, go-to reasons, launcher rows and unmanaged runtime; Quick controls "Menu bar" Playwright checks; installed-Mac checklist (switching, reordering, two displays, full-screen apps, access and shortcut notices, Go to, banner, 14-character cut, dark mode, VoiceOver, Disable all, locked licence, unavailable state), 2026-11-29. |
+| 2026-11-29 | docs/DESIGN_SYSTEM.md | 1.9.26 → 1.9.27 | Desktops menu-bar item: dot and name capped at 14 characters, drawer with inline rename and eight colours (`--ok-desk-*` names with light and dark hex), notices with one primary button, banner timing and Reduce motion, launcher rows, Quick controls "Menu bar" group, unavailable state, 2026-11-29. |
 | 2026-11-29 | docs/hld/desktops-menu-bar.md | 1.0.1 → 1.0.2 | Desktops switch banner and Go to: Go to and the ⌃N hint use the global desktop number across displays (two-display behaviour still to confirm on a Mac), "Report this" opens Help & feedback with the macOS version, 2026-11-29. |
 | 2026-11-29 | docs/hld/desktops-menu-bar.md | 1.0.0 → 1.0.1 | desktops_status reports each Switch-to-Desktop shortcut as "on", "off" or "changed" (a remapped shortcut is distinct from a missing one), 2026-11-29. |
 | 2026-11-29 | docs/hld/desktops-menu-bar.md | — → 1.0.0 | Desktops menu-bar item: private CGS space list behind one fail-open reader: item, native drawer, banner, Go to via ⌃N, launcher rows, 2026-11-29. |
