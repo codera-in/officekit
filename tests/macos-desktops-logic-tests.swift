@@ -119,7 +119,8 @@ struct MacOSDesktopsLogicTests {
             available: true,
             accessibility: false,
             shortcuts: [.on, .off, .changed, .on, .on, .on, .on, .on, .on],
-            displays: parsed?.displays ?? []
+            displays: parsed?.displays ?? [],
+            complete: true
         )
         let json = desktopReportJSON(report, appName: { _ in "Keynote" })
         let object = json.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
@@ -131,10 +132,10 @@ struct MacOSDesktopsLogicTests {
         require(jsonSpaces?[2]["appName"] as? String == "Keynote", "A full-screen owner's app name is written")
         require(jsonSpaces?[0]["appName"] is NSNull, "A user desktop has a null app name")
         require(jsonSpaces?[1]["current"] as? Bool == true && jsonSpaces?[1]["index"] as? Int == 2, "Current and index are written")
-        let unavailableJSON = desktopReportJSON(DesktopReport(available: false, accessibility: false, shortcuts: [], displays: []), appName: { _ in nil })
+        let unavailableJSON = desktopReportJSON(DesktopReport(available: false, accessibility: false, shortcuts: [], displays: [], complete: false), appName: { _ in nil })
         let unavailableObject = unavailableJSON.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         require(unavailableObject?["available"] as? Bool == false && (unavailableObject?["displays"] as? [Any])?.isEmpty == true, "An unavailable report has no displays")
-        let unresolved = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: [], displays: parsed?.displays ?? []), appName: { _ in nil })
+        let unresolved = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: [], displays: parsed?.displays ?? [], complete: true), appName: { _ in nil })
         let unresolvedSpaces = ((try? JSONSerialization.jsonObject(with: unresolved!)) as? [String: Any])?["displays"] as? [[String: Any]]
         require((unresolvedSpaces?.first?["spaces"] as? [[String: Any]])?[2]["appName"] is NSNull, "An unresolved owner writes a null app name")
 
@@ -150,7 +151,7 @@ struct MacOSDesktopsLogicTests {
         let withFullScreen: [Any] = [display("Main", [["uuid": uuidFull, "type": 4], ["uuid": uuidA, "type": 0]])]
         let fullGlobal = parseManagedDisplaySpaces(withFullScreen, activeSpaceID: nil)?.displays[0].spaces.map(\.globalIndex) ?? []
         require(fullGlobal == [0, 1], "Full-screen spaces take no global number")
-        let globalJSON = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: [], displays: parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.displays ?? []), appName: { _ in nil })
+        let globalJSON = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: [], displays: parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.displays ?? [], complete: true), appName: { _ in nil })
         let globalObject = globalJSON.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         let jsonDisplays = globalObject?["displays"] as? [[String: Any]]
         require((jsonDisplays?[1]["spaces"] as? [[String: Any]])?.first?["globalIndex"] as? Int == 4, "The JSON carries globalIndex, and a second display continues the count")
@@ -193,6 +194,38 @@ struct MacOSDesktopsLogicTests {
         require(desktopsGoToOutcome(index: 3, trusted: true, shortcutStates: { changedStates }) == 5, "A changed shortcut gives 5")
         require(desktopsGoToOutcome(index: 2, trusted: true, shortcutStates: { changedStates }) == 0, "Other desktops are not affected by one changed shortcut")
         require(desktopsGoToOutcome(index: 3, trusted: false, shortcutStates: { offStates }) == 2, "Access is checked before the shortcut")
+
+        // Completeness: a cap that cuts anything, or a space type this build does not know, is not complete.
+        let nine = (0..<9).map { index in display("Display \(index)", [["uuid": uuidA, "type": 0]]) }
+        require(parseManagedDisplaySpaces(nine, activeSpaceID: nil)?.complete == false, "More than 8 displays is not complete")
+        let sixteenPlusOne = (0..<17).map { index in ["uuid": "00000000-0000-4000-8000-\(String(format: "%012d", index))", "type": 0] as [String: Any] }
+        require(parseManagedDisplaySpaces([display("Main", sixteenPlusOne)], activeSpaceID: nil)?.complete == false, "More than 16 spaces on a display is not complete")
+        let unknownType = [display("Main", [["uuid": uuidA, "type": 0], ["uuid": uuidB, "type": 7]])]
+        require(parseManagedDisplaySpaces(unknownType, activeSpaceID: nil)?.complete == false, "A skipped space type is not complete")
+        require(parseManagedDisplaySpaces(threeAndTwo, activeSpaceID: nil)?.complete == true, "A list within the caps is complete")
+
+        // Names count Unicode scalars, as Rust does: five family emoji are 35 scalars, over the limit.
+        let family = "👨‍👩‍👧‍👦"
+        require(!desktopsNameIsValid(String(repeating: family, count: 5)), "A name over 32 scalars is refused even when its graphemes are few")
+        require(desktopsNameIsValid(String(repeating: "🙂", count: 32)), "32 emoji are 32 scalars and allowed")
+        require(desktopsNameLength("é") == 1 && desktopsNameLength("e\u{301}") == 2, "The length counts scalars")
+
+        // The drawer's one notice: Accessibility first, then the shortcuts that are off or changed.
+        require(desktopsNotice(accessibility: false, userCount: 3, shortcuts: onStates) == .accessibility, "Missing Accessibility is the one notice")
+        require(desktopsNotice(accessibility: true, userCount: 3, shortcuts: [.on, .off, .off, .on, .on, .on, .on, .on, .on]) == .shortcuts(off: [2, 3], changed: []), "Shortcuts that are off are listed")
+        require(desktopsNotice(accessibility: true, userCount: 4, shortcuts: [.on, .on, .on, .changed, .on, .on, .on, .on, .on]) == .shortcuts(off: [], changed: [4]), "A changed shortcut is listed")
+        require(desktopsNotice(accessibility: true, userCount: 3, shortcuts: onStates) == .none, "All shortcuts on gives no notice")
+        require(desktopsNotice(accessibility: true, userCount: 0, shortcuts: [DesktopShortcutState](repeating: .off, count: 9)) == .none, "No desktops gives no notice")
+
+        // The JSON carries the display identifier and the completeness flag, and caps the app name.
+        let identifiedReport = DesktopReport(available: true, accessibility: true, shortcuts: onStates, displays: parsed?.displays ?? [], complete: false)
+        let identified = (try? JSONSerialization.jsonObject(with: desktopReportJSON(identifiedReport, appName: { _ in nil })!)) as? [String: Any]
+        require(identified?["complete"] as? Bool == false, "The report carries the completeness flag")
+        require((identified?["displays"] as? [[String: Any]])?.first?["identifier"] as? String == parsed?.displays.first?.identifier, "Each display carries its identifier")
+        let withPID: [Any] = [display("Main", [["uuid": uuidFull, "type": 4, "pid": 42]])]
+        let longApp = desktopReportJSON(DesktopReport(available: true, accessibility: true, shortcuts: onStates, displays: parseManagedDisplaySpaces(withPID, activeSpaceID: nil)?.displays ?? [], complete: true), appName: { _ in String(repeating: "a", count: 100) })
+        let longSpaces = ((try? JSONSerialization.jsonObject(with: longApp!)) as? [String: Any]).flatMap { ($0["displays"] as? [[String: Any]])?.first?["spaces"] as? [[String: Any]] } ?? []
+        require((longSpaces.first?["appName"] as? String)?.count == 64, "A full-screen app name is capped at 64 characters")
 
         print("macOS desktops logic tests passed: \(passed)")
     }

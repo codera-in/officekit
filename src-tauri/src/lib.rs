@@ -4048,6 +4048,17 @@ fn quick_controls_set_hud_position(
     quick_controls_snapshot(&app)
 }
 
+/// The Quick controls switches that "Disable all" turns off, in order. Desktops is one of them (owner
+/// decision 2), and a test pins that it stays in the list.
+pub(crate) const DISABLE_ALL_TOOLS: [&str; 6] = [
+    "speechCoach",
+    "speechToText",
+    "windowManager",
+    "clipboardHistory",
+    "ergonomics",
+    "desktops",
+];
+
 #[tauri::command]
 async fn quick_controls_disable_all(
     window: tauri::WebviewWindow,
@@ -4068,24 +4079,15 @@ async fn quick_controls_disable_all(
             }
         }
     }
-    for (tool, enabled) in [
-        ("speechCoach", false),
-        ("speechToText", false),
-        ("windowManager", false),
-        ("clipboardHistory", false),
-        ("ergonomics", false),
-    ] {
+    for tool in DISABLE_ALL_TOOLS {
         if let Err(error) =
-            quick_controls_set_tool(window.clone(), app.clone(), tool.into(), enabled).await
+            quick_controls_set_tool(window.clone(), app.clone(), tool.into(), false).await
         {
             failures.push(format!("{tool}: {error}"));
         }
     }
     if let Err(error) = menu_stats::disable_all(&app) {
         failures.push(format!("menu bar stats: {error}"));
-    }
-    if let Err(error) = desktops::disable(&app) {
-        failures.push(format!("desktops: {error}"));
     }
     if failures.is_empty() {
         quick_controls_snapshot(&app)
@@ -5924,6 +5926,8 @@ pub fn run() {
         let state_handle = app.handle().clone();
         app.state::<LicenseGate>().on_change(move |state| {
             let _ = state_handle.emit(license_gate::STATE_CHANGED_EVENT, state);
+            // Desktops starts its native side when the licence becomes Active and stops it when it lapses.
+            desktops::licence_changed(&state_handle);
         });
         if ergonomics_access::profile_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             ergonomics::start(app.handle());
@@ -5933,7 +5937,13 @@ pub fn run() {
         app.manage(global_desktop::GlobalDesktopRuntime::default());
         app.manage(menu_stats::MenuStatsRuntime::default());
         menu_stats::restore(app.handle());
-        app.manage(desktops::DesktopsRuntime::default());
+        // Desktops runs only while the licence is Active (owner decision 5), as the capture bar does.
+        let desktops_gate = app.state::<LicenseGate>().inner().clone();
+        let desktops_dev_unlock =
+            license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref());
+        app.manage(desktops::DesktopsRuntime::new(Box::new(move || {
+            desktops_dev_unlock || license_gate::require_paid(&desktops_gate, unix_now()).is_ok()
+        })));
         desktops::restore(app.handle());
         app.manage(app_settings::AppSettingsRuntime::default());
         app_settings::restore(app.handle());
@@ -6154,11 +6164,6 @@ pub fn run() {
                 workspace_native::menu_drawers_remove,
                 menu_stats::menu_stats_status,
                 menu_stats::menu_stats_adopt_legacy,
-                desktops::desktops_status,
-                desktops::desktops_rename,
-                desktops::desktops_set_color,
-                desktops::desktops_set_banner,
-                desktops::desktops_go_to,
                 system_sensors::system_sensor_metrics,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
@@ -6304,11 +6309,6 @@ pub fn run() {
                 workspace_native::menu_drawers_remove,
                 menu_stats::menu_stats_status,
                 menu_stats::menu_stats_adopt_legacy,
-                desktops::desktops_status,
-                desktops::desktops_rename,
-                desktops::desktops_set_color,
-                desktops::desktops_set_banner,
-                desktops::desktops_go_to,
                 system_sensors::system_sensor_metrics,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,

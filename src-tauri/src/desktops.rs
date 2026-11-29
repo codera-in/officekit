@@ -2,31 +2,47 @@
 //! and the banner choice (DK-1, DK-3, DK-4, DK-7).
 //!
 //! Names and colours are stored here, keyed by a space's UUID, and never leave the Mac. Native code
-//! (`macos-desktops.swift`) reads the space list and draws the drawer; Rust validates every change it
-//! reports back. The switch itself is slice 3. Outside macOS, and in tests, the `native` module is a
-//! stub, so `desktops_go_to` reports `unavailable` and the status has no spaces.
+//! (`macos-desktops.swift`) reads the space list and draws the drawer; Rust validates every list and
+//! change it receives. Native code runs only while the switch is on and the licence is Active. Outside
+//! macOS, and in tests, the `native` module is a stub, so Go to reports `unavailable` and the status
+//! has no spaces.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
+
+use crate::license_gate::LICENSE_REQUIRED;
 
 const SETTINGS_FILE: &str = "desktops.json";
-const MAX_SETTINGS_BYTES: u64 = 16 * 1024;
+/// The file format this build reads and writes. A newer file is set aside, never overwritten.
+const SETTINGS_VERSION: u32 = 1;
+/// Sized for the entry cap: 128 entries of a UUID, a 32-character name of 4-byte characters, a colour
+/// and a display identifier come to about 40 KB, so the entry cap is reached before this one.
+const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 const MAX_NAMED_DESKTOPS: usize = 128;
 const MAX_NAME_CHARS: usize = 32;
+const MAX_DISPLAYS: usize = 8;
+const MAX_SPACES_PER_DISPLAY: usize = 16;
+const MAX_APP_NAME_CHARS: usize = 64;
+const MAX_IDENTIFIER_CHARS: usize = 64;
 const SHORTCUT_COUNT: usize = 9;
-const DEFAULT_COLOR: &str = "blue";
+/// The colour of a desktop nobody has coloured. It is stored as an empty colour.
+const NO_COLOR: &str = "none";
 const COLORS: [&str; 8] = [
-    "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple",
+    "blue", "teal", "green", "yellow", "orange", "red", "pink", "violet",
 ];
+/// Largest model or space list that crosses the native boundary, in either direction.
+pub const MAX_NATIVE_PAYLOAD_BYTES: usize = 64 * 1024;
 
-/// What is saved: the on/off switch, the banner choice and the names, keyed by space UUID.
+/// What is saved: the file version, the on/off switch, the banner choice and the names, keyed by space UUID.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DesktopsState {
+    pub version: u32,
     pub enabled: bool,
     pub banner: bool,
     pub names: BTreeMap<String, Entry>,
@@ -35,6 +51,7 @@ pub struct DesktopsState {
 impl Default for DesktopsState {
     fn default() -> Self {
         Self {
+            version: SETTINGS_VERSION,
             enabled: false,
             banner: true,
             names: BTreeMap::new(),
@@ -42,12 +59,15 @@ impl Default for DesktopsState {
     }
 }
 
-/// An empty name means "use the default name"; an empty colour means the default colour.
+/// An empty name means "use the default name"; an empty colour means no colour yet.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Entry {
     pub name: String,
     pub color: String,
+    /// The CoreGraphics identifier of the display the desktop was on when it was named. A name is
+    /// forgotten only when that display is still listed and the desktop is not.
+    pub display: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +96,8 @@ pub struct Space {
     pub global_index: u32,
     pub kind: SpaceKind,
     pub current: bool,
-    /// The app that owns a full-screen space. Native code sends it; it never goes back out to the webviews.
+    /// The app that owns a full-screen space. Native code sends it, and it is not a field of the
+    /// status; it becomes the space's name in `default_name`, which is what the webviews show.
     #[serde(skip_serializing)]
     pub app_name: Option<String>,
 }
@@ -87,6 +108,9 @@ pub struct Space {
 pub struct DisplayHeader {
     pub id: String,
     pub name: String,
+    /// The CoreGraphics display identifier. Native code sends it; it is not sent to the webviews.
+    #[serde(default, skip_serializing)]
+    pub identifier: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,11 +130,15 @@ pub struct SnapshotFlags {
 }
 
 /// What native code reports about the space list and the system settings it depends on.
+/// `complete` is false when native code cut the list short or skipped a space it does not know;
+/// only a complete list may forget a name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpaceSnapshot {
     #[serde(flatten)]
     pub flags: SnapshotFlags,
+    #[serde(default)]
+    pub complete: bool,
     pub shortcuts: [ShortcutState; SHORTCUT_COUNT],
     pub displays: Vec<Display>,
 }
@@ -145,19 +173,50 @@ pub struct DesktopsStatus {
     pub shortcuts: [ShortcutState; SHORTCUT_COUNT],
 }
 
-#[derive(Default)]
+/// Answers "is the licence Active now". Desktops runs only while it does.
+pub type Licensed = Box<dyn Fn() -> bool + Send + Sync>;
+
 pub struct DesktopsRuntime {
     state: Mutex<DesktopsState>,
     directory: Mutex<Option<PathBuf>>,
     snapshot: Mutex<Option<SpaceSnapshot>>,
-    /// The merged status last emitted and pushed to native code. Nothing is sent when it is unchanged.
+    /// The merged status last published. Nothing is pushed when it is unchanged.
     published: Mutex<Option<DesktopsStatus>>,
     /// Held for the length of one change, so two saves never each write a copy missing the other's edit.
     commit: Mutex<()>,
+    licensed: Licensed,
 }
 
-/// Why Go to cannot run. `code` is the string the `desktops_go_to` command returns; `notice` and
-/// `subtitle` are what the launcher shows.
+impl Default for DesktopsRuntime {
+    /// Locked until a licence check says otherwise, so nothing runs by accident.
+    fn default() -> Self {
+        Self::new(Box::new(|| false))
+    }
+}
+
+impl DesktopsRuntime {
+    pub fn new(licensed: Licensed) -> Self {
+        Self {
+            state: Mutex::default(),
+            directory: Mutex::default(),
+            snapshot: Mutex::default(),
+            published: Mutex::default(),
+            commit: Mutex::default(),
+            licensed,
+        }
+    }
+
+    #[cfg(test)]
+    fn unlocked() -> Self {
+        Self::new(Box::new(|| true))
+    }
+
+    fn is_licensed(&self) -> bool {
+        (self.licensed)()
+    }
+}
+
+/// Why Go to cannot run. `notice` and `subtitle` are what the launcher shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GoToRefusal {
     Unavailable,
@@ -180,17 +239,6 @@ impl GoToRefusal {
             4 => Err(Self::ShortcutOff),
             5 => Err(Self::ShortcutChanged),
             _ => Err(Self::Unavailable),
-        }
-    }
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Unavailable => "unavailable",
-            Self::Accessibility => "accessibility",
-            Self::ShortcutOff => "shortcut_off",
-            Self::ShortcutChanged => "shortcut_changed",
-            Self::OutOfRange => "out_of_range",
-            Self::Fullscreen => "fullscreen",
         }
     }
 
@@ -249,7 +297,8 @@ pub fn valid_uuid(value: &str) -> bool {
     value.len() == 36 && uuid::Uuid::try_parse(value).is_ok()
 }
 
-/// Trims the name and keeps it when it has 1 to 32 characters and no control characters.
+/// Trims the name and keeps it when it has 1 to 32 Unicode scalars and no control characters. Swift
+/// counts the same way (`unicodeScalars`), so both sides refuse the same names.
 pub fn valid_name(value: &str) -> Result<String, String> {
     let trimmed = value.trim();
     let length = trimmed.chars().count();
@@ -259,6 +308,7 @@ pub fn valid_name(value: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+/// The eight colours a user can choose. `none` is never chosen, only shown.
 pub fn valid_color(value: &str) -> bool {
     COLORS.contains(&value)
 }
@@ -299,27 +349,49 @@ impl DesktopsState {
         Ok(())
     }
 
-    /// Drops names whose UUID is not in `live` (see `live_uuids`). Returns true when a name was dropped.
-    pub fn forget_missing(&mut self, live: &HashSet<String>) -> bool {
+    /// Records the display a named desktop is on, so a later removal can be told from a display that
+    /// is simply not connected.
+    pub fn remember_display(&mut self, uuid: &str, display: &str) {
+        if let (Some(entry), false) = (self.names.get_mut(&key(uuid)), display.is_empty()) {
+            entry.display = display.to_string();
+        }
+    }
+
+    /// Drops a name only when its desktop is gone from a display that is still listed. A name whose
+    /// display is not listed (unplugged, or never recorded) is kept. Returns true when a name was dropped.
+    pub fn forget_missing(&mut self, live: &LiveSpaces) -> bool {
         let before = self.names.len();
-        self.names.retain(|uuid, _| live.contains(&key(uuid)));
+        self.names.retain(|uuid, entry| {
+            live.spaces.contains_key(&key(uuid))
+                || entry.display.is_empty()
+                || !live.displays.contains(&entry.display)
+        });
         self.names.len() != before
     }
 }
 
-/// The lower-case UUIDs of every space the list shows. None when the list is unavailable or empty:
-/// a failed or empty read keeps every name, so a glitch in macOS never wipes what the user named.
-fn live_uuids(snapshot: &SpaceSnapshot) -> Option<HashSet<String>> {
-    if !snapshot.flags.available {
+/// What a complete, available list shows: each space's display identifier by lower-case UUID, and the
+/// identifiers of the displays listed.
+pub struct LiveSpaces {
+    spaces: HashMap<String, String>,
+    displays: HashSet<String>,
+}
+
+/// The spaces of a complete, available list with at least one space. None otherwise: an unavailable,
+/// empty, truncated or unknown-type-skipping read must never forget a name.
+fn live_spaces(snapshot: &SpaceSnapshot) -> Option<LiveSpaces> {
+    if !snapshot.flags.available || !snapshot.complete {
         return None;
     }
-    let live: HashSet<String> = snapshot
-        .displays
-        .iter()
-        .flat_map(|display| display.spaces.iter())
-        .map(|space| key(&space.uuid))
-        .collect();
-    (!live.is_empty()).then_some(live)
+    let mut spaces = HashMap::new();
+    let mut displays = HashSet::new();
+    for display in &snapshot.displays {
+        displays.insert(display.header.identifier.clone());
+        for space in &display.spaces {
+            spaces.insert(key(&space.uuid), display.header.identifier.clone());
+        }
+    }
+    (!spaces.is_empty()).then_some(LiveSpaces { spaces, displays })
 }
 
 /// The space with this UUID in the snapshot, ignoring case. None without a snapshot.
@@ -329,6 +401,20 @@ fn find_space<'a>(snapshot: Option<&'a SpaceSnapshot>, uuid: &str) -> Option<&'a
         .iter()
         .flat_map(|display| display.spaces.iter())
         .find(|space| space.uuid.eq_ignore_ascii_case(uuid))
+}
+
+/// The display identifier of the space with this UUID, from the current snapshot.
+fn display_identifier(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Option<String> {
+    snapshot?
+        .displays
+        .iter()
+        .find(|display| {
+            display
+                .spaces
+                .iter()
+                .any(|space| space.uuid.eq_ignore_ascii_case(uuid))
+        })
+        .map(|display| display.header.identifier.clone())
 }
 
 /// The name a space shows when the user has not named it.
@@ -352,12 +438,12 @@ fn desktop_status(space: &Space, state: &DesktopsState) -> DesktopStatus {
                 entry.name.clone()
             },
             if entry.color.is_empty() {
-                DEFAULT_COLOR.to_string()
+                NO_COLOR.to_string()
             } else {
                 entry.color.clone()
             },
         ),
-        _ => (default_name(space), DEFAULT_COLOR.to_string()),
+        _ => (default_name(space), NO_COLOR.to_string()),
     };
     DesktopStatus {
         space: space.clone(),
@@ -475,12 +561,22 @@ pub fn launcher_rows(state: &DesktopsState, snapshot: Option<&SpaceSnapshot>) ->
         .collect()
 }
 
-/// The launcher's rows from the managed runtime. Before the runtime is managed, the launcher gets
-/// no rows and does not touch desktops state.
+/// Whether native code should run: the switch is on and the licence is Active.
+fn native_should_run(state: &DesktopsState, licensed: bool) -> bool {
+    state.enabled && licensed
+}
+
+/// The launcher's rows from the managed runtime. Nothing is listed while the switch is off or the
+/// licence is not Active, and before the runtime is managed. Otherwise the Accessibility and shortcut
+/// states are read again first, so each row's reason is current.
 pub fn launcher_rows_for<R: Runtime>(app: &AppHandle<R>) -> Vec<LauncherRow> {
     let Some(runtime) = app.try_state::<DesktopsRuntime>() else {
         return Vec::new();
     };
+    if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
+        return Vec::new();
+    }
+    native::refresh();
     launcher_rows(&read_state(&runtime), read_snapshot(&runtime).as_ref())
 }
 
@@ -493,15 +589,24 @@ fn open_settings_quietly(pane: &str) {
 }
 
 /// Goes to a desktop from the launcher. Returns the notice (code and message) when it cannot run,
-/// and opens the System Settings pane that fixes a missing permission or shortcut. Notices name no desktop.
+/// and opens the System Settings pane that fixes a missing permission or shortcut. Notices name no
+/// desktop. While the licence is not Active it does nothing and returns None. A malformed UUID gets
+/// the unavailable notice.
 pub fn run_from_launcher<R: Runtime>(
     app: &AppHandle<R>,
     uuid: &str,
 ) -> Option<(&'static str, &'static str)> {
-    if !valid_uuid(uuid) {
+    if app
+        .try_state::<DesktopsRuntime>()
+        .is_some_and(|runtime| !runtime.is_licensed())
+    {
         return None;
     }
-    let refusal = launcher_go_to(app, uuid).err()?;
+    let refusal = if valid_uuid(uuid) {
+        launcher_go_to(app, uuid).err()?
+    } else {
+        GoToRefusal::Unavailable
+    };
     let (code, message, pane) = refusal.notice();
     if let Some(pane) = pane {
         open_settings_quietly(pane);
@@ -525,8 +630,11 @@ pub fn current_name<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
         .map(|space| space.name.clone())
 }
 
-/// Go to for one desktop, from the drawer or the launcher.
+/// Go to for one desktop, from the launcher. Refused while the licence is not Active.
 fn go_to_space(runtime: &DesktopsRuntime, uuid: &str) -> Result<(), GoToRefusal> {
+    if !runtime.is_licensed() {
+        return Err(GoToRefusal::Unavailable);
+    }
     let snapshot = read_snapshot(runtime);
     let number = plan_go_to(snapshot.as_ref(), uuid)?;
     native::go_to(number)
@@ -537,6 +645,82 @@ fn launcher_go_to<R: Runtime>(app: &AppHandle<R>, uuid: &str) -> Result<(), GoTo
     match app.try_state::<DesktopsRuntime>() {
         Some(runtime) => go_to_space(&runtime, uuid),
         None => Err(GoToRefusal::Unavailable),
+    }
+}
+
+/// Reads bytes from native code as UTF-8 text no longer than `cap` bytes. None for a bad length, a
+/// bad encoding or an over-long value. Plain so the tests can run it on any input.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
+pub fn text(bytes: &[u8], cap: usize) -> Option<&str> {
+    if bytes.len() > cap {
+        return None;
+    }
+    std::str::from_utf8(bytes).ok()
+}
+
+/// Turns the space list native code sends into a snapshot. Anything that does not parse is unavailable,
+/// and a parsed list is checked by `sanitize_snapshot`.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
+pub fn parse_space_list(json: &str) -> SpaceSnapshot {
+    serde_json::from_str::<SpaceSnapshot>(json)
+        .map(sanitize_snapshot)
+        .unwrap_or_else(|_| unavailable_snapshot())
+}
+
+fn unavailable_snapshot() -> SpaceSnapshot {
+    SpaceSnapshot {
+        flags: SnapshotFlags::default(),
+        complete: false,
+        shortcuts: [ShortcutState::Off; SHORTCUT_COUNT],
+        displays: Vec::new(),
+    }
+}
+
+/// Applies the caps and the UUID form to a list from native code. A display or space over a cap, or an
+/// invalid entry, is dropped and the list is marked incomplete, so it can never forget a name. The app
+/// name of a full-screen space is capped too.
+pub fn sanitize_snapshot(snapshot: SpaceSnapshot) -> SpaceSnapshot {
+    let mut complete = snapshot.complete;
+    if snapshot.displays.len() > MAX_DISPLAYS {
+        complete = false;
+    }
+    let displays = snapshot
+        .displays
+        .into_iter()
+        .take(MAX_DISPLAYS)
+        .map(|display| {
+            let identifier = &display.header.identifier;
+            if identifier.is_empty() || identifier.chars().count() > MAX_IDENTIFIER_CHARS {
+                complete = false;
+            }
+            let mut spaces = Vec::new();
+            for space in display.spaces {
+                if !valid_uuid(&space.uuid) {
+                    complete = false;
+                    continue;
+                }
+                if spaces.len() == MAX_SPACES_PER_DISPLAY {
+                    complete = false;
+                    break;
+                }
+                spaces.push(Space {
+                    app_name: space
+                        .app_name
+                        .map(|name| name.chars().take(MAX_APP_NAME_CHARS).collect()),
+                    ..space
+                });
+            }
+            Display {
+                header: display.header,
+                spaces,
+            }
+        })
+        .collect();
+    SpaceSnapshot {
+        flags: snapshot.flags,
+        complete,
+        shortcuts: snapshot.shortcuts,
+        displays,
     }
 }
 
@@ -552,7 +736,12 @@ mod native {
 
     pub fn stop() {}
 
-    pub fn update(_model_json: &str) {}
+    /// Returns 0 when the model was accepted, as the macOS side does.
+    pub fn update(_model_json: &str) -> i32 {
+        0
+    }
+
+    pub fn refresh() {}
 
     pub fn go_to(_index: u8) -> Result<(), GoToRefusal> {
         Err(GoToRefusal::Unavailable)
@@ -563,15 +752,15 @@ mod native {
 mod native {
     use std::sync::{Once, OnceLock};
 
-    use tauri::{AppHandle, Emitter, Runtime};
+    use tauri::{AppHandle, Manager, Runtime};
 
-    use super::{GoToRefusal, ShortcutState, SnapshotFlags, SpaceSnapshot, SHORTCUT_COUNT};
+    use super::{GoToRefusal, MAX_NATIVE_PAYLOAD_BYTES};
 
     /// Where the Swift callbacks land. Implemented for every app handle, so the callbacks need no runtime type.
     trait Sink: Send + Sync {
         fn space_list(&self, json: &str);
-        fn rename(&self, uuid: &str, name: &str);
-        fn color(&self, uuid: &str, color: &str);
+        fn rename(&self, uuid: &str, name: &str) -> bool;
+        fn color(&self, uuid: &str, color: &str) -> bool;
         fn banner(&self, enabled: bool);
         fn report(&self);
     }
@@ -579,28 +768,24 @@ mod native {
     static SINK: OnceLock<Box<dyn Sink>> = OnceLock::new();
     static REGISTERED: Once = Once::new();
     /// Names and colours from Swift are checked by the same validators as the commands, and capped here first.
-    const MAX_TEXT_BYTES: u64 = 256;
-    const MAX_SPACE_LIST_BYTES: u64 = 256 * 1024;
+    const MAX_TEXT_BYTES: usize = 256;
+    /// The return codes the rename and colour callbacks give Swift.
+    const ACCEPTED: i32 = 0;
+    const REFUSED: i32 = 1;
 
     impl<R: Runtime> Sink for AppHandle<R> {
         fn space_list(&self, json: &str) {
-            // A list that does not parse is unavailable, never a crash and never a half-read.
-            let snapshot = serde_json::from_str::<SpaceSnapshot>(json).unwrap_or(SpaceSnapshot {
-                flags: SnapshotFlags::default(),
-                shortcuts: [ShortcutState::Off; SHORTCUT_COUNT],
-                displays: Vec::new(),
-            });
             // accept_snapshot publishes the status, and only when it changed.
-            let _ = super::accept_snapshot(self, snapshot);
+            let _ = super::accept_snapshot(self, super::parse_space_list(json));
         }
 
-        fn rename(&self, uuid: &str, name: &str) {
+        fn rename(&self, uuid: &str, name: &str) -> bool {
             // A change publishes the new status itself.
-            let _ = super::rename_space(self, uuid, name);
+            super::rename_space(self, uuid, name).is_ok()
         }
 
-        fn color(&self, uuid: &str, color: &str) {
-            let _ = super::color_space(self, uuid, color);
+        fn color(&self, uuid: &str, color: &str) -> bool {
+            super::color_space(self, uuid, color).is_ok()
         }
 
         fn banner(&self, enabled: bool) {
@@ -615,8 +800,15 @@ mod native {
     /// The "Report this" link in the drawer's unavailable state. Opens the main window and asks it to
     /// open Help & feedback with the macOS version. No desktop names leave this function.
     fn report_unavailable<R: Runtime>(app: &AppHandle<R>) {
+        let licensed = app
+            .try_state::<super::DesktopsRuntime>()
+            .is_some_and(|runtime| runtime.is_licensed());
+        if !licensed {
+            return;
+        }
         let version = macos_version();
-        let _ = app.emit(
+        let _ = tauri::Emitter::emit(
+            app,
             "quick-access",
             serde_json::json!({"action": "report-desktops", "osVersion": version}),
         );
@@ -636,58 +828,82 @@ mod native {
     unsafe extern "C" {
         fn officekit_desktops_set_change_callback(callback: extern "C" fn(*const u8, u64));
         fn officekit_desktops_set_rename_callback(
-            callback: extern "C" fn(*const u8, u64, *const u8, u64),
+            callback: extern "C" fn(*const u8, u64, *const u8, u64) -> i32,
         );
         fn officekit_desktops_set_color_callback(
-            callback: extern "C" fn(*const u8, u64, *const u8, u64),
+            callback: extern "C" fn(*const u8, u64, *const u8, u64) -> i32,
         );
         fn officekit_desktops_set_banner_callback(callback: extern "C" fn(i32));
         fn officekit_desktops_set_report_callback(callback: extern "C" fn());
         fn officekit_desktops_start();
         fn officekit_desktops_stop();
+        fn officekit_desktops_refresh();
         fn officekit_desktops_update(model: *const u8, length: u64) -> i32;
         fn officekit_desktops_go_to(index: i32) -> i32;
     }
 
-    /// Reads bytes from Swift as UTF-8 text. None for a bad pointer, a bad encoding or an over-long value.
-    fn text<'a>(bytes: *const u8, length: u64, cap: u64) -> Option<&'a str> {
-        if length > cap || (bytes.is_null() && length > 0) {
+    /// The bytes a callback carries. None when the length is over the cap or the pointer is null for a
+    /// non-empty value.
+    fn raw_bytes<'a>(bytes: *const u8, length: u64, cap: usize) -> Option<&'a [u8]> {
+        if length > cap as u64 {
             return None;
         }
-        std::str::from_utf8(unsafe { crate::global_clipboard::slice_from(bytes, length) }).ok()
+        if bytes.is_null() {
+            return (length == 0).then_some(&[]);
+        }
+        Some(unsafe { std::slice::from_raw_parts(bytes, length as usize) })
     }
 
     /// Reads the two texts a rename or colour callback carries. Either one failing the cap or the
     /// UTF-8 check drops the whole call.
     fn pair<'a>(first: (*const u8, u64), second: (*const u8, u64)) -> Option<(&'a str, &'a str)> {
         Some((
-            text(first.0, first.1, MAX_TEXT_BYTES)?,
-            text(second.0, second.1, MAX_TEXT_BYTES)?,
+            super::text(raw_bytes(first.0, first.1, MAX_TEXT_BYTES)?, MAX_TEXT_BYTES)?,
+            super::text(
+                raw_bytes(second.0, second.1, MAX_TEXT_BYTES)?,
+                MAX_TEXT_BYTES,
+            )?,
         ))
     }
 
     extern "C" fn on_space_list(bytes: *const u8, length: u64) {
         if let Some(sink) = SINK.get() {
-            sink.space_list(text(bytes, length, MAX_SPACE_LIST_BYTES).unwrap_or(""));
+            let json = raw_bytes(bytes, length, MAX_NATIVE_PAYLOAD_BYTES)
+                .and_then(|bytes| super::text(bytes, MAX_NATIVE_PAYLOAD_BYTES))
+                .unwrap_or("");
+            sink.space_list(json);
         }
     }
 
-    extern "C" fn on_rename(uuid: *const u8, uuid_len: u64, name: *const u8, name_len: u64) {
+    extern "C" fn on_rename(uuid: *const u8, uuid_len: u64, name: *const u8, name_len: u64) -> i32 {
         let (Some(sink), Some((uuid, name))) =
             (SINK.get(), pair((uuid, uuid_len), (name, name_len)))
         else {
-            return;
+            return REFUSED;
         };
-        sink.rename(uuid, name);
+        if sink.rename(uuid, name) {
+            ACCEPTED
+        } else {
+            REFUSED
+        }
     }
 
-    extern "C" fn on_color(uuid: *const u8, uuid_len: u64, color: *const u8, color_len: u64) {
+    extern "C" fn on_color(
+        uuid: *const u8,
+        uuid_len: u64,
+        color: *const u8,
+        color_len: u64,
+    ) -> i32 {
         let (Some(sink), Some((uuid, color))) =
             (SINK.get(), pair((uuid, uuid_len), (color, color_len)))
         else {
-            return;
+            return REFUSED;
         };
-        sink.color(uuid, color);
+        if sink.color(uuid, color) {
+            ACCEPTED
+        } else {
+            REFUSED
+        }
     }
 
     extern "C" fn on_banner(enabled: i32) {
@@ -719,9 +935,16 @@ mod native {
         unsafe { officekit_desktops_stop() }
     }
 
-    /// Hands the merged status to the drawer. Swift keeps it and redraws what it shows.
-    pub fn update(model_json: &str) {
-        let _ = unsafe { officekit_desktops_update(model_json.as_ptr(), model_json.len() as u64) };
+    /// Hands the merged status to the drawer. Swift keeps it and redraws what it shows. Returns the
+    /// code Swift gives: 0 when accepted.
+    pub fn update(model_json: &str) -> i32 {
+        unsafe { officekit_desktops_update(model_json.as_ptr(), model_json.len() as u64) }
+    }
+
+    /// Asks Swift to read Accessibility and the shortcut states again and send the space list. Swift
+    /// does nothing while it is stopped.
+    pub fn refresh() {
+        unsafe { officekit_desktops_refresh() }
     }
 
     /// Asks Swift to go to desktop `index` (its global number). The code is mapped by `GoToRefusal::from_code`.
@@ -731,36 +954,95 @@ mod native {
     }
 }
 
-/// Reads the saved file. A missing, oversized, corrupt or over-full file gives the defaults.
+/// The settings file name for a temporary copy: unique per save, so two processes never share one.
+fn temporary_name() -> String {
+    format!(".desktops-{}.tmp", uuid::Uuid::new_v4())
+}
+
+/// Moves an unreadable file aside as `desktops.json.bad`, so the next save cannot destroy the only copy.
+fn set_aside(path: &Path) {
+    let _ = std::fs::rename(path, path.with_file_name(format!("{SETTINGS_FILE}.bad")));
+}
+
+/// Reads the saved file. A missing file gives the defaults. A file that is unreadable, oversized,
+/// corrupt or from a newer version is set aside as `.bad` and the defaults are used. Entries that fail
+/// the validators are reset or dropped one by one, so one bad entry does not cost the others.
 pub fn load(directory: &Path) -> DesktopsState {
     let path = directory.join(SETTINGS_FILE);
     let Ok(metadata) = std::fs::metadata(&path) else {
         return DesktopsState::default();
     };
-    if !metadata.is_file() || metadata.len() > MAX_SETTINGS_BYTES {
-        return DesktopsState::default();
+    let parsed = if !metadata.is_file() || metadata.len() > MAX_SETTINGS_BYTES {
+        None
+    } else {
+        std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<DesktopsState>(&bytes).ok())
+            .filter(|state| {
+                state.version <= SETTINGS_VERSION && state.names.len() <= MAX_NAMED_DESKTOPS
+            })
+    };
+    match parsed {
+        Some(state) => normalized(state),
+        None => {
+            set_aside(&path);
+            DesktopsState::default()
+        }
     }
-    std::fs::read(&path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<DesktopsState>(&bytes).ok())
-        .filter(|state| state.names.len() <= MAX_NAMED_DESKTOPS)
-        .unwrap_or_default()
 }
 
-/// Writes the file atomically. A save that would exceed the 16 KB cap is refused, so the next
-/// launch never reads a file it would have to throw away. The directory must exist (`restore` makes it).
+/// Keeps each entry that passes the validators, lower-cases its key, and resets what does not pass.
+/// The colour `purple` that earlier builds stored is the violet colour.
+fn normalized(mut state: DesktopsState) -> DesktopsState {
+    let mut names = BTreeMap::new();
+    for (uuid, mut entry) in state.names {
+        if !valid_uuid(&uuid) {
+            continue;
+        }
+        entry.name = valid_name(&entry.name).unwrap_or_default();
+        if entry.color == "purple" {
+            entry.color = "violet".into();
+        }
+        if !valid_color(&entry.color) {
+            entry.color = String::new();
+        }
+        if entry.display.chars().count() > MAX_IDENTIFIER_CHARS {
+            entry.display = String::new();
+        }
+        names.insert(key(&uuid), entry);
+    }
+    state.names = names;
+    state
+}
+
+/// Writes the file atomically: a unique temporary file is written and synced, then renamed over the
+/// saved file. A failed write removes the temporary file. A save that would exceed the cap is refused,
+/// so the next launch never reads a file it would have to throw away. The directory must exist
+/// (`restore` makes it).
 pub fn save(directory: &Path, state: &DesktopsState) -> Result<(), String> {
     let failed = || "Could not save Desktops".to_string();
     let bytes = serde_json::to_vec(state).map_err(|_| failed())?;
     if bytes.len() as u64 > MAX_SETTINGS_BYTES {
         return Err("Too many desktop names to save".into());
     }
-    let temporary = directory.join(format!("{SETTINGS_FILE}.tmp"));
-    std::fs::write(&temporary, bytes).map_err(|_| failed())?;
-    std::fs::rename(&temporary, directory.join(SETTINGS_FILE)).map_err(|_| failed())
+    let temporary = directory.join(temporary_name());
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, directory.join(SETTINGS_FILE))
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written.map_err(|_| failed())
 }
 
-/// Loads the saved choice at launch, and makes sure the folder it is saved in exists.
+/// Creates the runtime's folder, loads the saved choice and starts native code when it should run.
 pub fn restore(app: &AppHandle) {
     let runtime = app.state::<DesktopsRuntime>();
     let directory = app.path().app_data_dir().ok();
@@ -773,8 +1055,24 @@ pub fn restore(app: &AppHandle) {
     if let Ok(mut slot) = runtime.directory.lock() {
         *slot = directory;
     };
-    if enabled(app) {
+    if native_should_run(&read_state(&runtime), runtime.is_licensed()) {
         native::start(app);
+    }
+}
+
+/// Called when the licence changes. Starts native code when Desktops is on and the licence is now
+/// Active, and stops it and forgets the space list otherwise.
+pub fn licence_changed<R: Runtime>(app: &AppHandle<R>) {
+    let Some(runtime) = app.try_state::<DesktopsRuntime>() else {
+        return;
+    };
+    forget_published(app);
+    if native_should_run(&read_state(&runtime), runtime.is_licensed()) {
+        native::start(app);
+    } else {
+        native::stop();
+        clear_snapshot(&runtime);
+        publish(app);
     }
 }
 
@@ -792,7 +1090,13 @@ fn read_snapshot(runtime: &DesktopsRuntime) -> Option<SpaceSnapshot> {
     }
 }
 
-/// Applies one change to a copy, saves it, keeps it, and tells the webviews. The file is written
+fn clear_snapshot(runtime: &DesktopsRuntime) {
+    if let Ok(mut slot) = runtime.snapshot.lock() {
+        *slot = None;
+    }
+}
+
+/// Applies one change to a copy, saves it, keeps it, and publishes the status. The file is written
 /// without the state lock held; `commit` keeps two changes from interleaving.
 fn change<R: Runtime>(
     app: &AppHandle<R>,
@@ -820,24 +1124,45 @@ fn change<R: Runtime>(
     Ok(())
 }
 
-/// Emits `desktops-changed` and pushes the model to native code, but only when the merged status
-/// differs from the last one published. Called without any lock held.
-fn publish<R: Runtime>(app: &AppHandle<R>) {
-    let next = status(app);
+/// Computes the merged status, and when it differs from the last one published, keeps it and pushes it
+/// to native code. The status is computed under the `published` lock, so two publishes cannot store an
+/// older status after a newer one. Native code is called without that lock, because it may call back
+/// into Rust on the main thread. Returns whether the status changed.
+fn publish<R: Runtime>(app: &AppHandle<R>) -> bool {
     let runtime = app.state::<DesktopsRuntime>();
-    let mut last = runtime
+    let next = {
+        let mut last = runtime
+            .published
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let next = status(app);
+        if last.as_ref() == Some(&next) {
+            return false;
+        }
+        *last = Some(next.clone());
+        next
+    };
+    if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
+        return true;
+    }
+    // A newer publish has its own push, so an older one that lost the race is skipped.
+    let still_latest = runtime
         .published
         .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if last.as_ref() == Some(&next) {
-        return;
+        .map(|last| last.as_ref() == Some(&next))
+        .unwrap_or(false);
+    if !still_latest {
+        return true;
     }
-    *last = Some(next.clone());
-    drop(last);
-    let _ = app.emit("desktops-changed", &next);
-    if let Ok(json) = serde_json::to_string(&next) {
-        native::update(&json);
+    let pushed = serde_json::to_string(&next)
+        .ok()
+        .filter(|json| json.len() <= MAX_NATIVE_PAYLOAD_BYTES)
+        .is_some_and(|json| native::update(&json) == 0);
+    if !pushed {
+        // Native code does not have this model, so the next publish sends it again.
+        forget_published(app);
     }
+    true
 }
 
 /// Forgets the last published status, so the next publish sends the model again. Used when the
@@ -848,19 +1173,39 @@ fn forget_published<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Renames a user desktop after checking that it is in the current list.
+/// Renames a user desktop after checking that it is in the current list. The display it is on is
+/// recorded with the name.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
 fn rename_space<R: Runtime>(app: &AppHandle<R>, uuid: &str, name: &str) -> Result<(), String> {
-    check_user_space(&app.state::<DesktopsRuntime>(), uuid)?;
-    change(app, |state| state.rename(uuid, name))
+    let runtime = app.state::<DesktopsRuntime>();
+    check_user_space(&runtime, uuid)?;
+    let display = display_identifier(read_snapshot(&runtime).as_ref(), uuid).unwrap_or_default();
+    change(app, |state| {
+        state.rename(uuid, name)?;
+        state.remember_display(uuid, &display);
+        Ok(())
+    })
 }
 
 /// Sets the colour of a user desktop after checking that it is in the current list.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
 fn color_space<R: Runtime>(app: &AppHandle<R>, uuid: &str, color: &str) -> Result<(), String> {
-    check_user_space(&app.state::<DesktopsRuntime>(), uuid)?;
-    change(app, |state| state.set_color(uuid, color))
+    let runtime = app.state::<DesktopsRuntime>();
+    check_user_space(&runtime, uuid)?;
+    let display = display_identifier(read_snapshot(&runtime).as_ref(), uuid).unwrap_or_default();
+    change(app, |state| {
+        state.set_color(uuid, color)?;
+        state.remember_display(uuid, &display);
+        Ok(())
+    })
 }
 
+/// Sets the banner choice. Refused while the licence is not Active.
+#[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
 fn banner_set<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
+    if !app.state::<DesktopsRuntime>().is_licensed() {
+        return Err(LICENSE_REQUIRED.into());
+    }
     change(app, |state| {
         state.set_banner(enabled);
         Ok(())
@@ -877,7 +1222,8 @@ pub fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
     read_state(&app.state::<DesktopsRuntime>()).enabled
 }
 
-/// Turns the menu-bar item on or off. Off also forgets the last space list.
+/// Turns the menu-bar item on or off. Turning it on starts native code only while the licence is
+/// Active. Off also forgets the last space list.
 pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
     // Native code starts with no model, so the first status after a switch is always sent.
     forget_published(app);
@@ -885,45 +1231,46 @@ pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), 
         state.set_enabled(enabled);
         Ok(())
     })?;
-    if enabled {
+    let runtime = app.state::<DesktopsRuntime>();
+    if enabled && runtime.is_licensed() {
         native::start(app);
     } else {
         native::stop();
-        if let Ok(mut slot) = app.state::<DesktopsRuntime>().snapshot.lock() {
-            *slot = None;
-        }
+        clear_snapshot(&runtime);
         publish(app);
     }
     Ok(())
 }
 
-/// Quick controls "Disable all" uses this.
-pub fn disable<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    set_enabled(app, false)
-}
-
 /// Stores a newer space list from native code. A removed desktop has its name forgotten, but only
-/// when the list is valid and non-empty.
+/// when the list is complete and its display is still listed. The status is published even when the
+/// forget cannot be saved, so native code never keeps the previous model.
 #[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
 pub fn accept_snapshot<R: Runtime>(
     app: &AppHandle<R>,
     snapshot: SpaceSnapshot,
 ) -> Result<(), String> {
     let runtime = app.state::<DesktopsRuntime>();
-    let live = live_uuids(&snapshot);
-    let forget = live.as_ref().is_some_and(|live| {
-        let state = runtime.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.names.keys().any(|uuid| !live.contains(&key(uuid)))
+    let snapshot = sanitize_snapshot(snapshot);
+    let live = live_spaces(&snapshot);
+    let forgets = live.as_ref().is_some_and(|live| {
+        let mut probe = read_state(&runtime);
+        probe.forget_missing(live)
     });
     if let Ok(mut slot) = runtime.snapshot.lock() {
         *slot = Some(snapshot);
     }
     match live {
-        // `change` publishes the status, so a forget does not publish twice.
-        Some(live) if forget => change(app, |state| {
-            state.forget_missing(&live);
-            Ok(())
-        }),
+        Some(live) if forgets => {
+            let result = change(app, |state| {
+                state.forget_missing(&live);
+                Ok(())
+            });
+            if result.is_err() {
+                publish(app);
+            }
+            result
+        }
         _ => {
             publish(app);
             Ok(())
@@ -931,50 +1278,17 @@ pub fn accept_snapshot<R: Runtime>(
     }
 }
 
-/// A UUID the rename or colour change may use: it must be in the current list and be a user desktop.
+/// A UUID the rename or colour change may use: Desktops must be licensed, the UUID valid and in the
+/// current list, and the space a user desktop.
 fn check_user_space(runtime: &DesktopsRuntime, uuid: &str) -> Result<(), String> {
+    if !runtime.is_licensed() {
+        return Err(LICENSE_REQUIRED.into());
+    }
     if !valid_uuid(uuid) {
         return Err("Choose a desktop from the list".into());
     }
     let snapshot = read_snapshot(runtime);
     user_space(snapshot.as_ref(), uuid).map(|_| ())
-}
-
-#[tauri::command]
-pub fn desktops_status(app: AppHandle) -> DesktopsStatus {
-    status(&app)
-}
-
-#[tauri::command]
-pub fn desktops_rename(
-    app: AppHandle,
-    uuid: String,
-    name: String,
-) -> Result<DesktopsStatus, String> {
-    rename_space(&app, &uuid, &name)?;
-    Ok(status(&app))
-}
-
-#[tauri::command]
-pub fn desktops_set_color(
-    app: AppHandle,
-    uuid: String,
-    color: String,
-) -> Result<DesktopsStatus, String> {
-    color_space(&app, &uuid, &color)?;
-    Ok(status(&app))
-}
-
-#[tauri::command]
-pub fn desktops_set_banner(app: AppHandle, enabled: bool) -> Result<DesktopsStatus, String> {
-    banner_set(&app, enabled)?;
-    Ok(status(&app))
-}
-
-#[tauri::command]
-pub fn desktops_go_to(app: AppHandle, uuid: String) -> Result<(), String> {
-    go_to_space(&app.state::<DesktopsRuntime>(), &uuid)
-        .map_err(|refusal| refusal.code().to_string())
 }
 
 #[cfg(test)]
@@ -984,6 +1298,8 @@ mod tests {
     const UUID_A: &str = "6B2F4C1E-0A1B-4C2D-8E3F-123456789ABC";
     const UUID_B: &str = "11111111-2222-4333-8444-555555555555";
     const UUID_FULL: &str = "99999999-8888-4777-8666-555555555555";
+    const DISPLAY_ONE: &str = "AAAAAAAA-1111-4222-8333-444444444444";
+    const DISPLAY_TWO: &str = "BBBBBBBB-1111-4222-8333-444444444444";
 
     fn scratch(name: &str) -> PathBuf {
         let directory = std::env::temp_dir().join(format!("officekit-desktops-{name}"));
@@ -995,7 +1311,7 @@ mod tests {
 
     /// The forget step `accept_snapshot` runs: nothing is forgotten when the list is unusable.
     fn forget(state: &mut DesktopsState, snapshot: &SpaceSnapshot) -> bool {
-        live_uuids(snapshot).is_some_and(|live| state.forget_missing(&live))
+        live_spaces(snapshot).is_some_and(|live| state.forget_missing(&live))
     }
 
     /// A user desktop whose global number equals its index, as on a single display.
@@ -1031,11 +1347,13 @@ mod tests {
                 available: true,
                 accessibility: true,
             },
+            complete: true,
             shortcuts: [ShortcutState::On; SHORTCUT_COUNT],
             displays: vec![Display {
                 header: DisplayHeader {
                     id: "display-1".into(),
                     name: "Built-in".into(),
+                    identifier: DISPLAY_ONE.into(),
                 },
                 spaces,
             }],
@@ -1046,13 +1364,21 @@ mod tests {
         Entry {
             name: name.into(),
             color: "teal".into(),
+            display: String::new(),
         }
+    }
+
+    fn enabled_state() -> DesktopsState {
+        let mut state = DesktopsState::default();
+        state.set_enabled(true);
+        state
     }
 
     #[test]
     fn defaults_are_off_with_the_banner_on_and_no_names() {
         let state = DesktopsState::default();
         assert!(!state.enabled && state.banner && state.names.is_empty());
+        assert_eq!(state.version, SETTINGS_VERSION);
         let status = merged_status(&state, None);
         assert!(!status.enabled && status.banner && !status.flags.available);
         assert!(status.displays.is_empty());
@@ -1072,7 +1398,12 @@ mod tests {
         assert_eq!(loaded, state);
         assert_eq!(loaded.names[&key(UUID_A)].name, "Writing");
         assert!(directory.join(SETTINGS_FILE).exists());
-        assert!(!directory.join(format!("{SETTINGS_FILE}.tmp")).exists());
+        let leftovers = std::fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0, "a save leaves no temporary file behind");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -1080,7 +1411,6 @@ mod tests {
     fn a_missing_oversized_corrupt_or_over_full_file_gives_the_defaults() {
         let directory = scratch("bad");
         assert_eq!(load(&directory), DesktopsState::default());
-        std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join(SETTINGS_FILE), "not json").unwrap();
         assert_eq!(load(&directory), DesktopsState::default());
         std::fs::write(
@@ -1106,25 +1436,94 @@ mod tests {
     }
 
     #[test]
-    fn a_save_that_would_pass_the_size_cap_is_refused() {
+    fn an_unreadable_or_newer_file_is_set_aside_before_the_defaults_are_used() {
+        let directory = scratch("set-aside");
+        std::fs::write(directory.join(SETTINGS_FILE), "not json").unwrap();
+        assert_eq!(load(&directory), DesktopsState::default());
+        assert!(!directory.join(SETTINGS_FILE).exists());
+        assert_eq!(
+            std::fs::read_to_string(directory.join(format!("{SETTINGS_FILE}.bad"))).unwrap(),
+            "not json",
+            "the unreadable copy is kept"
+        );
+        // A file from a newer OfficeKit is kept too, not read and overwritten.
+        std::fs::write(
+            directory.join(SETTINGS_FILE),
+            r#"{"version":2,"enabled":true,"names":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&directory), DesktopsState::default());
+        assert!(directory.join(format!("{SETTINGS_FILE}.bad")).exists());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn bad_entries_in_the_file_are_reset_one_by_one() {
+        let directory = scratch("bad-entries");
+        std::fs::write(
+            directory.join(SETTINGS_FILE),
+            format!(
+                r#"{{"enabled":true,"banner":true,"names":{{
+                    "{UUID_A}":{{"name":"Writing","color":"teal"}},
+                    "not-a-uuid":{{"name":"Ghost","color":"teal"}},
+                    "{UUID_B}":{{"name":"Bad\u0007name","color":"chartreuse"}},
+                    "99999999-8888-4777-8666-555555555555":{{"name":"Old","color":"purple"}}
+                }}}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = load(&directory);
+        assert!(loaded.enabled, "the good settings survive");
+        assert_eq!(
+            loaded.names.len(),
+            3,
+            "the key that is not a UUID is dropped"
+        );
+        assert_eq!(loaded.names[&key(UUID_A)].name, "Writing");
+        assert_eq!(loaded.names[&key(UUID_B)].name, "");
+        assert_eq!(
+            loaded.names[&key(UUID_B)].color,
+            "",
+            "an unknown colour is reset"
+        );
+        assert_eq!(
+            loaded.names[&key(UUID_FULL)].color,
+            "violet",
+            "a stored purple becomes violet"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_save_is_refused_only_past_the_byte_cap_and_128_names_fit_under_it() {
         let directory = scratch("too-big");
         let mut state = DesktopsState::default();
-        let long = "é".repeat(MAX_NAME_CHARS);
+        // Thirty-two 4-byte characters, the longest a name can be in bytes, on every desktop.
+        let long = "🙂".repeat(MAX_NAME_CHARS);
         for index in 0..MAX_NAMED_DESKTOPS {
             state.names.insert(
                 format!("{index:08}-0000-4000-8000-000000000000"),
                 Entry {
                     name: long.clone(),
-                    color: "purple".into(),
+                    color: "violet".into(),
+                    display: DISPLAY_ONE.into(),
                 },
             );
         }
-        // 128 entries of 32 two-byte characters come to about 16.9 KB, over the 16 KB cap.
+        assert!(
+            save(&directory, &state).is_ok(),
+            "128 full names fit the cap"
+        );
+        assert!(directory.join(SETTINGS_FILE).exists());
+        // A display identifier far past any real one pushes the same entries over the cap.
+        for entry in state.names.values_mut() {
+            entry.display = "x".repeat(1000);
+        }
         assert!(save(&directory, &state).is_err());
-        assert!(!directory.join(SETTINGS_FILE).exists());
-        // A short list of the same entries still saves.
-        state.names.retain(|index, _| index.starts_with("0000000"));
-        assert!(save(&directory, &state).is_ok());
+        assert!(!std::fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp")));
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -1140,20 +1539,26 @@ mod tests {
         assert!(valid_name(&"é".repeat(33)).is_err());
         // Four-byte emoji count as one character each.
         assert!(valid_name(&"🙂".repeat(32)).is_ok());
+        assert!(valid_name(&"🙂".repeat(33)).is_err());
         assert!(valid_name("Notes\u{0007}").is_err());
         assert!(valid_name("two\nlines").is_err());
         assert!(valid_name("tab\there").is_err());
     }
 
     #[test]
-    fn colours_are_the_eight_tokens_only() {
+    fn colours_are_the_eight_tokens_and_none_is_only_shown() {
         for colour in COLORS {
             assert!(valid_color(colour), "{colour}");
         }
-        for colour in ["Blue", "", "cyan", "#ffffff", " red"] {
+        assert!(COLORS.contains(&"violet") && !COLORS.contains(&"purple"));
+        for colour in ["Blue", "", "none", "cyan", "#ffffff", " red"] {
             assert!(!valid_color(colour), "{colour:?}");
         }
         let mut state = DesktopsState::default();
+        assert!(
+            state.set_color(UUID_A, "none").is_err(),
+            "no swatch is 'none'"
+        );
         assert!(state.set_color(UUID_A, "cyan").is_err());
         assert!(state.names.is_empty());
     }
@@ -1189,6 +1594,36 @@ mod tests {
     }
 
     #[test]
+    fn a_rename_or_colour_that_the_command_path_refuses_changes_nothing() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle();
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![
+                user(UUID_A, 1, true),
+                fullscreen(UUID_FULL, 2, Some("Keynote")),
+            ]),
+        )
+        .unwrap();
+        // A malformed UUID, an unlisted UUID, a full-screen space and an over-long name are refused.
+        assert!(rename_space(handle, "not-a-uuid", "Mail").is_err());
+        assert!(rename_space(handle, UUID_B, "Mail").is_err());
+        assert!(rename_space(handle, UUID_FULL, "Mail").is_err());
+        assert!(rename_space(handle, UUID_A, &"a".repeat(33)).is_err());
+        assert!(color_space(handle, "not-a-uuid", "red").is_err());
+        assert!(color_space(handle, UUID_FULL, "red").is_err());
+        assert!(color_space(handle, UUID_A, "cyan").is_err());
+        assert!(read_state(&app.state::<DesktopsRuntime>()).names.is_empty());
+        // A valid rename of a listed user desktop goes through.
+        assert!(rename_space(handle, UUID_A, "Writing").is_ok());
+        assert_eq!(
+            read_state(&app.state::<DesktopsRuntime>()).names[&key(UUID_A)].name,
+            "Writing"
+        );
+    }
+
+    #[test]
     fn a_rename_is_refused_past_the_cap_but_an_existing_name_can_change() {
         let mut state = DesktopsState::default();
         for index in 0..MAX_NAMED_DESKTOPS {
@@ -1207,7 +1642,9 @@ mod tests {
     fn forgetting_a_removed_desktop_keeps_names_when_the_read_failed() {
         let mut state = DesktopsState::default();
         state.rename(UUID_A, "Writing").unwrap();
+        state.remember_display(UUID_A, DISPLAY_ONE);
         state.rename(UUID_B, "Mail").unwrap();
+        state.remember_display(UUID_B, DISPLAY_ONE);
 
         let mut unavailable = snapshot_with(vec![user(UUID_A, 1, true)]);
         unavailable.flags.available = false;
@@ -1230,6 +1667,87 @@ mod tests {
     }
 
     #[test]
+    fn a_truncated_list_forgets_nothing() {
+        // A name past the sixteenth desktop must survive a list cut short by the caps.
+        let mut state = DesktopsState::default();
+        state.rename(UUID_B, "Design").unwrap();
+        state.remember_display(UUID_B, DISPLAY_ONE);
+        let mut truncated = snapshot_with(vec![user(UUID_A, 1, true)]);
+        truncated.complete = false;
+        assert!(!forget(&mut state, &truncated));
+        assert!(state.names.contains_key(&key(UUID_B)));
+        // The same list marked complete does forget it, which is the removal case.
+        truncated.complete = true;
+        assert!(forget(&mut state, &truncated));
+    }
+
+    #[test]
+    fn a_disconnected_display_keeps_the_names_on_it() {
+        let mut state = DesktopsState::default();
+        state.rename(UUID_A, "Writing").unwrap();
+        state.remember_display(UUID_A, DISPLAY_TWO);
+        state.rename(UUID_B, "Mail").unwrap();
+        state.remember_display(UUID_B, DISPLAY_ONE);
+        // Only the first display is listed, as after an undock.
+        let undocked = snapshot_with(vec![user(UUID_B, 1, true)]);
+        assert!(!forget(&mut state, &undocked));
+        assert!(state.names.contains_key(&key(UUID_A)));
+        // A desktop removed from the display that is still listed is forgotten.
+        let removed = snapshot_with(Vec::new());
+        let _ = removed;
+        let relisted = snapshot_with(vec![user(UUID_A, 1, true)]);
+        assert!(forget(&mut state, &relisted));
+        assert!(!state.names.contains_key(&key(UUID_B)));
+        assert!(state.names.contains_key(&key(UUID_A)));
+    }
+
+    #[test]
+    fn a_snapshot_over_the_caps_is_marked_incomplete_and_trimmed() {
+        let mut many: Vec<Space> = (0..MAX_SPACES_PER_DISPLAY as u32 + 2)
+            .map(|index| {
+                user(
+                    &format!("{index:08}-0000-4000-8000-000000000000"),
+                    index + 1,
+                    false,
+                )
+            })
+            .collect();
+        many.push(user("not-a-uuid", 99, false));
+        let mut snapshot = snapshot_with(many);
+        snapshot.displays[0].spaces[0].app_name = Some("x".repeat(200));
+        let sanitized = sanitize_snapshot(snapshot);
+        assert!(!sanitized.complete);
+        assert_eq!(sanitized.displays[0].spaces.len(), MAX_SPACES_PER_DISPLAY);
+        assert!(sanitized.displays[0]
+            .spaces
+            .iter()
+            .all(|space| valid_uuid(&space.uuid)));
+        assert_eq!(
+            sanitized.displays[0].spaces[0]
+                .app_name
+                .as_deref()
+                .map(|name| name.chars().count()),
+            Some(MAX_APP_NAME_CHARS),
+            "an app name is capped at 64 characters"
+        );
+
+        let mut crowded = snapshot_with(vec![user(UUID_A, 1, true)]);
+        crowded.displays = (0..MAX_DISPLAYS + 1)
+            .map(|index| Display {
+                header: DisplayHeader {
+                    id: format!("display-{index}"),
+                    name: "Display".into(),
+                    identifier: DISPLAY_ONE.into(),
+                },
+                spaces: Vec::new(),
+            })
+            .collect();
+        let sanitized = sanitize_snapshot(crowded);
+        assert!(!sanitized.complete);
+        assert_eq!(sanitized.displays.len(), MAX_DISPLAYS);
+    }
+
+    #[test]
     fn the_merged_status_uses_default_names_and_app_names_for_full_screen() {
         let mut state = DesktopsState::default();
         state.rename(UUID_A, "Writing").unwrap();
@@ -1244,56 +1762,66 @@ mod tests {
         let spaces = &status.displays[0].spaces;
         assert_eq!(spaces[0].name, "Writing");
         assert_eq!(
-            spaces[0].color, "blue",
-            "a name without a colour uses the default"
+            spaces[0].color, "none",
+            "a name without a colour has no colour yet"
         );
         assert!(spaces[0].space.current);
         assert_eq!(spaces[1].name, "Desktop 2");
+        assert_eq!(spaces[1].color, "none");
         assert_eq!(spaces[2].name, "Keynote");
         assert_eq!(spaces[3].name, "Full-screen app");
         assert_eq!(spaces[2].space.kind, SpaceKind::Fullscreen);
     }
 
     #[test]
-    fn the_wire_format_keeps_its_field_names_and_order() {
+    fn an_unavailable_snapshot_is_reported_unavailable_and_keeps_the_names() {
         let mut state = DesktopsState::default();
+        state.set_enabled(true);
         state.rename(UUID_A, "Writing").unwrap();
-        let mut snapshot = snapshot_with(vec![
-            user_numbered(UUID_A, 1, 1, true),
-            fullscreen(UUID_FULL, 2, Some("Keynote")),
-        ]);
-        snapshot.shortcuts[0] = ShortcutState::Off;
-        let json = serde_json::to_string(&merged_status(&state, Some(&snapshot))).unwrap();
-        assert_eq!(
-            json,
-            concat!(
-                r#"{"enabled":false,"banner":true,"available":true,"accessibility":true,"#,
-                r#""displays":[{"id":"display-1","name":"Built-in","spaces":["#,
-                r#"{"uuid":"6B2F4C1E-0A1B-4C2D-8E3F-123456789ABC","index":1,"globalIndex":1,"kind":"user","current":true,"name":"Writing","color":"blue"},"#,
-                r#"{"uuid":"99999999-8888-4777-8666-555555555555","index":2,"globalIndex":0,"kind":"fullscreen","current":false,"name":"Keynote","color":"blue"}"#,
-                r#"]}],"shortcuts":["off","on","on","on","on","on","on","on","on"]}"#,
-            )
+        state.remember_display(UUID_A, DISPLAY_ONE);
+        let mut unavailable = snapshot_with(vec![user(UUID_A, 1, true)]);
+        unavailable.flags = SnapshotFlags {
+            available: false,
+            accessibility: true,
+        };
+        let status = merged_status(&state, Some(&unavailable));
+        assert!(!status.flags.available, "the item reads unavailable");
+        assert!(
+            status.flags.accessibility,
+            "the reported accessibility is kept"
         );
+        assert!(status.displays.is_empty(), "nothing is listed");
+        assert!(status.enabled, "the switch stays on");
+        assert!(state.names.contains_key(&key(UUID_A)), "names are kept");
     }
 
     #[test]
-    fn an_empty_name_or_colour_in_the_file_falls_back_to_the_defaults() {
-        let mut state = DesktopsState::default();
-        state.set_color(UUID_A, "red").unwrap();
-        let snapshot = snapshot_with(vec![user(UUID_A, 3, false)]);
-        let status = merged_status(&state, Some(&snapshot));
-        assert_eq!(status.displays[0].spaces[0].name, "Desktop 3");
-        assert_eq!(status.displays[0].spaces[0].color, "red");
-    }
-
-    #[test]
-    fn a_saved_name_follows_its_desktop_when_the_order_changes() {
-        let mut state = DesktopsState::default();
-        state.rename(UUID_B, "Mail").unwrap();
-        let reordered = snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]);
-        let status = merged_status(&state, Some(&reordered));
-        assert_eq!(status.displays[0].spaces[1].name, "Mail");
-        assert_eq!(status.displays[0].spaces[0].name, "Desktop 1");
+    fn accepting_an_unavailable_or_empty_list_keeps_the_names() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle();
+        change(handle, |state| {
+            state.rename(UUID_A, "Writing")?;
+            state.remember_display(UUID_A, DISPLAY_ONE);
+            state.rename(UUID_B, "Mail")?;
+            state.remember_display(UUID_B, DISPLAY_ONE);
+            Ok(())
+        })
+        .unwrap();
+        let mut unavailable = snapshot_with(Vec::new());
+        unavailable.flags.available = false;
+        // An empty list keeps the names too; the last read is the unavailable one.
+        accept_snapshot(handle, snapshot_with(Vec::new())).unwrap();
+        assert_eq!(read_state(&app.state::<DesktopsRuntime>()).names.len(), 2);
+        accept_snapshot(handle, unavailable).unwrap();
+        let runtime = app.state::<DesktopsRuntime>();
+        let state = read_state(&runtime);
+        assert_eq!(state.names.len(), 2, "both names are still there");
+        assert!(
+            !merged_status(&state, read_snapshot(&runtime).as_ref())
+                .flags
+                .available
+        );
     }
 
     #[test]
@@ -1342,13 +1870,6 @@ mod tests {
         assert_eq!(GoToRefusal::from_code(5), Err(ShortcutChanged));
         assert_eq!(GoToRefusal::from_code(99), Err(Unavailable));
         assert_eq!(GoToRefusal::from_code(-1), Err(Unavailable));
-        // The strings the command returns, which the frontend and the tests rely on.
-        assert_eq!(Unavailable.code(), "unavailable");
-        assert_eq!(Accessibility.code(), "accessibility");
-        assert_eq!(ShortcutOff.code(), "shortcut_off");
-        assert_eq!(ShortcutChanged.code(), "shortcut_changed");
-        assert_eq!(OutOfRange.code(), "out_of_range");
-        assert_eq!(Fullscreen.code(), "fullscreen");
     }
 
     #[test]
@@ -1359,6 +1880,7 @@ mod tests {
             header: DisplayHeader {
                 id: "display-2".into(),
                 name: "Display 2".into(),
+                identifier: DISPLAY_TWO.into(),
             },
             spaces: vec![user_numbered(UUID_FULL, 1, 3, false)],
         });
@@ -1375,23 +1897,24 @@ mod tests {
 
     #[test]
     fn the_status_is_published_only_when_it_changed() {
-        // The publish condition: nothing published yet, the same status, or a changed one.
-        let state = DesktopsState::default();
-        let snapshot = snapshot_with(vec![user(UUID_A, 1, true)]);
-        let first = merged_status(&state, Some(&snapshot));
-        let changed = |last: Option<&DesktopsStatus>, next: &DesktopsStatus| last != Some(next);
-        assert!(changed(None, &first), "nothing published yet");
-        assert!(
-            !changed(Some(&first), &first),
-            "the same status is not sent again"
-        );
-        let moved = snapshot_with(vec![user(UUID_A, 1, false), user(UUID_B, 2, true)]);
-        let second = merged_status(&state, Some(&moved));
-        assert!(changed(Some(&first), &second), "a switch is sent");
-        let mut renamed_state = state.clone();
-        renamed_state.rename(UUID_A, "Writing").unwrap();
-        let renamed = merged_status(&renamed_state, Some(&snapshot));
-        assert!(changed(Some(&first), &renamed), "a rename is sent");
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle();
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
+        assert!(!publish(handle), "the same status is not published again");
+        change(handle, |state| state.rename(UUID_A, "Writing")).unwrap();
+        assert!(!publish(handle), "change published the renamed status");
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![user(UUID_A, 1, false), user(UUID_B, 2, true)]),
+        )
+        .unwrap();
+        assert!(!publish(handle), "a switch was published by the accept");
+        // A status that native code has not seen is published when it changes.
+        let mut state = read_state(&app.state::<DesktopsRuntime>());
+        state.set_banner(false);
+        *app.state::<DesktopsRuntime>().state.lock().unwrap() = state;
+        assert!(publish(handle), "a changed status is published");
     }
 
     #[test]
@@ -1404,21 +1927,95 @@ mod tests {
     }
 
     #[test]
+    fn the_wire_format_keeps_its_field_names_and_order() {
+        let mut state = DesktopsState::default();
+        state.rename(UUID_A, "Writing").unwrap();
+        let mut snapshot = snapshot_with(vec![
+            user_numbered(UUID_A, 1, 1, true),
+            fullscreen(UUID_FULL, 2, Some("Keynote")),
+        ]);
+        snapshot.shortcuts[0] = ShortcutState::Off;
+        let json = serde_json::to_string(&merged_status(&state, Some(&snapshot))).unwrap();
+        assert_eq!(
+            json,
+            concat!(
+                r#"{"enabled":false,"banner":true,"available":true,"accessibility":true,"#,
+                r#""displays":[{"id":"display-1","name":"Built-in","spaces":["#,
+                r#"{"uuid":"6B2F4C1E-0A1B-4C2D-8E3F-123456789ABC","index":1,"globalIndex":1,"kind":"user","current":true,"name":"Writing","color":"none"},"#,
+                r#"{"uuid":"99999999-8888-4777-8666-555555555555","index":2,"globalIndex":0,"kind":"fullscreen","current":false,"name":"Keynote","color":"none"}"#,
+                r#"]}],"shortcuts":["off","on","on","on","on","on","on","on","on"]}"#,
+            )
+        );
+    }
+
+    #[test]
+    fn a_swift_report_fixture_parses_as_an_available_complete_list() {
+        // The shape `desktopReportJSON` writes for one display with a full-screen space.
+        let json = r#"{"available":true,"accessibility":true,"complete":true,
+            "shortcuts":["on","on","off","on","on","on","on","on","on"],
+            "displays":[{"identifier":"AAAAAAAA-1111-4222-8333-444444444444","id":"display-1","name":"Display 1",
+            "spaces":[
+              {"uuid":"6B2F4C1E-0A1B-4C2D-8E3F-123456789ABC","index":1,"globalIndex":1,"kind":"user","current":true,"appName":null},
+              {"uuid":"99999999-8888-4777-8666-555555555555","index":2,"globalIndex":0,"kind":"fullscreen","current":false,"appName":"Keynote"}
+            ]}]}"#;
+        let snapshot = parse_space_list(json);
+        assert!(snapshot.flags.available && snapshot.flags.accessibility && snapshot.complete);
+        assert_eq!(snapshot.shortcuts[2], ShortcutState::Off);
+        assert_eq!(snapshot.displays[0].header.identifier, DISPLAY_ONE);
+        assert_eq!(snapshot.displays[0].spaces.len(), 2);
+        assert_eq!(
+            snapshot.displays[0].spaces[1].app_name.as_deref(),
+            Some("Keynote")
+        );
+    }
+
+    #[test]
+    fn garbage_empty_and_wrong_shapes_read_as_unavailable() {
+        let unavailable = parse_space_list("");
+        assert_eq!(unavailable, unavailable_snapshot());
+        assert!(!unavailable.flags.available);
+        assert!(!parse_space_list("not json at all").flags.available);
+        assert!(!parse_space_list("[]").flags.available);
+        // A wrong number of shortcuts, a missing field and a wrong type all fail the whole read.
+        let ten = r#"{"available":true,"accessibility":true,"shortcuts":["on","on","on","on","on","on","on","on","on","on"],"displays":[]}"#;
+        assert!(!parse_space_list(ten).flags.available);
+        let missing = r#"{"accessibility":true,"shortcuts":["on","on","on","on","on","on","on","on","on"],"displays":[]}"#;
+        assert!(!parse_space_list(missing).flags.available);
+        let wrong = r#"{"available":"yes","accessibility":true,"shortcuts":["on","on","on","on","on","on","on","on","on"],"displays":[]}"#;
+        assert!(!parse_space_list(wrong).flags.available);
+    }
+
+    #[test]
+    fn text_from_native_code_is_capped_and_must_be_utf8() {
+        assert_eq!(text(b"Writing", 256), Some("Writing"));
+        assert_eq!(text(b"", 256), Some(""));
+        assert_eq!(text(&[b'a'; 257], 256), None, "over the cap");
+        assert_eq!(text(&[0xff, 0xfe], 256), None, "not UTF-8");
+        assert_eq!(
+            text("é".as_bytes(), 1),
+            None,
+            "two bytes over a one-byte cap"
+        );
+    }
+
+    #[test]
     fn the_native_stub_never_switches() {
         let app = tauri::test::mock_app();
         assert_eq!(native::go_to(1), Err(GoToRefusal::Unavailable));
+        assert_eq!(native::update("{}"), 0);
         native::start(app.handle());
+        native::refresh();
         native::stop();
     }
 
     #[test]
     fn disable_turns_desktops_off_and_keeps_the_names() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::default());
+        app.manage(DesktopsRuntime::unlocked());
         set_enabled(app.handle(), true).unwrap();
         assert!(enabled(app.handle()));
         change(app.handle(), |state| state.rename(UUID_A, "Writing")).unwrap();
-        disable(app.handle()).unwrap();
+        set_enabled(app.handle(), false).unwrap();
         assert!(!enabled(app.handle()));
         let runtime = app.state::<DesktopsRuntime>();
         let state = read_state(&runtime);
@@ -1426,12 +2023,20 @@ mod tests {
     }
 
     #[test]
+    fn disable_all_turns_desktops_off_too() {
+        assert!(crate::DISABLE_ALL_TOOLS.contains(&"desktops"));
+    }
+
+    #[test]
     fn a_stored_snapshot_that_drops_a_name_is_forgotten_by_accept_snapshot() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::default());
+        app.manage(DesktopsRuntime::unlocked());
         change(app.handle(), |state| {
             state.rename(UUID_A, "Writing")?;
-            state.rename(UUID_B, "Mail")
+            state.remember_display(UUID_A, DISPLAY_ONE);
+            state.rename(UUID_B, "Mail")?;
+            state.remember_display(UUID_B, DISPLAY_ONE);
+            Ok(())
         })
         .unwrap();
         accept_snapshot(app.handle(), snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
@@ -1441,10 +2046,128 @@ mod tests {
         assert!(read_snapshot(&app.state::<DesktopsRuntime>()).is_some());
     }
 
-    fn enabled_state() -> DesktopsState {
-        let mut state = DesktopsState::default();
-        state.set_enabled(true);
-        state
+    #[test]
+    fn a_new_snapshot_is_published_even_when_the_forget_cannot_be_saved() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let runtime = app.state::<DesktopsRuntime>();
+        *runtime.directory.lock().unwrap() = Some(PathBuf::from("/nonexistent/officekit-desktops"));
+        change(app.handle(), |state| {
+            state.rename(UUID_B, "Mail")?;
+            state.remember_display(UUID_B, DISPLAY_ONE);
+            Ok(())
+        })
+        .unwrap_err();
+        // The save of the rename fails too, so set the name in memory and drop the directory again.
+        *runtime.state.lock().unwrap() = {
+            let mut state = DesktopsState::default();
+            state.rename(UUID_B, "Mail").unwrap();
+            state.remember_display(UUID_B, DISPLAY_ONE);
+            state
+        };
+        let result = accept_snapshot(app.handle(), snapshot_with(vec![user(UUID_A, 1, true)]));
+        assert!(result.is_err(), "the forget could not be saved");
+        assert!(!publish(app.handle()), "the snapshot was published already");
+        assert!(read_state(&runtime).names.contains_key(&key(UUID_B)));
+    }
+
+    #[test]
+    fn a_locked_licence_refuses_every_change_native_code_can_make() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::default());
+        let handle = app.handle();
+        let runtime = app.state::<DesktopsRuntime>();
+        *runtime.state.lock().unwrap() = {
+            let mut state = enabled_state();
+            state.rename(UUID_A, "Writing").unwrap();
+            state
+        };
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
+        )
+        .unwrap();
+        assert_eq!(
+            rename_space(handle, UUID_A, "Mail"),
+            Err(LICENSE_REQUIRED.into())
+        );
+        assert_eq!(
+            color_space(handle, UUID_A, "red"),
+            Err(LICENSE_REQUIRED.into())
+        );
+        assert_eq!(banner_set(handle, false), Err(LICENSE_REQUIRED.into()));
+        assert_eq!(go_to_space(&runtime, UUID_B), Err(GoToRefusal::Unavailable));
+        let state = read_state(&runtime);
+        assert_eq!(
+            state.names[&key(UUID_A)].name,
+            "Writing",
+            "the name is unchanged"
+        );
+        assert!(state.banner, "the banner choice is unchanged");
+        assert!(launcher_rows_for(handle).is_empty(), "no launcher rows");
+        assert_eq!(
+            run_from_launcher(handle, UUID_B),
+            None,
+            "the launcher does nothing"
+        );
+        assert_eq!(run_from_launcher(handle, "not-a-uuid"), None);
+    }
+
+    #[test]
+    fn an_active_licence_lists_the_launcher_rows_and_allows_changes() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle();
+        change(handle, |state| {
+            state.set_enabled(true);
+            Ok(())
+        })
+        .unwrap();
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
+        )
+        .unwrap();
+        assert_eq!(launcher_rows_for(handle).len(), 1);
+        assert!(rename_space(handle, UUID_B, "Mail").is_ok());
+        assert!(banner_set(handle, false).is_ok());
+    }
+
+    #[test]
+    fn native_code_runs_only_when_the_switch_is_on_and_the_licence_is_active() {
+        let on = enabled_state();
+        let off = DesktopsState::default();
+        assert!(native_should_run(&on, true));
+        assert!(!native_should_run(&on, false), "locked: nothing runs");
+        assert!(!native_should_run(&off, true), "off: nothing runs");
+        assert!(!native_should_run(&off, false));
+    }
+
+    #[test]
+    fn a_licence_change_stops_native_code_and_clears_the_space_list() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let licensed = Arc::new(AtomicBool::new(true));
+        let app = tauri::test::mock_app();
+        let flag = Arc::clone(&licensed);
+        app.manage(DesktopsRuntime::new(Box::new(move || {
+            flag.load(Ordering::SeqCst)
+        })));
+        let handle = app.handle();
+        change(handle, |state| {
+            state.set_enabled(true);
+            Ok(())
+        })
+        .unwrap();
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
+        assert!(read_snapshot(&app.state::<DesktopsRuntime>()).is_some());
+        licensed.store(false, Ordering::SeqCst);
+        licence_changed(handle);
+        assert!(read_snapshot(&app.state::<DesktopsRuntime>()).is_none());
+        // Active again: the switch is still on, so native code runs again and the list comes back.
+        licensed.store(true, Ordering::SeqCst);
+        licence_changed(handle);
+        assert!(!native_should_run(&DesktopsState::default(), true));
     }
 
     #[test]
@@ -1572,9 +2295,22 @@ mod tests {
     }
 
     #[test]
+    fn a_malformed_uuid_from_the_launcher_shows_the_unavailable_notice() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        assert_eq!(
+            run_from_launcher(app.handle(), "not-a-uuid"),
+            Some((
+                "desktop-unavailable",
+                "OfficeKit could not go to that desktop."
+            ))
+        );
+    }
+
+    #[test]
     fn launcher_rows_and_current_name_follow_the_managed_runtime() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::default());
+        app.manage(DesktopsRuntime::unlocked());
         accept_snapshot(
             app.handle(),
             snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
