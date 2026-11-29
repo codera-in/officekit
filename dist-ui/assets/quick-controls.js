@@ -17,7 +17,8 @@
     menuGpu: 'GPU in the menu bar',
     menuTemperature: 'Temperature in the menu bar',
     menuBattery: 'Battery in the menu bar',
-    menuBluetooth: 'Bluetooth in the menu bar'
+    menuBluetooth: 'Bluetooth in the menu bar',
+    desktops: 'Desktops'
   };
   // The access a switch depends on. A switch whose access is missing says so instead of failing silently.
   const access = {
@@ -57,6 +58,8 @@
         ? (enabled ? 'Recording' : 'Ready · click to record')
         : key === 'listenIn'
           ? (enabled ? 'Solo practice · listening' : 'Ready · solo practice')
+        : key === 'desktops'
+          ? (enabled ? (snapshot.desktopsCurrent ? 'On · ' + snapshot.desktopsCurrent : 'On') : 'Off')
         : (enabled ? 'Enabled' : 'Disabled');
       const needs = access[key];
       const blocked = Boolean(needs && missing[needs] && !enabled);
@@ -140,6 +143,12 @@
       select.disabled = false;
     }
   });
+
+  // The Desktops status follows the current desktop, so the panel re-reads it when the state changes.
+  // Without the event API the panel keeps the state it last read.
+  try {
+    void Promise.resolve(window.__TAURI__?.event?.listen?.('desktops-changed', () => { void refresh(); })).catch(() => {});
+  } catch (_) {}
 
   void refresh();
 })();

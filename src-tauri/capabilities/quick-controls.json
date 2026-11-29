@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "officekit-quick-controls",
+  "description": "The Quick controls panel only listens for Desktops state changes, to keep its status current.",
+  "windows": ["quick-controls"],
+  "permissions": ["core:event:allow-listen"]
+}

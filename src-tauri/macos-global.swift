@@ -866,6 +866,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         case "quick-password": (symbol, color) = ("key.fill", .systemGreen)
         case "command-open-trash": (symbol, color) = ("trash", .systemGray)
         case "command-empty-trash": (symbol, color) = ("trash.fill", .systemRed)
+        case "command-desktop": (symbol, color) = ("display", .systemBlue)
         default: (symbol, color) = ("wrench.and.screwdriver.fill", .systemIndigo)
         }
         let image = squareIcon(symbol: symbol, color: color)

@@ -3822,6 +3822,8 @@ struct QuickControlsSnapshot {
     menu_bluetooth: bool,
     /// The Desktops menu-bar item (DK-1); off by default.
     desktops: bool,
+    /// The current desktop's name while Desktops is on and the space list is available.
+    desktops_current: Option<String>,
     /// False on a desktop Mac, so the panel leaves out the Battery switch.
     has_battery: bool,
     hud_position: speech_coach::CoachPlacement,
@@ -3898,6 +3900,7 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
         menu_battery: menu.battery,
         menu_bluetooth: menu.bluetooth,
         desktops: desktops::enabled(app),
+        desktops_current: desktops::current_name(app),
         has_battery: has_internal_battery(),
         hud_position: coach.settings.placement,
     })

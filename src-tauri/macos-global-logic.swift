@@ -190,7 +190,10 @@ func globalPickerFilter(_ items: [GlobalPickerItem], query: String, chip: String
             || item.badge.lowercased().contains(needle)
     }
     guard ranked, !needle.isEmpty else { return matches }
+    // "Go to desktop" rows come first only when the query is about desktops; otherwise they keep their place.
+    let aboutDesktops = needle.contains("desk") || needle.contains("go to")
     func score(_ item: GlobalPickerItem) -> Int {
+        if aboutDesktops && item.id.hasPrefix("desktop-") { return -1 }
         let title = item.title.lowercased()
         if title.hasPrefix(needle) { return 0 }
         return title.contains(needle) ? 1 : 2

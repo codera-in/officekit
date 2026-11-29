@@ -148,6 +148,13 @@ struct MacOSGlobalLogicTests {
         ]
         require(globalPickerFilter(rankItems, query: "notes", ranked: true).map(\.id) == ["y", "x", "z"], "Title prefix, then title match, then other fields")
         require(globalPickerFilter(rankItems, query: "notes", chip: "tool", ranked: true).map(\.id) == ["z"], "Ranking respects the chip")
+        let deskItems = [
+            GlobalPickerItem(id: "app-desk", title: "Desk Lamp", subtitle: "", badge: "", kind: "app", pinned: false, icon: ""),
+            GlobalPickerItem(id: "app-design", title: "Design Studio", subtitle: "", badge: "", kind: "app", pinned: false, icon: ""),
+            GlobalPickerItem(id: "desktop-a", title: "Go to desktop: Design", subtitle: "Desktop 3", badge: "desktop go switch space Design", kind: "native", pinned: false, icon: "command-desktop"),
+        ]
+        require(globalPickerFilter(deskItems, query: "desk", ranked: true).map(\.id) == ["desktop-a", "app-desk"], "A desktop query puts Go to desktop rows first")
+        require(globalPickerFilter(deskItems, query: "design", ranked: true).map(\.id) == ["app-design", "desktop-a"], "Other queries keep Go to desktop rows in their normal place")
         require(globalPickerPanelHeight(style: "", rowCount: 0) == 464, "The standard panel keeps its fixed height")
         require(globalPickerPanelHeight(style: "", rowCount: 50) == 464, "The standard panel never grows")
         require(globalPickerPanelHeight(style: "launcher", rowCount: 0) == 220, "An empty launcher leaves room for the message")

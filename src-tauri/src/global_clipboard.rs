@@ -160,6 +160,9 @@ pub enum PanelEntry {
 pub const MEETING_RECORDING_ACTION: &str = "meeting-recording";
 /// Native rows listed with the tools besides the window layouts: meeting recording and Quick controls.
 const LAUNCHER_NATIVE_EXTRAS: usize = 2;
+/// Most "Go to desktop" rows the launcher lists. Their count is reserved in the item limit with the
+/// native rows, so a long list of desktops never pushes the launcher past `LAUNCHER_ITEM_LIMIT`.
+const LAUNCHER_DESKTOP_LIMIT: usize = 32;
 
 /// Window layouts listed with the tools: layout name, title, subtitle and hidden search words.
 const LAUNCHER_WINDOW_COMMANDS: [(&str, &str, &str, &str); 12] = [
@@ -493,6 +496,8 @@ pub struct LauncherSources<'a> {
     /// Item keys opened recently, newest first; they sort ahead of the rest.
     pub recent: &'a [String],
     pub filters: &'a BTreeMap<String, ShortcutSetting>,
+    /// The "Go to desktop" rows, empty unless Desktops is on and its space list is available.
+    pub desktops: &'a [crate::desktops::LauncherRow],
     /// Which result kinds are listed and which quick-result rows the native panel may compute.
     pub options: LauncherOptions,
 }
@@ -593,6 +598,18 @@ fn tool_icon(icon: Option<&str>, category: &str) -> String {
             format!("tool|{name}|{category}")
         }
         _ => "tool".to_string(),
+    }
+}
+
+/// The subtitle of a Go to row: its desktop number, or why Go to cannot run from the launcher.
+fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
+    match row.reason {
+        None => format!("Desktop {}", row.index),
+        Some("accessibility") => "Accessibility off · Return opens Accessibility settings".into(),
+        Some("shortcut_off") => "Shortcut off · Return opens Keyboard settings".into(),
+        Some("shortcut_changed") => "Shortcut changed · Return opens Keyboard settings".into(),
+        Some("out_of_range") => format!("Desktop {} · no shortcut past desktop 9", row.index),
+        Some(_) => "Unavailable".into(),
     }
 }
 
@@ -725,9 +742,15 @@ pub fn launcher_panel(
         item["icon"] = json!("snippet");
         items.push(item);
     }
-    // The window layouts and Quick controls below always fit inside the native item limit.
+    // The Go to desktop rows are listed with the tools, and only while Desktops is on.
+    let desktop_rows = if options.tools {
+        &sources.desktops[..sources.desktops.len().min(LAUNCHER_DESKTOP_LIMIT)]
+    } else {
+        &[]
+    };
+    // The window layouts, Quick controls and desktop rows below always fit inside the native item limit.
     let native_rows = if options.tools {
-        LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS
+        LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS + desktop_rows.len()
     } else {
         0
     };
@@ -783,6 +806,24 @@ pub fn launcher_panel(
             "icon": "tool",
             "pinned": false,
         }));
+        for row in desktop_rows {
+            let key = format!("desktop-{}", row.uuid);
+            entries.insert(
+                key.clone(),
+                PanelEntry::Native {
+                    action: format!("desktop:{}", row.uuid),
+                },
+            );
+            items.push(json!({
+                "id": key,
+                "title": format!("Go to desktop: {}", clip_title(&row.name, "text")),
+                "subtitle": desktop_row_subtitle(row),
+                "badge": format!("desktop go switch space {}", row.name),
+                "kind": "native",
+                "icon": "command-desktop",
+                "pinned": false,
+            }));
+        }
     }
     // Recent rows first, newest first; everything else keeps its order.
     let rank = |item: &Value| {
@@ -1465,10 +1506,12 @@ impl Worker {
                     let apps = launcher_apps::installed_apps(home.as_deref());
                     let filters = crate::global_desktop::launcher_filters(&self.app);
                     let recent = combined_recent(&self.recent);
+                    let desktop_rows = crate::desktops::launcher_rows_for(&self.app);
                     let sources = LauncherSources {
                         apps: &apps,
                         recent: &recent,
                         filters: &filters,
+                        desktops: &desktop_rows,
                         options: crate::global_desktop::launcher_options(&self.app),
                     };
                     Ok(launcher_panel(&tools, &snippets, &sources))
@@ -1571,6 +1614,10 @@ impl Worker {
             }
             return;
         }
+        if let Some(uuid) = action.strip_prefix("desktop:") {
+            self.run_desktop(uuid);
+            return;
+        }
         if crate::window_manager::layout_of(action).is_none() {
             return;
         }
@@ -1589,6 +1636,22 @@ impl Worker {
                 std::thread::sleep(Duration::from_millis(150));
                 crate::window_runtime::handle_action(&action);
             });
+    }
+
+    /// Goes to a desktop from the launcher. A refusal shows a notice and, for a missing permission or
+    /// shortcut, opens the System Settings pane that fixes it. Notices never name a desktop.
+    fn run_desktop(&self, uuid: &str) {
+        if !crate::desktops::valid_uuid(uuid) {
+            return;
+        }
+        let Err(reason) = crate::desktops::launcher_go_to(&self.app, uuid) else {
+            return;
+        };
+        let (code, message, settings) = crate::desktops::go_to_notice(&reason);
+        self.notice(code, message);
+        if let Some(url) = settings {
+            crate::desktops::open_settings(url);
+        }
     }
 
     /// Runs a built-in Finder command through the fixed script for its name. Finder asks for
@@ -2159,6 +2222,7 @@ mod tests {
             apps: &[],
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, _) = launcher_panel(&tools, &Value::Null, &sources);
@@ -2203,6 +2267,7 @@ mod tests {
             apps: &[],
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &sources);
@@ -2266,6 +2331,7 @@ mod tests {
             apps: &[],
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options,
         };
         let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &sources);
@@ -2291,6 +2357,7 @@ mod tests {
             apps: &apps,
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, entries) = launcher_panel(&sample_tools(), &sample_snippets(), &sources);
@@ -2349,6 +2416,7 @@ mod tests {
                 apps: &[],
                 recent: &[],
                 filters: &filters,
+                desktops: &[],
                 options: LauncherOptions::default(),
             },
         );
@@ -2384,6 +2452,7 @@ mod tests {
             apps: &[],
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, _) = launcher_panel(&Value::Null, &Value::Null, &sources);
@@ -2415,6 +2484,7 @@ mod tests {
             apps: &apps,
             recent: &recent,
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, _) = launcher_panel(&sample_tools(), &sample_snippets(), &sources);
@@ -2482,6 +2552,7 @@ mod tests {
             apps: &apps,
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &sources);
@@ -2514,10 +2585,143 @@ mod tests {
             apps: &apps,
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions::default(),
         };
         let (panel, _) = launcher_panel(&tools, &snippets, &sources);
         assert_eq!(panel["items"].as_array().unwrap().len(), 1000);
+
+        // Go to desktop rows count inside the same limit, and are capped at LAUNCHER_DESKTOP_LIMIT.
+        let desktops: Vec<_> = (0..40)
+            .map(|n| desktop_row(&format!("Desk {n}"), n + 1, None))
+            .collect();
+        let sources = LauncherSources {
+            apps: &apps,
+            recent: &[],
+            filters: &filters,
+            desktops: &desktops,
+            options: LauncherOptions::default(),
+        };
+        let (panel, _) = launcher_panel(&tools, &snippets, &sources);
+        let items = panel["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1000);
+        assert_eq!(
+            items.iter().filter(|item| item["kind"] == "native").count(),
+            LAUNCHER_DESKTOP_LIMIT
+        );
+        assert!(items
+            .iter()
+            .any(|item| item["id"] == "native-quick-controls"));
+    }
+
+    fn desktop_row(
+        name: &str,
+        index: u32,
+        reason: Option<&'static str>,
+    ) -> crate::desktops::LauncherRow {
+        crate::desktops::LauncherRow {
+            uuid: format!("6b2f4c1e-0a1b-4c2d-8e3f-{index:012}"),
+            name: name.into(),
+            index,
+            reason,
+        }
+    }
+
+    #[test]
+    fn launcher_lists_go_to_rows_with_their_reasons_and_native_actions() {
+        let filters = crate::global_desktop::default_launcher_filters();
+        let desktops = [
+            desktop_row("Mail & calendar", 1, None),
+            desktop_row("Design", 3, None),
+            desktop_row("Research", 4, Some("shortcut_off")),
+            desktop_row("Notes", 5, Some("accessibility")),
+            desktop_row("Ideas", 6, Some("shortcut_changed")),
+            desktop_row("Archive", 12, Some("out_of_range")),
+        ];
+        let sources = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &desktops,
+            options: LauncherOptions::default(),
+        };
+        let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &sources);
+        let items = panel["items"].as_array().unwrap();
+        let rows: Vec<&Value> = items
+            .iter()
+            .filter(|item| item["id"].as_str().unwrap_or("").starts_with("desktop-"))
+            .collect();
+        assert_eq!(rows.len(), desktops.len());
+        let design = rows
+            .iter()
+            .find(|item| item["title"] == "Go to desktop: Design")
+            .expect("Design is listed");
+        assert_eq!(design["subtitle"], "Desktop 3");
+        assert_eq!(design["kind"], "native");
+        assert_eq!(design["icon"], "command-desktop");
+        assert_eq!(design["badge"], "desktop go switch space Design");
+        let subtitle = |name: &str| {
+            rows.iter()
+                .find(|item| item["title"] == format!("Go to desktop: {name}"))
+                .map(|item| item["subtitle"].as_str().unwrap().to_string())
+                .unwrap()
+        };
+        assert_eq!(
+            subtitle("Research"),
+            "Shortcut off · Return opens Keyboard settings"
+        );
+        assert_eq!(
+            subtitle("Notes"),
+            "Accessibility off · Return opens Accessibility settings"
+        );
+        assert_eq!(
+            subtitle("Ideas"),
+            "Shortcut changed · Return opens Keyboard settings"
+        );
+        assert_eq!(
+            subtitle("Archive"),
+            "Desktop 12 · no shortcut past desktop 9"
+        );
+        for row in &desktops {
+            assert_eq!(
+                entries[&format!("desktop-{}", row.uuid)],
+                PanelEntry::Native {
+                    action: format!("desktop:{}", row.uuid)
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn launcher_lists_no_go_to_rows_when_none_are_given_or_tools_are_hidden() {
+        let filters = crate::global_desktop::default_launcher_filters();
+        let desktops = [desktop_row("Design", 3, None)];
+        let none = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &[],
+            options: LauncherOptions::default(),
+        };
+        let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &none);
+        assert!(!panel["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"].as_str().unwrap_or("").starts_with("desktop-")));
+        assert!(!entries.keys().any(|key| key.starts_with("desktop-")));
+
+        let mut options = LauncherOptions::default();
+        options.tools = false;
+        let hidden = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &desktops,
+            options,
+        };
+        let (_, entries) = launcher_panel(&Value::Null, &Value::Null, &hidden);
+        assert!(!entries.keys().any(|key| key.starts_with("desktop-")));
     }
 
     #[test]
@@ -2590,6 +2794,7 @@ mod tests {
                 apps: &apps,
                 recent: &[],
                 filters: &filters,
+                desktops: &[],
                 options,
             };
             let (panel, _) = launcher_panel(&sample_tools(), &snippets, &sources);
@@ -2650,6 +2855,7 @@ mod tests {
             apps: &[],
             recent: &[],
             filters: &filters,
+            desktops: &[],
             options: LauncherOptions {
                 calculator: false,
                 uuid: true,

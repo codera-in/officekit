@@ -373,6 +373,129 @@ pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, &'
     }
 }
 
+/// The System Settings panes the launcher opens for a missing permission or shortcut. They are the
+/// same URLs `macos-desktops.swift` opens from the drawer.
+pub const ACCESSIBILITY_SETTINGS_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+pub const KEYBOARD_SETTINGS_URL: &str =
+    "x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
+
+/// One "Go to desktop" row the launcher lists. `reason` is why Go to cannot run from the launcher
+/// (the same codes as `plan_go_to`), or None when it can.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LauncherRow {
+    pub uuid: String,
+    pub name: String,
+    /// The desktop's number on its own display, shown as "Desktop N".
+    pub index: u32,
+    pub reason: Option<&'static str>,
+}
+
+/// The launcher's Go to rows: user desktops that are not current on their display. Nothing is listed
+/// unless Desktops is on and the space list is available.
+pub fn launcher_rows(state: &DesktopsState, snapshot: Option<&SpaceSnapshot>) -> Vec<LauncherRow> {
+    let Some(snapshot) = snapshot.filter(|snapshot| state.enabled && snapshot.available) else {
+        return Vec::new();
+    };
+    snapshot
+        .displays
+        .iter()
+        .flat_map(|display| display.spaces.iter())
+        .filter(|space| space.kind == SpaceKind::User && !space.current)
+        .map(|space| LauncherRow {
+            uuid: space.uuid.clone(),
+            name: desktop_status(space, state).name,
+            index: space.index,
+            reason: plan_go_to(Some(snapshot), &space.uuid).err(),
+        })
+        .collect()
+}
+
+/// The launcher's rows from the managed runtime. Before the runtime is managed, the launcher gets
+/// no rows and does not touch desktops state.
+pub fn launcher_rows_for<R: Runtime>(app: &AppHandle<R>) -> Vec<LauncherRow> {
+    let Some(runtime) = app.try_state::<DesktopsRuntime>() else {
+        return Vec::new();
+    };
+    launcher_rows(&read_state(&runtime), read_snapshot(&runtime).as_ref())
+}
+
+/// The notice code, the message and the settings pane for a Go to reason the launcher could not run.
+/// Messages name no desktop.
+pub fn go_to_notice(reason: &str) -> (&'static str, &'static str, Option<&'static str>) {
+    match reason {
+        "accessibility" => (
+            "desktop-accessibility",
+            "Allow Accessibility access so OfficeKit can go to a desktop. Accessibility settings are opening.",
+            Some(ACCESSIBILITY_SETTINGS_URL),
+        ),
+        "shortcut_off" => (
+            "desktop-shortcut",
+            "This desktop's Switch to Desktop shortcut is off. Turn it on in Keyboard settings, which is opening.",
+            Some(KEYBOARD_SETTINGS_URL),
+        ),
+        "shortcut_changed" => (
+            "desktop-shortcut",
+            "This desktop's shortcut is not Control with its number. Set it back in Keyboard settings, which is opening.",
+            Some(KEYBOARD_SETTINGS_URL),
+        ),
+        "out_of_range" => (
+            "desktop-range",
+            "Only desktops 1 to 9 have a shortcut, so Go to cannot reach this one.",
+            None,
+        ),
+        "fullscreen" => (
+            "desktop-unavailable",
+            "Full-screen apps cannot be reached with Go to.",
+            None,
+        ),
+        _ => (
+            "desktop-unavailable",
+            "OfficeKit could not go to that desktop.",
+            None,
+        ),
+    }
+}
+
+/// Opens a System Settings pane, the way the permission links do. Errors are ignored: the notice
+/// already says which pane is opening.
+pub fn open_settings(url: &str) {
+    if cfg!(target_os = "macos") {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+}
+
+/// The name of the current desktop, for the Quick controls row. The snapshot does not say which
+/// screen is active, so the first display's current space is used.
+pub fn current_name<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let runtime = app.try_state::<DesktopsRuntime>()?;
+    let status = merged_status(&read_state(&runtime), read_snapshot(&runtime).as_ref());
+    if !(status.enabled && status.available) {
+        return None;
+    }
+    status
+        .displays
+        .iter()
+        .flat_map(|display| display.spaces.iter())
+        .find(|space| space.current)
+        .map(|space| space.name.clone())
+}
+
+/// Go to for one desktop, from the drawer or the launcher. Returns the reason code when it cannot run.
+fn go_to_space(runtime: &DesktopsRuntime, uuid: &str) -> Result<(), String> {
+    let snapshot = read_snapshot(runtime);
+    let number = plan_go_to(snapshot.as_ref(), uuid).map_err(str::to_string)?;
+    native::go_to(number)
+}
+
+/// Go to from the launcher. Does not read desktops state unless the runtime is managed.
+pub fn launcher_go_to<R: Runtime>(app: &AppHandle<R>, uuid: &str) -> Result<(), String> {
+    match app.try_state::<DesktopsRuntime>() {
+        Some(runtime) => go_to_space(&runtime, uuid),
+        None => Err("unavailable".into()),
+    }
+}
+
 /// Native reading, drawing and switching. On macOS (not tests) the real module talks to
 /// `macos-desktops.swift`; elsewhere and in tests the stub is used and never switches.
 #[cfg(not(all(target_os = "macos", not(test))))]
@@ -813,9 +936,7 @@ pub fn desktops_set_banner(app: AppHandle, enabled: bool) -> Result<DesktopsStat
 
 #[tauri::command]
 pub fn desktops_go_to(app: AppHandle, uuid: String) -> Result<(), String> {
-    let snapshot = read_snapshot(&app.state::<DesktopsRuntime>());
-    let number = plan_go_to(snapshot.as_ref(), &uuid).map_err(str::to_string)?;
-    native::go_to(number)
+    go_to_space(&app.state::<DesktopsRuntime>(), &uuid)
 }
 
 #[cfg(test)]
@@ -1231,5 +1352,152 @@ mod tests {
         assert!(state.names.contains_key(&key(UUID_A)));
         assert!(!state.names.contains_key(&key(UUID_B)));
         assert!(read_snapshot(&app.state::<DesktopsRuntime>()).is_some());
+    }
+
+    fn enabled_state() -> DesktopsState {
+        let mut state = DesktopsState::default();
+        state.set_enabled(true);
+        state
+    }
+
+    #[test]
+    fn launcher_rows_list_the_other_user_desktops_when_on_and_available() {
+        let snapshot = snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]);
+        let mut state = enabled_state();
+        state.rename(UUID_B, "Design").unwrap();
+        assert_eq!(
+            launcher_rows(&state, Some(&snapshot)),
+            vec![LauncherRow {
+                uuid: UUID_B.into(),
+                name: "Design".into(),
+                index: 2,
+                reason: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn launcher_rows_are_empty_when_desktops_is_off_or_the_list_is_unavailable() {
+        let snapshot = snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]);
+        assert!(launcher_rows(&DesktopsState::default(), Some(&snapshot)).is_empty());
+        assert!(launcher_rows(&enabled_state(), None).is_empty());
+        let mut unavailable = snapshot.clone();
+        unavailable.available = false;
+        assert!(launcher_rows(&enabled_state(), Some(&unavailable)).is_empty());
+    }
+
+    #[test]
+    fn launcher_rows_leave_out_the_current_desktop_and_full_screen_spaces() {
+        let snapshot = snapshot_with(vec![
+            user(UUID_A, 1, true),
+            fullscreen(UUID_FULL, 2, Some("Keynote")),
+            user(UUID_B, 3, false),
+        ]);
+        let uuids: Vec<String> = launcher_rows(&enabled_state(), Some(&snapshot))
+            .into_iter()
+            .map(|row| row.uuid)
+            .collect();
+        assert_eq!(uuids, vec![UUID_B.to_string()]);
+    }
+
+    #[test]
+    fn launcher_rows_carry_the_reason_go_to_cannot_run() {
+        const UUID_C: &str = "22222222-3333-4444-8555-666666666666";
+        let mut snapshot = snapshot_with(vec![
+            user(UUID_A, 1, true),
+            user(UUID_B, 2, false),
+            user(UUID_C, 10, false),
+        ]);
+        let reasons = |snapshot: &SpaceSnapshot| -> Vec<Option<&'static str>> {
+            launcher_rows(&enabled_state(), Some(snapshot))
+                .iter()
+                .map(|row| row.reason)
+                .collect()
+        };
+        assert_eq!(reasons(&snapshot), vec![None, Some("out_of_range")]);
+        snapshot.shortcuts[1] = ShortcutState::Off;
+        assert_eq!(
+            reasons(&snapshot),
+            vec![Some("shortcut_off"), Some("out_of_range")]
+        );
+        snapshot.shortcuts[1] = ShortcutState::Changed;
+        assert_eq!(
+            reasons(&snapshot),
+            vec![Some("shortcut_changed"), Some("out_of_range")]
+        );
+        // Accessibility is checked before the shortcut, so a missing permission is the reason for every row.
+        snapshot.accessibility = false;
+        assert_eq!(
+            reasons(&snapshot),
+            vec![Some("accessibility"), Some("accessibility")]
+        );
+    }
+
+    #[test]
+    fn go_to_notices_name_the_settings_pane_and_have_no_desktop_name() {
+        assert_eq!(
+            go_to_notice("accessibility").2,
+            Some(ACCESSIBILITY_SETTINGS_URL)
+        );
+        assert_eq!(go_to_notice("shortcut_off").2, Some(KEYBOARD_SETTINGS_URL));
+        assert_eq!(
+            go_to_notice("shortcut_changed").2,
+            Some(KEYBOARD_SETTINGS_URL)
+        );
+        assert_eq!(go_to_notice("out_of_range").2, None);
+        assert_eq!(go_to_notice("fullscreen").2, None);
+        assert_eq!(go_to_notice("unavailable").0, "desktop-unavailable");
+        assert_eq!(go_to_notice("anything-else").0, "desktop-unavailable");
+        for reason in [
+            "accessibility",
+            "shortcut_off",
+            "shortcut_changed",
+            "out_of_range",
+            "fullscreen",
+            "unavailable",
+        ] {
+            let (code, message, _) = go_to_notice(reason);
+            assert!(code.starts_with("desktop-"));
+            assert!(!message.is_empty() && message.chars().count() < 160);
+            assert!(!message.contains("Desktop 1") && !message.contains("Writing"));
+        }
+    }
+
+    #[test]
+    fn the_launcher_reads_no_desktops_state_when_the_runtime_is_not_managed() {
+        let app = tauri::test::mock_app();
+        assert!(launcher_rows_for(app.handle()).is_empty());
+        assert_eq!(
+            launcher_go_to(app.handle(), UUID_B),
+            Err("unavailable".to_string())
+        );
+        assert_eq!(current_name(app.handle()), None);
+    }
+
+    #[test]
+    fn launcher_rows_and_current_name_follow_the_managed_runtime() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::default());
+        accept_snapshot(
+            app.handle(),
+            snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
+        )
+        .unwrap();
+        assert!(launcher_rows_for(app.handle()).is_empty());
+        assert_eq!(current_name(app.handle()), None);
+        change(app.handle(), |state| {
+            state.set_enabled(true);
+            Ok(())
+        })
+        .unwrap();
+        let rows = launcher_rows_for(app.handle());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].uuid, UUID_B);
+        assert_eq!(current_name(app.handle()), Some("Desktop 1".into()));
+        // The test build's native stub never switches.
+        assert_eq!(
+            launcher_go_to(app.handle(), UUID_B),
+            Err("unavailable".to_string())
+        );
     }
 }

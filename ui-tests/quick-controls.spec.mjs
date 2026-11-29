@@ -1,15 +1,15 @@
 import { test, expect } from '@playwright/test';
 
 test('Quick Controls shows the approved tools, tooltips and a single Disable all action', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 860 });
+  await page.setViewportSize({ width: 360, height: 880 });
   await page.goto('/quick-controls.html');
 
   await expect(page.getByRole('heading', { name: 'Quick controls' })).toBeVisible();
   for (const name of ['Speech Coach', 'Listen In', 'Speech to text', 'Window Manager', 'Ergonomics', 'Meeting Recorder']) {
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
-  await expect(page.locator('.quick-control-row input[type="checkbox"]')).toHaveCount(15);
-  await expect(page.getByRole('heading', { name: 'Menu bar stats' })).toBeVisible();
+  await expect(page.locator('.quick-control-row input[type="checkbox"]')).toHaveCount(16);
+  await expect(page.getByRole('heading', { name: 'Menu bar', exact: true })).toBeVisible();
   const groups = await page.locator('.quick-group').evaluateAll(sections => sections.map(section => ({
     heading: section.querySelector('h2').textContent,
     tools: [...section.querySelectorAll('[data-tool]')].map(row => row.dataset.tool),
@@ -17,7 +17,7 @@ test('Quick Controls shows the approved tools, tooltips and a single Disable all
   expect(groups).toEqual([
     { heading: 'Speech', tools: ['speechCoach', 'listenIn', 'speechToText', 'meetingRecorder'] },
     { heading: 'Desktop', tools: ['windowManager', 'clipboardHistory', 'ergonomics'] },
-    { heading: 'Menu bar stats', tools: ['menuCpu', 'menuGpu', 'menuTemperature', 'menuRam', 'menuStorage', 'menuNetwork', 'menuBattery', 'menuBluetooth'] },
+    { heading: 'Menu bar', tools: ['menuCpu', 'menuGpu', 'menuTemperature', 'menuRam', 'menuStorage', 'menuNetwork', 'menuBattery', 'menuBluetooth', 'desktops'] },
   ]);
   for (const name of ['CPU', 'GPU', 'Temperature', 'RAM', 'Storage', 'Network', 'Battery', 'Bluetooth']) {
     await expect(page.getByRole('checkbox', { name: `Show ${name} in the menu bar` })).toBeVisible();
@@ -45,7 +45,10 @@ test('Quick Controls shows the approved tools, tooltips and a single Disable all
   const drawnLabelWidths = await page.locator('.quick-stat-tile .quick-control-copy').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
   expect(drawnLabelWidths.every(width => width <= 1)).toBe(true);
   const popupHeight = await page.locator('#quick-controls').evaluate(element => Math.ceil(element.getBoundingClientRect().height));
-  expect(popupHeight).toBeLessThanOrEqual(836);
+  expect(popupHeight).toBeLessThanOrEqual(856);
+  // Every switch, including Desktops under the tiles, fits without scrolling.
+  const scrolls = await page.locator('#quick-controls').evaluate(element => element.scrollHeight - element.clientHeight);
+  expect(scrolls).toBeLessThanOrEqual(0);
 });
 
 test('Menu bar stats switch one at a time through the app', async ({ page }) => {
@@ -215,4 +218,78 @@ test('Listen In starts solo practice and stays synced with Speech Coach', async 
     { command: 'quick_controls_set_tool', args: { tool: 'listenIn', enabled: true } },
     { command: 'quick_controls_set_tool', args: { tool: 'listenIn', enabled: false } }
   ]);
+});
+
+test('Desktops switch toggles through the app and follows desktop changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = { desktops: false, desktopsCurrent: null, hudPosition: 'top_center' };
+    window.__quickState = state;
+    window.__quickControlCalls = [];
+    window.__desktopsHandlers = [];
+    window.__TAURI__ = {
+      core: { invoke: async (command, args = {}) => {
+        if (command === 'quick_controls_status') return { ...state };
+        if (command === 'quick_controls_set_tool') {
+          window.__quickControlCalls.push(args);
+          state[args.tool] = args.enabled;
+          if (args.tool === 'desktops') state.desktopsCurrent = args.enabled ? 'Writing' : null;
+          return { ...state };
+        }
+        throw new Error(`Unexpected command: ${command}`);
+      } },
+      event: { listen: async (name, handler) => {
+        if (name === 'desktops-changed') window.__desktopsHandlers.push(handler);
+        return () => {};
+      } },
+    };
+  });
+  await page.goto('/quick-controls.html');
+  const desktops = page.getByRole('checkbox', { name: 'Show Desktops in the menu bar' });
+  const row = page.locator('label.quick-control-row[data-tool="desktops"]');
+  await expect(row).toBeVisible();
+  await expect(row.locator('[data-state]')).toHaveText('Off');
+  await expect(desktops).not.toBeChecked();
+  await desktops.check();
+  await expect(desktops).toBeChecked();
+  await expect(row.locator('[data-state]')).toHaveText('On · Writing');
+  await expect(page.getByText('Desktops enabled.')).toBeVisible();
+  // A change in the current desktop re-reads the status and leaves the switch on.
+  await page.evaluate(() => {
+    window.__quickState.desktopsCurrent = 'Design';
+    window.__desktopsHandlers.forEach(handler => handler({ payload: {} }));
+  });
+  await expect(row.locator('[data-state]')).toHaveText('On · Design');
+  await expect(desktops).toBeChecked();
+  await desktops.uncheck();
+  await expect(row.locator('[data-state]')).toHaveText('Off');
+  expect(await page.evaluate(() => window.__quickControlCalls)).toEqual([
+    { tool: 'desktops', enabled: true },
+    { tool: 'desktops', enabled: false },
+  ]);
+  await expect(page.getByRole('button')).toHaveCount(1);
+});
+
+test('Disable all turns Desktops off and the row shows it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = { desktops: true, desktopsCurrent: 'Design', menuCpu: true, hudPosition: 'top_center' };
+    window.__quickControlCalls = [];
+    window.__TAURI__ = { core: { invoke: async (command, args = {}) => {
+      if (command === 'quick_controls_status') return { ...state };
+      if (command === 'quick_controls_disable_all') {
+        state.desktops = false;
+        state.desktopsCurrent = null;
+        state.menuCpu = false;
+        return { ...state };
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    } } };
+  });
+  await page.goto('/quick-controls.html');
+  const desktops = page.getByRole('checkbox', { name: 'Show Desktops in the menu bar' });
+  await expect(desktops).toBeChecked();
+  await expect(page.locator('[data-tool="desktops"] [data-state]')).toHaveText('On · Design');
+  await page.getByRole('button', { name: 'Disable all' }).click();
+  await expect(desktops).not.toBeChecked();
+  await expect(page.locator('[data-tool="desktops"] [data-state]')).toHaveText('Off');
+  await expect(page.getByRole('button')).toHaveCount(1);
 });
