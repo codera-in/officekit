@@ -104,6 +104,19 @@ struct MacOSDesktopsLogicTests {
         require(remappedStates[3] == .changed, "A shortcut with another key code is changed")
         require(remappedStates[4] == .changed, "An enabled shortcut without parameters is changed")
         require(symbolicHotkeyStates(["118": "not a dictionary"])[0] == .off, "A malformed entry is off")
+        // A ⌃N set by hand stores the digit's ASCII code in place of 65535. It still switches, so it is on.
+        let manualDigits: [String: Any] = [
+            "118": ["enabled": true, "value": ["parameters": [49, 18, 262144]]],
+            "119": ["enabled": true, "value": ["parameters": [50, 18, 262144]]],
+            "120": ["enabled": true, "value": ["parameters": [51, 99, 262144]]],
+            "121": ["enabled": true, "value": ["parameters": [52, 21, 1048576]]],
+            "126": ["enabled": true, "value": ["parameters": [57, 25, 262144]]],
+        ]
+        let manualStates = symbolicHotkeyStates(manualDigits)
+        require(manualStates[0] == .on && manualStates[8] == .on, "⌃1 and ⌃9 with the digit's ASCII code are on")
+        require(manualStates[1] == .changed, "An ASCII code that is not the key's digit is changed")
+        require(manualStates[2] == .changed, "An ASCII code with another key code is changed")
+        require(manualStates[3] == .changed, "An ASCII code with another modifier is changed")
 
         // Names.
         require(desktopsNameIsValid("  Writing  "), "A trimmed name of 1 to 32 characters is valid")
@@ -209,6 +222,14 @@ struct MacOSDesktopsLogicTests {
         require(!desktopsNameIsValid(String(repeating: family, count: 5)), "A name over 32 scalars is refused even when its graphemes are few")
         require(desktopsNameIsValid(String(repeating: "🙂", count: 32)), "32 emoji are 32 scalars and allowed")
         require(desktopsNameLength("é") == 1 && desktopsNameLength("e\u{301}") == 2, "The length counts scalars")
+
+        // Owner process IDs: one that does not fit pid_t is refused, so the lookup cannot trap.
+        require(desktopsOwnerPID(42) == 42 && desktopsOwnerPID(Int(Int32.max)) == Int32.max, "A process ID that fits pid_t is kept")
+        require(desktopsOwnerPID(2147483648) == nil && desktopsOwnerPID(-2147483649) == nil, "A process ID outside pid_t is refused")
+
+        // Drawer height: the full height while the list fits, else the visible screen less a margin.
+        require(desktopsDrawerHeight(natural: 400, visibleScreenHeight: 900) == 400, "A drawer that fits keeps its full height")
+        require(desktopsDrawerHeight(natural: 2000, visibleScreenHeight: 900) == 900 - desktopsDrawerScreenMargin, "A tall drawer is capped at the visible screen less the margin")
 
         // The drawer's one notice: Accessibility first, then the shortcuts that are off or changed.
         require(desktopsNotice(accessibility: false, userCount: 3, shortcuts: onStates) == .accessibility, "Missing Accessibility is the one notice")

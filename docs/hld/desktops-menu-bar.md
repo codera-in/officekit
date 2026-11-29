@@ -1,6 +1,6 @@
 # Desktops in the menu bar
 
-Version: 1.0.3 · Review round 1 brings the document in line with the build: the native bridge surface (§5), the click and double-click behaviour of the drawer, the grey "none" colour and violet, the licence gate on the native side, names forgotten only on a complete list and only for a display still listed, the banner that replaces a banner at once (no queue), and the removal of the five `desktops_*` commands that no webview called, 2026-11-29. Earlier: 1.0.2 · Go to and the banner are specified against macOS's global desktop numbering (a Go to uses `globalIndex`, counted across displays when Spaces are shared); the "Report this" link and the two-display confirmation are added to §4, 2026-11-29. Earlier: 1.0.1 · the shortcut state is "on", "off" or "changed", 2026-11-29. 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
+Version: 1.0.4 · CodeRabbit review on PR #11: a ⌃N set by hand is on, recovery copies never replace an earlier one, a display with no desktops does not confirm removals, the drawer scrolls within the screen, and Go to needs an available list, 2026-11-29. Earlier: 1.0.3 · Review round 1 brings the document in line with the build: the native bridge surface (§5), the click and double-click behaviour of the drawer, the grey "none" colour and violet, the licence gate on the native side, names forgotten only on a complete list and only for a display still listed, the banner that replaces a banner at once (no queue), and the removal of the five `desktops_*` commands that no webview called, 2026-11-29. Earlier: 1.0.2 · Go to and the banner are specified against macOS's global desktop numbering (a Go to uses `globalIndex`, counted across displays when Spaces are shared); the "Report this" link and the two-display confirmation are added to §4, 2026-11-29. Earlier: 1.0.1 · the shortcut state is "on", "off" or "changed", 2026-11-29. 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
 
 ## 1. Problem and scope
 
@@ -76,6 +76,8 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
   - An undescribed desktop (nobody has named or coloured it) shows the grey "none" dot, not a colour.
 - **Drawer** (native `NSPopover`, like the stats drawers, 320 pt wide):
   - Desktops are listed per display, under a heading per display when there are several (decision 3), with ⌃N hints in macOS's own numbering.
+  - The drawer is at most the visible height of the screen less 120 pt. A longer list scrolls, so every desktop can be reached; a shorter list keeps its compact height.
+  - When the list becomes unavailable, an open rename ends and the unavailable notice replaces the desktops, so no Go to stays on screen. An ordinary update keeps a rename and its draft text.
   - The current desktop is marked "Current desktop" on a tinted row, and has no Go to.
   - A click on a desktop's name, or on its Go to, goes to that desktop and closes the drawer. This is the approved mock's "clicking a row, or its Go to, switches with ⌃N and closes the drawer".
   - A double-click on the name, or Return on the focused name, renames it inline (1–32 Unicode scalars, trimmed, no control characters, counted the same way in Swift and Rust). A refused save shows "Could not save that name. Try again.".
@@ -94,7 +96,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
 - **Go to.** For desktop N from 1 to 9, it posts ⌃N through `CGEvent`. This needs:
   - Accessibility access (`AXIsProcessTrusted`). When it is missing, the drawer shows one notice with "Open Accessibility settings". Names, colours and the banner still work.
   - The macOS "Switch to Desktop N" shortcut, read from `com.apple.symbolichotkeys` keys 118–126. When a shortcut is off, the notice is titled "Turn on the Switch to Desktop shortcuts" with three numbered steps (Keyboard settings and Keyboard Shortcuts, Mission Control, tick the named shortcuts) and an "Open Keyboard settings" button. If both are missing, only the Accessibility notice shows.
-  - A remapped shortcut (not ⌃N) is reported as "changed".
+  - A ⌃N set by hand stores the digit's ASCII code in place of 65535 (49 for ⌃1). It is on, as the default is. Any other binding (another key, another modifier, another character) is reported as "changed".
   - The drawer's Go to is decided and sent by Swift (`officekit_desktops_go_to`), which checks trust and the shortcut live. The launcher's Go to goes through Rust (`plan_go_to`, then the same Swift call). Both give the same refusal codes.
 - **Launcher.** It shows "Go to desktop: <name>" rows while Desktops is on and the licence is Active:
   - Rows match the name or the words "desktop" and "go".
@@ -144,9 +146,9 @@ Tauri commands: none. The five `desktops_*` commands of 1.0.2 were removed, beca
   - `color` is one of the 8 ids, or empty for "none".
   - `display` is the CoreGraphics display identifier the desktop was on when it was named.
 - Writes are atomic: a unique temporary file (`.desktops-<uuid>.tmp`) is written and synced, then renamed. A failed write removes the temporary file. A save that would exceed 64 KB is refused.
-- A missing file loads the defaults. A file that is unreadable, oversized, corrupt, or from a newer `version`, is renamed to `desktops.json.bad` before the defaults are used, so the next save cannot destroy the only copy.
+- A missing file loads the defaults. A file that is unreadable, oversized, corrupt, or from a newer `version`, is renamed to `desktops.json.bad` before the defaults are used, so the next save cannot destroy the only copy. A later copy takes the first free `desktops.json.bad.N`, so no earlier copy is replaced. A failed rename is reported on stderr and the file stays where it is.
 - On load each entry is validated on its own: a key that is not a UUID is dropped; a name that fails the rules becomes empty (the default name); a colour that is not one of the 8 becomes empty (none); a stored `purple` becomes `violet`.
-- **Forgetting.** A name is forgotten only when all of these hold: the list is complete and available; its UUID is not in the list; and its recorded display is in the list. A truncated list, an unavailable list, an empty list, or a display that is not connected forgets nothing.
+- **Forgetting.** A name is forgotten only when all of these hold: the list is complete and available; its UUID is not in the list; and its recorded display is in the list. A truncated list, an unavailable list, an empty list, or a display that is not connected forgets nothing. A display with no desktops in a complete list is not counted as listed, so the names on it are kept.
 - No window titles or app contents are read or stored.
 
 ## 7. Pitfalls check

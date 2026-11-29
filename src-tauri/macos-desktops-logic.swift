@@ -14,6 +14,8 @@ let desktopsShortcutCount = 9
 let desktopsFirstShortcutKey = 118
 /// Virtual key codes for the digits 1 to 9 on a US layout, as stored in a shortcut's parameters.
 let desktopsDigitKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+/// The ASCII codes of "1" to "9", stored as the character when a shortcut is set by hand.
+let desktopsDigitCharacterCodes = (0..<desktopsShortcutCount).map { 49 + $0 }
 let desktopsNoCharacterParameter = 65535
 let desktopsControlModifierParameter = 262144
 /// Names are 1 to 32 Unicode scalars, the count Rust uses too, and the menu-bar item cuts them at 14.
@@ -181,7 +183,8 @@ func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapsh
 }
 
 /// Reads the nine "Switch to Desktop N" shortcuts from the `AppleSymbolicHotKeys` dictionary.
-/// A missing entry or `enabled` false is off. Enabled with exactly ⌃N is on. Any other binding is changed.
+/// A missing entry or `enabled` false is off. Enabled with ⌃N is on. Any other binding is changed.
+/// macOS stores the default ⌃N with 65535 as the character, and a ⌃N set by hand with the digit's ASCII code.
 func symbolicHotkeyStates(_ plist: Any?) -> [DesktopShortcutState] {
     let hotkeys = plist as? [String: Any]
     return (0..<desktopsShortcutCount).map { position in
@@ -189,13 +192,26 @@ func symbolicHotkeyStates(_ plist: Any?) -> [DesktopShortcutState] {
               (entry["enabled"] as? Bool) == true else { return .off }
         let value = entry["value"] as? [String: Any]
         let parameters = (value?["parameters"] as? [Any])?.compactMap { $0 as? Int }
-        let expected = [
-            desktopsNoCharacterParameter,
-            desktopsDigitKeyCodes[position],
-            desktopsControlModifierParameter,
-        ]
-        return parameters == expected ? .on : .changed
+        let keyAndModifier = [desktopsDigitKeyCodes[position], desktopsControlModifierParameter]
+        let characters = [desktopsNoCharacterParameter, desktopsDigitCharacterCodes[position]]
+        let isControlDigit = characters.contains { parameters == [$0] + keyAndModifier }
+        return isControlDigit ? .on : .changed
     }
+}
+
+/// The owner process ID as `pid_t`, or nil when it does not fit. A value from the private API that does not
+/// fit is an unresolved owner, so the app-name lookup never traps on it.
+func desktopsOwnerPID(_ processID: Int) -> pid_t? {
+    pid_t(exactly: processID)
+}
+
+/// The space the drawer keeps clear at the top and bottom of the visible screen: the menu bar's
+/// popover arrow and the window's edge.
+let desktopsDrawerScreenMargin: CGFloat = 120
+
+/// The popover height for the drawer: its full height when the list fits, else the visible screen less the margin.
+func desktopsDrawerHeight(natural: CGFloat, visibleScreenHeight: CGFloat) -> CGFloat {
+    min(natural, max(visibleScreenHeight - desktopsDrawerScreenMargin, 0))
 }
 
 /// The index of the display the menu-bar item shows: the display whose identifier matches the screen's

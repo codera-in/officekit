@@ -103,7 +103,8 @@ private enum DesktopsAppNames {
 
     static func name(for processID: Int) -> String? {
         if let cached = names[processID] { return cached }
-        guard let resolved = NSRunningApplication(processIdentifier: pid_t(processID))?.localizedName else { return nil }
+        guard let pid = desktopsOwnerPID(processID),
+              let resolved = NSRunningApplication(processIdentifier: pid)?.localizedName else { return nil }
         names[processID] = resolved
         return resolved
     }
@@ -590,6 +591,12 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         pendingColors = [:]
         drawerError = nil
         refreshTitle()
+        // Without a readable list there is no desktop to rename, so an open rename ends and the notice replaces it.
+        // An ordinary update keeps the rename and its draft text.
+        if !next.available {
+            editingUUID = nil
+            carriedName = nil
+        }
         if editingUUID == nil {
             rebuildDrawer()
         }
@@ -707,7 +714,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = controller
-        popover.contentSize = NSSize(width: desktopsDrawerWidth, height: view.fittingSize.height)
+        popover.contentSize = NSSize(width: desktopsDrawerWidth, height: drawerHeight(for: view))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         self.popover = popover
         drawerController = controller
@@ -734,7 +741,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         guard let popover, popover.isShown, let controller = drawerController else { return }
         let view = drawerView()
         controller.view = view
-        popover.contentSize = NSSize(width: desktopsDrawerWidth, height: view.fittingSize.height)
+        popover.contentSize = NSSize(width: desktopsDrawerWidth, height: drawerHeight(for: view))
+    }
+
+    /// The popover height for a drawer: the list's full height, capped to the visible area of the screen
+    /// the menu bar item is on. Past the cap the drawer scrolls (see `wrapDrawer`).
+    private func drawerHeight(for view: NSView) -> CGFloat {
+        let natural = (view as? NSScrollView)?.documentView?.fittingSize.height ?? view.fittingSize.height
+        let visible = (item?.button?.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? natural
+        return desktopsDrawerHeight(natural: natural, visibleScreenHeight: visible)
     }
 
     private func drawerView() -> NSView {
@@ -797,8 +812,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         return wrapDrawer(stack)
     }
 
+    /// The drawer's content in a scroll view, so a list taller than the screen can still be reached.
+    /// The scroll view takes the popover's size; the content keeps its own full height.
     private func wrapDrawer(_ stack: NSStackView) -> NSView {
         let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(stack)
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
         NSLayoutConstraint.activate([
@@ -808,8 +826,20 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             stack.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             container.widthAnchor.constraint(equalToConstant: desktopsDrawerWidth),
         ])
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.documentView = container
+        NSLayoutConstraint.activate([
+            container.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            container.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+        ])
         container.layoutSubtreeIfNeeded()
-        return container
+        return scroll
     }
 
     private func headerRow(title: String, subtitle: String) -> NSView {
@@ -914,6 +944,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     /// Goes to desktop `number` and closes the drawer. A refused switch keeps the drawer open; its notice already says what is missing.
     private func goTo(_ number: Int) {
+        guard model?.available == true else { return }
         if officekitDesktopsGoTo(Int32(number)) == 0 {
             closePopover()
         }

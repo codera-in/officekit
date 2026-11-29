@@ -404,6 +404,11 @@ fn live_spaces(snapshot: &SpaceSnapshot) -> Option<LiveSpaces> {
     let mut spaces = HashMap::new();
     let mut displays = HashSet::new();
     for display in &snapshot.displays {
+        // A display with no desktops in the list is not evidence that its names were removed, so it is
+        // not counted as listed.
+        if display.spaces.is_empty() {
+            continue;
+        }
         displays.insert(display.header.identifier.clone());
         for space in &display.spaces {
             spaces.insert(key(&space.uuid), display.header.identifier.clone());
@@ -1004,9 +1009,24 @@ fn temporary_name() -> String {
     format!(".desktops-{}.tmp", uuid::Uuid::new_v4())
 }
 
-/// Moves an unreadable file aside as `desktops.json.bad`, so the next save cannot destroy the only copy.
+/// Moves an unreadable file aside, so the next save cannot destroy the only copy. The first copy is
+/// `desktops.json.bad`; a later one takes the first free `desktops.json.bad.N`, so no copy is replaced.
+/// A failed move is reported on stderr and the file stays where it is.
 fn set_aside(path: &Path) {
-    let _ = std::fs::rename(path, path.with_file_name(format!("{SETTINGS_FILE}.bad")));
+    const MAX_COPIES: u32 = 100;
+    let aside = (0..MAX_COPIES)
+        .map(|n| match n {
+            0 => path.with_file_name(format!("{SETTINGS_FILE}.bad")),
+            n => path.with_file_name(format!("{SETTINGS_FILE}.bad.{n}")),
+        })
+        .find(|candidate| !candidate.exists());
+    let Some(aside) = aside else {
+        eprintln!("OfficeKit could not set aside the Desktops settings file: no free name");
+        return;
+    };
+    if let Err(error) = std::fs::rename(path, &aside) {
+        eprintln!("OfficeKit could not set aside the Desktops settings file: {error}");
+    }
 }
 
 /// Reads the saved file. A missing file gives the defaults. A file that is unreadable, oversized,
@@ -1526,6 +1546,27 @@ mod tests {
     }
 
     #[test]
+    fn a_later_set_aside_keeps_the_earlier_copy() {
+        let directory = scratch("set-aside-twice");
+        std::fs::write(directory.join(SETTINGS_FILE), "not json").unwrap();
+        assert_eq!(load(&directory), DesktopsState::default());
+        std::fs::write(directory.join(SETTINGS_FILE), "{broken").unwrap();
+        assert_eq!(load(&directory), DesktopsState::default());
+        let copy = |name: &str| std::fs::read_to_string(directory.join(name)).unwrap();
+        assert_eq!(
+            copy(&format!("{SETTINGS_FILE}.bad")),
+            "not json",
+            "the first copy is not replaced"
+        );
+        assert_eq!(
+            copy(&format!("{SETTINGS_FILE}.bad.1")),
+            "{broken",
+            "the second copy gets a fresh name"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
     fn bad_entries_in_the_file_are_reset_one_by_one() {
         let directory = scratch("bad-entries");
         std::fs::write(
@@ -1732,6 +1773,38 @@ mod tests {
         assert!(forget(&mut state, &removed));
         assert!(state.names.contains_key(&key(UUID_A)));
         assert!(!state.names.contains_key(&key(UUID_B)));
+    }
+
+    #[test]
+    fn a_display_with_an_empty_list_keeps_its_names() {
+        // A complete list can carry a display with no desktops at all. That display is not evidence
+        // that its names were removed.
+        let mut state = DesktopsState::default();
+        state.rename(UUID_B, "Mail").unwrap();
+        state.remember_display(UUID_B, DISPLAY_TWO);
+        let snapshot = SpaceSnapshot {
+            displays: vec![
+                Display {
+                    header: DisplayHeader {
+                        id: "display-1".into(),
+                        name: "Built-in".into(),
+                        identifier: DISPLAY_ONE.into(),
+                    },
+                    spaces: vec![user(UUID_A, 1, true)],
+                },
+                Display {
+                    header: DisplayHeader {
+                        id: "display-2".into(),
+                        name: "External".into(),
+                        identifier: DISPLAY_TWO.into(),
+                    },
+                    spaces: Vec::new(),
+                },
+            ],
+            ..snapshot_with(Vec::new())
+        };
+        assert!(!forget(&mut state, &snapshot));
+        assert!(state.names.contains_key(&key(UUID_B)));
     }
 
     #[test]

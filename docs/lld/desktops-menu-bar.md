@@ -1,6 +1,6 @@
 # Desktops in the menu bar — LLD
 
-Version: 1.0.1 · 2026-11-29 · Build plan for `docs/hld/desktops-menu-bar.md` (1.0.3), acceptance DK-1 … DK-8. Review round 1 changed the build where the 1.0.0 plan named something that was not built: no Tauri commands and no `desktops-changed` event (the drawer is native, and Quick controls polls its status), no banner queue (a switch replaces the banner), the licence gate on the native side, and the Swift logic in `macos-desktops-logic.swift` with its runner `scripts/run-macos-desktops-tests.mjs`. Each slice was one checkpoint commit and left `npm test` and `cargo test` green.
+Version: 1.0.2 · 2026-11-29 · Build plan for `docs/hld/desktops-menu-bar.md` (1.0.4), acceptance DK-1 … DK-8. Review round 1 changed the build where the 1.0.0 plan named something that was not built: no Tauri commands and no `desktops-changed` event (the drawer is native, and Quick controls polls its status), no banner queue (a switch replaces the banner), the licence gate on the native side, and the Swift logic in `macos-desktops-logic.swift` with its runner `scripts/run-macos-desktops-tests.mjs`. Each slice was one checkpoint commit and left `npm test` and `cargo test` green.
 
 ## Slice 1 — Rust state and launcher (DK-1, DK-3, DK-7)
 
@@ -15,7 +15,7 @@ Version: 1.0.1 · 2026-11-29 · Build plan for `docs/hld/desktops-menu-bar.md` (
   - Caps: 128 named desktops, 64 KB file, 64 KB native payloads.
 - **Save and load**
   - Atomic save: a unique temporary file, `sync_all`, then rename; a failed write removes the temporary file.
-  - A bad or newer file is renamed to `desktops.json.bad` before the defaults load.
+  - A bad or newer file is renamed to `desktops.json.bad` before the defaults load; a later one takes the first free `desktops.json.bad.N`.
 - **Commands:** none. The drawer's rename, colour and banner changes arrive from Swift as callbacks; the Quick controls switch uses `quick_controls_set_tool` (`desktops`), and its status is read through `quick_controls_status`.
 - **Quick controls (`lib.rs`)**
   - `QuickControlsSnapshot` carries `desktops` and `desktopsCurrent`.

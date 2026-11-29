@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-11-29 | docs/hld/desktops-menu-bar.md | 1.0.3 → 1.0.4 | CodeRabbit review on PR #11: ⌃N set by hand (ASCII digit) is on; the drawer scrolls within the screen; Go to and rename end when the list is unavailable; recovery copies get fresh `.bad.N` names; a display with no desktops does not confirm removals. |
+| 2026-11-29 | docs/lld/desktops-menu-bar.md | 1.0.1 → 1.0.2 | CodeRabbit review on PR #11: recovery copy names and the new shortcut and drawer-height helpers in the build plan. |
 | 2026-11-29 | docs/TESTING.md | 1.12.424 → 1.12.425 | Desktops review round 1: checklist 13 quotes decision 5 and says how it is met, the banner-queue claim is removed (a switch replaces the banner), items 15–18 added (rename refusals and restart, colour and keyboard, Mission Control removal, banner switch and button count); the Playwright row no longer names `desktops-changed`. |
 | 2026-11-29 | docs/PRD.md | 1.0.45 → 1.0.46 | Desktops acceptance: decision 5 quoted as the owner gave it, with how it is met (the whole Quick controls panel is locked, as for the other paid switches). |
 | 2026-11-29 | DESIGN_SYSTEM.md | 1.9.27 → 1.9.28 | Desktops review round 1: a click on a name or Go to switches and closes the drawer, double-click or Return renames, the grey "none" dot for unnamed desktops, violet (was purple) everywhere, keyboard and VoiceOver controls, the shortcut notice's three steps, and the licence rule. |
