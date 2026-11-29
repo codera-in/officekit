@@ -485,6 +485,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     var reportCallback: DesktopsReportCallback?
 
     private var item: NSStatusItem?
+    /// True from `start` until `stop`. A delayed re-read checks it, so nothing is read or pushed after stop.
+    private var running = false
     /// The CGS display identifiers from the last read, in the order Rust's model lists the displays.
     private var displayIdentifiers: [String] = []
     /// The current space's UUID per display identifier at the last read. A change between reads is a switch.
@@ -511,6 +513,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     // MARK: Lifecycle
 
     func start() {
+        running = true
         if item == nil {
             let created = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             created.button?.target = self
@@ -532,6 +535,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     func stop() {
+        running = false
         closePopover()
         if let spaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
@@ -581,7 +585,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         sendReport()
         // macOS can report the new space late, so a second read follows shortly after.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.sendReport()
+            guard let self = self, self.running else { return }
+            self.sendReport()
         }
     }
 
@@ -589,7 +594,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// Rust pushes synchronously on the main thread, so the model is current when the banners are decided.
     /// Nothing is read or sent once the item has been stopped.
     private func sendReport() {
-        guard item != nil, let changeCallback else { return }
+        guard running, item != nil, let changeCallback else { return }
         let report = DesktopsReader.report(accessibility: accessibility, shortcuts: shortcuts)
         let displays = report.available ? report.displays : []
         displayIdentifiers = displays.map(\.identifier)

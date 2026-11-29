@@ -96,8 +96,8 @@ pub struct Space {
     pub global_index: u32,
     pub kind: SpaceKind,
     pub current: bool,
-    /// The app that owns a full-screen space. Native code sends it, and it is not a field of the
-    /// status; it becomes the space's name in `default_name`, which is what the webviews show.
+    /// The app that owns a full-screen space. The field itself is not serialised, but `default_name`
+    /// copies it into the space's name, and that name is what the webviews and the drawer show.
     #[serde(skip_serializing)]
     pub app_name: Option<String>,
 }
@@ -738,7 +738,26 @@ mod native {
 
     /// Returns 0 when the model was accepted, as the macOS side does.
     pub fn update(_model_json: &str) -> i32 {
+        #[cfg(test)]
+        {
+            // A test can make a newer publish land during this push. The push is recorded after the hook
+            // runs, so a push that finishes last is the one the native side keeps.
+            let hook = DURING_PUSH.with(|slot| slot.borrow_mut().take());
+            if let Some(hook) = hook {
+                hook();
+            }
+            PUSHED.with(|pushed| pushed.borrow_mut().push(_model_json.to_string()));
+        }
         0
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// Every model pushed on this thread, in the order the native side would finish applying them.
+        pub static PUSHED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// Runs once, during the next push.
+        pub static DURING_PUSH: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
     }
 
     pub fn refresh() {}
@@ -1130,7 +1149,7 @@ fn change<R: Runtime>(
 /// into Rust on the main thread. Returns whether the status changed.
 fn publish<R: Runtime>(app: &AppHandle<R>) -> bool {
     let runtime = app.state::<DesktopsRuntime>();
-    let next = {
+    let mut next = {
         let mut last = runtime
             .published
             .lock()
@@ -1142,27 +1161,32 @@ fn publish<R: Runtime>(app: &AppHandle<R>) -> bool {
         *last = Some(next.clone());
         next
     };
-    if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
-        return true;
+    // The push runs without the lock, because native code may call back into Rust on the main thread.
+    // A status stored while a push is in flight is pushed after it, so native code always ends on the
+    // last status, even when the older push lands last.
+    loop {
+        if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
+            return true;
+        }
+        let pushed = serde_json::to_string(&next)
+            .ok()
+            .filter(|json| json.len() <= MAX_NATIVE_PAYLOAD_BYTES)
+            .is_some_and(|json| native::update(&json) == 0);
+        if !pushed {
+            // Native code does not have this model, so the next publish sends it again.
+            forget_published(app);
+            return true;
+        }
+        let latest = runtime
+            .published
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match latest {
+            Some(latest) if latest != next => next = latest,
+            _ => return true,
+        }
     }
-    // A newer publish has its own push, so an older one that lost the race is skipped.
-    let still_latest = runtime
-        .published
-        .lock()
-        .map(|last| last.as_ref() == Some(&next))
-        .unwrap_or(false);
-    if !still_latest {
-        return true;
-    }
-    let pushed = serde_json::to_string(&next)
-        .ok()
-        .filter(|json| json.len() <= MAX_NATIVE_PAYLOAD_BYTES)
-        .is_some_and(|json| native::update(&json) == 0);
-    if !pushed {
-        // Native code does not have this model, so the next publish sends it again.
-        forget_published(app);
-    }
-    true
 }
 
 /// Forgets the last published status, so the next publish sends the model again. Used when the
@@ -1251,6 +1275,10 @@ pub fn accept_snapshot<R: Runtime>(
     snapshot: SpaceSnapshot,
 ) -> Result<(), String> {
     let runtime = app.state::<DesktopsRuntime>();
+    // A read that arrives after the switch went off, or without a licence, is a delayed one: it is ignored.
+    if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
+        return Ok(());
+    }
     let snapshot = sanitize_snapshot(snapshot);
     let live = live_spaces(&snapshot);
     let forgets = live.as_ref().is_some_and(|live| {
@@ -1372,6 +1400,13 @@ mod tests {
         let mut state = DesktopsState::default();
         state.set_enabled(true);
         state
+    }
+
+    /// A licensed runtime with the switch on, as a managed app has once the user turns Desktops on.
+    fn enabled_runtime() -> DesktopsRuntime {
+        let runtime = DesktopsRuntime::unlocked();
+        *runtime.state.lock().unwrap() = enabled_state();
+        runtime
     }
 
     #[test]
@@ -1596,7 +1631,7 @@ mod tests {
     #[test]
     fn a_rename_or_colour_that_the_command_path_refuses_changes_nothing() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::unlocked());
+        app.manage(enabled_runtime());
         let handle = app.handle();
         accept_snapshot(
             handle,
@@ -1898,7 +1933,7 @@ mod tests {
     #[test]
     fn the_status_is_published_only_when_it_changed() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::unlocked());
+        app.manage(enabled_runtime());
         let handle = app.handle();
         accept_snapshot(handle, snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
         assert!(!publish(handle), "the same status is not published again");
@@ -2030,7 +2065,7 @@ mod tests {
     #[test]
     fn a_stored_snapshot_that_drops_a_name_is_forgotten_by_accept_snapshot() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::unlocked());
+        app.manage(enabled_runtime());
         change(app.handle(), |state| {
             state.rename(UUID_A, "Writing")?;
             state.remember_display(UUID_A, DISPLAY_ONE);
@@ -2049,7 +2084,7 @@ mod tests {
     #[test]
     fn a_new_snapshot_is_published_even_when_the_forget_cannot_be_saved() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::unlocked());
+        app.manage(enabled_runtime());
         let runtime = app.state::<DesktopsRuntime>();
         *runtime.directory.lock().unwrap() = Some(PathBuf::from("/nonexistent/officekit-desktops"));
         change(app.handle(), |state| {
@@ -2060,7 +2095,7 @@ mod tests {
         .unwrap_err();
         // The save of the rename fails too, so set the name in memory and drop the directory again.
         *runtime.state.lock().unwrap() = {
-            let mut state = DesktopsState::default();
+            let mut state = enabled_state();
             state.rename(UUID_B, "Mail").unwrap();
             state.remember_display(UUID_B, DISPLAY_ONE);
             state
@@ -2069,6 +2104,63 @@ mod tests {
         assert!(result.is_err(), "the forget could not be saved");
         assert!(!publish(app.handle()), "the snapshot was published already");
         assert!(read_state(&runtime).names.contains_key(&key(UUID_B)));
+    }
+
+    #[test]
+    fn an_invalid_uuid_in_the_list_is_dropped_and_the_list_is_incomplete() {
+        let sanitized = sanitize_snapshot(snapshot_with(vec![
+            user("not-a-uuid", 1, true),
+            user(UUID_A, 2, false),
+        ]));
+        let spaces = &sanitized.displays[0].spaces;
+        assert_eq!(spaces.len(), 1, "only the valid space is kept");
+        assert_eq!(spaces[0].uuid, UUID_A);
+        assert!(
+            !sanitized.complete,
+            "a dropped space makes the list incomplete"
+        );
+    }
+
+    #[test]
+    fn a_delayed_snapshot_after_the_switch_goes_off_is_ignored() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        set_enabled(app.handle(), true).unwrap();
+        set_enabled(app.handle(), false).unwrap();
+        accept_snapshot(app.handle(), snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
+        assert!(read_snapshot(&app.state::<DesktopsRuntime>()).is_none());
+        assert!(status(app.handle()).displays.is_empty());
+    }
+
+    #[test]
+    fn a_status_stored_while_a_push_is_in_flight_is_pushed_last() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        change(app.handle(), |state| {
+            state.set_enabled(true);
+            Ok(())
+        })
+        .unwrap();
+        // While the first push is in flight, another publish stores and pushes a newer status.
+        let handle = app.handle().clone();
+        native::DURING_PUSH.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                change(&handle, |state| {
+                    state.set_banner(false);
+                    Ok(())
+                })
+                .unwrap();
+            }));
+        });
+        native::PUSHED.with(|pushed| pushed.borrow_mut().clear());
+        accept_snapshot(app.handle(), snapshot_with(vec![user(UUID_A, 1, true)])).unwrap();
+        let newest = serde_json::to_string(&status(app.handle())).unwrap();
+        let pushed = native::PUSHED.with(|pushed| pushed.borrow().clone());
+        assert_eq!(
+            pushed.last(),
+            Some(&newest),
+            "the native side must end on the newest status, pushes: {pushed:?}"
+        );
     }
 
     #[test]
@@ -2311,6 +2403,7 @@ mod tests {
     fn launcher_rows_and_current_name_follow_the_managed_runtime() {
         let app = tauri::test::mock_app();
         app.manage(DesktopsRuntime::unlocked());
+        // While the switch is off, a list is ignored: there are no rows and no current name.
         accept_snapshot(
             app.handle(),
             snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
@@ -2318,10 +2411,11 @@ mod tests {
         .unwrap();
         assert!(launcher_rows_for(app.handle()).is_empty());
         assert_eq!(current_name(app.handle()), None);
-        change(app.handle(), |state| {
-            state.set_enabled(true);
-            Ok(())
-        })
+        set_enabled(app.handle(), true).unwrap();
+        accept_snapshot(
+            app.handle(),
+            snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
+        )
         .unwrap();
         let rows = launcher_rows_for(app.handle());
         assert_eq!(rows.len(), 1);
