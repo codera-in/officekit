@@ -15,6 +15,10 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
     if window == "coach-workspace" {
         return false;
     }
+    // Desktops names, colours and Go to belong to the main window and the Quick controls switch (DK-7).
+    if command.starts_with("desktops_") {
+        return window == "main" || window == "quick-controls";
+    }
     // The page that samples the numbers owns the menu bar; Quick controls changes it through its own command.
     // Restore from Trash commands are used only by the main window's Files screen (DEVOPS-2).
     if command.starts_with("menu_stats_")
@@ -63,6 +67,29 @@ mod tests {
             assert!(command_allowed("main", command, "production"));
             for window in ["quick-controls", "ergonomics", "coach-workspace"] {
                 assert!(!command_allowed(window, command, "production"));
+            }
+        }
+    }
+
+    #[test]
+    fn desktops_commands_belong_to_the_main_window_and_quick_controls_only() {
+        for command in [
+            "desktops_status",
+            "desktops_rename",
+            "desktops_set_color",
+            "desktops_set_banner",
+            "desktops_go_to",
+        ] {
+            assert!(command_allowed("main", command, "production"), "{command}");
+            assert!(
+                command_allowed("quick-controls", command, "production"),
+                "{command}"
+            );
+            for window in ["ergonomics", "coach-workspace", "other"] {
+                assert!(
+                    !command_allowed(window, command, "development"),
+                    "{command}"
+                );
             }
         }
     }

@@ -282,6 +282,7 @@ mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
 mod crash_restart;
+mod desktops;
 mod dictation;
 mod dictation_quality;
 mod ergonomics;
@@ -3819,6 +3820,8 @@ struct QuickControlsSnapshot {
     menu_temperature: bool,
     menu_battery: bool,
     menu_bluetooth: bool,
+    /// The Desktops menu-bar item (DK-1); off by default.
+    desktops: bool,
     /// False on a desktop Mac, so the panel leaves out the Battery switch.
     has_battery: bool,
     hud_position: speech_coach::CoachPlacement,
@@ -3894,6 +3897,7 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
         menu_temperature: menu.temperature,
         menu_battery: menu.battery,
         menu_bluetooth: menu.bluetooth,
+        desktops: desktops::enabled(app),
         has_battery: has_internal_battery(),
         hud_position: coach.settings.placement,
     })
@@ -4008,6 +4012,7 @@ async fn quick_controls_set_tool(
         | "menuBattery" | "menuBluetooth" => {
             menu_stats::set_stat(&app, &tool, enabled)?;
         }
+        "desktops" => desktops::set_enabled(&app, enabled)?,
         _ => return Err("Choose a supported OfficeKit tool".into()),
     }
     quick_controls_snapshot(&app)
@@ -4060,6 +4065,9 @@ async fn quick_controls_disable_all(
     }
     if let Err(error) = menu_stats::disable_all(&app) {
         failures.push(format!("menu bar stats: {error}"));
+    }
+    if let Err(error) = desktops::disable(&app) {
+        failures.push(format!("desktops: {error}"));
     }
     if failures.is_empty() {
         quick_controls_snapshot(&app)
@@ -5907,6 +5915,8 @@ pub fn run() {
         app.manage(global_desktop::GlobalDesktopRuntime::default());
         app.manage(menu_stats::MenuStatsRuntime::default());
         menu_stats::restore(app.handle());
+        app.manage(desktops::DesktopsRuntime::default());
+        desktops::restore(app.handle());
         app.manage(app_settings::AppSettingsRuntime::default());
         app_settings::restore(app.handle());
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
@@ -6126,6 +6136,11 @@ pub fn run() {
                 workspace_native::menu_drawers_remove,
                 menu_stats::menu_stats_status,
                 menu_stats::menu_stats_adopt_legacy,
+                desktops::desktops_status,
+                desktops::desktops_rename,
+                desktops::desktops_set_color,
+                desktops::desktops_set_banner,
+                desktops::desktops_go_to,
                 system_sensors::system_sensor_metrics,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
@@ -6271,6 +6286,11 @@ pub fn run() {
                 workspace_native::menu_drawers_remove,
                 menu_stats::menu_stats_status,
                 menu_stats::menu_stats_adopt_legacy,
+                desktops::desktops_status,
+                desktops::desktops_rename,
+                desktops::desktops_set_color,
+                desktops::desktops_set_banner,
+                desktops::desktops_go_to,
                 system_sensors::system_sensor_metrics,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,

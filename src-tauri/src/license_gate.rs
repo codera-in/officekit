@@ -709,6 +709,11 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("finder_open_in_set", Paid),
     ("menu_stats_status", Paid),
     ("menu_stats_adopt_legacy", Paid),
+    ("desktops_status", Paid),
+    ("desktops_rename", Paid),
+    ("desktops_set_color", Paid),
+    ("desktops_set_banner", Paid),
+    ("desktops_go_to", Paid),
     ("system_sensor_metrics", Paid),
     ("system_hardware_metrics", Paid),
     ("trash_restore_confirm", Paid),
@@ -2074,6 +2079,11 @@ mod tests {
             "capture_bar_settings_save",
             "capture_bar_screenshot_folder",
             "capture_bar_owns_clipboard",
+            "desktops_status",
+            "desktops_rename",
+            "desktops_set_color",
+            "desktops_set_banner",
+            "desktops_go_to",
         ] {
             assert_eq!(class_of(command), Some(Paid), "{command}");
         }
