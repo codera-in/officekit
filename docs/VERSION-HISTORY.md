@@ -1,6 +1,9 @@
 # Version history
 
 | 2026-11-30 | API-CONTRACT.md | 1.100.1 → 1.101.0 | Reminder companion click areas: `ergonomics_companion_hit_areas` (companion only, Paid) reports up to eight rectangles so clicks pass through the transparent area, 2026-11-30. |
+| 2026-11-30 | .claude/se-rules/conventions.md | new → 1.0.0 | Add the repo rules for the open-source client, tracked in git. |
+| 2026-11-30 | .claude/se-rules/rules.json | new → 1.0.0 | Add the review and hook settings for the open-source client. |
+| 2026-11-30 | .claude/se-rules/*.md | new → 1.0.0 | Add rest, dto, versioning, debug, typesafe and persona rules. |
 | 2026-11-30 | docs/hld/desktops-menu-bar.md | 1.0.9 → 1.0.10 | Start guard: a recovery whose save fails still starts nothing and keeps the mark; overlapping starts share the mark through a count. |
 | 2026-11-30 | docs/hld/desktops-menu-bar.md | 1.0.8 → 1.0.9 | Start guard: a native start that ended the process turns Desktops off at the next launch (owner, 2026-11-30: "fix it here"). |
 | 2026-11-30 | docs/ARCHITECTURE.md | 1.2.4 → 1.2.5 | Desktops consequences: the start guard keeps a changed private signature from ending the app at every launch. |
