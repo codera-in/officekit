@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-30 | docs/hld/desktops-menu-bar.md | 1.0.9 → 1.0.10 | Start guard: a recovery whose save fails still starts nothing and keeps the mark; overlapping starts share the mark through a count. |
 | 2026-11-30 | docs/hld/desktops-menu-bar.md | 1.0.8 → 1.0.9 | Start guard: a native start that ended the process turns Desktops off at the next launch (owner, 2026-11-30: "fix it here"). |
 | 2026-11-30 | docs/ARCHITECTURE.md | 1.2.4 → 1.2.5 | Desktops consequences: the start guard keeps a changed private signature from ending the app at every launch. |
 | 2026-11-30 | docs/TESTING.md | 1.12.426 → 1.12.427 | Desktops checklist 19: the start guard. |

@@ -190,6 +190,9 @@ pub struct DesktopsRuntime {
     published: Mutex<Option<DesktopsStatus>>,
     /// Held for the length of one change, so two saves never each write a copy missing the other's edit.
     commit: Mutex<()>,
+    /// How many native starts are in progress. The start mark is written when it rises from zero and
+    /// removed when it returns to zero, so overlapping starts share one mark safely.
+    starting: Mutex<usize>,
     licensed: Licensed,
 }
 
@@ -208,6 +211,7 @@ impl DesktopsRuntime {
             snapshot: Mutex::default(),
             published: Mutex::default(),
             commit: Mutex::default(),
+            starting: Mutex::default(),
             licensed,
         }
     }
@@ -1211,16 +1215,53 @@ fn recover_unfinished_start<R: Runtime>(app: &AppHandle<R>) -> bool {
     };
     drop(runtime);
     // The switch is saved off before the mark goes, so a failed save leaves the mark for the next launch.
-    if change(app, |state| {
+    let saved = change(app, |state| {
         state.set_enabled(false);
         Ok(())
     })
-    .is_err()
-    {
-        return false;
+    .is_ok();
+    if saved {
+        let _ = std::fs::remove_file(&mark);
+    } else {
+        // Nothing starts at this launch even so: the switch is turned off in memory.
+        let runtime = app.state::<DesktopsRuntime>();
+        let mut state = match runtime.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state.set_enabled(false);
     }
-    let _ = std::fs::remove_file(&mark);
     true
+}
+
+/// Counts a native start in. The first one in writes the start mark. Fail-open: without a writable
+/// folder the start goes ahead unguarded.
+fn begin_start(runtime: &DesktopsRuntime) {
+    let mut starting = match runtime.starting.lock() {
+        Ok(starting) => starting,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if *starting == 0 {
+        if let Some(mark) = start_mark(runtime) {
+            let _ = std::fs::write(mark, b"");
+        }
+    }
+    *starting += 1;
+}
+
+/// Counts a native start out. The last one out removes the start mark: every start's read ran without
+/// ending the process.
+fn end_start(runtime: &DesktopsRuntime) {
+    let mut starting = match runtime.starting.lock() {
+        Ok(starting) => starting,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *starting = starting.saturating_sub(1);
+    if *starting == 0 {
+        if let Some(mark) = start_mark(runtime) {
+            let _ = std::fs::remove_file(mark);
+        }
+    }
 }
 
 /// Starts or stops native code to match the saved switch and the licence. Every start goes through here.
@@ -1231,16 +1272,10 @@ fn reconcile_native<R: Runtime>(app: &AppHandle<R>) {
     let runtime = app.state::<DesktopsRuntime>();
     let should_run = || native_should_run(&read_state(&runtime), runtime.is_licensed());
     if should_run() {
-        // Fail-open: without a writable folder the start goes ahead unguarded.
-        let mark = start_mark(&runtime);
-        if let Some(mark) = mark.as_ref() {
-            let _ = std::fs::write(mark, b"");
-        }
+        begin_start(&runtime);
         native::start(app);
-        // The first read ran inside the start without ending the process.
-        if let Some(mark) = mark.as_ref() {
-            let _ = std::fs::remove_file(mark);
-        }
+        // The start's read ran without ending the process.
+        end_start(&runtime);
         if should_run() {
             return;
         }
@@ -2227,6 +2262,45 @@ mod tests {
         native::STARTS.with(|starts| *starts.borrow_mut() = 0);
         reconcile_native(app.handle());
         assert_eq!(native::STARTS.with(|starts| *starts.borrow()), 0);
+    }
+
+    #[test]
+    fn a_recovery_whose_save_fails_still_starts_nothing_and_keeps_the_mark() {
+        use std::os::unix::fs::PermissionsExt;
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let directory = scratch("unfinished-start-unsaved");
+        let runtime = app.state::<DesktopsRuntime>();
+        *runtime.directory.lock().unwrap() = Some(directory.clone());
+        std::fs::write(directory.join(START_MARK_FILE), b"").unwrap();
+        // A read-only folder: the save of the switch fails.
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let recovered = recover_unfinished_start(app.handle());
+        native::STARTS.with(|starts| *starts.borrow_mut() = 0);
+        reconcile_native(app.handle());
+        let starts = native::STARTS.with(|starts| *starts.borrow());
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(recovered);
+        assert!(!read_state(&runtime).enabled, "the switch is off in memory");
+        assert_eq!(starts, 0, "native code does not start at this launch");
+        assert!(
+            directory.join(START_MARK_FILE).exists(),
+            "the mark stays, so the next launch recovers again"
+        );
+    }
+
+    #[test]
+    fn overlapping_starts_keep_the_mark_until_the_last_one_ends() {
+        let runtime = DesktopsRuntime::unlocked();
+        let directory = scratch("overlapping-starts");
+        *runtime.directory.lock().unwrap() = Some(directory.clone());
+        let mark = directory.join(START_MARK_FILE);
+        begin_start(&runtime);
+        begin_start(&runtime);
+        end_start(&runtime);
+        assert!(mark.exists(), "the second start is still reading");
+        end_start(&runtime);
+        assert!(!mark.exists(), "the last start out removes it");
     }
 
     #[test]
