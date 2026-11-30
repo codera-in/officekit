@@ -510,7 +510,10 @@
 /* A switch between sections of one screen; only the chosen section is shown. */
 .ok-segmented { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--ok-control-line); border-radius: var(--ok-radius-control); }
 .ok-app .ok-segmented button { border-radius: 8px; font-weight: 600; color: var(--ok-text-muted, inherit); }
-.ok-app .ok-segmented button[aria-selected="true"] { background: var(--ok-accent-wash, rgba(255, 255, 255, 0.14)); color: var(--color-primary); }
+.ok-app .ok-segmented button[aria-selected="true"], .ok-app .ok-segmented button[aria-pressed="true"] { background: var(--ok-accent-wash, rgba(255, 255, 255, 0.14)); color: var(--color-primary); }
+/* Capture bar corner picker: a segmented control whose options are not counted as buttons. */
+.ok-capture-bar .ok-segmented button:disabled { opacity: .45; cursor: not-allowed; }
+.ok-capture-bar .ok-gs-row.is-off { opacity: .55; }
 .ok-app [data-network-panel][hidden] { display: none !important; }
 .ok-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 .ok-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--ok-surface); color: var(--ok-text); font-size: 13px; font-weight: 600; }

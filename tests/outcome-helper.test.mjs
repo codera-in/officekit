@@ -107,7 +107,7 @@ test('a license_required rejection never becomes text, a toast or a popup', () =
 test('the reminders tool stays quiet when a locked app rejects its native commands', () => {
   const ergonomics = readFileSync(new URL('../assets/officekit-ergonomics.js', import.meta.url), 'utf8');
   assert.match(ergonomics, /isLicenseRequired\?\.\(error\)\) message\('Could not complete that action\.'/);
-  assert.match(ergonomics, /isLicenseRequired\?\.\(error\)\) message\('Could not connect to desktop reminders/);
+  assert.match(ergonomics, /isLicenseRequired\?\.\(error\)\) backgroundError\('Could not connect to desktop reminders/);
 });
 
 test('Media toolkit run and cancel report through the outcome slot with a state, not bare text', () => {

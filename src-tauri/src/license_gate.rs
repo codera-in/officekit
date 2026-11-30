@@ -665,6 +665,11 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // native helpers that open the system settings pane and the speed-test page are paid too.
     ("open_network_settings", Paid),
     ("open_cloudflare_speed_test", Paid),
+    // The in-app update dialog (it is only reachable once the app is unlocked).
+    ("update_download_start", Paid),
+    ("update_download_status", Paid),
+    ("update_download_cancel", Paid),
+    ("update_installer_open", Paid),
     // Added on main after the licence work was written; all belong to paid features.
     ("coach_workspace_clear", Paid),
     ("coach_workspace_open_apple_intelligence", Paid),
@@ -687,6 +692,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("ergonomics_get_state", Paid),
     ("ergonomics_update_settings", Paid),
     ("ergonomics_reminder_action", Paid),
+    ("ergonomics_companion_hit_areas", Paid),
     ("ergonomics_preview", Paid),
     ("ergonomics_motion_action", Paid),
     ("ergonomics_calendar_action", Paid),
@@ -758,6 +764,10 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("global_desktop_default_shortcuts", Paid),
     ("screenshot_shortcut_configure", Paid),
     ("screenshot_capture", Paid),
+    ("capture_bar_settings", Paid),
+    ("capture_bar_settings_save", Paid),
+    ("capture_bar_screenshot_folder", Paid),
+    ("capture_bar_owns_clipboard", Paid),
     // Dictation and meetings.
     ("dictation_model_status", Paid),
     ("dictation_model_inventory", Paid),
@@ -805,6 +815,12 @@ pub fn class_of(command: &str) -> Option<CommandClass> {
         .map(|(_, class)| *class)
 }
 
+/// Source-build switch for contributors: `OFFICEKIT_DEV_UNLOCK=1` skips the licence gate. It is
+/// compiled to `false` in release builds (no `debug_assertions`), so a shipped app ignores it.
+pub fn dev_unlock_enabled(value: Option<&str>) -> bool {
+    cfg!(debug_assertions) && value == Some("1")
+}
+
 /// Decision for one webview invoke: exempt commands pass, paid commands need an Active licence,
 /// and an unclassified command is denied (fail closed).
 pub fn command_guard(
@@ -821,6 +837,15 @@ pub fn command_guard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_unlock_needs_the_exact_value_1_and_a_debug_build() {
+        assert!(!dev_unlock_enabled(None));
+        for value in ["", "0", "true", " 1", "1 ", "yes"] {
+            assert!(!dev_unlock_enabled(Some(value)), "{value:?}");
+        }
+        assert_eq!(dev_unlock_enabled(Some("1")), cfg!(debug_assertions));
+    }
     use crate::license_client::{LicenseClientError, StoredLicenseReceipt};
     use std::cell::RefCell;
     use std::collections::BTreeSet;
@@ -1881,6 +1906,7 @@ mod tests {
             "ergonomics_get_state",
             "ergonomics_update_settings",
             "ergonomics_reminder_action",
+            "ergonomics_companion_hit_areas",
             "ergonomics_preview",
             "ergonomics_motion_action",
             "ergonomics_calendar_action",
@@ -1892,15 +1918,20 @@ mod tests {
     // ----- command classification -----------------------------------------
 
     fn source_files() -> Vec<(String, String)> {
-        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // Walks module folders too (e.g. `src/capture_bar/`), so no command escapes the table.
+        let mut pending = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(directory).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "rs") {
-                files.push((
-                    path.file_name().unwrap().to_string_lossy().into_owned(),
-                    std::fs::read_to_string(&path).unwrap(),
-                ));
+        while let Some(directory) = pending.pop() {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    files.push((
+                        path.file_name().unwrap().to_string_lossy().into_owned(),
+                        std::fs::read_to_string(&path).unwrap(),
+                    ));
+                }
             }
         }
         files
@@ -2041,6 +2072,10 @@ mod tests {
             "file_selection_open",
             "dictation_capture_start",
             "screenshot_capture",
+            "capture_bar_settings",
+            "capture_bar_settings_save",
+            "capture_bar_screenshot_folder",
+            "capture_bar_owns_clipboard",
         ] {
             assert_eq!(class_of(command), Some(Paid), "{command}");
         }

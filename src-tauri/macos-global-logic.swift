@@ -314,6 +314,9 @@ let globalConcealedPasteboardTypes: Set<String> = [
     "com.agilebits.onepassword",
     "de.petermaurer.TransientPasteboardType",
     "Pasteboard generator type",
+    // The screenshot capture bar's own writes (trimmed text, a compressed image put back):
+    // the clip was already recorded when the user copied it, so it is not recorded twice.
+    "app.officekit.capture-bar",
 ]
 
 /// Bundle identifiers are case-insensitive, so the skip list matches the same way.

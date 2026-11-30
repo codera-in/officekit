@@ -37,7 +37,9 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
         return profile_enabled(profile)
             && matches!(
                 command,
-                "ergonomics_get_state" | "ergonomics_reminder_action"
+                "ergonomics_get_state"
+                    | "ergonomics_reminder_action"
+                    | "ergonomics_companion_hit_areas"
             );
     }
     if command.starts_with("ergonomics_") {
@@ -77,6 +79,11 @@ mod tests {
         assert!(command_allowed(
             "ergonomics",
             "ergonomics_reminder_action",
+            "development"
+        ));
+        assert!(command_allowed(
+            "ergonomics",
+            "ergonomics_companion_hit_areas",
             "development"
         ));
         for (command, profile) in [

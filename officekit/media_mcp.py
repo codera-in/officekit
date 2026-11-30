@@ -111,7 +111,7 @@ server = MCPServer(
         "officekit_media_list_operations. Twelve built-in typed presets can be run with officekit_media_run_preset. "
         "Typed operation defaults are shared with the desktop app through local settings tools. "
         "Pipelines can be pinned to clipboard and general drop-zone triggers with pipeline trigger tools. "
-        "Optional output-name templates support {name}, {ext}, {media}, plus a third-party media app %f/%e, date/time, %r, and %i filename tokens. Always choose an explicit output directory. Originals are "
+        "Optional output-name templates support {name}, {ext}, {media}, plus %f/%e, date/time, %r, and %i filename tokens. Always choose an explicit output directory. Originals are "
         "read only; output collisions fail instead of overwriting. Processing stays on this device."
     ),
 )
@@ -622,7 +622,7 @@ async def prepare_files(
 ) -> dict[str, Any]:
     """Prepare 1–30 local files with 1–8 allowlisted operations into a chosen output directory.
 
-    The recipe uses the same strict operationId/options DTO as OfficeKit's local API and CLI. An optional output_name_template supports {name}, {ext}, {media}, plus bounded a third-party media app %f/%e, date/time, %r, and %i filename tokens.
+    The recipe uses the same strict operationId/options DTO as OfficeKit's local API and CLI. An optional output_name_template supports {name}, {ext}, {media}, plus bounded %f/%e, date/time, %r, and %i filename tokens.
     Unsupported or malformed operations fail before processing. Existing files are never replaced.
     """
     request = {

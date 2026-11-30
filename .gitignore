@@ -26,7 +26,9 @@ src-tauri/vendor/**/.build/
 officekit-implementation.patch
 /review/
 # Local assistant files live in the main checkout; .paradev/setup.sh copies them into new workspaces.
-.claude/
+.claude/*
+!.claude/se-rules/
+.claude/se-rules/.state.json
 .agents/
 skills-lock.json
 PITFALLS.md

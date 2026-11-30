@@ -11,9 +11,9 @@
   <key>NSDownloadsFolderUsageDescription</key>
   <string>OfficeKit needs access to your Downloads folder to process files and photos you select.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>OfficeKit needs access to your Documents folder to process files and documents you choose.</string>
+  <string>OfficeKit needs access to your Documents folder to process files and documents you choose, and to show the capture bar for new screenshots if your screenshot folder is there.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>OfficeKit needs access to your Desktop folder to process files you choose.</string>
+  <string>OfficeKit needs access to your Desktop folder to process files you choose, and to show the capture bar for new screenshots saved there when you turn it on.</string>
   <key>NSRemovableVolumesUsageDescription</key>
   <string>OfficeKit needs access to removable volumes to process files you select.</string>
   <key>NSNetworkVolumesUsageDescription</key>

@@ -18,7 +18,11 @@ fn companion_cannot_reach_privileged_application_commands() {
             "{command}"
         );
     }
-    for command in ["ergonomics_get_state", "ergonomics_reminder_action"] {
+    for command in [
+        "ergonomics_get_state",
+        "ergonomics_reminder_action",
+        "ergonomics_companion_hit_areas",
+    ] {
         assert!(access::command_allowed(
             "ergonomics",
             command,

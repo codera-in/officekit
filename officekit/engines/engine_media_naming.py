@@ -26,7 +26,7 @@ def output_name_capture_indices(value: str | None) -> list[int]:
 def _percent_tokens(value: str) -> list[str]:
     tokens = [match.group(1) for match in _TOKEN_RE.finditer(value)]
     if any(token != "%" and token not in _PERCENT_TOKENS for token in tokens):
-        raise ValueError("Output name template contains an unsupported a third-party media app token")
+        raise ValueError("Output name template contains an unsupported filename token")
     return [token for token in tokens if token != "%"]
 
 

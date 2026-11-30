@@ -5004,13 +5004,14 @@ dependencies = [
 
 [[package]]
 name = "officekit"
-version = "1.0.124"
+version = "1.0.130"
 dependencies = [
  "base64 0.23.1",
  "chrono",
  "fluidaudio-rs",
  "harper-core",
  "jsonwebtoken",
+ "libc",
  "objc2-app-kit",
  "objc2-foundation",
  "p256",
