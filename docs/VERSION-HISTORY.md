@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-30 | API-CONTRACT.md | 1.100.1 → 1.101.0 | Reminder companion click areas: `ergonomics_companion_hit_areas` (companion only, Paid) reports up to eight rectangles so clicks pass through the transparent area, 2026-11-30. |
 | 2026-11-30 | .claude/se-rules/conventions.md | new → 1.0.0 | Add the repo rules for the open-source client, tracked in git. |
 | 2026-11-30 | .claude/se-rules/rules.json | new → 1.0.0 | Add the review and hook settings for the open-source client. |
 | 2026-11-30 | .claude/se-rules/*.md | new → 1.0.0 | Add rest, dto, versioning, debug, typesafe and persona rules. |

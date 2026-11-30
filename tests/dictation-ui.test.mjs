@@ -346,7 +346,7 @@ test('native dictation delivery status preserves complete recovery and never cla
     const context = {
       document: {getElementById:id=>{if(!elements.has(id)) elements.set(id,{value:'',textContent:'',classList:{add(){},remove(){}}});return elements.get(id);}},
       dictationFinalizationSequence:0, setDictationLiveTranscript:()=>{}, updateDictationWordCount:()=>{},
-      setDictationStatus:()=>{}, dictationDictionaryEntries:()=>[{source:'',replacement:'easydp'},{source:'ecdp',replacement:'EasyDP'}],
+      setDictationStatus:()=>{}, refreshDictationRawAudioStatus:()=>{}, dictationDictionaryEntries:()=>[{source:'',replacement:'easydp'},{source:'ecdp',replacement:'EasyDP'}],
       dictationWordList:entries=>entries.filter(entry=>!entry.source).map(entry=>entry.replacement),
       dictationStepsRecord:()=>undefined,
       dictationSmartCleanupMode:()=>'smart', dictationLanguageHint:()=>'en', dictationFixGrammar:()=>false,

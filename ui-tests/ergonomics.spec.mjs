@@ -23,11 +23,14 @@ async function mount(page,options={}) {
   await page.addStyleTag({content:css});
   await page.evaluate(({desktop,prompt,companion,calendar})=>{
     window.calls = [];
+    // Click-area reports are geometry, not reminder actions, so they are kept apart from window.calls.
+    window.hitAreas = [];
     if (!desktop) return;
     window.testState = {settings:{version:1,corner:'bottom-right',reducedMotion:false,quietHours:{enabled:true,startMinutes:1320,endMinutes:480},breaks:{enabled:false,intervalMinutes:50,durationSeconds:120,snoozeMinutes:5},eyes:{enabled:false,intervalMinutes:20,durationSeconds:20,snoozeMinutes:5},water:{enabled:false,intervalMinutes:60,durationSeconds:0,snoozeMinutes:5},posture:{enabled:false,dwellSeconds:20,cooldownMinutes:5,snoozeMinutes:5}},activitySupported:true,pausedRemainingSeconds:null,nextDue:[],prompt:prompt || null,motion:{status:'disabled',calibrated:false,relativePitchDegrees:null,relativeRollDegrees:null,stable:false},error:null};
     window.testState.calendar = calendar || {status:'disabled',calendars:[],selectedEvent:null,preview:false};
     window.testState.settings.meetings={enabled:false,allCalendars:true,calendarIds:[],offerRecording:false};
     window.__TAURI__ = {event:{listen:async(_name,handler)=>{if(companion)throw new Error('Companion must not request broad event access');window.nativeEvent=handler;return ()=>{};}},core:{invoke:async(command,args)=>{
+      if (command === 'ergonomics_companion_hit_areas') { window.hitAreas.push(args); return null; }
       window.calls.push({command,args});
       if (window.failNext) { window.failNext=false; throw new Error('secret native detail'); }
       if (command === 'ergonomics_update_settings') window.testState.settings = structuredClone(args.settings);
@@ -608,4 +611,36 @@ test('settings show at most three buttons and one control style; sensing uses on
   await page.evaluate(()=>{window.testState.settings.posture.enabled=true;window.nativeEvent({payload:structuredClone(window.testState)});});
   await expect(page.locator('#ergonomics-motion-primary')).toHaveText('Recalibrate');
   await expect(page.locator('#ergonomics-motion-off')).toBeVisible();
+});
+
+// The companion window is click-through everywhere except its bubble, Close button and mascot, so other
+// OfficeKit windows under the transparent area stay usable. The page reports those three rectangles.
+test('the reminder companion reports its bubble, close button and mascot as its only click areas',async({page})=>{
+  await mount(page,{companion:true,prompt:{id:'water-real',kind:'water',phase:'ready',remainingSeconds:null,preview:false}});
+  await expect(page.locator('#companion-close')).toBeVisible();
+  const sent = () => page.evaluate(()=>window.hitAreas.at(-1)?.rects ?? null);
+  await expect.poll(()=>sent()).not.toBeNull();
+  const expected = await page.evaluate(()=>['.ergonomics-bubble','#companion-close','#companion-character'].map(selector=>{
+    const box = document.querySelector(selector).getBoundingClientRect();
+    return {x:box.left,y:box.top,width:box.width,height:box.height};
+  }));
+  const rects = await sent();
+  expect(rects).toHaveLength(3);
+  rects.forEach((rect,index)=>{
+    for (const key of ['x','y','width','height']) expect(rect[key]).toBeCloseTo(expected[index][key],0);
+  });
+});
+
+// A background reminder error is state, not an action the person just took, so it must not open the modal dialog
+// that makes the whole page inert. It shows inline and the rest of the page stays usable.
+test('a background reminder error shows inline and never blocks the page with the error dialog',async({page})=>{
+  await mount(page,{withDock:true});
+  await page.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<button type="button" id="unrelated-control">Other control</button>');});
+  for (let round = 0; round < 2; round++) {
+    await page.evaluate(()=>{window.testState.error='Reminder engine failed.';window.nativeEvent({payload:structuredClone(window.testState)});});
+    await expect(page.locator('#ergonomics-availability')).toContainText('Reminders need attention. Your settings are preserved; try again.');
+    await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
+  }
+  await page.locator('#unrelated-control').click();
+  await expect(page.getByRole('button',{name:'Save settings',exact:true})).toBeEnabled();
 });
