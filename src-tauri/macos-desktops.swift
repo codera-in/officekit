@@ -732,7 +732,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     func popoverWillClose(_ notification: Notification) {
         // A name typed before Tab moved focus to the swatches is saved, as a click away would save it.
-        if editingUUID != nil, let field = editingField, desktopsNameIsValid(field.stringValue) {
+        // Not while Desktops is being turned off (`stop` clears `running` before it closes the drawer).
+        if running, editingUUID != nil, let field = editingField, desktopsNameIsValid(field.stringValue) {
             finishRename(save: true)
         }
     }

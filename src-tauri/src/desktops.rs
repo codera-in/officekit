@@ -1410,8 +1410,9 @@ pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), 
     let runtime = app.state::<DesktopsRuntime>();
     if enabled && runtime.is_licensed() {
         native::start(app);
-        // The licence can lapse while native code starts. It is checked again, so nothing is left running.
-        if !runtime.is_licensed() {
+        // The licence can lapse, or a disable can be saved, while native code starts. Both are checked
+        // again, so nothing is left running against the saved switch or the licence.
+        if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
             native::stop();
             clear_snapshot(&runtime);
             publish(app);
@@ -2164,6 +2165,31 @@ mod tests {
         *runtime.directory.lock().unwrap() = Some(PathBuf::from("/nonexistent-officekit-desktops"));
         assert!(banner_set(app.handle(), false).is_err());
         assert!(read_state(&runtime).banner, "the banner stays on");
+    }
+
+    #[test]
+    fn a_disable_saved_while_native_code_starts_leaves_it_stopped() {
+        let app = tauri::test::mock_app();
+        app.manage(DesktopsRuntime::unlocked());
+        let handle = app.handle().clone();
+        // Another call turns the switch off and saves it while this enable is starting native code.
+        native::DURING_START.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                handle
+                    .state::<DesktopsRuntime>()
+                    .state
+                    .lock()
+                    .unwrap()
+                    .set_enabled(false)
+            }))
+        });
+        native::STOPS.with(|stops| *stops.borrow_mut() = 0);
+        set_enabled(app.handle(), true).unwrap();
+        assert_eq!(
+            native::STOPS.with(|stops| *stops.borrow()),
+            1,
+            "native code follows the saved switch, which is off"
+        );
     }
 
     #[test]

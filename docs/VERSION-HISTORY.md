@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-30 | docs/hld/desktops-menu-bar.md | 1.0.6 → 1.0.7 | CodeRabbit architecture notes on PR #11: the switch and the licence are both re-checked after native code starts; turning Desktops off never saves an open rename. |
 | 2026-11-30 | docs/hld/desktops-menu-bar.md | 1.0.5 → 1.0.6 | CodeRabbit re-review on PR #11: the licence watch reconciles once when it starts; opening another desktop's rename saves the open draft. |
 | 2026-11-30 | docs/TESTING.md | 1.12.425 → 1.12.426 | Desktops checklist 13: a licence that expires by the clock; 16: Tab from the rename field to the swatches. |
 | 2026-11-29 | docs/hld/desktops-menu-bar.md | 1.0.4 → 1.0.5 | CodeRabbit minor comments on PR #11: an invalid display identifier is saved without a display; a Go to reads the shortcuts again first; a refused banner choice is undone; desktop rows sit under the Tools chip; a licence that lapses while native code starts stops it; a licence that expires by the clock is seen within 60 s; the drawer's Go to asks Rust for the licence; Tab from the rename field keeps the rename open. |
