@@ -90,7 +90,8 @@ test('real API: profiles, catalogue-local edits, invoice issue, payment, PDF, hi
     await screen.getByRole('combobox', { name: 'Catalogue', exact: true }).selectOption('clients'); await screen.getByRole('button', { name: 'New record', exact: true }).click();
     await screen.getByLabel('Client name', { exact: true }).fill('Acme Design'); await screen.getByLabel('Email', { exact: true }).fill('billing@example.test'); await screen.getByLabel('Address', { exact: true }).fill('Acme address');
     await screen.getByRole('button', { name: 'Save record', exact: true }).click(); await expect(screen.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
-    await screen.getByRole('button', { name: 'New record', exact: true }).click();
+    // The catalogue keeps the type last chosen (Clients), so switch back to Items for the item record.
+    await screen.getByRole('combobox', { name: 'Catalogue', exact: true }).selectOption('items'); await screen.getByRole('button', { name: 'New record', exact: true }).click();
     await screen.getByLabel('Private item name', { exact: true }).fill('Design sprint'); await screen.getByLabel('Printed description', { exact: true }).fill('Reusable design work'); await screen.getByLabel('Default rate', { exact: true }).fill('100');
     await screen.getByRole('button', { name: 'Save record', exact: true }).click(); await expect(screen.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
     await clickTab(page, 'Documents'); await screen.getByRole('button', { name: 'New document', exact: true }).click();
