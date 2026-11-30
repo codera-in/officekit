@@ -1,0 +1,24 @@
+{
+  "description": "Every media action the screenshot capture bar can send, with the exact typed operations src-tauri/src/capture_bar/media.rs builds for a 2880 x 1800 original. The Rust test asserts media::operations matches each entry; tests/test_capture_bar_ops_unittest.py validates every operation against the media engine. Native-only actions (convert:heic via sips, pipeline:<id> from the saved pipeline) have no entry.",
+  "dims": [2880, 1800],
+  "actions": [
+    { "action": "compression:lossless", "operations": [{ "operationId": "image-optimize", "options": {} }] },
+    { "action": "compression:balanced", "operations": [{ "operationId": "image-optimize", "options": { "quality": 82, "lossyPng": true } }] },
+    { "action": "compression:smallest", "operations": [{ "operationId": "image-optimize", "options": { "quality": 60, "lossyPng": true } }] },
+    { "action": "aggressive", "operations": [{ "operationId": "image-optimize", "options": { "quality": 60, "lossyPng": true } }] },
+    { "action": "strip", "operations": [{ "operationId": "image-strip-metadata", "options": {} }] },
+    { "action": "convert:png", "operations": [{ "operationId": "image-convert", "options": { "targetFormat": "png" } }] },
+    { "action": "convert:jpeg", "operations": [{ "operationId": "image-convert", "options": { "targetFormat": "jpeg" } }] },
+    { "action": "convert:webp", "operations": [{ "operationId": "image-convert", "options": { "targetFormat": "webp" } }] },
+    { "action": "convert:avif", "operations": [{ "operationId": "image-convert", "options": { "targetFormat": "avif" } }] },
+    { "action": "convert:pdf", "operations": [{ "operationId": "image-convert", "options": { "targetFormat": "pdf" } }] },
+    { "action": "downscale:75", "operations": [{ "operationId": "image-resize", "options": { "maxWidth": 2160, "maxHeight": 1350 } }] },
+    { "action": "downscale:50", "operations": [{ "operationId": "image-resize", "options": { "maxWidth": 1440, "maxHeight": 900 } }] },
+    { "action": "downscale:25", "operations": [{ "operationId": "image-resize", "options": { "maxWidth": 720, "maxHeight": 450 } }] },
+    { "action": "fit:500000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 500000, "targetFormat": "webp" } }] },
+    { "action": "fit:1000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 1000000, "targetFormat": "webp" } }] },
+    { "action": "fit:2000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 2000000, "targetFormat": "webp" } }] },
+    { "action": "fit:5000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 5000000, "targetFormat": "webp" } }] },
+    { "action": "fit:10000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 10000000, "targetFormat": "webp" } }] }
+  ]
+}

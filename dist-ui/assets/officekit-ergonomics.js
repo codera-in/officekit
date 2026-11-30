@@ -38,6 +38,9 @@
   let root, form, state, dirty = false, busy = false, available = false, editVersion = 0, calendarSelectionDirty = false;
   const el = id => document.getElementById(`ergonomics-${id}`);
   const message = (text, state = 'info', recovery = '') => officekitOutcome.show(el('status'), { state, text, recovery });
+  // Background state problems (the reminder poll and the state event) are not something the person just did, so they
+  // appear inline in the availability line. Only errors from a user-initiated call() use the action dock and its dialog.
+  const backgroundError = text => officekitOutcome.show(el('availability'), { state: 'error', text });
   function numberField(key,label,min,max) {
     return `<label class="ergonomics-field"><span>${label}</span><input class="input" type="number" required step="1" min="${min}" max="${max}" data-setting="${key}" aria-label="${label}"></label>`;
   }
@@ -121,11 +124,11 @@
     el('calendar-count').textContent = `${boxes.filter(box=>box.checked).length} of ${boxes.length} selected`;
   }
   function update(next) {
-    if (!next || !validate(next.settings)) { message('Could not read reminder settings. Try reopening this tool.', 'error'); return; }
+    if (!next || !validate(next.settings)) { backgroundError('Could not read reminder settings. Try reopening this tool.'); return; }
     state = next;
     if (!dirty) fill(next.settings);
     calendarStatus(next);
-    el('availability').textContent = next.activitySupported === false ? 'Automatic reminders are currently supported on macOS only. Previews still work on this platform.' : 'Wellness reminders wait for recent keyboard or pointer activity, or voice activity in an existing OfficeKit capture. Meeting countdowns follow calendar time. This feature does not start a microphone.';
+    officekitOutcome.show(el('availability'), { state: 'info', text: next.activitySupported === false ? 'Automatic reminders are currently supported on macOS only. Previews still work on this platform.' : 'Wellness reminders wait for recent keyboard or pointer activity, or voice activity in an existing OfficeKit capture. Meeting countdowns follow calendar time. This feature does not start a microphone.' });
     officekitOutcome.show(el('motion-status'), { state: next.motion?.status === 'error' ? 'error' : 'info', text: motionText[next.motion?.status] || motionText.error });
     // One contextual button: Enable & calibrate until sensing is on, then Recalibrate; Turn off sensing is a text link.
     const sensing = !!next.settings.posture.enabled;
@@ -142,7 +145,7 @@
       const due = next.nextDue?.find(item=>item.kind === node.dataset.due);
       node.textContent = next.pausedRemainingSeconds !== null ? 'Paused' : due?.seconds == null ? 'Off or waiting' : `Next in ${Math.ceil(due.seconds/60)} min`;
     }
-    if (next.error) message('Reminders need attention. Your settings are preserved; try again.', 'error');
+    if (next.error) backgroundError('Reminders need attention. Your settings are preserved; try again.');
   }
   async function call(command,args,success) {
     if (!available || busy) return;
@@ -186,7 +189,7 @@
     });
     if (!available) return;
     try { await global.__TAURI__?.event?.listen('ergonomics:state',event=>update(event.payload)); await call('ergonomics_get_state',{}); }
-    catch (error) { if (!global.officekitOutcome?.isLicenseRequired?.(error)) message('Could not connect to desktop reminders. Reopen this tool to try again.', 'error'); }
+    catch (error) { if (!global.officekitOutcome?.isLicenseRequired?.(error)) backgroundError('Could not connect to desktop reminders. Reopen this tool to try again.'); }
   }
   global.OfficeKitErgonomics = {open(kind) { const name = kinds.includes(kind) ? kind : 'break'; const field = document.getElementById(`ergonomics-${name}-settings`); field?.scrollIntoView({block:'nearest'}); field?.querySelector('input')?.focus({preventScroll:true}); }};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',start,{once:true}); else void start();

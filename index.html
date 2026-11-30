@@ -2149,6 +2149,11 @@
               </div>
             </details>
           </div>
+          <section id="screenshot-capture-bar-settings" class="ok-capture-bar rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-3 space-y-2" aria-labelledby="screenshot-capture-bar-heading" hidden>
+            <div class="ok-section-heading"><h2 id="screenshot-capture-bar-heading">Capture bar</h2></div>
+            <div id="screenshot-capture-bar-rows" class="grid gap-2"></div>
+            <p id="screenshot-capture-bar-status" role="status" aria-live="polite" class="ok-setup-status"></p>
+          </section>
           <footer id="screenshot-action-dock" class="ok-action-dock" aria-label="Screenshot image actions">
             <p id="screenshot-export-status" role="status" aria-live="polite" class="ok-action-dock__status"></p>
             <a id="screenshot-download-link" class="hidden px-3 py-2 text-sm font-semibold text-[var(--ok-accent)] underline" download></a>
@@ -2365,12 +2370,12 @@
                   <section id="media-toolkit-next" class="ok-next" aria-labelledby="media-toolkit-next-title" data-state="empty"><div class="min-w-0"><strong id="media-toolkit-next-title" class="block">Next: choose files</strong><span id="media-toolkit-next-detail" class="text-xs">Drop them anywhere on this screen.</span></div><button id="media-toolkit-next-action" type="button" hidden class="btn btn-primary" disabled>Run</button></section>
                   <footer id="media-toolkit-action-dock" class="ok-action-dock" aria-label="Media preparation actions"><p id="media-toolkit-status" role="status" aria-live="polite" class="ok-action-dock__status text-sm text-slate-600"></p><div class="ok-action-dock__controls"><button id="media-toolkit-reset" type="button" class="btn btn-ghost" hidden>Start over</button><a href="#" id="media-toolkit-select" class="link link-primary font-semibold">Select files</a><button id="media-toolkit-save" type="button" class="btn btn-outline" hidden>Save</button><button id="media-toolkit-run" type="button" class="btn btn-primary" disabled>Run</button><button id="media-toolkit-cancel" type="button" class="btn btn-primary" hidden disabled>Cancel</button></div></footer>
                 </article>
-                <details id="media-toolkit-results-panel" class="h-fit min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-2"><summary class="cursor-pointer font-bold text-base-content">Recent results</summary><p class="mt-3 text-xs text-base-content/70">Results stay available for 30 minutes or until OfficeKit closes.</p><div id="media-toolkit-results" class="space-y-2"></div><details><summary class="cursor-pointer text-sm font-semibold">Operation coverage</summary><p id="media-toolkit-coverage" class="mt-1 text-xs text-base-content/70">Checking this build…</p><ul id="media-toolkit-operation-list" class="mt-3 max-h-64 space-y-2 overflow-auto text-xs"></ul></details><section class="border-t border-base-300 pt-3" aria-labelledby="media-toolkit-planned-heading"><h3 id="media-toolkit-planned-heading" class="text-sm font-semibold text-base-content">Other a third-party media app workflows</h3><ul class="mt-2 space-y-2 text-xs" aria-label="Additional capabilities not available yet"><li>System-wide cursor drop zone · not available yet</li></ul></section></details>
+                <details id="media-toolkit-results-panel" class="h-fit min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-2"><summary class="cursor-pointer font-bold text-base-content">Recent results</summary><p class="mt-3 text-xs text-base-content/70">Results stay available for 30 minutes or until OfficeKit closes.</p><div id="media-toolkit-results" class="space-y-2"></div><details><summary class="cursor-pointer text-sm font-semibold">Operation coverage</summary><p id="media-toolkit-coverage" class="mt-1 text-xs text-base-content/70">Checking this build…</p><ul id="media-toolkit-operation-list" class="mt-3 max-h-64 space-y-2 overflow-auto text-xs"></ul></details><section class="border-t border-base-300 pt-3" aria-labelledby="media-toolkit-planned-heading"><h3 id="media-toolkit-planned-heading" class="text-sm font-semibold text-base-content">Other workflows</h3><ul class="mt-2 space-y-2 text-xs" aria-label="Additional capabilities not available yet"><li>System-wide cursor drop zone · not available yet</li></ul></section></details>
               </div>
               </div>
               <section id="media-toolkit-automations-view" class="hidden space-y-5" aria-labelledby="media-toolkit-automations-heading"><header><h2 id="media-toolkit-automations-heading" class="text-xl font-bold text-base-content">Automations</h2><p class="mt-1 text-sm text-base-content/70">Choose when work starts and where OfficeKit can read files.</p></header><div class="grid gap-3 md:grid-cols-2">
                 <article class="card border border-base-300 bg-base-100"><div class="card-body gap-2 p-4"><div class="flex items-center justify-between gap-2"><h3 class="card-title text-base">Saved pipelines</h3><span class="badge badge-success badge-outline">Available</span></div><p class="text-sm text-base-content/70">Save local recipes and run them on selected files. Every pipeline starts paused; automatic triggers are not enabled.</p><p class="text-xs text-base-content/60">Files are processed on this device. Original files are preserved.</p></div></article>
-                <article class="card border border-base-300 bg-base-100"><div class="card-body gap-2 p-4"><div class="flex items-center justify-between gap-2"><h3 class="card-title text-base">Clipboard monitoring</h3><span class="badge badge-success badge-outline">Available · opt-in</span></div><p class="text-sm text-base-content/70">When enabled, changed clipboard images are optimized locally with metadata removed. Clipboard text is ignored and the original image stays unchanged.</p><label class="label justify-start gap-3"><input id="media-toolkit-clipboard-opt-in" class="toggle toggle-primary" type="checkbox" aria-label="Opt in to clipboard monitoring"><span class="label-text">Opt in to automatic preparation</span></label><button id="media-toolkit-clipboard-bypass" class="btn btn-sm btn-outline self-start" type="button">Bypass next clipboard item</button><p id="media-toolkit-clipboard-status" class="text-xs text-base-content/60" aria-live="polite">Monitoring is off. Clipboard contents are not read.</p></div></article>
+                <article class="card border border-base-300 bg-base-100"><div class="card-body gap-2 p-4"><div class="flex items-center justify-between gap-2"><h3 class="card-title text-base">Clipboard monitoring</h3><span class="badge badge-success badge-outline">Available · opt-in</span></div><p class="text-sm text-base-content/70">When enabled, changed clipboard images are optimized locally with metadata removed. Clipboard text is ignored and the original image stays unchanged.</p><label class="label justify-start gap-3"><input id="media-toolkit-clipboard-opt-in" class="toggle toggle-primary" type="checkbox" aria-label="Opt in to clipboard monitoring"><span class="label-text">Opt in to automatic preparation</span></label><p id="media-toolkit-clipboard-capture-note" class="text-xs text-base-content/60" hidden>Copied images go to the capture bar</p><button id="media-toolkit-clipboard-bypass" class="btn btn-sm btn-outline self-start" type="button">Bypass next clipboard item</button><p id="media-toolkit-clipboard-status" class="text-xs text-base-content/60" aria-live="polite">Monitoring is off. Clipboard contents are not read.</p></div></article>
                 <article class="card border border-base-300 bg-base-100"><div class="card-body gap-2 p-4"><div class="flex items-center justify-between gap-2"><h3 class="card-title text-base">Watched folders</h3><span class="badge badge-success badge-outline">Native grant · session only</span></div><p class="text-sm text-base-content/70">Choose a saved pipeline, then grant one folder. New stable files run locally and create a uniquely named prepared copy beside the source. Pause a grant at any time; remove it to stop watching and release folder access.</p><label class="text-sm font-semibold" for="media-toolkit-folder-pipeline">Pipeline for new files<select id="media-toolkit-folder-pipeline" class="select select-bordered select-sm mt-1 w-full"><option value="">Choose an available pipeline</option></select></label><button id="media-toolkit-folder-add" class="btn btn-sm btn-outline self-start" type="button" disabled>Grant folder and start</button><p id="media-toolkit-folder-status" class="text-xs text-base-content/60" role="status" aria-live="polite">Folder access is off until you grant a folder. Grants end when OfficeKit closes.</p><ul id="media-toolkit-folder-list" class="space-y-2" aria-label="Watched folders"></ul></div></article>
                 <article class="card border border-base-300 bg-base-100 md:col-span-2"><div class="card-body gap-3 p-4"><div class="flex items-center justify-between gap-2"><h3 class="card-title text-base">Preset zones</h3><span class="badge badge-success badge-outline">Local · off by default</span></div><p class="text-sm text-base-content/70">Bind a named drop target to a saved pipeline. Enablement lasts for this session. Dropped files run locally and produce a separate copy to review and save; use “Use preset” to load the pipeline for a manual batch.</p><div class="flex flex-wrap gap-2"><label class="sr-only" for="media-toolkit-zone-name">Preset zone name</label><input id="media-toolkit-zone-name" class="input input-bordered input-sm min-w-40 flex-1" maxlength="48" placeholder="Zone name"><label class="sr-only" for="media-toolkit-zone-pipeline">Pipeline for preset zone</label><select id="media-toolkit-zone-pipeline" class="select select-bordered select-sm min-w-48 flex-1"><option value="">Choose a saved pipeline</option></select><button id="media-toolkit-zone-create" class="btn btn-sm btn-outline" type="button" disabled>Add zone</button></div><p id="media-toolkit-zone-status" role="status" aria-live="polite" class="text-xs text-base-content/60">All zones start off. Enable one for this session to register its drop target.</p><ul id="media-toolkit-zone-list" class="grid gap-2 sm:grid-cols-2" aria-label="Preset zones"></ul></div></article>
                 <article class="card border border-base-300 bg-base-100"><div class="card-body gap-2 p-4"><div class="flex items-center justify-between gap-2"><h3 class="card-title text-base">Clipboard hotkey and Finder action</h3><span class="badge badge-success badge-outline">Hotkey · opt-in</span></div><p class="text-sm text-base-content/70">Press Control+Shift+C to optimize the current clipboard image locally and place the prepared image on the clipboard. Clipboard text is ignored. This runs only after you enable the shortcut.</p><label class="label justify-start gap-3"><input id="media-toolkit-hotkey-enable" class="toggle toggle-primary" type="checkbox" aria-label="Enable clipboard optimization hotkey"><span class="label-text">Enable Control+Shift+C</span></label><p id="media-toolkit-hotkey-status" role="status" aria-live="polite" class="text-xs text-base-content/60">Shortcut is off. Clipboard contents are not read.</p><div class="border-t border-base-300 pt-3"><p class="text-sm font-semibold">Finder Quick Action</p><p class="mt-1 text-xs text-base-content/70">Install “Optimize Image with OfficeKit” to prepare selected images locally. OfficeKit saves a numbered copy beside each original.</p><div class="mt-2 flex flex-wrap gap-2"><button id="media-toolkit-finder-install" class="btn btn-sm btn-outline" type="button">Install Quick Action</button><button id="media-toolkit-finder-remove" class="btn btn-sm btn-outline" type="button" hidden>Remove Quick Action</button></div><p id="media-toolkit-finder-status" role="status" aria-live="polite" class="mt-2 text-xs text-base-content/60">Quick Action status is being checked.</p></div></div></article>
@@ -3360,7 +3365,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
     <!-- Footer -->
     <footer role="contentinfo" class="flex min-h-8 items-center justify-center gap-2 border-t border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 px-4 py-1 text-center text-xs text-slate-600 dark:text-slate-400">
-        <span>OfficeKit &bull; The everyday toolbox for your computer.</span><span aria-hidden="true">&middot;</span><span id="app-build-version" class="font-semibold text-slate-700 dark:text-slate-300">Version 1.0.124</span>
+        <span>OfficeKit &bull; The everyday toolbox for your computer.</span><span aria-hidden="true">&middot;</span><span id="app-build-version" class="font-semibold text-slate-700 dark:text-slate-300">Version 1.0.130</span>
     </footer>
 
     <!-- App JavaScript Logic -->
@@ -6897,6 +6902,26 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('screenshot-capture-button').addEventListener('click', event => { event.preventDefault(); officekitCaptureScreenshot(); });
             try {
                 await window.__TAURI__.event.listen('screenshot-requested', officekitCaptureScreenshot);
+                // The capture bar's Edit / Crop and resize open the capture here.
+                await window.__TAURI__.event.listen('capture-bar-edit', async ({ payload }) => {
+                    try {
+                        const bytes = Uint8Array.from(atob(payload.image), character => character.charCodeAt(0));
+                        const name = String(payload.name || 'Screenshot.png');
+                        const type = payload.mime || 'image/png';
+                        // A build or licence that does not offer the editor keeps the user where they are;
+                        // the image is never loaded into a hidden editor.
+                        if (switchTab('screenshot') === false) return;
+                        await officekitLoadScreenshot(new File([bytes], name, { type }));
+                        officekitScreenshotSetTool(payload.tool === 'crop' ? 'crop' : 'rectangle');
+                    } catch (error) {
+                        if (switchTab('screenshot') === false) return;
+                        officekitScreenshotStatus(error?.message || String(error));
+                    }
+                });
+                await window.__TAURI__.event.listen('capture-bar-settings', () => {
+                    if (switchTab('screenshot') === false) return;
+                    document.getElementById('screenshot-capture-bar-settings')?.scrollIntoView({ block: 'start' });
+                });
                 await configure();
             } catch (error) { officekitScreenshotStatus(error?.message || String(error)); }
         }
@@ -7325,6 +7350,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'switchCalc', 'switchTab', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'applyWindowSnap', 'toggleWindowSnapShortcutEditor', 'recordWindowSnapShortcut', 'resetWindowSnapShortcuts',
 'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
+            'closeUpdateDialog', 'startUpdateDownload', 'cancelUpdateDownload', 'openUpdateInstaller',
             'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'submitLicenseActivation', 'submitSupportTicket',
             'switchCalc', 'switchTab', 'setConverterMode', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'toggleMeetingRecording', 'handleMeetingAudioSourceChange', 'requestMeetingSystemAudioPermission',
@@ -9585,6 +9611,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
+        // The paid dictation commands are rejected while the licence is still "checking" at page load, so they
+        // are sent again once it is active. Bound once, however often the preferences are initialised.
+        let dictationLicenseReapplyBound = false;
+
         function initDictationSmartPreferences() {
             try { dictationSmartPreferencesStore = createOfficeKitDictationSmartPreferences(window.localStorage); }
             catch (_) {
@@ -9602,6 +9632,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             applyDictationContextOptions();
             applyDictationSpeedOption();
             applyDictationRawAudioOption().then(() => refreshDictationRawAudioStatus());
+            if (!dictationLicenseReapplyBound) {
+                dictationLicenseReapplyBound = true;
+                window.addEventListener('officekit-license-active', async () => {
+                    await applyDictationContextOptions();
+                    await applyDictationSpeedOption();
+                    await applyDictationRawAudioOption();
+                    refreshDictationRawAudioStatus();
+                });
+            }
         }
 
         function initDictationAppModes() {
@@ -10417,6 +10456,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function handleNativeDictationTranscript(event) {
             const payload = event?.payload;
             if (!payload || typeof payload.text !== 'string' || !Number.isFinite(payload.audio_duration_seconds)) return;
+            refreshDictationRawAudioStatus();
             const sequence = ++dictationFinalizationSequence;
             const transcript = document.getElementById('dictate-transcript');
             transcript.value = payload.text;
@@ -16211,6 +16251,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 closeGlobalSearchModal();
                 closeSupportModal();
                 closeCrashModal();
+                closeUpdateDialog();
                 closeLicenseModal();
                 closeResultExport();
                 closeSttOverlay();
@@ -16224,24 +16265,261 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // ==========================================
         // In-App Auto-Update Checker
         // ==========================================
+        // The window does not show browser alert boxes, so every result is drawn in #update-dialog. At launch
+        // the check only lights the green dot; clicking the refresh button opens the dialog.
+        const OFFICEKIT_UPDATE_POLL_MS = 500;
+        let officekitUpdateInfo = null;
+        let officekitUpdatePoll = null;
+        let officekitUpdateReturnFocus = null;
+
+        function officekitUpdateInvoke(command, args) {
+            const core = window.__TAURI__ && window.__TAURI__.core;
+            if (!core || typeof core.invoke !== 'function') return Promise.reject(new Error('Downloads work in the desktop app.'));
+            return core.invoke(command, args);
+        }
+
+        function officekitUpdateMegabytes(bytes) {
+            return `${Math.max(1, Math.round(Number(bytes) / 1000000))} MB`;
+        }
+
+        function officekitUpdateElement(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+
+        // view: { tone?, title, subtitle?, notes?, hint?, progress?: {received, total}, link?: {label, action}, actions: [{label, action, primary?}] }
+        function officekitUpdateRender(view) {
+            const dialog = document.getElementById('update-dialog');
+            const body = document.getElementById('update-dialog-body');
+            if (!dialog || !body) return;
+            body.replaceChildren();
+            if (view.tone) {
+                const marks = { ok: ['✓', 'text-emerald-600'], warn: ['!', 'text-amber-600'], error: ['!', 'text-rose-600'] };
+                const [mark, color] = marks[view.tone];
+                body.append(officekitUpdateElement('div', `text-2xl font-bold ${color}`, mark));
+            }
+            const title = officekitUpdateElement('h3', 'text-base font-bold text-slate-900', view.title);
+            title.id = 'update-dialog-title';
+            body.append(title);
+            if (view.subtitle) body.append(officekitUpdateElement('p', 'text-sm text-slate-600', view.subtitle));
+            if (view.notes) body.append(officekitUpdateElement('div', 'max-h-28 overflow-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600', view.notes));
+            if (view.progress) {
+                const total = Math.max(1, Number(view.progress.total) || 1);
+                const percent = Math.min(100, Math.floor((Number(view.progress.received) / total) * 100));
+                const track = officekitUpdateElement('div', 'h-2 overflow-hidden rounded-full border border-slate-200 bg-slate-100');
+                track.setAttribute('role', 'progressbar');
+                track.setAttribute('aria-label', 'Download progress');
+                track.setAttribute('aria-valuemin', '0');
+                track.setAttribute('aria-valuemax', '100');
+                track.setAttribute('aria-valuenow', String(percent));
+                const fill = officekitUpdateElement('div', 'h-full bg-sky-500');
+                fill.style.width = `${percent}%`;
+                track.append(fill);
+                const meter = officekitUpdateElement('div', 'flex justify-between text-xs text-slate-500');
+                meter.append(
+                    officekitUpdateElement('span', '', `${officekitUpdateMegabytes(view.progress.received)} of ${officekitUpdateMegabytes(view.progress.total)}`),
+                    officekitUpdateElement('span', '', `${percent}%`)
+                );
+                body.append(track, meter);
+            }
+            if (view.hint || view.link) {
+                const hint = officekitUpdateElement('p', 'text-xs text-slate-500', view.hint ? `${view.hint} ` : '');
+                if (view.link) {
+                    const link = officekitUpdateElement('button', 'ok-text-link text-xs text-sky-600 underline', view.link.label);
+                    link.type = 'button';
+                    link.setAttribute('data-officekit-click', view.link.action);
+                    hint.append(link);
+                }
+                body.append(hint);
+            }
+            const actions = officekitUpdateElement('div', 'flex justify-end gap-2 pt-1');
+            for (const item of view.actions) {
+                const button = officekitUpdateElement('button', item.primary ? 'btn btn-sm btn-primary' : 'btn btn-sm', item.label);
+                button.type = 'button';
+                button.setAttribute('data-officekit-click', item.action);
+                actions.append(button);
+            }
+            body.append(actions);
+            if (dialog.classList.contains('hidden')) {
+                officekitUpdateReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                dialog.classList.remove('hidden');
+            }
+            (actions.lastElementChild || title).focus?.();
+        }
+
+        const OFFICEKIT_UPDATE_CLOSE = { label: 'Close', action: 'closeUpdateDialog()' };
+
+        function officekitUpdateShowChecking() {
+            officekitUpdateRender({ title: 'Checking for updates…', actions: [OFFICEKIT_UPDATE_CLOSE] });
+        }
+
+        function officekitUpdateShowUnavailable() {
+            officekitUpdateRender({
+                tone: 'warn',
+                title: "Couldn't check for updates",
+                subtitle: "OfficeKit couldn't reach the update server. Everything else keeps working offline. Try again later.",
+                actions: [{ ...OFFICEKIT_UPDATE_CLOSE, primary: true }]
+            });
+        }
+
+        function officekitUpdateShowCurrent(version) {
+            officekitUpdateRender({
+                tone: 'ok',
+                title: "You're up to date",
+                subtitle: `OfficeKit ${version} is the latest release.`,
+                actions: [{ ...OFFICEKIT_UPDATE_CLOSE, primary: true }]
+            });
+        }
+
+        function officekitUpdateShowAvailable(info) {
+            const canDownload = Boolean(info.download_sha256 && info.download_size);
+            const size = canDownload ? ` Download size: ${officekitUpdateMegabytes(info.download_size)}.` : '';
+            officekitUpdateRender({
+                title: `OfficeKit ${info.latest_version} is available`,
+                subtitle: `You have ${info.current_version}.${size}`,
+                notes: info.release_notes,
+                hint: canDownload
+                    ? 'The download happens here and is checked before you install it. Your data and settings stay.'
+                    : 'This release is not set up for in-app download yet. Get it from officekit.app.',
+                actions: canDownload
+                    ? [{ label: 'Not now', action: 'closeUpdateDialog()' }, { label: 'Download update', action: 'startUpdateDownload()', primary: true }]
+                    : [{ ...OFFICEKIT_UPDATE_CLOSE, primary: true }]
+            });
+        }
+
+        function officekitUpdateShowStatus(status) {
+            if (status.state === 'downloading') {
+                officekitUpdateRender({
+                    title: `Downloading OfficeKit ${status.version}`,
+                    progress: { received: status.received, total: status.total },
+                    hint: 'You can keep working. Close this and the download continues; click the refresh button to see it again.',
+                    actions: [{ label: 'Cancel download', action: 'cancelUpdateDownload()' }]
+                });
+            } else if (status.state === 'ready') {
+                officekitUpdateRender({
+                    tone: 'ok',
+                    title: `OfficeKit ${status.version} is ready to install`,
+                    subtitle: 'Downloaded to your Downloads folder and checked against the published checksum.',
+                    hint: 'Open the installer, quit OfficeKit, then drag OfficeKit to Applications to replace this version.',
+                    link: { label: 'Show in Finder', action: 'openUpdateInstaller(true)' },
+                    actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Open installer', action: 'openUpdateInstaller(false)', primary: true }]
+                });
+            } else if (status.state === 'failed') {
+                officekitUpdateRender({
+                    tone: 'error',
+                    title: "The download didn't finish",
+                    subtitle: `${status.message || 'The download failed.'} Nothing was installed.`,
+                    actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Try again', action: 'startUpdateDownload()', primary: true }]
+                });
+            }
+        }
+
+        function officekitUpdateStopPolling() {
+            if (officekitUpdatePoll !== null) clearInterval(officekitUpdatePoll);
+            officekitUpdatePoll = null;
+        }
+
+        async function officekitUpdateRefresh() {
+            const dialog = document.getElementById('update-dialog');
+            if (!dialog || dialog.classList.contains('hidden')) { officekitUpdateStopPolling(); return; }
+            let status;
+            try {
+                status = await officekitUpdateInvoke('update_download_status');
+            } catch (error) {
+                officekitUpdateStopPolling();
+                return;
+            }
+            if (status.state === 'downloading') { officekitUpdateShowStatus(status); return; }
+            officekitUpdateStopPolling();
+            if (status.state === 'idle') {
+                if (officekitUpdateInfo) officekitUpdateShowAvailable(officekitUpdateInfo); else closeUpdateDialog();
+                return;
+            }
+            officekitUpdateShowStatus(status);
+        }
+
+        function officekitUpdateStartPolling() {
+            officekitUpdateStopPolling();
+            officekitUpdatePoll = setInterval(officekitUpdateRefresh, OFFICEKIT_UPDATE_POLL_MS);
+            void officekitUpdateRefresh();
+        }
+
+        function closeUpdateDialog(event) {
+            // A click on the dark backdrop closes it; a click inside the dialog does not.
+            if (event && event.target !== this) return;
+            const dialog = document.getElementById('update-dialog');
+            if (!dialog || dialog.classList.contains('hidden')) return;
+            dialog.classList.add('hidden');
+            officekitUpdateStopPolling();
+            officekitUpdateReturnFocus?.focus?.();
+            officekitUpdateReturnFocus = null;
+        }
+
+        async function startUpdateDownload() {
+            const info = officekitUpdateInfo;
+            if (!info || !info.download_sha256 || !info.download_size) return;
+            try {
+                await officekitUpdateInvoke('update_download_start', {
+                    version: info.latest_version,
+                    url: info.download_url,
+                    sha256: info.download_sha256,
+                    size: info.download_size
+                });
+            } catch (error) {
+                officekitUpdateShowStatus({ state: 'failed', message: typeof error === 'string' ? error : 'The download could not start.' });
+                return;
+            }
+            officekitUpdateShowStatus({ state: 'downloading', version: info.latest_version, received: 0, total: info.download_size });
+            officekitUpdateStartPolling();
+        }
+
+        async function cancelUpdateDownload() {
+            try { await officekitUpdateInvoke('update_download_cancel'); } catch (error) { /* the next poll shows the real state */ }
+            officekitUpdateStartPolling();
+        }
+
+        async function openUpdateInstaller(reveal) {
+            try {
+                await officekitUpdateInvoke('update_installer_open', { reveal: reveal === true });
+            } catch (error) {
+                officekitUpdateShowStatus({ state: 'failed', message: typeof error === 'string' ? error : 'OfficeKit could not open the installer.' });
+            }
+        }
+
         async function checkAppUpdates(isManual = false) {
             if (!officekitLicenseUnlocked()) return;
+            if (isManual) {
+                officekitUpdateShowChecking();
+                // A download that is running or finished is shown as it is, without a new check.
+                try {
+                    const status = await officekitUpdateInvoke('update_download_status');
+                    if (status.state === 'downloading' || status.state === 'ready') {
+                        officekitUpdateShowStatus(status);
+                        if (status.state === 'downloading') officekitUpdateStartPolling();
+                        return;
+                    }
+                } catch (error) { /* not in the desktop shell: just check */ }
+            }
             try {
                 const res = await fetch(officekitApiUrl('/api/system/check-update'));
                 if (!res.ok) throw new Error('Update information is unavailable.');
                 const data = await res.json();
                 if (data.status === 'unavailable') {
-                    if (isManual) alert(data.release_notes || 'Update information is unavailable. OfficeKit will keep working offline.');
+                    if (isManual) officekitUpdateShowUnavailable();
                     return;
                 }
                 if (data.update_available) {
-                    document.getElementById('update-badge-dot').classList.remove('hidden');
-                    alert(`Update Available: Version ${data.latest_version}\n\n${data.release_notes}\n\nDownload: ${data.download_url}`);
+                    officekitUpdateInfo = data;
+                    const dot = document.getElementById('update-badge-dot');
+                    if (isManual) { dot?.classList.add('hidden'); officekitUpdateShowAvailable(data); }
+                    else dot?.classList.remove('hidden');
                 } else if (isManual) {
-                    alert(`You're up to date! OfficeKit v${data.current_version} is the latest release.`);
+                    officekitUpdateShowCurrent(data.current_version);
                 }
             } catch (e) {
-                if (isManual) alert("Could not reach update server. Running in offline mode.");
+                if (isManual) officekitUpdateShowUnavailable();
             }
         }
 
@@ -16870,6 +17148,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
     </script>
 
     <!-- Apple-style Diagnostic Crash Reporter Modal Dialog -->
+    <div id="update-dialog" data-officekit-click="closeUpdateDialog(event)" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
+        <div id="update-dialog-body" aria-live="polite" class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-3"></div>
+    </div>
+
     <div id="crash-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="crash-title">
         <div class="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <!-- Header matching macOS Problem Reporter -->
@@ -17276,6 +17558,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-media.js"></script>
 <script src="./assets/officekit-storage.js"></script>
 <script src="./assets/officekit-screenshot.js"></script>
+<script src="./assets/officekit-capture-bar.js"></script>
 <link rel="stylesheet" href="./assets/officekit-pdf-editor.css">
 <script src="./assets/officekit-pdf-editor.js"></script>
 <script src="./assets/officekit-activity.js"></script>

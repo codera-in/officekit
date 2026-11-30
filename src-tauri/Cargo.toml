@@ -1,6 +1,6 @@
 [package]
 name = "officekit"
-version = "1.0.124"
+version = "1.0.130"
 description = "OfficeKit — The Everyday Toolbox for your Computer"
 authors = ["OfficeKit Team <support@officekit.app>"]
 edition = "2021"
@@ -19,7 +19,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 chrono = "=0.4.45"
 harper-core = "=3.2.0"
-uuid = { version = "1.27", features = ["v4"] }
+uuid = { version = "1.27", features = ["v4", "serde"] }
 base64 = "0.23"
 jsonwebtoken = { version = "12.0", default-features = false, features = ["rust_crypto", "use_pem"] }
 sha2 = "0.11"
@@ -38,6 +38,7 @@ objc2-app-kit = { version = "=0.3.2", features = ["NSPasteboard", "NSWorkspace"]
 objc2-foundation = { version = "=0.3.2", features = ["NSString"] }
 fluidaudio-rs = { path = "vendor/fluidaudio-rs", default-features = false, features = ["asr"] }
 security-framework = "3.7"
+libc = "=0.2.190"
 whisper-rs = { version = "=0.16.0", features = ["metal"] }
 
 [patch.crates-io]
