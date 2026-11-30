@@ -131,7 +131,7 @@ test('a failed Restart after a crash change stays off and says why on its own ro
   await openSettings(page);
   const card = page.locator('#general-settings');
   const restart = card.locator('input[data-gs-tool="crash_restart"]');
-  await restart.check();
+  await restart.click(); // check() would retry forever: the page puts the switch back off when the change fails
   await expect(card).toContainText('Could not turn this on: ~/Library/LaunchAgents is not writable. Nothing was changed.');
   await expect(restart).not.toBeChecked();
 });

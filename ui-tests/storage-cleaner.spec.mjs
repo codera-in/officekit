@@ -8,6 +8,11 @@ report.largestFiles=[{path:'/Users/demo/Videos/holiday.mov',name:'holiday.mov',s
 report.largestFolders=[{path:'/Users/demo/Videos',name:'Videos',sizeBytes:4000,fileCount:1,modifiedAt:100,createdAt:null,partial:true}];
 report.tools[0].usage=[{id:'images',label:'Images',totalCount:3,activeCount:1,sizeBytes:8000,reclaimableBytes:4000},{id:'containers',label:'Containers',totalCount:1,activeCount:1,sizeBytes:1000,reclaimableBytes:0},{id:'volumes',label:'Local Volumes',totalCount:2,activeCount:1,sizeBytes:20000,reclaimableBytes:null},{id:'build-cache',label:'Build Cache',totalCount:null,activeCount:null,sizeBytes:5000,reclaimableBytes:4000}];
 
+// The app-wide access banners re-read macOS permission status on every tab change (officekit-setup.js refreshBanners).
+// Those reads are read-only and not storage work, so they are left out; permission requests are kept and would fail the checks.
+const PERMISSION_STATUS_READS=new Set(['dictation_microphone_permission','dictation_accessibility_permission','dictation_screen_recording_permission','calendar_permission_status']);
+const storageCalls=page=>page.evaluate(reads=>window.storageInvocations.filter(call=>!reads.includes(call.command)),[...PERMISSION_STATUS_READS]);
+
 test.beforeEach(async({context,page})=>{
   await context.route('**/api/**',async route=>{
     const url=new URL(route.request().url());
@@ -60,7 +65,7 @@ test('system storage shows proportional categories, individual review and partia
   await expect(page.locator('#app-feedback-toast')).toBeVisible();
   await expect(page.locator('#app-feedback-toast')).toContainText('Cleanup finished');
   await expect(page.locator('#storage-review')).toBeDisabled();
-  expect(await page.evaluate(()=>window.storageInvocations)).toEqual([{command:'storage_scan_start',args:{olderThanDays:90}},{command:'storage_cleanup_apply',args:{planId:'plan-1'}}]);
+  expect(await storageCalls(page)).toEqual([{command:'storage_scan_start',args:{olderThanDays:90}},{command:'storage_cleanup_apply',args:{planId:'plan-1'}}]);
   await page.screenshot({path:testInfo.outputPath('storage-result.png'),fullPage:true});
 });
 
@@ -134,7 +139,7 @@ test('Docker logical usage is separate and permissions open settings without gra
   await page.locator('#storage-run').click();await expect(page.locator('#storage-status')).toContainText('Partial analysis');
   await page.getByText('Docker and programming caches',{exact:true}).click();await expect(page.locator('#storage-docker-usage')).toContainText('Local Volumes');await expect(page.locator('#storage-docker-usage')).toContainText('Unavailable');await expect(page.locator('#storage-docker-usage input, #storage-docker-usage button')).toHaveCount(0);await expect(page.locator('#storage-volumes')).not.toContainText('Local Volumes');
   await page.getByText('Scan coverage and permissions',{exact:true}).click();await page.getByRole('button',{name:'Review access permissions…',exact:true}).click();await expect(page.locator('#storage-access-status')).toContainText('Full Disk Access settings opened');
-  expect(await page.evaluate(()=>window.storageInvocations)).toEqual([{command:'storage_scan_start',args:{olderThanDays:90}},{command:'storage_permissions_open',args:undefined}]);
+  expect(await storageCalls(page)).toEqual([{command:'storage_scan_start',args:{olderThanDays:90}},{command:'storage_permissions_open',args:undefined}]);
 });
 
 test('cleanup shows in-flight progress feedback inside dialog and via toast',async({page})=>{
