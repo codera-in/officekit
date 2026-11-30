@@ -18,6 +18,9 @@ use tauri::{AppHandle, Manager, Runtime};
 use crate::license_gate::LICENSE_REQUIRED;
 
 const SETTINGS_FILE: &str = "desktops.json";
+/// Present only while native code is starting. Native start reads the desktop list through the private
+/// macOS calls before it returns, so a mark still there at launch means the last start ended the process.
+const START_MARK_FILE: &str = "desktops.starting";
 /// The file format this build reads and writes. A newer file is set aside, never overwritten.
 const SETTINGS_VERSION: u32 = 1;
 /// Sized for the entry cap: 128 entries of a UUID, a 32-character name of 4-byte characters, a colour
@@ -768,6 +771,7 @@ mod native {
     pub fn start<R: Runtime>(_app: &AppHandle<R>) {
         #[cfg(test)]
         {
+            STARTS.with(|starts| *starts.borrow_mut() += 1);
             // A test can change the licence while native code starts, as a licence change on another thread can.
             let hook = DURING_START.with(|slot| slot.borrow_mut().take());
             if let Some(hook) = hook {
@@ -826,6 +830,8 @@ mod native {
         pub static GO_TO_CALLS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
         /// How many times native code was asked to read the desktops again on this thread.
         pub static REFRESH_CALLS: std::cell::RefCell<u32> = const { std::cell::RefCell::new(0) };
+        /// How many times native code was started on this thread.
+        pub static STARTS: std::cell::RefCell<u32> = const { std::cell::RefCell::new(0) };
         /// How many times native code was stopped on this thread.
         pub static STOPS: std::cell::RefCell<u32> = const { std::cell::RefCell::new(0) };
         /// Runs once, while the next start is in progress.
@@ -1182,8 +1188,39 @@ pub fn restore(app: &AppHandle) {
     if let Ok(mut slot) = runtime.directory.lock() {
         *slot = directory;
     };
+    drop(runtime);
+    recover_unfinished_start(app);
     reconcile_native(app);
     watch_licence(app.clone());
+}
+
+/// The start mark's path, when the settings folder is known.
+fn start_mark(runtime: &DesktopsRuntime) -> Option<PathBuf> {
+    let directory = runtime.directory.lock().ok()?.clone()?;
+    Some(directory.join(START_MARK_FILE))
+}
+
+/// A start that did not finish last time (the private calls ended the process, as a changed signature
+/// after a macOS update can) turns the switch off and saves it, so the app does not end the same way at
+/// every launch. The user can turn Desktops on again; a start that fails again turns it off again.
+/// Returns true when it turned the switch off.
+fn recover_unfinished_start<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let runtime = app.state::<DesktopsRuntime>();
+    let Some(mark) = start_mark(&runtime).filter(|mark| mark.exists()) else {
+        return false;
+    };
+    drop(runtime);
+    // The switch is saved off before the mark goes, so a failed save leaves the mark for the next launch.
+    if change(app, |state| {
+        state.set_enabled(false);
+        Ok(())
+    })
+    .is_err()
+    {
+        return false;
+    }
+    let _ = std::fs::remove_file(&mark);
+    true
 }
 
 /// Starts or stops native code to match the saved switch and the licence. Every start goes through here.
@@ -1194,7 +1231,16 @@ fn reconcile_native<R: Runtime>(app: &AppHandle<R>) {
     let runtime = app.state::<DesktopsRuntime>();
     let should_run = || native_should_run(&read_state(&runtime), runtime.is_licensed());
     if should_run() {
+        // Fail-open: without a writable folder the start goes ahead unguarded.
+        let mark = start_mark(&runtime);
+        if let Some(mark) = mark.as_ref() {
+            let _ = std::fs::write(mark, b"");
+        }
         native::start(app);
+        // The first read ran inside the start without ending the process.
+        if let Some(mark) = mark.as_ref() {
+            let _ = std::fs::remove_file(mark);
+        }
         if should_run() {
             return;
         }
@@ -2163,6 +2209,51 @@ mod tests {
         *runtime.directory.lock().unwrap() = Some(PathBuf::from("/nonexistent-officekit-desktops"));
         assert!(banner_set(app.handle(), false).is_err());
         assert!(read_state(&runtime).banner, "the banner stays on");
+    }
+
+    #[test]
+    fn a_start_that_did_not_finish_leaves_desktops_off_at_the_next_launch() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let directory = scratch("unfinished-start");
+        let runtime = app.state::<DesktopsRuntime>();
+        *runtime.directory.lock().unwrap() = Some(directory.clone());
+        std::fs::write(directory.join(START_MARK_FILE), b"").unwrap();
+        assert!(recover_unfinished_start(app.handle()));
+        assert!(!read_state(&runtime).enabled, "the switch is off");
+        assert!(!load(&directory).enabled, "and saved off");
+        assert!(!directory.join(START_MARK_FILE).exists());
+        // Native code is not started at this launch.
+        native::STARTS.with(|starts| *starts.borrow_mut() = 0);
+        reconcile_native(app.handle());
+        assert_eq!(native::STARTS.with(|starts| *starts.borrow()), 0);
+    }
+
+    #[test]
+    fn a_launch_after_a_clean_start_keeps_the_switch() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let directory = scratch("clean-start");
+        *app.state::<DesktopsRuntime>().directory.lock().unwrap() = Some(directory.clone());
+        assert!(!recover_unfinished_start(app.handle()));
+        assert!(read_state(&app.state::<DesktopsRuntime>()).enabled);
+    }
+
+    #[test]
+    fn the_start_mark_is_there_only_while_native_code_starts() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let directory = scratch("start-mark");
+        *app.state::<DesktopsRuntime>().directory.lock().unwrap() = Some(directory.clone());
+        let mark = directory.join(START_MARK_FILE);
+        let seen = std::rc::Rc::new(std::cell::Cell::new(false));
+        let during = seen.clone();
+        let inside = mark.clone();
+        native::DURING_START
+            .with(|slot| *slot.borrow_mut() = Some(Box::new(move || during.set(inside.exists()))));
+        reconcile_native(app.handle());
+        assert!(seen.get(), "the mark is written before the start");
+        assert!(!mark.exists(), "and removed once the start returns");
     }
 
     #[test]
