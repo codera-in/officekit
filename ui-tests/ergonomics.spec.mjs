@@ -45,6 +45,7 @@ async function mount(page,options={}) {
       return structuredClone(window.testState);
     }}};
   },{desktop:options.desktop !== false,prompt:options.prompt,companion:Boolean(options.companion),calendar:options.calendar});
+  if (options.failStart) await page.evaluate(()=>{window.failNext=true;});
   if (!options.companion) await page.addScriptTag({content:outcome});
   await page.addScriptTag({content:options.companion ? companion : workbench});
   if (options.withDock) await page.addScriptTag({content:actionDock});
@@ -328,6 +329,13 @@ test('failed save keeps edits and hides raw errors; explicit sensing leaves othe
   await page.getByRole('button',{name:'Save settings',exact:true}).click();
   await expect(page.locator('#ergonomics-status')).toContainText('Your changes are preserved');
   await expect(page.locator('#ergonomics-status')).not.toContainText('secret');
+  // A failed user action in the action dock opens the error dialog (officekit-outcome.js); it hides the raw error too.
+  const dialog = page.locator('#ok-error-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Your changes are preserved');
+  await expect(dialog).not.toContainText('secret');
+  await dialog.getByRole('button',{name:'Close'}).click();
+  await expect(dialog).toBeHidden();
   await page.getByRole('button',{name:'Enable & calibrate'}).click();
   await expect(page.locator('#ergonomics-motion-status')).toContainText('baseline is measured');
   await expect(page.locator('[data-setting="posture.enabled"]')).toHaveCount(0);
@@ -643,4 +651,14 @@ test('a background reminder error shows inline and never blocks the page with th
   }
   await page.locator('#unrelated-control').click();
   await expect(page.getByRole('button',{name:'Save settings',exact:true})).toBeEnabled();
+});
+
+// The first state read runs when the app starts, on whatever page is open, so its failure must not open the
+// error dialog over that page either (it blocked every other screen in the desktop app).
+test('a failed first state read at startup shows inline and never opens the error dialog',async({page})=>{
+  await mount(page,{withDock:true,failStart:true});
+  await expect(page.locator('#ergonomics-availability')).toContainText('Could not connect to desktop reminders. Reopen this tool to try again.');
+  await expect(page.locator('#ergonomics-availability')).not.toContainText('secret');
+  await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.calls.map(call=>call.command))).toEqual(['ergonomics_get_state']);
 });
