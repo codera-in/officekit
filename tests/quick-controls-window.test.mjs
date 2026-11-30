@@ -15,3 +15,22 @@ test('the transparent Quick controls window has no native shadow, so no black ou
   assert.doesNotMatch(window, /\.shadow\(true\)/);
   assert.match(page, /#quick-controls \{[^}]*box-shadow: var\(--ok-shadow\)/, 'the card keeps its own shadow');
 });
+
+test('the Quick controls window is granted no event-listen permission', () => {
+  const capabilityDir = path.join(root, 'src-tauri/capabilities');
+  const grants = fs.readdirSync(capabilityDir)
+    .filter(name => name.endsWith('.json'))
+    .map(name => JSON.parse(fs.readFileSync(path.join(capabilityDir, name), 'utf8')));
+  const quickControls = grants.filter(grant => grant.windows?.includes('quick-controls'));
+  assert.deepEqual(quickControls.flatMap(grant => grant.permissions), []);
+});
+
+test('quick-controls.js does not listen for desktops-changed and polls quick_controls_status while visible', () => {
+  const script = fs.readFileSync(path.join(root, 'assets/quick-controls.js'), 'utf8');
+  assert.doesNotMatch(script, /listen\(\s*['"]desktops-changed['"]/);
+  assert.doesNotMatch(script, /\.event\.listen\(/);
+  assert.match(script, /invoke\('quick_controls_status'\)/);
+  assert.match(script, /setInterval\(/);
+  assert.match(script, /2000/);
+  assert.match(script, /visibilitychange/);
+});

@@ -282,6 +282,7 @@ mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
 mod crash_restart;
+mod desktops;
 mod dictation;
 mod dictation_quality;
 mod ergonomics;
@@ -1589,20 +1590,35 @@ fn dictation_permission_settings_url(kind: &str) -> Option<&'static str> {
         "removable" => {
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_RemovableVolume")
         }
+        "keyboard" => Some("x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
         _ => None,
     }
 }
 
-#[cfg(target_os = "macos")]
-#[tauri::command]
-fn dictation_open_permission_settings(kind: String) -> Result<(), String> {
-    let url = dictation_permission_settings_url(&kind)
+/// Opens one of the allowlisted System Settings panes by its kind.
+fn open_settings_pane(kind: &str) -> Result<(), String> {
+    let url = dictation_permission_settings_url(kind)
         .ok_or_else(|| "Unsupported permission settings page".to_string())?;
     std::process::Command::new("open")
         .arg(url)
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("Could not open System Settings: {error}"))
+}
+
+/// Shows the main window, unminimised and focused.
+pub(crate) fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn dictation_open_permission_settings(kind: String) -> Result<(), String> {
+    open_settings_pane(&kind)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -3819,6 +3835,10 @@ struct QuickControlsSnapshot {
     menu_temperature: bool,
     menu_battery: bool,
     menu_bluetooth: bool,
+    /// The Desktops menu-bar item (DK-1); off by default.
+    desktops: bool,
+    /// The current desktop's name while Desktops is on and the space list is available.
+    desktops_current: Option<String>,
     /// False on a desktop Mac, so the panel leaves out the Battery switch.
     has_battery: bool,
     hud_position: speech_coach::CoachPlacement,
@@ -3894,6 +3914,8 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
         menu_temperature: menu.temperature,
         menu_battery: menu.battery,
         menu_bluetooth: menu.bluetooth,
+        desktops: desktops::enabled(app),
+        desktops_current: desktops::current_name(app),
         has_battery: has_internal_battery(),
         hud_position: coach.settings.placement,
     })
@@ -4008,6 +4030,7 @@ async fn quick_controls_set_tool(
         | "menuBattery" | "menuBluetooth" => {
             menu_stats::set_stat(&app, &tool, enabled)?;
         }
+        "desktops" => desktops::set_enabled(&app, enabled)?,
         _ => return Err("Choose a supported OfficeKit tool".into()),
     }
     quick_controls_snapshot(&app)
@@ -4024,6 +4047,17 @@ fn quick_controls_set_hud_position(
     speech_coach::speech_coach_configure(app.state(), settings)?;
     quick_controls_snapshot(&app)
 }
+
+/// The Quick controls switches that "Disable all" turns off, in order. Desktops is one of them (owner
+/// decision 2), and a test pins that it stays in the list.
+pub(crate) const DISABLE_ALL_TOOLS: [&str; 6] = [
+    "speechCoach",
+    "speechToText",
+    "windowManager",
+    "clipboardHistory",
+    "ergonomics",
+    "desktops",
+];
 
 #[tauri::command]
 async fn quick_controls_disable_all(
@@ -4045,15 +4079,9 @@ async fn quick_controls_disable_all(
             }
         }
     }
-    for (tool, enabled) in [
-        ("speechCoach", false),
-        ("speechToText", false),
-        ("windowManager", false),
-        ("clipboardHistory", false),
-        ("ergonomics", false),
-    ] {
+    for tool in DISABLE_ALL_TOOLS {
         if let Err(error) =
-            quick_controls_set_tool(window.clone(), app.clone(), tool.into(), enabled).await
+            quick_controls_set_tool(window.clone(), app.clone(), tool.into(), false).await
         {
             failures.push(format!("{tool}: {error}"));
         }
@@ -5898,6 +5926,8 @@ pub fn run() {
         let state_handle = app.handle().clone();
         app.state::<LicenseGate>().on_change(move |state| {
             let _ = state_handle.emit(license_gate::STATE_CHANGED_EVENT, state);
+            // Desktops starts its native side when the licence becomes Active and stops it when it lapses.
+            desktops::licence_changed(&state_handle);
         });
         if ergonomics_access::profile_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
             ergonomics::start(app.handle());
@@ -5907,6 +5937,14 @@ pub fn run() {
         app.manage(global_desktop::GlobalDesktopRuntime::default());
         app.manage(menu_stats::MenuStatsRuntime::default());
         menu_stats::restore(app.handle());
+        // Desktops runs only while the licence is Active (owner decision 5), as the capture bar does.
+        let desktops_gate = app.state::<LicenseGate>().inner().clone();
+        let desktops_dev_unlock =
+            license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref());
+        app.manage(desktops::DesktopsRuntime::new(Box::new(move || {
+            desktops_dev_unlock || license_gate::require_paid(&desktops_gate, unix_now()).is_ok()
+        })));
+        desktops::restore(app.handle());
         app.manage(app_settings::AppSettingsRuntime::default());
         app_settings::restore(app.handle());
         if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
@@ -7335,6 +7373,10 @@ mod tests {
         assert_eq!(
             dictation_permission_settings_url("accessibility"),
             Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        );
+        assert_eq!(
+            dictation_permission_settings_url("keyboard"),
+            Some("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
         );
         assert_eq!(dictation_permission_settings_url("arbitrary"), None);
     }

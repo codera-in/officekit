@@ -6,8 +6,10 @@ import AppKit
 // actions go to the shell. Activity Monitor opens through a fixed system command; the Storage
 // analyser asks the shell to open its tool.
 
-private func onMainSync<T>(_ operation: () -> T) -> T {
-    Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)
+/// Opens one of the fixed System Settings panes in `menuDrawerSettingsPanes`; unknown keys do nothing.
+func openMenuDrawerSettingsPane(_ key: String) {
+    guard let address = menuDrawerSettingsPanes[key]?.url, let url = URL(string: address) else { return }
+    NSWorkspace.shared.open(url)
 }
 
 private let drawerContentWidth: CGFloat = 292
@@ -1096,9 +1098,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     /// Opens one of the fixed System Settings panes named by the button's identifier; unknown names do nothing.
     @objc private func openSettingsPane(_ sender: NSButton) {
         closePopover()
-        guard let key = sender.identifier?.rawValue, let address = menuDrawerSettingsPanes[key]?.url,
-              let url = URL(string: address) else { return }
-        NSWorkspace.shared.open(url)
+        guard let key = sender.identifier?.rawValue else { return }
+        openMenuDrawerSettingsPane(key)
     }
 
     @objc private func openStorage(_ sender: NSButton) {

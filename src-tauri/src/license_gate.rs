@@ -40,7 +40,7 @@ const PUSH_IO_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PUSH_RESPONSE_BYTES: usize = 16 * 1024;
 const MIN_GRANT_TOKEN_BYTES: usize = 32;
 const MAX_TOKEN_BYTES: usize = 128;
-const LICENSE_REQUIRED: &str = "license_required";
+pub const LICENSE_REQUIRED: &str = "license_required";
 
 // ---------------------------------------------------------------------------
 // Lock state

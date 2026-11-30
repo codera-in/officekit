@@ -103,6 +103,40 @@ test('Quit failures stay bounded in the drawer and never show/focus the app wind
   assert.ok(feedback, 'error feedback is published into the native drawer model');
 });
 
+test('Report this keeps an unsent draft and pre-fills only an empty form', () => {
+  const start = workspace.indexOf('function officekitReportDesktopsUnavailable(osVersion) {');
+  assert.notEqual(start, -1);
+  const end = workspace.indexOf('\nlet officekitDrawerNames', start);
+  const reportFunction = workspace.slice(start, end);
+  const run = (draft) => {
+    const elements = {
+      'ticket-type': { value: draft.type ?? 'feature' },
+      'ticket-title': { value: draft.title ?? '' },
+      'ticket-desc': { value: draft.description ?? '', focus() { this.focused = true; } },
+    };
+    let opened = 0;
+    const sandbox = vm.createContext({
+      document: { getElementById: id => elements[id] ?? null },
+      openSupportModal: () => { opened += 1; },
+      updateSupportFeedbackFields: () => {},
+    });
+    vm.runInContext(`${reportFunction}\nglobalThis.report = officekitReportDesktopsUnavailable;`, sandbox);
+    sandbox.report('14.5');
+    assert.equal(opened, 1, 'the form still opens');
+    return elements;
+  };
+
+  const empty = run({});
+  assert.equal(empty['ticket-type'].value, 'bug');
+  assert.equal(empty['ticket-title'].value, 'Desktops unavailable on macOS 14.5');
+  assert.match(empty['ticket-desc'].value, /macOS 14\.5\.$/);
+
+  const drafted = run({ type: 'feature', title: 'Export is slow', description: 'Half-written note' });
+  assert.equal(drafted['ticket-type'].value, 'feature', 'the chosen type is kept');
+  assert.equal(drafted['ticket-title'].value, 'Export is slow', 'an unsent title is kept');
+  assert.equal(drafted['ticket-desc'].value, 'Half-written note', 'an unsent description is kept');
+});
+
 test('Cancel clears the inline prompt without terminating the app or closing OfficeKit', async () => {
   const cancelHandler = workspace.match(/async function officekitCancelMenuDrawerQuit\(pid\)[\s\S]*?\n}/)?.[0];
   assert.ok(cancelHandler, 'drawer quit cancel handler exists');

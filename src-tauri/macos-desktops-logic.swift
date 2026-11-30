@@ -1,0 +1,311 @@
+import Foundation
+
+// Pure logic for the Desktops menu-bar item: parsing macOS's space list and symbolic hotkeys, name
+// rules and the JSON the Rust side reads as `SpaceSnapshot`.
+// No AppKit, so the Swift test runner compiles this file alone. The private CoreGraphics calls and
+// the AppKit drawer live in macos-desktops.swift.
+
+/// Upper bounds. Anything beyond them is dropped, and the list is then marked incomplete, so it can
+/// never forget a name.
+let desktopsMaxDisplays = 8
+let desktopsMaxSpacesPerDisplay = 16
+/// The "Switch to Desktop 1…9" shortcuts are keys 118 to 126 in `AppleSymbolicHotKeys`.
+let desktopsShortcutCount = 9
+let desktopsFirstShortcutKey = 118
+/// Virtual key codes for the digits 1 to 9 on a US layout, as stored in a shortcut's parameters.
+let desktopsDigitKeyCodes = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+/// The ASCII codes of "1" to "9", stored as the character when a shortcut is set by hand.
+let desktopsDigitCharacterCodes = (0..<desktopsShortcutCount).map { 49 + $0 }
+let desktopsNoCharacterParameter = 65535
+let desktopsControlModifierParameter = 262144
+/// Names are 1 to 32 Unicode scalars, the count Rust uses too, and the menu-bar item cuts them at 14.
+let desktopsMaxNameCharacters = 32
+let desktopsMenuBarNameCharacters = 14
+/// Full-screen app names are cut to this many scalars before they cross to Rust.
+let desktopsMaxAppNameCharacters = 64
+/// The largest list or model either way, the same cap Rust uses.
+let desktopsMaxPayloadBytes = 64 * 1024
+
+enum DesktopShortcutState: String, Equatable {
+    case on
+    case off
+    case changed
+}
+
+enum DesktopSpaceKind: String, Equatable, Decodable {
+    /// A numbered desktop (type 0 in the space list).
+    case user
+    /// A full-screen app space (type 4).
+    case fullscreen
+}
+
+struct DesktopSpace: Equatable {
+    let uuid: String
+    /// The "Desktop N" number on its display, counting user desktops only.
+    let index: Int
+    /// The same number counted across all displays in order. Used when Spaces are shared.
+    let globalIndex: Int
+    let kind: DesktopSpaceKind
+    let current: Bool
+    /// The process that owns a full-screen space. The AppKit layer resolves it to an app name.
+    let ownerProcessID: Int?
+}
+
+struct DesktopDisplay: Equatable {
+    /// The CoreGraphics "Display Identifier": a display UUID, or "Main" when Spaces are shared.
+    let identifier: String
+    let id: String
+    let name: String
+    let spaces: [DesktopSpace]
+}
+
+/// The space list as read from `CGSCopyManagedDisplaySpaces`, after validation and the caps.
+/// `complete` is false when a cap cut anything or an unknown space type was skipped.
+struct DesktopSnapshot: Equatable {
+    let displays: [DesktopDisplay]
+    let complete: Bool
+}
+
+/// What the reader sends to Rust: the space list plus the two settings the drawer needs.
+struct DesktopReport: Equatable {
+    let available: Bool
+    let accessibility: Bool
+    let shortcuts: [DesktopShortcutState]
+    let displays: [DesktopDisplay]
+    let complete: Bool
+}
+
+/// True for the 8-4-4-4-12 hex form, in either case. Matches the Rust validator.
+func desktopsIsUUID(_ value: String) -> Bool {
+    value.utf8.count == 36 && UUID(uuidString: value) != nil
+}
+
+/// The name without the surrounding whitespace, as the drawer saves it.
+func desktopsTrimmedName(_ value: String) -> String {
+    value.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// The number of Unicode scalars in a name. Rust counts the same way (`chars().count()`).
+func desktopsNameLength(_ value: String) -> Int {
+    value.unicodeScalars.count
+}
+
+/// A name is 1 to 32 Unicode scalars once trimmed, with no control characters. Matches the Rust rule.
+func desktopsNameIsValid(_ value: String) -> Bool {
+    let trimmed = desktopsTrimmedName(value)
+    let length = desktopsNameLength(trimmed)
+    guard length >= 1, length <= desktopsMaxNameCharacters else { return false }
+    return !trimmed.unicodeScalars.contains { $0.properties.generalCategory == .control }
+}
+
+/// The first `count` Unicode scalars of a string.
+func desktopsPrefix(_ value: String, _ count: Int) -> String {
+    String(String.UnicodeScalarView(value.unicodeScalars.prefix(count)))
+}
+
+/// The name the menu-bar item shows: up to 14 scalars, then an ellipsis when cut.
+func desktopsMenuBarName(_ name: String) -> String {
+    guard desktopsNameLength(name) > desktopsMenuBarNameCharacters else { return name }
+    return desktopsPrefix(name, desktopsMenuBarNameCharacters) + "…"
+}
+
+/// Parses the array `CGSCopyManagedDisplaySpaces` returns. Wrong types, a missing UUID or a missing
+/// display identifier give nil for the whole list, so the caller reports it unavailable (fail-open).
+/// Unknown space types are skipped, and every cap that cuts anything marks the list incomplete.
+/// Duplicate UUIDs are skipped too.
+func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapshot? {
+    guard let rawDisplays = raw as? [Any] else { return nil }
+    var complete = rawDisplays.count <= desktopsMaxDisplays
+    var displays: [DesktopDisplay] = []
+    var globalIndex = 0
+    for rawDisplay in rawDisplays.prefix(desktopsMaxDisplays) {
+        guard let display = rawDisplay as? [String: Any],
+              let identifier = display["Display Identifier"] as? String,
+              let rawSpaces = display["Spaces"] as? [Any] else { return nil }
+        let currentSpace = display["Current Space"] as? [String: Any]
+        let currentUUID = currentSpace?["uuid"] as? String
+        let currentManagedID = currentSpace?["ManagedSpaceID"] as? Int
+        if rawSpaces.count > desktopsMaxSpacesPerDisplay { complete = false }
+        var spaces: [DesktopSpace] = []
+        var userCount = 0
+        for rawSpace in rawSpaces.prefix(desktopsMaxSpacesPerDisplay) {
+            guard let space = rawSpace as? [String: Any],
+                  let uuid = space["uuid"] as? String, desktopsIsUUID(uuid),
+                  let type = space["type"] as? Int else { return nil }
+            let lowered = uuid.lowercased()
+            if spaces.contains(where: { $0.uuid.lowercased() == lowered }) { continue }
+            let kind: DesktopSpaceKind
+            switch type {
+            case 0: kind = .user
+            case 4: kind = .fullscreen
+            default:
+                complete = false
+                continue
+            }
+            let managedID = (space["ManagedSpaceID"] as? Int) ?? (space["id64"] as? Int)
+            let isCurrent: Bool
+            if let currentUUID {
+                isCurrent = currentUUID.lowercased() == lowered
+            } else if let currentManagedID {
+                isCurrent = currentManagedID == managedID
+            } else {
+                isCurrent = managedID != nil && managedID == activeSpaceID
+            }
+            let owner = (space["pid"] as? Int)
+                ?? ((space["TileLayoutManager"] as? [String: Any])?["pid"] as? Int)
+            var index = spaces.count + 1
+            var global = 0
+            if kind == .user {
+                userCount += 1
+                globalIndex += 1
+                index = userCount
+                global = globalIndex
+            }
+            spaces.append(DesktopSpace(
+                uuid: uuid,
+                index: index,
+                globalIndex: global,
+                kind: kind,
+                current: isCurrent,
+                ownerProcessID: kind == .fullscreen ? owner : nil
+            ))
+        }
+        let number = displays.count + 1
+        displays.append(DesktopDisplay(
+            identifier: identifier,
+            id: "display-\(number)",
+            name: "Display \(number)",
+            spaces: spaces
+        ))
+    }
+    guard displays.contains(where: { !$0.spaces.isEmpty }) else { return nil }
+    return DesktopSnapshot(displays: displays, complete: complete)
+}
+
+/// Reads the nine "Switch to Desktop N" shortcuts from the `AppleSymbolicHotKeys` dictionary.
+/// A missing entry or `enabled` false is off. Enabled with ⌃N is on. Any other binding is changed.
+/// macOS stores the default ⌃N with 65535 as the character, and a ⌃N set by hand with the digit's ASCII code.
+func symbolicHotkeyStates(_ plist: Any?) -> [DesktopShortcutState] {
+    let hotkeys = plist as? [String: Any]
+    return (0..<desktopsShortcutCount).map { position in
+        guard let entry = hotkeys?[String(desktopsFirstShortcutKey + position)] as? [String: Any],
+              (entry["enabled"] as? Bool) == true else { return .off }
+        let value = entry["value"] as? [String: Any]
+        let parameters = (value?["parameters"] as? [Any])?.compactMap { $0 as? Int }
+        let keyAndModifier = [desktopsDigitKeyCodes[position], desktopsControlModifierParameter]
+        let characters = [desktopsNoCharacterParameter, desktopsDigitCharacterCodes[position]]
+        let isControlDigit = characters.contains { parameters == [$0] + keyAndModifier }
+        return isControlDigit ? .on : .changed
+    }
+}
+
+/// The owner process ID as `pid_t`, or nil when it does not fit. A value from the private API that does not
+/// fit is an unresolved owner, so the app-name lookup never traps on it.
+func desktopsOwnerPID(_ processID: Int) -> pid_t? {
+    pid_t(exactly: processID)
+}
+
+/// The space the drawer keeps clear at the top and bottom of the visible screen: the menu bar's
+/// popover arrow and the window's edge.
+let desktopsDrawerScreenMargin: CGFloat = 120
+
+/// The popover height for the drawer: its full height when the list fits, else the visible screen less the margin.
+func desktopsDrawerHeight(natural: CGFloat, visibleScreenHeight: CGFloat) -> CGFloat {
+    min(natural, max(visibleScreenHeight - desktopsDrawerScreenMargin, 0))
+}
+
+/// The index of the display the menu-bar item shows: the display whose identifier matches the screen's
+/// UUID (case-insensitive). No match, as with the single "Main" list, falls back to the first display.
+/// Nil only when there are no displays.
+func desktopsDisplayIndex(identifiers: [String], screenUUID: String?) -> Int? {
+    guard !identifiers.isEmpty else { return nil }
+    if let screenUUID, let index = identifiers.firstIndex(where: { $0.caseInsensitiveCompare(screenUUID) == .orderedSame }) {
+        return index
+    }
+    return 0
+}
+
+/// The current space's UUID for each display identifier, for displays that have one.
+func desktopsCurrentSpaces(_ displays: [DesktopDisplay]) -> [String: String] {
+    var current: [String: String] = [:]
+    for display in displays {
+        if let space = display.spaces.first(where: \.current) {
+            current[display.identifier] = space.uuid.lowercased()
+        }
+    }
+    return current
+}
+
+/// The display identifiers whose current space changed between two reads, sorted. A display that was
+/// not seen before, or that has no current space in either read, does not count as a switch.
+func desktopsSwitchedDisplays(previous: [String: String], current: [String: String]) -> [String] {
+    current.compactMap { identifier, uuid -> String? in
+        guard let before = previous[identifier], before != uuid else { return nil }
+        return identifier
+    }.sorted()
+}
+
+/// The code `officekit_desktops_go_to` returns: 0 when the ⌃N key was sent, otherwise the first check
+/// that failed. Accessibility is checked first, then the number, then the macOS shortcut for it.
+/// `shortcutStates` is read only once the number is known to be in range.
+func desktopsGoToOutcome(index: Int, trusted: Bool, shortcutStates: () -> [DesktopShortcutState]) -> Int32 {
+    guard trusted else { return 2 }
+    guard (1...desktopsShortcutCount).contains(index) else { return 3 }
+    switch shortcutStates()[index - 1] {
+    case .on: return 0
+    case .off: return 4
+    case .changed: return 5
+    }
+}
+
+/// The one notice the drawer shows at most. Accessibility wins when it is missing, and the shortcut
+/// notice lists the desktops (1 to 9) whose shortcut is off or changed.
+enum DesktopsNotice: Equatable {
+    case none
+    case accessibility
+    case shortcuts(off: [Int], changed: [Int])
+}
+
+func desktopsNotice(accessibility: Bool, userCount: Int, shortcuts: [DesktopShortcutState]) -> DesktopsNotice {
+    if !accessibility { return .accessibility }
+    let numbers = Array(1...max(min(userCount, desktopsShortcutCount), 1)).filter { $0 <= userCount }
+    let off = numbers.filter { shortcuts.indices.contains($0 - 1) && shortcuts[$0 - 1] == .off }
+    let changed = numbers.filter { shortcuts.indices.contains($0 - 1) && shortcuts[$0 - 1] == .changed }
+    if off.isEmpty && changed.isEmpty { return .none }
+    return .shortcuts(off: off, changed: changed)
+}
+
+/// The app name a full-screen space carries to Rust: capped at 64 scalars.
+func desktopsCappedAppName(_ name: String) -> String {
+    desktopsPrefix(name, desktopsMaxAppNameCharacters)
+}
+
+/// The JSON Rust reads as `SpaceSnapshot`: camelCase keys, and `appName` is null unless the
+/// full-screen owner resolves to a name. Returns nil only if JSON encoding fails.
+func desktopReportJSON(_ report: DesktopReport, appName: (Int) -> String?) -> Data? {
+    let displays: [[String: Any]] = report.displays.map { display in
+        let spaces: [[String: Any]] = display.spaces.map { space in
+            var owner: Any = NSNull()
+            if let pid = space.ownerProcessID, let name = appName(pid) {
+                owner = desktopsCappedAppName(name)
+            }
+            return [
+                "uuid": space.uuid,
+                "index": space.index,
+                "globalIndex": space.globalIndex,
+                "kind": space.kind.rawValue,
+                "current": space.current,
+                "appName": owner,
+            ]
+        }
+        return ["identifier": display.identifier, "id": display.id, "name": display.name, "spaces": spaces]
+    }
+    let root: [String: Any] = [
+        "available": report.available,
+        "accessibility": report.accessibility,
+        "complete": report.complete,
+        "shortcuts": report.shortcuts.map(\.rawValue),
+        "displays": displays,
+    ]
+    return try? JSONSerialization.data(withJSONObject: root)
+}

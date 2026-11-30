@@ -321,7 +321,8 @@ final class OfficeKitTranscriptPaster {
     }
 }
 
-private final class DictationOverlayPanel: NSPanel {
+/// A borderless panel that never takes focus. The Desktops banner uses it too.
+final class DictationOverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }

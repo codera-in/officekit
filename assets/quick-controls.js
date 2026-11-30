@@ -17,7 +17,8 @@
     menuGpu: 'GPU in the menu bar',
     menuTemperature: 'Temperature in the menu bar',
     menuBattery: 'Battery in the menu bar',
-    menuBluetooth: 'Bluetooth in the menu bar'
+    menuBluetooth: 'Bluetooth in the menu bar',
+    desktops: 'Desktops'
   };
   // The access a switch depends on. A switch whose access is missing says so instead of failing silently.
   const access = {
@@ -57,6 +58,8 @@
         ? (enabled ? 'Recording' : 'Ready · click to record')
         : key === 'listenIn'
           ? (enabled ? 'Solo practice · listening' : 'Ready · solo practice')
+        : key === 'desktops'
+          ? (enabled ? (snapshot.desktopsCurrent ? 'On · ' + snapshot.desktopsCurrent : 'On') : 'Off')
         : (enabled ? 'Enabled' : 'Disabled');
       const needs = access[key];
       const blocked = Boolean(needs && missing[needs] && !enabled);
@@ -139,6 +142,21 @@
     } finally {
       select.disabled = false;
     }
+  });
+
+  // The panel does not listen for app events (dictation text travels on them). It polls the bounded
+  // status command while visible, and refreshes when shown. A poll is skipped while a change is in
+  // flight, so a stale snapshot cannot overwrite a switch the user has just flipped.
+  const POLL_MS = 2000;
+  function changeInFlight() {
+    return controls.some(row => row.querySelector('input').disabled)
+      || document.getElementById('quick-controls-disable-all').disabled;
+  }
+  setInterval(() => {
+    if (!document.hidden && !changeInFlight()) void refresh();
+  }, POLL_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refresh();
   });
 
   void refresh();

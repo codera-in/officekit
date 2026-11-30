@@ -3,6 +3,12 @@ import Foundation
 // Pure logic for the global desktop layer. Foundation only, so the same file compiles into the
 // app and into the Swift test binary without AppKit or Carbon.
 
+/// Runs `operation` on the main thread and waits for it; runs it at once when already there. Shared by
+/// every native entry point that AppKit calls from Rust on another thread.
+func onMainSync<T>(_ operation: () -> T) -> T {
+    Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)
+}
+
 /// Modifier bits shared with the Rust settings and the dictation shortcut editor:
 /// 1 control, 2 option, 4 shift, 8 command.
 let globalModifierControl: UInt8 = 0b0001
@@ -174,13 +180,14 @@ func globalPickerFilter(_ items: [GlobalPickerItem], query: String, chip: String
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let matches = items.filter { item in
         let isWindowCommand = item.kind == "command" && item.id.hasPrefix("command-window-")
+        let isDesktopRow = item.id.hasPrefix("desktop-")  // the same identity the ranking uses
         let chipMatches: Bool
         switch chip {
         case "all": chipMatches = item.kind != "dictation"  // transcripts only show on their own tab
         case "pinned": chipMatches = item.pinned
         case "text": chipMatches = item.kind == "text" || item.kind == "link"  // a link is also text
         case "app": chipMatches = item.kind == "app" || (item.kind == "command" && !isWindowCommand)  // Finder commands sit with the apps
-        case "tool": chipMatches = item.kind == "tool" || isWindowCommand  // window layouts sit with the tools
+        case "tool": chipMatches = item.kind == "tool" || isWindowCommand || isDesktopRow  // window layouts and desktop rows sit with the tools
         default: chipMatches = item.kind == chip
         }
         guard chipMatches else { return false }
@@ -190,7 +197,10 @@ func globalPickerFilter(_ items: [GlobalPickerItem], query: String, chip: String
             || item.badge.lowercased().contains(needle)
     }
     guard ranked, !needle.isEmpty else { return matches }
+    // "Go to desktop" rows come first only when the query is about desktops; otherwise they keep their place.
+    let aboutDesktops = needle.contains("desk") || needle.contains("go to")
     func score(_ item: GlobalPickerItem) -> Int {
+        if aboutDesktops && item.id.hasPrefix("desktop-") { return -1 }
         let title = item.title.lowercased()
         if title.hasPrefix(needle) { return 0 }
         return title.contains(needle) ? 1 : 2
@@ -481,6 +491,8 @@ let menuDrawerSettingsPanes: [String: (title: String, url: String)] = [
     "battery": ("Open Battery settings", "x-apple.systempreferences:com.apple.Battery-Settings.extension"),
     "bluetooth": ("Open Bluetooth settings", "x-apple.systempreferences:com.apple.BluetoothSettings"),
     "network": ("Open Network settings", "x-apple.systempreferences:com.apple.Network-Settings.extension"),
+    "accessibility": ("Open Accessibility settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
+    "keyboard": ("Open Keyboard settings", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
 ]
 
 /// Clamps a usage figure to the 0 to 100 range the gauges and bars can draw.

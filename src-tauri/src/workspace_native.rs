@@ -2180,7 +2180,7 @@ fn rebuild_clipboard_paused_menu(app: &tauri::AppHandle, paused: bool) {
 }
 
 const QUICK_CONTROLS_WIDTH: f64 = 360.0;
-const QUICK_CONTROLS_HEIGHT: f64 = 860.0;
+const QUICK_CONTROLS_HEIGHT: f64 = 880.0;
 /// Room kept for the menu bar and the Dock on a short screen.
 const QUICK_CONTROLS_SCREEN_MARGIN: f64 = 96.0;
 
@@ -2218,7 +2218,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         WebviewUrl::App("quick-controls.html".into()),
     )
     .title("OfficeKit Quick Controls")
-    .inner_size(360.0, 860.0)
+    .inner_size(QUICK_CONTROLS_WIDTH, QUICK_CONTROLS_HEIGHT)
     .resizable(false)
     .decorations(false)
     .transparent(true)
@@ -2326,7 +2326,7 @@ mod tests {
 
     #[test]
     fn quick_controls_height_fits_short_screens() {
-        assert_eq!(fit_quick_controls_height(1440.0), 860.0);
+        assert_eq!(fit_quick_controls_height(1440.0), 880.0);
         assert_eq!(fit_quick_controls_height(900.0), 804.0);
         assert_eq!(fit_quick_controls_height(700.0), 604.0);
         assert_eq!(fit_quick_controls_height(100.0), 320.0);

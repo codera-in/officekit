@@ -7,10 +7,6 @@ import ServiceManagement
 
 private let globalDiagnosticLogger = Logger(subsystem: "app.officekit.desktop", category: "global-desktop")
 
-private func onMainSync<T>(_ operation: () -> T) -> T {
-    Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)
-}
-
 /// Bytes from the system's secure random generator (used for generated passwords and UUIDs).
 private func secureRandomBytes(_ count: Int) -> [UInt8] {
     var bytes = [UInt8](repeating: 0, count: count)
@@ -866,6 +862,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         case "quick-password": (symbol, color) = ("key.fill", .systemGreen)
         case "command-open-trash": (symbol, color) = ("trash", .systemGray)
         case "command-empty-trash": (symbol, color) = ("trash.fill", .systemRed)
+        case "command-desktop": (symbol, color) = ("display", .systemBlue)
         default: (symbol, color) = ("wrench.and.screwdriver.fill", .systemIndigo)
         }
         let image = squareIcon(symbol: symbol, color: color)

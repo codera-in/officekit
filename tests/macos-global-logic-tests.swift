@@ -65,6 +65,10 @@ struct MacOSGlobalLogicTests {
         require(globalPickerFilter(macFirst, query: "OPEN TRASH", ranked: true).map(\.id) == ["command-open-trash"], "Mac tool search ignores case")
         require(globalPickerFilter(macFirst, query: "KEYC", ranked: true).map(\.id) == ["app-keychain", "tool-keys"], "An app listed first wins a ranking tie")
         require(globalPickerFilter(macFirst, query: "", chip: "app").map(\.id) == ["app-keychain", "command-open-trash"], "The Apps tab keeps Mac tools with the apps")
+        // "Go to desktop" rows are native rows that sit with the tools, as window layouts do, for an empty and a typed query.
+        let desktopRow = GlobalPickerItem(id: "desktop-6b2f", title: "Go to desktop: Writing", subtitle: "", badge: "", kind: "native", pinned: false, icon: "")
+        require(globalPickerFilter([desktopRow, keyTool], query: "", chip: "tool").map(\.id) == ["desktop-6b2f", "tool-keys"], "The Tools tab lists desktop rows")
+        require(globalPickerFilter([desktopRow, keyTool], query: "writing", chip: "tool").map(\.id) == ["desktop-6b2f"], "The Tools tab searches desktop rows")
         require(globalPickerFilter(items, query: "mail").map(\.id) == ["a"], "Filter matches subtitles")
         require(globalPickerFilter(items, query: "2m").map(\.id) == ["a"], "Filter matches badges")
         require(globalPickerFilter(items, query: "zzz").isEmpty, "Unmatched query yields nothing")
@@ -148,6 +152,13 @@ struct MacOSGlobalLogicTests {
         ]
         require(globalPickerFilter(rankItems, query: "notes", ranked: true).map(\.id) == ["y", "x", "z"], "Title prefix, then title match, then other fields")
         require(globalPickerFilter(rankItems, query: "notes", chip: "tool", ranked: true).map(\.id) == ["z"], "Ranking respects the chip")
+        let deskItems = [
+            GlobalPickerItem(id: "app-desk", title: "Desk Lamp", subtitle: "", badge: "", kind: "app", pinned: false, icon: ""),
+            GlobalPickerItem(id: "app-design", title: "Design Studio", subtitle: "", badge: "", kind: "app", pinned: false, icon: ""),
+            GlobalPickerItem(id: "desktop-a", title: "Go to desktop: Design", subtitle: "Desktop 3", badge: "desktop go switch space Design", kind: "native", pinned: false, icon: "command-desktop"),
+        ]
+        require(globalPickerFilter(deskItems, query: "desk", ranked: true).map(\.id) == ["desktop-a", "app-desk"], "A desktop query puts Go to desktop rows first")
+        require(globalPickerFilter(deskItems, query: "design", ranked: true).map(\.id) == ["app-design", "desktop-a"], "Other queries keep Go to desktop rows in their normal place")
         require(globalPickerPanelHeight(style: "", rowCount: 0) == 464, "The standard panel keeps its fixed height")
         require(globalPickerPanelHeight(style: "", rowCount: 50) == 464, "The standard panel never grows")
         require(globalPickerPanelHeight(style: "launcher", rowCount: 0) == 220, "An empty launcher leaves room for the message")
