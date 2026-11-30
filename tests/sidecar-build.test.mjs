@@ -261,8 +261,8 @@ test('PDF signing runtime is pinned and packaged with the platform token adapter
 
 test('stdio MCP server runtime and protocol types are collected into the sidecar', () => {
   const requirements = fs.readFileSync('requirements.txt', 'utf8');
-  assert.match(requirements, /^mcp==2\.2\.0$/m);
-  assert.match(requirements, /^mcp-types==2\.2\.0$/m);
+  assert.match(requirements, /^mcp==2\.3\.0$/m);
+  assert.match(requirements, /^mcp-types==2\.3\.0$/m);
   const { args } = sidecarPlan({ root: process.cwd(), platform: 'darwin', targetTriple: 'aarch64-apple-darwin' });
   for (const module of ['mcp.server', 'mcp.shared', 'mcp.types', 'mcp_types']) {
     assert.ok(args.some((value, index) => value === '--collect-submodules' && args[index + 1] === module));
