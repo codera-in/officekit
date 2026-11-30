@@ -4,6 +4,9 @@
   const COPY_LIMIT = 8 * 1024 * 1024;
   const SAVE_LIMIT = 64 * 1024 * 1024;
   const capabilities = new Map();
+  // The action row each container last mounted. A remount replaces only that row (or a direct child row), never
+  // another panel's action group nested deeper in the container, such as the statement correction actions.
+  const mountedRows = new WeakMap();
   const invoke = () => window.__TAURI__?.core?.invoke;
   const humanLabel = key => String(key).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, character => character.toUpperCase());
   const valueText = value => value === null || value === undefined ? 'Unavailable' : typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -180,8 +183,9 @@
   function mountActions(container, capability) {
     if (!container || !capability) throw Error('A result container and capability are required.');
     capability = { ...capability, snapshot: capability.snapshot ? JSON.parse(JSON.stringify(capability.snapshot)) : undefined };
-    container.querySelector('.officekit-result-actions')?.remove();
+    (mountedRows.get(container) || container.querySelector(':scope > .officekit-result-actions'))?.remove();
     const row = document.createElement('div');
+    mountedRows.set(container, row);
     row.className = 'officekit-result-actions';
     const copy = document.createElement('button');
     copy.className = 'btn btn-outline';

@@ -85,6 +85,42 @@ test('mount replaces its own action row and exposes awaited action feedback', as
   await download.onclick();
   assert.equal(status.textContent, '');
 });
+test('mount keeps a nested panel action group that it did not mount', () => {
+  const document = fakeDocument();
+  const descendants = node => node.children.flatMap(child => [child, ...descendants(child)]);
+  // Real DOM semantics: a plain class selector matches any descendant; ':scope >' matches direct children only.
+  const withDomQuery = node => Object.assign(node, {
+    querySelector(selector) {
+      const direct = selector.startsWith(':scope > ');
+      const className = (direct ? selector.slice(9) : selector).slice(1);
+      return (direct ? node.children : descendants(node)).find(child => child.className === className) ?? null;
+    },
+  });
+  const api = load({ document });
+  const container = withDomQuery(document.createElement('section'));
+  const panel = document.createElement('section');
+  const panelActions = document.createElement('div');
+  panelActions.className = 'officekit-result-actions';
+  panel.append(panelActions);
+  container.append(panel);
+  api.officekitMountResultActions(container, { text: 'First' });
+  api.officekitMountResultActions(container, { text: 'Second' });
+  assert.deepEqual(panel.children, [panelActions]);
+  assert.equal(container.children.length, 2);
+  assert.equal(container.children[1].className, 'officekit-result-actions');
+});
+test('mount replaces a direct-child action row left by an earlier render', () => {
+  const document = fakeDocument();
+  const api = load({ document });
+  const container = document.createElement('section');
+  container.querySelector = selector => selector === ':scope > .officekit-result-actions' ? container.children[0] ?? null : null;
+  const stale = document.createElement('div');
+  stale.className = 'officekit-result-actions';
+  container.append(stale);
+  api.officekitMountResultActions(container, { text: 'Fresh' });
+  assert.equal(container.children.length, 1);
+  assert.notEqual(container.children[0], stale);
+});
 test('browser reports started download, releases URL and does not claim saved', async () => {
   const document = fakeDocument();
   const revoked = [];
