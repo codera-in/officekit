@@ -9611,6 +9611,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
+        // The paid dictation commands are rejected while the licence is still "checking" at page load, so they
+        // are sent again once it is active. Bound once, however often the preferences are initialised.
+        let dictationLicenseReapplyBound = false;
+
         function initDictationSmartPreferences() {
             try { dictationSmartPreferencesStore = createOfficeKitDictationSmartPreferences(window.localStorage); }
             catch (_) {
@@ -9628,6 +9632,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             applyDictationContextOptions();
             applyDictationSpeedOption();
             applyDictationRawAudioOption().then(() => refreshDictationRawAudioStatus());
+            if (!dictationLicenseReapplyBound) {
+                dictationLicenseReapplyBound = true;
+                window.addEventListener('officekit-license-active', async () => {
+                    await applyDictationContextOptions();
+                    await applyDictationSpeedOption();
+                    await applyDictationRawAudioOption();
+                    refreshDictationRawAudioStatus();
+                });
+            }
         }
 
         function initDictationAppModes() {
@@ -10443,6 +10456,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function handleNativeDictationTranscript(event) {
             const payload = event?.payload;
             if (!payload || typeof payload.text !== 'string' || !Number.isFinite(payload.audio_duration_seconds)) return;
+            refreshDictationRawAudioStatus();
             const sequence = ++dictationFinalizationSequence;
             const transcript = document.getElementById('dictate-transcript');
             transcript.value = payload.text;
