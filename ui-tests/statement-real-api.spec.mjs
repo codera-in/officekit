@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 async function downloadStatementExport(page, format = 'csv') {
-  const actions = page.locator('#statement-results .officekit-result-actions');
+  const actions = page.locator('#statement-results > .officekit-result-actions');
   await actions.getByRole('button', { name: 'Download' }).click();
   await page.locator('.officekit-download-dialog select').selectOption(format);
   const downloadReady = page.waitForEvent('download');
