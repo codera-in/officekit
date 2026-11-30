@@ -188,7 +188,9 @@
       if (control === el('pause')) void call('ergonomics_reminder_action',{reminderId:'',action:state?.pausedRemainingSeconds != null ? 'resume' : 'pause'});
     });
     if (!available) return;
-    try { await global.__TAURI__?.event?.listen('ergonomics:state',event=>update(event.payload)); await call('ergonomics_get_state',{}); }
+    // The startup read is background work, not a user action: call() would route a failure to the
+    // dock's modal dialog, so read directly and let the catch below report it inline.
+    try { await global.__TAURI__?.event?.listen('ergonomics:state',event=>update(event.payload)); const next = await invoke('ergonomics_get_state',{}); if (next?.settings) update(next); }
     catch (error) { if (!global.officekitOutcome?.isLicenseRequired?.(error)) backgroundError('Could not connect to desktop reminders. Reopen this tool to try again.'); }
   }
   global.OfficeKitErgonomics = {open(kind) { const name = kinds.includes(kind) ? kind : 'break'; const field = document.getElementById(`ergonomics-${name}-settings`); field?.scrollIntoView({block:'nearest'}); field?.querySelector('input')?.focus({preventScroll:true}); }};

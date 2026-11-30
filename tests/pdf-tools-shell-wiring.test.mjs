@@ -104,7 +104,7 @@ function loadShell({ tool, files = [] }) {
   vm.createContext(context);
   vm.runInContext(formattersSource, context, { filename: 'officekit-formatters.js' });
   vm.runInContext(sliceSource, context, { filename: 'officekit-slice-pdf-tools.js' });
-  for (const name of ['pdfAcceptsBatch', 'applyPdfDock', 'renderPdfSelection', 'acceptPdfSelection']) {
+  for (const name of ['pdfAcceptsBatch', 'applyPdfDock', 'renderPdfSelection', 'syncPdfWorkbenchRun', 'acceptPdfSelection']) {
     vm.runInContext(extractFunction(name), context, { filename: `index.html:${name}` });
   }
   return { context, elements, statuses };

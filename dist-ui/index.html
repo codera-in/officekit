@@ -4733,6 +4733,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             pdfLastReport = null;
             if (activePdfTool === 'split') document.getElementById('pdf-split-group-add')?.removeAttribute('hidden');
             document.getElementById('pdf-workbench-download').classList.add('hidden');
+            // The cleared output's Copy / Download row must go with it, or the bar keeps offering the old file.
+            document.querySelectorAll('#pdf-workbench-preview > .officekit-result-actions').forEach(row => row.remove());
             applyPdfDock();
             const textPreview = document.getElementById('pdf-text-preview');
             if (textPreview) { textPreview.textContent = ''; textPreview.classList.add('hidden'); }
@@ -5122,7 +5124,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 nameLabel.appendChild(nameInput);
                 const rangeLabel = document.createElement('label'); rangeLabel.className = 'col-start-1 grid min-w-0 gap-1 text-xs font-semibold text-slate-600 sm:col-auto'; rangeLabel.htmlFor = `pdf-split-group-ranges-${group.id}`; rangeLabel.textContent = 'Pages';
                 const rangeInput = document.createElement('input'); rangeInput.type = 'text'; rangeInput.id = rangeLabel.htmlFor; rangeInput.maxLength = 4096; rangeInput.placeholder = 'For example: 1-3, 5'; rangeInput.value = group.pageRanges; rangeInput.className = 'min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800'; rangeInput.setAttribute('aria-describedby', 'pdf-split-group-help');
-                rangeInput.addEventListener('input', () => { group.pageRanges = rangeInput.value; clearPdfWorkbenchOutput(); renderPdfPreview(); });
+                rangeInput.addEventListener('input', () => { group.pageRanges = rangeInput.value; clearPdfWorkbenchOutput(); renderPdfPreview(); syncPdfWorkbenchRun(); });
                 rangeLabel.appendChild(rangeInput);
                 const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.className = 'col-start-2 row-start-1 row-span-2 h-10 w-10 self-center rounded-lg border border-slate-300 bg-white text-lg text-slate-700 hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50 sm:col-auto sm:row-auto sm:row-span-1'; remove.disabled = pdfSplitGroups.length <= 2; remove.setAttribute('aria-label', `Remove ${group.name || 'page'} group`);
                 remove.addEventListener('click', () => { if (pdfSplitGroups.length <= 2) return; pdfSplitGroups = pdfSplitGroups.filter(item => item.id !== group.id); clearPdfWorkbenchOutput(); renderPdfOptions(); renderPdfPreview(); });
@@ -5187,6 +5189,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const remove = document.createElement('button'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove ${file.name}`); remove.className = 'rounded-md px-2 py-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700'; remove.textContent = '×';
                 remove.addEventListener('click', () => { clearPdfWorkbenchOutput(); pdfSelectedFiles.splice(index, 1); resetPdfPageManagement(); renderPdfSelection(); renderPdfOptions(); renderPdfPreview(); if (isPdfPageManagementTool() && pdfSelectedFiles.length === 1) void initializePdfPageManagement(); }); row.appendChild(remove); container.appendChild(row);
             });
+            syncPdfWorkbenchRun();
+        }
+
+        // Typing split page ranges changes whether the task can run, so this runs on those edits too.
+        function syncPdfWorkbenchRun() {
             const pageManagementBlocked = isPdfPageManagementTool() && (!pdfPageCount || pdfPageLoading || Boolean(pdfPageLoadError) || (activePdfTool === 'delete-pages' && (!pdfDeletedPages.size || pdfDeletedPages.size >= pdfPageCount)));
             const protectPasswordValid = activePdfTool !== 'protect' || updatePdfProtectPasswordState();
             const unlockPasswordValid = activePdfTool !== 'unlock' || updatePdfUnlockPasswordState();
@@ -10980,6 +10987,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             result.classList.add('hidden');
             document.getElementById('meeting-notes-empty-state')?.classList.toggle('hidden', window.officekitAudioToolView !== 'meeting');
             syncMeetingNotesActions();
+            // A typed or edited transcript decides whether Generate meeting notes is offered.
+            syncMeetingNotesActionState();
             if (hadVisibleResult || hadPendingRequest) {
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Transcript changed. Generate meeting notes again to refresh this result.' });
             }
