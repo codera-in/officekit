@@ -199,7 +199,15 @@
     }
   }
   async function fetchArtifactBlob(artifactId, failureMessage) {
-    const response = await apiFetch(`/api/media-artifacts/${artifactId}`);
+    let response;
+    try {
+      response = await apiFetch(`/api/media-artifacts/${artifactId}`);
+    } catch (cause) {
+      // officekitDirectFetch throws on a non-OK answer and keeps the status, so an expired copy is still recognised.
+      const error = Error(failureMessage);
+      if ([404, 410].includes(cause?.status)) error.code = 'MEDIA_ARTIFACT_UNAVAILABLE';
+      throw error;
+    }
     if (!response.ok) {
       const error = Error(failureMessage);
       if ([404, 410].includes(response.status)) error.code = 'MEDIA_ARTIFACT_UNAVAILABLE';

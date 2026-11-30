@@ -39,7 +39,10 @@ test('EXIF Viewer keeps correctable image errors local and restores the complete
   await expect(exif.locator('.officekit-bug-report-cta')).toHaveCount(0);
   await expect(exif.locator('[data-action=copy]')).toHaveCount(0);
   await expect(exif.locator('table')).toHaveCount(0);
-  await expect(exif.locator('.ok-action-dock')).toBeVisible();
+  // The error stays in the tool's own action group, whose message the shared bottom bar shows.
+  await expect(exif.locator('.ok-action-dock [role=alert]')).toHaveText('The image file is invalid or cannot be decoded.');
+  await expect(page.locator('#officekit-tool-actions')).toBeVisible();
+  await expect(alert).toBeVisible();
 
   await input.setInputFiles(validFile);
   await expect(exif).toContainText('PNG · 3 × 2 px');

@@ -93,6 +93,32 @@ test('Media Toolkit rejects an expired artifact response before reading it as a 
   assert.equal(await fetchReady('ready-id', 'The result could not be saved.'), expected);
 });
 
+test('Media Toolkit recognises an expired artifact when the shared fetch throws on the HTTP error', async () => {
+  // officekitDirectFetch throws on a non-OK answer instead of returning it; the status must survive that throw.
+  const files = fs.readFileSync('assets/officekit-files.js', 'utf8');
+  assert.match(files, /async function officekitDirectFetch[\s\S]*?error\.status = response\.status;\s*throw error;/);
+  const helperStart = client.indexOf('async function fetchArtifactBlob(');
+  const helperEnd = client.indexOf('\n  function activeOperation()', helperStart);
+  const helper = client.slice(helperStart, helperEnd);
+  const throwing = status => async () => { const error = Error('Not found'); error.status = status; throw error; };
+  for (const status of [404, 410]) {
+    const fetchExpired = vm.runInNewContext(`(() => { ${helper}; return fetchArtifactBlob; })()`, { apiFetch: throwing(status), Error });
+    await assert.rejects(fetchExpired('expired-id', 'The result could not be saved.'), error => {
+      assert.equal(error.message, 'The result could not be saved.');
+      assert.equal(error.code, 'MEDIA_ARTIFACT_UNAVAILABLE');
+      return true;
+    });
+  }
+  for (const status of [500, undefined]) {
+    const fetchBroken = vm.runInNewContext(`(() => { ${helper}; return fetchArtifactBlob; })()`, { apiFetch: throwing(status), Error });
+    await assert.rejects(fetchBroken('broken-id', 'The result could not be saved.'), error => {
+      assert.equal(error.message, 'The result could not be saved.');
+      assert.equal(error.code, undefined);
+      return true;
+    });
+  }
+});
+
 test('existing image tools route to the shared workbench while PDF compression keeps its PDF workspace', () => {
   for (const [id, operation] of [['image_converter','image-convert'],['image_resize','image-resize'],['image_exif_strip','image-strip-metadata']]) {
     assert.match(html, new RegExp(`${id}: \\{ tab: 'converter', converterMode: 'media_toolkit', mediaKind: '[a-z]+', mediaOperation: '${operation}' \\}`));

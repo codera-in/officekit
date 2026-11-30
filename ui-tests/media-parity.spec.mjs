@@ -9,6 +9,14 @@ const jobId = '57575757-5757-4757-8757-575757575757';
 const logoId = '58585858-5858-4858-8858-585858585858';
 const capability = (id, formats) => ({ id, label: id, available: true, formats, reason: null });
 
+// Errors raised from the bottom bar open the shared error dialog (DESIGN_SYSTEM.md: errors are a popup, never drawn in the bar).
+async function closeErrorDialog(page, text) {
+  const dialog = page.locator('#ok-error-dialog[open]');
+  await expect(dialog.locator('#ok-error-text')).toHaveText(text);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 async function setup(page, files) {
   await routeAuthenticatedApi(page);
   await page.addInitScript(({ selectionId }) => {
@@ -60,6 +68,7 @@ test('mixed batch retains per-type settings and retries only the failed file', a
   await expect(page.locator('[data-option-key="quality"]')).toHaveValue('65');
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-results').getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
+  await closeErrorDialog(page, 'Job partial.');
   expect(submissions[0].items.map(item => item.operations[0])).toEqual([
     { operationId: 'image-optimize', options: { quality: 65, preserveMetadata: false } },
     { operationId: 'audio-optimize', options: { targetFormat: 'flac', bitrateKbps: 128 } },
@@ -87,6 +96,7 @@ test('logo is explicitly staged once and unchecked batch items are omitted', asy
   await page.locator('#media-toolkit-operation').selectOption('image-watermark-overlay');
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-status')).toContainText('Choose a logo');
+  await closeErrorDialog(page, 'Choose a logo before preparing watermark copies.');
   expect(submitted).toBeUndefined();
   await page.locator('#media-toolkit-watermark-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('explicit logo fixture') });
   await expect(page.locator('#media-toolkit-watermark-status')).toContainText('ready for one job');
