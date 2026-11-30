@@ -11,8 +11,11 @@ public typealias DesktopsChangeCallback = @convention(c) (UnsafePointer<UInt8>?,
 /// Rename and colour callbacks answer 0 when Rust saved the change and 1 when it refused it.
 public typealias DesktopsRenameCallback = @convention(c) (UnsafePointer<UInt8>?, UInt64, UnsafePointer<UInt8>?, UInt64) -> Int32
 public typealias DesktopsColorCallback = @convention(c) (UnsafePointer<UInt8>?, UInt64, UnsafePointer<UInt8>?, UInt64) -> Int32
-public typealias DesktopsBannerCallback = @convention(c) (Int32) -> Void
+/// Returns 0 when the choice was saved and 1 when it was not.
+public typealias DesktopsBannerCallback = @convention(c) (Int32) -> Int32
 public typealias DesktopsReportCallback = @convention(c) () -> Void
+/// Returns 0 while the licence is Active and 1 when it is not; Rust then stops the item.
+public typealias DesktopsLicensedCallback = @convention(c) () -> Int32
 
 private let desktopsDrawerWidth: CGFloat = 320
 
@@ -498,6 +501,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     var colorCallback: DesktopsColorCallback?
     var bannerCallback: DesktopsBannerCallback?
     var reportCallback: DesktopsReportCallback?
+    var licensedCallback: DesktopsLicensedCallback?
 
     private var item: NSStatusItem?
     /// True from `start` until `stop`. A delayed re-read checks it, so nothing is read or pushed after stop.
@@ -671,8 +675,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             button.setAccessibilityLabel("Desktops: not available")
             return
         }
-        // The display that holds the active menu bar: the screen of NSScreen.main, matched by its UUID.
-        let displayIndex = desktopsDisplayIndex(identifiers: displayIdentifiers, screenUUID: desktopsScreenUUID(NSScreen.main))
+        // The display that holds the menu-bar item: the screen of its window, matched by its UUID.
+        // NSScreen.main follows keyboard focus, so it is only the fallback.
+        let displayIndex = desktopsDisplayIndex(identifiers: displayIdentifiers, screenUUID: desktopsScreenUUID(item?.button?.window?.screen ?? NSScreen.main))
         guard let current = desktopsCurrentSpace(in: model, displayIndex: displayIndex) else {
             button.attributedTitle = NSAttributedString(string: "Desktops", attributes: [.font: font])
             button.toolTip = nil
@@ -723,6 +728,13 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func closePopover() {
         // performClose reaches popoverDidClose, which clears the drawer's state.
         popover?.performClose(nil)
+    }
+
+    func popoverWillClose(_ notification: Notification) {
+        // A name typed before Tab moved focus to the swatches is saved, as a click away would save it.
+        if editingUUID != nil, let field = editingField, desktopsNameIsValid(field.stringValue) {
+            finishRename(save: true)
+        }
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -945,8 +957,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// Goes to desktop `number` and closes the drawer. A refused switch keeps the drawer open; its notice already says what is missing.
     private func goTo(_ number: Int) {
         guard model?.available == true else { return }
+        // The drawer posts ⌃N itself, so it asks Rust for the licence first, as the launcher's path does.
+        guard licensedCallback?() == 0 else { return }
         if officekitDesktopsGoTo(Int32(number)) == 0 {
             closePopover()
+        } else {
+            // A refused switch can mean the shortcut was turned off since the last read. The settings are read
+            // again, so the notice shows what is missing now.
+            refreshFromLauncher()
+            rebuildDrawer()
         }
     }
 
@@ -1098,8 +1117,12 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        // Focus left the field (click away or Tab): a valid name saves, anything else cancels.
+        // Focus left the field. Tab and Shift-Tab move within the editing row, to its colour swatches, so the
+        // rename stays open: saving here would rebuild the drawer and take the swatches away mid-Tab.
+        // A click away saves a valid name and cancels anything else; closing the drawer saves (popoverWillClose).
         guard let field = notification.object as? NSTextField, field === editingField, editingUUID != nil else { return }
+        let movement = (notification.userInfo?["NSTextMovement"] as? Int).flatMap(NSTextMovement.init(rawValue:))
+        if movement == .tab || movement == .backtab { return }
         finishRename(save: desktopsNameIsValid(field.stringValue))
     }
 
@@ -1132,7 +1155,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     // MARK: Actions
 
     @objc private func bannerChanged(_ sender: NSSwitch) {
-        bannerCallback?(sender.state == .on ? 1 : 0)
+        let saved = bannerCallback?(sender.state == .on ? 1 : 0) == 0
+        // A refused save leaves the previous choice in effect, so the switch goes back to it.
+        if !saved {
+            sender.state = (model?.banner ?? false) && (model?.available ?? false) ? .on : .off
+        }
     }
 
     /// Opens the System Settings pane named by the button's identifier (a key of `menuDrawerSettingsPanes`).
@@ -1238,6 +1265,11 @@ private func desktopsPressControlDigit(_ index: Int) -> Int32 {
 @_cdecl("officekit_desktops_set_report_callback")
 public func officekitDesktopsSetReportCallback(_ callback: @escaping DesktopsReportCallback) {
     DesktopsController.shared.reportCallback = callback
+}
+
+@_cdecl("officekit_desktops_set_licensed_callback")
+public func officekitDesktopsSetLicensedCallback(_ callback: @escaping DesktopsLicensedCallback) {
+    DesktopsController.shared.licensedCallback = callback
 }
 
 @_cdecl("officekit_desktops_set_change_callback")

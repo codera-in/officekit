@@ -65,6 +65,10 @@ struct MacOSGlobalLogicTests {
         require(globalPickerFilter(macFirst, query: "OPEN TRASH", ranked: true).map(\.id) == ["command-open-trash"], "Mac tool search ignores case")
         require(globalPickerFilter(macFirst, query: "KEYC", ranked: true).map(\.id) == ["app-keychain", "tool-keys"], "An app listed first wins a ranking tie")
         require(globalPickerFilter(macFirst, query: "", chip: "app").map(\.id) == ["app-keychain", "command-open-trash"], "The Apps tab keeps Mac tools with the apps")
+        // "Go to desktop" rows are native rows that sit with the tools, as window layouts do, for an empty and a typed query.
+        let desktopRow = GlobalPickerItem(id: "desktop-6b2f", title: "Go to desktop: Writing", subtitle: "", badge: "", kind: "native", pinned: false, icon: "")
+        require(globalPickerFilter([desktopRow, keyTool], query: "", chip: "tool").map(\.id) == ["desktop-6b2f", "tool-keys"], "The Tools tab lists desktop rows")
+        require(globalPickerFilter([desktopRow, keyTool], query: "writing", chip: "tool").map(\.id) == ["desktop-6b2f"], "The Tools tab searches desktop rows")
         require(globalPickerFilter(items, query: "mail").map(\.id) == ["a"], "Filter matches subtitles")
         require(globalPickerFilter(items, query: "2m").map(\.id) == ["a"], "Filter matches badges")
         require(globalPickerFilter(items, query: "zzz").isEmpty, "Unmatched query yields nothing")

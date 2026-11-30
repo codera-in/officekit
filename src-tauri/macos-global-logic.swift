@@ -180,13 +180,14 @@ func globalPickerFilter(_ items: [GlobalPickerItem], query: String, chip: String
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let matches = items.filter { item in
         let isWindowCommand = item.kind == "command" && item.id.hasPrefix("command-window-")
+        let isDesktopRow = item.id.hasPrefix("desktop-")  // the same identity the ranking uses
         let chipMatches: Bool
         switch chip {
         case "all": chipMatches = item.kind != "dictation"  // transcripts only show on their own tab
         case "pinned": chipMatches = item.pinned
         case "text": chipMatches = item.kind == "text" || item.kind == "link"  // a link is also text
         case "app": chipMatches = item.kind == "app" || (item.kind == "command" && !isWindowCommand)  // Finder commands sit with the apps
-        case "tool": chipMatches = item.kind == "tool" || isWindowCommand  // window layouts sit with the tools
+        case "tool": chipMatches = item.kind == "tool" || isWindowCommand || isDesktopRow  // window layouts and desktop rows sit with the tools
         default: chipMatches = item.kind == chip
         }
         guard chipMatches else { return false }

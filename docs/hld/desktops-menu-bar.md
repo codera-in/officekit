@@ -1,6 +1,6 @@
 # Desktops in the menu bar
 
-Version: 1.0.4 · CodeRabbit review on PR #11: a ⌃N set by hand is on, recovery copies never replace an earlier one, a display with no desktops does not confirm removals, the drawer scrolls within the screen, and Go to needs an available list, 2026-11-29. Earlier: 1.0.3 · Review round 1 brings the document in line with the build: the native bridge surface (§5), the click and double-click behaviour of the drawer, the grey "none" colour and violet, the licence gate on the native side, names forgotten only on a complete list and only for a display still listed, the banner that replaces a banner at once (no queue), and the removal of the five `desktops_*` commands that no webview called, 2026-11-29. Earlier: 1.0.2 · Go to and the banner are specified against macOS's global desktop numbering (a Go to uses `globalIndex`, counted across displays when Spaces are shared); the "Report this" link and the two-display confirmation are added to §4, 2026-11-29. Earlier: 1.0.1 · the shortcut state is "on", "off" or "changed", 2026-11-29. 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
+Version: 1.0.5 · CodeRabbit minor comments on PR #11: a display identifier that is invalid is never saved with a name, a Go to reads the shortcuts again before it plans, a refused banner choice is undone in the drawer, desktop rows sit under the Tools chip, Desktops is stopped when the licence lapses while native code starts or expires by the clock, the drawer asks Rust for the licence before its Go to, and Tab from the rename field keeps the rename open so the swatches can be reached, 2026-11-29. Earlier: 1.0.4 · CodeRabbit review on PR #11: a ⌃N set by hand is on, recovery copies never replace an earlier one, a display with no desktops does not confirm removals, the drawer scrolls within the screen, and Go to needs an available list, 2026-11-29. Earlier: 1.0.3 · Review round 1 brings the document in line with the build: the native bridge surface (§5), the click and double-click behaviour of the drawer, the grey "none" colour and violet, the licence gate on the native side, names forgotten only on a complete list and only for a display still listed, the banner that replaces a banner at once (no queue), and the removal of the five `desktops_*` commands that no webview called, 2026-11-29. Earlier: 1.0.2 · Go to and the banner are specified against macOS's global desktop numbering (a Go to uses `globalIndex`, counted across displays when Spaces are shared); the "Report this" link and the two-display confirmation are added to §4, 2026-11-29. Earlier: 1.0.1 · the shortcut state is "on", "off" or "changed", 2026-11-29. 1.0.0 · 2026-11-29 · Approved mock (owner: "go with your recommendations for desktops", all five open questions answered as recommended). Acceptance DK-1 … DK-8 are in `docs/PRD.md` → Desktops menu-bar acceptance. The requirements snapshot is `review/desktops-menu-bar/requirements.md`. The ADR is `docs/ARCHITECTURE.md` → 2026-11-29.
 
 ## 1. Problem and scope
 
@@ -64,7 +64,7 @@ Rules for the private calls:
 - The result is checked to be a CFArray before it is read as one. Any other type is unavailable.
 - A missing symbol or an unexpected shape returns "unavailable", never a crash (DK-6).
 
-The space list Rust accepts is checked again in Rust (`sanitize_snapshot`): at most 8 displays, at most 16 spaces per display, a UUID form for every space, a display identifier of 1 to 64 characters, and a full-screen app name capped at 64 characters. Anything over a cap, or any invalid entry, is dropped and the list is marked incomplete. Both directions are capped at 64 KB.
+The space list Rust accepts is checked again in Rust (`sanitize_snapshot`): at most 8 displays, at most 16 spaces per display, a UUID form for every space, a display identifier of 1 to 64 characters, and a full-screen app name capped at 64 characters. Anything over a cap, or any invalid entry, is dropped and the list is marked incomplete. A display whose identifier is empty or longer than 64 characters keeps its header and rows, so the drawer still lists them, but the list is marked incomplete (nothing is forgotten from it), and a name saved on that display records no display. Both directions are capped at 64 KB.
 
 Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is forgotten only when its desktop is gone from a list that is complete and available, and only when the display it was named on is still in that list (§6).
 
@@ -81,7 +81,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
   - The current desktop is marked "Current desktop" on a tinted row, and has no Go to.
   - A click on a desktop's name, or on its Go to, goes to that desktop and closes the drawer. This is the approved mock's "clicking a row, or its Go to, switches with ⌃N and closes the drawer".
   - A double-click on the name, or Return on the focused name, renames it inline (1–32 Unicode scalars, trimmed, no control characters, counted the same way in Swift and Rust). A refused save shows "Could not save that name. Try again.".
-  - The eight colours are a radio group under the name field. Tab reaches them, Space picks one, VoiceOver reads the name and the selected state. No swatch is selected for a desktop with the "none" colour.
+  - The eight colours are a radio group under the name field. Tab from the field reaches them and keeps the rename open (the name saves on Return, a click away or when the drawer closes), Space picks one, VoiceOver reads the name and the selected state. No swatch is selected for a desktop with the "none" colour.
   - Name and Go to are real buttons, so Tab, Space, Return and VoiceOver's press all work. VoiceOver also offers "Rename" as a custom action.
   - Without Accessibility access, Go to is greyed with the tooltip "Needs Accessibility access" and cannot be pressed.
   - Full-screen spaces are read-only (decision 4).
@@ -90,6 +90,7 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
   - It is non-activating, click-through (`ignoresMouseEvents`) and excluded from capture (`sharingType = .none`), on all Spaces and stationary.
   - It holds 0.3 s with 0.1 s fades; with Reduce motion on there are no fades.
   - A switch during a banner replaces it at once. There is no queue: the latest banner shows.
+  - If the choice cannot be saved, the drawer's switch goes back to the committed choice.
   - A full-screen space's banner draws the hollow ring, as the drawer does.
 - **Numbering.** macOS numbers "Switch to Desktop N" across all user desktops in Mission Control order, display after display, when "Displays have separate Spaces" is on. With it off there is one display list. So the ⌃N hint, the shortcut state and Go to all use `globalIndex`: the count of user desktops across displays in order. The per-display "Desktop N" name and the banner's "Desktop N of M" keep the per-display number.
   - **To confirm on a real two-display Mac before release** (owner decision 3; not yet checked): with separate Spaces on, a display with 3 desktops and one with 2 give ⌃1 to ⌃5 across them, and Go to lands on the desktop the drawer labels with that hint.
@@ -97,9 +98,10 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
   - Accessibility access (`AXIsProcessTrusted`). When it is missing, the drawer shows one notice with "Open Accessibility settings". Names, colours and the banner still work.
   - The macOS "Switch to Desktop N" shortcut, read from `com.apple.symbolichotkeys` keys 118–126. When a shortcut is off, the notice is titled "Turn on the Switch to Desktop shortcuts" with three numbered steps (Keyboard settings and Keyboard Shortcuts, Mission Control, tick the named shortcuts) and an "Open Keyboard settings" button. If both are missing, only the Accessibility notice shows.
   - A ⌃N set by hand stores the digit's ASCII code in place of 65535 (49 for ⌃1). It is on, as the default is. Any other binding (another key, another modifier, another character) is reported as "changed".
-  - The drawer's Go to is decided and sent by Swift (`officekit_desktops_go_to`), which checks trust and the shortcut live. The launcher's Go to goes through Rust (`plan_go_to`, then the same Swift call). Both give the same refusal codes.
+  - The drawer's Go to is decided and sent by Swift (`officekit_desktops_go_to`), which checks trust and the shortcut live. The launcher's Go to goes through Rust (`plan_go_to`, then the same Swift call). Both give the same refusal codes. The launcher reads the list again before it plans, so a shortcut turned on since the last read is used. A refused drawer Go to reads the settings again and rebuilds the drawer, so its notice is current.
 - **Launcher.** It shows "Go to desktop: <name>" rows while Desktops is on and the licence is Active:
   - Rows match the name or the words "desktop" and "go".
+  - Desktop rows sit under the Tools chip as well as All, for an empty query and a typed one.
   - The current desktop and full-screen spaces are left out.
   - Before the rows are listed, Rust asks Swift to read Accessibility and the shortcuts again, so each row's reason is current.
   - A row whose shortcut or access is missing says so, and Return opens the right settings pane.
@@ -112,6 +114,8 @@ Space UUIDs survive reordering, so names are keyed by UUID (DK-3). A name is for
 - **Licence (decision 5).** Desktops runs only while the licence is Active, in Rust and in the native code:
   - `restore` and turning the switch on start the native side only when the switch is on and the licence is Active;
   - a licence change starts the native side when it becomes Active and stops it, and forgets the space list, when it does not;
+  - the gate reports a change of its stored state but not an Active licence passing its expiry time, so Rust also reads the licence every 60 s (`watch_licence`) and acts on a change;
+  - the drawer posts ⌃N itself, so its Go to first asks Rust for the licence through a callback; a refusal stops the item;
   - rename, colour and the banner change are refused while the licence is not Active, and so is Go to;
   - `launcher_rows_for` returns nothing and `run_from_launcher` does nothing while it is not.
 

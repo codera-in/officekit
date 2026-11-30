@@ -437,7 +437,14 @@ fn display_identifier(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Option<St
                 .iter()
                 .any(|space| space.uuid.eq_ignore_ascii_case(uuid))
         })
+        // An identifier the display cannot have is treated as unknown, as it is when the list is read.
+        .filter(|display| valid_display_identifier(&display.header.identifier))
         .map(|display| display.header.identifier.clone())
+}
+
+/// A display identifier is 1 to MAX_IDENTIFIER_CHARS characters long.
+fn valid_display_identifier(identifier: &str) -> bool {
+    !identifier.is_empty() && identifier.chars().count() <= MAX_IDENTIFIER_CHARS
 }
 
 /// The name a space shows when the user has not named it.
@@ -658,6 +665,8 @@ fn go_to_space(runtime: &DesktopsRuntime, uuid: &str) -> Result<(), GoToRefusal>
     if !runtime.is_licensed() {
         return Err(GoToRefusal::Unavailable);
     }
+    // The list is read again first, so a shortcut turned on since the last read is seen.
+    native::refresh();
     let snapshot = read_snapshot(runtime);
     let number = plan_go_to(snapshot.as_ref(), uuid)?;
     native::go_to(number)
@@ -713,7 +722,7 @@ pub fn sanitize_snapshot(snapshot: SpaceSnapshot) -> SpaceSnapshot {
         .take(MAX_DISPLAYS)
         .map(|display| {
             let identifier = &display.header.identifier;
-            if identifier.is_empty() || identifier.chars().count() > MAX_IDENTIFIER_CHARS {
+            if !valid_display_identifier(identifier) {
                 complete = false;
             }
             let mut spaces = Vec::new();
@@ -755,9 +764,23 @@ mod native {
 
     use super::GoToRefusal;
 
-    pub fn start<R: Runtime>(_app: &AppHandle<R>) {}
+    pub fn start<R: Runtime>(_app: &AppHandle<R>) {
+        #[cfg(test)]
+        {
+            // A test can change the licence while native code starts, as a licence change on another thread can.
+            let hook = DURING_START.with(|slot| slot.borrow_mut().take());
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+    }
 
-    pub fn stop() {}
+    pub fn stop() {
+        #[cfg(test)]
+        {
+            STOPS.with(|stops| *stops.borrow_mut() += 1);
+        }
+    }
 
     /// Returns 0 when the model was accepted, as the macOS side does.
     pub fn update(_model_json: &str) -> i32 {
@@ -783,7 +806,12 @@ mod native {
             const { std::cell::RefCell::new(None) };
     }
 
-    pub fn refresh() {}
+    pub fn refresh() {
+        #[cfg(test)]
+        {
+            REFRESH_CALLS.with(|calls| *calls.borrow_mut() += 1);
+        }
+    }
 
     pub fn go_to(_index: u8) -> Result<(), GoToRefusal> {
         #[cfg(test)]
@@ -795,6 +823,13 @@ mod native {
     thread_local! {
         /// Every desktop number native code was asked to switch to on this thread.
         pub static GO_TO_CALLS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// How many times native code was asked to read the desktops again on this thread.
+        pub static REFRESH_CALLS: std::cell::RefCell<u32> = const { std::cell::RefCell::new(0) };
+        /// How many times native code was stopped on this thread.
+        pub static STOPS: std::cell::RefCell<u32> = const { std::cell::RefCell::new(0) };
+        /// Runs once, while the next start is in progress.
+        pub static DURING_START: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
     }
 }
 
@@ -811,8 +846,9 @@ mod native {
         fn space_list(&self, json: &str);
         fn rename(&self, uuid: &str, name: &str) -> bool;
         fn color(&self, uuid: &str, color: &str) -> bool;
-        fn banner(&self, enabled: bool);
+        fn banner(&self, enabled: bool) -> bool;
         fn report(&self);
+        fn licensed(&self) -> bool;
     }
 
     static SINK: OnceLock<Box<dyn Sink>> = OnceLock::new();
@@ -838,12 +874,25 @@ mod native {
             super::color_space(self, uuid, color).is_ok()
         }
 
-        fn banner(&self, enabled: bool) {
-            let _ = super::banner_set(self, enabled);
+        fn banner(&self, enabled: bool) -> bool {
+            super::banner_set(self, enabled).is_ok()
         }
 
         fn report(&self) {
             report_unavailable(self);
+        }
+
+        fn licensed(&self) -> bool {
+            let licensed = self
+                .try_state::<super::DesktopsRuntime>()
+                .is_some_and(|runtime| runtime.is_licensed());
+            if !licensed {
+                // The drawer's button handler is still running on the main thread, so the item is
+                // stopped from another thread once it returns.
+                let app = self.clone();
+                std::thread::spawn(move || super::licence_changed(&app));
+            }
+            licensed
         }
     }
 
@@ -883,8 +932,9 @@ mod native {
         fn officekit_desktops_set_color_callback(
             callback: extern "C" fn(*const u8, u64, *const u8, u64) -> i32,
         );
-        fn officekit_desktops_set_banner_callback(callback: extern "C" fn(i32));
+        fn officekit_desktops_set_banner_callback(callback: extern "C" fn(i32) -> i32);
         fn officekit_desktops_set_report_callback(callback: extern "C" fn());
+        fn officekit_desktops_set_licensed_callback(callback: extern "C" fn() -> i32);
         fn officekit_desktops_start();
         fn officekit_desktops_stop();
         fn officekit_desktops_refresh();
@@ -956,9 +1006,19 @@ mod native {
         }
     }
 
-    extern "C" fn on_banner(enabled: i32) {
-        if let Some(sink) = SINK.get() {
-            sink.banner(enabled != 0);
+    /// Returns 0 while the licence is Active and 1 otherwise. The drawer asks before its Go to.
+    extern "C" fn on_licensed() -> i32 {
+        match SINK.get() {
+            Some(sink) if sink.licensed() => ACCEPTED,
+            _ => REFUSED,
+        }
+    }
+
+    /// Returns 0 when the choice was saved, 1 when it was not, so native code can restore its switch.
+    extern "C" fn on_banner(enabled: i32) -> i32 {
+        match SINK.get() {
+            Some(sink) if sink.banner(enabled != 0) => ACCEPTED,
+            _ => REFUSED,
         }
     }
 
@@ -977,6 +1037,7 @@ mod native {
             officekit_desktops_set_color_callback(on_color);
             officekit_desktops_set_banner_callback(on_banner);
             officekit_desktops_set_report_callback(on_report);
+            officekit_desktops_set_licensed_callback(on_licensed);
         });
         unsafe { officekit_desktops_start() }
     }
@@ -1122,6 +1183,45 @@ pub fn restore(app: &AppHandle) {
     };
     if native_should_run(&read_state(&runtime), runtime.is_licensed()) {
         native::start(app);
+    }
+    watch_licence(app.clone());
+}
+
+/// How often the licence is read again. The licence gate reports a change of its stored state, but not an
+/// Active licence passing its expiry time, so this bounds how long the item can outlive the licence.
+const LICENCE_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Reads the licence every `LICENCE_RECHECK` for the life of the app and starts or stops native code
+/// when the answer changes.
+fn watch_licence(app: AppHandle) {
+    std::thread::spawn(move || {
+        let runtime = app.state::<DesktopsRuntime>();
+        run_licence_watch(
+            runtime.is_licensed(),
+            || {
+                std::thread::sleep(LICENCE_RECHECK);
+                true
+            },
+            || runtime.is_licensed(),
+            || licence_changed(&app),
+        );
+    });
+}
+
+/// After each `wait` that returns true, reads `licensed` and calls `changed` when the answer differs
+/// from the last one. Stops when `wait` returns false.
+fn run_licence_watch(
+    mut last: bool,
+    mut wait: impl FnMut() -> bool,
+    mut licensed: impl FnMut() -> bool,
+    mut changed: impl FnMut(),
+) {
+    while wait() {
+        let now = licensed();
+        if now != last {
+            changed();
+            last = now;
+        }
     }
 }
 
@@ -1307,6 +1407,12 @@ pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), 
     let runtime = app.state::<DesktopsRuntime>();
     if enabled && runtime.is_licensed() {
         native::start(app);
+        // The licence can lapse while native code starts. It is checked again, so nothing is left running.
+        if !runtime.is_licensed() {
+            native::stop();
+            clear_snapshot(&runtime);
+            publish(app);
+        }
     } else {
         native::stop();
         clear_snapshot(&runtime);
@@ -1939,7 +2045,7 @@ mod tests {
     #[test]
     fn accepting_an_unavailable_or_empty_list_keeps_the_names() {
         let app = tauri::test::mock_app();
-        app.manage(DesktopsRuntime::unlocked());
+        app.manage(enabled_runtime());
         let handle = app.handle();
         change(handle, |state| {
             state.rename(UUID_A, "Writing")?;
@@ -1949,20 +2055,130 @@ mod tests {
             Ok(())
         })
         .unwrap();
+        let runtime = app.state::<DesktopsRuntime>();
+        // The last good list names both desktops.
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 2, false)]),
+        )
+        .unwrap();
+        // An empty list replaces that list and keeps both names.
+        accept_snapshot(handle, snapshot_with(Vec::new())).unwrap();
+        assert!(
+            read_snapshot(&runtime).unwrap().displays[0]
+                .spaces
+                .is_empty(),
+            "the empty list replaced the last one"
+        );
+        assert_eq!(read_state(&runtime).names.len(), 2);
+        // An unavailable list replaces it too and keeps both names.
         let mut unavailable = snapshot_with(Vec::new());
         unavailable.flags.available = false;
-        // An empty list keeps the names too; the last read is the unavailable one.
-        accept_snapshot(handle, snapshot_with(Vec::new())).unwrap();
-        assert_eq!(read_state(&app.state::<DesktopsRuntime>()).names.len(), 2);
         accept_snapshot(handle, unavailable).unwrap();
-        let runtime = app.state::<DesktopsRuntime>();
-        let state = read_state(&runtime);
-        assert_eq!(state.names.len(), 2, "both names are still there");
-        assert!(
-            !merged_status(&state, read_snapshot(&runtime).as_ref())
-                .flags
-                .available
+        assert!(!read_snapshot(&runtime).unwrap().flags.available);
+        assert_eq!(
+            read_state(&runtime).names.len(),
+            2,
+            "both names are still there"
         );
+    }
+
+    #[test]
+    fn the_licence_watch_reports_each_change_and_only_a_change() {
+        let mut answers = vec![true, false, false, true, true].into_iter();
+        let mut waits = 0;
+        let mut changes = 0;
+        run_licence_watch(
+            true,
+            || {
+                waits += 1;
+                waits <= 5
+            },
+            || answers.next().unwrap(),
+            || changes += 1,
+        );
+        // true → true, then false (expired), false, true (renewed), true: two changes.
+        assert_eq!(changes, 2);
+        assert_eq!(waits, 6);
+    }
+
+    #[test]
+    fn the_licence_watch_reports_an_expiry_without_a_gate_change() {
+        let mut changes = 0;
+        let mut first = true;
+        run_licence_watch(
+            true,
+            || std::mem::replace(&mut first, false),
+            || false,
+            || changes += 1,
+        );
+        assert_eq!(
+            changes, 1,
+            "an Active licence that expired by the clock stops the item"
+        );
+    }
+
+    #[test]
+    fn a_launcher_go_to_reads_the_list_again_before_it_plans() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let handle = app.handle();
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_B, 2, false)])).unwrap();
+        native::REFRESH_CALLS.with(|calls| *calls.borrow_mut() = 0);
+        let _ = launcher_go_to(handle, UUID_B);
+        assert_eq!(native::REFRESH_CALLS.with(|calls| *calls.borrow()), 1);
+    }
+
+    #[test]
+    fn a_name_on_a_display_with_an_invalid_identifier_is_saved_without_one() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let handle = app.handle();
+        let mut snapshot = snapshot_with(vec![user(UUID_A, 1, true)]);
+        snapshot.displays[0].header.identifier = "A".repeat(MAX_IDENTIFIER_CHARS + 1);
+        let runtime = app.state::<DesktopsRuntime>();
+        *runtime.snapshot.lock().unwrap() = Some(snapshot);
+        rename_space(handle, UUID_A, "Writing").unwrap();
+        color_space(handle, UUID_A, "red").unwrap();
+        assert_eq!(read_state(&runtime).names[&key(UUID_A)].display, "");
+    }
+
+    #[test]
+    fn a_refused_banner_save_keeps_the_previous_choice() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let runtime = app.state::<DesktopsRuntime>();
+        *runtime.directory.lock().unwrap() = Some(PathBuf::from("/nonexistent-officekit-desktops"));
+        assert!(banner_set(app.handle(), false).is_err());
+        assert!(read_state(&runtime).banner, "the banner stays on");
+    }
+
+    #[test]
+    fn a_licence_that_lapses_while_native_code_starts_leaves_it_stopped() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let app = tauri::test::mock_app();
+        let licensed = Arc::new(AtomicBool::new(true));
+        let checked = licensed.clone();
+        app.manage(DesktopsRuntime::new(Box::new(move || {
+            checked.load(Ordering::SeqCst)
+        })));
+        let lapsed = licensed.clone();
+        native::DURING_START.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || lapsed.store(false, Ordering::SeqCst)))
+        });
+        set_enabled(app.handle(), true).unwrap();
+        assert_eq!(
+            native::STOPS.with(|stops| *stops.borrow()),
+            1,
+            "native code is stopped once the licence has lapsed"
+        );
+        assert!(app
+            .state::<DesktopsRuntime>()
+            .snapshot
+            .lock()
+            .unwrap()
+            .is_none());
     }
 
     #[test]

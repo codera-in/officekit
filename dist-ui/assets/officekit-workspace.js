@@ -115,12 +115,15 @@ async function officekitBindQuickAccess() {
 function officekitReportDesktopsUnavailable(osVersion) {
   const version = typeof osVersion === 'string' && /^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(osVersion) ? osVersion : 'unknown';
   openSupportModal();
+  const title = document.getElementById('ticket-title');
+  const description = document.getElementById('ticket-desc');
+  // Help & feedback keeps an unsent draft, so the form is pre-filled only when it is empty.
+  const drafted = Boolean(title?.value.trim() || description?.value.trim());
+  if (drafted) return;
   const type = document.getElementById('ticket-type');
   if (type) type.value = 'bug';
   if (typeof updateSupportFeedbackFields === 'function') updateSupportFeedbackFields();
-  const title = document.getElementById('ticket-title');
   if (title) title.value = `Desktops unavailable on macOS ${version}`;
-  const description = document.getElementById('ticket-desc');
   if (description) {
     description.value = `The Desktops menu-bar item could not read this Mac's desktop list. macOS ${version}.`;
     description.focus();
