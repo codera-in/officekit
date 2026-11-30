@@ -139,6 +139,24 @@
     close.style.left = `${box.right-12-close.offsetWidth}px`;
     close.style.right = 'auto';
   }
+  // The window passes clicks through everywhere except these rectangles (CSS px from the window's corner), so
+  // OfficeKit windows under the transparent area stay usable. Only a changed list is sent; a failed send is retried.
+  let reportedAreas = '';
+  function reportHitAreas() {
+    try {
+      const rects = [root.querySelector('.ergonomics-bubble'), el('close'), el('character')]
+        .filter(node => node && !node.hidden)
+        .map(node => node.getBoundingClientRect())
+        .filter(box => box.width > 0 && box.height > 0)
+        .map(box => ({x:Math.max(0,box.left), y:Math.max(0,box.top), width:Math.min(2000,box.width), height:Math.min(2000,box.height)}));
+      const key = JSON.stringify(rects);
+      if (key !== reportedAreas) invoke('ergonomics_companion_hit_areas',{rects}).then(()=>{ reportedAreas = key; }, ()=>{});
+    } catch { /* Without hit areas the window stays clickable, so Close still works. */ }
+  }
+  function layout() {
+    placeClose();
+    reportHitAreas();
+  }
   function update(next) {
     if (!next?.settings) return;
     const previous = prompt; state = next; prompt = next.prompt;
@@ -181,7 +199,7 @@
     } else if (still() && !routineActive()) { global.cancelAnimationFrame(frameRequest); draw(0); }
     if (routineActive()) routineText();
     buttons();
-    placeClose();
+    layout();
   }
   async function action(actionName) {
     if (busy || !prompt) return;
@@ -212,8 +230,8 @@
   el('replay').addEventListener('click',()=>{ if (prompt?.preview) previewFade(); play(); });
   reduced.addEventListener('change',()=>{if (prompt) play();});
   global.addEventListener('keydown',event=>{if (event.key === 'Escape' && prompt) void action(closeAction());});
-  global.addEventListener('resize',placeClose);
-  if (global.ResizeObserver) new global.ResizeObserver(placeClose).observe(root.querySelector('.ergonomics-bubble'));
+  global.addEventListener('resize',layout);
+  if (global.ResizeObserver) new global.ResizeObserver(layout).observe(root.querySelector('.ergonomics-bubble'));
   async function refresh() {
     if (polling) return;
     polling = true;
