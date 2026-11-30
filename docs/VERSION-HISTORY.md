@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-30 | API-CONTRACT.md | 1.100.1 → 1.101.0 | Reminder companion click areas: `ergonomics_companion_hit_areas` (companion only, Paid) reports up to eight rectangles so clicks pass through the transparent area, 2026-11-30. |
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.3.2 → 1.3.3 | PR #10 review round 3: in-place replace by atomic exchange (RENAME_SWAP) checked on the displaced file, retirement by private move then check, identity from the staged file, backup bound to the adopted file; §5 and §8 describe one replacement contract, 2026-11-28. |
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.3.1 → 1.3.2 | PR #10 review round 2: file ownership by identity (device, inode, size, modified time) replaces the hidden-claim commit; Restore and Convert conflicts described separately; cleanup routes keep no native deadline, 2026-11-28. |
 | 2026-11-28 | docs/hld/screenshot-capture-bar.md | 1.3.0 → 1.3.1 | PR #10 review: no-overwrite commit — automatic actions claim the card file before replacing it, new names and restores are created only if free at the moment of the move, 2026-11-28. |

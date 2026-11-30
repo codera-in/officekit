@@ -6065,6 +6065,7 @@ pub fn run() {
                 ergonomics::ergonomics_get_state,
                 ergonomics::ergonomics_update_settings,
                 ergonomics::ergonomics_reminder_action,
+                ergonomics::ergonomics_companion_hit_areas,
                 ergonomics::ergonomics_preview,
                 ergonomics::ergonomics_motion_action,
                 ergonomics::ergonomics_calendar_action,
