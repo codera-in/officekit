@@ -662,7 +662,8 @@ pub fn current_name<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
 
 /// Go to for one desktop, from the launcher. Refused while the licence is not Active.
 fn go_to_space(runtime: &DesktopsRuntime, uuid: &str) -> Result<(), GoToRefusal> {
-    if !runtime.is_licensed() {
+    // A launcher action can still run after Desktops was turned off, so the saved switch is checked too.
+    if !native_should_run(&read_state(runtime), runtime.is_licensed()) {
         return Err(GoToRefusal::Unavailable);
     }
     // The list is read again first, so a shortcut turned on since the last read is seen.
@@ -1181,10 +1182,26 @@ pub fn restore(app: &AppHandle) {
     if let Ok(mut slot) = runtime.directory.lock() {
         *slot = directory;
     };
-    if native_should_run(&read_state(&runtime), runtime.is_licensed()) {
-        native::start(app);
-    }
+    reconcile_native(app);
     watch_licence(app.clone());
+}
+
+/// Starts or stops native code to match the saved switch and the licence. Every start goes through here.
+/// Native start runs outside any lock, so a disable or a lapse can land while it runs: the condition is read
+/// again after the start, and native code is stopped when it no longer holds. (A lock held across the start
+/// could deadlock: native start waits for the main thread, which can be waiting to save the switch.)
+fn reconcile_native<R: Runtime>(app: &AppHandle<R>) {
+    let runtime = app.state::<DesktopsRuntime>();
+    let should_run = || native_should_run(&read_state(&runtime), runtime.is_licensed());
+    if should_run() {
+        native::start(app);
+        if should_run() {
+            return;
+        }
+    }
+    native::stop();
+    clear_snapshot(&runtime);
+    publish(app);
 }
 
 /// How often the licence is read again. The licence gate reports a change of its stored state, but not an
@@ -1231,17 +1248,12 @@ fn run_licence_watch(
 /// Called when the licence changes. Starts native code when Desktops is on and the licence is now
 /// Active, and stops it and forgets the space list otherwise.
 pub fn licence_changed<R: Runtime>(app: &AppHandle<R>) {
-    let Some(runtime) = app.try_state::<DesktopsRuntime>() else {
+    // The licence gate can report a change before Desktops is set up.
+    if app.try_state::<DesktopsRuntime>().is_none() {
         return;
-    };
-    forget_published(app);
-    if native_should_run(&read_state(&runtime), runtime.is_licensed()) {
-        native::start(app);
-    } else {
-        native::stop();
-        clear_snapshot(&runtime);
-        publish(app);
     }
+    forget_published(app);
+    reconcile_native(app);
 }
 
 fn read_state(runtime: &DesktopsRuntime) -> DesktopsState {
@@ -1407,21 +1419,7 @@ pub fn set_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), 
         state.set_enabled(enabled);
         Ok(())
     })?;
-    let runtime = app.state::<DesktopsRuntime>();
-    if enabled && runtime.is_licensed() {
-        native::start(app);
-        // The licence can lapse, or a disable can be saved, while native code starts. Both are checked
-        // again, so nothing is left running against the saved switch or the licence.
-        if !native_should_run(&read_state(&runtime), runtime.is_licensed()) {
-            native::stop();
-            clear_snapshot(&runtime);
-            publish(app);
-        }
-    } else {
-        native::stop();
-        clear_snapshot(&runtime);
-        publish(app);
-    }
+    reconcile_native(app);
     Ok(())
 }
 
@@ -2165,6 +2163,47 @@ mod tests {
         *runtime.directory.lock().unwrap() = Some(PathBuf::from("/nonexistent-officekit-desktops"));
         assert!(banner_set(app.handle(), false).is_err());
         assert!(read_state(&runtime).banner, "the banner stays on");
+    }
+
+    #[test]
+    fn a_licence_change_that_starts_native_code_follows_a_disable_saved_meanwhile() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let handle = app.handle().clone();
+        native::DURING_START.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                handle
+                    .state::<DesktopsRuntime>()
+                    .state
+                    .lock()
+                    .unwrap()
+                    .set_enabled(false)
+            }))
+        });
+        native::STOPS.with(|stops| *stops.borrow_mut() = 0);
+        licence_changed(app.handle());
+        assert_eq!(
+            native::STOPS.with(|stops| *stops.borrow()),
+            1,
+            "the licence watch's start follows the saved switch, which is off"
+        );
+    }
+
+    #[test]
+    fn a_launcher_go_to_after_desktops_was_turned_off_does_nothing() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let handle = app.handle();
+        accept_snapshot(handle, snapshot_with(vec![user(UUID_B, 2, false)])).unwrap();
+        // Turned off after the launcher listed the row; the snapshot it read is still in hand.
+        app.state::<DesktopsRuntime>()
+            .state
+            .lock()
+            .unwrap()
+            .set_enabled(false);
+        native::GO_TO_CALLS.with(|calls| calls.borrow_mut().clear());
+        let _ = launcher_go_to(handle, UUID_B);
+        assert!(native::GO_TO_CALLS.with(|calls| calls.borrow().is_empty()));
     }
 
     #[test]
