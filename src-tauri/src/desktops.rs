@@ -1197,7 +1197,6 @@ fn watch_licence(app: AppHandle) {
     std::thread::spawn(move || {
         let runtime = app.state::<DesktopsRuntime>();
         run_licence_watch(
-            runtime.is_licensed(),
             || {
                 std::thread::sleep(LICENCE_RECHECK);
                 true
@@ -1208,14 +1207,18 @@ fn watch_licence(app: AppHandle) {
     });
 }
 
-/// After each `wait` that returns true, reads `licensed` and calls `changed` when the answer differs
-/// from the last one. Stops when `wait` returns false.
+/// Reads `licensed` once and calls `changed` once, so native code matches the licence however it was
+/// started (a licence can lapse between `restore` starting native code and this first read). Then, after
+/// each `wait` that returns true, reads `licensed` and calls `changed` when the answer differs from the
+/// last one. Stops when `wait` returns false.
 fn run_licence_watch(
-    mut last: bool,
     mut wait: impl FnMut() -> bool,
     mut licensed: impl FnMut() -> bool,
     mut changed: impl FnMut(),
 ) {
+    // The first read comes before the reconcile: a lapse after it is a change the loop still sees.
+    let mut last = licensed();
+    changed();
     while wait() {
         let now = licensed();
         if now != last {
@@ -2085,11 +2088,10 @@ mod tests {
 
     #[test]
     fn the_licence_watch_reports_each_change_and_only_a_change() {
-        let mut answers = vec![true, false, false, true, true].into_iter();
+        let mut answers = vec![true, true, false, false, true, true].into_iter();
         let mut waits = 0;
         let mut changes = 0;
         run_licence_watch(
-            true,
             || {
                 waits += 1;
                 waits <= 5
@@ -2097,8 +2099,8 @@ mod tests {
             || answers.next().unwrap(),
             || changes += 1,
         );
-        // true → true, then false (expired), false, true (renewed), true: two changes.
-        assert_eq!(changes, 2);
+        // The start reconciles once; then true, false (expired), false, true (renewed), true: two changes.
+        assert_eq!(changes, 3);
         assert_eq!(waits, 6);
     }
 
@@ -2106,15 +2108,26 @@ mod tests {
     fn the_licence_watch_reports_an_expiry_without_a_gate_change() {
         let mut changes = 0;
         let mut first = true;
+        let mut answers = vec![true, false].into_iter();
         run_licence_watch(
-            true,
             || std::mem::replace(&mut first, false),
-            || false,
+            || answers.next().unwrap(),
             || changes += 1,
         );
         assert_eq!(
+            changes, 2,
+            "the start reconciles, and an Active licence that expired by the clock stops the item"
+        );
+    }
+
+    #[test]
+    fn a_licence_that_lapsed_before_the_watch_began_is_acted_on_at_once() {
+        // restore started native code while the licence was Active; it lapsed before the watch's first read.
+        let mut changes = 0;
+        run_licence_watch(|| false, || false, || changes += 1);
+        assert_eq!(
             changes, 1,
-            "an Active licence that expired by the clock stops the item"
+            "the item is stopped without waiting for a change"
         );
     }
 

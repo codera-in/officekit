@@ -1080,6 +1080,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func beginRename(_ uuid: String) {
         guard model?.available == true else { return }
         drawerError = nil
+        // Another desktop's rename can still be open after Tab moved focus to its swatches. Its valid draft is
+        // saved first, as a click away would save it; a refusal shows in the drawer's error line.
+        if let current = editingUUID, current != uuid, let field = editingField, desktopsNameIsValid(field.stringValue) {
+            finishRename(save: true)
+        }
         carriedName = nil
         editingUUID = uuid
         rebuildDrawer()
