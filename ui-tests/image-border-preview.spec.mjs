@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Image Border preview matches the saved PNG and preserves transparent corners', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_border"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_border')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_border-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
 
   const base64 = await page.evaluate(() => {

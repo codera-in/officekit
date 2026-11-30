@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Image Color Adjustments only validates quality when the chosen format uses it', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_adjust"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_adjust')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_adjust-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const input = page.locator('#tab-image-tools input[type=file][data-slot=file]');
   const base64 = await page.evaluate(() => {

@@ -36,7 +36,7 @@ for (const latePreview of [
     try {
       await page.goto('/');
       await waitForAppReady(page);
-      await page.locator('[data-image-tool-link="image_rotate_flip"]').click();
+      expect(await page.evaluate(id => selectSearchTool(id), 'image_rotate_flip')).toBe(true);
       await page.locator('#tab-image-tools input[type=file][data-slot=file]').setInputFiles({
         name: 'orientation.png', mimeType: 'image/png', buffer: png,
       });

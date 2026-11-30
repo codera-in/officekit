@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Icon Pack Generator validates platform choice and exports the complete three-platform ZIP', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_icon_pack"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_icon_pack')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_icon_pack-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

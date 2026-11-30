@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Grayscale disables unused quality, validates recovery and exports matching grayscale pixels', async ({ page }) => {
-  await page.locator('[data-image-tool-link="image_grayscale"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_grayscale')).toBe(true);
   const input = page.locator('#tab-image-tools input[type=file][data-slot=file]');
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

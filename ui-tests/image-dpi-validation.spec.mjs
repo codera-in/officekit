@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Image DPI / PPI keeps invalid densities editable and exports new resolution without resampling', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_dpi"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_dpi')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_dpi-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Compare Images explains size mismatch, recovers by scaling, and saves the full difference PNG', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_compare"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_compare')).toBe(true);
   await expect(page.locator('#tab-image-tools')).toBeVisible();
   await page.screenshot({ path: path.join(evidence, `image_compare-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const generated = await page.evaluate(() => {

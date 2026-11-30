@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Dominant Colors clears stale actions on transparent-only input and recovers with exact CSV', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_palette"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_palette')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_palette-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const file = page.locator('#tab-image-tools input[type=file][data-slot=file]');
   const transparent = await page.evaluate(() => {
@@ -58,7 +58,7 @@ test('Dominant Colors clears stale actions on transparent-only input and recover
 });
 
 test('Dominant Colors keeps twelve per-swatch links outside the shared dock', async ({ page }) => {
-  await page.locator('[data-image-tool-link="image_palette"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_palette')).toBe(true);
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 12;
