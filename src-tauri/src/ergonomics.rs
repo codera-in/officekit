@@ -645,6 +645,7 @@ pub struct Runtime {
     stop: Arc<AtomicBool>,
     motion_enabled: AtomicBool,
     calendar: Arc<Mutex<CalendarCore>>,
+    companion_hit_areas: Mutex<Vec<HitRect>>,
 }
 fn authorize<R: TauriRuntime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
     if !crate::ergonomics_access::profile_enabled(env!("OFFICEKIT_RELEASE_PROFILE"))
@@ -730,6 +731,138 @@ pub fn companion_hid_recently() -> bool {
     within(&LAST_COMPANION_HIDE, COMPANION_HIDE_REOPEN_GRACE)
         || within(&LAST_COMPANION_PRESS, COMPANION_PRESS_REOPEN_GRACE)
 }
+/// A rectangle of the companion window in CSS pixels, measured from the window's top-left corner.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct HitRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+const MAX_HIT_AREAS: usize = 8;
+const MAX_HIT_SIDE: f64 = 2000.0;
+pub fn validate_hit_areas(rects: &[HitRect]) -> Result<(), String> {
+    if rects.len() > MAX_HIT_AREAS {
+        return Err("Too many reminder click areas".into());
+    }
+    for r in rects {
+        let finite = [r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite());
+        let inside = r.x >= 0.0
+            && r.y >= 0.0
+            && r.width > 0.0
+            && r.width <= MAX_HIT_SIDE
+            && r.height > 0.0
+            && r.height <= MAX_HIT_SIDE;
+        if !finite || !inside {
+            return Err("Reminder click area is outside the companion window".into());
+        }
+    }
+    Ok(())
+}
+/// Whether a window-local point lies inside any reported area (left and top edges inclusive).
+pub fn point_in_hit_areas(x: f64, y: f64, rects: &[HitRect]) -> bool {
+    rects
+        .iter()
+        .any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+}
+/// The window ignores the mouse only when the cursor is outside reported areas. With no areas yet, or no
+/// cursor reading, it stays clickable so the Close button can always be reached.
+pub fn companion_should_ignore(cursor: Option<(f64, f64)>, rects: &[HitRect]) -> bool {
+    match cursor {
+        Some((x, y)) if !rects.is_empty() => !point_in_hit_areas(x, y, rects),
+        _ => false,
+    }
+}
+/// Converts a physical desktop cursor position to CSS pixels in the window. A bad scale gives no point.
+pub fn window_local_point(
+    cursor: (f64, f64),
+    origin: (i32, i32),
+    scale: f64,
+) -> Option<(f64, f64)> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    Some((
+        (cursor.0 - f64::from(origin.0)) / scale,
+        (cursor.1 - f64::from(origin.1)) / scale,
+    ))
+}
+/// Only one pointer loop runs; it exits when the companion window is gone.
+static COMPANION_POINTER_LOOP: AtomicBool = AtomicBool::new(false);
+static COMPANION_IGNORING: AtomicBool = AtomicBool::new(false);
+const COMPANION_POINTER_INTERVAL: Duration = Duration::from_millis(50);
+fn companion_cursor<R: TauriRuntime>(window: &tauri::WebviewWindow<R>) -> Option<(f64, f64)> {
+    let cursor = window.cursor_position().ok()?;
+    let origin = window.outer_position().ok()?;
+    let local = window_local_point(
+        (cursor.x, cursor.y),
+        (origin.x, origin.y),
+        window.scale_factor().ok()?,
+    )?;
+    Some(local)
+}
+fn start_companion_pointer_loop<R: TauriRuntime>(app: &AppHandle<R>) {
+    if !COMPANION_POINTER_LOOP.swap(true, Ordering::SeqCst) {
+        let app = app.clone();
+        std::thread::spawn(move || companion_pointer_loop(app));
+    }
+}
+fn companion_pointer_loop<R: TauriRuntime>(app: AppHandle<R>) {
+    loop {
+        match app.get_webview_window("ergonomics") {
+            Some(window) => {
+                let rects = app
+                    .try_state::<Runtime>()
+                    .and_then(|state| {
+                        state
+                            .companion_hit_areas
+                            .lock()
+                            .ok()
+                            .map(|rects| rects.clone())
+                    })
+                    .unwrap_or_default();
+                let ignore = companion_should_ignore(companion_cursor(&window), &rects);
+                if ignore != COMPANION_IGNORING.load(Ordering::SeqCst)
+                    && window.set_ignore_cursor_events(ignore).is_ok()
+                {
+                    COMPANION_IGNORING.store(ignore, Ordering::SeqCst);
+                }
+            }
+            None => {
+                COMPANION_IGNORING.store(false, Ordering::SeqCst);
+                COMPANION_POINTER_LOOP.store(false, Ordering::SeqCst);
+                // A window may have been built while this loop was stopping; keep going only if no other loop took over.
+                if app.get_webview_window("ergonomics").is_none()
+                    || COMPANION_POINTER_LOOP.swap(true, Ordering::SeqCst)
+                {
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(COMPANION_POINTER_INTERVAL);
+    }
+}
+fn authorize_companion<R: TauriRuntime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
+    authorize(window)?;
+    if window.label() != "ergonomics" {
+        return Err("Reminder click areas come from the reminder companion".into());
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn ergonomics_companion_hit_areas<R: TauriRuntime>(
+    window: tauri::WebviewWindow<R>,
+    state: tauri::State<'_, Runtime>,
+    rects: Vec<HitRect>,
+) -> Result<(), String> {
+    authorize_companion(&window)?;
+    validate_hit_areas(&rects)?;
+    *state
+        .companion_hit_areas
+        .lock()
+        .map_err(|_| "Reminder scheduler unavailable")? = rects;
+    Ok(())
+}
 fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String> {
     if s.prompt.is_none() {
         if let Some(w) = app.get_webview_window("ergonomics") {
@@ -741,6 +874,15 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
             w.destroy().map_err(|_| "Cannot close reminder companion")?;
         }
         return Ok(());
+    }
+    if app.get_webview_window("ergonomics").is_none() {
+        // A new companion starts clickable and waits for its page to report its click areas.
+        COMPANION_IGNORING.store(false, Ordering::SeqCst);
+        if let Some(state) = app.try_state::<Runtime>() {
+            if let Ok(mut rects) = state.companion_hit_areas.lock() {
+                rects.clear();
+            }
+        }
     }
     let w = match app.get_webview_window("ergonomics") {
         Some(w) => w,
@@ -768,6 +910,7 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         .build()
         .map_err(|_| "Cannot create reminder companion")?,
     };
+    start_companion_pointer_loop(app);
     let monitor = w
         .current_monitor()
         .map_err(|_| "Cannot locate companion display")?
@@ -973,6 +1116,7 @@ fn start_with_profile_and_path<R: TauriRuntime>(
         stop: stop.clone(),
         motion_enabled: AtomicBool::new(false),
         calendar: calendar.clone(),
+        companion_hit_areas: Mutex::new(Vec::new()),
     });
     // EventKit work never runs under the scheduler/delivery mutex or on the UI thread.
     let calendar_core = core.clone();
@@ -1664,6 +1808,7 @@ mod tests {
             path: None,
             stop: Arc::new(AtomicBool::new(false)),
             motion_enabled: AtomicBool::new(false),
+            companion_hit_areas: Mutex::new(Vec::new()),
             calendar: Arc::new(Mutex::new({
                 let mut cache = CalendarCore::default();
                 cache.observe_call(Some(Some("Slack")), false, wall_now().saturating_sub(60));
@@ -1774,6 +1919,7 @@ mod tests {
             path: None,
             stop: Arc::new(AtomicBool::new(false)),
             motion_enabled: AtomicBool::new(false),
+            companion_hit_areas: Mutex::new(Vec::new()),
             calendar: Arc::new(Mutex::new(meeting_cache(wall))),
         };
         assert!(apply_reminder_action(&runtime, "wrong", "done").is_err());
@@ -2021,6 +2167,7 @@ mod tests {
             path: Some(root.join("ergonomics-v1.json")),
             stop: Arc::new(AtomicBool::new(false)),
             motion_enabled: AtomicBool::new(false),
+            companion_hit_areas: Mutex::new(Vec::new()),
             calendar: Arc::new(Mutex::new(CalendarCore::default())),
         });
 
@@ -2634,5 +2781,77 @@ mod tests {
         *LAST_COMPANION_PRESS.lock().unwrap() =
             Some(Instant::now() - COMPANION_PRESS_REOPEN_GRACE - Duration::from_secs(1));
         assert!(!companion_hid_recently());
+    }
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> HitRect {
+        HitRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn hit_areas_accept_bounded_finite_rects_and_reject_the_rest() {
+        assert!(validate_hit_areas(&[]).is_ok());
+        assert!(validate_hit_areas(&[rect(0.0, 0.0, 300.0, 460.0)]).is_ok());
+        assert!(validate_hit_areas(&[rect(16.0, 20.0, 2000.0, 1.0)]).is_ok());
+        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 8]).is_ok());
+        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 9]).is_err());
+        for bad in [
+            rect(-1.0, 0.0, 10.0, 10.0),
+            rect(0.0, -0.5, 10.0, 10.0),
+            rect(f64::NAN, 0.0, 10.0, 10.0),
+            rect(0.0, f64::INFINITY, 10.0, 10.0),
+            rect(0.0, 0.0, 0.0, 10.0),
+            rect(0.0, 0.0, 10.0, -3.0),
+            rect(0.0, 0.0, 2000.5, 10.0),
+            rect(0.0, 0.0, 10.0, f64::NAN),
+        ] {
+            assert!(validate_hit_areas(&[bad]).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn point_in_hit_areas_includes_top_left_edges_and_excludes_the_far_edges() {
+        let areas = [rect(10.0, 20.0, 100.0, 50.0)];
+        assert!(point_in_hit_areas(10.0, 20.0, &areas));
+        assert!(point_in_hit_areas(60.0, 45.0, &areas));
+        assert!(!point_in_hit_areas(110.0, 45.0, &areas));
+        assert!(!point_in_hit_areas(60.0, 70.0, &areas));
+        assert!(!point_in_hit_areas(9.9, 45.0, &areas));
+        assert!(!point_in_hit_areas(60.0, 19.9, &areas));
+        assert!(!point_in_hit_areas(f64::NAN, 45.0, &areas));
+        let two = [rect(0.0, 0.0, 10.0, 10.0), rect(190.0, 190.0, 20.0, 20.0)];
+        assert!(point_in_hit_areas(200.0, 200.0, &two));
+        assert!(!point_in_hit_areas(100.0, 100.0, &two));
+        assert!(!point_in_hit_areas(60.0, 45.0, &[]));
+    }
+
+    #[test]
+    fn companion_ignores_clicks_only_outside_reported_areas_and_fails_open() {
+        let areas = [rect(0.0, 0.0, 100.0, 100.0)];
+        assert!(!companion_should_ignore(Some((50.0, 50.0)), &areas));
+        assert!(companion_should_ignore(Some((150.0, 50.0)), &areas));
+        // Nothing reported yet, or no cursor reading: the window stays clickable so Close always works.
+        assert!(!companion_should_ignore(Some((150.0, 50.0)), &[]));
+        assert!(!companion_should_ignore(None, &areas));
+    }
+
+    #[test]
+    fn cursor_is_converted_to_window_css_pixels() {
+        // Physical cursor (300, 400) with the window at (100, 200) on a 2x display is (100, 100) CSS px.
+        assert_eq!(
+            window_local_point((300.0, 400.0), (100, 200), 2.0),
+            Some((100.0, 100.0))
+        );
+        assert_eq!(
+            window_local_point((100.0, 200.0), (100, 200), 1.0),
+            Some((0.0, 0.0))
+        );
+        // A display scale that cannot be used gives no point, so the window stays clickable.
+        assert_eq!(window_local_point((1.0, 1.0), (0, 0), 0.0), None);
+        assert_eq!(window_local_point((1.0, 1.0), (0, 0), f64::NAN), None);
     }
 }
