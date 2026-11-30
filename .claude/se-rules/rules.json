@@ -1,0 +1,165 @@
+{
+  "$schema": "se-harness/rules.schema",
+  "version": "1.0.0",
+  "mode": "full",
+  "repo": {
+    "type": "fullstack",
+    "personas": [
+      "architect",
+      "developer",
+      "frontend",
+      "qa",
+      "reviewer",
+      "pm",
+      "devops"
+    ]
+  },
+  "stack": {
+    "backend": "python-fastapi",
+    "frontend": "vanilla-js",
+    "language": "python, rust, javascript",
+    "hosting": "local-desktop"
+  },
+  "testing": {
+    "tdd": true,
+    "coverage": {
+      "backend": 0,
+      "frontendLogicTarget": 0
+    },
+    "overrideRequiresUserApproval": true,
+    "focusedCoverage": "python3 -m pytest -q {includes}",
+    "positionalSpyAssertions": "warn"
+  },
+  "dto": {
+    "validator": "pydantic",
+    "validatorCallTokens": [
+      "BaseModel",
+      "model_validate(",
+      "Field(",
+      "Literal["
+    ],
+    "bodyAccessTokens": [
+      "request.json(",
+      "await request.body("
+    ]
+  },
+  "rest": {
+    "collectionsArePlural": true,
+    "forbidVerbsInUrls": true,
+    "forbidSideEffectsInGet": true,
+    "routeDirs": [
+      "officekit"
+    ]
+  },
+  "infra": {
+    "iac": "none",
+    "dirs": [],
+    "envFile": "infra.env"
+  },
+  "review": {
+    "dir": "review",
+    "maxRounds": 2,
+    "requiredSignoffs": [
+      "qa",
+      "architect"
+    ],
+    "devopsPaths": [
+      ".github/workflows/**",
+      "scripts/ci/**",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/Entitlements.plist"
+    ],
+    "uiPaths": [
+      "**/*.tsx",
+      "**/*.jsx",
+      "**/*.vue",
+      "**/*.svelte",
+      "**/*.astro",
+      "**/*.html",
+      "**/*.css",
+      "**/*.scss"
+    ],
+    "ux": {
+      "designDocs": [
+        "DESIGN_SYSTEM.md"
+      ],
+      "mockDir": "design/mocks"
+    },
+    "blockingSeverities": [
+      "BLOCKER",
+      "MAJOR"
+    ],
+    "pitfallsFile": "docs/PITFALLS.md",
+    "versionHistoryFile": "docs/VERSION-HISTORY.md",
+    "versionedDocs": [
+      ".claude/se-rules/**",
+      "docs/**/*.md",
+      "API-CONTRACT.md",
+      "DESIGN_SYSTEM.md"
+    ],
+    "preflight": {
+      "openapiFile": "openapi.json",
+      "typedResponses": "warn",
+      "contractFile": "API-CONTRACT.md",
+      "stalePhrases": [
+        "TODO",
+        "FIXME",
+        "XXX",
+        "console.log("
+      ],
+      "forbidden": [
+        ".only(",
+        "debugger"
+      ],
+      "sourceDirs": [
+        "officekit",
+        "src-tauri/src",
+        "assets",
+        "scripts"
+      ],
+      "testDirs": [
+        "tests",
+        "ui-tests"
+      ]
+    },
+    "verify": {
+      "model": "sonnet",
+      "deltaRounds": true
+    },
+    "nitPolicy": {
+      "fixWithoutRereviewAfterRound": 1
+    },
+    "flakePolicy": {
+      "fixInSession": true,
+      "maxRerunsBeforeFix": 1
+    },
+    "domainPaths": {
+      "qa": [
+        "tests/**",
+        "ui-tests/**",
+        "**/*.test.mjs",
+        "**/*_unittest.py"
+      ]
+    },
+    "diffExclude": [
+      "dist-ui/**",
+      "package-lock.json",
+      "src-tauri/Cargo.lock"
+    ],
+    "simplify": true
+  },
+  "destructive": {
+    "extraDenyPatterns": [],
+    "safeRmTargets": [
+      "node_modules",
+      "dist-ui",
+      "build",
+      "coverage",
+      ".cache",
+      "target",
+      "__pycache__",
+      ".pytest_cache"
+    ]
+  },
+  "globalOkMarker": "se-rules:global-ok"
+}
