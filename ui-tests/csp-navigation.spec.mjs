@@ -32,6 +32,14 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
+  // Startup reads the release profile before it allows navigation (kept in PR #146), so the packaged app needs it.
+  await page.route('http://127.0.0.1:19874/api/release', route => {
+    const url = new URL(route.request().url());
+    return route.continue({
+      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
+    });
+  });
   await page.route('http://127.0.0.1:19874/api/system/check-update', route => {
     const url = new URL(route.request().url());
     return route.continue({
@@ -85,13 +93,18 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
   });
   await page.goto('/');
   await expect(page.locator('#tool-gallery-status'), pageErrors.join('\n')).not.toHaveText('Loading tools…');
-  const updateDialogPromise = page.waitForEvent('dialog').then(async dialog => {
-    const message = dialog.message();
-    await dialog.accept();
-    return message;
-  });
+  // Update results are drawn in #update-dialog, never a browser alert (DESIGN_SYSTEM.md 1.9.25, mock
+  // `update-check-dialog` approved 2026-11-27).
+  const browserDialogs = [];
+  page.on('dialog', dialog => { browserDialogs.push(dialog.message()); void dialog.dismiss(); });
   await page.locator('button[title="Check for Updates"]').click();
-  expect(await updateDialogPromise).toContain('Update information is not available');
+  const updateDialog = page.locator('#update-dialog');
+  await expect(updateDialog).toBeVisible();
+  await expect(updateDialog).toContainText("Couldn't check for updates");
+  await expect(updateDialog).toContainText('Everything else keeps working offline');
+  await updateDialog.getByRole('button', { name: 'Close' }).click();
+  await expect(updateDialog).toBeHidden();
+  expect(browserDialogs).toEqual([]);
   await expect(page.locator('#update-badge-dot')).toBeHidden();
 
   for (const tab of ['favorites', 'activity', 'tools']) {
@@ -230,6 +243,8 @@ test('title-bar Quick Search retries the current catalogue request after the loc
     "style-src 'self' 'unsafe-inline'",
   ].join('; ');
   let searchAttempts = 0;
+  // The local API answers 503 until the test marks it started, whichever screen asks first.
+  let apiStarted = false;
   const searchQueries = [];
   await page.route('http://127.0.0.1:19874/', async route => {
     const response = await route.fetch();
@@ -238,7 +253,7 @@ test('title-bar Quick Search retries the current catalogue request after the loc
   await page.route('http://127.0.0.1:19874/api/tools/search**', route => {
     searchAttempts += 1;
     searchQueries.push(new URL(route.request().url()).searchParams.get('q'));
-    if (searchAttempts <= 2) return route.fulfill({ status: 503, body: 'Starting' });
+    if (!apiStarted) return route.fulfill({ status: 503, body: 'Starting' });
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -251,6 +266,8 @@ test('title-bar Quick Search retries the current catalogue request after the loc
   await page.locator('#global-search-input').fill('PDF to');
   await expect(page.locator('#search-results-list')).toContainText('Retry search');
   const failedAttempts = searchAttempts;
+  expect(failedAttempts).toBeGreaterThan(0);
+  apiStarted = true;
   await page.locator('#search-retry-button').click();
   await expect(page.locator('#search-results-list')).toContainText('PDF Pages to PNG / JPEG');
   expect(searchAttempts).toBeGreaterThan(failedAttempts);

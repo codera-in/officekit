@@ -25,8 +25,10 @@ test('PII status, create and result actions share the bottom dock', async ({ pag
   }));
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
   expect(dimensions.dock).toBeLessThanOrEqual(dimensions.viewport);
+  // Bottom-bar buttons are a fixed 40px at every width (DESIGN_SYSTEM.md 1.9.17: "fixed 64px ... up to three
+  // 168px by 40px buttons", owner-approved 2026-11-05); the 44px compact minimum applies to work-area controls.
   expect(dimensions.button.width).toBeGreaterThanOrEqual(44);
-  expect(dimensions.button.height).toBeGreaterThanOrEqual(44);
+  expect(dimensions.button.height).toBe(40);
   expect(dimensions.button.right).toBeLessThanOrEqual(dimensions.viewport);
 });
 

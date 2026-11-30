@@ -13,11 +13,18 @@ test.beforeEach(async ({page}) => {
 });
 
 test('search fields focus their single outer border without an inner ring or layout shift', async ({page}, testInfo) => {
+  // The Tools page's own search field is hidden; the title-bar Quick Search palette is the visible search
+  // field ("the Tools page's own search field is hidden (the top search feeds it)", PR #46, decision 16).
   for (const theme of ['light', 'dark']) {
     await setTheme(page, theme);
-    for (const [tab, selector] of [['tools', '#tool-gallery-search']]) {
-      await page.evaluate(tab => switchTab(tab), tab);
+    await page.evaluate(() => switchTab('tools'));
+    await expect(page.locator('label:has(#tool-gallery-search)')).toHaveClass(/ok-visually-hidden/);
+    await page.locator('#global-search-trigger').click();
+    for (const selector of ['#global-search-input']) {
+      const tab = 'palette';
       const field = page.locator(selector);
+      await expect(field).toBeFocused();
+      await field.blur();
       const before = await field.boundingBox();
       await field.focus();
       const style = await field.evaluate(input => {
@@ -39,14 +46,8 @@ test('search fields focus their single outer border without an inner ring or lay
       expect(after.width).toBe(before.width); expect(after.height).toBe(before.height);
       await page.screenshot({path:testInfo.outputPath(`${tab}-focus-${theme}.png`)});
     }
-    await page.locator('#global-search-trigger').click();
-    const palette = page.locator('#global-search-input');
-    await expect(palette).toBeFocused();
-    await expect(palette).toHaveCSS('outline-style', 'none');
-    await expect(palette).toHaveCSS('box-shadow', 'none');
-    await expect(palette.locator('xpath=..')).toHaveClass(/ok-composite-field/);
-    await page.screenshot({path:testInfo.outputPath(`palette-focus-${theme}.png`)});
     await page.keyboard.press('Escape');
+    await expect(page.locator('#search-modal')).toBeHidden();
   }
 });
 
@@ -81,11 +82,20 @@ test('every allowed registry tool and shell screen uses a visible border-only te
     for (const route of [...shells.map(tab => ({tab})), ...tools]) {
       const opened = await page.evaluate(route => route.id ? selectSearchTool(route.id) : switchTab(route.tab), route);
       if (opened === false) { matrix.push({theme, route:route.id || route.tab, status:'excluded'}); continue; }
-      const result = await page.evaluate(() => {
-        const visible = field => field.getClientRects().length && !field.disabled && getComputedStyle(field).visibility !== 'hidden';
+      const result = await page.evaluate(async () => {
+        // Visually hidden fields (such as the Tools page's own search, fed by the title-bar search) are not shown.
+        const visible = field => field.getClientRects().length && !field.disabled && !field.closest('.ok-visually-hidden') && getComputedStyle(field).visibility !== 'hidden';
         const active = [...document.querySelectorAll('#app-main > section[id^="tab-"]')].find(section => section.getClientRects().length);
         const closedDetails = [...(active || document.querySelector('#app-main')).querySelectorAll('details:not([open])')];
         for (const details of closedDetails) details.open = true;
+        // A daisyUI collapse reveals its content with a short visibility transition; let it finish before focusing.
+        // Transitions in a subtree that is not rendered never advance, so the settle wait is bounded.
+        await Promise.race([
+          Promise.all(closedDetails.flatMap(details => details.getAnimations({subtree:true}))
+            .filter(animation => animation instanceof CSSTransition)
+            .map(animation => animation.finished.catch(() => {}))),
+          new Promise(resolve => setTimeout(resolve, 1000)),
+        ]);
         const selector = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), select, textarea';
         const fields = [...(active || document.querySelector('#app-main')).querySelectorAll(selector)].filter(visible);
         const sample = document.createElement('span'); sample.style.color='var(--ok-focus)'; document.body.append(sample);
