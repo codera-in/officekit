@@ -232,7 +232,7 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
 test('PDF merge creates a real combined download from the selected files and preserves both inputs', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="merge"]').click();
+  await selectPdfNavTool(page, 'merge');
   await page.locator('#pdf-workbench-file-input').setInputFiles([
     { name: 'first.pdf', mimeType: 'application/pdf', buffer: source },
     { name: 'second.pdf', mimeType: 'application/pdf', buffer: source },
@@ -253,7 +253,7 @@ test('PDF merge creates a real combined download from the selected files and pre
   }).toBe(true);
   const mergeCopy = page.locator('#pdf-workbench-preview .officekit-result-actions button').first();
   await mergeCopy.click();
-  await expect(page.locator('.officekit-result-action-status[data-officekit-action-for="pdf_merge"]')).toContainText('Copied to clipboard');
+  await expect(page.locator('#pdf-workbench-preview .officekit-result-action-status')).toContainText('Copied to clipboard');
   await expect.poll(async () => {
     const mergedPreview = await page.locator('#pdf-workbench-preview').boundingBox();
     const mergeDock = await page.locator('#officekit-tool-actions').boundingBox();
@@ -277,7 +277,7 @@ test('PDF merge creates a real combined download from the selected files and pre
 test('PDF compression downloads a readable copy and reports the measured size change', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="compress"]').click();
+  await selectPdfNavTool(page, 'compress');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'statement.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -314,7 +314,7 @@ test('PDF compression downloads a readable copy and reports the measured size ch
 test('PDF metadata removal downloads a readable copy without the source title', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="metadata"]').click();
+  await selectPdfNavTool(page, 'metadata');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'private.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -342,7 +342,7 @@ test('PDF metadata removal downloads a readable copy without the source title', 
 test('PDF pages-to-images reads the real page-count header and downloads ordered images', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="images"]').click();
+  await selectPdfNavTool(page, 'images');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'statement.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -370,7 +370,7 @@ test('PDF pages-to-JPEG passes selected DPI and quality into a readable ZIP down
     if (request.url().includes('/api/pdf/images')) requests.push(request);
   });
 
-  await page.locator('[data-pdf-tool="images"]').click();
+  await selectPdfNavTool(page, 'images');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'statement.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -400,7 +400,7 @@ test('PDF pages-to-JPEG passes selected DPI and quality into a readable ZIP down
 test('PDF grouped split downloads a ZIP with the named page groups and valid PDFs', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const original = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="merge"]').click();
+  await selectPdfNavTool(page, 'merge');
   await page.locator('#pdf-workbench-file-input').setInputFiles([
     { name: 'first-page.pdf', mimeType: 'application/pdf', buffer: original },
     { name: 'second-page.pdf', mimeType: 'application/pdf', buffer: original },
@@ -417,7 +417,7 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
   page.on('request', request => {
     if (request.url().includes('/api/pdf/split/groups')) splitRequests.push(request);
   });
-  await page.locator('[data-pdf-tool="split"]').click();
+  await selectPdfNavTool(page, 'split');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'two-pages.pdf', mimeType: 'application/pdf', buffer: twoPages,
   });

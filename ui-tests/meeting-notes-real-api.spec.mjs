@@ -65,6 +65,10 @@ test('clicking audio tool tabs switches between Voice Transcription and Meeting 
   await expect(meetingTab).toHaveAttribute('aria-selected', 'true');
   await expect(voiceTab).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('[data-audio-view="voice"]').first()).toBeHidden();
+  // Generate is offered only once there is a transcript; until then the notes pane says so.
+  await expect(page.locator('#meeting-notes-empty-state')).toBeVisible();
+  await expect(page.locator('#meeting-notes-generate')).toBeHidden();
+  await page.locator('#dictate-transcript').fill('Morgan will send the proposal by Friday.');
   await expect(page.locator('#meeting-notes-generate')).toBeVisible();
 
   // 3. Click Voice Transcription tab

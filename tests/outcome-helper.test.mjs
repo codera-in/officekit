@@ -110,6 +110,13 @@ test('the reminders tool stays quiet when a locked app rejects its native comman
   assert.match(ergonomics, /isLicenseRequired\?\.\(error\)\) backgroundError\('Could not connect to desktop reminders/);
 });
 
+test('the reminders startup read reports failure inline, never through the dock dialog', () => {
+  const ergonomics = readFileSync(new URL('../assets/officekit-ergonomics.js', import.meta.url), 'utf8');
+  // call() catches its own errors and opens the modal, so the startup read must not go through it.
+  assert.doesNotMatch(ergonomics, /call\('ergonomics_get_state'/);
+  assert.match(ergonomics, /const next = await invoke\('ergonomics_get_state',\{\}\); if \(next\?\.settings\) update\(next\);/);
+});
+
 test('Media toolkit run and cancel report through the outcome slot with a state, not bare text', () => {
   const media = readFileSync(new URL('../assets/officekit-media.js', import.meta.url), 'utf8');
   assert.match(media, /officekitOutcome\.show\(\$\('status'\)/);

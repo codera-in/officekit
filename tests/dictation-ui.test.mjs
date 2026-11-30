@@ -1724,3 +1724,9 @@ test('the transcript history exposes a steps view with a back link, Escape and e
   assert.doesNotMatch(detail, /innerHTML/, 'transcript text is never parsed as HTML');
 });
 
+test('editing the transcript re-checks whether Generate meeting notes is offered', () => {
+  const invalidate = source.match(/function invalidateMeetingNotes\(\) \{[\s\S]*?\n        \}/)?.[0];
+  assert.ok(invalidate, 'invalidateMeetingNotes is present');
+  assert.match(invalidate, /syncMeetingNotesActionState\(\);/, 'typing a transcript shows Generate meeting notes');
+});
+

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { expectPdfNavToolSelected } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
 
 async function clickPdfOutputDownload(page) {
@@ -24,7 +25,7 @@ test('removes standard PDF metadata while retaining readable pages and the untou
   await expect(page.locator('#tool-gallery-results')).toContainText('Remove PDF Metadata');
   await page.locator('#tool-gallery-results [data-open-tool="pdf_metadata_strip"]').click();
   await expect(page.locator('#tab-pdf')).toBeVisible();
-  await expect(page.locator('[data-pdf-tool="metadata"]')).toBeVisible();
+  await expectPdfNavToolSelected(page, 'metadata');
   await expect(page.locator('#pdf-workbench-options')).toContainText('some embedded identifiers may remain');
 
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);

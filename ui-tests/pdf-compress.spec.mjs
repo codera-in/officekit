@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { expectPdfNavToolSelected } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
 
 async function clickPdfOutputDownload(page) {
@@ -23,7 +24,7 @@ test('exposes lossless PDF compression and creates a measurable local output', a
   await expect(page.locator('#tool-gallery-results')).toContainText('Compress PDF');
   await page.locator('#tool-gallery-results [data-open-tool="pdf_compress"]').click();
   await expect(page.locator('#tab-pdf')).toBeVisible();
-  await expect(page.locator('[data-pdf-tool="compress"]')).toBeVisible();
+  await expectPdfNavToolSelected(page, 'compress');
 
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
