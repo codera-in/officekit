@@ -15,6 +15,6 @@ test('the companion is click-through outside the areas its page reports, and fai
   const companion = readFileSync(new URL('../assets/ergonomics-companion.js', import.meta.url), 'utf8');
   assert.match(companion, /invoke\('ergonomics_companion_hit_areas'/, 'the page reports its bubble, Close button and mascot');
   assert.match(source, /set_ignore_cursor_events\(ignore\)/, 'the native side toggles mouse pass-through only when the answer changes');
-  assert.match(source, /companion_should_ignore\(companion_cursor\(&window\), &rects\)/);
-  assert.match(source, /if !scale\.is_finite\(\) \|\| scale <= 0\.0 \{\s*return None;/, 'a bad display scale leaves the window clickable');
+  assert.match(source, /companion_should_ignore\(companion_cursor\(&window\), rects\.as_deref\(\)\)/);
+  assert.match(source, /if !usable\(cursor_scale\) \|\| !usable\(origin_scale\) \{\s*return None;/, 'a bad display scale leaves the window clickable');
 });

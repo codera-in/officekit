@@ -802,12 +802,18 @@ const COMPANION_POINTER_INTERVAL: Duration = Duration::from_millis(50);
 fn companion_cursor<R: TauriRuntime>(window: &tauri::WebviewWindow<R>) -> Option<(f64, f64)> {
     let cursor = window.cursor_position().ok()?;
     let origin = window.outer_position().ok()?;
-    let primary_scale = window.primary_monitor().ok()??.scale_factor();
+    let window_scale = window.scale_factor().ok()?;
+    // macOS (tao) scales the cursor by the primary display; elsewhere the cursor and the origin are both raw
+    // desktop pixels, so both use the window's scale.
+    #[cfg(target_os = "macos")]
+    let cursor_scale = window.primary_monitor().ok()??.scale_factor();
+    #[cfg(not(target_os = "macos"))]
+    let cursor_scale = window_scale;
     let local = window_local_point(
         (cursor.x, cursor.y),
-        primary_scale,
+        cursor_scale,
         (origin.x, origin.y),
-        window.scale_factor().ok()?,
+        window_scale,
     )?;
     Some(local)
 }
