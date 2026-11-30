@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { expectPdfNavToolSelected } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
 
 async function clickPdfOutputDownload(page) {
@@ -24,7 +25,7 @@ test('converts selected PDF pages to JPEG and recovers safely from invalid PDFs'
   await expect(page.locator('#tool-gallery-results')).toContainText('PDF Pages to PNG / JPEG');
   await page.locator('#tool-gallery-results [data-open-tool="pdf_to_images"]').click();
   await expect(page.locator('#tab-pdf')).toBeVisible();
-  await expect(page.locator('[data-pdf-tool="images"]')).toBeVisible();
+  await expectPdfNavToolSelected(page, 'images');
 
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
