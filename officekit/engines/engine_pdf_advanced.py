@@ -95,6 +95,9 @@ class AdvancedPdfEngine:
 
         if source_bookmarks:
             with merged.open_outline() as outline:
+                # pikepdf 10.18+ carries the first source's own bookmarks over in add_pages_from. Each source's
+                # bookmarks are already nested under its file section below, so start from an empty outline.
+                outline.root.clear()
                 for label, page_index, source_items in source_bookmarks:
                     section = pikepdf.OutlineItem(label, page_index)
                     section.children.extend(source_items)
