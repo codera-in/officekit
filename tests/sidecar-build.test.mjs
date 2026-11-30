@@ -242,7 +242,7 @@ test('DNS resolver is pinned for static sidecar import analysis', () => {
 
 test('PDF signing runtime is pinned and packaged with the platform token adapter', () => {
   const requirements = fs.readFileSync('requirements.txt', 'utf8');
-  assert.match(requirements, /^pyHanko==0\.37\.0$/m);
+  assert.match(requirements, /^pyHanko==0\.38\.2$/m);
   assert.match(requirements, /^python-pkcs11==0\.10\.0; sys_platform == "darwin" or sys_platform == "win32"$/m);
   for (const [platform, targetTriple] of [['darwin', 'aarch64-apple-darwin'], ['win32', 'x86_64-pc-windows-msvc']]) {
     const { args } = sidecarPlan({
