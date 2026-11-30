@@ -630,3 +630,17 @@ test('the reminder companion reports its bubble, close button and mascot as its 
     for (const key of ['x','y','width','height']) expect(rect[key]).toBeCloseTo(expected[index][key],0);
   });
 });
+
+// A background reminder error is state, not an action the person just took, so it must not open the modal dialog
+// that makes the whole page inert. It shows inline and the rest of the page stays usable.
+test('a background reminder error shows inline and never blocks the page with the error dialog',async({page})=>{
+  await mount(page,{withDock:true});
+  await page.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<button type="button" id="unrelated-control">Other control</button>');});
+  for (let round = 0; round < 2; round++) {
+    await page.evaluate(()=>{window.testState.error='Reminder engine failed.';window.nativeEvent({payload:structuredClone(window.testState)});});
+    await expect(page.locator('#ergonomics-availability')).toContainText('Reminders need attention. Your settings are preserved; try again.');
+    await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
+  }
+  await page.locator('#unrelated-control').click();
+  await expect(page.getByRole('button',{name:'Save settings',exact:true})).toBeEnabled();
+});
