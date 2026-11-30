@@ -84,9 +84,10 @@ test('Image Color Adjustments only validates quality when the chosen format uses
     bitmap.close();
     return { name, type: blob.type, width: canvas.width, height: canvas.height, pixels: [...context.getImageData(0, 0, 1, 1).data] };
   });
+  // JPEG was the format chosen last (with quality 90), so the copy is a JPEG.
   expect(saved).toEqual({
-    name: 'neutral-adjusted.png',
-    type: 'image/png',
+    name: 'neutral-adjusted.jpg',
+    type: 'image/jpeg',
     width: 2,
     height: 2,
     pixels: previewPixels,

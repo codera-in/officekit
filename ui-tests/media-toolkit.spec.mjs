@@ -3,13 +3,17 @@ import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
 
-async function getMediaOperationCount(page) {
+async function getMediaCapabilities(page) {
   const apiPort = process.env.OFFICEKIT_UI_API_PORT || '19873';
   const response = await page.request.get(`http://127.0.0.1:${apiPort}/api/media-capabilities`, {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
   });
   expect(response.ok()).toBe(true);
-  const capabilities = await response.json();
+  return response.json();
+}
+
+async function getMediaOperationCount(page) {
+  const capabilities = await getMediaCapabilities(page);
   const operations = capabilities.media.flatMap(media => media.operations);
   expect(operations.map(operation => operation.id)).toContain('pdf-uncrop');
   return operations.length;
@@ -30,11 +34,15 @@ test('Media Toolkit discovers all operations and gates them by local adapter ava
   await expect(page.locator('#media-toolkit-operation option[value="image-optimize"]')).toBeEnabled();
 
   await page.locator('#media-toolkit-kind').selectOption('video');
-  const videoAvailability = await page.locator('#media-toolkit-operation option[value="video-optimize"]').isEnabled();
-  expect(videoAvailability).toBe(process.platform === 'darwin');
-  expect(await page.locator('#media-toolkit-operation option[value="video-hevc-convert"]').isEnabled()).toBe(process.platform === 'darwin');
-  expect(await page.locator('#media-toolkit-operation option[value="video-mute"]').isEnabled()).toBe(process.platform === 'darwin');
-  expect(await page.locator('#media-toolkit-operation option[value="video-resize"]').isEnabled()).toBe(process.platform === 'darwin');
+  // Each video option follows the sidecar's own adapter probe. Transform operations such as mute and resize
+  // also need the bundled native helper, which exists only in a built app, so the platform alone does not decide.
+  const catalog = await getMediaCapabilities(page);
+  const videoOperations = catalog.media.find(media => media.id === 'video').operations;
+  for (const id of ['video-optimize', 'video-hevc-convert', 'video-mute', 'video-resize']) {
+    const available = videoOperations.find(operation => operation.id === id).available;
+    if (process.platform !== 'darwin') expect(available).toBe(false);
+    expect(await page.locator(`#media-toolkit-operation option[value="${id}"]`).isEnabled()).toBe(available);
+  }
 
   await page.locator('#media-toolkit-kind').selectOption('pdf');
   await expect(page.locator('#media-toolkit-operation option[value="pdf-lossless-compress"]')).toBeEnabled();
@@ -440,6 +448,18 @@ test('Finder image Quick Action installs and removes through explicit native act
 
 test('Media Toolkit settings match validated operation choices and synchronize MiB values', async ({ page }) => {
   await routeAuthenticatedApi(page);
+  // Artwork resizing needs the bundled native helper, which only a built app has. This test checks its
+  // settings fields, not the adapter, so the real catalog is served with that one operation marked available.
+  await page.route('**/api/media-capabilities', async route => {
+    const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || '19873';
+    const url = new URL(route.request().url());
+    const response = await route.fetch({ url: `http://127.0.0.1:${apiPort}${url.pathname}${url.search}`,
+      headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` } });
+    const catalog = await response.json();
+    const artwork = catalog.media.find(media => media.id === 'audio').operations.find(operation => operation.id === 'audio-artwork');
+    Object.assign(artwork, { available: true, formats: ['m4a'], reason: null });
+    await route.fulfill({ response, json: catalog });
+  });
   await page.goto('/');
   await waitForAppReady(page);
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
@@ -625,7 +645,7 @@ test('Media Toolkit result compares sizes and reports an unmet target honestly',
   await page.locator('#media-toolkit-run').click();
   const result = page.locator('#media-toolkit-results');
   await expect(result).toContainText('32% smaller than original');
-  await expect(result).toContainText('target not met (0.7 KiB / 0.5 KiB)');
+  await expect(result).toContainText('target not met (700 bytes / 512 bytes)');
   await page.screenshot({ path: `docs/verification/tool-unification/after/media_toolkit-target-result-${testInfo.project.name}.png`, fullPage: true });
   await expect(page.locator('#media-toolkit-save')).toBeVisible();
   await page.locator('#media-toolkit-save').click();
@@ -688,7 +708,8 @@ test('Media Toolkit Save all downloads every ready artifact with its own name an
   await expect(page.locator('#media-toolkit-results')).toContainText('second.png');
   const saveAll = page.locator('#media-toolkit-save');
   await expect(saveAll).toHaveText('Save all');
-  await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveCount(2);
+  // Done: the bar offers Start over, Save all and the action again, the three-button limit (AGENTS.md Button Limit).
+  await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveText(['Start over', 'Save all', /again$/]);
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/media_toolkit-save-all-ready-${testInfo.project.name}.png`), fullPage: true });
   await saveAll.click();
   await expect.poll(() => page.evaluate(() => window.__officekitMediaSaves.length)).toBe(2);
@@ -768,6 +789,11 @@ test('Media Toolkit Save all identifies an expired copy, retains completed saves
   await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveCount(2);
   await expect(page.locator('#media-toolkit-status')).toContainText('1 of 2 copies saved. second_prepared.webp is no longer available.');
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/media_toolkit-expired-artifact-${testInfo.project.name}.png`), fullPage: true });
+  // The bar's error is shown in the shared error dialog; close it to continue.
+  const errorDialog = page.locator('#ok-error-dialog[open]');
+  await expect(errorDialog.locator('#ok-error-text')).toHaveText('1 of 2 copies saved. second_prepared.webp is no longer available.');
+  await errorDialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(errorDialog).toHaveCount(0);
 
   await page.locator('#media-toolkit-run').click();
   await expect.poll(() => posts.length).toBe(2);
