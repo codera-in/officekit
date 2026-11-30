@@ -6,7 +6,10 @@ import path from 'node:path';
 
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
+    // Background status reads the desktop shell makes at startup; they are not part of these flows.
+    const startupReads = new Set(['ergonomics_get_state', 'screenshot_shortcut_configure', 'dictation_model_status', 'dictation_hotkey_status', 'dictation_microphone_permission', 'dictation_accessibility_permission']);
     window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async (command, args) => {
+      if (startupReads.has(command)) return null;
       if (command === 'file_selection_open') return window.__officekitTestSelection;
       if (command === 'file_job_reveal') { window.__officekitRevealedItem = args; return; }
       if (command === 'result_copy_text') { window.__officekitCopiedText = args.text; return; }

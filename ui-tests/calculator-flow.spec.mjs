@@ -60,10 +60,13 @@ test('find, calculate, save, export and reopen an immutable result', async ({ pa
   await expect(page.locator('#emi-result')).toContainText('$100.00');
   const resultActions = page.locator('#emi-result .officekit-result-actions');
   expect(await resultActions.evaluate(element => element.parentElement.lastElementChild === element)).toBe(true);
-  // Result actions sit in the card under the result, not in a docked bar (decision 20, option A).
-  await expect(resultActions).toHaveCSS('position', 'static');
+  // Result actions keep their DOM owner in the card but are drawn in the shared bottom action bar
+  // (DESIGN_SYSTEM.md: one fixed bar on every tool, 2026-11-05; tests/calculator-card-title.test.mjs).
   expect(await resultActions.evaluate(element => element.closest('.calc-card') !== null)).toBe(true);
-  await expect(page.locator('#officekit-tool-actions')).toBeHidden();
+  await expect(resultActions).toHaveAttribute('data-officekit-docked', 'true');
+  await expect(resultActions).toHaveCSS('position', 'fixed');
+  await expect(page.locator('#officekit-tool-actions')).toBeVisible();
+  expect(await page.locator('[data-officekit-docked]:visible button:visible, button[data-officekit-docked]:visible').count()).toBeLessThanOrEqual(3);
   expect(calculationRequests.at(-1)).toEqual({ principal: 1200, annual_interest_rate: 0, tenure_years: 1 });
   await page.getByRole('button', { name: 'Save result', exact: true }).click();
   await expect(page.locator('[data-calculation-action-status]')).toContainText('Saved');
@@ -203,12 +206,14 @@ test('loan EMI schedule pages on compact screens and saved JSON retains every mo
   await expect(schedule.locator('tbody tr')).toHaveCount(12);
   await expect(page.locator('#loan-schedule-range')).toHaveText('Months 1–12 of 24');
   await expect(schedule.locator('tbody tr').first()).toContainText('1');
-  await page.getByRole('button', { name: 'Next 12 months', exact: true }).click();
+  // Pages are chosen from one "Schedule page" select (no Previous/Next buttons, per the button limit).
+  const schedulePage = page.getByRole('combobox', { name: 'Schedule page', exact: true });
+  await expect(schedulePage.locator('option')).toHaveText(['Months 1–12 of 24', 'Months 13–24 of 24']);
+  await schedulePage.selectOption('1');
   await expect(page.locator('#loan-schedule-range')).toHaveText('Months 13–24 of 24');
   await expect(schedule.locator('tbody tr')).toHaveCount(12);
   await expect(schedule.locator('tbody tr').last()).toContainText('24');
-  await expect(page.getByRole('button', { name: 'Next 12 months', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Previous 12 months', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Schedule page', exact: true }).selectOption('0');
   await expect(page.locator('#loan-schedule-range')).toHaveText('Months 1–12 of 24');
 
   const pageMetrics = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, width: innerWidth }));
@@ -567,9 +572,13 @@ test('release candidate color conversion handles alpha and clears an invalid res
   await page.locator('#color-input').fill('#ff000080');
   await page.locator('#color-convert-button').click();
   await expect(page.locator('#color-output')).toHaveText(/rgba\(255, 0, 0, 0\.502\)/);
+  // Copy and Download come from the shared result actions, which exist only while a result is current.
+  const resultActions = page.locator('#tab-color .officekit-result-actions');
+  await expect(resultActions).toHaveCount(1);
   await page.locator('#color-input').fill('not a color');
   await page.locator('#color-convert-button').click();
-  await expect(page.locator('#color-copy-button')).toBeDisabled();
+  await expect(resultActions).toHaveCount(0);
+  await expect(page.locator('#color-output')).not.toContainText('rgba');
 });
 
 test('unit converter exposes every engine category and preserves bit/byte meaning at boundaries', async ({ page }) => {

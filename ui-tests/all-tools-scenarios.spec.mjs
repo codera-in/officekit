@@ -253,7 +253,8 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     // Failure Scenario: Malformed JSON
     await page.locator('#developer-tools-input').fill('{"name": unquoted_value, missing_brace');
     await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-status')).toContainText('could not be processed');
+    await expect(page.locator('#developer-tools-status')).toContainText('This JSON is not valid');
+    await expect(page.locator('#developer-tools-input')).toHaveAttribute('aria-invalid', 'true');
     await captureEvidence(page, 'tool-json-formatter-failure');
   });
 
@@ -272,7 +273,10 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     // Failure Scenario
     await page.locator('#developer-tools-input').fill('invalid.jwt.token');
     await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-status')).toContainText('could not be processed');
+    // A malformed token is an input problem: guidance sits under the field, not in the action status.
+    await expect(page.locator('#developer-tools-input-guidance')).toContainText('three-part JWT');
+    await expect(page.locator('#developer-tools-input')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#developer-tools-output')).toHaveValue('');
     await captureEvidence(page, 'tool-jwt-inspector-failure');
   });
 
@@ -292,7 +296,9 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
       document.getElementById('developer-tools-secret').value = 'x'.repeat(5000);
     });
     await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-status')).toContainText('HMAC key must not exceed');
+    // The oversized key is flagged at the key field itself.
+    await expect(page.locator('#developer-tools-secret-error')).toContainText('Shorten the HMAC key to 4,096 UTF-8 bytes');
+    await expect(page.locator('#developer-tools-secret')).toHaveAttribute('aria-invalid', 'true');
     await captureEvidence(page, 'tool-crypto-hashes-failure');
   });
 
@@ -311,7 +317,7 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     await page.locator('#url-codec-mode-decode').click();
     await page.locator('#url-codec-input').fill('%E0%A4%A');
     await page.locator('#url-codec-run').click();
-    await expect(page.locator('#url-codec-status')).toContainText('could not be converted');
+    await expect(page.locator('#url-codec-status')).toContainText('Check percent escapes');
     await captureEvidence(page, 'tool-url-codec-failure');
   });
 
@@ -329,7 +335,10 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     // Failure Scenario: Invalid color syntax
     await page.locator('#color-input').fill('not-a-hex');
     await page.locator('#color-convert-button').click();
-    await expect(page.locator('#color-status')).toContainText('HEX color must use');
+    // An unreadable value is caught before conversion: the preview line names the problem and no result is shown.
+    await expect(page.locator('#color-preview-status')).toContainText('Enter a valid color');
+    await expect(page.locator('#color-input')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#color-output')).toHaveText('Correct the color value to preview it.');
     await captureEvidence(page, 'tool-color-converter-failure');
   });
 
