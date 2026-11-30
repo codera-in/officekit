@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-11-30 | docs/TESTING.md | 1.12.427 → 1.12.428 | The whole Playwright suite runs in CI in 5 shards on every pull request, push to main and daily; the test entitlement renews during long runs. |
 | 2026-11-30 | API-CONTRACT.md | 1.100.1 → 1.101.0 | Reminder companion click areas: `ergonomics_companion_hit_areas` (companion only, Paid) reports up to eight rectangles so clicks pass through the transparent area, 2026-11-30. |
 | 2026-11-30 | .claude/se-rules/conventions.md | new → 1.0.0 | Add the repo rules for the open-source client, tracked in git. |
 | 2026-11-30 | .claude/se-rules/rules.json | new → 1.0.0 | Add the review and hook settings for the open-source client. |
