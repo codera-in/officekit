@@ -1,47 +1,88 @@
-.ok-pdf-editor { color:var(--ok-text); font:var(--ok-text-base)/1.5 var(--ok-font); min-width:0; }
+/* PDF Editor layout (approved mock pdf-editor-revamp, 2026-12-01): slim head and toolbar, a page that fills the
+   window, pages at the left, settings at the right only when needed, one primary action in the bottom bar. */
+.ok-pdf-editor { color:var(--ok-text); font:var(--ok-text-base)/1.5 var(--ok-font); min-width:0; display:flex; flex-direction:column; border:1px solid var(--ok-line); border-radius:var(--ok-radius-lg,12px); overflow:hidden; background:var(--ok-surface); }
 .ok-pdf-editor [hidden] { display:none !important; }
-.ok-pdf-editor button,.ok-pdf-editor input,.ok-pdf-editor select,.ok-pdf-editor textarea { font:inherit; color:var(--ok-text); background-color:var(--ok-surface); border:1px solid var(--ok-control-line); border-radius:var(--ok-radius-control); min-height:var(--ok-control-height); padding:var(--ok-space-2); }
+.ok-pdf-editor button,.ok-pdf-editor input,.ok-pdf-editor select,.ok-pdf-editor textarea { font:inherit; color:var(--ok-text); background-color:var(--ok-surface); border:1px solid var(--ok-control-line,var(--ok-line)); border-radius:var(--ok-radius-sm,8px); min-height:var(--ok-control-height); padding-inline:var(--ok-space-3); }
 .ok-pdf-editor button { cursor:pointer; padding-block:var(--ok-control-padding-y); }
 .ok-pdf-editor button:disabled { opacity:.5; cursor:default; }
 .ok-pdf-editor select { padding-right:2.5rem; }
 .ok-pdf-editor :focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
-.ok-pdf-editor button[aria-pressed=true] { color:var(--ok-accent); background:var(--ok-accent-wash); border-color:var(--ok-accent); }
-.ok-pdf-editor .ok-pdf-primary { background:var(--ok-accent); color:var(--ok-on-accent); }
+.ok-pdf-editor .ok-pdf-primary { background:var(--ok-accent); border-color:var(--ok-accent); color:var(--ok-on-accent); font-weight:600; }
 .ok-pdf-row { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ok-space-2); }
-.ok-pdf-toolbar,.ok-pdf-context,.ok-pdf-source,.ok-pdf-dock { padding:var(--ok-space-3); background:var(--ok-surface); border:1px solid var(--ok-line); }
-.ok-pdf-toolbar { position:sticky; top:0; z-index:2; }
-.ok-pdf-compact-controls { display:none; }
-.ok-pdf-group { display:flex; align-items:center; gap:var(--ok-space-1); padding-right:var(--ok-space-2); border-right:1px solid var(--ok-line); }
 .ok-pdf-editor label { display:flex; align-items:center; gap:var(--ok-space-2); }
+.ok-pdf-editor input[type=checkbox] { min-height:0; width:1.1rem; height:1.1rem; padding:0; flex:none; }
+.ok-pdf-editor input[type=file] { padding-block:var(--ok-space-1); }
 .ok-pdf-editor input[type=number] { width:6em; }
-.ok-pdf-editor input[type=color] { padding:var(--ok-space-1); width:var(--ok-control-height); }
-.ok-pdf-editor textarea { display:block; width:100%; min-height:var(--ok-textarea-min-height); }
-.ok-pdf-layout { display:grid; grid-template-columns:minmax(0,1fr); }
-.ok-pdf-layout:has(.ok-pdf-inspector:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(16em,22em); }
-.ok-pdf-stage { box-sizing:border-box; display:flex; justify-content:center; width:100%; height:clamp(280px,58vh,680px); min-height:0; overflow:auto; background:var(--ok-bg); padding:var(--ok-space-4); }
-.ok-pdf-paper { position:relative; flex:none; margin:0 auto; width:100%; }
-.ok-pdf-paper img { display:block; width:100%; user-select:none; }
-.ok-pdf-paper svg { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
-.ok-pdf-inspector { padding:var(--ok-space-4); border:1px solid var(--ok-line); overflow-wrap:anywhere; box-sizing:border-box; max-width:100%; min-width:0; }
-.ok-pdf-inspector > * + * { margin-top:var(--ok-space-3); }
-.ok-pdf-inspector label { align-items:flex-start; flex-direction:column; }
-.ok-pdf-inspector input:not([type=checkbox]),.ok-pdf-inspector select { max-width:100%; }
-.ok-pdf-status { flex:1; min-width:12em; margin:0; }
-.ok-pdf-error { color:var(--ok-error); }
-.ok-pdf-dock { position:static; box-shadow:none; }
-.ok-pdf-file-link { color:var(--ok-accent); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.ok-pdf-editor input[type=color] { padding:var(--ok-space-1); width:100%; min-width:var(--ok-control-height); }
+.ok-pdf-editor textarea { display:block; width:100%; min-height:var(--ok-textarea-min-height); padding-block:var(--ok-space-2); }
+.ok-pdf-muted { color:var(--ok-muted); font-size:var(--ok-text-sm); margin:0; }
+/* Secondary actions are text links, not counted buttons. */
+.ok-pdf-editor .ok-text-link,.ok-pdf-file-link { background:none; border:0; padding:0; min-height:0; color:var(--ok-accent); font-weight:600; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 .ok-pdf-file-link[aria-disabled=true] { opacity:.5; cursor:default; }
-/* Shown only while something is selected; a text link, so it is not a counted button. */
-.ok-pdf-delete-link { background:none; border:0; padding:0; min-height:0; color:var(--ok-error); font-weight:600; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.ok-pdf-editor .ok-pdf-delete-link { color:var(--ok-error); justify-self:start; }
 .ok-pdf-delete-link[hidden] { display:none; }
 .ok-pdf-delete-link:disabled { opacity:.5; cursor:default; }
-.ok-pdf-delete-link:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
-.ok-pdf-muted { color:var(--ok-muted); font-size:var(--ok-text-sm); }
-.ok-pdf-ocr-region { border-top:1px solid var(--ok-line); padding-top:var(--ok-space-3); }
-.ok-pdf-thumbnails { padding:var(--ok-space-2); }
-.ok-pdf-thumbnails button { display:flex; flex-direction:column; align-items:center; }
-.ok-pdf-thumbnails img { max-height:5em; max-width:5em; }
-.ok-pdf-thumbnails [aria-current=page] { border-color:var(--ok-accent); background:var(--ok-accent-wash); }
-.ok-pdf-empty { padding:var(--ok-space-10); text-align:center; }
-@media(max-width:900px) { .ok-pdf-editor button { min-height:var(--ok-control-height-compact); padding-block:var(--ok-control-padding-y-compact); } .ok-pdf-editor select,.ok-pdf-editor input { min-height:var(--ok-control-height-compact); } }
-@media(max-width:760px) { .ok-pdf-editor { display:flex; flex-direction:column; } .ok-pdf-source { order:1; } .ok-pdf-toolbar { order:2; } .ok-pdf-nav,.ok-pdf-thumbnails { order:3; } .ok-pdf-layout { order:4; } .ok-pdf-context:not(.ok-pdf-nav) { order:5; } .ok-pdf-dock { order:6; } .ok-pdf-layout:has(.ok-pdf-inspector:not([hidden])) { grid-template-columns:minmax(0,1fr); } .ok-pdf-stage { height:clamp(260px,52vh,520px); } .ok-pdf-toolbar > .ok-pdf-group,.ok-pdf-toolbar > button,.ok-pdf-toolbar > label { display:none; } .ok-pdf-toolbar .ok-pdf-compact-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--ok-space-2); width:100%; } .ok-pdf-compact-controls label { min-width:0; display:grid; align-items:start; gap:2px; font-size:var(--ok-text-xs); } .ok-pdf-compact-controls select { width:100%; min-width:0; padding-right:1.75rem; } .ok-pdf-nav > button { display:none; } }
+/* Head */
+.ok-pdf-head { padding:var(--ok-space-2) var(--ok-space-4); border-bottom:1px solid var(--ok-line); gap:var(--ok-space-3); }
+.ok-pdf-name { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:28ch; }
+.ok-pdf-head-end { margin-left:auto; display:flex; align-items:center; flex-wrap:wrap; gap:var(--ok-space-2); }
+.ok-pdf-head-end label { color:var(--ok-muted); font-size:var(--ok-text-sm); }
+.ok-pdf-head-end input[type=number] { width:4.5em; text-align:center; }
+.ok-pdf-head-end select[data-pdf-selection] { max-width:16em; }
+/* Toolbar: segmented mode and tool toggles, then undo and redo. */
+.ok-pdf-toolbar { padding:var(--ok-space-2) var(--ok-space-4); border-bottom:1px solid var(--ok-line); gap:var(--ok-space-3); position:sticky; top:0; z-index:2; background:var(--ok-surface); }
+.ok-pdf-seg { display:inline-flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:10px; background:color-mix(in srgb,var(--ok-muted) 18%,transparent); }
+.ok-pdf-editor .ok-pdf-toggle { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 10px; border:0; border-radius:7px; background:transparent; color:var(--ok-muted); font-weight:600; white-space:nowrap; }
+.ok-pdf-editor .ok-pdf-toggle:hover:not(:disabled) { color:var(--ok-text); }
+.ok-pdf-editor .ok-pdf-modes .ok-pdf-toggle[aria-pressed=true] { background:var(--ok-accent); color:var(--ok-on-accent); }
+.ok-pdf-editor :is(.ok-pdf-tools,.ok-pdf-shapes) .ok-pdf-toggle[aria-pressed=true] { background:var(--ok-accent-wash); color:var(--ok-accent); box-shadow:inset 0 0 0 1px var(--ok-accent); }
+.ok-pdf-glyph { width:1.1em; text-align:center; }
+.ok-pdf-history { margin-left:auto; display:flex; gap:var(--ok-space-1); }
+.ok-pdf-editor .ok-pdf-history button { width:var(--ok-control-height); padding:0; font-size:16px; }
+.ok-pdf-compact-controls { display:none; }
+/* Work area: page list | page | settings. Fills the window between the toolbar and the bottom bar. */
+.ok-pdf-layout { display:grid; grid-template-columns:minmax(0,1fr); height:max(360px,calc(100vh - var(--ok-chrome-height,64px) - 300px)); min-height:0; }
+.ok-pdf-editor.has-document .ok-pdf-layout { grid-template-columns:7.5rem minmax(0,1fr); }
+.ok-pdf-editor.has-document .ok-pdf-layout:has(.ok-pdf-inspector:not([hidden])) { grid-template-columns:7.5rem minmax(0,1fr) minmax(15em,17.5em); }
+.ok-pdf-thumbnails { display:flex; flex-direction:column; gap:var(--ok-space-2); padding:var(--ok-space-2); overflow:auto; border-right:1px solid var(--ok-line); min-height:0; }
+.ok-pdf-editor .ok-pdf-thumb { display:grid; justify-items:center; gap:4px; padding:6px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--ok-muted); font-size:var(--ok-text-sm); min-height:0; }
+.ok-pdf-thumb-page { display:grid; place-items:center; width:64px; height:82px; background:#fff; border-radius:2px; box-shadow:0 1px 3px rgb(0 0 0 / 30%); overflow:hidden; }
+.ok-pdf-thumb-page img { max-width:100%; max-height:100%; display:block; }
+.ok-pdf-editor .ok-pdf-thumb[aria-current=page] { border-color:var(--ok-accent); background:var(--ok-accent-wash); color:var(--ok-text); }
+.ok-pdf-stage { box-sizing:border-box; display:flex; justify-content:center; align-items:flex-start; width:100%; min-height:0; overflow:auto; background:var(--ok-bg); padding:var(--ok-space-4); }
+.ok-pdf-paper { position:relative; flex:none; margin:0 auto; width:100%; box-shadow:0 8px 30px rgb(0 0 0 / 35%); background:#fff; }
+.ok-pdf-paper img { display:block; width:100%; user-select:none; }
+.ok-pdf-paper svg { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+.ok-pdf-inspector { display:grid; align-content:start; gap:var(--ok-space-3); padding:var(--ok-space-4); border-left:1px solid var(--ok-line); overflow:auto; overflow-wrap:anywhere; box-sizing:border-box; min-width:0; min-height:0; }
+.ok-pdf-inspector h2 { margin:0; font-size:var(--ok-text-base); font-weight:700; }
+.ok-pdf-inspector h3 { margin:0; font-size:var(--ok-text-sm); }
+.ok-pdf-inspector p { margin:0; }
+.ok-pdf-inspector label { align-items:stretch; flex-direction:column; gap:4px; color:var(--ok-muted); font-size:var(--ok-text-sm); }
+.ok-pdf-inspector label:has(> input[type=checkbox]) { flex-direction:row; align-items:center; color:var(--ok-text); }
+.ok-pdf-inspector input:not([type=checkbox]),.ok-pdf-inspector select { max-width:100%; width:100%; }
+.ok-pdf-style,.ok-pdf-precise { display:grid; grid-template-columns:1fr 1fr; gap:var(--ok-space-2); }
+.ok-pdf-details { border-top:1px solid var(--ok-line); padding-top:var(--ok-space-2); display:grid; gap:var(--ok-space-2); }
+.ok-pdf-details > summary { cursor:pointer; color:var(--ok-muted); font-size:var(--ok-text-sm); }
+.ok-pdf-details:not([open]) > :not(summary) { display:none; }
+.ok-pdf-ocr-region { border-top:1px solid var(--ok-line); padding-top:var(--ok-space-3); display:grid; gap:var(--ok-space-2); }
+/* No PDF open: the drop zone with Choose PDF… sits in the work area. */
+.ok-pdf-empty { align-self:center; margin:auto; max-width:34rem; display:grid; justify-items:center; gap:var(--ok-space-2); padding:var(--ok-space-10) var(--ok-space-6); text-align:center; border:2px dashed color-mix(in srgb,var(--ok-accent) 40%,transparent); border-radius:14px; }
+.ok-pdf-empty-icon { font-size:32px; }
+.ok-pdf-editor.is-dragging .ok-pdf-stage { outline:2px dashed var(--ok-accent); outline-offset:-6px; }
+/* Bottom bar */
+.ok-pdf-dock { padding:var(--ok-space-2) var(--ok-space-4); border-top:1px solid var(--ok-line); position:static; box-shadow:none; }
+.ok-pdf-status { flex:1; min-width:12em; margin:0; }
+.ok-pdf-error { color:var(--ok-error); }
+/* Narrow window: tools collapse into one Tool menu, pages become a row, settings move under the page. */
+@media(max-width:900px) {
+  .ok-pdf-editor button { min-height:var(--ok-control-height-compact); padding-block:var(--ok-control-padding-y-compact); }
+  .ok-pdf-editor select,.ok-pdf-editor input { min-height:var(--ok-control-height-compact); }
+  .ok-pdf-toolbar .ok-pdf-tools { display:none; }
+  .ok-pdf-toolbar .ok-pdf-compact-controls { display:flex; }
+  .ok-pdf-editor.has-document .ok-pdf-layout,.ok-pdf-editor.has-document .ok-pdf-layout:has(.ok-pdf-inspector:not([hidden])) { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(320px,1fr) auto; height:auto; }
+  .ok-pdf-thumbnails { flex-direction:row; border-right:0; border-bottom:1px solid var(--ok-line); }
+  .ok-pdf-thumb-page { width:40px; height:52px; }
+  .ok-pdf-stage { height:clamp(320px,60vh,720px); }
+  .ok-pdf-inspector { border-left:0; border-top:1px solid var(--ok-line); }
+  .ok-pdf-head-end { margin-left:0; width:100%; }
+}
