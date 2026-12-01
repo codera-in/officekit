@@ -362,8 +362,11 @@ test('file comparison finds the first byte difference and preserves both origina
     await page.evaluate(([a, b]) => { window.__officekitTestSelectionQueue = [a, b]; }, [selectionA, selectionB]);
     await fs.mkdir(path.resolve('docs/verification/tool-unification/before'), { recursive: true });
     await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/before/file_compare-initial-${testInfo.project.name}.png`), fullPage: true });
+    // Each pick is async (it registers the selection); wait for its slot to fill before the next one.
     await page.locator('#direct-choose-files').click();
+    await expect(page.locator('#direct-choose-files')).toHaveText('Change file A…');
     await page.locator('#direct-folder-b').click();
+    await expect(page.locator('#direct-folder-b')).toHaveText('Change file B…');
     await page.locator('#direct-file-run').click();
     const results = page.locator('#direct-file-results');
     await expect(results).toContainText('Files differ');

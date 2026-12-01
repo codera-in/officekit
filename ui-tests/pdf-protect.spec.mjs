@@ -226,7 +226,8 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
   const unlockedDownload = page.waitForEvent('download');
   await clickPdfOutputDownload(page);
   const unlockedFile = await unlockedDownload;
-  expect(unlockedFile.suggestedFilename()).toBe('source_unlocked.pdf');
+  // Outputs are named <input name>_<action>.pdf; the input here is source_protected.pdf.
+  expect(unlockedFile.suggestedFilename()).toBe('source_protected_unlocked.pdf');
   const unlocked = await fs.readFile(await unlockedFile.path());
   expect(unlocked.subarray(0, 5).toString('ascii')).toBe('%PDF-');
   expect(await inspectPdfPageCounts(page, 'source_unlocked.pdf', unlocked)).toMatchObject({

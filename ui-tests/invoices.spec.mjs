@@ -6,6 +6,9 @@ import path from 'node:path';
 const apiOrigin = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const auth = () => ({ authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, 'X-OfficeKit-Native-Grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN, origin: 'tauri://localhost' });
 
+// Background polls (system metrics) can still be in flight through the proxy route when a test ends.
+test.afterEach(async ({ context }) => { await context.unrouteAll({ behavior: 'ignoreErrors' }); });
+
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
     localStorage.setItem('officekit.tour.dont_show', 'true'); localStorage.setItem('officekit.tour.version', '1.0.54'); localStorage.setItem('officekit.setup.done_v1', '1');

@@ -115,12 +115,12 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
     await expect(page.locator(`[data-sidebar-tab="${tab}"]`)).toHaveAttribute('aria-current', 'page');
   }
 
-  await page.getByRole('button', { name: 'File converter' }).click();
-  const routeState = await page.evaluate(() => ({
-    tab: 'converter',
-    action: [...document.querySelectorAll('aside button[data-officekit-click]')].find(button => button.textContent.toLowerCase().includes('converter'))?.dataset.officekitClick,
-  }));
-  await expect(page.locator(`#tab-${routeState.tab}`), JSON.stringify(routeState)).toBeVisible();
+  // The sidebar has no converter entry any more; open it from Quick Search, which also runs through the
+  // CSP-safe delegated click handlers.
+  await page.locator('#global-search-trigger').click();
+  await page.locator('#global-search-input').fill('Media Toolkit');
+  await page.locator('#search-results-list [data-tool-id="media_toolkit"]').click();
+  await expect(page.locator('#tab-converter')).toBeVisible();
 
   for (const shortcut of ['Meta+k', 'Control+k']) {
     await page.keyboard.press(shortcut);

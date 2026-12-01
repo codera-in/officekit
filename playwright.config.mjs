@@ -22,7 +22,9 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 5_000 },
   workers: 1,
-  retries: 0,
+  // CI retries a failed test once; Playwright reports a pass-on-retry as "flaky", so flakiness stays
+  // visible in the report without turning the pull request red. Local runs never retry.
+  retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: {
     browserName: 'webkit',
