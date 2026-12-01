@@ -26,7 +26,8 @@ test('every available screen shares control sizing and primary action color', as
   });
   const visited = new Set();
   const configuredViewport = page.viewportSize();
-  const viewportMatrix = [configuredViewport, { width: 1100, height: 844 }];
+  // The app's minimum window is 1100px; the compact project already runs there, so it is not checked twice.
+  const viewportMatrix = configuredViewport.width === 1100 ? [configuredViewport] : [configuredViewport, { width: 1100, height: 844 }];
   const screens = [
     ...screenTabs.shellTabs.map(tab => ({ tab, label: `screen ${tab}` })),
     ...screenTabs.tools.map(({ id, tab }) => ({ id, tab, label: `tool ${id}` })),

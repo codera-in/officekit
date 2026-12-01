@@ -32,7 +32,8 @@ test('PDF workspace applies placement, restores revision, and recovers from stal
   await expect(page.getByRole('alert')).toContainText('Document changed');await expect(page.getByText('of 1 · revision 2')).toBeVisible();
 });
 test('compact loaded PDF editor keeps page selection while showing only three task buttons',async({page})=>{
-  await page.setViewportSize({width:1100,height:800});
+  // The editor is mounted on its own here to check its narrow-layout CSS (max-width:760px), not the main window.
+  await page.setViewportSize({width:390,height:800});
   await page.setContent('<main id="editor"></main>');await page.addStyleTag({content:tokens+css});await page.addScriptTag({content:script});
   await page.evaluate(()=>{
     const doc={id:'compact-document',revision:0,page_count:2,pages:[{page:1,width:400,height:600,rotation:0,crop_box:[0,0,400,600]},{page:2,width:400,height:600,rotation:0,crop_box:[0,0,400,600]}],permissions:{can_edit:true,can_sign:true}};
