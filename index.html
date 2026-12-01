@@ -13471,7 +13471,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function officekitShowCalculatorError(container, error, options = {}) {
             const actions = container.querySelector('.officekit-result-actions');
-            officekitDisableCalculationActions(container);
+            window.officekitDisableCalculationActions?.(container);
             if (options.hideActions) actions?.remove();
             container.classList.remove('hidden');
             container.setAttribute('role', options.role || 'alert');

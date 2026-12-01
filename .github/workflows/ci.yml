@@ -118,6 +118,11 @@ jobs:
       - name: Install the browser the UI tests use
         run: npx playwright install webkit
 
+      # WebKit on macOS moves Tab focus to buttons only when the system "Keyboard navigation" setting is on.
+      # Hosted runners ship with it off, so keyboard focus-order specs would fail for that reason alone.
+      - name: Turn on full keyboard navigation for WebKit
+        run: defaults write -g AppleKeyboardUIMode -int 2
+
       - name: Run UI test shard
         run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --shard=${{ matrix.shard }}/5
 

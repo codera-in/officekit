@@ -60,6 +60,8 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
           window.officekitNativeCalls.push({ command, args });
           if (command === 'officekit_api_token') return 'officekit-test-token-0123456789abcdef';
           if (command === 'officekit_api_origin') return 'http://127.0.0.1:19874';
+          // The real shell answers null when the last session ended normally; any object is a crash notice.
+          if (command === 'crash_notice_pending') return null;
           if (command === 'dictation_prepare_model') modelState = 'preparing';
           if (command === 'dictation_model_select') {
             modelId = args.modelId;
