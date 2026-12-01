@@ -60,7 +60,8 @@ test('locked app: banner, badge, hidden update controls, chips and the guarded e
   await expect(notice).toContainText(COPY.locked.title);
   await expect(notice).toContainText(COPY.locked.text);
   await expect(notice).toContainText(COPY.locked.keep);
-  await expect(page.locator('#announcement-banner-content')).toBeHidden();
+  await expect(page.locator('#inapp-announcement-banner')).toBeVisible();
+  await expect(page.locator('#inapp-announcement-banner')).not.toContainText('Air-Gapped');
   await expect(notice.getByRole('button')).toHaveCount(0);
   await expect(page.locator('#update-check-button')).toBeHidden();
   await expect(page.locator('#update-badge-dot')).toBeHidden();
@@ -331,11 +332,11 @@ test('active app: a deactivation that fails changes nothing and offers Try again
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
 });
 
-test('active app: announcement banner, update check and Activated badge are unchanged and nothing is locked', async ({ page }) => {
+test('active app: no banner, update check and Activated badge are unchanged and nothing is locked', async ({ page }) => {
   const problems = await openLockedApp(page, 'active');
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
   await expect(page.locator('#license-lock-notice')).toBeEmpty();
-  await expect(page.locator('#announcement-banner-content')).toBeVisible();
+  await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
   await expect(page.locator('#update-check-button')).toBeVisible();
   await openToolsTab(page);
   await expect(page.locator('[data-license-chip]')).toHaveCount(0);
@@ -354,7 +355,7 @@ test('locking and unlocking move the update controls and the banner both ways', 
   await setNativeLicenseState(page, 'active');
   await expect(page.locator('#update-check-button')).toBeVisible();
   await expect(page.locator('#license-lock-notice')).toBeEmpty();
-  await expect(page.locator('#announcement-banner-content')).toBeVisible();
+  await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
 });
 

@@ -46,6 +46,6 @@ test('startup reads the release profile and shows no private-beta marker outside
   expect(await page.evaluate(() => officekitReleaseProfile.profile)).not.toBe('private-beta');
   await expect(page.locator('#release-profile-badge')).toBeHidden();
   await expect(page).not.toHaveTitle(/Private beta/);
-  await expect(page.locator('#announcement-banner-text')).not.toContainText('Private beta');
+  await expect(page.locator('#release-profile-badge')).not.toHaveAttribute('title', /Private beta/);
   await expect(page.locator('#dictation-audio-media-button')).not.toHaveClass(/\bhidden\b/);
 });

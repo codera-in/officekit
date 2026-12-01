@@ -66,7 +66,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   const spotlight = modal.locator('#officekit-tour-spotlight');
   await expect(spotlight).toBeVisible();
   await expect(modal.locator('#officekit-tour-badge')).toContainText('Step 1 of 7');
-  await expect(modal.locator('#officekit-tour-title')).toContainText('100% Private & On-Device');
+  await expect(modal.locator('#officekit-tour-title')).toContainText('Your files stay on this Mac');
   await expect(modal.locator('#officekit-tour-desc')).toContainText('Mac');
 
   // Step 2: Spotlight Search (⌘K)
