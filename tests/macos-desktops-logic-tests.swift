@@ -248,6 +248,26 @@ struct MacOSDesktopsLogicTests {
         let longSpaces = ((try? JSONSerialization.jsonObject(with: longApp!)) as? [String: Any]).flatMap { ($0["displays"] as? [[String: Any]])?.first?["spaces"] as? [[String: Any]] } ?? []
         require((longSpaces.first?["appName"] as? String)?.count == 64, "A full-screen app name is capped at 64 characters")
 
+        // macOS 27.2.1: the first desktop and the current-space entry have an empty uuid.
+        let displayUUID = "4A47CBF1-F4E2-4467-A132-B386FB6FE887"
+        let emptyFirst: [Any] = [display("Main", [
+            ["uuid": "", "type": 0, "ManagedSpaceID": 1],
+            ["uuid": uuidFull, "type": 4, "ManagedSpaceID": 98],
+        ], current: ["uuid": "", "ManagedSpaceID": 1, "type": 0])]
+        let macOS27 = parseManagedDisplaySpaces(emptyFirst, activeSpaceID: 1)
+        require(macOS27 != nil, "A first desktop with an empty uuid does not make the list unavailable")
+        let first27 = macOS27?.displays.first?.spaces.first
+        require(first27?.uuid == "00000000-0000-4000-8000-000000000001", "The single list's first desktop gets the fixed stand-in")
+        require(first27.map { desktopsIsUUID($0.uuid) } == true, "The stand-in is a valid UUID for Rust's check")
+        require(first27?.current == true && first27?.index == 1, "The empty-uuid desktop is current desktop 1")
+        require(macOS27?.displays.first?.spaces.last?.kind == .fullscreen, "The full-screen app is still listed")
+        let again = parseManagedDisplaySpaces(emptyFirst, activeSpaceID: 1)?.displays.first?.spaces.first?.uuid
+        require(again == first27?.uuid, "The stand-in is the same on every read, so a name persists")
+        let displayStandIn = parseManagedDisplaySpaces([display(displayUUID.lowercased(), [["uuid": "", "type": 0]])], activeSpaceID: nil)
+        require(displayStandIn?.displays.first?.spaces.first?.uuid == displayUUID, "With a display UUID the stand-in is that display's UUID")
+        let malformed = parseManagedDisplaySpaces([display("Main", [["uuid": "not-a-uuid", "type": 0]])], activeSpaceID: nil)
+        require(malformed == nil, "A malformed, non-empty uuid still marks the list unreadable")
+
         print("macOS desktops logic tests passed: \(passed)")
     }
 

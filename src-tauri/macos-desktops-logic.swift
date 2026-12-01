@@ -113,6 +113,15 @@ func desktopsMenuBarName(_ name: String) -> String {
 /// display identifier give nil for the whole list, so the caller reports it unavailable (fail-open).
 /// Unknown space types are skipped, and every cap that cuts anything marks the list incomplete.
 /// Duplicate UUIDs are skipped too.
+/// macOS 27 lists a display's first desktop, and the current desktop when it is that one, with an
+/// empty uuid (owner's Mac, macOS 27.2.1, 2026-12-01). That desktop gets a stable stand-in so its
+/// name and colour persist: the display's own UUID when it has one, else a fixed UUID per display
+/// position (the single "Main" list has one display).
+func desktopsStandInUUID(displayIdentifier: String, displayNumber: Int) -> String {
+    if desktopsIsUUID(displayIdentifier) { return displayIdentifier.uppercased() }
+    return String(format: "00000000-0000-4000-8000-%012d", displayNumber)
+}
+
 func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapshot? {
     guard let rawDisplays = raw as? [Any] else { return nil }
     var complete = rawDisplays.count <= desktopsMaxDisplays
@@ -128,10 +137,14 @@ func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapsh
         if rawSpaces.count > desktopsMaxSpacesPerDisplay { complete = false }
         var spaces: [DesktopSpace] = []
         var userCount = 0
+        let standIn = desktopsStandInUUID(displayIdentifier: identifier, displayNumber: displays.count + 1)
         for rawSpace in rawSpaces.prefix(desktopsMaxSpacesPerDisplay) {
             guard let space = rawSpace as? [String: Any],
-                  let uuid = space["uuid"] as? String, desktopsIsUUID(uuid),
+                  let rawUUID = space["uuid"] as? String,
                   let type = space["type"] as? Int else { return nil }
+            // Only the empty uuid gets the stand-in; any other malformed uuid still marks the list unreadable.
+            let uuid = rawUUID.isEmpty ? standIn : rawUUID
+            guard desktopsIsUUID(uuid) else { return nil }
             let lowered = uuid.lowercased()
             if spaces.contains(where: { $0.uuid.lowercased() == lowered }) { continue }
             let kind: DesktopSpaceKind
@@ -145,7 +158,8 @@ func parseManagedDisplaySpaces(_ raw: Any, activeSpaceID: Int?) -> DesktopSnapsh
             let managedID = (space["ManagedSpaceID"] as? Int) ?? (space["id64"] as? Int)
             let isCurrent: Bool
             if let currentUUID {
-                isCurrent = currentUUID.lowercased() == lowered
+                // Compared as macOS listed them, so an empty current uuid matches the empty-uuid desktop.
+                isCurrent = currentUUID.lowercased() == rawUUID.lowercased()
             } else if let currentManagedID {
                 isCurrent = currentManagedID == managedID
             } else {
