@@ -73,7 +73,8 @@ test('Settings opens from the sidebar and keeps its item selected', async ({ pag
   await expect(page.locator('#officekit-tool-actions')).toBeHidden();
   await expect(page.locator('#tab-settings #agents-copy')).toBeVisible();
   const order = await page.locator('#tab-settings h2').allTextContents();
-  expect(order.slice(0, 3)).toEqual(['General', 'Agent skill', 'Connect through MCP']);
+  // The capture bar card sits right under General (owner decision 2026-12-01).
+  expect(order.slice(0, 4)).toEqual(['General', 'Capture bar', 'Agent skill', 'Connect through MCP']);
 });
 
 test('the skill installs for every ticked agent and then reports installed', async ({ page }) => {

@@ -537,7 +537,10 @@
 .ok-app .ok-segmented button[aria-selected="true"], .ok-app .ok-segmented button[aria-pressed="true"] { background: var(--ok-accent-wash, rgba(255, 255, 255, 0.14)); color: var(--color-primary); }
 /* Capture bar corner picker: a segmented control whose options are not counted as buttons. */
 .ok-capture-bar .ok-segmented button:disabled { opacity: .45; cursor: not-allowed; }
-.ok-capture-bar .ok-gs-row.is-off { opacity: .55; }
+.ok-capture-bar__details { margin-left: 18px; }
+/* The card and its details group are grids; hidden must still win. */
+.ok-capture-bar[hidden], .ok-capture-bar__details[hidden] { display: none; }
+@media (max-width: 760px) { .ok-capture-bar__details { margin-left: 0; } }
 .ok-app [data-network-panel][hidden] { display: none !important; }
 .ok-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 .ok-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--ok-surface); color: var(--ok-text); font-size: 13px; font-weight: 600; }
