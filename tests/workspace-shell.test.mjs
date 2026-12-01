@@ -20,8 +20,9 @@ test('shell exposes Home and reversible labelled navigation controls', () => {
   assert.match(html, /id="app-main"/);
   assert.match(html, /aria-label="Open Home"/);
 });
-test('shell keeps the notice close control, sidebar icons and build label visible', () => {
-  assert.match(html, /aria-label="Dismiss announcement"[^>]*min-h-9 min-w-9[^>]*border-slate-500[^>]*bg-white[^>]*text-slate-800/);
+test('shell has no always-on announcement to dismiss and keeps sidebar icons and build label visible', () => {
+  // The always-on shield announcement and its close button were removed (owner decision 2026-12-01).
+  assert.doesNotMatch(html, /aria-label="Dismiss announcement"/);
   assert.match(html, /id="app-build-version"[^>]*>Version \d+\.\d+\.\d+</);
   const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
   assert.match(css, /#app-sidebar nav button \{ color: var\(--ok-text\); \}/);

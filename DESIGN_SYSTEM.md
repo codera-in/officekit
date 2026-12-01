@@ -1,6 +1,6 @@
 # OfficeKit design system
 
-Version: 1.9.32 · Capture bar settings move from the Screenshot editor to a Capture bar card in Settings under General; only Show the capture bar shows until it is on, and turning it on with no source on also turns on macOS screenshots (approved mock `capture-bar-in-settings`, 2026-12-01).
+Version: 1.9.34 · The always-on "Air-Gapped Shield" banner is removed; its slot shows only licence notices, and the header chip reads "Files stay on this Mac" (approved mock `remove-shield-banner`, 2026-12-01).
 
 OfficeKit — The everyday toolbox for your computer.
 
@@ -234,6 +234,8 @@ Keep Save visible above the working canvas, with Copy image and Optimize edited 
 Show Choose image in the empty state, with capture area and paste from clipboard as text links. Once an image is loaded, remove those source actions from the primary workspace and show the image name instead; replacement and clearing live in the image overflow menu. Keep the canvas as the main working area with one compact top toolbar grouping annotation, privacy, history and output actions. Show only the selected tool's color and stroke controls. Put precise-region and text options in a labelled disclosure so they do not compete with the canvas.
 
 Text, highlights, arrows, circle, rectangle and freehand remain individually selectable and editable until export. Select shows handles; drag moves; arrow keys nudge 1px, Shift+arrow 10px; Delete removes outside text editing; Undo/Redo restores state. Click to place/type text and double-click to edit. Provide a keyboard alternative for drawing/placing geometry; no drag-only critical action.
+
+**Privacy claims and the announcement slot (2026-12-01).** Say only what is true: files are processed on this Mac, and OfficeKit goes online only for licence checks, updates and reports the user sends. The header chip reads "Files stay on this Mac" with that sentence as its hover text. There is no always-on announcement banner; the slot under the header appears only while the licence needs attention, has no buttons and cannot be dismissed. The private-beta tool summary is the Private beta badge's hover text.
 
 **Floating capture card (macOS capture bar).** A native, non-activating panel in a screen corner, outside the main window: by default only the screenshot and a size pill (0 buttons); on hover it grows in place to a detail card with Copy (primary) and Edit (2 buttons), × Dismiss and a shortcut legend. Up to 3 cards stack away from the corner; older cards rest at 0.85 opacity. It never takes keyboard focus from the frontmost app; everything else lives in the native right-click menu. Edit and Crop open this workspace with the capture loaded. Its settings live in Settings, in a Capture bar card right under General, not in this workspace (owner decision 2026-12-01): only Show the capture bar shows until the bar is on, then "Show it for" (macOS screenshots, OfficeKit capture shortcut, clipboard) and "Behaviour" rows appear, indented. Turning the bar on with no source on also turns on macOS screenshots. The workspace keeps one in-text "Capture bar settings" link, and the bar's own Settings menu item opens the same card.
 
