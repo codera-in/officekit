@@ -99,9 +99,9 @@
         return document.getElementById('officekit-tour-trigger') || document.querySelector('.ok-header-actions');
       },
       badge: 'Step 1 of 7 · On-Device Privacy',
-      title: '100% Private & On-Device',
+      title: 'Your files stay on this Mac',
       icon: 'fa-shield-halved text-emerald-500',
-      desc: 'All 124 tools, PDF conversions, audio files, and calculations run strictly on your Mac. Nothing is ever sent to external cloud servers.',
+      desc: 'Your files, PDFs, audio and calculations are processed on your Mac. OfficeKit goes online only for licence checks, updates and reports you choose to send.',
     },
     {
       tab: 'tools',
