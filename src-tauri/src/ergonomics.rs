@@ -969,11 +969,43 @@ fn show_without_activation<R: TauriRuntime>(
     app.run_on_main_thread(move || {
         if let Ok(pointer) = window.ns_window() {
             unsafe {
-                (&*(pointer as *const objc2_app_kit::NSWindow)).orderFrontRegardless();
+                let ns_window = &*(pointer as *const objc2_app_kit::NSWindow);
+                make_non_activating(ns_window);
+                ns_window.orderFrontRegardless();
             }
         }
     })
     .map_err(|_| "Cannot display reminder companion".into())
+}
+/// A click on an ordinary window activates its app, and macOS then raises every OfficeKit window,
+/// so pressing Done on a reminder brought the main window over the app the user was in (owner
+/// report 2026-12-01). A non-activating panel takes the click without activating OfficeKit.
+/// Tao builds an NSWindow, so its class is switched to NSPanel once, and only when NSPanel needs no
+/// more instance memory than the window has; otherwise the reminder keeps its old behaviour. An
+/// action that should show the main window (Open Calendar, Record) still shows it explicitly.
+#[cfg(all(target_os = "macos", not(test)))]
+unsafe fn make_non_activating(window: &objc2_app_kit::NSWindow) {
+    use objc2::runtime::{AnyObject, NSObjectProtocol};
+    use objc2::ClassType;
+    use objc2_app_kit::{NSPanel, NSWindowStyleMask};
+    let panel = NSPanel::class();
+    if !window.isKindOfClass(panel) {
+        let current = (*(window as *const objc2_app_kit::NSWindow as *const AnyObject)).class();
+        if !panel_fits(panel.instance_size(), current.instance_size()) {
+            return;
+        }
+        objc2::ffi::object_setClass(
+            window as *const objc2_app_kit::NSWindow as *mut AnyObject,
+            panel,
+        );
+    }
+    window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    // A panel hides when its app is inactive by default; OfficeKit is inactive while a reminder shows.
+    window.setHidesOnDeactivate(false);
+}
+/// Switching an object's class is safe only when the new class needs no more instance memory.
+fn panel_fits(panel_size: usize, window_size: usize) -> bool {
+    panel_size > 0 && panel_size <= window_size
 }
 #[cfg(any(not(target_os = "macos"), test))]
 fn show_without_activation<R: TauriRuntime>(
@@ -1668,6 +1700,19 @@ mod tests {
         settings.water.enabled = true;
         settings.water.interval_minutes = 5;
         Core::new(settings, 0)
+    }
+    #[test]
+    fn the_reminder_becomes_a_panel_only_when_the_panel_fits_the_window_memory() {
+        assert!(panel_fits(616, 616));
+        assert!(panel_fits(600, 616));
+        assert!(
+            !panel_fits(624, 616),
+            "a larger class would read past the window"
+        );
+        assert!(
+            !panel_fits(0, 616),
+            "an unknown class size is never trusted"
+        );
     }
     #[test]
     fn closing_a_fading_in_reminder_moves_it_to_its_normal_interval() {
