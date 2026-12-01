@@ -52,7 +52,7 @@ function loadLockApp({ invoke, catalog = registry, loaded = true, extra = '', no
   const log = { focused: [], native: [], fetched: [], updateChecks: 0, galleryRenders: 0 };
   const elements = new Map();
   const element = id => { if (!elements.has(id)) elements.set(id, new FakeElement(id, log)); return elements.get(id); };
-  ['license-lock-notice', 'inapp-announcement-banner', 'announcement-banner-content', 'license-status-text', 'license-badge-btn',
+  ['license-lock-notice', 'inapp-announcement-banner', 'license-status-text', 'license-badge-btn',
     'update-check-button', 'update-badge-dot', 'license-modal', 'license-activation-status', 'license-email', 'license-key', 'search-modal',
     'license-details-modal', 'license-details-edition', 'license-details-devices', 'license-details-verified', 'license-details-offline',
     'license-details-activation', 'license-details-status', 'license-details-close'].forEach(element);
@@ -143,20 +143,18 @@ test('every lock state maps to its approved banner copy, tone and header badge w
     assert.equal(app.element('license-badge-btn').dataset.licenseState, state);
     assert.equal(app.element('update-check-button').hidden, true, `${state}: update button hidden`);
     assert.equal(app.element('update-badge-dot').hidden, true, `${state}: update dot hidden`);
-    assert.equal(app.element('announcement-banner-content').hidden, true);
     assert.equal(app.element('inapp-announcement-banner').hidden, false);
   }
 });
 
-test('active restores the announcement, the update button and the Paid badge; a dismissed announcement stays dismissed', () => {
+test('active hides the notice slot again and restores the update button and the Paid badge', () => {
   const app = loadLockApp({ invoke: async command => command === 'license_status' ? { device_slots_used: 1, device_slots_allowed: 3 } : null });
   app.element('inapp-announcement-banner').classes.add('hidden');
   app.context.officekitSetLicenseState('revoked');
-  assert.equal(app.element('inapp-announcement-banner').hidden, false, 'the notice shows even after a dismissal');
+  assert.equal(app.element('inapp-announcement-banner').hidden, false, 'a licence notice shows the slot');
   app.context.officekitSetLicenseState('active');
   assert.equal(app.element('license-lock-notice').innerHTML, '');
-  assert.equal(app.element('announcement-banner-content').hidden, false);
-  assert.equal(app.element('inapp-announcement-banner').hidden, true, 'the owner dismissal is restored');
+  assert.equal(app.element('inapp-announcement-banner').hidden, true, 'with nothing to say the slot is hidden');
   assert.equal(app.element('update-check-button').hidden, false);
   assert.equal(app.element('license-status-text').textContent, 'Activated');
   assert.equal(app.element('license-badge-btn').attrs['aria-label'], 'OfficeKit activated. View license details.');
@@ -808,7 +806,9 @@ test('the markup carries the live region, the update button id and no new contro
   assert.match(slot, /role="status"/);
   assert.match(slot, /aria-live="polite"/);
   assert.ok(html.indexOf('id="license-lock-notice"') > html.indexOf('id="inapp-announcement-banner"'), 'the notice lives inside the announcement slot');
-  assert.ok(html.indexOf('id="license-lock-notice"') < html.indexOf('id="announcement-banner-content"'));
+  // The always-on Air-Gapped Shield announcement is gone (owner decision 2026-12-01); the slot starts hidden.
+  assert.doesNotMatch(html, /announcement-banner-content|Air-Gapped Shield|Zero Network Boundary|No sockets open/);
+  assert.match(html, /<div id="inapp-announcement-banner" class="ok-apple-banner hidden">/);
   assert.match(html, /<button id="update-check-button" data-officekit-click="checkAppUpdates\(true\)"/);
   assert.match(html, /id="update-badge-dot"/);
   assert.equal((html.match(/data-license-tool="/g) || []).length, 4, 'the four static Home quick-start buttons are marked');

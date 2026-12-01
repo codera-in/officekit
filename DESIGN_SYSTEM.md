@@ -1,6 +1,6 @@
 # OfficeKit design system
 
-Version: 1.9.33 · Clipboard view switch is a segmented toggle with each icon above its label in equal thirds (approved mock `clipboard-mode-tabs`); a card whose content waits behind Show is only as tall as its heading while closed (owner reports 2026-12-01).
+Version: 1.9.35 · Clipboard view switch is a segmented toggle with each icon above its label in equal thirds (approved mock `clipboard-mode-tabs`); a card whose content waits behind Show is only as tall as its heading while closed (owner reports 2026-12-01).
 
 OfficeKit — The everyday toolbox for your computer.
 
@@ -236,6 +236,9 @@ Show Choose image in the empty state, with capture area and paste from clipboard
 Text, highlights, arrows, circle, rectangle and freehand remain individually selectable and editable until export. Select shows handles; drag moves; arrow keys nudge 1px, Shift+arrow 10px; Delete removes outside text editing; Undo/Redo restores state. Click to place/type text and double-click to edit. Provide a keyboard alternative for drawing/placing geometry; no drag-only critical action.
 
 **Narrow segmented switches and Show cards (2026-12-01).** A switch in a narrow column (the Clipboard History / Snippets / Dictation switch) puts each icon above its label in equal thirds, 40px tall, as a segmented toggle (`aria-pressed`), so no label is clipped and none counts toward the button limit. A card whose content waits behind Show (`details.ok-on-demand`) is only as tall as its heading while closed, even in a grid row beside a taller card.
+
+
+**Privacy claims and the announcement slot (2026-12-01).** Say only what is true: files are processed on this Mac, and OfficeKit goes online only for licence checks, updates and reports the user sends. The header chip reads "Files stay on this Mac" with that sentence as its hover text. There is no always-on announcement banner; the slot under the header appears only while the licence needs attention, has no buttons and cannot be dismissed. The private-beta tool summary is the Private beta badge's hover text.
 
 **Floating capture card (macOS capture bar).** A native, non-activating panel in a screen corner, outside the main window: by default only the screenshot and a size pill (0 buttons); on hover it grows in place to a detail card with Copy (primary) and Edit (2 buttons), × Dismiss and a shortcut legend. Up to 3 cards stack away from the corner; older cards rest at 0.85 opacity. It never takes keyboard focus from the frontmost app; everything else lives in the native right-click menu. Edit and Crop open this workspace with the capture loaded. Its settings live in Settings, in a Capture bar card right under General, not in this workspace (owner decision 2026-12-01): only Show the capture bar shows until the bar is on, then "Show it for" (macOS screenshots, OfficeKit capture shortcut, clipboard) and "Behaviour" rows appear, indented. Turning the bar on with no source on also turns on macOS screenshots. The workspace keeps one in-text "Capture bar settings" link, and the bar's own Settings menu item opens the same card.
 
