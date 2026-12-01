@@ -40,7 +40,9 @@ async function authorizeSelection(page, selectedPath, access = 'read') {
     data: { paths: [canonicalPath], access },
   });
   expect(response.status()).toBe(201);
-  await page.evaluate(selection => { window.__officekitTestSelection = selection; }, await response.json());
+  const selection = await response.json();
+  await page.evaluate(value => { window.__officekitTestSelection = value; }, selection);
+  return selection;
 }
 
 test('file checksum uses the selected original and exposes complete Copy and Download actions', async ({ page }) => {
