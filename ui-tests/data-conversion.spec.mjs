@@ -39,8 +39,8 @@ test.afterEach(() => {
 });
 
 async function openConverter(page) {
-  await page.locator('#tool-gallery-search').fill('Tabular file conversion');
-  await page.locator('[data-open-tool="data_converter"]').click();
+  // Tool search, not the gallery card: the card's text link is not shown at the compact width.
+  expect(await page.evaluate(id => selectSearchTool(id), 'data_converter')).toBe(true);
   await expect(page.locator('#tab-converter')).toBeVisible();
 }
 

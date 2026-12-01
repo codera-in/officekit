@@ -218,3 +218,11 @@ test('Media Toolkit drag and drop imports only native opaque file grants', () =>
   assert.match(client, /ensurePipelineMatchesSelection\(pipeline, manifest\)/);
   assert.match(client, /const manifest = await readSelectionManifest\(selection\);\s+ensurePipelineMatchesSelection\(pipeline, manifest\);\s+selectPinnedPipeline\(pipeline\)/);
 });
+
+test('Use settings applies the saved default even when a draft is remembered for that media type', () => {
+  const setOperation = client.match(/async function setOperation\(operationId\) \{[\s\S]*?\n  \}/)?.[0] || '';
+  assert.ok(setOperation, 'setOperation found');
+  const dropDraft = setOperation.indexOf("delete state.kindDrafts[operation.id.split('-')[0]]");
+  assert.ok(dropDraft > 0, 'the remembered draft for the kind is dropped');
+  assert.ok(dropDraft < setOperation.indexOf('renderOperations()'), 'before renderOperations reads the draft');
+});

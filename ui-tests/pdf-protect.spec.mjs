@@ -45,6 +45,15 @@ test.beforeEach(async ({ context, page }) => {
   await expect(page.locator('#pdf-task-title')).toHaveText('Protect PDF');
 });
 
+// Errors from the bottom bar open the shared, modal error dialog (DESIGN_SYSTEM.md); it must be closed
+// before the next step, or the page behind it stays inert.
+async function closeErrorDialog(page, text) {
+  const dialog = page.locator('#ok-error-dialog[open]');
+  await expect(dialog.locator('#ok-error-text')).toContainText(text);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 async function inspectPdfPageCounts(page, name, bytes) {
   const response = await page.request.post('http://127.0.0.1:19873/api/pdf/page-counts', {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
@@ -193,6 +202,7 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
   await page.getByLabel('Known PDF password', { exact: true }).fill('incorrect password');
   await page.locator('#pdf-workbench-run').click();
   await expect(page.locator('#pdf-workbench-status')).toContainText('Incorrect password');
+  await closeErrorDialog(page, 'Incorrect password');
   await expect(page.locator('#pdf-workbench-download')).toBeHidden();
   await expect(page.getByRole('button', { name: /Report bug for:/ })).toHaveCount(0);
   await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
@@ -443,6 +453,7 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
   await page.locator('#pdf-workbench-run').focus();
   await page.locator('#pdf-workbench-run').press('Enter');
   await expect(page.locator('#pdf-workbench-status')).toContainText('A page cannot be repeated');
+  await closeErrorDialog(page, 'A page cannot be repeated');
   expect(splitRequests).toHaveLength(0);
 
   await page.locator('#pdf-split-group-ranges-2').fill('2');

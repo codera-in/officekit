@@ -77,3 +77,11 @@ test('compact PDF editor keeps page number entry and hides paging action buttons
   assert.match(compact,/\.ok-pdf-nav > button\s*\{\s*display:none;\s*\}/);
   assert.match(editorCss,/\.ok-pdf-file-link\s*\{[^}]*text-decoration:underline/);
 });
+
+test('PDF editor reports the document ready once the page preview shows, without waiting on thumbnails',()=>{
+  const source=readFileSync(new URL('../assets/officekit-pdf-editor.js',import.meta.url),'utf8');
+  const render=source.match(/async function render\(\)\{[^\n]*/)?.[0]||'';
+  assert.match(render,/await refreshPreview\(true\);/);
+  assert.doesNotMatch(render,/await thumbnails\(\)/,'a stalled thumbnail must not hold the status at Opening PDF…');
+  assert.match(render,/void thumbnails\(\)/);
+});

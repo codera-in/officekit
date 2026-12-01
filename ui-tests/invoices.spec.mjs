@@ -100,7 +100,8 @@ test('real API: profiles, catalogue-local edits, invoice issue, payment, PDF, hi
     await screen.getByLabel('Description & invoice-specific details', { exact: true }).fill('Reusable design work\nAdditional project details');
     await screen.getByLabel('Quantity', { exact: true }).fill('2');
     await screen.getByRole('button', { name: 'Save draft', exact: true }).click(); await expect(screen.getByRole('status')).toHaveText('Draft saved.'); await countedButtons(page);
-    await screen.getByRole('button', { name: 'Update preview', exact: true }).click(); await expect(screen.locator('iframe')).toHaveAttribute('src', /^blob:/);
+    // The preview is an inline link (not a counted button): "Preview PDF", or "Refresh preview" once one exists.
+    await screen.getByRole('link', { name: /^(?:Preview PDF|Refresh preview)$/ }).click(); await expect(screen.locator('iframe')).toHaveAttribute('src', /^blob:/);
     await screen.getByRole('button', { name: 'Issue document', exact: true }).click(); await expect(screen.getByRole('button', { name: 'Record payment', exact: true })).toBeVisible();
     const issuedActions = screen.locator('.ok-invoice-actions[data-officekit-docked="true"]');
     await expect(issuedActions).toBeVisible();

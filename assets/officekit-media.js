@@ -1463,6 +1463,9 @@
     const operation = state.capabilities?.media.flatMap(media => media.operations).find(entry => entry.id === operationId);
     if (!operation) return false;
     state.activePipeline = null; renderPipelines();
+    // An explicit "Use settings" applies the saved (or built-in) settings; a remembered draft for the
+    // same media type must not override them when renderOperations runs.
+    delete state.kindDrafts[operation.id.split('-')[0]];
     $('kind').value = operation.id.split('-')[0];
     renderOperations(); $('operation').value = operation.id;
     $('options').value = JSON.stringify(state.localDefaults[operation.id] || defaults[operation.id] || {}, null, 2);

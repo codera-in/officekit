@@ -10,7 +10,8 @@ test.beforeEach(async ({ context, page }) => {
     const startupReads = new Set(['ergonomics_get_state', 'screenshot_shortcut_configure', 'dictation_model_status', 'dictation_hotkey_status', 'dictation_microphone_permission', 'dictation_accessibility_permission']);
     window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async (command, args) => {
       if (startupReads.has(command)) return null;
-      if (command === 'file_selection_open') return window.__officekitTestSelection;
+      // A queue answers successive pickers in order (file A, then file B); otherwise one fixed selection.
+      if (command === 'file_selection_open') return window.__officekitTestSelectionQueue?.length ? window.__officekitTestSelectionQueue.shift() : window.__officekitTestSelection;
       if (command === 'file_job_reveal') { window.__officekitRevealedItem = args; return; }
       if (command === 'result_copy_text') { window.__officekitCopiedText = args.text; return; }
       if (command === 'result_save') { window.__officekitSavedFile = args; return { state: 'saved', name: args.suggestedName }; }

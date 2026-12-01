@@ -93,7 +93,13 @@ test('direct-file similar-image flow groups photo copies and leaves unrelated sc
     await expect(page.locator('#direct-file-status')).toContainText('Result ready.');
     await expect(results.locator('.officekit-result-actions')).toBeVisible();
     expect(await fs.readdir(staged)).toEqual(stagedFiles.map(([name]) => name));
-    expect(await page.evaluate(() => window.__officekitOtherNativeCommands)).toEqual(launchCommands);
+    // Opening a tool re-reads permission banners and the launcher's recent tools; those are read-only
+    // status calls. The similar-image flow itself must need no other native command.
+    const statusRead = /^(?:launcher_recent_tools|[a-z_]+_permission(?:_status)?)$/;
+    const flowCommands = (await page.evaluate(() => window.__officekitOtherNativeCommands))
+      .slice(launchCommands.length)
+      .filter(command => !statusRead.test(command));
+    expect(flowCommands).toEqual([]);
   } finally {
     await fs.rm(staged, { recursive: true, force: true });
   }
