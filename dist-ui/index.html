@@ -1204,6 +1204,12 @@
           <div class="ok-page-heading"><div><h1 id="settings-heading">Settings</h1><p>General settings and AI agents. Files stay on this Mac; an agent sends a file path and gets a small result back.</p></div></div>
 
           <section id="general-settings" class="ok-gs-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="general-settings-heading"><div class="ok-gs-head"><h2 id="general-settings-heading">General</h2></div><p class="ok-setup-fine">General settings are available in the OfficeKit desktop app.</p></section>
+          <section id="screenshot-capture-bar-settings" class="ok-gs-card ok-capture-bar rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="screenshot-capture-bar-heading" hidden>
+            <div class="ok-gs-head"><h2 id="screenshot-capture-bar-heading">Capture bar</h2></div>
+            <div id="screenshot-capture-bar-rows" class="grid gap-2"></div>
+            <p id="screenshot-capture-bar-status" role="status" aria-live="polite" class="ok-setup-status"></p>
+          </section>
+
 
           <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-skill-heading">
             <div class="flex items-center justify-between gap-3"><h2 id="agents-skill-heading" class="text-base font-bold text-slate-900">Agent skill</h2><span class="badge badge-success badge-soft">Recommended</span></div>
@@ -2002,7 +2008,7 @@
               <button type="button" data-officekit-click="switchTab('home')" class="min-h-10 rounded-lg px-2 text-sm text-[var(--ok-text)] hover:bg-[var(--ok-bg)] btn btn-ghost" aria-label="Back to all tools">← <span class="hidden sm:inline">All tools</span></button>
               <div>
                 <h1 id="screenshot-heading" class="text-2xl font-bold tracking-tight text-[var(--ok-text)]">Screenshot editor</h1>
-                <p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched.</p>
+                <p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched. · <button type="button" id="screenshot-capture-bar-link" class="ok-text-link" data-officekit-click="officekitOpenCaptureBarSettings()">Capture bar settings</button></p>
               </div>
             </div>
             <span class="rounded-full bg-[var(--ok-accent-wash)] px-3 py-1 text-xs font-semibold text-[var(--ok-accent)]">On this device</span>
@@ -2143,11 +2149,6 @@
               </div>
             </details>
           </div>
-          <section id="screenshot-capture-bar-settings" class="ok-capture-bar rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-3 space-y-2" aria-labelledby="screenshot-capture-bar-heading" hidden>
-            <div class="ok-section-heading"><h2 id="screenshot-capture-bar-heading">Capture bar</h2></div>
-            <div id="screenshot-capture-bar-rows" class="grid gap-2"></div>
-            <p id="screenshot-capture-bar-status" role="status" aria-live="polite" class="ok-setup-status"></p>
-          </section>
           <footer id="screenshot-action-dock" class="ok-action-dock" aria-label="Screenshot image actions">
             <p id="screenshot-export-status" role="status" aria-live="polite" class="ok-action-dock__status"></p>
             <a id="screenshot-download-link" class="hidden px-3 py-2 text-sm font-semibold text-[var(--ok-accent)] underline" download></a>
@@ -3359,7 +3360,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
     <!-- Footer -->
     <footer role="contentinfo" class="flex min-h-8 items-center justify-center gap-2 border-t border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 px-4 py-1 text-center text-xs text-slate-600 dark:text-slate-400">
-        <span>OfficeKit &bull; The everyday toolbox for your computer.</span><span aria-hidden="true">&middot;</span><span id="app-build-version" class="font-semibold text-slate-700 dark:text-slate-300">Version 1.0.139</span>
+        <span>OfficeKit &bull; The everyday toolbox for your computer.</span><span aria-hidden="true">&middot;</span><span id="app-build-version" class="font-semibold text-slate-700 dark:text-slate-300">Version 1.0.140</span>
     </footer>
 
     <!-- App JavaScript Logic -->
@@ -6919,10 +6920,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         officekitScreenshotStatus(error?.message || String(error));
                     }
                 });
-                await window.__TAURI__.event.listen('capture-bar-settings', () => {
-                    if (switchTab('screenshot') === false) return;
-                    document.getElementById('screenshot-capture-bar-settings')?.scrollIntoView({ block: 'start' });
-                });
+                await window.__TAURI__.event.listen('capture-bar-settings', () => window.officekitOpenCaptureBarSettings?.());
                 await configure();
             } catch (error) { officekitScreenshotStatus(error?.message || String(error)); }
         }
@@ -7339,7 +7337,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let fileWorkspaceArtifactName = null;
 
         const OFFICEKIT_DELEGATED_ACTIONS = new Set([
-            'addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
+            'officekitOpenCaptureBarSettings', 'addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',

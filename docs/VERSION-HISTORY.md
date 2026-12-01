@@ -1,6 +1,7 @@
 # Version history
 
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.32 → 1.9.33 | Clipboard view switch: icon above label in equal thirds, a segmented toggle (approved mock `clipboard-mode-tabs`); closed Show cards no longer stretch to a neighbour's height. |
+| 2026-12-01 | DESIGN_SYSTEM.md | 1.9.31 → 1.9.32 | Capture bar settings move to a Capture bar card in Settings under General; rows hidden until the bar is on; turning it on also turns on macOS screenshots (approved mock `capture-bar-in-settings`). |
 | 2026-12-01 | API-CONTRACT.md | 1.101.0 → 1.102.0 | Native `support_ticket_list` for My reports; the support ledger keeps title, type, sent time and fix time. |
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.30 → 1.9.31 | Help & feedback New report / My reports tabs; fixed reports leave the list after 10 days (approved mock `support-my-reports`). |
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.29 → 1.9.30 | Report bug only on app failures; PDF Editor Delete selected as a text link while something is selected; 16px action icons; 40px File Hash toggle; main-window UI checks at 1100px (approved mock `ui-suite-decisions`). |
