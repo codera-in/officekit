@@ -51,7 +51,7 @@ async function mockTauri(page, { settings = SETTINGS, folder = '/Users/tester/De
   }, { settings, folder, failSave, failLoad });
 }
 
-async function openScreenshot(page, pipelines = PIPELINES) {
+async function openSettings(page, pipelines = PIPELINES) {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/media-pipelines') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pipelines) });
@@ -61,7 +61,16 @@ async function openScreenshot(page, pipelines = PIPELINES) {
     });
   });
   await page.goto('/');
-  await page.evaluate(() => switchTab('screenshot'));
+  await page.evaluate(() => switchTab('settings'));
+}
+
+// The capture shortcut select sits on the Screenshot editor, which is hidden while Settings is open.
+async function chooseShortcut(page, value) {
+  await page.evaluate(choice => {
+    const select = document.getElementById('screenshot-shortcut');
+    select.value = choice;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }, value);
 }
 
 const section = page => page.locator('#screenshot-capture-bar-settings');
@@ -78,11 +87,13 @@ async function countedButtons(scope) {
 
 test('the Capture bar section renders its nine rows with the saved values', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await expect(section(page)).toBeVisible();
   const heading = section(page).getByRole('heading', { name: 'Capture bar' });
   await expect(heading).toBeVisible();
-  await expect(heading).toHaveCSS('font-size', '18px');
+  // The same heading size as the General card above it.
+  await expect(heading).toHaveCSS('font-size', '15px');
+  await expect(page.locator('#tab-settings #general-settings + #screenshot-capture-bar-settings')).toHaveCount(1);
   await expect(section(page).getByText('Each change saves as soon as you make it.')).toHaveCount(0);
   await expect(section(page).locator('[data-cb-row]')).toHaveCount(9);
   await expect(section(page).getByRole('checkbox', { name: 'Show the capture bar' })).toBeChecked();
@@ -100,27 +111,27 @@ test('the Capture bar section renders its nine rows with the saved values', asyn
 
 test('the corner options sit in the shared segmented control', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   const corner = section(page).locator('[role="group"][aria-labelledby="cb-corner-label"]');
   await expect(corner).toHaveClass(/ok-segmented/);
   await expect(corner.locator('button')).toHaveCount(4);
   await expect(section(page).locator('.ok-capture-bar-corner')).toHaveCount(0);
 });
 
-test('the shortcut help names the capture shortcut chosen on this screen', async ({ page }) => {
+test('the shortcut help names the capture shortcut chosen in the Screenshot editor', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   const help = section(page).locator('#cb-shortcut-help');
   await expect(help).toHaveText('⌘⇧6 opens the preview instead of the main window');
-  await page.locator('#screenshot-shortcut').selectOption('2');
+  await chooseShortcut(page, '2');
   await expect(help).toHaveText('⌃⇧S opens the preview instead of the main window');
-  await page.locator('#screenshot-shortcut').selectOption('0');
+  await chooseShortcut(page, '0');
   await expect(help).toHaveText('Your capture shortcut opens the preview instead of the main window');
 });
 
 test('auto-compress lists the image pipelines only and keeps the fixed choices without PNG', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   const options = await section(page).getByRole('combobox', { name: 'Auto-compress' }).locator('option').allTextContents();
   expect(options).toEqual([
     'Compress, keep format',
@@ -136,7 +147,7 @@ test('auto-compress lists the image pipelines only and keeps the fixed choices w
 
 test('a saved pipeline that is no longer listed still shows as the saved choice', async ({ page }) => {
   await mockTauri(page, { settings: { ...SETTINGS, autoAction: { kind: 'pipeline', pipelineId: MISSING_PIPELINE_ID } } });
-  await openScreenshot(page);
+  await openSettings(page);
   const auto = section(page).getByRole('combobox', { name: 'Auto-compress' });
   await expect(auto).toHaveValue(`pipeline:${MISSING_PIPELINE_ID}`);
   expect(await auto.locator('option').allTextContents()).toEqual([
@@ -154,20 +165,20 @@ test('a saved pipeline that is no longer listed still shows as the saved choice'
 
 test('the section is hidden when the native settings read fails, with no error text', async ({ page }) => {
   await mockTauri(page, { failLoad: true });
-  await openScreenshot(page);
+  await openSettings(page);
   await expect(section(page)).toBeHidden();
   await expect(page.getByText('The capture bar is available on macOS')).toHaveCount(0);
 });
 
 test('the macOS screenshot help names the folder the native side returns', async ({ page }) => {
   await mockTauri(page, { folder: '/Users/tester/Pictures/Shots' });
-  await openScreenshot(page);
+  await openSettings(page);
   await expect(section(page).locator('#cb-folder-help')).toHaveText('Watches /Users/tester/Pictures/Shots (from Screenshot.app › Options › Save to)');
 });
 
 test('the master switch saves only enabled', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('checkbox', { name: 'Show the capture bar' }).uncheck();
   await expect(section(page).getByRole('checkbox', { name: 'Show the capture bar' })).not.toBeChecked();
   expect(await saveCalls(page)).toEqual([{ update: { enabled: false } }]);
@@ -175,7 +186,7 @@ test('the master switch saves only enabled', async ({ page }) => {
 
 test('the OfficeKit capture shortcut switch saves only sources.shortcut', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('checkbox', { name: 'OfficeKit capture shortcut' }).uncheck();
   await expect(section(page).getByRole('checkbox', { name: 'OfficeKit capture shortcut' })).not.toBeChecked();
   expect(await saveCalls(page)).toEqual([{ update: { sources: { shortcut: false } } }]);
@@ -183,7 +194,7 @@ test('the OfficeKit capture shortcut switch saves only sources.shortcut', async 
 
 test('toggling macOS screenshots saves only that field', async ({ page }) => {
   await mockTauri(page, { settings: { ...SETTINGS, sources: { ...SETTINGS.sources, folder: false } } });
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' }).check();
   await expect(section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' })).toBeChecked();
   expect(await saveCalls(page)).toEqual([{ update: { sources: { folder: true } } }]);
@@ -191,7 +202,7 @@ test('toggling macOS screenshots saves only that field', async ({ page }) => {
 
 test('the clipboard switch saves only sources.clipboard', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' }).check();
   await expect(section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' })).toBeChecked();
   expect(await saveCalls(page)).toEqual([{ update: { sources: { clipboard: true } } }]);
@@ -199,7 +210,7 @@ test('the clipboard switch saves only sources.clipboard', async ({ page }) => {
 
 test('the trim copied text switch saves only trimCopiedText', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('checkbox', { name: 'Trim copied text' }).check();
   await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).toBeChecked();
   expect(await saveCalls(page)).toEqual([{ update: { trimCopiedText: true } }]);
@@ -207,7 +218,7 @@ test('the trim copied text switch saves only trimCopiedText', async ({ page }) =
 
 test('auto-compress saves compress', async ({ page }) => {
   await mockTauri(page, { settings: { ...SETTINGS, autoAction: { kind: 'off' } } });
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Auto-compress' }).selectOption({ label: 'Compress, keep format' });
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue('compress');
   expect(await saveCalls(page)).toEqual([{ update: { autoAction: { kind: 'compress' } } }]);
@@ -215,7 +226,7 @@ test('auto-compress saves compress', async ({ page }) => {
 
 test('auto-compress saves convert to WebP', async ({ page }) => {
   await mockTauri(page, { settings: { ...SETTINGS, autoAction: { kind: 'compress' } } });
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Auto-compress' }).selectOption({ label: 'Compress and convert to WebP' });
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue('convert:webp');
   expect(await saveCalls(page)).toEqual([{ update: { autoAction: { kind: 'convert', format: 'webp' } } }]);
@@ -223,7 +234,7 @@ test('auto-compress saves convert to WebP', async ({ page }) => {
 
 test('auto-compress saves the pipeline by its UUID', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Auto-compress' }).selectOption({ label: 'Run pipeline: Web sizes' });
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue(`pipeline:${WEB_PIPELINE_ID}`);
   expect(await saveCalls(page)).toEqual([{ update: { autoAction: { kind: 'pipeline', pipelineId: WEB_PIPELINE_ID } } }]);
@@ -231,7 +242,7 @@ test('auto-compress saves the pipeline by its UUID', async ({ page }) => {
 
 test('auto-compress saves off', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Auto-compress' }).selectOption({ label: 'Off — just show the preview' });
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue('off');
   expect(await saveCalls(page)).toEqual([{ update: { autoAction: { kind: 'off' } } }]);
@@ -239,7 +250,7 @@ test('auto-compress saves off', async ({ page }) => {
 
 test('choosing a close delay saves closeAfterSeconds', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Close the preview after' }).selectOption({ label: '3 seconds' });
   await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('3');
   expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 3 } }]);
@@ -247,7 +258,7 @@ test('choosing a close delay saves closeAfterSeconds', async ({ page }) => {
 
 test('choosing Never until dismissed saves closeAfterSeconds 0', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Close the preview after' }).selectOption({ label: 'Never — until dismissed' });
   await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('0');
   expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 0 } }]);
@@ -255,7 +266,7 @@ test('choosing Never until dismissed saves closeAfterSeconds 0', async ({ page }
 
 test('choosing 30 days for originals saves keepOriginalsDays', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('combobox', { name: 'Keep originals' }).selectOption({ label: '30 days' });
   await expect(section(page).getByRole('combobox', { name: 'Keep originals' })).toHaveValue('30');
   expect(await saveCalls(page)).toEqual([{ update: { keepOriginalsDays: 30 } }]);
@@ -263,53 +274,68 @@ test('choosing 30 days for originals saves keepOriginalsDays', async ({ page }) 
 
 test('choosing a corner saves the corner and presses that option', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await section(page).getByRole('button', { name: 'Top left' }).click();
   await expect(section(page).getByRole('button', { name: 'Top left' })).toHaveAttribute('aria-pressed', 'true');
   await expect(section(page).getByRole('button', { name: 'Bottom right' })).toHaveAttribute('aria-pressed', 'false');
   expect(await saveCalls(page)).toEqual([{ update: { corner: 'top-left' } }]);
 });
 
-test('turning the bar off disables the other rows but not the master switch', async ({ page }) => {
+test('with the bar off only the master switch shows', async ({ page }) => {
   await mockTauri(page, { settings: { ...SETTINGS, enabled: false } });
-  await openScreenshot(page);
+  await openSettings(page);
+  await expect(section(page).getByRole('checkbox', { name: 'Show the capture bar' })).toBeVisible();
   await expect(section(page).getByRole('checkbox', { name: 'Show the capture bar' })).toBeEnabled();
-  await expect(section(page).getByRole('checkbox', { name: 'OfficeKit capture shortcut' })).toBeDisabled();
-  await expect(section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' })).toBeDisabled();
-  await expect(section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' })).toBeDisabled();
-  await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).toBeDisabled();
-  await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toBeDisabled();
-  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toBeDisabled();
-  await expect(section(page).getByRole('combobox', { name: 'Keep originals' })).toBeDisabled();
-  await expect(section(page).getByRole('button', { name: 'Top left' })).toBeDisabled();
+  await expect(section(page).locator('#cb-details')).toBeHidden();
+  const shown = await section(page).locator('[data-cb-row]').evaluateAll(nodes => nodes.filter(node => node.checkVisibility()).map(node => node.dataset.cbRow));
+  expect(shown).toEqual(['enabled']);
 });
 
-test('turning the bar off dims every row except the master switch', async ({ page }) => {
-  await mockTauri(page, { settings: { ...SETTINGS, enabled: false } });
-  await openScreenshot(page);
-  const rows = await section(page).locator('[data-cb-row]').evaluateAll(nodes => nodes.map(node => [node.dataset.cbRow, node.classList.contains('is-off')]));
-  expect(rows).toEqual([
-    ['enabled', false],
-    ['shortcut', true],
-    ['folder', true],
-    ['clipboard', true],
-    ['trimCopiedText', true],
-    ['autoAction', true],
-    ['closeAfterSeconds', true],
-    ['keepOriginalsDays', true],
-    ['corner', true],
-  ]);
-});
-
-test('with the bar on no row is dimmed', async ({ page }) => {
+test('with the bar on every row shows, sources first, then behaviour', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
-  await expect(section(page).locator('[data-cb-row].is-off')).toHaveCount(0);
+  await openSettings(page);
+  await expect(section(page).locator('#cb-details')).toBeVisible();
+  const shown = await section(page).locator('[data-cb-row]').evaluateAll(nodes => nodes.filter(node => node.checkVisibility()).map(node => node.dataset.cbRow));
+  expect(shown).toEqual(['enabled', 'folder', 'shortcut', 'clipboard', 'autoAction', 'closeAfterSeconds', 'keepOriginalsDays', 'corner', 'trimCopiedText']);
+  await expect(section(page).locator('.ok-gs-sub')).toHaveText(['Show it for', 'Behaviour']);
+});
+
+test('turning the bar on with no source on also turns on macOS screenshots', async ({ page }) => {
+  await mockTauri(page, { settings: { ...SETTINGS, enabled: false, sources: { shortcut: false, folder: false, clipboard: false } } });
+  await openSettings(page);
+  await section(page).getByRole('checkbox', { name: 'Show the capture bar' }).check();
+  await expect(section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' })).toBeChecked();
+  await expect(section(page).getByRole('checkbox', { name: 'OfficeKit capture shortcut' })).not.toBeChecked();
+  await expect(section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' })).not.toBeChecked();
+  expect(await saveCalls(page)).toEqual([{ update: { enabled: true, sources: { folder: true } } }]);
+});
+
+test('turning the bar on keeps the sources already chosen', async ({ page }) => {
+  await mockTauri(page, { settings: { ...SETTINGS, enabled: false, sources: { shortcut: false, folder: false, clipboard: true } } });
+  await openSettings(page);
+  await section(page).getByRole('checkbox', { name: 'Show the capture bar' }).check();
+  await expect(section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' })).not.toBeChecked();
+  expect(await saveCalls(page)).toEqual([{ update: { enabled: true } }]);
+});
+
+test('the Screenshot editor holds no capture bar settings, only a link that opens them in Settings', async ({ page }) => {
+  await mockTauri(page);
+  await openSettings(page);
+  await page.evaluate(() => switchTab('screenshot'));
+  await expect(page.locator('#tab-screenshot #screenshot-capture-bar-settings')).toHaveCount(0);
+  await expect(page.locator('#tab-screenshot [data-cb-row]')).toHaveCount(0);
+  const link = page.locator('#screenshot-capture-bar-link');
+  await expect(link).toHaveText('Capture bar settings');
+  await expect(link).toHaveClass(/ok-text-link/);
+  await link.click();
+  await expect(page.locator('#tab-settings')).toBeVisible();
+  await expect(section(page)).toBeVisible();
+  await expect(section(page)).toBeInViewport();
 });
 
 test('a failed save puts the control back and shows the error under the section', async ({ page }) => {
   await mockTauri(page, { failSave: true });
-  await openScreenshot(page);
+  await openSettings(page);
   const clipboard = section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' });
   // A click, not check(): check() waits for the box to stay checked, and the failed save puts it straight back.
   await clipboard.click();
@@ -320,7 +346,7 @@ test('a failed save puts the control back and shows the error under the section'
 
 test('the section adds no counted buttons', async ({ page }) => {
   await mockTauri(page);
-  await openScreenshot(page);
+  await openSettings(page);
   await expect(section(page)).toBeVisible();
   await expect(section(page).locator('.btn')).toHaveCount(0);
   expect(await countedButtons(section(page))).toBe(0);
@@ -329,6 +355,6 @@ test('the section adds no counted buttons', async ({ page }) => {
 });
 
 test('the section is hidden when there is no native app', async ({ page }) => {
-  await openScreenshot(page);
+  await openSettings(page);
   await expect(section(page)).toBeHidden();
 });

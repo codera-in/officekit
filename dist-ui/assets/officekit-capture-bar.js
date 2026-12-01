@@ -1,4 +1,4 @@
-// Capture bar settings, shown inside the Screenshot tool. Every switch and select saves as soon as it changes
+// Capture bar settings, shown as a card in Settings under General. Only the master switch shows until the bar is on. Every switch and select saves as soon as it changes
 // through the native settings commands; the settings that come back are what the section shows. On a failed
 // save the control goes back to the last saved value and the error appears under the section. Nothing is logged.
 (function (global) {
@@ -31,13 +31,13 @@
   };
   const SWITCH_KEYS = Object.keys(SWITCHES);
 
-  const state = { settings: null, folder: FOLDER_FALLBACK, pipelines: [], seq: 0 };
+  const state = { settings: null, folder: FOLDER_FALLBACK, pipelines: [], seq: 0, reveal: false };
 
   const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
   const invoke = () => global.__TAURI__?.core?.invoke;
   const byId = id => document.getElementById(id);
   const section = () => byId(ROOT_ID);
-  const visible = () => !byId('tab-screenshot')?.classList.contains('hidden');
+  const visible = () => !byId('tab-settings')?.classList.contains('hidden');
   const errorText = error => (typeof error === 'string' ? error : (error?.message || SAVE_FALLBACK));
 
   // The auto-compress select holds one value per action: compress, convert:<format>, pipeline:<id> or off.
@@ -84,14 +84,18 @@
     const corners = CORNERS.map(([value, arrow, name]) => `<button type="button" data-cb-corner="${value}" aria-label="${name}" aria-pressed="false">${arrow}</button>`).join('');
     return [
       switchRow('enabled'),
-      switchRow('shortcut'),
+      '<div id="cb-details" class="ok-capture-bar__details grid gap-2" hidden>',
+      '<div class="ok-gs-sub">Show it for</div>',
       switchRow('folder'),
+      switchRow('shortcut'),
       switchRow('clipboard'),
-      switchRow('trimCopiedText'),
+      '<div class="ok-gs-sub">Behaviour</div>',
       selectRow('autoAction', 'Auto-compress', 'Runs as soon as the screenshot lands', autoOptions(null)),
       selectRow('closeAfterSeconds', 'Close the preview after', 'Hovering or right-clicking pauses it', CLOSE_OPTIONS.map(([value, text]) => [String(value), text])),
       selectRow('keepOriginalsDays', 'Keep originals', 'For Restore original. Stored privately in OfficeKit\'s app data', KEEP_OPTIONS.map(([value, text]) => [String(value), text])),
       `<div class="ok-gs-row" data-cb-row="corner"><span class="ok-setup-copy"><strong id="cb-corner-label">Corner</strong></span><div class="ok-segmented" role="group" aria-labelledby="cb-corner-label">${corners}</div></div>`,
+      switchRow('trimCopiedText'),
+      '</div>',
     ].join('');
   }
 
@@ -137,8 +141,8 @@
       button.setAttribute('aria-pressed', String(button.dataset.cbCorner === settings.corner));
       button.disabled = !on;
     }
-    // Every row except the master switch dims while the bar is off.
-    for (const row of section().querySelectorAll('[data-cb-row]')) row.classList.toggle('is-off', !on && row.dataset.cbRow !== 'enabled');
+    // Every row except the master switch is hidden while the bar is off, so the card stays one row long.
+    byId('cb-details').hidden = !on;
   }
 
   // Shows the new value at once, saves it, then takes the saved settings back. A failed save restores the last saved values.
@@ -193,12 +197,32 @@
     setStatus('');
     setVisible(true);
     render();
+    if (state.reveal) { state.reveal = false; section().scrollIntoView({ block: 'start' }); }
+  }
+
+  // The capture bar's settings live in Settings (owner decision 2026-12-01). The editor link and the bar's own
+  // Settings item open that tab; the card is scrolled into view now if it is shown, and again once it has loaded.
+  function openSettings() {
+    if (typeof global.switchTab !== 'function' || global.switchTab('settings') === false) return;
+    state.reveal = true;
+    const root = section();
+    if (root && !root.hidden) root.scrollIntoView({ block: 'start' });
+  }
+  global.officekitOpenCaptureBarSettings = openSettings;
+
+  // Turning the bar on with no source on also turns on macOS screenshots, so ⌘⇧4 shows the bar straight away
+  // (owner decision 2026-12-01). The other sources stay as they are.
+  function switchUpdate(key, checked) {
+    const update = SWITCHES[key].write(checked);
+    const sources = state.settings?.sources || {};
+    if (key === 'enabled' && checked && !sources.shortcut && !sources.folder && !sources.clipboard) update.sources = { folder: true };
+    return update;
   }
 
   function onChange(event) {
     const target = event.target;
     const switchKey = target.dataset?.cbSwitch;
-    if (switchKey) { change(SWITCHES[switchKey].write(target.checked)); return; }
+    if (switchKey) { change(switchUpdate(switchKey, target.checked)); return; }
     if (target.dataset?.cbSelect === 'autoAction') change({ autoAction: autoFromValue(target.value) });
     else if (target.dataset?.cbSelect === 'closeAfterSeconds') change({ closeAfterSeconds: Number(target.value) });
     else if (target.dataset?.cbSelect === 'keepOriginalsDays') change({ keepOriginalsDays: Number(target.value) });
