@@ -2,6 +2,8 @@
 //! ticket reference and a private token so it can tell the user when a fix ships. Nothing about the
 //! user's files is ever sent: only the typed text, the optional reply email, the app and macOS
 //! versions, the Mac model, a hash of a random install id and, when licensed, a hash of the activation id.
+//! The title, type and dates of each sent report stay on this Mac so the user can see their reports
+//! and each one's status in Help & feedback; a fixed report is dropped 10 days after the fix is found.
 
 use std::fs;
 use std::io::Read;
@@ -19,6 +21,9 @@ pub const MAX_DESCRIPTION_CHARS: usize = 8000;
 pub const MAX_DISPLAY_NAME_CHARS: usize = 80;
 const MAX_TRACKED_TICKETS: usize = 50;
 const MAX_STATUS_CHECKS: usize = 20;
+/// A fixed report stays in My reports for this long after the app first sees the fix (owner, 2026-12-01).
+pub const FIXED_REPORT_KEEP_SECS: u64 = 10 * 24 * 60 * 60;
+const REPORT_KINDS: [&str; 3] = ["bug", "feature", "testimonial"];
 const MAX_RESPONSE_BYTES: usize = 8 * 1024;
 const LEDGER_FILE: &str = "support-tickets.json";
 const INSTALL_ID_FILE: &str = "support-install-id";
@@ -87,12 +92,36 @@ pub struct FixedNotice {
     pub fixed_in: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackedTicket {
     pub ticket_id: String,
     pub token: String,
     #[serde(default)]
     pub announced: bool,
+    // Reports sent before My reports existed have no title, type or sent date.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_at: Option<u64>,
+}
+
+/// One row of My reports, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSummary {
+    pub ticket_id: String,
+    pub title: String,
+    pub kind: String,
+    pub sent_at: Option<u64>,
+    pub status: &'static str,
+    pub fixed_in: Option<String>,
+    pub remove_after: Option<u64>,
 }
 
 pub trait SupportApi {
@@ -187,12 +216,14 @@ fn save_ledger(dir: &Path, tickets: &[TrackedTicket]) {
     }
 }
 
-/// Sends the report. On success the reference is remembered so a later fix can be announced.
+/// Sends the report. On success the reference, title, type and time are remembered so the report
+/// shows in My reports and a later fix can be announced.
 pub fn submit_ticket(
     draft: &TicketDraft,
     info: &DeviceInfo,
     api: &mut impl SupportApi,
     data_dir: &Path,
+    now: u64,
 ) -> Result<String, SupportError> {
     let body = build_request(draft, info)?;
     let created = api.create(&body)?;
@@ -200,25 +231,65 @@ pub fn submit_ticket(
     tickets.push(TrackedTicket {
         ticket_id: created.ticket_id.clone(),
         token: created.token,
-        announced: false,
+        title: clean(&draft.title, MAX_TITLE_CHARS, true).unwrap_or_default(),
+        kind: REPORT_KINDS
+            .contains(&draft.kind.as_str())
+            .then(|| draft.kind.clone())
+            .unwrap_or_default(),
+        sent_at: Some(now),
+        ..TrackedTicket::default()
     });
     save_ledger(data_dir, &tickets);
     Ok(created.ticket_id)
 }
 
-/// Asks the service about each ticket not yet announced and returns the newly fixed ones, once each.
-pub fn collect_updates(api: &mut impl SupportApi, data_dir: &Path) -> Vec<FixedNotice> {
-    let mut tickets = load_ledger(data_dir);
-    let mut fixed = Vec::new();
+/// Drops each report whose fix was found at least FIXED_REPORT_KEEP_SECS ago. Returns whether any went.
+fn prune_fixed(tickets: &mut Vec<TrackedTicket>, now: u64) -> bool {
+    let before = tickets.len();
+    tickets.retain(|ticket| {
+        ticket
+            .fixed_at
+            .is_none_or(|at| now < at.saturating_add(FIXED_REPORT_KEEP_SECS))
+    });
+    tickets.len() != before
+}
+
+/// Asks the service about up to MAX_STATUS_CHECKS reports with no known fix, newest first, and
+/// records any fix with the time it was first seen. Returns whether any report changed.
+fn refresh_status(
+    api: &mut impl SupportApi,
+    tickets: &mut [TrackedTicket],
+    now: u64,
+    include: impl Fn(&TrackedTicket) -> bool,
+) -> bool {
+    let mut changed = false;
     for ticket in tickets
         .iter_mut()
-        .filter(|ticket| !ticket.announced)
+        .rev()
+        .filter(|ticket| ticket.fixed_in.is_none() && include(ticket))
         .take(MAX_STATUS_CHECKS)
     {
         if let Ok(TicketStatus {
             fixed_in: Some(version),
         }) = api.status(&ticket.ticket_id, &ticket.token)
         {
+            ticket.fixed_in = Some(version);
+            ticket.fixed_at.get_or_insert(now);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Returns the newly fixed reports, once each. A report already shown as fixed in My reports is not
+/// announced again.
+pub fn collect_updates(api: &mut impl SupportApi, data_dir: &Path, now: u64) -> Vec<FixedNotice> {
+    let mut tickets = load_ledger(data_dir);
+    let mut changed = prune_fixed(&mut tickets, now);
+    changed |= refresh_status(api, &mut tickets, now, |ticket| !ticket.announced);
+    let mut fixed = Vec::new();
+    for ticket in tickets.iter_mut().filter(|ticket| !ticket.announced) {
+        if let Some(version) = ticket.fixed_in.clone() {
             ticket.announced = true;
             fixed.push(FixedNotice {
                 ticket_id: ticket.ticket_id.clone(),
@@ -226,10 +297,52 @@ pub fn collect_updates(api: &mut impl SupportApi, data_dir: &Path) -> Vec<FixedN
             });
         }
     }
-    if !fixed.is_empty() {
+    if changed || !fixed.is_empty() {
         save_ledger(data_dir, &tickets);
     }
     fixed
+}
+
+/// My reports: every remembered report, newest first, with its status checked when the service can
+/// be reached (`api` is None when it cannot be configured). Seeing a fix here counts as its announcement.
+pub fn list_reports(
+    api: Option<&mut impl SupportApi>,
+    data_dir: &Path,
+    now: u64,
+) -> Vec<ReportSummary> {
+    let mut tickets = load_ledger(data_dir);
+    let mut changed = prune_fixed(&mut tickets, now);
+    if let Some(api) = api {
+        changed |= refresh_status(api, &mut tickets, now, |_| true);
+    }
+    for ticket in tickets.iter_mut() {
+        if ticket.fixed_in.is_some() && !ticket.announced {
+            ticket.announced = true;
+            changed = true;
+        }
+    }
+    if changed {
+        save_ledger(data_dir, &tickets);
+    }
+    tickets
+        .iter()
+        .rev()
+        .map(|ticket| ReportSummary {
+            ticket_id: ticket.ticket_id.clone(),
+            title: ticket.title.clone(),
+            kind: ticket.kind.clone(),
+            sent_at: ticket.sent_at,
+            status: if ticket.fixed_in.is_some() {
+                "fixed"
+            } else {
+                "received"
+            },
+            fixed_in: ticket.fixed_in.clone(),
+            remove_after: ticket
+                .fixed_at
+                .map(|at| at.saturating_add(FIXED_REPORT_KEEP_SECS)),
+        })
+        .collect()
 }
 
 /// A stable, anonymous id for this install: a hash of a random id kept in the app data folder.
@@ -348,6 +461,9 @@ impl SupportApi for HttpSupportApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NOW: u64 = 1_800_000_000;
+    const DAY: u64 = 24 * 60 * 60;
 
     const HASH: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 
@@ -523,7 +639,7 @@ mod tests {
         let dir = scratch("submit");
         let mut api = FakeApi::default();
         assert_eq!(
-            submit_ticket(&draft(), &info(), &mut api, &dir),
+            submit_ticket(&draft(), &info(), &mut api, &dir, NOW),
             Ok("OK-1".to_string())
         );
         assert_eq!(load_ledger(&dir).len(), 1);
@@ -531,14 +647,14 @@ mod tests {
 
         api.fail_create = Some(SupportError::Offline);
         assert_eq!(
-            submit_ticket(&draft(), &info(), &mut api, &dir),
+            submit_ticket(&draft(), &info(), &mut api, &dir, NOW),
             Err(SupportError::Offline)
         );
         let mut bad = draft();
         bad.title.clear();
         api.fail_create = None;
         assert_eq!(
-            submit_ticket(&bad, &info(), &mut api, &dir),
+            submit_ticket(&bad, &info(), &mut api, &dir, NOW),
             Err(SupportError::Invalid)
         );
         assert_eq!(load_ledger(&dir).len(), 1);
@@ -549,20 +665,20 @@ mod tests {
     fn a_fix_is_announced_once() {
         let dir = scratch("updates");
         let mut api = FakeApi::default();
-        submit_ticket(&draft(), &info(), &mut api, &dir).unwrap();
-        submit_ticket(&draft(), &info(), &mut api, &dir).unwrap();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
 
-        assert!(collect_updates(&mut api, &dir).is_empty());
+        assert!(collect_updates(&mut api, &dir, NOW).is_empty());
         api.fixed.push(("OK-2".into(), "1.0.116".into()));
         assert_eq!(
-            collect_updates(&mut api, &dir),
+            collect_updates(&mut api, &dir, NOW),
             vec![FixedNotice {
                 ticket_id: "OK-2".into(),
                 fixed_in: "1.0.116".into()
             }]
         );
         api.status_calls.clear();
-        assert!(collect_updates(&mut api, &dir).is_empty());
+        assert!(collect_updates(&mut api, &dir, NOW).is_empty());
         assert_eq!(
             api.status_calls,
             vec!["OK-1".to_string()],
@@ -574,12 +690,12 @@ mod tests {
     fn a_status_failure_leaves_the_ticket_for_next_time() {
         let dir = scratch("status-fail");
         let mut api = FakeApi::default();
-        submit_ticket(&draft(), &info(), &mut api, &dir).unwrap();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
         api.fail_status = true;
         api.fixed.push(("OK-1".into(), "1.0.116".into()));
-        assert!(collect_updates(&mut api, &dir).is_empty());
+        assert!(collect_updates(&mut api, &dir, NOW).is_empty());
         api.fail_status = false;
-        assert_eq!(collect_updates(&mut api, &dir).len(), 1);
+        assert_eq!(collect_updates(&mut api, &dir, NOW).len(), 1);
     }
 
     #[test]
@@ -590,6 +706,7 @@ mod tests {
                 ticket_id: format!("OK-{index}"),
                 token: "T".repeat(22),
                 announced: true,
+                ..TrackedTicket::default()
             })
             .collect();
         save_ledger(&dir, &many);
@@ -660,6 +777,120 @@ mod tests {
         assert_eq!(
             map_http_error(ureq::Error::Timeout(ureq::Timeout::Global)),
             SupportError::Offline
+        );
+    }
+
+    #[test]
+    fn my_reports_lists_newest_first_with_title_type_and_status() {
+        let dir = scratch("list");
+        let mut api = FakeApi::default();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
+        let mut feature = draft();
+        feature.kind = "feature".into();
+        feature.title = "Dark reminder window".into();
+        submit_ticket(&feature, &info(), &mut api, &dir, NOW + 60).unwrap();
+        api.fixed.push(("OK-1".into(), "1.0.136".into()));
+
+        let reports = list_reports(Some(&mut api), &dir, NOW + 120);
+        assert_eq!(
+            reports,
+            vec![
+                ReportSummary {
+                    ticket_id: "OK-2".into(),
+                    title: "Dark reminder window".into(),
+                    kind: "feature".into(),
+                    sent_at: Some(NOW + 60),
+                    status: "received",
+                    fixed_in: None,
+                    remove_after: None,
+                },
+                ReportSummary {
+                    ticket_id: "OK-1".into(),
+                    title: "Snippets do not expand".into(),
+                    kind: "bug".into(),
+                    sent_at: Some(NOW),
+                    status: "fixed",
+                    fixed_in: Some("1.0.136".into()),
+                    remove_after: Some(NOW + 120 + FIXED_REPORT_KEEP_SECS),
+                },
+            ]
+        );
+        assert!(
+            collect_updates(&mut api, &dir, NOW + 180).is_empty(),
+            "a fix already shown in My reports is not announced again"
+        );
+    }
+
+    #[test]
+    fn a_fixed_report_leaves_the_list_ten_days_after_the_fix_is_found() {
+        let dir = scratch("prune");
+        let mut api = FakeApi::default();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
+        api.fixed.push(("OK-1".into(), "1.0.136".into()));
+        assert_eq!(collect_updates(&mut api, &dir, NOW + DAY).len(), 1);
+
+        let just_before = NOW + DAY + FIXED_REPORT_KEEP_SECS - 1;
+        assert_eq!(list_reports(Some(&mut api), &dir, just_before).len(), 1);
+        api.status_calls.clear();
+        assert!(list_reports(Some(&mut api), &dir, just_before + 1).is_empty());
+        assert!(
+            load_ledger(&dir).is_empty(),
+            "the pruned report is gone from disk too"
+        );
+        assert!(
+            api.status_calls.is_empty(),
+            "a fixed report is not asked about again"
+        );
+    }
+
+    #[test]
+    fn my_reports_shows_the_saved_list_when_the_service_cannot_be_reached() {
+        let dir = scratch("offline-list");
+        let mut api = FakeApi::default();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
+        api.fail_status = true;
+        let reports = list_reports(Some(&mut api), &dir, NOW + 1);
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].status, "received");
+        let unconfigured = list_reports(None::<&mut FakeApi>, &dir, NOW + 2);
+        assert_eq!(unconfigured, reports);
+    }
+
+    #[test]
+    fn a_report_sent_before_my_reports_existed_still_shows_and_gets_a_removal_date() {
+        let dir = scratch("legacy");
+        fs::write(
+            ledger_path(&dir),
+            br#"[{"ticket_id":"OK-OLD1","token":"TTTTTTTTTTTTTTTTTTTTTT","announced":true},{"ticket_id":"OK-OLD2","token":"TTTTTTTTTTTTTTTTTTTTTT"}]"#,
+        )
+        .unwrap();
+        let mut api = FakeApi::default();
+        api.fixed.push(("OK-OLD1".into(), "1.0.120".into()));
+        let reports = list_reports(Some(&mut api), &dir, NOW);
+        assert_eq!(reports.len(), 2);
+        assert_eq!(reports[0].ticket_id, "OK-OLD2");
+        assert_eq!(reports[0].title, "");
+        assert_eq!(reports[0].sent_at, None);
+        assert_eq!(reports[1].status, "fixed");
+        assert_eq!(reports[1].remove_after, Some(NOW + FIXED_REPORT_KEEP_SECS));
+    }
+
+    #[test]
+    fn a_sent_report_keeps_only_its_trimmed_title_type_and_time() {
+        let dir = scratch("kept");
+        let mut api = FakeApi::default();
+        submit_ticket(&draft(), &info(), &mut api, &dir, NOW).unwrap();
+        let saved = fs::read_to_string(ledger_path(&dir)).unwrap();
+        assert!(saved.contains(r#""title":"Snippets do not expand""#));
+        assert!(saved.contains(r#""kind":"bug""#));
+        assert!(saved.contains(&format!(r#""sent_at":{NOW}"#)));
+        assert!(
+            !saved.contains("Typed the keyword"),
+            "the description is never kept"
+        );
+        assert!(
+            !saved.contains("user@example.com"),
+            "the email is never kept"
         );
     }
 }
