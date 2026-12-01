@@ -35,7 +35,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop-webkit', use: { viewport: { width: 1440, height: 1000 } } },
-    { name: 'compact-webkit', use: { viewport: { width: 900, height: 900 } } },
+    // The app's main window cannot be narrower than 1100px (tauri.conf.json minWidth), so the compact
+    // project checks that width rather than an unreachable 900px.
+    { name: 'compact-webkit', use: { viewport: { width: 1100, height: 900 } } },
   ],
   webServer: [
     {

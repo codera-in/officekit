@@ -85,7 +85,7 @@ test('statement results keep long extracted text readable and expandable at desk
   expect(exportedCsv).toContain(',250.5,,12500.0,unverified');
   expect(exportedCsv).not.toContain('$');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1100, height: 844 });
   await page.evaluate(() => window.OfficeKitToolActions?.refresh());
   await expect(scrollRegion).toBeVisible();
   const dimensions = await page.evaluate(() => ({

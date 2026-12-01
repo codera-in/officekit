@@ -26,7 +26,7 @@ test('every available screen shares control sizing and primary action color', as
   });
   const visited = new Set();
   const configuredViewport = page.viewportSize();
-  const viewportMatrix = [configuredViewport, { width: 390, height: 844 }];
+  const viewportMatrix = [configuredViewport, { width: 1100, height: 844 }];
   const screens = [
     ...screenTabs.shellTabs.map(tab => ({ tab, label: `screen ${tab}` })),
     ...screenTabs.tools.map(({ id, tab }) => ({ id, tab, label: `tool ${id}` })),

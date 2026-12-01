@@ -27,7 +27,7 @@ test('real PDF API opens original, edits annotation, exports native PDF and pres
     // Exercise the loaded inspector inside the real shell: empty-route checks
     // cannot catch toolbar overflow, clipped selects or a dock over the page.
     await editor.getByRole('button',{name:'Sign with certificate',exact:true}).click();
-    for(const width of [1440,900,390]){
+    for(const width of [1440,1100]){
       await page.setViewportSize({width,height:900});
       for(const theme of ['light','dark']){
         await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);
