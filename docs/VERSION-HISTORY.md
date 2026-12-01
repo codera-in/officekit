@@ -1,6 +1,7 @@
 # Version history
 
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.34 → 1.9.35 | Clipboard view switch: icon above label in equal thirds, a segmented toggle (approved mock `clipboard-mode-tabs`); closed Show cards no longer stretch to a neighbour's height. |
+| 2026-12-01 | docs/TESTING.md | 1.12.428 → 1.12.429 | Capture bar logic runner: the hover rule that stops the card flickering under a still pointer. |
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.33 → 1.9.34 | Remove the always-on Air-Gapped Shield banner (its no-network claim was not true); the slot shows only licence notices; chip "Files stay on this Mac" (approved mock `remove-shield-banner`; on main this follows 1.9.32). |
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.31 → 1.9.32 | Capture bar settings move to a Capture bar card in Settings under General; rows hidden until the bar is on; turning it on also turns on macOS screenshots (approved mock `capture-bar-in-settings`). |
 | 2026-12-01 | API-CONTRACT.md | 1.101.0 → 1.102.0 | Native `support_ticket_list` for My reports; the support ledger keeps title, type, sent time and fix time. |
