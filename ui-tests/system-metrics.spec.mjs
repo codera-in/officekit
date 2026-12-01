@@ -53,7 +53,8 @@ test('network rates appear in System Stats and are sent to the persistent menu-b
   await expect(page.locator('#quick-stat-cards .ok-system-card').first()).toBeVisible();
   await page.evaluate(() => { dictationHistoryStore.clear(); dictationHistoryStore.add('Hello  world\nthis is a dictated note that runs well past forty characters', 'push-to-talk'); });
   await page.evaluate(() => officekitApplyMenuStats({ cpu: true, gpu: true, temperature: true, ram: true, storage: true, network: true, battery: true, bluetooth: true }));
-  await expect.poll(() => page.evaluate(() => window.__officekitTestNativeCalls.length)).toBeGreaterThan(0);
+  // Startup permission reads also go through the native bridge, so wait for the menu-bar call itself.
+  await expect.poll(() => page.evaluate(() => window.__officekitTestNativeCalls.some(call => call.command === 'tray_stats_update'))).toBe(true);
   expect(await page.evaluate(() => window.__officekitTestNativeCalls)).toContainEqual({
     command: 'tray_stats_update',
     args: { text: '' },
