@@ -60,9 +60,9 @@ test('statement results keep long extracted text readable and expandable at desk
   await expect(page.locator('#statement-results')).toContainText('CSV/XLS/XLSX exports keep the complete values');
   await expect(page.locator('#statement-results')).toContainText('source currency is not inferred or converted');
   await expect(page.locator('#statement-results')).toContainText('scroll the table horizontally to see every column');
-  await expect(page.locator('#statement-results .officekit-result-actions')).toContainText('Review & correct');
+  await expect(page.locator('#statement-results > .officekit-result-actions')).toContainText('Review & correct');
   await page.evaluate(() => renderStatementResults(currentExtractedData));
-  await expect(page.locator('#statement-results .officekit-result-actions button')).toHaveCount(3);
+  await expect(page.locator('#statement-results > .officekit-result-actions button')).toHaveCount(3);
   const collapsedHeight = await page.locator('#transactions-tbody tr').first().evaluate(row => row.getBoundingClientRect().height);
   expect(collapsedHeight).toBeLessThan(150);
   await page.screenshot({ path: testInfo.outputPath('statement-results-desktop.png'), fullPage: true });
@@ -85,7 +85,7 @@ test('statement results keep long extracted text readable and expandable at desk
   expect(exportedCsv).toContain(',250.5,,12500.0,unverified');
   expect(exportedCsv).not.toContain('$');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1100, height: 844 });
   await page.evaluate(() => window.OfficeKitToolActions?.refresh());
   await expect(scrollRegion).toBeVisible();
   const dimensions = await page.evaluate(() => ({
@@ -93,18 +93,19 @@ test('statement results keep long extracted text readable and expandable at desk
     viewportWidth: window.innerWidth,
     tableWidth: document.querySelector('#transactions-tbody').closest('table').scrollWidth,
     scrollRegionWidth: document.querySelector('#statement-results .overflow-x-auto').clientWidth,
-    actions: Array.from(document.querySelectorAll('#statement-results .officekit-result-actions button'), button => {
+    actions: Array.from(document.querySelectorAll('#statement-results > .officekit-result-actions button'), button => {
       const rect = button.getBoundingClientRect();
       return { left: rect.left, right: rect.right, height: rect.height };
     }),
-    dockPosition: getComputedStyle(document.querySelector('#statement-results .officekit-result-actions')).position,
+    dockPosition: getComputedStyle(document.querySelector('#statement-results > .officekit-result-actions')).position,
   }));
   expect(dimensions.pageWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
   expect(dimensions.tableWidth).toBeGreaterThan(dimensions.scrollRegionWidth);
   expect(dimensions.actions).toHaveLength(3);
   expect(dimensions.dockPosition).toBe('fixed');
   expect(dimensions.actions.every(action => action.left >= 0 && action.right <= dimensions.viewportWidth)).toBe(true);
-  expect(dimensions.actions.every(action => action.height >= 44)).toBe(true);
+  // Bottom-bar buttons are a fixed 40px at every width (DESIGN_SYSTEM.md 1.9.17, owner-approved 2026-11-05).
+  expect(dimensions.actions.every(action => action.height === 40)).toBe(true);
   await descriptionDetails.locator('summary').focus();
   await page.keyboard.press('Space');
   await expect(descriptionDetails).not.toHaveAttribute('open', '');

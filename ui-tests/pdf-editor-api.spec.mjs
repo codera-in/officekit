@@ -27,11 +27,13 @@ test('real PDF API opens original, edits annotation, exports native PDF and pres
     // Exercise the loaded inspector inside the real shell: empty-route checks
     // cannot catch toolbar overflow, clipped selects or a dock over the page.
     await editor.getByRole('button',{name:'Sign with certificate',exact:true}).click();
-    for(const width of [1440,900,390]){
+    for(const width of [1440,1100]){
       await page.setViewportSize({width,height:900});
       for(const theme of ['light','dark']){
         await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);
-        await editor.getByRole('button',{name:'Fit page to view'}).click();
+        // Wide layouts show a Fit button; the compact toolbar folds zoom into a "View" select instead.
+        const fitButton=editor.getByRole('button',{name:'Fit page to view'});
+        if(await fitButton.isVisible())await fitButton.click();else await editor.getByRole('combobox',{name:'View'}).selectOption('fit');
         const overflow=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(element=>element.getBoundingClientRect().right>innerWidth+1).map(element=>({tag:element.tagName,id:element.id,class:element.className,right:element.getBoundingClientRect().right})).slice(0,12));
         expect(await page.evaluate(()=>document.documentElement.scrollWidth),JSON.stringify(overflow)).toBeLessThanOrEqual(width);
         const geometry=await editor.evaluate(root=>{

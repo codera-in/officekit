@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Icon Pack Generator validates platform choice and exports the complete three-platform ZIP', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_icon_pack"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_icon_pack')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_icon_pack-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -80,7 +80,9 @@ test('Icon Pack Generator validates platform choice and exports the complete thr
   const response = await responseReady;
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toContain('application/zip');
-  expect(response.headers()['x-officekit-upscaled-sizes']).toBe('16,24,32,48,64,128,180,192,256,512,1024');
+  // The sidecar sends "16,24,…" (officekit/routes/image.py); WebKit reports the list header re-joined with ", ",
+  // so compare the sizes, not the spacing.
+  expect(response.headers()['x-officekit-upscaled-sizes'].split(',').map(size => size.trim()).join(',')).toBe('16,24,32,48,64,128,180,192,256,512,1024');
   expect(response.request().postDataBuffer().toString()).toContain('name="platforms"\r\n\r\nweb,windows,macos');
   expect(response.request().postDataBuffer().toString()).toContain('name="fit"\r\n\r\ncrop');
   await expect(page.locator('#tab-image-tools .ok-action-dock__status')).toHaveText('ZIP saved.');

@@ -223,6 +223,15 @@ test('PDF workbench task output and imported filenames are rendered as text', ()
   assert.match(html, /remove\.addEventListener\('click', \(\) => \{ clearPdfWorkbenchOutput\(\)/);
 });
 
+test('PDF workbench re-checks Run on page-range edits and drops a cleared output\'s actions', () => {
+  // Typing the last split range must enable Run without another render.
+  assert.match(html, /rangeInput\.addEventListener\('input', \(\) => \{[^}]*syncPdfWorkbenchRun\(\); \}\)/);
+  assert.match(html, /function renderPdfSelection\(\)\s*\{[\s\S]*?syncPdfWorkbenchRun\(\);\s*\}/);
+  assert.match(html, /function syncPdfWorkbenchRun\(\)\s*\{[\s\S]*?pdfSplitRangeMissing[\s\S]*?getElementById\('pdf-workbench-run'\)\.disabled =/);
+  // A cleared or failed output must not leave Copy summary / Download for the previous file.
+  assert.match(html, /function clearPdfWorkbenchOutput\(\)\s*\{[\s\S]*?#pdf-workbench-preview > \.officekit-result-actions'\)\.forEach\(row => row\.remove\(\)\)/);
+});
+
 test('PDF split screen exposes named page groups with accessible limits and a ZIP preview', () => {
   assert.match(html, /pdf-split-group-add/);
   assert.match(html, /pdf-split-group-count/);

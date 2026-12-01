@@ -6,8 +6,12 @@ import path from 'node:path';
 
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
+    // Background status reads the desktop shell makes at startup; they are not part of these flows.
+    const startupReads = new Set(['ergonomics_get_state', 'screenshot_shortcut_configure', 'dictation_model_status', 'dictation_hotkey_status', 'dictation_microphone_permission', 'dictation_accessibility_permission']);
     window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async (command, args) => {
-      if (command === 'file_selection_open') return window.__officekitTestSelection;
+      if (startupReads.has(command)) return null;
+      // A queue answers successive pickers in order (file A, then file B); otherwise one fixed selection.
+      if (command === 'file_selection_open') return window.__officekitTestSelectionQueue?.length ? window.__officekitTestSelectionQueue.shift() : window.__officekitTestSelection;
       if (command === 'file_job_reveal') { window.__officekitRevealedItem = args; return; }
       if (command === 'result_copy_text') { window.__officekitCopiedText = args.text; return; }
       if (command === 'result_save') { window.__officekitSavedFile = args; return { state: 'saved', name: args.suggestedName }; }
@@ -36,7 +40,9 @@ async function authorizeSelection(page, selectedPath, access = 'read') {
     data: { paths: [canonicalPath], access },
   });
   expect(response.status()).toBe(201);
-  await page.evaluate(selection => { window.__officekitTestSelection = selection; }, await response.json());
+  const selection = await response.json();
+  await page.evaluate(value => { window.__officekitTestSelection = value; }, selection);
+  return selection;
 }
 
 test('file checksum uses the selected original and exposes complete Copy and Download actions', async ({ page }) => {
@@ -358,8 +364,11 @@ test('file comparison finds the first byte difference and preserves both origina
     await page.evaluate(([a, b]) => { window.__officekitTestSelectionQueue = [a, b]; }, [selectionA, selectionB]);
     await fs.mkdir(path.resolve('docs/verification/tool-unification/before'), { recursive: true });
     await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/before/file_compare-initial-${testInfo.project.name}.png`), fullPage: true });
+    // Each pick is async (it registers the selection); wait for its slot to fill before the next one.
     await page.locator('#direct-choose-files').click();
+    await expect(page.locator('#direct-choose-files')).toHaveText('Change file A…');
     await page.locator('#direct-folder-b').click();
+    await expect(page.locator('#direct-folder-b')).toHaveText('Change file B…');
     await page.locator('#direct-file-run').click();
     const results = page.locator('#direct-file-results');
     await expect(results).toContainText('Files differ');

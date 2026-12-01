@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Image Color Adjustments only validates quality when the chosen format uses it', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_adjust"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_adjust')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_adjust-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const input = page.locator('#tab-image-tools input[type=file][data-slot=file]');
   const base64 = await page.evaluate(() => {
@@ -84,9 +84,10 @@ test('Image Color Adjustments only validates quality when the chosen format uses
     bitmap.close();
     return { name, type: blob.type, width: canvas.width, height: canvas.height, pixels: [...context.getImageData(0, 0, 1, 1).data] };
   });
+  // JPEG was the format chosen last (with quality 90), so the copy is a JPEG.
   expect(saved).toEqual({
-    name: 'neutral-adjusted.png',
-    type: 'image/png',
+    name: 'neutral-adjusted.jpg',
+    type: 'image/jpeg',
     width: 2,
     height: 2,
     pixels: previewPixels,

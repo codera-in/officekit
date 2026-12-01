@@ -18,7 +18,12 @@ function officekitAsTextLink(node) { node.className = 'ok-text-link'; return nod
 function officekitTextLink(text, id, onclick) { const link = officekitAsTextLink(document.createElement('button')); link.id = id; link.type = 'button'; link.textContent = text; link.onclick = onclick; return link; }
 async function officekitDirectFetch(path, options) {
   const response = await fetch(officekitApiUrl(path), options);
-  if (!response.ok) { let detail; try { detail = (await response.json()).detail; } catch {} throw Error(typeof detail === 'string' ? detail : 'The file operation failed. Review the selection and try again.'); }
+  if (!response.ok) {
+    let detail; try { detail = (await response.json()).detail; } catch {}
+    const error = Error(typeof detail === 'string' ? detail : 'The file operation failed. Review the selection and try again.');
+    error.status = response.status;
+    throw error;
+  }
   return response;
 }
 function officekitBindDirectFiles() {

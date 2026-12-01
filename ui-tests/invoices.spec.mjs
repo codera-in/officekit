@@ -6,6 +6,9 @@ import path from 'node:path';
 const apiOrigin = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const auth = () => ({ authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, 'X-OfficeKit-Native-Grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN, origin: 'tauri://localhost' });
 
+// Background polls (system metrics) can still be in flight through the proxy route when a test ends.
+test.afterEach(async ({ context }) => { await context.unrouteAll({ behavior: 'ignoreErrors' }); });
+
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
     localStorage.setItem('officekit.tour.dont_show', 'true'); localStorage.setItem('officekit.tour.version', '1.0.54'); localStorage.setItem('officekit.setup.done_v1', '1');
@@ -90,7 +93,8 @@ test('real API: profiles, catalogue-local edits, invoice issue, payment, PDF, hi
     await screen.getByRole('combobox', { name: 'Catalogue', exact: true }).selectOption('clients'); await screen.getByRole('button', { name: 'New record', exact: true }).click();
     await screen.getByLabel('Client name', { exact: true }).fill('Acme Design'); await screen.getByLabel('Email', { exact: true }).fill('billing@example.test'); await screen.getByLabel('Address', { exact: true }).fill('Acme address');
     await screen.getByRole('button', { name: 'Save record', exact: true }).click(); await expect(screen.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
-    await screen.getByRole('button', { name: 'New record', exact: true }).click();
+    // The catalogue keeps the type last chosen (Clients), so switch back to Items for the item record.
+    await screen.getByRole('combobox', { name: 'Catalogue', exact: true }).selectOption('items'); await screen.getByRole('button', { name: 'New record', exact: true }).click();
     await screen.getByLabel('Private item name', { exact: true }).fill('Design sprint'); await screen.getByLabel('Printed description', { exact: true }).fill('Reusable design work'); await screen.getByLabel('Default rate', { exact: true }).fill('100');
     await screen.getByRole('button', { name: 'Save record', exact: true }).click(); await expect(screen.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
     await clickTab(page, 'Documents'); await screen.getByRole('button', { name: 'New document', exact: true }).click();
@@ -99,7 +103,8 @@ test('real API: profiles, catalogue-local edits, invoice issue, payment, PDF, hi
     await screen.getByLabel('Description & invoice-specific details', { exact: true }).fill('Reusable design work\nAdditional project details');
     await screen.getByLabel('Quantity', { exact: true }).fill('2');
     await screen.getByRole('button', { name: 'Save draft', exact: true }).click(); await expect(screen.getByRole('status')).toHaveText('Draft saved.'); await countedButtons(page);
-    await screen.getByRole('button', { name: 'Update preview', exact: true }).click(); await expect(screen.locator('iframe')).toHaveAttribute('src', /^blob:/);
+    // The preview is an inline link (not a counted button): "Preview PDF", or "Refresh preview" once one exists.
+    await screen.getByRole('link', { name: /^(?:Preview PDF|Refresh preview)$/ }).click(); await expect(screen.locator('iframe')).toHaveAttribute('src', /^blob:/);
     await screen.getByRole('button', { name: 'Issue document', exact: true }).click(); await expect(screen.getByRole('button', { name: 'Record payment', exact: true })).toBeVisible();
     const issuedActions = screen.locator('.ok-invoice-actions[data-officekit-docked="true"]');
     await expect(issuedActions).toBeVisible();

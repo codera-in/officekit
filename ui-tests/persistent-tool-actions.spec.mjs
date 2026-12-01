@@ -69,7 +69,7 @@ test('all allowed tool routes have persistent actions and browsing screens have 
   const tools=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(tool=>OFFICEKIT_TOOL_DESTINATIONS[tool.id]).map(tool=>tool.id);});
   const matrix=[];
   const initialViewport=page.viewportSize();
-  for(const viewport of [initialViewport,{width:390,height:844}]){
+  for(const viewport of [initialViewport,{width:1100,height:844}]){
   await page.setViewportSize(viewport);
   for(const theme of ['light','dark']){
     await setTheme(page,theme);

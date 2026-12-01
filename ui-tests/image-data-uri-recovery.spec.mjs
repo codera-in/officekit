@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Image ↔ Data URI copies and saves an encoded URI, then recovers a malformed image URI', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_data_uri"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_data_uri')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_data_uri-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const pngBase64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

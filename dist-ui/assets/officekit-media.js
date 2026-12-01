@@ -199,7 +199,15 @@
     }
   }
   async function fetchArtifactBlob(artifactId, failureMessage) {
-    const response = await apiFetch(`/api/media-artifacts/${artifactId}`);
+    let response;
+    try {
+      response = await apiFetch(`/api/media-artifacts/${artifactId}`);
+    } catch (cause) {
+      // officekitDirectFetch throws on a non-OK answer and keeps the status, so an expired copy is still recognised.
+      const error = Error(failureMessage);
+      if ([404, 410].includes(cause?.status)) error.code = 'MEDIA_ARTIFACT_UNAVAILABLE';
+      throw error;
+    }
     if (!response.ok) {
       const error = Error(failureMessage);
       if ([404, 410].includes(response.status)) error.code = 'MEDIA_ARTIFACT_UNAVAILABLE';
@@ -1455,6 +1463,9 @@
     const operation = state.capabilities?.media.flatMap(media => media.operations).find(entry => entry.id === operationId);
     if (!operation) return false;
     state.activePipeline = null; renderPipelines();
+    // An explicit "Use settings" applies the saved (or built-in) settings; a remembered draft for the
+    // same media type must not override them when renderOperations runs.
+    delete state.kindDrafts[operation.id.split('-')[0]];
     $('kind').value = operation.id.split('-')[0];
     renderOperations(); $('operation').value = operation.id;
     $('options').value = JSON.stringify(state.localDefaults[operation.id] || defaults[operation.id] || {}, null, 2);

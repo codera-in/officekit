@@ -292,9 +292,15 @@ test('status helpers attach Report bug CTA when reporting an error and clicking 
   assert.equal(workspaceStatus.children.length, 1);
   assert.match(workspaceStatus.children[0].className, /officekit-bug-report-cta/);
 
+  // A mistake in the input is the user's to fix: no Report bug, and the page-wide observer is told to skip it.
+  context.setGenericConverterStatus('Choose a worksheet before converting this workbook.', true, false);
+  assert.equal(converterStatus.children.length, 0);
+  assert.equal(converterStatus['data-officekit-no-bug-report'], '');
+
   context.setGenericConverterStatus('Image conversion error', true);
   assert.equal(converterStatus.children.length, 1);
   assert.match(converterStatus.children[0].className, /officekit-bug-report-cta/);
+  assert.equal('data-officekit-no-bug-report' in converterStatus, false);
 
   context.setZipWorkspaceStatus('Corrupted archive', true);
   assert.equal(zipStatus.children.length, 1);
@@ -313,4 +319,13 @@ test('Report bug is for failures only: ready and preparing model messages are no
   assert.doesNotMatch(html, /officekitOutcome\.show\([^;]*dictation-model-status[^;]*state: 'error', text: status\.message/);
   assert.doesNotMatch(html, /officekitOutcome\.show\(statusElement, \{ state: 'error', text: status\.message \}\);\s+renderDictationModelProgress/);
   assert.match(html, /el\?\.closest\?\.\('button, a, summary'\)\) continue;/);
+});
+
+test('Report bug is not offered for input mistakes: a reserved hotkey or a rejected file', () => {
+  assert.match(html, /id="dictation-hotkey-capture-status"[^>]*data-officekit-no-bug-report/);
+  // The converter reports a 4xx (input rejected) without Report bug; only a 5xx is an app failure.
+  assert.match(html, /setGenericConverterStatus\(err\.detail \|\| 'Conversion failed\.[^']*', true, res\.status >= 500\)/);
+  for (const message of ['Choose a worksheet before converting this workbook.', 'That output is not available for this file. Select a supported format.']) {
+    assert.ok(html.includes(`setGenericConverterStatus('${message}', true, false)`), message);
+  }
 });

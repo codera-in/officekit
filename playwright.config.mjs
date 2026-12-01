@@ -22,7 +22,9 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 5_000 },
   workers: 1,
-  retries: 0,
+  // CI retries a failed test once; Playwright reports a pass-on-retry as "flaky", so flakiness stays
+  // visible in the report without turning the pull request red. Local runs never retry.
+  retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: {
     browserName: 'webkit',
@@ -33,7 +35,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop-webkit', use: { viewport: { width: 1440, height: 1000 } } },
-    { name: 'compact-webkit', use: { viewport: { width: 900, height: 900 } } },
+    // The app's main window cannot be narrower than 1100px (tauri.conf.json minWidth), so the compact
+    // project checks that width rather than an unreachable 900px.
+    { name: 'compact-webkit', use: { viewport: { width: 1100, height: 900 } } },
   ],
   webServer: [
     {

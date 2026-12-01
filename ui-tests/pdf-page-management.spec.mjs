@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { selectPdfNavTool } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 test.beforeEach(async ({ context, page }) => {
@@ -39,7 +40,7 @@ test('delete pages selects thumbnails, keeps one page, exports a new PDF and pre
     if (request.url().includes('/api/pdf/pages/delete')) requests.push(request);
   });
 
-  await page.locator('[data-pdf-tool="delete-pages"]').click();
+  await selectPdfNavTool(page, 'delete-pages');
   await page.locator('#pdf-workbench-file-input').setInputFiles(sourcePath);
   const thumbnails = page.locator('ol[aria-label="PDF page thumbnails"] > li');
   await expect(thumbnails).toHaveCount(3);
@@ -82,7 +83,7 @@ test('reorder controls submit a complete keyboard-operable order and download a 
     if (request.url().includes('/api/pdf/pages/reorder')) requests.push(request);
   });
 
-  await page.locator('[data-pdf-tool="reorder-pages"]').click();
+  await selectPdfNavTool(page, 'reorder-pages');
   await page.locator('#pdf-workbench-file-input').setInputFiles(sourcePath);
   const thumbnails = page.locator('ol[aria-label="PDF page thumbnails"] > li');
   await expect(thumbnails).toHaveCount(3);

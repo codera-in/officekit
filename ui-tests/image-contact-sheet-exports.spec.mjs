@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Contact Sheet paginates four images and validates PDF and PNG ZIP exports', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_contact_sheet"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_contact_sheet')).toBe(true);
   const previewAction = page.locator('#tab-image-tools [data-action=preview]');
   const saveAction = page.locator('#tab-image-tools [data-action=save]');
   await expect(previewAction).toBeDisabled();

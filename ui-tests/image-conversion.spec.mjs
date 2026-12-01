@@ -88,6 +88,7 @@ test('image converter creates a real WebP download from a selected local image',
   const actionDock = page.locator('#converter-action-dock');
   await expect(actionDock).toHaveCSS('position', 'fixed');
   await expect(page.locator('#convert-btn').locator('xpath=..')).toHaveAttribute('id', 'converter-action-controls');
+  const projectViewport = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.OfficeKitToolActions?.refresh());
   const dockDimensions = await page.evaluate(() => ({
@@ -98,8 +99,13 @@ test('image converter creates a real WebP download from a selected local image',
   }));
   expect(dockDimensions.page).toBeLessThanOrEqual(dockDimensions.viewport);
   expect(dockDimensions.dock).toBeLessThanOrEqual(dockDimensions.viewport);
-  expect(dockDimensions.button.height).toBeGreaterThanOrEqual(44);
+  // Bottom action bar buttons are 40px high at every width (DESIGN_SYSTEM.md version line: "Bottom action bar: fixed 64px
+  // on every tool ... up to three 168px by 40px buttons", owner-approved 2026-11-05).
+  expect(dockDimensions.button.height).toBe(40);
   expect(dockDimensions.button.right).toBeLessThanOrEqual(dockDimensions.viewport);
+  // The desktop window is at least 1100px wide (src-tauri/tauri.conf.json minWidth); the rest of the flow runs at the project size.
+  await page.setViewportSize(projectViewport);
+  await page.evaluate(() => window.OfficeKitToolActions?.refresh());
 
   await page.locator('#convert-btn').click();
   await expect(page.locator('#converter-status')).toHaveText('Conversion ready. Copy or download the output; your original file is unchanged.');
@@ -210,9 +216,11 @@ test('image converter reports malformed image input and restores the conversion 
   await expect(page.locator('#converter-status')).toContainText('Image ·');
   await page.locator('#format-options button', { hasText: /^webp$/i }).click();
   await page.locator('#convert-btn').click();
+  // A rejected file is the user's to fix, so it carries no "Report bug" link (approved 2026-12-01).
   await expect(page.locator('#converter-status')).toHaveText(
-    'The file or requested format cannot be converted. Check the input and try again.',
+    /^The file or requested format cannot be converted\. Check the input and try again\.$/,
   );
+  await expect(page.locator('#converter-status .officekit-bug-report-cta')).toHaveCount(0);
   await expect(page.locator('#convert-btn')).toBeEnabled();
 });
 
@@ -240,7 +248,8 @@ test('image resize sends a selected batch and downloads its ZIP while retaining 
     await expect(page.locator('#image-resize-action-dock')).toHaveCSS('position', 'fixed');
     await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.OfficeKitToolActions?.refresh());
-    await expect(page.locator('#image-resize-run')).toHaveCSS('min-height', '44px');
+    // Bar buttons stay 40px high at narrow widths too (DESIGN_SYSTEM.md: "up to three 168px by 40px buttons").
+    await expect(page.locator('#image-resize-run')).toHaveCSS('height', '40px');
     await page.setViewportSize({ width: 1280, height: 900 });
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#image-resize-input').click();

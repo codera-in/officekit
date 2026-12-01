@@ -26,7 +26,8 @@ test('every available screen shares control sizing and primary action color', as
   });
   const visited = new Set();
   const configuredViewport = page.viewportSize();
-  const viewportMatrix = [configuredViewport, { width: 390, height: 844 }];
+  // The app's minimum window is 1100px; the compact project already runs there, so it is not checked twice.
+  const viewportMatrix = configuredViewport.width === 1100 ? [configuredViewport] : [configuredViewport, { width: 1100, height: 844 }];
   const screens = [
     ...screenTabs.shellTabs.map(tab => ({ tab, label: `screen ${tab}` })),
     ...screenTabs.tools.map(({ id, tab }) => ({ id, tab, label: `tool ${id}` })),
@@ -80,8 +81,12 @@ test('every available screen shares control sizing and primary action color', as
             ...document.querySelectorAll('.ok-app > header button, #app-sidebar button'),
           ]
             .filter(visible)
+            // In-text links styled as links (`.ok-text-link`) are not buttons by the design system's count.
+            .filter(element => !element.matches('.ok-text-link'))
             .map(element => ({
               id: element.id,
+              // Bottom-bar buttons keep the bar's fixed 40px at every width.
+              docked: Boolean(element.closest('.ok-tool-action-source')),
               label: (element.innerText || element.getAttribute('aria-label') || '').trim().slice(0, 64),
               height: Math.round(element.getBoundingClientRect().height),
               minHeight: getComputedStyle(element).minHeight,
@@ -133,8 +138,11 @@ test('every available screen shares control sizing and primary action color', as
           expect(wrapper.height, `${screen.label}: search control wrapper`).toBe(targetHeight);
         }
         for (const button of measurements.buttons) {
-          expect(button.height, `${screen.label}: ${JSON.stringify(button)} minimum height`).toBeGreaterThanOrEqual(targetHeight);
-          if (button.lines === 1) expect(button.height, `${screen.label}: ${JSON.stringify(button)} one-line height`).toBe(targetHeight);
+          // DESIGN_SYSTEM.md: controls are 40px on desktop and at least 44px at 900px and below, except the
+          // bottom action bar, whose buttons are a fixed 168px by 40px at every width (1.9.17, approved 2026-11-05).
+          const buttonHeight = button.docked ? 40 : targetHeight;
+          expect(button.height, `${screen.label}: ${JSON.stringify(button)} minimum height`).toBeGreaterThanOrEqual(buttonHeight);
+          if (button.lines === 1) expect(button.height, `${screen.label}: ${JSON.stringify(button)} one-line height`).toBe(buttonHeight);
           if (button.primary && button.enabled) {
             expect(button.background, `${screen.label}: ${button.label} primary background`).toBe(measurements.accent);
             expect(button.foreground, `${screen.label}: ${button.label} primary text`).toBe(measurements.onAccent);

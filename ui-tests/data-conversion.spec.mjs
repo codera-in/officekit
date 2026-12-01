@@ -39,8 +39,8 @@ test.afterEach(() => {
 });
 
 async function openConverter(page) {
-  await page.locator('#tool-gallery-search').fill('Tabular file conversion');
-  await page.locator('[data-open-tool="data_converter"]').click();
+  // Tool search, not the gallery card: the card's text link is not shown at the compact width.
+  expect(await page.evaluate(id => selectSearchTool(id), 'data_converter')).toBe(true);
   await expect(page.locator('#tab-converter')).toBeVisible();
 }
 
@@ -125,9 +125,10 @@ test('data converter blocks spreadsheet-formula-shaped null markers before proce
   await page.locator('#converter-null-token').fill('  +cmd');
   await page.locator('#convert-btn').click();
 
-  await expect(page.locator('#converter-status')).toHaveText(
-    'Choose a null marker that does not begin with =, +, -, or @, even after whitespace.',
-  );
+  // The dock slot keeps the words (the shared error styling appends its Report bug action) and the error dialog shows them.
+  const message = 'Choose a null marker that does not begin with =, +, -, or @, even after whitespace.';
+  await expect(page.locator('#converter-status')).toContainText(message);
+  await expect(page.locator('#ok-error-text')).toHaveText(message);
   await expect(page.locator('#convert-btn')).toBeEnabled();
   expect(conversionRequests).toBe(0);
 });
@@ -145,9 +146,9 @@ test('data converter reports malformed CSV and restores the conversion control',
   await page.locator('#format-options button', { hasText: 'json' }).click();
   await page.locator('#convert-btn').click();
 
-  await expect(page.locator('#converter-status')).toHaveText(
-    'The file or requested format cannot be converted. Check the input and try again.',
-  );
+  const message = 'The file or requested format cannot be converted. Check the input and try again.';
+  await expect(page.locator('#converter-status')).toContainText(message);
+  await expect(page.locator('#ok-error-text')).toHaveText(message);
   await expect(page.locator('#convert-btn')).toBeEnabled();
 });
 
@@ -210,7 +211,9 @@ test('XLSX conversion stays disabled when worksheet lookup fails and retry recov
     buffer: Buffer.from('mock xlsx payload'),
   });
 
-  await expect(page.locator('#xlsx-sheet-status')).toHaveText('Could not read worksheet names. Retry or select the workbook again.');
+  // An inline error in the work area also carries the shared Report bug action.
+  await expect(page.locator('#xlsx-sheet-status')).toContainText('Could not read worksheet names. Retry or select the workbook again.');
+  await expect(page.locator('#xlsx-sheet-status').getByRole('button', { name: /^Report bug for: Could not read worksheet names/ })).toHaveCount(1);
   await expect(page.locator('#convert-btn')).toBeDisabled();
   await page.locator('#xlsx-sheet-retry').click();
   await expect(page.locator('#xlsx-sheet-status')).toHaveText('1 worksheet found. The first worksheet is selected by default.');

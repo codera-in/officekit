@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Image Collage preserves tile order, disables incomplete exports and matches preview pixels', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_collage"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_collage')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_collage-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const encoded = await page.evaluate(() => [
     ['#ffff00', '#ff0000', '#0000ff', '#00ff00'],

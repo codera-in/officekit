@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('EXIF Viewer hides GPS by default, allows explicit reveal and omits it again when hidden', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_exif_view"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_exif_view')).toBe(true);
   await page.screenshot({ path: path.join(evidence, `image_exif_view-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const base64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

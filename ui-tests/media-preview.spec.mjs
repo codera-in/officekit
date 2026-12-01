@@ -48,7 +48,7 @@ test('selected images show a thumbnail, pixel size and a larger preview; unsuppo
 
   const list = page.locator('#media-toolkit-file-list');
   await expect(list).toContainText('2.29 MiB · 4032 × 3024 px');
-  await expect(list).toContainText('0.79 MiB · 1920 × 1080 px');
+  await expect(list).toContainText('810.5 KiB · 1920 × 1080 px');
   await expect(list).toContainText('1.05 MiB · preview unavailable');
   await expect(list.locator('[data-preview-kind="image"][data-preview-status="none"]')).toContainText('JXL');
   await expect(list.locator('img')).toHaveCount(2);
@@ -95,7 +95,7 @@ test('video, audio and PDF rows get previews, locked and unknown files get a typ
   await expect(list).toContainText('48.16 MiB · 1920 × 1080 · 1:24');
   await expect(list).toContainText('6.39 MiB · 12:08');
   await expect(list).toContainText('1.10 MiB · 3 pages');
-  await expect(list).toContainText('0.09 MiB · password protected');
+  await expect(list).toContainText('87.9 KiB · password protected');
   await expect(list.locator('[data-preview-kind="video"] img')).toHaveCount(1);
   await expect(list.locator('[data-preview-kind="audio"] i')).toHaveCount(6);
   await expect(list.locator('[data-preview-kind="pdf"][data-preview-status="locked"]')).toContainText('LOCKED');

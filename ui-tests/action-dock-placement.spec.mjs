@@ -29,5 +29,7 @@ test('PDF task controls use the shared bottom action dock at desktop and compact
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
   expect(dimensions.dock).toBeLessThanOrEqual(dimensions.viewport);
   expect(dimensions.buttons.every(button => button.left >= 0 && button.right <= dimensions.viewport)).toBe(true);
-  expect(dimensions.buttons[0].height).toBeGreaterThanOrEqual(44);
+  // Bottom-bar buttons are a fixed 40px at every width (DESIGN_SYSTEM.md 1.9.17: "fixed 64px ... up to three
+  // 168px by 40px buttons", owner-approved 2026-11-05); the 44px compact minimum applies to work-area controls.
+  expect(dimensions.buttons[0].height).toBe(40);
 });

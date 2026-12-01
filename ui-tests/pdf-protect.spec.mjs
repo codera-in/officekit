@@ -45,6 +45,15 @@ test.beforeEach(async ({ context, page }) => {
   await expect(page.locator('#pdf-task-title')).toHaveText('Protect PDF');
 });
 
+// Errors from the bottom bar open the shared, modal error dialog (DESIGN_SYSTEM.md); it must be closed
+// before the next step, or the page behind it stays inert.
+async function closeErrorDialog(page, text) {
+  const dialog = page.locator('#ok-error-dialog[open]');
+  await expect(dialog.locator('#ok-error-text')).toContainText(text);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 async function inspectPdfPageCounts(page, name, bytes) {
   const response = await page.request.post('http://127.0.0.1:19873/api/pdf/page-counts', {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
@@ -193,6 +202,7 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
   await page.getByLabel('Known PDF password', { exact: true }).fill('incorrect password');
   await page.locator('#pdf-workbench-run').click();
   await expect(page.locator('#pdf-workbench-status')).toContainText('Incorrect password');
+  await closeErrorDialog(page, 'Incorrect password');
   await expect(page.locator('#pdf-workbench-download')).toBeHidden();
   await expect(page.getByRole('button', { name: /Report bug for:/ })).toHaveCount(0);
   await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
@@ -216,7 +226,8 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
   const unlockedDownload = page.waitForEvent('download');
   await clickPdfOutputDownload(page);
   const unlockedFile = await unlockedDownload;
-  expect(unlockedFile.suggestedFilename()).toBe('source_unlocked.pdf');
+  // Outputs are named <input name>_<action>.pdf; the input here is source_protected.pdf.
+  expect(unlockedFile.suggestedFilename()).toBe('source_protected_unlocked.pdf');
   const unlocked = await fs.readFile(await unlockedFile.path());
   expect(unlocked.subarray(0, 5).toString('ascii')).toBe('%PDF-');
   expect(await inspectPdfPageCounts(page, 'source_unlocked.pdf', unlocked)).toMatchObject({
@@ -232,7 +243,7 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
 test('PDF merge creates a real combined download from the selected files and preserves both inputs', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="merge"]').click();
+  await selectPdfNavTool(page, 'merge');
   await page.locator('#pdf-workbench-file-input').setInputFiles([
     { name: 'first.pdf', mimeType: 'application/pdf', buffer: source },
     { name: 'second.pdf', mimeType: 'application/pdf', buffer: source },
@@ -253,7 +264,7 @@ test('PDF merge creates a real combined download from the selected files and pre
   }).toBe(true);
   const mergeCopy = page.locator('#pdf-workbench-preview .officekit-result-actions button').first();
   await mergeCopy.click();
-  await expect(page.locator('.officekit-result-action-status[data-officekit-action-for="pdf_merge"]')).toContainText('Copied to clipboard');
+  await expect(page.locator('#pdf-workbench-preview .officekit-result-action-status')).toContainText('Copied to clipboard');
   await expect.poll(async () => {
     const mergedPreview = await page.locator('#pdf-workbench-preview').boundingBox();
     const mergeDock = await page.locator('#officekit-tool-actions').boundingBox();
@@ -277,7 +288,7 @@ test('PDF merge creates a real combined download from the selected files and pre
 test('PDF compression downloads a readable copy and reports the measured size change', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="compress"]').click();
+  await selectPdfNavTool(page, 'compress');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'statement.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -314,7 +325,7 @@ test('PDF compression downloads a readable copy and reports the measured size ch
 test('PDF metadata removal downloads a readable copy without the source title', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="metadata"]').click();
+  await selectPdfNavTool(page, 'metadata');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'private.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -342,7 +353,7 @@ test('PDF metadata removal downloads a readable copy without the source title', 
 test('PDF pages-to-images reads the real page-count header and downloads ordered images', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const source = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="images"]').click();
+  await selectPdfNavTool(page, 'images');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'statement.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -370,7 +381,7 @@ test('PDF pages-to-JPEG passes selected DPI and quality into a readable ZIP down
     if (request.url().includes('/api/pdf/images')) requests.push(request);
   });
 
-  await page.locator('[data-pdf-tool="images"]').click();
+  await selectPdfNavTool(page, 'images');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'statement.pdf', mimeType: 'application/pdf', buffer: source,
   });
@@ -400,7 +411,7 @@ test('PDF pages-to-JPEG passes selected DPI and quality into a readable ZIP down
 test('PDF grouped split downloads a ZIP with the named page groups and valid PDFs', async ({ page }) => {
   const sourcePath = new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url);
   const original = await fs.readFile(sourcePath);
-  await page.locator('[data-pdf-tool="merge"]').click();
+  await selectPdfNavTool(page, 'merge');
   await page.locator('#pdf-workbench-file-input').setInputFiles([
     { name: 'first-page.pdf', mimeType: 'application/pdf', buffer: original },
     { name: 'second-page.pdf', mimeType: 'application/pdf', buffer: original },
@@ -417,7 +428,7 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
   page.on('request', request => {
     if (request.url().includes('/api/pdf/split/groups')) splitRequests.push(request);
   });
-  await page.locator('[data-pdf-tool="split"]').click();
+  await selectPdfNavTool(page, 'split');
   await page.locator('#pdf-workbench-file-input').setInputFiles({
     name: 'two-pages.pdf', mimeType: 'application/pdf', buffer: twoPages,
   });
@@ -443,6 +454,7 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
   await page.locator('#pdf-workbench-run').focus();
   await page.locator('#pdf-workbench-run').press('Enter');
   await expect(page.locator('#pdf-workbench-status')).toContainText('A page cannot be repeated');
+  await closeErrorDialog(page, 'A page cannot be repeated');
   expect(splitRequests).toHaveLength(0);
 
   await page.locator('#pdf-split-group-ranges-2').fill('2');

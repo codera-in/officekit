@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Compare Images explains size mismatch, recovers by scaling, and saves the full difference PNG', async ({ page }, testInfo) => {
-  await page.locator('[data-image-tool-link="image_compare"]').click();
+  expect(await page.evaluate(id => selectSearchTool(id), 'image_compare')).toBe(true);
   await expect(page.locator('#tab-image-tools')).toBeVisible();
   await page.screenshot({ path: path.join(evidence, `image_compare-current-source-empty-${testInfo.project.name}-20261103.png`), fullPage: true });
   const generated = await page.evaluate(() => {
@@ -31,8 +31,12 @@ test('Compare Images explains size mismatch, recovers by scaling, and saves the 
   await page.locator('#tab-image-tools input[type=file][data-slot=a]').setInputFiles({ name: 'before.png', mimeType: 'image/png', buffer: Buffer.from(generated.a, 'base64') });
   await page.locator('#tab-image-tools input[type=file][data-slot=b]').setInputFiles({ name: 'after.png', mimeType: 'image/png', buffer: Buffer.from(generated.b, 'base64') });
   const result = page.locator('#tab-image-tools [data-role=compare-result]');
-  await expect(result).toContainText('The images are different sizes.');
-  await expect(result).toContainText('No pixel difference was computed.');
+  // The mismatch notice replaces the visual; the result area only waits, with Save disabled.
+  const visual = page.locator('#tab-image-tools [data-role=compare-visual]');
+  await expect(visual).toContainText('The images are different sizes.');
+  await expect(visual).toContainText('A is 2 × 2 and B is 4 × 4. No pixel difference was computed.');
+  await expect(visual).not.toContainText(/\d+(?:\.\d+)?%/);
+  await expect(result).toHaveText(/^\s*Waiting for a choice\./);
   await expect(result).not.toContainText(/\d+(?:\.\d+)?%/);
   await expect(page.getByRole('button', { name: 'Scale B to A' })).toBeVisible();
   await expect(page.locator('#tab-image-tools [data-role=threshold-control]')).toBeHidden();
@@ -40,7 +44,8 @@ test('Compare Images explains size mismatch, recovers by scaling, and saves the 
   await page.screenshot({ path: path.join(evidence, `image_compare-current-source-mismatch-${testInfo.project.name}-20261103.png`), fullPage: true });
 
   await page.getByRole('button', { name: 'Scale B to A' }).click();
-  await expect(result).toContainText('No pixel differed by more than 0 at 2 × 2.');
+  // The threshold slider starts at 8 per channel (state.threshold in assets/officekit-slice-image.js).
+  await expect(result).toContainText('No pixel differed by more than 8 at 2 × 2.');
   await page.getByRole('tab', { name: 'Overlay' }).click();
   const opacity = page.locator('#tab-image-tools [data-param=overlay-opacity]');
   await expect(opacity).toBeVisible();

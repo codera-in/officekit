@@ -34,13 +34,18 @@ test('the merged Activity destination opens from the sidebar', async ({ context,
   await expect(page.locator('[data-sidebar-tab="activity"]')).toHaveAttribute('aria-current', 'page');
 });
 
-test('startup never requests a release scope and shows no private-beta marker', async ({ context, page }) => {
+// The release-profile check is kept on purpose (PR #146, "keeping the release-profile gating"; DESIGN_SYSTEM.md 1.9.18),
+// so startup may read /api/release, but a build whose profile is not private-beta shows no private-beta marker.
+test('startup reads the release profile and shows no private-beta marker outside a private-beta build', async ({ context, page }) => {
   const observed = [];
   await routeApi(context, observed);
   await page.goto('/');
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
-  expect(observed).not.toContain('/api/release');
-  await expect(page.locator('#release-profile-badge')).toHaveCount(0);
-  await expect(page.locator('body')).not.toContainText('Private beta');
+  expect(observed).toContain('/api/release');
+  await expect.poll(() => page.evaluate(() => officekitReleaseProfileState)).toBe('ready');
+  expect(await page.evaluate(() => officekitReleaseProfile.profile)).not.toBe('private-beta');
+  await expect(page.locator('#release-profile-badge')).toBeHidden();
+  await expect(page).not.toHaveTitle(/Private beta/);
+  await expect(page.locator('#announcement-banner-text')).not.toContainText('Private beta');
   await expect(page.locator('#dictation-audio-media-button')).not.toHaveClass(/\bhidden\b/);
 });

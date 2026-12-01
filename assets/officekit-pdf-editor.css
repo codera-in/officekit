@@ -31,6 +31,11 @@
 .ok-pdf-dock { position:static; box-shadow:none; }
 .ok-pdf-file-link { color:var(--ok-accent); text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 .ok-pdf-file-link[aria-disabled=true] { opacity:.5; cursor:default; }
+/* Shown only while something is selected; a text link, so it is not a counted button. */
+.ok-pdf-delete-link { background:none; border:0; padding:0; min-height:0; color:var(--ok-error); font-weight:600; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.ok-pdf-delete-link[hidden] { display:none; }
+.ok-pdf-delete-link:disabled { opacity:.5; cursor:default; }
+.ok-pdf-delete-link:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
 .ok-pdf-muted { color:var(--ok-muted); font-size:var(--ok-text-sm); }
 .ok-pdf-ocr-region { border-top:1px solid var(--ok-line); padding-top:var(--ok-space-3); }
 .ok-pdf-thumbnails { padding:var(--ok-space-2); }

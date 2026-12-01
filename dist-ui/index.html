@@ -2955,7 +2955,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         <p class="mt-1 text-xs text-slate-500">Saved on this Mac. Left Option is the default because Fn events vary by keyboard. Change it here any time.</p>
                         <div id="dictation-custom-hotkey-controls" class="hidden mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
                             <button type="button" id="dictation-hotkey-record" data-officekit-click="beginDictationHotkeyCapture()" class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 btn btn-outline">Record shortcut</button>
-                            <p id="dictation-hotkey-capture-status" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600">Use a modifier with a key, or F13–F20 alone. Choose a chord that will not type text or trigger another app shortcut; macOS passes the keys through.</p>
+                            <p id="dictation-hotkey-capture-status" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600" data-officekit-no-bug-report>Use a modifier with a key, or F13–F20 alone. Choose a chord that will not type text or trigger another app shortcut; macOS passes the keys through.</p>
                         </div>
                     </div>
                     <div data-audio-view="voice" class="mt-4 flex flex-wrap items-center gap-3">
@@ -4733,6 +4733,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             pdfLastReport = null;
             if (activePdfTool === 'split') document.getElementById('pdf-split-group-add')?.removeAttribute('hidden');
             document.getElementById('pdf-workbench-download').classList.add('hidden');
+            // The cleared output's Copy / Download row must go with it, or the bar keeps offering the old file.
+            document.querySelectorAll('#pdf-workbench-preview > .officekit-result-actions').forEach(row => row.remove());
             applyPdfDock();
             const textPreview = document.getElementById('pdf-text-preview');
             if (textPreview) { textPreview.textContent = ''; textPreview.classList.add('hidden'); }
@@ -5122,7 +5124,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 nameLabel.appendChild(nameInput);
                 const rangeLabel = document.createElement('label'); rangeLabel.className = 'col-start-1 grid min-w-0 gap-1 text-xs font-semibold text-slate-600 sm:col-auto'; rangeLabel.htmlFor = `pdf-split-group-ranges-${group.id}`; rangeLabel.textContent = 'Pages';
                 const rangeInput = document.createElement('input'); rangeInput.type = 'text'; rangeInput.id = rangeLabel.htmlFor; rangeInput.maxLength = 4096; rangeInput.placeholder = 'For example: 1-3, 5'; rangeInput.value = group.pageRanges; rangeInput.className = 'min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800'; rangeInput.setAttribute('aria-describedby', 'pdf-split-group-help');
-                rangeInput.addEventListener('input', () => { group.pageRanges = rangeInput.value; clearPdfWorkbenchOutput(); renderPdfPreview(); });
+                rangeInput.addEventListener('input', () => { group.pageRanges = rangeInput.value; clearPdfWorkbenchOutput(); renderPdfPreview(); syncPdfWorkbenchRun(); });
                 rangeLabel.appendChild(rangeInput);
                 const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.className = 'col-start-2 row-start-1 row-span-2 h-10 w-10 self-center rounded-lg border border-slate-300 bg-white text-lg text-slate-700 hover:border-rose-300 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50 sm:col-auto sm:row-auto sm:row-span-1'; remove.disabled = pdfSplitGroups.length <= 2; remove.setAttribute('aria-label', `Remove ${group.name || 'page'} group`);
                 remove.addEventListener('click', () => { if (pdfSplitGroups.length <= 2) return; pdfSplitGroups = pdfSplitGroups.filter(item => item.id !== group.id); clearPdfWorkbenchOutput(); renderPdfOptions(); renderPdfPreview(); });
@@ -5187,6 +5189,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const remove = document.createElement('button'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove ${file.name}`); remove.className = 'rounded-md px-2 py-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700'; remove.textContent = '×';
                 remove.addEventListener('click', () => { clearPdfWorkbenchOutput(); pdfSelectedFiles.splice(index, 1); resetPdfPageManagement(); renderPdfSelection(); renderPdfOptions(); renderPdfPreview(); if (isPdfPageManagementTool() && pdfSelectedFiles.length === 1) void initializePdfPageManagement(); }); row.appendChild(remove); container.appendChild(row);
             });
+            syncPdfWorkbenchRun();
+        }
+
+        // Typing split page ranges changes whether the task can run, so this runs on those edits too.
+        function syncPdfWorkbenchRun() {
             const pageManagementBlocked = isPdfPageManagementTool() && (!pdfPageCount || pdfPageLoading || Boolean(pdfPageLoadError) || (activePdfTool === 'delete-pages' && (!pdfDeletedPages.size || pdfDeletedPages.size >= pdfPageCount)));
             const protectPasswordValid = activePdfTool !== 'protect' || updatePdfProtectPasswordState();
             const unlockPasswordValid = activePdfTool !== 'unlock' || updatePdfUnlockPasswordState();
@@ -10980,6 +10987,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             result.classList.add('hidden');
             document.getElementById('meeting-notes-empty-state')?.classList.toggle('hidden', window.officekitAudioToolView !== 'meeting');
             syncMeetingNotesActions();
+            // A typed or edited transcript decides whether Generate meeting notes is offered.
+            syncMeetingNotesActionState();
             if (hadVisibleResult || hadPendingRequest) {
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Transcript changed. Generate meeting notes again to refresh this result.' });
             }
@@ -11987,11 +11996,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return { kind: 'unsupported', targets: [] };
         }
 
-        function setGenericConverterStatus(message, isError = false) {
+        // reportBug is false for a mistake in the input (the user fixes it), true for an app failure.
+        function setGenericConverterStatus(message, isError = false, reportBug = isError) {
             const status = document.getElementById('converter-status');
             if (!status) return;
+            if (isError && !reportBug) status.setAttribute('data-officekit-no-bug-report', '');
+            else status.removeAttribute('data-officekit-no-bug-report');
             officekitOutcome.show(status, { state: isError ? 'error' : 'info', text: message });
-            if (isError && message && typeof officekitAttachBugReportButton === 'function') {
+            if (isError && reportBug && message && typeof officekitAttachBugReportButton === 'function') {
                 officekitAttachBugReportButton(status, message);
             }
         }
@@ -12935,7 +12947,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_converter') && plan.kind !== 'image') {
                 zipPanel.classList.add('hidden');
                 document.getElementById('converter-action-dock').classList.remove('hidden');
-                setGenericConverterStatus('This beta includes image conversion only. Choose a supported image file.', true);
+                setGenericConverterStatus('This beta includes image conversion only. Choose a supported image file.', true, false);
                 return;
             }
             if (plan.kind === 'archive') {
@@ -12952,7 +12964,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             zipPanel.classList.add('hidden');
             if (plan.kind === 'unsupported') {
                 document.getElementById('converter-action-dock').classList.remove('hidden');
-                setGenericConverterStatus('This file type is not supported. Choose an image or tabular file, or a ZIP archive.', true);
+                setGenericConverterStatus('This file type is not supported. Choose an image or tabular file, or a ZIP archive.', true, false);
                 return;
             }
             selectedGenericFile = file;
@@ -13056,19 +13068,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const requestSequence = ++genericConversionRequestSequence;
             const plan = officekitGetConversionPlan(submittedFile.name);
             if (!plan.targets.includes(submittedTargetFormat)) {
-                setGenericConverterStatus('That output is not available for this file. Select a supported format.', true);
+                setGenericConverterStatus('That output is not available for this file. Select a supported format.', true, false);
                 return;
             }
             const nullMarkerEnabled = converterNullTokenEnabled.checked;
             const nullMarker = converterNullTokenInput.value;
             if (nullMarkerEnabled && (!nullMarker || nullMarker.length > 64 || /[\u0000-\u001f\u007f]/.test(nullMarker))) {
-                setGenericConverterStatus('Enter a non-empty null marker of at most 64 characters, without line breaks or control characters.', true);
+                setGenericConverterStatus('Enter a non-empty null marker of at most 64 characters, without line breaks or control characters.', true, false);
                 converterNullTokenInput.focus();
                 return;
             }
             const spreadsheetMarker = nullMarker.trimStart().replace(/^\p{Cf}+/u, '');
             if (nullMarkerEnabled && /^[=+\-@]/u.test(spreadsheetMarker) && spreadsheetMarker !== '-') {
-                setGenericConverterStatus('Choose a null marker that does not begin with =, +, -, or @, even after whitespace.', true);
+                setGenericConverterStatus('Choose a null marker that does not begin with =, +, -, or @, even after whitespace.', true, false);
                 converterNullTokenInput.focus();
                 return;
             }
@@ -13078,7 +13090,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             formData.append('target_format', submittedTargetFormat);
             if (submittedFile.name.toLowerCase().endsWith('.xlsx')) {
                 if (!selectedXlsxSheetName || !selectedXlsxSheetNames.includes(selectedXlsxSheetName)) {
-                    setGenericConverterStatus('Choose a worksheet before converting this workbook.', true);
+                    setGenericConverterStatus('Choose a worksheet before converting this workbook.', true, false);
                     return;
                 }
                 formData.append('sheet_name', selectedXlsxSheetName);
@@ -13103,7 +13115,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     if (requestSequence !== genericConversionRequestSequence || selectedGenericFile !== submittedFile || selectedTargetFormat !== submittedTargetFormat) return;
-                    setGenericConverterStatus(err.detail || 'Conversion failed. Check the file and try another supported format.', true);
+                    // A 4xx is the input being rejected (unreadable file, unsupported format); only a 5xx is an app failure.
+                    setGenericConverterStatus(err.detail || 'Conversion failed. Check the file and try another supported format.', true, res.status >= 500);
                     return;
                 }
                 const blob = await res.blob();
@@ -13462,7 +13475,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function officekitShowCalculatorError(container, error, options = {}) {
             const actions = container.querySelector('.officekit-result-actions');
-            officekitDisableCalculationActions(container);
+            window.officekitDisableCalculationActions?.(container);
             if (options.hideActions) actions?.remove();
             container.classList.remove('hidden');
             container.setAttribute('role', options.role || 'alert');
