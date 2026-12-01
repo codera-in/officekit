@@ -314,6 +314,29 @@
 .ok-app button { box-sizing: border-box; min-height: var(--ok-control-height); min-width: var(--ok-control-height); padding-block: var(--ok-control-padding-y); line-height: 1.25; }
 .ok-app .btn { height: auto; min-height: 40px; text-transform: none; }
 .ok-icon-label-button { gap: 8px; }
+/* Help & feedback tabs and My reports (approved mock support-my-reports, 2026-12-01). */
+.ok-support-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ok-line, #e2e8f0); }
+.ok-support-tabs [role="tab"] { border: 0; background: none; padding: 8px 12px; margin-bottom: -1px; font-size: 12px; font-weight: 600; color: var(--ok-muted, #64748b); border-bottom: 2px solid transparent; cursor: pointer; }
+.ok-support-tabs [role="tab"][aria-selected="true"] { color: var(--ok-accent, #4f46e5); border-bottom-color: var(--ok-accent, #4f46e5); }
+.ok-support-tabs [role="tab"]:focus-visible { outline: 2px solid var(--ok-focus, #4f46e5); outline-offset: 2px; }
+.ok-support-count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--ok-surface-muted, #f1f5f9); color: var(--ok-muted, #64748b); font-size: 11px; text-align: center; }
+.ok-support-count[hidden] { display: none; }
+.ok-support-reports { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow: auto; }
+.ok-support-reports[hidden] { display: none; }
+.ok-support-reports li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 2px; border-bottom: 1px solid var(--ok-line, #e2e8f0); font-size: 13px; }
+.ok-support-report-title { grid-column: 1; grid-row: 1; font-weight: 600; overflow-wrap: anywhere; }
+.ok-support-report-meta { grid-column: 1; grid-row: 2; color: var(--ok-muted, #64748b); font-size: 12px; }
+.ok-support-ref { font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+.ok-support-pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.ok-support-pill.is-received { background: var(--ok-info-wash, #eff6ff); color: var(--ok-info, #1d4ed8); }
+.ok-support-pill.is-fixed { background: var(--ok-success-wash, #ecfdf5); color: var(--ok-success, #047857); }
+.ok-support-empty { padding: 28px 10px; text-align: center; color: var(--ok-muted, #64748b); font-size: 13px; }
+.ok-support-empty[hidden] { display: none; }
+.ok-support-empty .ok-text-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--ok-accent, #4f46e5); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.ok-support-empty b { display: block; margin-bottom: 4px; color: var(--ok-text, #0f172a); font-size: 14px; }
+.ok-support-reports-status:empty { display: none; }
+.ok-support-reports-status, .ok-support-reports-hint { margin: 8px 0 0; color: var(--ok-muted, #64748b); font-size: 12px; }
+#support-panel-reports[hidden], #support-panel-new[hidden], #support-send[hidden] { display: none; }
 /* Font Awesome 7 sets icon width to var(--fa-width, 1.25em) (20px here) after this rule loads; pin it to 16px. */
 .ok-button-icon { --fa-width: 16px; display: inline-block; width: 16px; min-width: 16px; height: 16px; flex: none; margin: 0; font-size: 16px; line-height: 1; text-align: center; pointer-events: none; }
 .ok-app :is(.input,.select) { height: auto; min-height: 40px; }

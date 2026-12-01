@@ -1053,7 +1053,7 @@ async fn support_ticket_submit(
         let info = support_device_info(&data_dir);
         let mut api = support_ticket::HttpSupportApi::new()
             .map_err(|error| error.public_message().to_string())?;
-        support_ticket::submit_ticket(&draft, &info, &mut api, &data_dir)
+        support_ticket::submit_ticket(&draft, &info, &mut api, &data_dir, unix_now().unwrap_or(0))
             .map_err(|error| error.public_message().to_string())
     })
     .await
@@ -1076,7 +1076,11 @@ async fn support_ticket_updates(
     tauri::async_runtime::spawn_blocking(move || {
         let mut api = support_ticket::HttpSupportApi::new()
             .map_err(|error| error.public_message().to_string())?;
-        Ok(support_ticket::collect_updates(&mut api, &data_dir))
+        Ok(support_ticket::collect_updates(
+            &mut api,
+            &data_dir,
+            unix_now().unwrap_or(0),
+        ))
     })
     .await
     .map_err(|_| {
@@ -1084,6 +1088,28 @@ async fn support_ticket_updates(
             .public_message()
             .to_string()
     })?
+}
+
+/// My reports in Help & feedback: the reports sent from this Mac, newest first, with each status
+/// checked when the service can be reached. A fixed report is dropped 10 days after the fix is found.
+#[tauri::command]
+async fn support_ticket_list(
+    app: tauri::AppHandle,
+) -> Result<Vec<support_ticket::ReportSummary>, String> {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "OfficeKit could not find its data folder".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut api = support_ticket::HttpSupportApi::new().ok();
+        support_ticket::list_reports(api.as_mut(), &data_dir, unix_now().unwrap_or(0))
+    })
+    .await
+    .map_err(|_| {
+        support_ticket::SupportError::Unavailable
+            .public_message()
+            .to_string()
+    })
 }
 
 struct DictationRuntime(Mutex<DictationRuntimeState>);
@@ -6179,6 +6205,7 @@ pub fn run() {
                 license_deactivate,
                 support_ticket_submit,
                 support_ticket_updates,
+                support_ticket_list,
                 license_state,
                 dictation_model_status,
                 dictation_model_inventory,
@@ -6324,6 +6351,7 @@ pub fn run() {
                 license_deactivate,
                 support_ticket_submit,
                 support_ticket_updates,
+                support_ticket_list,
                 license_state,
                 screenshot_shortcut_configure,
                 screenshot_capture,

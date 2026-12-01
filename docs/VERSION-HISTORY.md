@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-01 | API-CONTRACT.md | 1.101.0 → 1.102.0 | Native `support_ticket_list` for My reports; the support ledger keeps title, type, sent time and fix time. |
+| 2026-12-01 | DESIGN_SYSTEM.md | 1.9.30 → 1.9.31 | Help & feedback New report / My reports tabs; fixed reports leave the list after 10 days (approved mock `support-my-reports`). |
 | 2026-12-01 | DESIGN_SYSTEM.md | 1.9.29 → 1.9.30 | Report bug only on app failures; PDF Editor Delete selected as a text link while something is selected; 16px action icons; 40px File Hash toggle; main-window UI checks at 1100px (approved mock `ui-suite-decisions`). |
 | 2026-11-30 | docs/TESTING.md | 1.12.427 → 1.12.428 | The whole Playwright suite runs in CI in 5 shards on every pull request, push to main and daily; the test entitlement renews during long runs. |
 | 2026-11-30 | API-CONTRACT.md | 1.100.1 → 1.101.0 | Reminder companion click areas: `ergonomics_companion_hit_areas` (companion only, Paid) reports up to eight rectangles so clicks pass through the transparent area, 2026-11-30. |

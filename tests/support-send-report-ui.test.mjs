@@ -56,7 +56,8 @@ test('the dialog sends reports, says what is sent and no longer offers local dra
 });
 
 test('the dialog stays within the three-button limit', () => {
-  const buttons = modal.match(/<button\b/g) ?? [];
+  // Tabs and in-text links are not counted (AGENTS.md Button Limit).
+  const buttons = (modal.match(/<button\b[^>]*>/g) ?? []).filter(tag => !/role="tab"|ok-text-link/.test(tag));
   assert.ok(buttons.length <= 3, `support dialog shows ${buttons.length} buttons`);
 });
 
@@ -80,7 +81,11 @@ test('a report is sent through the native command with only the typed text', asy
 
 test('a testimonial carries its display name and explicit permission', async () => {
   let args;
-  const { context, values } = makeContext(async (_command, value) => { args = value; return 'OK-13'; });
+  const { context, values } = makeContext(async (command, value) => {
+    if (command !== 'support_ticket_submit') return [];
+    args = value;
+    return 'OK-13';
+  });
   values['ticket-type'].value = 'testimonial';
   values['ticket-title'].value = 'Helpful';
   values['ticket-desc'].value = 'It saved me time.';
@@ -135,4 +140,50 @@ test('a fix is announced in the app with its version', async () => {
     await quiet.context.checkSupportTicketUpdates();
     assert.deepEqual(quiet.toasts, []);
   }
+});
+
+test('My reports is a tab of the dialog, loads on open and never renders a title as HTML', () => {
+  assert.match(modal, /role="tablist"/);
+  assert.match(modal, /id="support-tab-reports"[^>]*role="tab"|role="tab"[^>]*id="support-tab-reports"/);
+  assert.match(modal, /A fixed report leaves the list 10 days after the fix is found/);
+  assert.doesNotMatch(modal, /Refresh/, 'the list loads on open; no Refresh button');
+  assert.match(html, /'closeSupportModal', 'showSupportTab'/, 'the tab action is on the delegated-action allowlist');
+  const open = html.match(/function openSupportModal\(\) \{[\s\S]*?\n        \}/)?.[0] ?? '';
+  assert.match(open, /void loadSupportReports\(\);/);
+  const render = html.match(/function renderSupportReports\(reports\) \{[\s\S]*?\n        \}/)?.[0] ?? '';
+  assert.match(render, /title\.textContent = report\.title/);
+  assert.doesNotMatch(render, /innerHTML/);
+});
+
+test('My reports shows the saved list, a status message while checking, and the reason when it cannot load', async () => {
+  const list = { children: [], hidden: false, replaceChildren() { this.children = []; }, append(row) { this.children.push(row); } };
+  const status = { textContent: '' };
+  const count = { hidden: true, textContent: '' };
+  const empty = { hidden: false };
+  const makeNode = () => ({ className: '', textContent: '', parts: [], append(...items) { this.parts.push(...items); } });
+  const reports = [
+    { ticketId: 'OK-AAAAAAAAAA', title: 'Merge stops', kind: 'bug', sentAt: 1_796_000_000, status: 'fixed', fixedIn: '1.0.136', removeAfter: 1_797_000_000 },
+    { ticketId: 'OK-BBBBBBBBBB', title: '', kind: '', sentAt: null, status: 'received', fixedIn: null, removeAfter: null },
+  ];
+  const { context } = makeContext(async command => {
+    assert.equal(command, 'support_ticket_list');
+    return reports;
+  });
+  context.document.getElementById = id => ({ 'support-reports-list': list, 'support-reports-status': status, 'support-reports-count': count, 'support-reports-empty': empty })[id] ?? null;
+  context.document.createElement = () => makeNode();
+  await context.loadSupportReports();
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].parts[0].textContent, 'Merge stops');
+  assert.equal(list.children[0].parts[1].textContent, 'Fixed in 1.0.136');
+  assert.equal(list.children[1].parts[0].textContent, 'Report OK-BBBBBBBBBB');
+  assert.match(list.children[1].parts[2].parts[0], /^Sent before this list existed/);
+  assert.equal(count.textContent, '2');
+  assert.equal(count.hidden, false);
+  assert.equal(empty.hidden, true);
+  assert.equal(status.textContent, '');
+
+  const failing = makeContext(async () => { throw 'OfficeKit support is temporarily unavailable.'; });
+  failing.context.document.getElementById = id => ({ 'support-reports-status': status })[id] ?? null;
+  await failing.context.loadSupportReports();
+  assert.equal(status.textContent, 'OfficeKit support is temporarily unavailable.');
 });

@@ -654,6 +654,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Hosted support reports: a locked or expired Mac must still be able to ask for help.
     ("support_ticket_submit", Exempt),
     ("support_ticket_updates", Exempt),
+    ("support_ticket_list", Exempt),
     // The "closed unexpectedly" notice offers that same report, so it is open to a locked Mac too.
     ("crash_notice_pending", Exempt),
     ("crash_notice_dismiss", Exempt),
@@ -2024,6 +2025,7 @@ mod tests {
                 "license_deactivate",
                 "support_ticket_submit",
                 "support_ticket_updates",
+                "support_ticket_list",
                 "license_state",
                 "check_backend_status",
                 "officekit_api_token",
@@ -2058,6 +2060,7 @@ mod tests {
             "license_deactivate",
             "support_ticket_submit",
             "support_ticket_updates",
+            "support_ticket_list",
             "license_status",
             "license_state",
             "launcher_recent_tools",
