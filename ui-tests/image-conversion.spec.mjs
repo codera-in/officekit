@@ -216,10 +216,11 @@ test('image converter reports malformed image input and restores the conversion 
   await expect(page.locator('#converter-status')).toContainText('Image ·');
   await page.locator('#format-options button', { hasText: /^webp$/i }).click();
   await page.locator('#convert-btn').click();
-  // The message is followed by the shared "Report bug" link that every unexplained error carries.
+  // A rejected file is the user's to fix, so it carries no "Report bug" link (approved 2026-12-01).
   await expect(page.locator('#converter-status')).toHaveText(
-    /^The file or requested format cannot be converted\. Check the input and try again\.(?: Report bug)?$/,
+    /^The file or requested format cannot be converted\. Check the input and try again\.$/,
   );
+  await expect(page.locator('#converter-status .officekit-bug-report-cta')).toHaveCount(0);
   await expect(page.locator('#convert-btn')).toBeEnabled();
 });
 

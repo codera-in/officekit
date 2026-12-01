@@ -85,3 +85,13 @@ test('PDF editor reports the document ready once the page preview shows, without
   assert.doesNotMatch(render,/await thumbnails\(\)/,'a stalled thumbnail must not hold the status at Opening PDF…');
   assert.match(render,/void thumbnails\(\)/);
 });
+
+test('PDF editor shows Delete selected as a text link only while something is selected',()=>{
+  const source=readFileSync(new URL('../assets/officekit-pdf-editor.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../assets/officekit-pdf-editor.css',import.meta.url),'utf8');
+  assert.doesNotMatch(source,/button\('Delete selected'/,'a counted button would put the screen over three');
+  assert.match(source,/ui\.remove=node\('button','Delete selected','ok-text-link ok-pdf-delete-link'\)/);
+  assert.match(source,/ui\.remove\.hidden=!state\.selected;ui\.remove\.disabled=state\.busy;/);
+  assert.match(css,/\.ok-pdf-delete-link\[hidden\]\s*\{\s*display:none;\s*\}/);
+  assert.match(css,/\.ok-pdf-delete-link\s*\{[^}]*color:var\(--ok-error\)/);
+});

@@ -52,7 +52,7 @@
 .ok-selection-hint { color: var(--ok-muted); }
 .ok-selection-links { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 8px; }
 .ok-hash-algorithm { display: inline-flex; border: 1px solid var(--ok-line); border-radius: 8px; overflow: hidden; }
-.ok-file-panel .ok-hash-algorithm button { margin: 0; min-height: 36px; padding: 0 16px; border: 0; border-radius: 0; background: var(--ok-surface-raised); color: var(--ok-text); font-weight: 500; cursor: pointer; }
+.ok-file-panel .ok-hash-algorithm button { margin: 0; min-height: 40px; padding: 0 16px; border: 0; border-radius: 0; background: var(--ok-surface-raised); color: var(--ok-text); font-weight: 500; cursor: pointer; }
 .ok-file-panel .ok-hash-algorithm button[aria-pressed="true"] { background: var(--ok-accent); color: var(--ok-on-accent); font-weight: 700; }
 .ok-file-panel p.ok-hash-hint { margin: 8px 0 0; color: var(--ok-muted); font-size: 12px; }
 .ok-image-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; }

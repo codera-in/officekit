@@ -194,6 +194,7 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
   await expect(page.locator('#dictation-hotkey-capture-status')).toHaveText('Add a modifier key, or use F13–F20 alone to avoid starting dictation while typing.');
   await page.keyboard.press('Meta+q');
   await expect(page.locator('#dictation-hotkey-capture-status')).toContainText('That combination is reserved by macOS. Choose another key combination.');
+  await expect(page.locator('#dictation-hotkey-capture-status .officekit-bug-report-cta')).toHaveCount(0);
   await page.keyboard.press('Control+Shift+D');
   await expect(page.locator('#dictation-hotkey-capture-status')).toHaveText('Current shortcut: Control + Shift + D. Use a modifier with a key, or F13–F20 alone.');
   expect(await page.evaluate(() => window.localStorage.getItem('officekit.dictation.hotkey'))).toBe('custom');

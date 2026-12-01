@@ -314,7 +314,8 @@
 .ok-app button { box-sizing: border-box; min-height: var(--ok-control-height); min-width: var(--ok-control-height); padding-block: var(--ok-control-padding-y); line-height: 1.25; }
 .ok-app .btn { height: auto; min-height: 40px; text-transform: none; }
 .ok-icon-label-button { gap: 8px; }
-.ok-button-icon { display: inline-block; width: 16px; min-width: 16px; height: 16px; flex: none; margin: 0; font-size: 16px; line-height: 1; text-align: center; pointer-events: none; }
+/* Font Awesome 7 sets icon width to var(--fa-width, 1.25em) (20px here) after this rule loads; pin it to 16px. */
+.ok-button-icon { --fa-width: 16px; display: inline-block; width: 16px; min-width: 16px; height: 16px; flex: none; margin: 0; font-size: 16px; line-height: 1; text-align: center; pointer-events: none; }
 .ok-app :is(.input,.select) { height: auto; min-height: 40px; }
 #app-main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), select) { box-sizing: border-box; height: var(--ok-control-height); min-height: var(--ok-control-height); }
 #app-main textarea { box-sizing: border-box; min-height: var(--ok-textarea-min-height); }
