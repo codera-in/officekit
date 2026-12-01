@@ -760,9 +760,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// The popover height for a drawer: the list's full height, capped to the visible area of the screen
     /// the menu bar item is on. Past the cap the drawer scrolls (see `wrapDrawer`).
     private func drawerHeight(for view: NSView) -> CGFloat {
-        let natural = (view as? NSScrollView)?.documentView?.fittingSize.height ?? view.fittingSize.height
-        let visible = (item?.button?.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? natural
-        return desktopsDrawerHeight(natural: natural, visibleScreenHeight: visible)
+        view.fittingSize.height
     }
 
     private func drawerView() -> NSView {
@@ -828,31 +826,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// The drawer's content in a scroll view, so a list taller than the screen can still be reached.
     /// The scroll view takes the popover's size; the content keeps its own full height.
     private func wrapDrawer(_ stack: NSStackView) -> NSView {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(stack)
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: container.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            container.widthAnchor.constraint(equalToConstant: desktopsDrawerWidth),
-        ])
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
-        scroll.drawsBackground = false
-        scroll.borderType = .noBorder
-        scroll.documentView = container
-        NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            container.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-        ])
-        container.layoutSubtreeIfNeeded()
-        return scroll
+        let visible = (item?.button?.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .greatestFiniteMagnitude
+        return desktopsWrapDrawer(stack, width: desktopsDrawerWidth, visibleScreenHeight: visible)
     }
 
     private func headerRow(title: String, subtitle: String) -> NSView {

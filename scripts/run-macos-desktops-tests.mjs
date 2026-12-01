@@ -29,3 +29,21 @@ if (compilation.error) {
   if (tests.error) process.stderr.write(`Could not start native test binary: ${tests.error.message}\n`);
   process.exitCode = tests.error ? 1 : (tests.status ?? 1);
 }
+
+// The drawer layout needs AppKit, so it is a second binary built with the logic it uses.
+if (!process.exitCode) {
+  const layoutOutput = path.join(outputDirectory, 'macos-desktops-layout-tests');
+  const layoutBuild = spawnSync('swiftc', [
+    '-parse-as-library',
+    path.join(root, 'src-tauri', 'macos-desktops-logic.swift'),
+    path.join(root, 'src-tauri', 'macos-desktops-layout.swift'),
+    path.join(root, 'tests', 'macos-desktops-layout-tests.swift'),
+    '-o', layoutOutput,
+  ], { cwd: root, stdio: 'inherit' });
+  if (layoutBuild.error || layoutBuild.status !== 0) {
+    process.exitCode = layoutBuild.status || 1;
+  } else {
+    const layoutTests = spawnSync(layoutOutput, [], { cwd: root, stdio: 'inherit' });
+    process.exitCode = layoutTests.error ? 1 : (layoutTests.status ?? 1);
+  }
+}

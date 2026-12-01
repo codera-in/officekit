@@ -35,6 +35,7 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-capture-clipboard.swift");
     println!("cargo:rerun-if-changed=macos-desktops-logic.swift");
     println!("cargo:rerun-if-changed=macos-desktops.swift");
+    println!("cargo:rerun-if-changed=macos-desktops-layout.swift");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         compile_macos_dictation_bridge();
         // FluidAudio links Swift Concurrency dynamically. Resolve it from the
@@ -155,6 +156,7 @@ fn compile_macos_dictation_bridge() {
             "macos-capture-bar.swift",
             "macos-capture-clipboard.swift",
             "macos-desktops-logic.swift",
+            "macos-desktops-layout.swift",
             "macos-desktops.swift",
             "-o",
         ])
