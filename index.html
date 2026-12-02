@@ -17003,6 +17003,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const button = document.getElementById('crash-notice-send');
             const label = document.getElementById('crash-notice-send-label');
             button.disabled = true;
+            label.textContent = 'Sending…';
+            const progress = document.getElementById('crash-notice-progress');
+            progress.classList.remove('hidden');
             crashNoticeStatus('Sending your report…');
             const when = crashNoticeWhen(notice.closedAtMs);
             const description = [
@@ -17010,10 +17013,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 notice.macos ? `macOS ${notice.macos}.` : '',
                 'Sent from the closed-unexpectedly notice.',
             ].filter(Boolean).join('\n');
+            const draft = { kind: 'bug', title: 'OfficeKit closed unexpectedly', description, publicationConsent: false };
             try {
-                const reference = await invoke('support_ticket_submit', {
-                    draft: { kind: 'bug', title: 'OfficeKit closed unexpectedly', description, publicationConsent: false },
-                });
+                let reference;
+                try {
+                    reference = await invoke('support_ticket_submit', { draft });
+                } catch (firstErr) {
+                    // One quiet retry when the connection failed before the server answered; the bar stays up.
+                    if (!String(firstErr || '').includes('Could not reach')) throw firstErr;
+                    await new Promise((resolve) => setTimeout(resolve, 3000));
+                    reference = await invoke('support_ticket_submit', { draft });
+                }
                 await invoke('crash_notice_dismiss');
                 crashNoticeState.sent = true;
                 document.getElementById('crash-notice-title').textContent = 'Thank you. Report sent';
@@ -17026,6 +17036,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 crashNoticeStatus(String(err || '') || 'The report could not be sent. Nothing was sent.', true);
                 label.textContent = 'Try again';
             } finally {
+                progress.classList.add('hidden');
                 button.disabled = false;
             }
         }
@@ -17418,6 +17429,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     Reopen OfficeKit automatically after a crash
                 </label>
             </div>
+            <progress id="crash-notice-progress" class="hidden w-full" style="height:6px" aria-label="Sending your report"></progress>
             <p id="crash-notice-status" class="hidden text-xs" role="status"></p>
             <div class="flex justify-end gap-2">
                 <button id="crash-notice-later" type="button" class="btn" data-officekit-click="crashNoticeDismiss()">Not now</button>
