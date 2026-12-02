@@ -351,7 +351,7 @@ private final class CaptureBarContentView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
-        owner?.setHovered(false)
+        owner?.pointerMayHaveLeft()
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -532,6 +532,8 @@ private final class CaptureBarPanel: NSPanel {
     /// Only while hovered does the panel accept key presses, so typing in the app underneath is never intercepted.
     private var hoverKeysEnabled = false
     private var menuOpen = false
+    /// Runs only while hovered; see captureBarLeaveCheckSeconds.
+    private var leaveCheck: Timer?
     private let content = CaptureBarContentView(frame: NSRect(origin: .zero, size: CaptureBarMetrics.previewSize))
 
     init(card: CaptureBarCard, screen: NSScreen) {
@@ -594,13 +596,36 @@ private final class CaptureBarPanel: NSPanel {
         CaptureBarController.shared.send(card.id, on ? "hover-enter" : "hover-leave")
         if on {
             makeKey()
+            startLeaveCheck()
         } else {
+            stopLeaveCheck()
             giveUpKey()
         }
         CaptureBarController.shared.relayoutAll()
     }
 
+    /// A leave reported while the card resizes is ignored when the pointer is still on the card.
+    func pointerMayHaveLeft() {
+        guard hovered, !menuOpen, CaptureBarController.shared.pointerHasLeft(self) else { return }
+        setHovered(false)
+    }
+
+    private func startLeaveCheck() {
+        guard leaveCheck == nil else { return }
+        let timer = Timer(timeInterval: captureBarLeaveCheckSeconds, repeats: true) { [weak self] _ in
+            self?.pointerMayHaveLeft()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        leaveCheck = timer
+    }
+
+    private func stopLeaveCheck() {
+        leaveCheck?.invalidate()
+        leaveCheck = nil
+    }
+
     func prepareForClose() {
+        stopLeaveCheck()
         hovered = false
         hoverKeysEnabled = false
         giveUpKey()
@@ -751,6 +776,11 @@ private final class CaptureBarController: NSObject, NSMenuDelegate {
                 })
             }
         }
+    }
+
+    /// True when the pointer is outside the frame the card is settling into (see captureBarPointerLeft).
+    func pointerHasLeft(_ panel: CaptureBarPanel) -> Bool {
+        captureBarPointerLeft(pointer: NSEvent.mouseLocation, settlingFrame: frame(for: panel))
     }
 
     private func restingSize(index: Int) -> NSSize {

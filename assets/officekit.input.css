@@ -542,6 +542,15 @@
 .ok-capture-bar[hidden], .ok-capture-bar__details[hidden] { display: none; }
 @media (max-width: 760px) { .ok-capture-bar__details { margin-left: 0; } }
 .ok-app [data-network-panel][hidden] { display: none !important; }
+/* Clipboard view switch: a segmented toggle in the narrow boards column, icon above label in equal thirds so the
+   three labels stay whole (owner report 2026-12-01, approved mock clipboard-mode-tabs). */
+.ok-clip-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 12px; background: rgba(100, 116, 139, .18); }
+.ok-clip-modes button { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; height: 40px; min-height: 40px; padding: 0 2px; border: 0; border-radius: 8px; background: transparent; color: var(--ok-muted); font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; }
+.ok-clip-modes button i { font-size: 14px; line-height: 1; }
+.ok-clip-modes button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ok-clip-modes button:hover { color: var(--ok-text); }
+.ok-clip-modes button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-primary-content); }
+.ok-clip-modes button:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 1px; }
 .ok-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 .ok-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--ok-surface); color: var(--ok-text); font-size: 13px; font-weight: 600; }
 .ok-steps b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ok-line); font-size: 12px; }
@@ -965,6 +974,17 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 :root[data-theme="dark"] .ok-app :is(.bg-emerald-50, .bg-green-50) { background-color: var(--ok-success-wash) !important; }
 :root[data-theme="dark"] .ok-app :is(.bg-amber-50, .bg-yellow-50) { background-color: var(--ok-warning-wash) !important; }
 :root[data-theme="dark"] .ok-app :is(.bg-rose-50, .bg-red-50) { background-color: var(--ok-error-wash) !important; }
+/* Light washes with an opacity suffix (bg-indigo-50/50 …) follow the same dark remap as the plain wash. */
+:root[data-theme="dark"] .ok-app :is([class^="bg-slate-50/"], [class*=" bg-slate-50/"], [class^="bg-slate-100/"], [class*=" bg-slate-100/"], [class^="bg-gray-50/"], [class*=" bg-gray-50/"], [class^="bg-gray-100/"], [class*=" bg-gray-100/"]) { background-color: var(--ok-bg) !important; }
+:root[data-theme="dark"] .ok-app :is([class*="hover:bg-slate-50/"]:hover, [class*="hover:bg-slate-100/"]:hover, [class*="hover:bg-gray-50/"]:hover, [class*="hover:bg-gray-100/"]:hover) { background-color: var(--ok-surface-raised) !important; }
+:root[data-theme="dark"] .ok-app :is([class^="bg-indigo-50/"], [class*=" bg-indigo-50/"], [class^="bg-indigo-100/"], [class*=" bg-indigo-100/"], [class^="bg-blue-50/"], [class*=" bg-blue-50/"], [class^="bg-blue-100/"], [class*=" bg-blue-100/"], [class^="bg-sky-50/"], [class*=" bg-sky-50/"], [class^="bg-sky-100/"], [class*=" bg-sky-100/"]) { background-color: var(--ok-accent-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class*="hover:bg-indigo-50/"]:hover, [class*="hover:bg-indigo-100/"]:hover, [class*="hover:bg-blue-50/"]:hover, [class*="hover:bg-blue-100/"]:hover, [class*="hover:bg-sky-50/"]:hover, [class*="hover:bg-sky-100/"]:hover) { background-color: var(--ok-accent-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class^="bg-emerald-50/"], [class*=" bg-emerald-50/"], [class^="bg-emerald-100/"], [class*=" bg-emerald-100/"], [class^="bg-green-50/"], [class*=" bg-green-50/"], [class^="bg-green-100/"], [class*=" bg-green-100/"]) { background-color: var(--ok-success-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class*="hover:bg-emerald-50/"]:hover, [class*="hover:bg-emerald-100/"]:hover, [class*="hover:bg-green-50/"]:hover, [class*="hover:bg-green-100/"]:hover) { background-color: var(--ok-success-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class^="bg-amber-50/"], [class*=" bg-amber-50/"], [class^="bg-amber-100/"], [class*=" bg-amber-100/"], [class^="bg-yellow-50/"], [class*=" bg-yellow-50/"], [class^="bg-yellow-100/"], [class*=" bg-yellow-100/"]) { background-color: var(--ok-warning-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class*="hover:bg-amber-50/"]:hover, [class*="hover:bg-amber-100/"]:hover, [class*="hover:bg-yellow-50/"]:hover, [class*="hover:bg-yellow-100/"]:hover) { background-color: var(--ok-warning-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class^="bg-rose-50/"], [class*=" bg-rose-50/"], [class^="bg-rose-100/"], [class*=" bg-rose-100/"], [class^="bg-red-50/"], [class*=" bg-red-50/"], [class^="bg-red-100/"], [class*=" bg-red-100/"]) { background-color: var(--ok-error-wash) !important; }
+:root[data-theme="dark"] .ok-app :is([class*="hover:bg-rose-50/"]:hover, [class*="hover:bg-rose-100/"]:hover, [class*="hover:bg-red-50/"]:hover, [class*="hover:bg-red-100/"]:hover) { background-color: var(--ok-error-wash) !important; }
 :root[data-theme="dark"] .ok-app :is(.text-slate-950, .text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800, .text-gray-700, .text-indigo-950) { color: var(--ok-text) !important; }
 :root[data-theme="dark"] .ok-app :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-gray-600, .text-gray-500) { color: var(--ok-muted) !important; }
 :root[data-theme="dark"] .ok-app :is(.text-indigo-900, .text-indigo-800, .text-indigo-700, .text-indigo-600, .text-blue-800, .text-blue-700, .text-sky-700) { color: var(--ok-accent) !important; }
@@ -1377,6 +1397,9 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 
 
 /* System page rows that load only when opened. */
+/* A card whose content waits behind Show is only as tall as what it shows: in a grid it no longer stretches to
+   its neighbour's height while closed (owner report 2026-12-01, Redacted system summary). */
+.ok-app :is(section, article, div):has(> details.ok-on-demand) { align-self: start; }
 .ok-on-demand > summary { cursor: pointer; list-style: none; }
 .ok-on-demand > summary::-webkit-details-marker { display: none; }
 .ok-on-demand:not([open]) .ok-on-demand-toggle::after { content: "Show"; }
