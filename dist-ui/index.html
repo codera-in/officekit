@@ -1846,16 +1846,10 @@
             <!-- Col 1: Boards & Folders Navigation (3 cols) -->
             <div class="lg:col-span-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-white/5 p-3 flex flex-col gap-4">
               <!-- Mode Toggle: Clips vs Snippets -->
-              <div class="flex rounded-xl p-1 bg-slate-200/70 dark:bg-white/10 text-xs font-semibold">
-                <button type="button" id="clipboard-mode-clips-btn" class="flex-1 py-1.5 rounded-lg text-center btn btn-xs btn-primary shadow-none border-0">
-                  <i class="fa-solid fa-clock-rotate-left mr-1"></i> History
-                </button>
-                <button type="button" id="clipboard-mode-snippets-btn" class="flex-1 py-1.5 rounded-lg text-center btn btn-xs btn-ghost shadow-none border-0">
-                  <i class="fa-solid fa-quote-left mr-1"></i> Snippets
-                </button>
-                <button type="button" id="clipboard-mode-dictation-btn" aria-pressed="false" class="flex-1 py-1.5 rounded-lg text-center btn btn-xs btn-ghost shadow-none border-0">
-                  <i class="fa-solid fa-microphone mr-1"></i> Dictation
-                </button>
+              <div class="ok-clip-modes" role="group" aria-label="Clipboard view">
+                <button type="button" id="clipboard-mode-clips-btn" aria-pressed="true"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>History</span></button>
+                <button type="button" id="clipboard-mode-snippets-btn" aria-pressed="false"><i class="fa-solid fa-quote-left" aria-hidden="true"></i><span>Snippets</span></button>
+                <button type="button" id="clipboard-mode-dictation-btn" aria-pressed="false"><i class="fa-solid fa-microphone" aria-hidden="true"></i><span>Dictation</span></button>
               </div>
 
               <!-- Boards Filter -->

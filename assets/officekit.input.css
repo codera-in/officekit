@@ -542,6 +542,15 @@
 .ok-capture-bar[hidden], .ok-capture-bar__details[hidden] { display: none; }
 @media (max-width: 760px) { .ok-capture-bar__details { margin-left: 0; } }
 .ok-app [data-network-panel][hidden] { display: none !important; }
+/* Clipboard view switch: a segmented toggle in the narrow boards column, icon above label in equal thirds so the
+   three labels stay whole (owner report 2026-12-01, approved mock clipboard-mode-tabs). */
+.ok-clip-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 12px; background: rgba(100, 116, 139, .18); }
+.ok-clip-modes button { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; height: 40px; min-height: 40px; padding: 0 2px; border: 0; border-radius: 8px; background: transparent; color: var(--ok-muted); font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; }
+.ok-clip-modes button i { font-size: 14px; line-height: 1; }
+.ok-clip-modes button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ok-clip-modes button:hover { color: var(--ok-text); }
+.ok-clip-modes button[aria-pressed="true"] { background: var(--color-primary); color: var(--color-primary-content); }
+.ok-clip-modes button:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 1px; }
 .ok-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 .ok-steps li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--ok-surface); color: var(--ok-text); font-size: 13px; font-weight: 600; }
 .ok-steps b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ok-line); font-size: 12px; }
@@ -1386,6 +1395,9 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 
 
 /* System page rows that load only when opened. */
+/* A card whose content waits behind Show is only as tall as what it shows: in a grid it no longer stretches to
+   its neighbour's height while closed (owner report 2026-12-01, Redacted system summary). */
+.ok-app :is(section, article, div):has(> details.ok-on-demand) { align-self: start; }
 .ok-on-demand > summary { cursor: pointer; list-style: none; }
 .ok-on-demand > summary::-webkit-details-marker { display: none; }
 .ok-on-demand:not([open]) .ok-on-demand-toggle::after { content: "Show"; }

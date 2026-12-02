@@ -1184,9 +1184,7 @@
       Object.entries(modes).forEach(([name, containerId]) => {
         document.getElementById(containerId)?.classList.toggle('hidden', name !== mode);
         const button = document.getElementById(`clipboard-mode-${name}-btn`);
-        button?.classList.toggle('btn-primary', name === mode);
-        button?.classList.toggle('btn-ghost', name !== mode);
-        if (name === 'dictation') button?.setAttribute('aria-pressed', String(name === mode));
+        button?.setAttribute('aria-pressed', String(name === mode));
       });
       const search = document.getElementById('clipboard-search-input');
       if (search) search.placeholder = mode === 'dictation' ? 'Search dictation…' : 'Search clips (text, apps)...';
