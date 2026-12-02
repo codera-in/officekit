@@ -19,7 +19,8 @@ test('real PDF API opens original, edits annotation, exports native PDF and pres
     const granted=await page.request.post('http://127.0.0.1:19873/api/file-selections',{headers:{authorization:`Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,'X-OfficeKit-Native-Grant':process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN,origin:'tauri://localhost'},data:{paths:[await fs.realpath(original)],access:'read'}});expect(granted.status()).toBe(201);
     await page.evaluate(selection=>{window.selectedPdf=selection;selectSearchTool('pdf_editor');},await granted.json());
     const editor=page.locator('#pdf-editor-workspace');await editor.getByRole('button',{name:'Choose PDF…'}).click();
-    await expect(editor.getByRole('status')).toContainText('PDF ready');
+    // Opening goes through the real local API; a loaded CI runner can take well over the default 5 s.
+    await expect(editor.getByRole('status')).toContainText('PDF ready',{timeout:30000});
     await page.evaluate(()=>dismissAppFeedbackToast());
     await page.screenshot({path:`.test-artifacts/pdf-editor-${test.info().project.name}-light.png`,fullPage:true});
     await page.evaluate(()=>document.documentElement.dataset.theme='dark');await page.screenshot({path:`.test-artifacts/pdf-editor-${test.info().project.name}-dark.png`,fullPage:true});
