@@ -19,21 +19,22 @@ test('real PDF API opens original, edits annotation, exports native PDF and pres
     const granted=await page.request.post('http://127.0.0.1:19873/api/file-selections',{headers:{authorization:`Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,'X-OfficeKit-Native-Grant':process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN,origin:'tauri://localhost'},data:{paths:[await fs.realpath(original)],access:'read'}});expect(granted.status()).toBe(201);
     await page.evaluate(selection=>{window.selectedPdf=selection;selectSearchTool('pdf_editor');},await granted.json());
     const editor=page.locator('#pdf-editor-workspace');await editor.getByRole('button',{name:'Choose PDF…'}).click();
-    await expect(editor.getByRole('status')).toContainText('PDF ready');
+    // Opening goes through the real local API; a loaded CI runner can take well over the default 5 s.
+    await expect(editor.getByRole('status')).toContainText('PDF ready',{timeout:30000});
     await page.evaluate(()=>dismissAppFeedbackToast());
     await page.screenshot({path:`.test-artifacts/pdf-editor-${test.info().project.name}-light.png`,fullPage:true});
     await page.evaluate(()=>document.documentElement.dataset.theme='dark');await page.screenshot({path:`.test-artifacts/pdf-editor-${test.info().project.name}-dark.png`,fullPage:true});
     await page.evaluate(()=>document.documentElement.dataset.theme='light');
     // Exercise the loaded inspector inside the real shell: empty-route checks
     // cannot catch toolbar overflow, clipped selects or a dock over the page.
+    await editor.getByRole('button',{name:'Sign',exact:true}).click();
     await editor.getByRole('button',{name:'Sign with certificate',exact:true}).click();
     for(const width of [1440,1100]){
       await page.setViewportSize({width,height:900});
       for(const theme of ['light','dark']){
         await page.evaluate(value=>document.documentElement.dataset.theme=value,theme);
-        // Wide layouts show a Fit button; the compact toolbar folds zoom into a "View" select instead.
-        const fitButton=editor.getByRole('button',{name:'Fit page to view'});
-        if(await fitButton.isVisible())await fitButton.click();else await editor.getByRole('combobox',{name:'View'}).selectOption('fit');
+        // Zoom is a menu in the head at every width.
+        await editor.getByRole('combobox',{name:'Zoom'}).selectOption('page');
         const overflow=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(element=>element.getBoundingClientRect().right>innerWidth+1).map(element=>({tag:element.tagName,id:element.id,class:element.className,right:element.getBoundingClientRect().right})).slice(0,12));
         expect(await page.evaluate(()=>document.documentElement.scrollWidth),JSON.stringify(overflow)).toBeLessThanOrEqual(width);
         const geometry=await editor.evaluate(root=>{
@@ -56,12 +57,15 @@ test('real PDF API opens original, edits annotation, exports native PDF and pres
     }
     await page.setViewportSize(test.info().project.use.viewport);
     await page.evaluate(()=>document.documentElement.dataset.theme='light');
-    await editor.getByRole('button',{name:'T Text',exact:true}).click();await editor.getByLabel('Text',{exact:true}).fill('Reviewed annotation');await editor.getByRole('button',{name:'Place on page'}).click();
+    await editor.getByRole('button',{name:'Annotate',exact:true}).click();
+    await editor.getByRole('button',{name:'Text',exact:true}).click();await editor.getByLabel('Text',{exact:true}).fill('Reviewed annotation');
+    await editor.getByText('Place by coordinates').click();await editor.getByRole('button',{name:'Place on page'}).click();
     await expect(editor.getByRole('status')).toContainText('Changes applied');
     const selection=editor.locator('select[data-pdf-selection]'),annotationOption=selection.locator('option').filter({hasText:'annotation: Reviewed annotation'});await expect(annotationOption).toHaveCount(1);
     await selection.selectOption(await annotationOption.getAttribute('value'),{force:true});await editor.getByLabel('Annotation text',{exact:true}).fill('Edited annotation');
-    await expect(editor.getByRole('button',{name:'Apply annotation edit'})).not.toHaveAttribute('data-officekit-docked');
-    await editor.getByRole('button',{name:'Apply annotation edit'}).click();
+    // The one primary action in the bottom bar becomes Apply edit while the change is unapplied.
+    await expect(editor.getByRole('button',{name:'Download PDF',exact:true})).toHaveCount(0);
+    await editor.getByRole('button',{name:'Apply edit',exact:true}).click();
     await expect(editor.getByRole('status')).toContainText('Changes applied');await editor.getByRole('button',{name:'Download PDF',exact:true}).click();
     await expect(editor.getByRole('status')).toHaveText('PDF saved.');
     const saved=await page.evaluate(()=>window.savedPdf);expect(saved.suggestedName).toBe('edited.pdf');expect(Buffer.from(saved.base64Data,'base64').subarray(0,5).toString()).toBe('%PDF-');expect(await fs.readFile(original,'utf8')).toBe(pdf());

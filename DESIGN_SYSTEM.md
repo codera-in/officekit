@@ -1,6 +1,6 @@
 # OfficeKit design system
 
-Version: 1.9.35 · Clipboard view switch is a segmented toggle with each icon above its label in equal thirds (approved mock `clipboard-mode-tabs`); a card whose content waits behind Show is only as tall as its heading while closed (owner reports 2026-12-01).
+Version: 1.9.36 · PDF Editor layout: slim head and one toolbar (Annotate / Edit / Sign), the page fills the window, pages at the left, settings at the right only when needed, one primary action in the bottom bar (approved mock `pdf-editor-revamp`, 2026-12-01).
 
 OfficeKit — The everyday toolbox for your computer.
 
@@ -234,6 +234,9 @@ Keep Save visible above the working canvas, with Copy image and Optimize edited 
 Show Choose image in the empty state, with capture area and paste from clipboard as text links. Once an image is loaded, remove those source actions from the primary workspace and show the image name instead; replacement and clearing live in the image overflow menu. Keep the canvas as the main working area with one compact top toolbar grouping annotation, privacy, history and output actions. Show only the selected tool's color and stroke controls. Put precise-region and text options in a labelled disclosure so they do not compete with the canvas.
 
 Text, highlights, arrows, circle, rectangle and freehand remain individually selectable and editable until export. Select shows handles; drag moves; arrow keys nudge 1px, Shift+arrow 10px; Delete removes outside text editing; Undo/Redo restores state. Click to place/type text and double-click to edit. Provide a keyboard alternative for drawing/placing geometry; no drag-only critical action.
+
+**PDF Editor layout (2026-12-01).** The page is the screen. Above it are a slim head (file name, page count, Replace… and Close links, then the Object list, page number and a Zoom menu) and one toolbar: a segmented Annotate / Edit / Sign switch, that mode's tools as segmented toggles, then Undo and Redo. Every page is listed at the left. A settings panel at the right appears only for a tool with settings or a selected object. The bottom bar has exactly one primary action, chosen by the task: Download PDF; Apply edit while a selected object has unapplied changes (Esc discards them); Recognise this page, then Apply reviewed text; Read certificates, then Sign PDF. Every other action is a text link. With no PDF open, Choose PDF… sits in the drop zone, and dropping a PDF anywhere on the editor opens it. Below 900px the tools fold into one Tool menu, the page list becomes a row and the settings move under the page.
+
 
 **Narrow segmented switches and Show cards (2026-12-01).** A switch in a narrow column (the Clipboard History / Snippets / Dictation switch) puts each icon above its label in equal thirds, 40px tall, as a segmented toggle (`aria-pressed`), so no label is clipped and none counts toward the button limit. A card whose content waits behind Show (`details.ok-on-demand`) is only as tall as its heading while closed, even in a grid row beside a taller card.
 

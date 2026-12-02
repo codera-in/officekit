@@ -904,7 +904,7 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 .ok-app #screenshot-editor-shell { overflow: visible; }
 .ok-app #screenshot-toolbar > div:first-child { position: relative; z-index: 20; }
 .ok-app #screenshot-toolbar > div:nth-child(2) { position: relative; z-index: 1; }
-.ok-app .ok-pdf-toolbar, .ok-app .ok-pdf-context, .ok-app .ok-pdf-source, .ok-app .ok-pdf-dock,
+.ok-app .ok-pdf-head, .ok-app .ok-pdf-toolbar, .ok-app .ok-pdf-dock,
 .ok-app .ok-pdf-inspector {
   background: var(--ok-surface);
   border-color: var(--ok-glass-edge);
@@ -912,6 +912,8 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
   backdrop-filter: var(--ok-backdrop-blur);
 }
 .ok-app .ok-pdf-stage { background: color-mix(in srgb, var(--ok-bg) 78%, var(--ok-accent-wash)); }
+/* PDF editor fields sit on a solid panel, where the glass input style above (white edge on white) disappears. */
+#app-main .ok-pdf-editor :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) { background-color: var(--ok-surface); border-color: var(--ok-control-line); }
 :root[data-theme="dark"] .ok-app .shadow-sm,
 :root[data-theme="dark"] .ok-app .shadow-md,
 :root[data-theme="dark"] .ok-app .shadow-lg { box-shadow: 0 7px 22px rgb(0 0 0 / 14%); }

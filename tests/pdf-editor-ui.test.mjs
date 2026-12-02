@@ -20,21 +20,14 @@ function mediaRule(css, rule) {
   assert.fail(`unclosed ${rule}`);
 }
 
-test('approved compact PDF layout switches at 760 px and keeps selectors, inspector and dock in flow',()=>{
-  const compact=mediaRule(editorCss,'@media(max-width:760px)');
-  for(const rule of [
-    '.ok-pdf-editor { display:flex; flex-direction:column; }',
-    '.ok-pdf-source { order:1; }',
-    '.ok-pdf-toolbar { order:2; }',
-    '.ok-pdf-layout { order:4; }',
-    '.ok-pdf-context:not(.ok-pdf-nav) { order:5; }',
-    '.ok-pdf-dock { order:6; }',
-    '.ok-pdf-layout:has(.ok-pdf-inspector:not([hidden])) { grid-template-columns:minmax(0,1fr); }',
-    '.ok-pdf-toolbar .ok-pdf-compact-controls { display:grid;',
-    '.ok-pdf-toolbar > .ok-pdf-group,.ok-pdf-toolbar > button,.ok-pdf-toolbar > label { display:none; }',
-  ])assert.ok(compact.includes(rule),`compact rule must include ${rule}`);
+test('approved PDF layout: page list, page and settings in one row; narrow windows stack them and use one Tool menu',()=>{
+  // Approved mock pdf-editor-revamp (2026-12-01).
+  assert.match(editorCss,/\.ok-pdf-editor\.has-document \.ok-pdf-layout:has\(\.ok-pdf-inspector:not\(\[hidden\]\)\) \{ grid-template-columns:7\.5rem minmax\(0,1fr\) minmax\(15em,17\.5em\); \}/);
   assert.match(editorCss,/\.ok-pdf-compact-controls\s*\{\s*display:none;\s*\}/);
-  assert.match(editorCss,/\.ok-pdf-dock\s*\{\s*position:static;/);
+  assert.match(editorCss,/\.ok-pdf-dock\s*\{[^}]*position:static;/);
+  const narrow=mediaRule(editorCss,'@media(max-width:900px)');
+  for(const rule of ['.ok-pdf-toolbar .ok-pdf-tools { display:none; }','.ok-pdf-toolbar .ok-pdf-compact-controls { display:flex; }','.ok-pdf-thumbnails { flex-direction:row;'])
+    assert.ok(narrow.includes(rule),`narrow rule must include ${rule}`);
 });
 
 test('PDF pointer coordinates round-trip across cropped rotated pages',()=>{
@@ -72,9 +65,11 @@ test('drag preview uses actual rectangle circle and translucent highlight geomet
   assert.equal(context.OfficeKitPdfEditor.previewDescriptor('highlight',points,g).attrs['fill-opacity'],.3);
 });
 
-test('compact PDF editor keeps page number entry and hides paging action buttons',()=>{
-  const compact=mediaRule(editorCss,'@media(max-width:760px)');
-  assert.match(compact,/\.ok-pdf-nav > button\s*\{\s*display:none;\s*\}/);
+test('secondary PDF actions are text links: Replace, Close, Load more, Place on page, Cancel and Check existing signatures',()=>{
+  const source=readFileSync(new URL('../assets/officekit-pdf-editor.js',import.meta.url),'utf8');
+  for(const label of ['Close','Load more objects','Place on page','Cancel','Check existing signatures','Choose certificate…'])
+    assert.match(source,new RegExp(`link\\('${label}'`),`${label} is a text link`);
+  assert.doesNotMatch(source,/button\('(Clear|Previous page|Next page|Verify signatures|Read certificates|Recognise this page|Apply reviewed text|Apply text edit|Apply image edit|Apply rotation|Apply image crop|Apply annotation edit|Place on page)'/,'these moved to the one primary action or to text links');
   assert.match(editorCss,/\.ok-pdf-file-link\s*\{[^}]*text-decoration:underline/);
 });
 
@@ -91,7 +86,7 @@ test('PDF editor shows Delete selected as a text link only while something is se
   const css=readFileSync(new URL('../assets/officekit-pdf-editor.css',import.meta.url),'utf8');
   assert.doesNotMatch(source,/button\('Delete selected'/,'a counted button would put the screen over three');
   assert.match(source,/ui\.remove=node\('button','Delete selected','ok-text-link ok-pdf-delete-link'\)/);
-  assert.match(source,/ui\.remove\.hidden=!state\.selected;ui\.remove\.disabled=state\.busy;/);
+  assert.match(source,/if\(ui\.remove\)\{ui\.remove\.hidden=!state\.selected;ui\.remove\.disabled=state\.busy;\}/);
   assert.match(css,/\.ok-pdf-delete-link\[hidden\]\s*\{\s*display:none;\s*\}/);
   assert.match(css,/\.ok-pdf-delete-link\s*\{[^}]*color:var\(--ok-error\)/);
 });
