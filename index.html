@@ -8560,7 +8560,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 renderDictationModelInventory();
                 return dictationModelInventory;
             } catch (error) {
-                dictationModelInventoryError = error?.message || 'Could not load downloaded models. Try again.';
+                dictationModelInventoryError = typeof error === 'string' ? error : (error?.message || 'Could not load downloaded models. Try again.');
                 renderDictationModelInventory();
                 return null;
             } finally {
@@ -8594,7 +8594,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 await refreshDictationModelStatus();
                 showAppFeedbackToast('Downloaded speech model removed. Transcripts were kept.', 'success');
             } catch (error) {
-                document.getElementById('dictation-model-delete-copy').textContent = error?.message || 'Could not remove this model. Stop recording and turn off the shortcut, then try again.';
+                // Tauri rejects with the plain message string, so the reason must be read from the string itself.
+                document.getElementById('dictation-model-delete-copy').textContent = typeof error === 'string' ? error : (error?.message || 'Could not remove this model. Stop recording and turn off the shortcut, then try again.');
             } finally {
                 button.disabled = false;
                 button.textContent = 'Remove model';
