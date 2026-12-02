@@ -77,5 +77,6 @@ test('a failed send offers Try again, and Not now sends nothing', async ({ page 
   await dialog.getByRole('button', { name: 'Not now' }).click();
   await expect(dialog).toBeHidden();
   const submits = await page.evaluate(() => window.__calls.filter(call => call.command === 'support_ticket_submit').length);
-  expect(submits).toBe(1);
+  // An unreachable-support error is retried once quietly, so the send is attempted twice before it fails.
+  expect(submits).toBe(2);
 });
