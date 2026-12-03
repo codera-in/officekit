@@ -936,9 +936,9 @@ fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlem
     let device_key = MacKeychainLicenseStore::new();
     let mut store = MacKeychainLicenseStore::new();
     let now = unix_now();
-    let pushed = license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store);
+    let mut pushed = license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store);
     if let Some(now_epoch) = now {
-        let _ = license_check_in(
+        let run = license_check_in(
             gate,
             now_epoch,
             false,
@@ -948,6 +948,11 @@ fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlem
             client,
         );
         gate.record_high_water(now_epoch, &mut store);
+        // A check-in that changed anything pushed or cleared on its own; push once more so a
+        // failure there takes the short backoff rather than waiting for the next tick.
+        if matches!(run, Some(CheckInRun::Applied)) {
+            pushed = license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store);
+        }
     }
     pushed
 }

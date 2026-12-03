@@ -2878,7 +2878,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_days_behind_fails_the_check_keeps_the_receipt_and_stays_expired() {
+    fn a_clock_behind_the_challenge_fails_the_check_keeps_the_receipt_and_stays_expired() {
         // QA-6: a real rollback (the server is ahead of this Mac) can never be cured by a check.
         // This Mac once saw NOW + 2 days (its high-water mark) and now reads NOW - 200, while the
         // service is at NOW. The token (issued at NOW - 100) is still within the issue skew.

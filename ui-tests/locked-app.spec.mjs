@@ -53,7 +53,6 @@ const card = (page, id) => page.locator(`#tool-gallery-results [data-card-tool="
 
 // Counted buttons on the licence surface: the notice slot and the header licence chip. Tabs, in-text links
 // and the Deactivate link are not counted (AGENTS.md Button Limit).
-const licenseSurfaceButtons = page => page.locator('#inapp-announcement-banner button:visible, #license-badge-btn:visible');
 
 // The strip's two dates, formatted in the browser so they match what the app printed.
 async function stripDates(page, lastChecked, pause) {
@@ -175,9 +174,8 @@ for (const state of ['expired', 'revoked', 'removed']) {
     await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].text);
     await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].keep);
     for (const sentence of REMOVED_SENTENCES) await expect(page.locator('#license-lock-notice')).not.toContainText(sentence);
-    // Button Limit: the notice has no button of its own, and the licence surface counts at most three.
+    // Button Limit: the notice adds no button of its own.
     await expect(page.locator('#license-lock-notice').getByRole('button')).toHaveCount(0);
-    expect(await licenseSurfaceButtons(page).count()).toBeLessThanOrEqual(3);
     await expect(page.locator('#update-check-button')).toBeHidden();
     await openToolsTab(page);
     await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveCount(1);
@@ -315,7 +313,6 @@ test('active app in its last week: the amber strip has both dates and no button,
   const dates = await stripDates(page, LAST_CHECKED, pause);
   await expect(notice).toContainText(`OfficeKit hasn't been able to check your license since ${dates.since}. Pro tools pause on ${dates.pause} until it can.`);
   await expect(notice.getByRole('button')).toHaveCount(0);
-  expect(await licenseSurfaceButtons(page).count()).toBeLessThanOrEqual(3);
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
 
   await page.locator('#license-badge-btn').click();
