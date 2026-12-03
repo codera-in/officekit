@@ -564,6 +564,20 @@ test('speech model list is opaque, one row per model with aligned scores and dow
   // Defined once, called after the inventory renders and when the picker syncs.
   assert.equal((source.match(/officekitRenderDictationOptionStatus\(\)/g) || []).length, 3, 'definition plus two call sites');
   for (const text of ['✓ Ready', '✓ Downloaded', 'Not downloaded']) assert.ok(source.includes(text), `status text ${text}`);
+  // Regression: a null inventory threw inside the picker sync and left the model select disabled.
+  const renderStatus = source.match(/function officekitRenderDictationOptionStatus\(\) \{[\s\S]*?\n        \}/)?.[0];
+  assert.ok(renderStatus, 'status renderer exists');
+  const makeStatus = modelId => ({ dataset: { dictationStatus: modelId }, textContent: '', classList: { toggle() {} } });
+  const cells = [makeStatus('parakeet_v3'), makeStatus('whisper_medium')];
+  const statusContext = {
+    dictationModelInventory: null, dictationModelInventoryLoaded: true,
+    document: { getElementById: id => (id === 'dictation-model-options' ? { querySelectorAll: () => cells } : { value: 'parakeet_v3' }) },
+  };
+  vm.runInNewContext(`${renderStatus}; officekitRenderDictationOptionStatus();`, statusContext);
+  assert.deepEqual(cells.map(cell => cell.textContent), ['Not downloaded', 'Not downloaded'], 'null inventory does not throw');
+  statusContext.dictationModelInventory = [{ model_id: 'parakeet_v3', state: 'installed' }, { model_id: 'whisper_medium', state: 'installed' }];
+  vm.runInNewContext(`${renderStatus}; officekitRenderDictationOptionStatus();`, statusContext);
+  assert.deepEqual(cells.map(cell => cell.textContent), ['✓ Ready', '✓ Downloaded'], 'selected installed model is Ready, others Downloaded');
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 

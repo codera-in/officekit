@@ -8864,9 +8864,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const menu = document.getElementById('dictation-model-options');
             const choice = document.getElementById('dictation-model-choice');
             if (!menu || !choice) return;
+            // Never let a missing inventory break the picker sync that calls this.
+            const inventory = Array.isArray(dictationModelInventory) ? dictationModelInventory : [];
             menu.querySelectorAll('[data-dictation-status]').forEach(status => {
                 const modelId = status.dataset.dictationStatus;
-                const entry = dictationModelInventory.find(model => model.model_id === modelId);
+                const entry = inventory.find(model => model?.model_id === modelId);
                 const downloaded = entry?.state === 'installed' || entry?.state === 'ready';
                 const selected = choice.value === modelId;
                 status.classList.toggle('font-semibold', downloaded);
