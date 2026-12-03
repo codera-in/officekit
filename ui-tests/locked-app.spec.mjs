@@ -10,10 +10,16 @@ const COPY = {
     keep: 'No license yet? Buy now — your key arrives by email. Have one? Use the Activate button with your purchase email and key.',
   },
   expired: {
-    word: 'Reactivate',
-    title: 'OfficeKit could not confirm your license',
-    text: '',
+    word: 'Check now',
+    title: 'Connect to the internet to keep using OfficeKit',
+    text: "OfficeKit couldn't check your license for 60 days. It checks again by itself as soon as this Mac is online, or use Check now.",
     keep: 'Calculators, Converters and Developer tools stay free. Support stays available.',
+  },
+  removed: {
+    word: 'Activate',
+    title: 'This Mac was removed from your license',
+    text: 'It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key.',
+    keep: 'Lost your key? Reset your license on officekit.app.',
   },
   revoked: {
     word: 'Activate',
@@ -143,7 +149,7 @@ test('locked app: search, deep links and the launcher all end at the activation 
   expect(problems).toEqual([]);
 });
 
-for (const state of ['expired', 'revoked']) {
+for (const state of ['expired', 'revoked', 'removed']) {
   test(`${state} app: ${state} copy, badge word, chips stay and free tools stay usable`, async ({ page }) => {
     const problems = await openLockedApp(page, state);
     await expect(page.locator('#license-status-text')).toHaveText(COPY[state].word);

@@ -58,6 +58,7 @@ function loadLockApp({ invoke, catalog = registry, loaded = true, extra = '', no
     'license-details-activation', 'license-details-status', 'license-details-close'].forEach(element);
   element('license-modal').classes.add('hidden');
   element('license-details-modal').classes.add('hidden');
+  element('license-details-offline-row').classes.add('hidden');
   element('search-modal').classes.add('hidden');
   const sidebar = ['home', 'tools', 'calculators', 'pdf', 'screenshot', 'dictate', 'workspace', 'quick-stats', 'clipboard', 'settings'].map(tab => {
     const button = new FakeElement(`sidebar-${tab}`, log);
@@ -122,7 +123,7 @@ function loadLockApp({ invoke, catalog = registry, loaded = true, extra = '', no
 }
 
 test('Buy entries show only while the app knows it is unlicensed (AC9)', () => {
-  const visible = { none: false, checking: false, active: false, locked: true, expired: true, revoked: true };
+  const visible = { none: false, checking: false, active: false, locked: true, expired: true, revoked: true, removed: true };
   for (const [state, shown] of Object.entries(visible)) {
     const app = loadLockApp();
     app.context.officekitSetLicenseState('locked');
@@ -160,13 +161,14 @@ test('Buy now opens the fixed checkout page natively, never navigates, and toast
 const COPY = {
   checking: ['Checking your license', '', ''],
   locked: ['Activate OfficeKit to use your tools', 'Calculators, Converters and Developer tools are free. Activate to unlock the rest.', 'No license yet? <a href="#" class="ok-lock-notice__link" data-officekit-click="openCheckoutPage()">Buy now <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i></a> — your key arrives by email. Have one? Use the Activate button with your purchase email and key.'],
-  expired: ['OfficeKit could not confirm your license', '', 'Calculators, Converters and Developer tools stay free. Support stays available.'],
+  expired: ['Connect to the internet to keep using OfficeKit', "OfficeKit couldn't check your license for 60 days. It checks again by itself as soon as this Mac is online, or use Check now.", 'Calculators, Converters and Developer tools stay free. Support stays available.'],
   revoked: ['This license is no longer active', 'It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out.', 'Calculators, Converters and Developer tools stay free. Support stays available.'],
+  removed: ['This Mac was removed from your license', 'It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key.', 'Lost your key? <a href="#" class="ok-lock-notice__link" data-officekit-click="openLicenseResetPage()">Reset your license on officekit.app</a>.'],
 };
 
 test('every lock state maps to its approved banner copy, tone and header badge word', () => {
-  const words = { checking: 'Checking', locked: 'Activate', expired: 'Reactivate', revoked: 'Activate' };
-  const tones = { checking: '', locked: '', expired: 'ok-lock-notice--warn', revoked: 'ok-lock-notice--err' };
+  const words = { checking: 'Checking', locked: 'Activate', expired: 'Check now', revoked: 'Activate', removed: 'Activate' };
+  const tones = { checking: '', locked: '', expired: 'ok-lock-notice--warn', revoked: 'ok-lock-notice--err', removed: '' };
   for (const state of Object.keys(COPY)) {
     const app = loadLockApp();
     app.context.officekitSetLicenseState(state);
@@ -176,7 +178,7 @@ test('every lock state maps to its approved banner copy, tone and header badge w
     // Approved copy only: checking and expired carry no extra sentence (owner decision 2026-10-22).
     if (text) assert.ok(slot.includes(`>${text}</span>`), `${state} text`);
     else assert.ok(!slot.includes('ok-lock-notice__text'), `${state} has no extra sentence`);
-    assert.ok(!slot.includes('works offline') && !slot.includes('Connect to the internet'), `${state} has no unapproved sentence`);
+    assert.ok(!slot.includes('This takes a moment and works offline.') && !slot.includes('Connect to the internet and reopen OfficeKit'), `${state} has no struck sentence`);
     assert.equal(slot.includes('ok-lock-notice__keep'), keep !== '', `${state} support line presence`);
     if (keep) assert.ok(slot.includes(`>${keep}</span>`), `${state} support line`);
     assert.ok(slot.includes(`class="ok-lock-notice ${tones[state]}"`), `${state} tone`);
@@ -216,7 +218,7 @@ test('the activated chip never shows device counts; the details dialog does, rea
   await app.context.checkLicenseStatus();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(app.element('license-status-text').textContent, 'Activated');
-  assert.ok(!app.log.native.includes('license_status'), 'the chip does not read the device counts');
+  assert.doesNotMatch(app.element('license-status-text').textContent, /\d of \d/, 'the chip never shows device counts');
   await app.context.openLicenseBadge();
   assert.ok(app.log.native.includes('license_status'));
   assert.equal(app.element('license-details-modal').hidden, false);
@@ -224,14 +226,16 @@ test('the activated chip never shows device counts; the details dialog does, rea
   assert.equal(app.element('license-details-edition').textContent, 'Paid');
   assert.equal(app.element('license-details-devices').textContent, '1 of 3 used');
   assert.match(app.element('license-details-verified').textContent, /^Today, /);
-  assert.equal(app.element('license-details-offline').textContent, 'Yes');
+  assert.equal(app.element('license-details-offline').textContent, 'Until the next check', 'a legacy receipt with no window end');
+  assert.equal(app.element('license-details-offline-row').hidden, true, 'the offline row is hidden while checks succeed');
   assert.equal(app.element('license-details-activation').textContent, 'dGWuTk…9fJA');
   assert.equal(app.element('license-details-status').textContent, '');
   assert.equal(app.log.focused.at(-1), 'license-details-close');
 });
 
 test('the header chip opens the activation form in every state except active', async () => {
-  for (const state of ['checking', 'locked', 'expired', 'revoked']) {
+  // Expired is excluded: its badge runs Check now instead (see the Check now test).
+  for (const state of ['checking', 'locked', 'revoked', 'removed']) {
     const app = loadLockApp({ invoke: async () => null });
     app.context.officekitSetLicenseState(state);
     await app.context.openLicenseBadge();
@@ -274,7 +278,8 @@ test('Copy details copies every row with the full activation id, never an email 
   assert.equal(app.element('license-details-status').textContent, 'License details copied.');
   const lines = copied.split('\n');
   assert.deepEqual(lines.slice(0, 4), ['OfficeKit license', 'Status: Activated', 'Edition: Paid', 'Devices: 1 of 3 used']);
-  assert.ok(lines.includes('Works offline: Yes'));
+  assert.ok(lines.some(line => line.startsWith('Last checked: ')), 'the check time is copied under its new name');
+  assert.ok(!lines.some(line => line.startsWith('Works offline')), 'the offline row is copied only while checks fall behind');
   assert.ok(lines.includes('Activation ID: dGWuTkBfdEVWjS4Qh39fJA'));
   assert.ok(!/@|OK1\./.test(copied));
   app.context.navigator = { clipboard: { writeText: async () => { throw new Error('denied'); } } };
@@ -783,7 +788,68 @@ test('license-state-changed moves the state; a shell without the event is tolera
     assert.equal(tolerant.state(), 'locked');
   }
 });
-const OFFICEKIT_STATES_OK = state => ['checking', 'locked', 'active', 'expired', 'revoked'].includes(state);
+const OFFICEKIT_STATES_OK = state => ['checking', 'locked', 'active', 'expired', 'revoked', 'removed'].includes(state);
+
+// Weekly check-in UI: the amber strip (no button) in the last week, the offline row, Check now and the removed notice.
+const OVERDUE_STATUS = { ...ACTIVE_STATUS, check_overdue: true, offline_until_epoch: 1_795_171_937 + 3 * 86400 };
+
+test('the amber strip shows only for an active licence in its last week, with no button', async () => {
+  const app = loadLockApp({ now: () => DETAILS_NOW, invoke: async command => command === 'license_status' ? OVERDUE_STATUS : null });
+  app.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  const slot = app.element('license-lock-notice').innerHTML;
+  assert.ok(slot.includes('Connect to the internet within 7 days.'), 'the strip title');
+  assert.ok(slot.includes("hasn't been able to check your license since"), 'the strip text');
+  assert.equal(app.element('inapp-announcement-banner').hidden, false);
+  assert.doesNotMatch(slot, /<button/, 'the strip has no button: a button count of 0 on the screen it shows on');
+  await app.context.openLicenseDetails();
+  assert.equal(app.element('license-details-offline-row').hidden, false, 'the offline row shows while checks fall behind');
+  assert.match(app.element('license-details-offline').textContent, /^Until /);
+
+  const fresh = loadLockApp({ now: () => DETAILS_NOW, invoke: async command => command === 'license_status' ? ACTIVE_STATUS : null });
+  fresh.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fresh.element('license-lock-notice').innerHTML, '', 'no strip while checks succeed');
+  assert.equal(fresh.element('inapp-announcement-banner').hidden, true);
+});
+
+test('Check now runs one licence check at once and shows the resulting state; a failed check says so', async () => {
+  const app = loadLockApp({ invoke: async command => command === 'license_check_now' ? 'active' : null });
+  app.context.officekitSetLicenseState('expired');
+  await app.context.openLicenseBadge();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(app.log.native.includes('license_check_now'), 'the badge runs the check, not the activation form');
+  assert.equal(app.element('license-modal').hidden, true, 'the activation form stays closed');
+  assert.equal(app.state(), 'active', 'the native answer is applied');
+
+  const failing = loadLockApp({ invoke: async command => { if (command === 'license_check_now') throw 'unavailable'; return null; } });
+  failing.context.officekitSetLicenseState('expired');
+  await failing.context.openLicenseBadge();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(failing.state(), 'expired', 'a failed check changes nothing');
+  assert.deepEqual(failing.log.toasts.at(-1), { message: 'unavailable', state: 'error' });
+});
+
+test('the removed notice links to the reset page natively and its badge opens the activation form', async () => {
+  const opened = [];
+  const app = loadLockApp({ invoke: async command => { opened.push(command); return null; } });
+  app.context.officekitSetLicenseState('removed');
+  const slot = app.element('license-lock-notice').innerHTML;
+  assert.ok(slot.includes('data-officekit-click="openLicenseResetPage()"'));
+  app.context.openLicenseResetPage();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(opened, ['open_license_reset_page']);
+  await app.context.openLicenseBadge();
+  assert.equal(app.element('license-modal').hidden, false, 'Activate opens the form');
+});
+
+test('button count: the activated details dialog has the header close, Close and Copy details, within the three-button limit', () => {
+  const modal = html.match(/<div id="license-details-modal"[\s\S]*?<\/div>\n    <\/div>/)?.[0] ?? '';
+  // Deactivate is an in-text link (not counted by the rule); the header X, Close and Copy details are the three buttons.
+  const buttons = [...modal.matchAll(/<button\b[^>]*>/g)].map(match => match[0]).filter(tag => !tag.includes('license-deactivate-link'));
+  assert.equal(buttons.length, 3, 'X, Close and Copy details');
+  assert.ok(buttons.length <= 3, 'the three-button limit');
+});
 
 test('a licence rejection never reaches the window-snap or screenshot status text', () => {
   const snap = functionSource('setWindowSnapEdgeEnabled', 'async ');

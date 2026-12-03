@@ -7392,7 +7392,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
             'officekitClearColor', 'openDictationPermissionSettings', 'openToolCategory',
-            'officekitRunColorConversion', 'openGlobalSearchModal', 'openCheckoutPage', 'openLicenseModal', 'openPdfTool',
+            'officekitRunColorConversion', 'openGlobalSearchModal', 'openCheckoutPage', 'openLicenseModal', 'openLicenseResetPage', 'openPdfTool',
             'openSupportModal', 'prepareDictationModel', 'processMeetingNotes', 'requestDictationAccessibility', 'selectCategoryPill', 'selectDictationLanguage', 'selectDictationModel', 'selectSearchTool',
             'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'reportCrashBug', 'reportToastBug', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
             'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'startAppTour', 'openFirstRunSetup', 'submitLicenseActivation', 'submitSupportTicket',
@@ -14835,7 +14835,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // Lock state for the unactivated app (S3, mock approved 2026-10-21). The native shell and the
         // sidecar enforce the gate; this block only reflects it (banner, badge words, Locked chips,
         // hidden update controls) and sends every way into a paid tool through requireLicensedTool().
-        const OFFICEKIT_LICENSE_STATES = Object.freeze(['checking', 'locked', 'active', 'expired', 'revoked']);
+        const OFFICEKIT_LICENSE_STATES = Object.freeze(['checking', 'locked', 'active', 'expired', 'revoked', 'removed']);
         // Much faster than the 15-minute native entitlement tick; the read is one cheap native call.
         const OFFICEKIT_LICENSE_POLL_MS = 60_000;
         const OFFICEKIT_LICENSE_CHECKING_WAIT_MS = 5_000;
@@ -14856,7 +14856,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // Sub-modes of the mixed 'converter' tab. media_toolkit, image_resize and image_metadata are paid tools;
         // convert (the free spreadsheet and data converter), url_codec and developer_tools are free.
         const OFFICEKIT_PAID_CONVERTER_MODES = Object.freeze({ media_toolkit: 'Media Toolkit', image_resize: 'Image Resize', image_metadata: 'Image Metadata Stripper' });
-        const OFFICEKIT_LICENSE_BADGE_WORDS = Object.freeze({ checking: 'Checking', locked: 'Activate', expired: 'Reactivate', revoked: 'Activate' });
+        // Expired shows "Check now", which runs a licence check (it does not open the activation form).
+        const OFFICEKIT_LICENSE_BADGE_WORDS = Object.freeze({ checking: 'Checking', locked: 'Activate', expired: 'Check now', revoked: 'Activate', removed: 'Activate' });
         const OFFICEKIT_LICENSE_BADGE_CLASS = 'px-2.5 py-1.5 bg-gradient-to-r from-amber-500/15 to-amber-600/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold transition hover:shadow-md flex items-center btn btn-ghost';
         const OFFICEKIT_LICENSE_PAID_BADGE_CLASS = 'px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold transition flex items-center ml-2 border border-emerald-300';
         const OFFICEKIT_LICENSE_KEEP_FREE = 'Calculators, Converters and Developer tools stay free. Support stays available.';
@@ -14869,12 +14870,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 keepWithoutPurchase: 'Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.',
             },
             expired: {
-                tone: 'ok-lock-notice--warn', icon: 'fa-lock', title: 'OfficeKit could not confirm your license',
-                text: '', keep: OFFICEKIT_LICENSE_KEEP_FREE,
+                tone: 'ok-lock-notice--warn', icon: 'fa-lock', title: 'Connect to the internet to keep using OfficeKit',
+                text: "OfficeKit couldn't check your license for 60 days. It checks again by itself as soon as this Mac is online, or use Check now.", keep: OFFICEKIT_LICENSE_KEEP_FREE,
             },
             revoked: {
                 tone: 'ok-lock-notice--err', icon: 'fa-lock', title: 'This license is no longer active',
                 text: 'It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out.', keep: OFFICEKIT_LICENSE_KEEP_FREE,
+            },
+            removed: {
+                tone: '', icon: 'fa-lock', title: 'This Mac was removed from your license',
+                text: 'It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key.',
+                keep: 'Lost your key? <a href="#" class="ok-lock-notice__link" data-officekit-click="openLicenseResetPage()">Reset your license on officekit.app</a>.',
             },
         });
         const OFFICEKIT_LOCK_CHIP_HTML = '<span class="ok-lock-chip" data-license-chip><i class="fa-solid fa-lock" aria-hidden="true"></i>Locked</span>';
@@ -14882,7 +14888,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // not gate, and the sidecar and native commands stay authoritative.
         let officekitLicenseState = 'none';
         // Native states in which the app offers a purchase (the License page and Activate dialog Buy entries).
-        const OFFICEKIT_PURCHASE_STATES = ['locked', 'expired', 'revoked'];
+        const OFFICEKIT_PURCHASE_STATES = ['locked', 'expired', 'revoked', 'removed'];
+        // Read with the lock state while it is active: the strip above the tool and the details dialog use it.
+        let officekitLicenseStatus = null;
         // Set by a release profile that hides purchases; the locked notice then drops its Buy now link.
         let officekitPurchasesReleaseHidden = false;
         let officekitLicenseRead = null;
@@ -14892,7 +14900,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return officekitLicenseState === 'active' || officekitLicenseState === 'none';
         }
         function officekitLicenseShowsLocks() {
-            return officekitLicenseState === 'locked' || officekitLicenseState === 'expired' || officekitLicenseState === 'revoked';
+            return officekitLicenseState === 'locked' || officekitLicenseState === 'expired' || officekitLicenseState === 'revoked' || officekitLicenseState === 'removed';
         }
         function officekitToolIsFreeCategory(category) {
             return OFFICEKIT_FREE_TOOL_CATEGORIES.includes(category);
@@ -14922,6 +14930,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 try { next = await invoke('license_state'); } catch (_) { /* unreadable: keep what we knew */ }
                 if (OFFICEKIT_LICENSE_STATES.includes(next)) officekitSetLicenseState(next);
                 else if (officekitLicenseState === 'checking') officekitSetLicenseState('none');
+                // Each read while active refreshes the check times, so the strip appears in its last week.
+                if (officekitLicenseState === 'active') void officekitRefreshLicenseStatus();
                 return officekitLicenseState;
             })().finally(() => { officekitLicenseRead = null; });
             return officekitLicenseRead;
@@ -15024,7 +15034,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const slot = document.getElementById('license-lock-notice');
             const banner = document.getElementById('inapp-announcement-banner');
             if (!slot || !banner) return;
-            const notice = OFFICEKIT_LICENSE_NOTICES[officekitLicenseState];
+            // Active shows only the amber strip, and only in the last seven days of the offline window.
+            const notice = officekitLicenseState === 'active' ? officekitStripNotice() : OFFICEKIT_LICENSE_NOTICES[officekitLicenseState];
             // The slot exists only for licence notices: hidden when there is nothing to say.
             if (!notice) {
                 slot.innerHTML = '';
@@ -15035,6 +15046,33 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             // A release profile that hides purchases gets the notice text without the Buy now link.
             const keep = officekitPurchasesReleaseHidden && notice.keepWithoutPurchase ? notice.keepWithoutPurchase : notice.keep;
             slot.innerHTML = `<div class="ok-lock-notice ${notice.tone}"><span class="ok-lock-notice__glyph" aria-hidden="true"><i class="fa-solid ${notice.icon}"></i></span><div class="min-w-0"><strong class="ok-lock-notice__title">${notice.title}</strong>${notice.text ? `<span class="ok-lock-notice__text">${notice.text}</span>` : ''}${keep ? `<span class="ok-lock-notice__keep">${keep}</span>` : ''}</div></div>`;
+        }
+
+        // "since <date>" and "pause on <date>" in the amber strip: a day, in the user's locale.
+        function officekitFormatLicenseDate(epochSeconds) {
+            return new Date(epochSeconds * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+        }
+
+        // The amber strip for an active licence in its last seven days (no button). Null otherwise.
+        function officekitStripNotice() {
+            const status = officekitLicenseStatus;
+            if (!status || status.check_overdue !== true || !Number.isSafeInteger(status.offline_until_epoch)) return null;
+            return {
+                tone: 'ok-lock-notice--warn', icon: 'fa-clock', title: 'Connect to the internet within 7 days.',
+                text: `OfficeKit hasn't been able to check your license since ${officekitFormatLicenseDate(status.last_checked_epoch)}. Pro tools pause on ${officekitFormatLicenseDate(status.offline_until_epoch)} until it can.`,
+                keep: '',
+            };
+        }
+
+        // Reads the licence record (device counts, check times) while active, so the strip and the details stay current.
+        async function officekitRefreshLicenseStatus() {
+            const invoke = window.__TAURI__?.core?.invoke;
+            if (typeof invoke !== 'function' || officekitLicenseState !== 'active') return;
+            let status = null;
+            try { status = await invoke('license_status'); } catch (_) { status = null; }
+            if (officekitLicenseState !== 'active') return;
+            officekitLicenseStatus = status && typeof status === 'object' ? status : null;
+            officekitRenderLicenseNotice();
         }
 
         function officekitRenderLicenseBadge() {
@@ -15087,19 +15125,26 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // Plain rows for the dialog and the copy text; the copy text carries the full activation id.
         function officekitLicenseDetailRows(status) {
             const edition = OFFICEKIT_EDITION_LABELS[status.edition] || 'Paid';
+            const checked = officekitFormatVerifiedTime(status.last_checked_epoch);
+            // "Works offline" is shown only when the weekly checks are not keeping up (check_overdue).
+            const overdue = status.check_overdue === true;
+            const offline = Number.isSafeInteger(status.offline_until_epoch)
+                ? `Until ${officekitFormatLicenseDate(status.offline_until_epoch)}`
+                : 'Until the next check';
             return {
                 edition,
                 devices: `${status.device_slots_used} of ${status.device_slots_allowed} used`,
-                verified: officekitFormatVerifiedTime(status.last_checked_epoch),
-                offline: status.offline_capable ? 'Yes' : 'No',
+                verified: checked,
+                offline,
+                overdue,
                 activation: officekitShortActivationId(status.activation_id),
                 copy: [
                     'OfficeKit license',
                     'Status: Activated',
                     `Edition: ${edition}`,
                     `Devices: ${status.device_slots_used} of ${status.device_slots_allowed} used`,
-                    `Last verified: ${officekitFormatVerifiedTime(status.last_checked_epoch)}`,
-                    `Works offline: ${status.offline_capable ? 'Yes' : 'No'}`,
+                    `Last checked: ${checked}`,
+                    ...(overdue ? [`Works offline: ${offline}`] : []),
                     `Activation ID: ${status.activation_id}`,
                 ].join('\n'),
             };
@@ -15123,14 +15168,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 try { status = await invoke('license_status'); } catch (_) { status = null; }
             }
             const message = document.getElementById('license-details-status');
+            const offlineRow = document.getElementById('license-details-offline-row');
             if (status && typeof status === 'object') {
                 const rows = officekitLicenseDetailRows(status);
                 officekitLicenseDetailsText = rows.copy;
                 officekitSetLicenseDetailsText(ids, [rows.edition, rows.devices, rows.verified, rows.offline, rows.activation]);
+                offlineRow?.classList.toggle('hidden', !rows.overdue);
                 if (message) message.textContent = '';
             } else {
                 officekitLicenseDetailsText = '';
                 officekitSetLicenseDetailsText(ids, ['Paid', '—', '—', '—', '—']);
+                offlineRow?.classList.add('hidden');
                 if (message) message.textContent = 'License details are unavailable right now.';
             }
             modal.classList.remove('hidden');
@@ -15231,10 +15279,43 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
-        // The header chip: details once activated, the activation form in every other state.
+        // The header chip: details once activated, Check now when expired, the activation form otherwise.
         function openLicenseBadge() {
             if (officekitLicenseState === 'active') return openLicenseDetails();
+            if (officekitLicenseState === 'expired') return officekitCheckNow();
             return openLicenseModal();
+        }
+
+        // "Check now" on an expired Mac: one licence check at once (the schedule is not waited for). Its
+        // result is applied by the native gate and reported here; a failure says so and changes nothing.
+        async function officekitCheckNow() {
+            const invoke = window.__TAURI__?.core?.invoke;
+            if (typeof invoke !== 'function') return false;
+            const button = document.getElementById('license-badge-btn');
+            if (button) button.disabled = true;
+            try {
+                const next = await invoke('license_check_now');
+                if (OFFICEKIT_LICENSE_STATES.includes(next)) officekitSetLicenseState(next);
+                else await officekitReadLicenseState();
+            } catch (error) {
+                showAppFeedbackToast(typeof error === 'string' ? error : 'The license check could not be completed.', 'error');
+            } finally {
+                if (button) button.disabled = false;
+            }
+            return false;
+        }
+
+        // Opens the licence reset page for a Mac whose licence was removed. The URL is fixed in Rust.
+        function openLicenseResetPage() {
+            const invoke = window.__TAURI__?.core?.invoke;
+            if (typeof invoke === 'function') {
+                void invoke('open_license_reset_page').catch(() => {
+                    showAppFeedbackToast("Couldn't open your browser. Go to officekit.app/reset.", 'error');
+                });
+            } else {
+                window.open('https://officekit.app/reset', '_blank', 'noopener');
+            }
+            return false;
         }
 
         // Updates are fully disabled while not active: the header button and its dot are hidden.
@@ -15311,9 +15392,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitSetLicenseState(next) {
             if (next === officekitLicenseState) return;
             officekitLicenseState = next;
+            if (next !== 'active') officekitLicenseStatus = null;
             officekitRenderLicenseChrome();
             officekitRunLaunchUpdateCheck();
-            if (next === 'active') officekitReapplyNativeSettings();
+            if (next === 'active') {
+                officekitReapplyNativeSettings();
+                void officekitRefreshLicenseStatus();
+            }
         }
 
         // `license-state-changed` (payload: the lowercase state) is emitted by the native shell when the state
@@ -17553,13 +17638,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 </div>
                 <button type="button" aria-label="Close" data-officekit-click="closeLicenseDetails()" class="text-slate-400 hover:text-slate-600 btn btn-ghost"><i class="fa-solid fa-xmark text-lg"></i></button>
             </div>
-            <p class="text-xs text-slate-500">This Mac is licensed. Everything works offline; OfficeKit re-checks the license in the background.</p>
+            <p class="text-xs text-slate-500">This Mac is licensed. OfficeKit checks your license once a week when you're online, and keeps working offline for up to 60 days between checks.</p>
             <dl class="divide-y divide-slate-200 border-y border-slate-200 text-sm">
                 <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Status</dt><dd class="font-semibold text-emerald-700">Activated</dd></div>
                 <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Edition</dt><dd id="license-details-edition" class="font-semibold text-slate-800">Paid</dd></div>
                 <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Devices</dt><dd id="license-details-devices" class="font-semibold text-slate-800"></dd></div>
-                <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Last verified</dt><dd id="license-details-verified" class="font-semibold text-slate-800"></dd></div>
-                <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Works offline</dt><dd id="license-details-offline" class="font-semibold text-slate-800"></dd></div>
+                <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Last checked</dt><dd id="license-details-verified" class="font-semibold text-slate-800"></dd></div>
+                <div id="license-details-offline-row" class="hidden flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Works offline</dt><dd id="license-details-offline" class="font-semibold text-slate-800"></dd></div>
                 <div class="flex justify-between gap-4 py-2.5"><dt class="text-slate-500">Activation ID</dt><dd id="license-details-activation" class="font-mono text-slate-800"></dd></div>
             </dl>
             <p id="license-details-status" role="status" aria-live="polite" class="min-h-5 text-xs text-slate-600"></p>
