@@ -112,6 +112,38 @@ class ScreenshotEditorValidationTests(unittest.TestCase):
             self.assertNotEqual(edited.getpixel((0, 0)), edited.getpixel((8, 0)))
             self.assertEqual(edited.getpixel((20, 10)), source.getpixel((20, 10)))
 
+    def test_rotate_quarter_turns_counts_once_toward_work_and_rejects_other_values(self):
+        validated = ScreenshotEditorEngine.validate_operations([{"type": "rotate", "quarter_turns": 3}], (6016, 3384))
+        self.assertEqual(validated, [{"type": "rotate", "quarter_turns": 3}])
+        with self.assertRaises(ScreenshotEditError):
+            ScreenshotEditorEngine.validate_operations([
+                {"type": "rotate", "quarter_turns": 3},
+                {"type": "rotate", "quarter_turns": 3},
+                {"type": "rotate"},
+            ], (6016, 3384))
+        for value in (0, 4, -1, True, "3", 1.0):
+            with self.subTest(quarter_turns=value), self.assertRaises(ScreenshotEditError):
+                ScreenshotEditorEngine.validate_operations([{"type": "rotate", "quarter_turns": value}], (8, 8))
+
+    @unittest.skipIf(Image is None, "Pillow is unavailable")
+    def test_counter_clockwise_quarter_turn_rotates_left_and_swaps_dimensions(self):
+        source = Image.new("RGB", (4, 2))
+        source.putdata([
+            (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0),
+            (255, 0, 255), (0, 255, 255), (255, 128, 0), (80, 80, 80),
+        ])
+        encoded = io.BytesIO()
+        source.save(encoded, format="PNG")
+        output, dimensions = ScreenshotEditorEngine.edit_image(
+            encoded.getvalue(), [{"type": "rotate", "quarter_turns": 3}]
+        )
+        with Image.open(io.BytesIO(output)) as edited:
+            self.assertEqual(dimensions, (2, 4))
+            self.assertEqual(edited.getpixel((0, 0)), (255, 255, 0))
+            self.assertEqual(edited.getpixel((1, 0)), (80, 80, 80))
+            self.assertEqual(edited.getpixel((0, 3)), (255, 0, 0))
+            self.assertEqual(edited.getpixel((1, 3)), (255, 0, 255))
+
     @unittest.skipIf(Image is None, "Pillow is unavailable")
     def test_clockwise_rotation_swaps_dimensions_and_remaps_following_edits(self):
         source = Image.new("RGB", (4, 2))
@@ -195,7 +227,7 @@ class ScreenshotEditorValidationTests(unittest.TestCase):
         self.assertEqual(len(ScreenshotEditorEngine.validate_operations([
             {**rectangle, "type": "circle"}, {**rectangle, "type": "highlight"},
         ], (40, 40))), 2)
-        for value in ("", "x" * 201, "bad\ntext", None):
+        for value in ("", "x" * 201, "bad\ttext", "bad\x00text", "bad\rtext", "bad\x7ftext", "\n".join(["a"] * 21), None):
             with self.subTest(value=value), self.assertRaises(ScreenshotEditError):
                 ScreenshotEditorEngine.validate_operations([{**text, "text": value}], (40, 40))
 
@@ -428,6 +460,95 @@ class ScreenshotEditorValidationTests(unittest.TestCase):
         with Image.open(io.BytesIO(output)) as edited:
             self.assertEqual(edited.size, (4, 8))
             self.assertNotIn("exif", edited.info)
+
+
+@unittest.skipIf(Image is None, "Pillow is required for WebP and multi-line text coverage")
+class ScreenshotEditorWebpAndMultilineTests(unittest.TestCase):
+    def png_pattern(self, width=24, height=16):
+        source = Image.new("RGB", (width, height))
+        source.putdata([((x * 11) % 256, (y * 17) % 256, (x * y) % 256) for y in range(height) for x in range(width)])
+        payload = io.BytesIO()
+        source.save(payload, format="PNG")
+        return source, payload.getvalue()
+
+    def test_webp_output_is_lossless_for_a_png_source(self):
+        source, payload = self.png_pattern()
+        output, dimensions = ScreenshotEditorEngine.edit_image(
+            payload, [{"type": "crop", "x": 0, "y": 0, "width": 24, "height": 16}], "webp"
+        )
+        self.assertEqual(dimensions, (24, 16))
+        with Image.open(io.BytesIO(output)) as edited:
+            self.assertEqual(edited.format, "WEBP")
+            self.assertEqual(edited.convert("RGB").tobytes(), source.tobytes())
+            self.assertFalse(edited.getexif())
+            self.assertNotIn("exif", edited.info)
+            self.assertNotIn("xmp", edited.info)
+
+    def test_webp_output_from_a_jpeg_source_is_encoded_lossy_and_decodes(self):
+        source, _ = self.png_pattern()
+        payload = io.BytesIO()
+        source.save(payload, format="JPEG", quality=95)
+        output, _ = ScreenshotEditorEngine.edit_image(
+            payload.getvalue(), [{"type": "mask", "x": 0, "y": 0, "width": 2, "height": 2}], "webp"
+        )
+        with Image.open(io.BytesIO(output)) as edited:
+            self.assertEqual(edited.format, "WEBP")
+            self.assertEqual(edited.size, (24, 16))
+
+    def test_webp_encoder_stops_at_output_limit_with_webp_error(self):
+        _, payload = self.png_pattern()
+        with patch.object(ScreenshotEditorEngine, "MAX_OUTPUT_BYTES", 32), self.assertRaises(ScreenshotOutputLimitError) as error:
+            ScreenshotEditorEngine.edit_image(payload, [{"type": "mask", "x": 0, "y": 0, "width": 1, "height": 1}], "webp")
+        self.assertEqual(error.exception.public_message, "Edited WebP exceeds the 64 MiB output limit.")
+
+    def test_webp_rejects_a_side_over_16383_pixels_with_a_named_error(self):
+        tall = Image.new("RGB", (20, 17000), "white")
+        payload = io.BytesIO()
+        tall.save(payload, format="PNG")
+        mask = [{"type": "mask", "x": 0, "y": 0, "width": 1, "height": 1}]
+        with self.assertRaises(ScreenshotEditError) as error:
+            ScreenshotEditorEngine.edit_image(payload.getvalue(), mask, "webp")
+        self.assertEqual(error.exception.public_message, "WebP supports up to 16,383 px per side. Choose PNG or JPEG.")
+        output, dimensions = ScreenshotEditorEngine.edit_image(payload.getvalue(), mask, "png")
+        self.assertEqual(dimensions, (20, 17000))
+
+    def test_unknown_output_format_is_rejected(self):
+        _, payload = self.png_pattern()
+        for format_name in ("gif", "WEBP", "avif", ""):
+            with self.subTest(format=format_name), self.assertRaises(ScreenshotEditError):
+                ScreenshotEditorEngine.edit_image(payload, [{"type": "mask", "x": 0, "y": 0, "width": 1, "height": 1}], format_name)
+
+    def ink_height(self, text):
+        canvas = Image.new("RGB", (200, 200), "white")
+        payload = io.BytesIO()
+        canvas.save(payload, format="PNG")
+        output, _ = ScreenshotEditorEngine.edit_image(
+            payload.getvalue(),
+            [{"type": "text", "x": 0, "y": 0, "width": 200, "height": 200, "color": "#000000", "text": text, "font_size": 24}],
+        )
+        with Image.open(io.BytesIO(output)) as edited:
+            box = Image.eval(edited.convert("L"), lambda value: 255 - value).getbbox()
+        return 0 if box is None else box[3] - box[1]
+
+    def test_multiline_text_renders_taller_than_one_line(self):
+        single = self.ink_height("Hg")
+        triple = self.ink_height("Hg\nHg\nHg")
+        self.assertGreater(single, 0)
+        self.assertGreater(triple, single + round(24 * 1.2) * 2 - 4)
+
+    def test_multiline_text_accepts_up_to_twenty_lines_and_rejects_twenty_one(self):
+        text = {"type": "text", "x": 0, "y": 0, "width": 40, "height": 40, "color": "#000000", "text": "a"}
+        twenty = "\n".join(["a"] * 20)
+        self.assertEqual(len(ScreenshotEditorEngine.validate_operations([{**text, "text": twenty}], (40, 40))), 1)
+        with self.assertRaises(ScreenshotEditError):
+            ScreenshotEditorEngine.validate_operations([{**text, "text": "\n".join(["a"] * 21)}], (40, 40))
+
+    def test_line_breaks_are_allowed_but_other_control_characters_are_not(self):
+        text = {"type": "text", "x": 0, "y": 0, "width": 40, "height": 40, "color": "#000000"}
+        self.assertEqual(len(ScreenshotEditorEngine.validate_operations([{**text, "text": "one\ntwo"}], (40, 40))), 1)
+        for value in ("one\ttwo", "one\x00two", "one\x01two", "one\x1btwo", "one\x7ftwo", "one\x85two", "one\r\ntwo"):
+            with self.subTest(value=value), self.assertRaises(ScreenshotEditError):
+                ScreenshotEditorEngine.validate_operations([{**text, "text": value}], (40, 40))
 
 
 if __name__ == "__main__":

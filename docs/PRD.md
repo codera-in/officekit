@@ -1,6 +1,6 @@
 # OfficeKit product requirements
 
-**Version:** 1.0.47 · Desktops menu-bar acceptance: decision 5 records its departure (the switch is hidden, not shown locked, and the panel-level lock awaits owner approval), CodeRabbit minor comments on PR #11, 2026-11-29. Earlier: 1.0.46 · Desktops menu-bar acceptance: decision 5 quoted as given, with how it is met (review round 1). Earlier: 1.0.45 · Desktops menu-bar acceptance DK-1 … DK-8 with the owner's 2026-11-29 mock decisions. Earlier: 1.0.44 · PR #9 review: card capture exclusion is best effort (macOS 15+ may still capture it), restore refuses a reused name, Lossless per format, decode check on results, request deadlines, 2026-11-28. Earlier: 1.0.43 · Remove a third-party product name, 2026-11-28. Earlier: 1.0.42 · Screenshot capture bar acceptance criteria, with the owner's 2026-11-28 decisions on licence pause, extra hover keys and larger converted results. Earlier: 1.0.41 · Keep process quit and collapsible CPU/RAM details in native System Stats menu-bar drawers. Earlier: 1.0.40 · Move Network diagnostics into the existing Mac menu-bar drawer, remove the app-header duplicate, and improve the gauge/history layout. Earlier: 1.0.39 · Network Stats supports Wi-Fi and wired routes on macOS, Linux and Windows. Earlier: 1.0.38 · Approved Network Stats title-bar rates, router-versus-internet check, and Cloudflare Speed Test shortcut. Earlier: 1.0.37 · Merge System Stats and shared file-intake requirements. Earlier: 1.0.36 · Clarify tray scope and Mac sensor availability, 2026-10-25. Earlier: 1.0.35 · Add shared native file intake and approved System Stats scope.
+**Version:** 1.0.48 · Screenshot Editor refresh acceptance (SE-1 … SE-12) with the owner's 2026-11-29 decisions, 2026-11-29. Earlier: 1.0.47 · Desktops menu-bar acceptance: decision 5 records its departure (the switch is hidden, not shown locked, and the panel-level lock awaits owner approval), CodeRabbit minor comments on PR #11, 2026-11-29. Earlier: 1.0.46 · Desktops menu-bar acceptance: decision 5 quoted as given, with how it is met (review round 1). Earlier: 1.0.45 · Desktops menu-bar acceptance DK-1 … DK-8 with the owner's 2026-11-29 mock decisions. Earlier: 1.0.44 · PR #9 review: card capture exclusion is best effort (macOS 15+ may still capture it), restore refuses a reused name, Lossless per format, decode check on results, request deadlines, 2026-11-28. Earlier: 1.0.43 · Remove a third-party product name, 2026-11-28. Earlier: 1.0.42 · Screenshot capture bar acceptance criteria, with the owner's 2026-11-28 decisions on licence pause, extra hover keys and larger converted results. Earlier: 1.0.41 · Keep process quit and collapsible CPU/RAM details in native System Stats menu-bar drawers. Earlier: 1.0.40 · Move Network diagnostics into the existing Mac menu-bar drawer, remove the app-header duplicate, and improve the gauge/history layout. Earlier: 1.0.39 · Network Stats supports Wi-Fi and wired routes on macOS, Linux and Windows. Earlier: 1.0.38 · Approved Network Stats title-bar rates, router-versus-internet check, and Cloudflare Speed Test shortcut. Earlier: 1.0.37 · Merge System Stats and shared file-intake requirements. Earlier: 1.0.36 · Clarify tray scope and Mac sensor availability, 2026-10-25. Earlier: 1.0.35 · Add shared native file intake and approved System Stats scope.
 
 ## Network Stats Mac menu-bar view
 
@@ -50,6 +50,35 @@ Approved mock (owner, 2026-11-29: "go with your recommendations for desktops"), 
 6. **DK-6 Degrades safely.** If macOS stops providing the desktop list (private interface missing or changed), the item shows "Desktops" with renaming and Go to disabled and a one-line explanation; nothing crashes and the rest of OfficeKit is unaffected.
 7. **DK-7 Bounds and privacy.** At most 16 desktops per display are tracked; names never leave the Mac; no window titles or app contents are read. Paid feature under the licence gate.
 8. **DK-8 Button limit.** The drawer shows at most 3 buttons (list rows, switches and the colour picker are not counted).
+### Screenshot Editor refresh acceptance
+
+Approved mock (owner, 2026-11-29: "go u with yuour recommendations", every open question answered as recommended). The mock was removed from `design/mocks` after approval; the approved layout and decisions are recorded in `docs/hld/screenshot-editor-refresh.md` §1a, with the build plan in `docs/lld/screenshot-editor-refresh.md`.
+
+Owner decisions (2026-11-29):
+
+1. **Optimize edited copy:** a "PNG · optimized" choice in the Save format menu; the More menu is removed and Copy moves to the dock.
+2. **Save and its format caret** count as one button.
+3. **Vertical tool rail** replaces the one compact top toolbar.
+4. **Steps badges** (numbered 1, 2, 3) come later and are not in this change.
+5. **Width presets** scale to the image's short side: S 0.25 %, M 0.65 %, L 1 %, XL 1.6 %, minimum 2 px; the slider fine-tunes.
+6. **Position… link and keyboard placement** are in: Enter places a default mark, arrows move it, ⌥+arrows resize it, and Position… opens X / Y / W / H.
+
+Acceptance criteria:
+
+1. **SE-1 Empty state.** Only the drop zone: "Choose image…" (the one counted button), "Capture area" and "Paste from clipboard ⌘V" as text links. No rail, options strip or bottom bar before an image is open. Dropping an image anywhere on the window highlights the zone. The screenshot-shortcut picker moves to Settings.
+2. **SE-2 Layout.** Vertical tool rail (Select V, Pen P, Shapes R with flyout Rectangle / Rounded / Circle / Line, Arrow A, Highlight H, Text T, Number N, Eraser E · Crop C, Blur B, Mask M, Pixelate X); slim top row (image name + size, … image menu, Undo / Redo, zoom %, Fit); one 40 px options strip for the active tool only; the canvas fills the remaining window (never hidden behind the bar); bottom bar holds Copy and Save (format caret inside Save). ≤ 3 counted buttons on every screen.
+3. **SE-3 Options strip per tool.** Only the active tool's options show (fixes the `.inline-flex` vs `.hidden` bug). Pen / Shapes / Arrow: Colour, Outline, Width S M L XL + slider. Highlight: Fill (translucent), Border. Text: Size S M L XL, Colour, Outline. Mask: colour only (black default). Blur: no options (fixed strong blur). Pixelate: Block size S / M / L. Crop: Ratio Free / Original / 1:1 / 16:9 / 4:3, size readout.
+4. **SE-4 Width presets** scale to the image's short side (see decision 5).
+5. **SE-5 Text in place.** Text is typed onto the image at final size and outline; Enter adds a line (a text mark holds at most 20 lines, HLD 1.0.1); Esc or click outside finishes; double-click a text mark edits it.
+6. **SE-6 Selection.** With a mark selected the strip shows that mark's settings and edits apply to it; nothing selected → "Click a mark to edit it". Delete is a row link plus the Delete / Backspace key; Position… opens X / Y / W / H. No disabled "Delete selected" or "Select an annotation" list. Drawing over an existing mark with a drawing tool starts a new mark (it does not move the existing one).
+7. **SE-7 Crop.** Outside the crop is dimmed, not removed, until Apply; Enter applies, Esc cancels; Copy and Save step aside while cropping (Apply crop + Cancel link); Apply is one undo step.
+8. **SE-8 Image menu (…).** Replace image…, Rotate 90° right, Rotate 90° left, Clear image.
+9. **SE-9 Save.** Save + format caret (PNG · lossless, PNG · optimized, JPEG, WebP); Copy copies the image; ⌘S saves, ⌘C copies (outside text editing).
+10. **SE-10 Behaviour.** Marks draw live on the canvas while dragging; one undo step per gesture (drag, text entry, colour pick, crop); the page never scrolls while drawing; hold Space to pan (Pan tool removed); ⌘+ / ⌘− zoom, ⌘0 Fit; ⌘Z / ⇧⌘Z; ? opens a shortcut sheet; each rail tooltip shows its letter.
+11. **SE-11 Colours.** Two colours stay (fill/stroke + outline/border); the outline swatch opens outline colour and width. Each tool keeps its own colour (Mask is black by default, not the shared colour). Defaults apply to new marks; strip edits with a mark selected apply to that mark.
+12. **SE-12 Narrow window** (1100 × 800, app minimum): same layout; the image name truncates first, then the slider hides; presets, rail and bar never wrap.
+
+Out of scope: steps badges (decision 4); per-image layout presets; any change to the capture bar or the Media Toolkit.
 
 ### Screenshot capture bar acceptance
 

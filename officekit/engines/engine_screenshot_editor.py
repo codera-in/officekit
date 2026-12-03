@@ -6,6 +6,7 @@ import io
 import json
 import math
 import re
+import unicodedata
 from typing import Any
 
 
@@ -18,17 +19,24 @@ class ScreenshotEditError(ValueError):
         return self.public_message
 
 
+class ScreenshotWebpSizeError(ScreenshotEditError):
+    """WebP cannot encode a side longer than its format limit."""
+
+    public_message = "WebP supports up to 16,383 px per side. Choose PNG or JPEG."
+
+
 class ScreenshotOutputLimitError(ScreenshotEditError):
     """The encoded image exceeded its bounded output budget."""
 
     public_message = "Edited PNG exceeds the 64 MiB output limit."
+    _messages = {
+        "png": "Edited PNG exceeds the 64 MiB output limit.",
+        "jpeg": "Edited JPEG exceeds the 64 MiB output limit.",
+        "webp": "Edited WebP exceeds the 64 MiB output limit.",
+    }
 
     def __init__(self, target_format: str = "png"):
-        self.public_message = (
-            "Edited JPEG exceeds the 64 MiB output limit."
-            if target_format == "jpeg"
-            else type(self).public_message
-        )
+        self.public_message = self._messages.get(target_format, self._messages["png"])
 
 
 class BoundedImageBuffer(io.BytesIO):
@@ -67,6 +75,11 @@ class ScreenshotEditorEngine:
     FIXED_BLUR_RADIUS = 24
     MAX_PATH_POINTS = 512
     MAX_TOTAL_POINTS = 1024
+    MAX_TEXT_CHARACTERS = 200
+    MAX_TEXT_LINES = 20
+    TEXT_LINE_HEIGHT = 1.2
+    MAX_WEBP_SIDE = 16_383
+    SUPPORTED_FORMATS = ("png", "jpeg", "webp")
     _MASK_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
     @classmethod
@@ -130,13 +143,16 @@ class ScreenshotEditorEngine:
                 "rotate": {"type"},
             }.get(action)
             if action == "rotate":
-                if set(operation) != {"type"}:
+                # quarter_turns counts clockwise 90° steps (1-3); one rotation pass costs the work of one full image.
+                turns = operation.get("quarter_turns", 1)
+                if set(operation) - {"type", "quarter_turns"} or type(turns) is not int or not 1 <= turns <= 3:
                     raise ScreenshotEditError()
                 processed_pixels += canvas_width * canvas_height
                 if processed_pixels > cls.MAX_OPERATION_PIXELS:
                     raise ScreenshotEditError()
-                validated.append({"type": "rotate"})
-                canvas_width, canvas_height = canvas_height, canvas_width
+                validated.append({"type": "rotate", "quarter_turns": turns})
+                if turns % 2:
+                    canvas_width, canvas_height = canvas_height, canvas_width
                 continue
             if allowed_fields is not None and action in (
                 "rectangle", "rounded_rectangle", "highlight", "circle", "text", "line", "arrow", "freehand"
@@ -235,7 +251,14 @@ class ScreenshotEditorEngine:
                         raise ScreenshotEditError()
                     normalized["font_size"] = font_size
                     text = operation.get("text")
-                    if not isinstance(text, str) or not text.strip() or len(text) > 200 or any(ord(character) < 32 for character in text):
+                    # Line breaks are the only control character a text mark may hold; every other one is refused.
+                    if (
+                        not isinstance(text, str)
+                        or not text.strip()
+                        or len(text) > cls.MAX_TEXT_CHARACTERS
+                        or text.count("\n") + 1 > cls.MAX_TEXT_LINES
+                        or any(unicodedata.category(character) == "Cc" and character != "\n" for character in text)
+                    ):
                         raise ScreenshotEditError()
             validated.append(normalized)
 
@@ -249,7 +272,7 @@ class ScreenshotEditorEngine:
             not isinstance(image_bytes, bytes)
             or not image_bytes
             or len(image_bytes) > cls.MAX_INPUT_BYTES
-            or target_format not in ("png", "jpeg")
+            or target_format not in cls.SUPPORTED_FORMATS
         ):
             raise ScreenshotEditError()
         try:
@@ -268,6 +291,7 @@ class ScreenshotEditorEngine:
                 ):
                     raise ScreenshotEditError()
                 source.seek(0)
+                source_is_png = source.format == "PNG"
                 image = ImageOps.exif_transpose(source.copy())
                 if (
                     image.width > cls.MAX_DIMENSION
@@ -286,7 +310,8 @@ class ScreenshotEditorEngine:
             validated = cls.validate_operations(operations, image.size)
             for operation in validated:
                 if operation["type"] == "rotate":
-                    image = image.rotate(-90, expand=True)
+                    # PIL rotates counter-clockwise for positive angles, so clockwise turns use negative angles.
+                    image = image.rotate((-90 * operation["quarter_turns"]) % 360, expand=True)
                     continue
                 x, y, width, height = (operation[key] for key in ("x", "y", "width", "height"))
                 box = (x, y, x + width, y + height)
@@ -316,9 +341,15 @@ class ScreenshotEditorEngine:
                         outline = operation.get("outer_color")
                         padding = int(operation.get("outer_width", 2)) if outline else 0
                         font_size = int(operation.get("font_size", 24))
-                        ImageDraw.Draw(region).text((padding, padding), operation["text"], fill=color,
-                            font=ImageFont.load_default(size=font_size), anchor="lt",
-                            stroke_width=padding, stroke_fill=outline or color)
+                        font = ImageFont.load_default(size=font_size)
+                        line_height = round(font_size * cls.TEXT_LINE_HEIGHT)
+                        draw = ImageDraw.Draw(region)
+                        # One pass per line keeps the outline and the 1.2 line spacing identical for every line.
+                        for line_index, line in enumerate(operation["text"].split("\n")):
+                            if not line:
+                                continue
+                            draw.text((padding, padding + line_index * line_height), line, fill=color,
+                                font=font, anchor="lt", stroke_width=padding, stroke_fill=outline or color)
                         image.paste(region, (x, y))
                     else:
                         region = image.crop(box)
@@ -471,10 +502,18 @@ class ScreenshotEditorEngine:
                 background = Image.new("RGB", image.size, "white")
                 background.paste(image, mask=image.getchannel("A"))
                 image = background
+            if target_format == "webp" and max(image.size) > cls.MAX_WEBP_SIDE:
+                raise ScreenshotWebpSizeError()
             output = BoundedImageBuffer(cls.MAX_OUTPUT_BYTES, target_format)
             image.info.clear()
             if target_format == "jpeg":
                 image.save(output, format="JPEG", quality=92, optimize=False)
+            elif target_format == "webp":
+                # Lossless only when the source was a PNG; other sources get a high-quality lossy encode.
+                if source_is_png:
+                    image.save(output, format="WEBP", lossless=True)
+                else:
+                    image.save(output, format="WEBP", quality=90)
             else:
                 image.save(output, format="PNG")
             result = output.getvalue()

@@ -13,6 +13,7 @@ import json
 import atexit
 import logging
 import re
+import unicodedata
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -812,6 +813,7 @@ class ScreenshotRotateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["rotate"]
+    quarter_turns: StrictInt = PydanticField(default=1, ge=1, le=3)
 
 
 class ScreenshotMaskRequest(ScreenshotRegionRequest):
@@ -856,6 +858,16 @@ class ScreenshotTextRequest(ScreenshotRectangleRequest):
     text: str = PydanticField(min_length=1, max_length=200, strict=True)
     font_size: StrictInt = PydanticField(default=24, ge=8, le=96)
 
+    @field_validator("text")
+    @classmethod
+    def validate_text_lines_and_characters(cls, text: str) -> str:
+        # Same rules as the engine: line breaks are the only control character allowed, up to MAX_TEXT_LINES lines.
+        if text.count("\n") + 1 > ScreenshotEditorEngine.MAX_TEXT_LINES:
+            raise ValueError(f"Text is limited to {ScreenshotEditorEngine.MAX_TEXT_LINES} lines")
+        if any(unicodedata.category(character) == "Cc" and character != "\n" for character in text):
+            raise ValueError("Text may contain only line breaks as control characters")
+        return text
+
 
 class ScreenshotStampRequest(ScreenshotRegionRequest):
     model_config = ConfigDict(extra="forbid")
@@ -891,11 +903,14 @@ class ScreenshotEditRequest(BaseModel):
         return self
 
 
+SCREENSHOT_EDIT_MEDIA_TYPES = {"png": ("image/png", "png"), "jpeg": ("image/jpeg", "jpg"), "webp": ("image/webp", "webp")}
+
+
 @app.post("/api/screenshot/edit")
 async def edit_screenshot_endpoint(
     file: UploadFile = File(...),
     operations: str = Form(..., max_length=32_768),
-    format: Literal["png", "jpeg"] = Form(default="png"),
+    format: Literal["png", "jpeg", "webp"] = Form(default="png"),
 ):
     """Annotate, crop, rotate, blur, pixelate and opaquely mask a selected image locally."""
     try:
@@ -911,11 +926,11 @@ async def edit_screenshot_endpoint(
     except ScreenshotOutputLimitError as error:
         raise HTTPException(status_code=413, detail=error.public_message) from error
     except ScreenshotEditError as error:
-        raise HTTPException(status_code=422, detail=ScreenshotEditError.public_message) from error
-    extension = "jpg" if format == "jpeg" else "png"
+        raise HTTPException(status_code=422, detail=error.public_message) from error
+    media_type, extension = SCREENSHOT_EDIT_MEDIA_TYPES[format]
     return Response(
         content=edited,
-        media_type="image/jpeg" if format == "jpeg" else "image/png",
+        media_type=media_type,
         headers={"Content-Disposition": content_disposition_attachment(f"screenshot-edited.{extension}")},
     )
 

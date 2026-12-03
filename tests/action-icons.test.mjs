@@ -22,6 +22,11 @@ test('action icons express the action and preserve quiet exceptions', () => {
   }
 });
 
+test('text-link buttons such as the screenshot Delete link are never decorated as icon pills (UX-4)', () => {
+  // The decorator skips in-text links (class "link"); a decorated Delete renders as a red pill button in the strip.
+  assert.match(source, /\[data-pdf-tool\], \.link'\)\) return;/);
+});
+
 test('every action icon exists in the bundled Font Awesome version', () => {
   const css = fs.readFileSync('node_modules/@fortawesome/fontawesome-free/css/all.css', 'utf8');
   const names = [...source.matchAll(/, '([a-z][a-z-]+)'\]/g)].map(match => match[1]);

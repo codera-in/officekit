@@ -125,13 +125,19 @@
       : '<span class="ok-setup-chip warn">Setup not done</span>';
     const notice = done ? `<div class="ok-gs-row"><span class="ok-setup-copy"><strong>First-run setup</strong><small>Model, access and tools. Your choices below are kept.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup again</a></div>`
       : `<div class="ok-access-banner"><span class="ok-setup-copy"><strong>This Mac is not set up yet</strong><small>The launcher, clipboard, window layouts and speech model are off until you run setup.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup</a></div>`;
+    // The screenshot shortcut picker is in index.html and wired once at startup, so its element (value and listener) is kept across rebuilds.
+    const shortcut = root.querySelector('#screenshot-shortcut-row');
+    shortcut?.remove();
     root.innerHTML = `<div class="ok-gs-head"><h2 id="general-settings-heading">General</h2>${chip}</div>
       ${notice}
       <div class="ok-gs-sub">Speech model</div>${modelRow()}
-      <div class="ok-gs-sub">Tools running in the background</div>${toolRows()}
+      <div class="ok-gs-sub">Tools running in the background</div><div data-gs-slot="screenshot-shortcut"></div>${toolRows()}
       <div class="ok-gs-sub">System permissions · read from macOS each time you open Settings</div>${permissionRows()}
       <p class="ok-setup-fine">Allow shows the macOS prompt when macOS still asks. After a refusal macOS never asks again, so the button opens System Settings instead. Files and folders, Finder (Trash) control and AirPods motion are asked the first time you use them and are not listed.</p>
       <p class="ok-setup-status" role="status" aria-live="polite">${escapeText(state.message)}</p>`;
+    const slot = root.querySelector('[data-gs-slot="screenshot-shortcut"]');
+    if (shortcut) slot?.replaceWith(shortcut);
+    else slot?.remove();
   }
 
   async function changeTool(id, enabled) {

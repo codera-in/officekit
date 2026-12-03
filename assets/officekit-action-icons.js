@@ -63,7 +63,7 @@
   }
 
   function decorate(button) {
-    if (!button?.matches?.('button') || button.closest('#app-sidebar') || button.matches('[role="tab"], [data-open-tool], [data-screenshot-tool], [data-pdf-tool]')) return;
+    if (!button?.matches?.('button') || button.closest('#app-sidebar') || button.matches('[role="tab"], [data-open-tool], [data-screenshot-tool], [data-pdf-tool], .link')) return;
     const label = button.textContent.replace(/\s+/g, ' ').trim();
     const owned = button.querySelector('[data-officekit-action-icon]');
     if (textOnly.test(label)) {
