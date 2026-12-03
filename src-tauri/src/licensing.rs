@@ -6,10 +6,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-const MAX_ENTITLEMENT_BYTES: usize = 8192;
+pub(crate) const MAX_ENTITLEMENT_BYTES: usize = 8192;
 const MAX_PUBLIC_KEY_PEM_BYTES: usize = 4096;
 const MAX_DEVICE_PUBLIC_KEY_DER_BYTES: usize = 2048;
-const MAX_FUTURE_ISSUED_AT_SKEW_SECONDS: u64 = 300;
+pub(crate) const MAX_FUTURE_ISSUED_AT_SKEW_SECONDS: u64 = 300;
 const ISSUER: &str = "https://api.officekit.app";
 const AUDIENCE: &str = "officekit.desktop";
 const PRODUCT: &str = "officekit";
@@ -151,6 +151,31 @@ pub fn verify_entitlement(
     device_public_key_der: &[u8],
     now_epoch: u64,
 ) -> Result<VerifiedEntitlement, LicenseVerificationError> {
+    let verified = verify_entitlement_ignoring_expiry(
+        token,
+        pinned_public_keys,
+        device_public_key_der,
+        now_epoch,
+    )?;
+    // Checked last so `Expired` is only ever reported for a token that is otherwise genuine,
+    // signed for this device and well formed; the locked UI can then say "expired" honestly.
+    if verified
+        .expires_at
+        .is_some_and(|expires_at| expires_at <= now_epoch)
+    {
+        return Err(LicenseVerificationError::Expired);
+    }
+    Ok(verified)
+}
+
+/// Every check of `verify_entitlement` except expiry. Used to read the identity (licence and
+/// activation ids) of a stored receipt that may already be past its `exp`; never to grant access.
+pub(crate) fn verify_entitlement_ignoring_expiry(
+    token: &str,
+    pinned_public_keys: &BTreeMap<String, String>,
+    device_public_key_der: &[u8],
+    now_epoch: u64,
+) -> Result<VerifiedEntitlement, LicenseVerificationError> {
     if token.len() > MAX_ENTITLEMENT_BYTES
         || token.is_empty()
         || device_public_key_der.is_empty()
@@ -209,12 +234,6 @@ pub fn verify_entitlement(
     if claims.device_key_sha256 != expected_device_digest {
         return Err(LicenseVerificationError::Invalid);
     }
-    // Checked last so `Expired` is only ever reported for a token that is otherwise genuine,
-    // signed for this device and well formed; the locked UI can then say "expired" honestly.
-    if claims.exp.is_some_and(|expires_at| expires_at <= now_epoch) {
-        return Err(LicenseVerificationError::Expired);
-    }
-
     Ok(VerifiedEntitlement {
         license_id: claims.license_id,
         activation_id: claims.activation_id,

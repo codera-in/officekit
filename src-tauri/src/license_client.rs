@@ -1,3 +1,7 @@
+use crate::license_checkin::{
+    check_overdue, offline_until, ActivationCheckRequest, CheckChallengeRequest, CheckInAnswer,
+    CheckInApi, CHECK_CHALLENGE_PATH, CHECK_PATH,
+};
 use crate::licensing::{verify_entitlement, LicenseVerificationError, VerifiedEntitlement};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -15,7 +19,8 @@ const MAX_LICENSE_KEY_BYTES: usize = 512;
 // accepted address is `a@b.c`), so only the upper bound needs a constant.
 const MAX_EMAIL_BYTES: usize = 254;
 const MAX_DEVICE_PUBLIC_KEY_DER_BYTES: usize = 2048;
-const MAX_ECDSA_SIGNATURE_DER_BYTES: usize = 1024;
+pub(crate) const MAX_ECDSA_SIGNATURE_DER_BYTES: usize = 1024;
+const MAX_SIGNED_MESSAGE_BYTES: usize = 256;
 const MAX_LICENSE_RESPONSE_BYTES: usize = 8192;
 const MAX_LICENSE_PUBLIC_KEYRING_BYTES: usize = 32 * 1024;
 const MAX_LICENSE_PUBLIC_KEYS: usize = 8;
@@ -27,6 +32,9 @@ const CHALLENGE_CLOCK_SKEW_SECONDS: u64 = 60;
 const LICENSE_KEYCHAIN_SERVICE: &str = "app.officekit.desktop.license.v1";
 const DEVICE_KEYCHAIN_ACCOUNT: &str = "device-private-key-pkcs8";
 const RECEIPT_KEYCHAIN_ACCOUNT: &str = "signed-entitlement-v1";
+/// Holds `removed` or `revoked` after a check-in removed the receipt; nothing else.
+#[cfg(target_os = "macos")]
+const LOCK_REASON_KEYCHAIN_ACCOUNT: &str = "lock-reason-v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LicenseClientError {
@@ -37,6 +45,8 @@ pub enum LicenseClientError {
     Unavailable,
     NoPinnedKeys,
     SecureStorage,
+    /// The service's answer is out of step with this Mac's clock (a check-in only).
+    ClockSkew,
     #[cfg(not(target_os = "macos"))]
     UnsupportedPlatform,
 }
@@ -51,6 +61,7 @@ impl LicenseClientError {
             Self::Unavailable => "The licensing service is unavailable. Try again when you are online.",
             Self::NoPinnedKeys => "License verification is not configured in this build.",
             Self::SecureStorage => "macOS Keychain could not store or read the device license safely.",
+            Self::ClockSkew => "OfficeKit couldn't check your license because this Mac's date and time look wrong. Check them in System Settings, then try again.",
             #[cfg(not(target_os = "macos"))]
             Self::UnsupportedPlatform => "Device-bound license activation is not available on this platform yet.",
         }
@@ -99,7 +110,17 @@ pub struct StoredLicenseReceipt {
     pub signed_entitlement: String,
     pub device_slots_used: u32,
     pub device_slots_allowed: u32,
+    /// Server time of the last answer that proved this activation (activation or a check-in).
+    /// Zero when none is recorded, which makes the receipt due for a check-in at once.
+    #[serde(default)]
     pub last_checked_epoch: u64,
+    /// Latest wall-clock time seen, written at most hourly. Absent on a receipt written before
+    /// check-in existed; such a receipt is due for a check-in at once.
+    #[serde(default)]
+    pub high_water_epoch: Option<u64>,
+    /// Earliest time the next check-in may run after a failed one. Absent when none failed.
+    #[serde(default)]
+    pub next_retry_epoch: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -111,6 +132,11 @@ pub struct ActiveLicenseStatus {
     pub device_slots_allowed: u32,
     pub last_checked_epoch: u64,
     pub offline_capable: bool,
+    /// When Pro tools pause without a check-in: the entitlement's `exp`, or the build's legacy
+    /// deadline for an entitlement issued before check-in existed. Always set by this build.
+    pub offline_until_epoch: Option<u64>,
+    /// True in the last seven days before `offline_until_epoch`, and after a clock rollback.
+    pub check_overdue: bool,
 }
 
 pub trait ActivationApi {
@@ -127,12 +153,48 @@ pub trait ActivationApi {
 
 pub trait DeviceKey {
     fn public_key_der(&self) -> Result<Vec<u8>, LicenseClientError>;
-    fn sign_challenge(&self, nonce: &[u8]) -> Result<Vec<u8>, LicenseClientError>;
+    /// Signs `message` with ECDSA P-256 / SHA-256 and returns the DER signature. Activation signs
+    /// the 32-byte nonce; a check-in signs its domain-prefixed message (`license_checkin`).
+    fn sign_challenge(&self, message: &[u8]) -> Result<Vec<u8>, LicenseClientError>;
 }
 
 pub trait ReceiptStore {
     fn load(&self) -> Result<Option<StoredLicenseReceipt>, LicenseClientError>;
     fn save(&mut self, receipt: StoredLicenseReceipt) -> Result<(), LicenseClientError>;
+
+    /// Why the last receipt was removed by a check-in, kept so a relaunch shows the right notice.
+    /// Read only when there is no receipt, so it can change which locked notice shows but can never
+    /// unlock anything. Stores without one (the test fakes) report none.
+    fn lock_reason(&self) -> Option<LockReason> {
+        None
+    }
+
+    /// Records or deletes the lock reason. `None` deletes it (activation and deactivation).
+    fn set_lock_reason(&mut self, _reason: Option<LockReason>) -> Result<(), LicenseClientError> {
+        Ok(())
+    }
+}
+
+/// Why a check-in removed this Mac's receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockReason {
+    Removed,
+    Revoked,
+}
+
+impl LockReason {
+    const fn as_bytes(self) -> &'static [u8] {
+        match self {
+            Self::Removed => b"removed",
+            Self::Revoked => b"revoked",
+        }
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        [Self::Removed, Self::Revoked]
+            .into_iter()
+            .find(|reason| reason.as_bytes() == bytes)
+    }
 }
 
 /// Frees this Mac's seat on the server. Authenticated by the purchase email and licence key, which
@@ -171,6 +233,8 @@ pub fn deactivate_license(
     };
     api.deactivate(email, license_key, &status.activation_id)?;
     receipt_store.clear()?;
+    // A deactivated Mac shows the plain locked notice after a relaunch, not an older removal.
+    let _ = receipt_store.set_lock_reason(None);
     Ok(true)
 }
 
@@ -229,13 +293,19 @@ pub fn activate_license(
         activation.device_slots_used,
         activation.device_slots_allowed,
         now_epoch,
+        now_epoch,
+        Some(now_epoch),
     );
     receipt_store.save(StoredLicenseReceipt {
         signed_entitlement: activation.signed_entitlement,
         device_slots_used: activation.device_slots_used,
         device_slots_allowed: activation.device_slots_allowed,
         last_checked_epoch: now_epoch,
+        high_water_epoch: Some(now_epoch),
+        next_retry_epoch: None,
     })?;
+    // A fresh activation replaces any earlier removal or revocation notice.
+    let _ = receipt_store.set_lock_reason(None);
     Ok(status)
 }
 
@@ -262,6 +332,8 @@ pub fn current_license_status(
         receipt.device_slots_used,
         receipt.device_slots_allowed,
         receipt.last_checked_epoch,
+        now_epoch,
+        receipt.high_water_epoch,
     )))
 }
 
@@ -270,7 +342,10 @@ fn status_from_verified(
     device_slots_used: u32,
     device_slots_allowed: u32,
     last_checked_epoch: u64,
+    now_epoch: u64,
+    high_water_epoch: Option<u64>,
 ) -> ActiveLicenseStatus {
+    let check_overdue = check_overdue(now_epoch, high_water_epoch, verified.expires_at);
     ActiveLicenseStatus {
         activation_id: verified.activation_id,
         edition: verified.edition,
@@ -279,6 +354,9 @@ fn status_from_verified(
         device_slots_allowed,
         last_checked_epoch,
         offline_capable: true,
+        // A legacy entitlement without `exp` is bounded by the build's legacy deadline.
+        offline_until_epoch: Some(offline_until(verified.expires_at)),
+        check_overdue,
     }
 }
 
@@ -325,14 +403,20 @@ fn validate_activation_input(
     Ok(())
 }
 
-fn validate_challenge(
+/// A challenge's expiry that is already past, or further ahead than any challenge lives, by this
+/// Mac's clock. For a check-in this means the clock is wrong (`ClockSkew`).
+pub(crate) fn challenge_expiry_out_of_step(expires_at_epoch: u64, now_epoch: u64) -> bool {
+    expires_at_epoch <= now_epoch
+        || expires_at_epoch
+            > now_epoch.saturating_add(MAX_CHALLENGE_SECONDS + CHALLENGE_CLOCK_SKEW_SECONDS)
+}
+
+pub(crate) fn validate_challenge(
     challenge: ActivationChallengeResponse,
     now_epoch: u64,
 ) -> Result<Vec<u8>, LicenseClientError> {
     if decode_canonical_base64url(&challenge.challenge_id, 16).is_none()
-        || challenge.expires_at_epoch <= now_epoch
-        || challenge.expires_at_epoch
-            > now_epoch.saturating_add(MAX_CHALLENGE_SECONDS + CHALLENGE_CLOCK_SKEW_SECONDS)
+        || challenge_expiry_out_of_step(challenge.expires_at_epoch, now_epoch)
     {
         return Err(LicenseClientError::InvalidResponse);
     }
@@ -490,6 +574,25 @@ impl ActivationApi for HttpActivationApi {
     }
 }
 
+impl CheckInApi for HttpActivationApi {
+    fn create_check_challenge(
+        &mut self,
+        signed_entitlement: &str,
+    ) -> Result<ActivationChallengeResponse, LicenseClientError> {
+        self.post_json(
+            CHECK_CHALLENGE_PATH,
+            &CheckChallengeRequest { signed_entitlement },
+        )
+    }
+
+    fn check_activation(
+        &mut self,
+        request: ActivationCheckRequest,
+    ) -> Result<CheckInAnswer, LicenseClientError> {
+        self.post_json(CHECK_PATH, &request)
+    }
+}
+
 impl DeactivationApi for HttpActivationApi {
     fn deactivate(
         &mut self,
@@ -596,13 +699,14 @@ impl DeviceKey for MacKeychainLicenseStore {
             .map_err(|_| LicenseClientError::SecureStorage)
     }
 
-    fn sign_challenge(&self, nonce: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
+    fn sign_challenge(&self, message: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
         use p256::ecdsa::signature::Signer;
-        if nonce.len() != 32 {
+        // Activation passes the validated 32-byte nonce; a check-in passes its prefixed message.
+        if message.is_empty() || message.len() > MAX_SIGNED_MESSAGE_BYTES {
             return Err(LicenseClientError::InvalidInput);
         }
         let key = self.load_or_create_private_key()?;
-        let signature: p256::ecdsa::Signature = key.sign(nonce);
+        let signature: p256::ecdsa::Signature = key.sign(message);
         Ok(signature.to_der().as_bytes().to_vec())
     }
 }
@@ -628,16 +732,27 @@ impl ReceiptStore for MacKeychainLicenseStore {
         }
         Self::write_item(RECEIPT_KEYCHAIN_ACCOUNT, &bytes)
     }
+
+    fn lock_reason(&self) -> Option<LockReason> {
+        Self::read_item(LOCK_REASON_KEYCHAIN_ACCOUNT)
+            .ok()
+            .flatten()
+            .and_then(|bytes| LockReason::from_bytes(&bytes))
+    }
+
+    fn set_lock_reason(&mut self, reason: Option<LockReason>) -> Result<(), LicenseClientError> {
+        match reason {
+            Some(reason) => Self::write_item(LOCK_REASON_KEYCHAIN_ACCOUNT, reason.as_bytes()),
+            None => Self::delete_item(LOCK_REASON_KEYCHAIN_ACCOUNT),
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
-impl ReceiptClear for MacKeychainLicenseStore {
-    fn clear(&mut self) -> Result<(), LicenseClientError> {
+impl MacKeychainLicenseStore {
+    fn delete_item(account: &str) -> Result<(), LicenseClientError> {
         use security_framework::passwords::{delete_generic_password_options, PasswordOptions};
-        let mut options = PasswordOptions::new_generic_password(
-            LICENSE_KEYCHAIN_SERVICE,
-            RECEIPT_KEYCHAIN_ACCOUNT,
-        );
+        let mut options = PasswordOptions::new_generic_password(LICENSE_KEYCHAIN_SERVICE, account);
         options.set_access_synchronized(Some(false));
         match delete_generic_password_options(options) {
             Ok(()) => Ok(()),
@@ -645,6 +760,13 @@ impl ReceiptClear for MacKeychainLicenseStore {
             Err(error) if error.code() == -25300 => Ok(()),
             Err(_) => Err(LicenseClientError::SecureStorage),
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl ReceiptClear for MacKeychainLicenseStore {
+    fn clear(&mut self) -> Result<(), LicenseClientError> {
+        Self::delete_item(RECEIPT_KEYCHAIN_ACCOUNT)
     }
 }
 
@@ -1040,6 +1162,18 @@ mod tests {
         assert_eq!(status.device_slots_allowed, 5);
         assert_eq!(storage.0.len(), 1);
         assert_eq!(storage.0[0].signed_entitlement, valid_entitlement());
+        assert_eq!(storage.0[0].last_checked_epoch, NOW);
+        assert_eq!(storage.0[0].high_water_epoch, Some(NOW));
+        assert_eq!(storage.0[0].next_retry_epoch, None);
+        assert!(
+            !status.check_overdue,
+            "a fresh activation is not in its warning window"
+        );
+        assert_eq!(
+            status.offline_until_epoch,
+            Some(crate::license_checkin::LEGACY_CHECK_IN_DEADLINE_EPOCH),
+            "this fixture has no exp (a legacy entitlement): the build's legacy deadline bounds it"
+        );
     }
 
     #[test]
@@ -1387,6 +1521,8 @@ mod tests {
             device_slots_used: 2,
             device_slots_allowed: 5,
             last_checked_epoch: NOW - 15,
+            high_water_epoch: Some(NOW - 15),
+            next_retry_epoch: None,
         }]);
         let status = super::current_license_status(NOW, &keyring(), &FakeDeviceKey, &storage)
             .expect("valid local receipt")
@@ -1400,5 +1536,174 @@ mod tests {
             super::current_license_status(NOW, &keyring(), &FakeDeviceKey, &storage),
             Err(LicenseClientError::InvalidResponse)
         );
+    }
+
+    #[test]
+    fn a_receipt_written_before_check_in_still_deserializes_and_is_due_at_once() {
+        let legacy: StoredLicenseReceipt = serde_json::from_str(
+            r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3,"last_checked_epoch":1799999000}"#,
+        )
+        .expect("a receipt from before check-in");
+        assert_eq!(legacy.last_checked_epoch, 1_799_999_000);
+        assert_eq!(legacy.high_water_epoch, None);
+        assert_eq!(legacy.next_retry_epoch, None);
+        let bare: StoredLicenseReceipt = serde_json::from_str(
+            r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3}"#,
+        )
+        .expect("a receipt with no check time");
+        assert_eq!(bare.last_checked_epoch, 0);
+    }
+
+    #[test]
+    fn a_current_receipt_round_trips_its_check_in_fields_and_unknown_fields_are_refused() {
+        let receipt = StoredLicenseReceipt {
+            signed_entitlement: "a.b.c".into(),
+            device_slots_used: 2,
+            device_slots_allowed: 5,
+            last_checked_epoch: NOW,
+            high_water_epoch: Some(NOW + 5),
+            next_retry_epoch: Some(NOW + 6 * 3600),
+        };
+        let text = serde_json::to_string(&receipt).unwrap();
+        assert_eq!(
+            serde_json::from_str::<StoredLicenseReceipt>(&text).unwrap(),
+            receipt
+        );
+        let extra = r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3,"mystery":1}"#;
+        assert!(serde_json::from_str::<StoredLicenseReceipt>(extra).is_err());
+    }
+
+    fn entitlement_expiring_at(exp: u64) -> String {
+        let digest = sha2::Sha256::digest(DEVICE_PUBLIC_KEY_DER);
+        let claims: Value = json!({
+            "iss": "https://api.officekit.app", "aud": "officekit.desktop",
+            "product": "officekit", "schema": "officekit.entitlement.v2",
+            "license_id": URL_SAFE_NO_PAD.encode([7_u8; 16]),
+            "activation_id": ACTIVATION_ID, "email_sha256": EMAIL_SHA256,
+            "edition": "paid", "features": ["pdf.merge"],
+            "device_key_sha256": URL_SAFE_NO_PAD.encode(digest), "iat": NOW - 60, "exp": exp
+        });
+        let key = EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).expect("test key");
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some("officekit-test-2026".to_string());
+        header.typ = Some("JWT".to_string());
+        encode(&header, &claims, &key).expect("sign expiring receipt")
+    }
+
+    #[test]
+    fn the_status_names_the_offline_window_and_warns_in_its_last_week_and_after_a_rollback() {
+        const DAY: u64 = 24 * 60 * 60;
+        let status_for = |exp: u64, high_water: u64| {
+            let receipt = StoredLicenseReceipt {
+                signed_entitlement: entitlement_expiring_at(exp),
+                device_slots_used: 1,
+                device_slots_allowed: 3,
+                last_checked_epoch: NOW - 10,
+                high_water_epoch: Some(high_water),
+                next_retry_epoch: None,
+            };
+            super::current_license_status(
+                NOW,
+                &keyring(),
+                &FakeDeviceKey,
+                &FakeReceiptStore(vec![receipt]),
+            )
+            .expect("genuine receipt")
+            .expect("present")
+        };
+        let far = status_for(NOW + 60 * DAY, NOW - 10);
+        assert_eq!(far.offline_until_epoch, Some(NOW + 60 * DAY));
+        assert_eq!(
+            far.last_checked_epoch,
+            NOW - 10,
+            "the real check time, not the activation"
+        );
+        assert!(!far.check_overdue);
+        assert!(
+            status_for(NOW + 3 * DAY, NOW - 10).check_overdue,
+            "three days left"
+        );
+        assert!(
+            status_for(NOW + 60 * DAY, NOW + 2 * DAY).check_overdue,
+            "clock rolled back"
+        );
+    }
+
+    /// A receipt store that also keeps the lock reason (ARCH-3).
+    #[derive(Default)]
+    struct ReasonStore {
+        receipts: FakeReceiptStore,
+        reason: Option<super::LockReason>,
+    }
+
+    impl ReceiptStore for ReasonStore {
+        fn load(&self) -> Result<Option<StoredLicenseReceipt>, LicenseClientError> {
+            self.receipts.load()
+        }
+        fn save(&mut self, receipt: StoredLicenseReceipt) -> Result<(), LicenseClientError> {
+            self.receipts.save(receipt)
+        }
+        fn lock_reason(&self) -> Option<super::LockReason> {
+            self.reason
+        }
+        fn set_lock_reason(
+            &mut self,
+            reason: Option<super::LockReason>,
+        ) -> Result<(), LicenseClientError> {
+            self.reason = reason;
+            Ok(())
+        }
+    }
+
+    impl super::ReceiptClear for ReasonStore {
+        fn clear(&mut self) -> Result<(), LicenseClientError> {
+            self.receipts.clear()
+        }
+    }
+
+    #[test]
+    fn activating_or_deactivating_forgets_an_earlier_removal() {
+        let mut store = ReasonStore {
+            reason: Some(super::LockReason::Removed),
+            ..ReasonStore::default()
+        };
+        let mut api = api_with_receipt(valid_entitlement());
+        activate_license(
+            EMAIL,
+            LICENSE_KEY,
+            "macos",
+            "1.0.0",
+            NOW,
+            &keyring(),
+            &mut api,
+            &FakeDeviceKey,
+            &mut store,
+        )
+        .expect("activation should complete");
+        assert_eq!(store.reason, None, "activation clears the removal notice");
+
+        store.reason = Some(super::LockReason::Revoked);
+        let done = super::deactivate_license(
+            EMAIL,
+            LICENSE_KEY,
+            NOW,
+            &keyring(),
+            &mut FakeDeactivationApi::default(),
+            &FakeDeviceKey,
+            &mut store,
+        );
+        assert_eq!(done, Ok(true));
+        assert_eq!(store.reason, None, "deactivation leaves a plain lock");
+    }
+
+    #[test]
+    fn the_lock_reason_round_trips_only_its_two_words() {
+        use super::LockReason;
+        for reason in [LockReason::Removed, LockReason::Revoked] {
+            assert_eq!(LockReason::from_bytes(reason.as_bytes()), Some(reason));
+        }
+        for junk in [&b""[..], b"active", b"Removed", b"removed\n"] {
+            assert_eq!(LockReason::from_bytes(junk), None);
+        }
     }
 }
