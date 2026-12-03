@@ -430,22 +430,20 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     await prepareApp(page);
     await page.evaluate(() => switchTab('screenshot'));
 
-    // Setup an in-memory sample image for editing and reveal canvas
-    await page.evaluate(() => {
-      const canvas = document.getElementById('screenshot-canvas');
-      const ctx = canvas.getContext('2d');
+    // Open a sample image through the editor's own file input, as a user would.
+    const dataUrl = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
       canvas.width = 600;
       canvas.height = 380;
+      const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(0, 0, 600, 380);
       ctx.fillStyle = '#38bdf8';
       ctx.font = '24px sans-serif';
       ctx.fillText('OfficeKit Pro Studio Canvas', 40, 60);
-      canvas.classList.remove('hidden');
-      document.getElementById('screenshot-dropzone')?.classList.add('hidden');
-      document.getElementById('screenshot-filebar')?.classList.remove('hidden');
-      document.getElementById('screenshot-toolbar')?.classList.remove('hidden');
+      return canvas.toDataURL('image/png');
     });
+    await page.locator('#screenshot-file-input').setInputFiles({ name: 'studio.png', mimeType: 'image/png', buffer: Buffer.from(dataUrl.split(',')[1], 'base64') });
 
     await expect(page.locator('#screenshot-canvas')).toBeVisible();
 
