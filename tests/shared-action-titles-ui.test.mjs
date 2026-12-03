@@ -80,8 +80,9 @@ test('shared dock action discovery inherits the publishing tool scope', () => {
   const actions = readFileSync(new URL('../assets/officekit-tool-actions.js', import.meta.url), 'utf8');
   assert.match(actions, /element\.closest\('\[data-officekit-action-for\]'\)/);
   assert.match(actions, /if \(!logicalVisible\(button\) \|\| !appliesToActiveTool\(button\)/);
-  assert.match(actions, /const directFileResult = active\?\.id === 'tab-workspace' && !!result;/);
-  assert.match(actions, /if \(directFileResult && intakeAction\) continue;/);
+  // Choose and Select stay in the work area for every tool (AGENTS.md "File and Folder Selection").
+  assert.match(actions, /if \(intakeAction \|\| filePickerLabel\) continue;/);
+  assert.doesNotMatch(actions, /choose \(\?:file/);
   assert.match(actions, /\|copy\|paste\|save result/);
 });
 
