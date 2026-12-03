@@ -362,116 +362,83 @@
 .ok-app #inapp-announcement-banner .text-white { color: var(--ok-text); }
 #app-feedback-toast { top: calc(var(--ok-chrome-height, 96px) + 8px); }
 .ok-app .hover\:-translate-y-0\.5:hover { transform: none; }
-[aria-label="Annotation tools"] > :is([data-screenshot-tool], .screenshot-tool, button),
-[aria-label="Annotation tools"] > details > summary,
-[aria-label="Privacy tools"] > :is([data-screenshot-tool], .screenshot-tool, button, #screenshot-zoom-out, #screenshot-zoom-in, #screenshot-rotate) {
+/* Screenshot editor: a top row, a vertical tool rail, one 40px options strip and a dock. */
+#tab-screenshot [hidden] { display: none !important; }
+#tab-screenshot .screenshot-tool {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px !important;
-  min-width: 38px !important;
-  max-width: 38px !important;
-  height: 38px !important;
-  min-height: 38px !important;
-  max-height: 38px !important;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--ok-text);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1;
-  padding: 0;
-  margin: 0;
-  box-sizing: border-box;
+  cursor: pointer;
+  list-style: none;
 }
-[aria-label="Privacy tools"] > #screenshot-fit-view {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto !important;
-  min-width: 52px !important;
-  height: 38px !important;
-  min-height: 38px !important;
-  max-height: 38px !important;
-  padding-inline: 10px !important;
-  font-size: 13px;
-  border: 0;
-  border-radius: 8px;
-  color: var(--ok-text);
-}
-[aria-label="Annotation tools"] > :is([data-screenshot-tool], .screenshot-tool, button):hover,
-[aria-label="Annotation tools"] > details > summary:hover,
-[aria-label="Privacy tools"] > :is([data-screenshot-tool], .screenshot-tool, button, #screenshot-zoom-out, #screenshot-zoom-in, #screenshot-rotate, #screenshot-fit-view):hover {
-  background: var(--ok-bg);
-}
-[aria-label="Annotation tools"] > :is([data-screenshot-tool], .screenshot-tool)[aria-pressed="true"],
-[aria-label="Annotation tools"] > details > summary[aria-pressed="true"],
-[aria-label="Privacy tools"] > :is([data-screenshot-tool], .screenshot-tool)[aria-pressed="true"],
-#screenshot-toolbar :is([data-screenshot-tool], .screenshot-tool)[aria-pressed="true"] {
+#tab-screenshot .screenshot-tool--text { width: auto; padding-inline: 10px; font-size: 13px; }
+#tab-screenshot .screenshot-tool:hover { background: var(--ok-bg); }
+#tab-screenshot .screenshot-tool:disabled { opacity: 0.4; cursor: not-allowed; background: transparent; }
+#tab-screenshot .screenshot-tool[aria-pressed="true"],
+#tab-screenshot details[open] > summary.screenshot-tool {
   color: var(--ok-accent) !important;
   background: var(--ok-accent-wash) !important;
   box-shadow: inset 0 0 0 1px var(--ok-focus);
 }
-#screenshot-toolbar > div:first-child nav { flex: none; }
-#screenshot-toolbar nav[aria-label="Annotation tools"] { position: relative; z-index: 20; }
-#screenshot-toolbar nav[aria-label="Privacy tools"] { position: relative; z-index: 10; }
-#screenshot-toolbar details[open] { position: relative; z-index: 40; }
-#screenshot-toolbar details[open] > div { z-index: 40; }
-#screenshot-options-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  min-height: 42px;
+/* While a flyout is open only its summary reads as pressed; the active tool inside the rail does not (UX-2). */
+#tab-screenshot #screenshot-toolbar:has(details[open]) .screenshot-tool[aria-pressed="true"] {
+  color: var(--ok-text) !important;
+  background: transparent !important;
+  box-shadow: none;
 }
-#screenshot-options-bar > * {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  line-height: 1;
-}
-#screenshot-options-bar :is(input, select, button) {
-  height: 28px !important;
-  min-height: 28px !important;
-  max-height: 28px !important;
-  font-size: 12px !important;
-  line-height: 1 !important;
-  box-sizing: border-box;
-}
-#screenshot-stroke-control,
-#screenshot-outer-width-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ok-text);
-  height: 28px;
-  line-height: 1;
-}
-#screenshot-stroke-width,
-#screenshot-outer-width {
-  width: 48px !important;
-  padding: 0 4px !important;
-  text-align: center;
-}
-#screenshot-delete-button {
-  padding: 0 10px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-}
-#screenshot-canvas-stage { min-height: min(66vh, 700px); }
-#screenshot-canvas { max-height: 66vh; }
-/* The preview surface is a darker canvas with a faint dot grid in the dark theme, so the image edge reads. */
+#tab-screenshot summary::-webkit-details-marker { display: none; }
+#screenshot-toolbar { width: 44px; }
+#screenshot-action-dock #screenshot-status { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+#screenshot-toolbar details { position: relative; }
+#screenshot-toolbar details[open] { z-index: 40; }
+#tab-screenshot:not(.hidden) { display: flex; flex-direction: column; height: 100%; gap: 12px; }
+#screenshot-filebar { flex-wrap: nowrap; min-width: 0; }
+#screenshot-filebar > * { flex-shrink: 0; }
+#screenshot-filebar > .min-w-0 { flex: 1 1 0; min-width: 0; }
+#screenshot-file-name, #screenshot-dimensions { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#screenshot-options-bar { flex-wrap: nowrap; overflow: hidden; height: 40px; min-height: 40px; }
+#screenshot-options-bar > * { flex: 0 0 auto; }
+#screenshot-options-bar > #screenshot-tool-description { flex: 0 0 auto; }
+#screenshot-options-bar label { height: 28px; line-height: 1; }
+#screenshot-options-bar :is(input, select, button) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
+#screenshot-options-bar .screenshot-seg { height: 26px !important; min-height: 26px !important; padding: 0 8px; font-size: 12px; color: var(--ok-text); background: var(--ok-surface); }
+#screenshot-options-bar .screenshot-seg + .screenshot-seg { border-left: 1px solid var(--ok-control-line); }
+#screenshot-options-bar .screenshot-seg[aria-pressed="true"] { color: var(--ok-accent); background: var(--ok-accent-wash); }
+#screenshot-options-bar .ok-control-group { display: inline-flex; align-items: center; gap: 6px; }
+#screenshot-options-bar .ok-control-label { color: var(--ok-muted); font-size: 12px; }
+#screenshot-options-bar .ok-swatches { display: inline-flex; gap: 4px; }
+#screenshot-options-bar .ok-swatch { width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ok-control-line); cursor: pointer; padding: 0; display: inline-grid; place-items: center; }
+#screenshot-options-bar .ok-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ok-surface), 0 0 0 4px var(--ok-accent); }
+/* When the strip runs out of width (fitStrip), a swatch row keeps only its selected swatch; the custom picker stays beside it. */
+#screenshot-options-bar .ok-swatches[data-collapsed="true"] > .ok-swatch:not([aria-checked="true"]) { display: none; }
+#screenshot-options-bar .ok-swatch--custom { position: relative; overflow: hidden; background: conic-gradient(#e5484d, #f5a623, #f1bc26, #30a46c, #287bdd, #8e4ec6, #e5484d); }
+#screenshot-options-bar .ok-swatch--custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+#screenshot-options-bar details summary::-webkit-details-marker { display: none; }
+#screenshot-tool-hint, #screenshot-dock-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#screenshot-source-actions[data-drop-active="true"] { outline: 2px dashed var(--ok-accent); outline-offset: 6px; background: var(--ok-accent-wash); }
+#screenshot-position-popover { min-width: 16rem; }
+#screenshot-workspace { min-height: 0; }
+#screenshot-canvas-stage { flex: 1 1 0; min-height: 0; }
+#screenshot-canvas { max-height: 100%; max-width: 100%; }
 :root[data-theme="dark"] .ok-app #screenshot-canvas-stage {
   background-image: radial-gradient(rgb(255 255 255 / 7%) 1px, transparent 1px);
   background-size: 16px 16px;
 }
 :root[data-theme="dark"] .ok-app #screenshot-canvas { box-shadow: 0 8px 28px rgb(0 0 0 / 55%), 0 0 0 1px rgb(255 255 255 / 8%); }
-/* The annotation list and the format list leave room for the arrow and fit their longest label. */
-.ok-app #screenshot-object-list, .ok-app #screenshot-export-format { min-width: 9.5rem; padding-right: 1.75rem; text-overflow: ellipsis; }
-#screenshot-source-actions[hidden], #screenshot-filebar[hidden], #screenshot-toolbar[hidden] { display: none !important; }
-@media (max-width: 760px) { #screenshot-canvas-stage { min-height: 48vh; } #screenshot-toolbar > div:first-child { align-items: flex-start; } #screenshot-tool-description { max-width: 100%; } }
+#screenshot-status:empty, #screenshot-export-status:empty { display: none; }
+#screenshot-status, #screenshot-export-status { font-size: 13px; padding: 6px 12px; }
 .ok-stats-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .ok-stats-grid article { border: 1px solid var(--ok-line); padding: 20px; background: var(--ok-surface); }
 .ok-stats-grid article { min-width: 0; }
@@ -722,35 +689,21 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 .ok-storage-largest-folders th:last-child, .ok-storage-largest-folders td:last-child { width: 10%; }
 #storage-candidates > .officekit-result-actions { position: static; margin: var(--ok-space-4) 0 0; }
 .ok-file-report { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; font-size: 13px; }
-.ok-screenshot-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.ok-screenshot-actions button { width: auto; margin: 0; }
-.ok-screenshot-more { position: relative; }
-.ok-screenshot-more > summary { list-style: none; cursor: pointer; white-space: nowrap; }
-.ok-screenshot-more > summary::-webkit-details-marker { display: none; }
-.ok-screenshot-more__menu { position: absolute; right: 0; bottom: 100%; z-index: 30; display: grid; gap: 4px; min-width: 200px; margin-bottom: 4px; padding: 4px; border: 1px solid var(--ok-line); border-radius: 8px; background: var(--ok-surface); box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); }
-.ok-screenshot-more[open] > .ok-screenshot-more__menu { display: grid; }
-.ok-screenshot-more:not([open]) > .ok-screenshot-more__menu { display: none; }
-.ok-screenshot-more__menu button { width: 100%; justify-content: flex-start; }
-.ok-screenshot-frame { display: grid; grid-template-columns: 118px minmax(0,1fr); min-height: 0 !important; }
-.ok-screenshot-context { grid-column: 1 / -1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--ok-line); }
-.ok-screenshot-context label { font-size: 13px; }
-.ok-screenshot-context input[type=number] { width: 60px; }
-.ok-screenshot-context input[type=color] { width: 40px; height: 32px; vertical-align: middle; }
-.ok-screenshot-tools { grid-row: 2; display: flex; flex-direction: column; border-right: 1px solid var(--ok-line); padding: 8px; overflow: auto; }
-.ok-screenshot-frame > section { grid-row: 2; }
-#tab-screenshot:not(.hidden) { display: flex; flex-direction: column; height: 100%; gap: 12px; }
-#tab-screenshot .ok-screenshot-frame { flex: 1; }
-#screenshot-editor-shell { overflow: visible; }
-#screenshot-toolbar { position: sticky; top: 0; z-index: 10; background: var(--ok-surface); box-shadow: 0 4px 12px rgb(0 0 0 / 18%); }
-#screenshot-toolbar nav:has(details[open]) { position: relative; z-index: 20; }
 #screenshot-toolbar details > div { color: var(--ok-text); background: var(--ok-bg) !important; border-color: var(--ok-line); }
+/* Save and its format caret read as one split control; the caret is a summary without the btn class. */
+.ok-save-group { position: relative; display: inline-flex; align-items: stretch; }
+.ok-save-group .ok-save-primary { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ok-save-menu { position: relative; display: flex; }
+.ok-save-menu > summary { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; min-height: 40px; padding: 0 12px; border-radius: 0 0.5rem 0.5rem 0; background: var(--ok-accent); color: var(--ok-on-accent); border-left: 1px solid rgb(255 255 255 / 40%); font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
+.ok-save-menu > summary::-webkit-details-marker { display: none; }
+.ok-save-menu[open] > summary { filter: brightness(0.92); }
+.ok-save-menu > summary:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
+.ok-save-options { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 40; display: grid; min-width: 13rem; gap: 2px; padding: 4px; border: 1px solid var(--ok-line); border-radius: 12px; background: var(--ok-surface); box-shadow: var(--ok-dock-shadow); }
+.ok-save-options button { justify-content: flex-start; text-align: left; white-space: nowrap; }
+.ok-save-options button[aria-checked="true"] { background: var(--ok-accent-wash); color: var(--ok-accent); font-weight: 700; }
+.ok-app .ok-save-options { background: var(--ok-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 #screenshot-toolbar details > div button { color: var(--ok-text); text-align: left; white-space: nowrap; }
 #screenshot-toolbar details > div button:hover, #screenshot-toolbar details > div button[aria-pressed="true"] { background: var(--ok-accent-wash); color: var(--ok-accent); }
-#screenshot-canvas-stage { min-height: 120px; }
-#screenshot-status, #screenshot-export-status { font-size: 13px; min-height: 24px; padding: 6px 12px; }
-.ok-screenshot-precision { font-size: 13px; }
-.ok-screenshot-precision[open] { width: 100%; }
-.ok-screenshot-precision summary { min-height: 40px; cursor: pointer; }
 .ok-screenshot-inline-text { background: var(--ok-surface); color: var(--ok-text); border: 2px solid var(--ok-focus); padding: 8px; }
 .dictation-history-retention { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto; align-items: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--ok-line); border-radius: var(--ok-radius-panel); background: var(--ok-bg); }
 .dictation-history-retention-copy { display: grid; gap: 3px; color: var(--ok-text); font-size: 13px; }
@@ -807,7 +760,7 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 .dictation-step-piece { padding: 0 6px; border: 1px dashed var(--ok-line); border-radius: 6px; color: var(--ok-text); font-size: 13px; }
 .dictation-history-flag { margin-left: 6px; padding: 1px 7px; border-radius: 99px; font-size: 10px; font-weight: 600; }
 @media(max-width:760px){.ok-action-dock :is(button,select),.officekit-result-actions button{min-height:44px}.dictation-history-retention{grid-template-columns:minmax(0,1fr) auto;gap:9px}.dictation-history-days-label{grid-column:1}.dictation-history-card-header{align-items:flex-start;flex-direction:column}.dictation-history-actions{width:100%}.dictation-history-actions button,.dictation-history-actions .dictation-history-icon-action{min-height:44px;width:44px}.dictation-history-actions .dictation-history-open{width:auto;flex:1}}
-@media(max-width:760px){#tab-screenshot:not(.hidden){height:auto}.ok-screenshot-frame{min-height:500px!important;grid-template-columns:88px minmax(0,1fr)}.ok-screenshot-context{gap:8px}}
+@media(max-width:760px){#tab-screenshot:not(.hidden){height:auto}}
 
 /* Ice Blue glass material — shared app chrome and tool surfaces. */
 .ok-app {
@@ -901,9 +854,6 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 /* Preserve overlay stacking: backdrop-filter creates a containing/stacking context. */
 .ok-app #screenshot-toolbar,
 .ok-app #screenshot-toolbar details > div { -webkit-backdrop-filter: none; backdrop-filter: none; }
-.ok-app #screenshot-editor-shell { overflow: visible; }
-.ok-app #screenshot-toolbar > div:first-child { position: relative; z-index: 20; }
-.ok-app #screenshot-toolbar > div:nth-child(2) { position: relative; z-index: 1; }
 .ok-app .ok-pdf-head, .ok-app .ok-pdf-toolbar, .ok-app .ok-pdf-dock,
 .ok-app .ok-pdf-inspector {
   background: var(--ok-surface);
@@ -1443,8 +1393,8 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 .ok-error-dialog__row { display: flex; justify-content: flex-end; gap: 8px; }
 .ok-app [data-officekit-message] .ok-outcome__recovery { display: none; }
 .ok-app .ok-tool-action-group { flex-wrap: nowrap; gap: 8px; }
-.ok-app .ok-tool-action-source :is(button, label.btn) { box-sizing: border-box; width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
-.ok-app .ok-tool-action-source:is(button, label.btn) { box-sizing: border-box; width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+.ok-app .ok-tool-action-source :is(button, label.btn) { box-sizing: border-box; width: auto; min-width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+.ok-app .ok-tool-action-source:is(button, label.btn) { box-sizing: border-box; width: auto; min-width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
 @media (max-width: 760px) { .ok-app .ok-tool-action-source :is(button, label.btn), .ok-app .ok-tool-action-source:is(button, label.btn) { width: auto; min-width: 96px; } }
 /* ==========================================================================
    Locked-app state (S3, mock approved 2026-10-21): Locked chip, banner notice,
@@ -1506,3 +1456,15 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
   .ok-lock-notice .fa-spin { animation: none; }
 }
 
+
+/* Update available banner (approved mock update-available-banner, 2026-12-02): top of the work area,
+   one counted button (Update…), What's new as a text link, × hides it until the next version. */
+.ok-update-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 10px 12px 10px 14px; border: 1px solid color-mix(in srgb, var(--ok-accent) 35%, transparent); background: var(--ok-accent-wash); border-radius: 10px; color: var(--ok-text); }
+.ok-update-banner[hidden] { display: none; }
+.ok-update-banner__icon { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--ok-accent); background: color-mix(in srgb, var(--ok-accent) 18%, transparent); }
+.ok-update-banner__message { flex: 1; min-width: 0; margin: 0; font-size: 13px; }
+.ok-update-banner__message span { color: var(--ok-muted); }
+.ok-update-banner .ok-text-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--ok-accent); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.ok-update-banner__close { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ok-muted); cursor: pointer; }
+.ok-update-banner__close:hover { background: color-mix(in srgb, var(--ok-muted) 15%, transparent); }
+.ok-update-banner__close:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 2px; }

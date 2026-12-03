@@ -99,3 +99,33 @@ test('all allowed tool routes have persistent actions and browsing screens have 
   // The bar appears exactly when a tool has task actions; a tool with none shows no bar.
   expect(matrix.filter(row=>row.visible!==(row.count>0)||(row.count>0&&(!row.fits||row.mainBottom>row.barTop+1)))).toEqual([]);
 });
+
+// AGENTS.md "File and Folder Selection": choosing files or folders belongs in the work area, never the bar,
+// and a bar button shows its whole label (owner report 2026-11-30: "Choose statement file" was cut off).
+test('no tool puts Choose or Select in the bottom bar, and no bar label is cut off',async({page})=>{
+  test.setTimeout(180000);
+  await page.setViewportSize({width:1280,height:800});
+  const tools=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(tool=>OFFICEKIT_TOOL_DESTINATIONS[tool.id]).map(tool=>tool.id);});
+  expect(tools.length).toBeGreaterThan(20);
+  const intakeInBar=[],clipped=[];
+  for(const id of tools){
+    const found=await page.evaluate(async id=>{
+      selectSearchTool(id);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      window.OfficeKitToolActions?.refresh();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const shown=element=>element.getClientRects().length&&!element.closest('[hidden],.hidden');
+      const label=element=>element.textContent.replace(/\s+/g,' ').trim();
+      const buttons=[...document.querySelectorAll('[data-officekit-docked]')].filter(shown)
+        .flatMap(source=>source.matches('button,label.btn')?[source]:[...source.querySelectorAll('button,label.btn')]).filter(shown);
+      return {
+        intake:buttons.filter(button=>/^(?:choose|select)\b/i.test(label(button))||!!button.querySelector('input[type="file"]')).map(label),
+        clipped:buttons.filter(button=>button.scrollWidth>button.clientWidth+1).map(label),
+      };
+    },id);
+    for(const text of found.intake) intakeInBar.push(`${id}: ${text}`);
+    for(const text of found.clipped) clipped.push(`${id}: ${text}`);
+  }
+  expect(intakeInBar).toEqual([]);
+  expect(clipped).toEqual([]);
+});

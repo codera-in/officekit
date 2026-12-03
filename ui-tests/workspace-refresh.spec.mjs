@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test';
 
+// The API port the run started the sidecar on (QA-7): the same variable the other editor specs read.
+const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || '19873';
+const webOrigin = process.env.OFFICEKIT_UI_TEST_ORIGIN || `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
+
 test.beforeEach(async({page,context})=>{
   await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.origin!=='http://127.0.0.1:19874')return route.abort();
-    if(url.pathname.startsWith('/api/'))return route.continue({url:`http://127.0.0.1:19873${url.pathname}${url.search}`,headers:{...route.request().headers(),authorization:`Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`}});
+    if(url.origin!==webOrigin)return route.abort();
+    if(url.pathname.startsWith('/api/'))return route.continue({url:`http://127.0.0.1:${apiPort}${url.pathname}${url.search}`,headers:{...route.request().headers(),authorization:`Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`}});
     return route.continue();
   });
   await page.goto('/');
@@ -60,11 +64,13 @@ test('scalar results share Copy and Download while preserving computed inputs',a
 test('screenshot objects retain independent colors and can move, delete and undo',async({page})=>{
   await page.evaluate(()=>switchTab('screenshot'));
   const rendered=page.waitForResponse(response=>response.url().includes('/api/screenshot/edit'));
-  await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=200;canvas.height=140;canvas.getContext('2d').fillStyle='#fff';canvas.getContext('2d').fillRect(0,0,200,140);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));await officekitLoadScreenshot(new File([blob],'sample.png',{type:'image/png'}));officekitScreenshotSetTool('rectangle');document.getElementById('screenshot-mask-color').value='#d94b2d';document.getElementById('screenshot-outer-color').value='#ffffff';await officekitApplyScreenshotRegion(10,10,80,50);});
+  await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=200;canvas.height=140;canvas.getContext('2d').fillStyle='#fff';canvas.getContext('2d').fillRect(0,0,200,140);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));await officekitLoadScreenshot(new File([blob],'sample.png',{type:'image/png'}));officekitScreenshotSetTool('rectangle');document.getElementById('screenshot-colour').value='#d94b2d';document.getElementById('screenshot-outline-colour').value='#ffffff';await officekitApplyScreenshotRegion(10,10,80,50);});
   const renderResponse=await rendered;
   expect(renderResponse.status(),`${await renderResponse.text()}\n${renderResponse.request().postData()}`).toBe(200);
-  await expect(page.locator('#screenshot-status')).toContainText('added');
-  await expect(page.locator('#screenshot-dimensions')).toContainText('1 edit');
+  // With an image open, results report in the dock's one text slot; the edit count is no longer shown in the top row.
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('added');
+  await expect(page.locator('#screenshot-dimensions')).toHaveText('200 × 140');
+  expect(await page.evaluate(() => officekitScreenshot.operations.length)).toBe(1);
   await page.locator('#screenshot-tool-select').click();
   await page.locator('#screenshot-canvas').click({ position: { x: 50, y: 35 } });
   await page.locator('#screenshot-canvas').focus();
@@ -74,7 +80,8 @@ test('screenshot objects retain independent colors and can move, delete and undo
   await expect.poll(()=>page.evaluate(()=>officekitScreenshot.operations.length)).toBe(0);
   await page.locator('#screenshot-undo-button').click();
   await expect.poll(()=>page.evaluate(()=>officekitScreenshot.operations.length)).toBe(1);
-  expect(await page.evaluate(()=>officekitScreenshot.operations[0].outer_color)).toBe('#ffffff');
+  // Colours are stored in upper case (the engine's colour form), so the outline colour reads back as #FFFFFF.
+  expect(await page.evaluate(()=>officekitScreenshot.operations[0].outer_color)).toBe('#FFFFFF');
 });
 
 test('filesystem selection never falls back to copying inputs in a browser',async({page})=>{

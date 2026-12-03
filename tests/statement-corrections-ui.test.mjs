@@ -35,7 +35,9 @@ test('statement replacement link sits beside the result count and leaves three s
   assert.ok(results.indexOf('id="statement-result-summary"') < results.indexOf('id="statement-output-display"'));
   assert.doesNotMatch(results, /Choose another statement[\s\S]*?ok-action-dock/);
   assert.match(source, /statement-choose-link'\)\.addEventListener\('click'[\s\S]*?stDropzone\.click\(\)/);
-  assert.match(actionSource, /statementHasResult[\s\S]*?statementChooseAction\.remove\(\)/);
+  // The bar never holds a Choose button; the drop zone has its own.
+  assert.doesNotMatch(actionSource, /statementChooseAction|statement-choose-action/);
+  assert.match(source, /id="statement-dropzone"[\s\S]*?id="statement-select-button"[^>]*>Choose statement file…</);
   assert.match(source, /row\.prepend\(window\.officekitStatementActionNodes\.review\)/);
   assert.doesNotMatch(source.match(/<div class="ok-action-dock" aria-label="Statement export actions">[\s\S]*?<\/div>/)?.[0] ?? '', /Choose another statement/);
   assert.match(bundled, /id="statement-result-summary"[\s\S]*?id="statement-choose-link"/);
@@ -77,7 +79,7 @@ test('unreadable statement files stay editable and clear stale result actions wi
   assert.match(upload, /officekitStatementInputErrorMessage\(res\.status, data\.detail, file\.name\)/);
   assert.match(upload, /officekitOutcome\.show\(fileError, \{ state: 'error', text: inputError \}\)/);
   assert.match(upload, /showAppleCrashReport\(data\.diagnostic/);
-  assert.match(actionSource, /statement-file-error:not\(\.hidden\)[\s\S]*Choose another statement/);
+  assert.match(upload, /fileError\.classList\.remove\('hidden'\);\s*document\.getElementById\('statement-select-button'\)\.textContent = 'Choose another statement…';/);
   assert.match(bundled, /function officekitStatementInputErrorMessage\([\s\S]*?data-officekit-no-bug-report/);
   assert.match(bundled, /officekitOutcome\.show\(fileError, \{ state: 'error', text: inputError \}\)/);
 });

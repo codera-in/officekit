@@ -3,7 +3,7 @@
   'use strict';
   const groups = '.ok-action-dock,.officekit-result-actions,.officekit-result-action-status,.ok-pdf-dock,.ok-storage-footer,.ok-invoice-actions,.ok-invoice-folder-actions,.ok-trash-dock,#direct-file-actions';
   const browsing = new Set(['tab-home','tab-tools','tab-recents','tab-favorites','tab-history','tab-activity','tab-settings','tab-pricing']);
-  const taskLabel = /^(?:draft email|email draft|calculate|convert|generate|create|run|find|scan|analy[sz]e|detect|inspect|compare|extract|merge|split|join|compress|remove (?:exif|metadata)|encode|decode|protect|unlock|decrypt|encrypt|capture|apply|start|stop|record|download|export|copy|paste|save result|refresh|load summary|look up|prepare model|generate notes|choose (?:file|files|folder|folders|a file|an image|image|pdf|pdfs|audio file)|select (?:file|files|image|pdf|pdfs))\b/i;
+  const taskLabel = /^(?:draft email|email draft|calculate|convert|generate|create|run|find|scan|analy[sz]e|detect|inspect|compare|extract|merge|split|join|compress|remove (?:exif|metadata)|encode|decode|protect|unlock|decrypt|encrypt|capture|apply|start|stop|record|download|export|copy|paste|save result|refresh|load summary|look up|prepare model|generate notes)\b/i;
   const messageSelector = '.ok-outcome,.ok-action-dock__status,.officekit-result-action-status,#direct-file-status';
   const BAR_HEIGHT = 64, MESSAGE_HEIGHT = 36, SLOT_GAP = 8, EDGE = 16;
   let main, dock, summary, scheduled = false, count = 0, messages = new Set();
@@ -47,23 +47,8 @@
     if (!main || !dock) return;
     const active = [...main.querySelectorAll('section[id^="tab-"]')].find(section => logicalVisible(section));
     const wanted = new Set();
-    const statementResults = active?.id === 'tab-statement' ? active.querySelector('#statement-results') : null;
-    const statementLoading = active?.id === 'tab-statement' ? active.querySelector('#statement-loading') : null;
-    const statementHasResult = !!statementResults && !statementResults.classList.contains('hidden');
-    const statementIsLoading = !!statementLoading && !statementLoading.classList.contains('hidden');
-    let statementChooseAction = document.getElementById('statement-choose-action');
-    if (active?.id === 'tab-statement' && !statementHasResult && !statementIsLoading && !statementChooseAction) {
-      const choose = document.createElement('button');
-      choose.id = 'statement-choose-action'; choose.type = 'button'; choose.className = 'btn btn-primary';
-      choose.textContent = active.querySelector('#statement-file-error:not(.hidden)') ? 'Choose another statement' : 'Choose statement file';
-      choose.onclick = () => document.getElementById('statement-dropzone').click();
-      active.append(choose);
-      statementChooseAction = choose;
-    }
-    if (statementChooseAction && (active?.id !== 'tab-statement' || statementHasResult || statementIsLoading)) statementChooseAction.remove();
     const result = active?.querySelector('#direct-file-results:not([hidden])');
     const direct = active?.querySelector('#direct-file-actions');
-    const directFileResult = active?.id === 'tab-workspace' && !!result;
     // A completed file report replaces its scan actions. Rename preview still
     // needs Apply rename; choosing fresh inputs hides the report and restores Run.
     const archiveListing = !!result && typeof officekitDirectFilesState !== 'undefined' &&
@@ -83,13 +68,14 @@
       for (const button of active.querySelectorAll('button,label.btn')) {
         if (!logicalVisible(button) || !appliesToActiveTool(button) || [...wanted].some(root => root.contains(button))) continue;
         const label = button.textContent.replace(/\s+/g,' ').trim();
+        // Choosing files or folders belongs in the work area, never the bar (AGENTS.md "File and Folder Selection").
         const intakeAction = /^(?:choose|select)\b/i.test(label);
-        if (directFileResult && intakeAction) continue;
         const filePickerLabel = button.matches('label.btn') && !!button.querySelector('input[type="file"]');
+        if (intakeAction || filePickerLabel) continue;
         if (button.closest('table,.officekit-result-actions--inline,.ok-pdf-toolbar,.ok-pdf-context,.ok-pdf-inspector,.ok-pdf-thumbnails,#screenshot-toolbar,#screenshot-contextual-settings,[role="tablist"]') ||
         button.matches('[role="tab"],[aria-pressed],.link,.calc-tab,[data-open-tool],[data-screenshot-tool],[data-pdf-tool],[data-inline-action]') ||
-        (button.matches('.ok-text-link') && !intakeAction)) continue;
-        if (button.id === 'statement-choose-action' || button.hasAttribute('data-officekit-action') || filePickerLabel || taskLabel.test(label)) wanted.add(button);
+        button.matches('.ok-text-link')) continue;
+        if (button.hasAttribute('data-officekit-action') || taskLabel.test(label)) wanted.add(button);
       }
     }
     for (const old of sources) if (!wanted.has(old)) {

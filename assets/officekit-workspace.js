@@ -867,37 +867,6 @@ function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=fa
   const actions=officekitMountResultActions(container,{toolId,title,text,copyLabel:copyImage?'Copy image':'Copy summary',copy:copyImage?async()=>{await officekitWriteScreenshotClipboardImage(blob);return{state:'copied'};}:undefined,download:()=>officekitDownloadResultBlob(blob,fileName)});container.append(actions.element);
 }
 
-function officekitArrangeScreenshotWorkbench() {
-  const section=document.getElementById('tab-screenshot');
-  const heading=section.querySelector('div');
-  const actions=document.createElement('div');actions.className='ok-screenshot-actions';
-  const copy=document.getElementById('screenshot-copy-button');copy.textContent='Copy image';
-  const download=document.getElementById('screenshot-export-button');download.textContent='Download…';
-  const format=document.getElementById('screenshot-export-format');format.setAttribute('aria-label','Image format');
-  actions.append(copy,format,download);heading.append(actions);
-  const frame=section.querySelector('.grid');frame.classList.add('ok-screenshot-frame');
-  const tools=frame.querySelector('nav');tools.classList.add('ok-screenshot-tools');
-  for(const [type,label] of [['select','Select V'],['arrow','Arrow A'],['freehand','Freehand P']]){const b=document.createElement('button');b.type='button';b.className='btn btn-ghost';b.dataset.screenshotTool=type;b.textContent=label;b.setAttribute('aria-pressed','false');tools.prepend(b);}
-  const inspector=frame.querySelector('aside');inspector.id='screenshot-contextual-settings';inspector.className='ok-screenshot-context';
-  const region=inspector.querySelector('fieldset');const precision=document.createElement('details');precision.className='ok-screenshot-precision';const summary=document.createElement('summary');summary.textContent='Precise region';precision.append(summary,region);
-  inspector.replaceChildren();
-  const textLabel=document.createElement('label');textLabel.textContent='Text';textLabel.dataset.annotationSettings='text';
-  const text=document.createElement('input');text.className='input ';text.id='screenshot-annotation-text';text.maxLength=200;text.value='Note';textLabel.append(text);
-  function control(id,label,type,value,min,max){const wrap=document.createElement('label');wrap.textContent=label;wrap.dataset.annotationSettings='text highlight rectangle circle arrow freehand';const input=document.createElement('input');input.className=type==='range'?'range range-primary':type==='checkbox'?'checkbox checkbox-primary':'input ';input.id=id;input.type=type;input.value=value;if(min)input.min=min;if(max)input.max=max;wrap.append(input);inspector.append(wrap);}
-  inspector.append(textLabel);
-  control('screenshot-mask-color','Main color','color','#d94b2d');control('screenshot-outer-color','Outer color','color','#ffffff');control('screenshot-stroke-width','Stroke width','number','3','1','32');control('screenshot-outer-width','Outer width','number','2','1','32');control('screenshot-font-size','Text size','number','24','8','96');
-  inspector.querySelector('#screenshot-font-size').parentElement.dataset.annotationSettings='text';
-  const blur=document.createElement('input');blur.id='screenshot-blur-radius';blur.type='hidden';blur.value='24';const blurValue=document.createElement('span');blurValue.id='screenshot-blur-value';blurValue.hidden=true;
-  const deleteButton=document.createElement('button');deleteButton.type='button';deleteButton.className='btn btn-error';deleteButton.id='screenshot-delete-button';deleteButton.textContent='Delete selected';
-  section.children[1].append(deleteButton);
-  const objectList=document.createElement('select');objectList.className='select ';objectList.id='screenshot-object-list';objectList.setAttribute('aria-label','Select added annotation');section.children[1].append(objectList);
-  inspector.append(precision,blur,blurValue);
-  const status=document.createElement('p');status.id='screenshot-export-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const link=document.createElement('a');link.id='screenshot-download-link';link.className='hidden';link.download='';
-  section.querySelector('[aria-label="Screenshot preview"]').append(status,link);
-  officekitScreenshot.tool='select';
-}
-
 let officekitScreenshotRenderSequence=0;
 async function officekitRenderScreenshotExact() {
   const state=officekitScreenshot;const original=state.original;if(!original||!state.bitmap)return;
@@ -918,7 +887,7 @@ async function officekitRenderScreenshotExact() {
   state.width=bitmap.width;state.height=bitmap.height;state.lastExport=output;
   if(generated)bitmap.close?.();
   if(previewUrl)URL.revokeObjectURL(previewUrl);
-  document.getElementById('screenshot-dimensions').textContent=`${state.width} × ${state.height} · ${operations.length} edit${operations.length===1?'':'s'}`;
+  document.getElementById('screenshot-dimensions').textContent=`${state.width} × ${state.height}`;
   document.getElementById('screenshot-export-button').disabled=false;document.getElementById('screenshot-copy-button').disabled=false;
   document.getElementById('screenshot-undo-button').disabled=state.undo.length===0;document.getElementById('screenshot-redo-button').disabled=state.redo.length===0;
   officekitRefreshScreenshotObjectSelection();

@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// The API port the run started the sidecar on (QA-7): the same variable screenshot-editor.spec.mjs reads.
+const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || '19873';
+
 const SETTINGS = {
   version: 1,
   enabled: true,
@@ -56,7 +59,7 @@ async function openSettings(page, pipelines = PIPELINES) {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/media-pipelines') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pipelines) });
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${apiPort}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });

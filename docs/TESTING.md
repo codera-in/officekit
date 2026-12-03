@@ -1,6 +1,6 @@
 # OfficeKit testing and release guidelines
 
-**Version:** 1.12.429 · `node scripts/run-macos-capture-bar-tests.mjs` (part of `npm test`) checks the capture bar hover rule that stopped the card flickering under a still pointer.
+**Version:** 1.12.430 · Screenshot Editor refresh checklist (1440 × 900 and 1100 × 800) and the shortcut picker in Settings › General, 2026-11-29. Earlier: 1.12.429 · `node scripts/run-macos-capture-bar-tests.mjs` (part of `npm test`) checks the capture bar hover rule that stopped the card flickering under a still pointer.
 
 Licence gate (S3 review round 1, 2026-10-22): `tests/test_license_gate_unittest.py` asserts that the 401 and licence-gate 403 responses carry `Access-Control-Allow-Origin` for trusted desktop origins only (CORS is the outermost middleware), that Clipboard & Snippets Studio routes are gated, that every tool in a free catalog category is tied to its backend routes, and that OpenAPI describes `/api/release`, `/api/license/status` and the entitlement push. `tests/sidecar-smoke.test.mjs` parses `engine_license_gate.py` so the packaged-sidecar smoke always probes a gated route as "locked" and a free route as 200. `tests/release-license-config.test.mjs` covers `scripts/check-release-license-config.mjs`, which the release workflow runs before the Tauri build (empty keyring or wrong API base URL fails the release). `npm run start:python` (`desktop_main.py`) has no native grant token, so it runs locked: gated routes answer 403 and the entitlement routes 401; use `npm run dev` for a licensed development run. Not covered: a real packaged locked sidecar over CORS from the webview.
 
@@ -649,6 +649,24 @@ Run `.venv/bin/pytest -q tests/test_pdf_tables.py` and `npx playwright test ui-t
 
 Run `.venv/bin/pytest -q tests/test_pdf_text.py`, `node --test tests/pdf-workbench-ui.test.mjs tests/ui-search-routing.test.mjs`, and `npx playwright test ui-tests/pdf-text-extraction.spec.mjs`. Cover all-page and selected-page extraction, requested page order, TXT/Markdown MIME and download names, Unicode, mixed blank pages, scanned-only guidance, invalid/duplicate/reversed/out-of-range ranges, malformed and encrypted PDFs, 50-page and 64-MiB input bounds, per-page/document character bounds, 8-MiB output bounds, source preservation, and malformed client response metadata. Run the real browser cases at desktop and compact widths when WebKit starts; a browser launch failure is not a UI pass. This tool does not perform OCR or guarantee reconstructed visual reading order.
 
+## Screenshot Editor refresh
+
+Manual checks on the desktop app against `docs/hld/screenshot-editor-refresh.md` and SE-1 … SE-12 in `docs/PRD.md`. Run each line at 1440 × 900 and again at 1100 × 800 (the app minimum), and note any line that wraps, overlaps or hides the canvas.
+
+- Empty state: only Choose image…, Capture area and Paste from clipboard ⌘V show, with no rail, strip or dock. Dragging an image over the window highlights the drop zone.
+- Settings › General: the Screenshot shortcut row shows ⌘⇧6, ⌃⇧S and Off. Each choice applies (the capture shortcut follows it), survives a restart, and is still there after the General card refreshes. The picker is not on the Screenshot tab.
+- Layout: the image opens with the rail on the left, the slim top row, one 40 px options strip and the dock. Rail letters select their tools and each tooltip shows its letter. The canvas is fully visible above the dock with a large image.
+- Options strip: only the active tool's controls show. With a mark selected, the strip edits that mark; with nothing selected it reads "Click a mark to edit it". Width presets change the mark's size as a share of the short side; the slider fine-tunes.
+- Colours: Mask is black by default and does not take the shared colour. Other tools keep their own colours after switching tools.
+- Drawing over an existing mark with a drawing tool starts a new mark and leaves the old one in place.
+- Crop: the area outside the crop is dimmed; Enter applies and Esc cancels; Copy and Save return afterwards.
+- Text: Enter adds a line (up to 20), Esc or a click outside commits, and double-click edits again.
+- Hold Space to pan and release it to return to the tool. ⌘+ / ⌘− zoom, ⌘0 fits, ⌘Z / ⇧⌘Z undo and redo, ⌘S saves, ⌘C copies outside text fields, and ? opens the shortcut sheet.
+- Save menu: PNG · lossless, PNG · optimized, JPEG and WebP each save the image; Copy copies it.
+- Image menu (…): Replace image…, Rotate 90° right, Rotate 90° left and Clear image each work.
+- Buttons: every screen shows at most three counted buttons (AGENTS.md).
+- Narrow window: at 1100 × 800 the image name truncates first, then the slider hides; the rail, presets and dock never wrap.
+
 ## Screenshot editor
 
 The editor is available from tool search and accepts a selected image or an explicit clipboard paste action. Test PNG and JPEG output, metadata removal, alpha flattening, ordered crop/blur/mask operations, current-canvas coordinates after crop, undo/redo, output bounds, invalid MIME/signature, empty/oversized images, clipboard denial, copy fallback and resource cleanup after replacement or clear. The desktop bridge uses Tauri clipboard-manager with only `allow-read-image` and `allow-write-image`; test native image conversion, the 16-million-pixel pre-allocation bound, browser fallback, and closing clipboard/image resources. On macOS, include an installed-app smoke for native clipboard read/write and the focused screenshot paste/edit/export flow.
@@ -656,6 +674,8 @@ The editor is available from tool search and accepts a selected image or an expl
 Desktop and compact real-API WebKit must dispatch a clipboard image paste event without reading clipboard data on load, clear the editor safely, and complete a selected-image crop → blur → opaque mask → PNG download flow. Decode the attachment independently to verify crop dimensions and an exact fully opaque mask pixel; verify undo/redo and that source input bytes remain unchanged. This browser evidence does not replace installed macOS clipboard permission and native copy/paste acceptance.
 
 - Verify selected PNG/JPEG clipboard images stay local and export as metadata-free PNG; reject empty, malformed, over-64-MiB, decompression-bomb and over-40-million-pixel inputs before unbounded decoding.
+- Save: the Save format menu offers PNG · lossless (default), PNG · optimized, JPEG and WebP; Save and its caret count as one button. WebP decodes as WEBP, is lossless for a PNG source, and returns 413 past the output limit. Unknown formats return 422.
+- Text marks: `\n` is allowed (at most 20 lines, 21 lines is 422); tabs, NUL and other control characters are 422. Enter adds a line in the editor, Escape, a click outside or ⌘Enter commits.
 - Apply a crop followed by blur/mask and verify coordinates are relative to the current canvas, including boundary and out-of-bounds rectangles.
 - Require strict integer coordinates, 1–50 operations, blur radius 1–100 and exact supported operation fields; reject booleans, floats, unknown fields and unsupported operations.
 - Cap aggregate region work at 60 million pixels across the entire request, cap operation JSON at 32 KiB and normalize malformed/deep JSON to a safe 422 response.

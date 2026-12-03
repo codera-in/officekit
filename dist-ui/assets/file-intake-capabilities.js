@@ -404,10 +404,39 @@
   // Keep current (and Esc) leave the new file waiting; Replace swaps to it and discards the old selection.
   byId('file-intake-replace-dialog').addEventListener('close', (event) => { if (event.target.returnValue === 'replace') replaceCurrent(); event.target.returnValue = ''; });
   window.OfficeKitFileIntake = Object.freeze({ open: openSelection, refresh: nextBatch, leave });
+  // One image dropped while the empty Screenshot editor is showing opens in the editor, not the tool choice (SE-1).
+  // It goes through the same input and change path as Annotate image. Anything else returns false and takes the usual route.
+  // The selection content endpoint always answers application/octet-stream, and the editor accepts only image
+  // types, so the dropped file takes the type its (already checked) extension names.
+  const EDITOR_IMAGE_TYPES = Object.freeze({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff' });
+  const EDITOR_IMAGE_EXTENSIONS = Object.keys(EDITOR_IMAGE_TYPES);
+  async function openDroppedImageInEditor(selection) {
+    if (selection.intakeSource !== 'drop' || seen.has(selection.id) || typeof window.officekitScreenshotAcceptsDrop !== 'function' || !window.officekitScreenshotAcceptsDrop()) return false;
+    seen.add(selection.id);
+    try {
+      const response = await fetch(`/api/file-selections/${encodeURIComponent(selection.id)}?limit=30`);
+      const manifest = response.ok ? await response.json() : null;
+      const file = manifest?.files?.[0];
+      if (!file || manifest.hasMore || manifest.files.length !== 1 || !EDITOR_IMAGE_EXTENSIONS.includes(fileExt(file.name))) { seen.delete(selection.id); return false; }
+      const [downloaded] = await contentFiles(selection, [file]);
+      const content = new File([downloaded], downloaded.name, { type: EDITOR_IMAGE_TYPES[fileExt(file.name)], lastModified: downloaded.lastModified });
+      const input = byId('screenshot-file-input');
+      const transfer = new DataTransfer();
+      transfer.items.add(content);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof window.__TAURI__?.core?.invoke === 'function') void window.__TAURI__.core.invoke('file_intake_ack', { selectionId: selection.id });
+      void fetch(`/api/file-selections/${encodeURIComponent(selection.id)}`, { method: 'DELETE' });
+      return true;
+    } catch {
+      seen.delete(selection.id);
+      return false;
+    }
+  }
   const drainNativeQueue = async () => {
     try {
       const pending = await window.__TAURI__?.core?.invoke?.('file_intake_pending');
-      if (Array.isArray(pending)) for (const selection of pending) void openSelection(selection);
+      if (Array.isArray(pending)) for (const selection of pending) if (!await openDroppedImageInEditor(selection)) void openSelection(selection);
     } catch {}
   };
   window.__TAURI__?.event?.listen('officekit-file-intake', () => void drainNativeQueue());

@@ -26,10 +26,16 @@ function loadClient(fetch) {
 test('screenshot editor is discoverable and provides accessible paste, preview, edit, undo and export controls', () => {
   for (const id of [
     'tab-screenshot', 'screenshot-select-button', 'screenshot-paste-button', 'screenshot-file-input',
-    'screenshot-canvas', 'screenshot-undo-button', 'screenshot-redo-button', 'screenshot-tool-crop',
-    'screenshot-tool-blur', 'screenshot-tool-mask', 'screenshot-tool-pixelate', 'screenshot-tool-eraser', 'screenshot-tool-pan', 'screenshot-tool-highlight', 'screenshot-tool-circle', 'screenshot-tool-rectangle', 'screenshot-rotate', 'screenshot-zoom-in', 'screenshot-zoom-out', 'screenshot-fit-view', 'screenshot-export-format', 'screenshot-export-button',
-    'screenshot-copy-button', 'screenshot-clear-button', 'screenshot-status',
+    'screenshot-canvas', 'screenshot-undo-button', 'screenshot-redo-button', 'screenshot-tool-freehand',
+    'screenshot-tool-arrow', 'screenshot-tool-crop', 'screenshot-tool-blur', 'screenshot-tool-mask',
+    'screenshot-tool-pixelate', 'screenshot-tool-eraser', 'screenshot-tool-highlight', 'screenshot-tool-text',
+    'screenshot-tool-circle', 'screenshot-tool-rectangle', 'screenshot-rotate', 'screenshot-rotate-left',
+    'screenshot-zoom-level', 'screenshot-fit-view',
+    'screenshot-save-group', 'screenshot-save-menu', 'screenshot-export-button', 'screenshot-copy-button', 'screenshot-clear-button',
+    'screenshot-status',
   ]) assert.ok(html.includes(`id="${id}"`), `${id} exists`);
+  // The zoom buttons are gone: the readout shows the scale, and + / - and Cmd+0 keys step it (UX-6, decision 16).
+  assert.ok(!html.includes('id="screenshot-zoom-in"') && !html.includes('id="screenshot-zoom-out"'), 'zoom buttons are removed');
   assert.match(html, /screenshot_editor: \{ tab: 'screenshot' \}/);
   assert.match(html, /role="application"|aria-label="Screenshot editing canvas"/);
   assert.match(html, /window\.__TAURI__\?\.clipboardManager/);
@@ -37,38 +43,142 @@ test('screenshot editor is discoverable and provides accessible paste, preview, 
   assert.match(html, /screenshot-editor/);
 });
 
-test('screenshot editor screen shows at most three buttons: Choose image, Save and More', () => {
-  const sourceStart = html.indexOf('<div id="screenshot-source-actions"');
-  const sourceEnd = html.indexOf('<input id="screenshot-file-input"', sourceStart);
-  assert.ok(sourceStart >= 0 && sourceEnd > sourceStart, 'source actions row exists');
-  const sourceButtons = html.slice(sourceStart, sourceEnd).match(/<button\b/g) ?? [];
-  assert.equal(sourceButtons.length, 1, 'the source row keeps only Choose image as a button');
-  const dockStart = html.indexOf('<footer id="screenshot-action-dock"');
-  const dockEnd = html.indexOf('</footer>', dockStart);
-  assert.ok(dockStart >= 0 && dockEnd > dockStart, 'action dock exists');
-  const dock = html.slice(dockStart, dockEnd);
-  const menuStart = dock.indexOf('<div class="ok-screenshot-more__menu">');
-  const dockOutsideMenu = dock.slice(0, menuStart) + dock.slice(dock.indexOf('</details>', menuStart));
-  assert.equal(dockOutsideMenu.match(/<button\b/g)?.length, 1, 'the dock shows Save as its only button');
-  assert.equal(dockOutsideMenu.match(/<summary\b/g)?.length, 1, 'the dock shows one More menu');
-  const menu = dock.slice(menuStart, dock.indexOf('</details>', menuStart));
-  assert.match(menu, /id="screenshot-copy-button"/, 'Copy image sits inside More');
-  assert.match(menu, /id="screenshot-media-toolkit-button"/, 'Optimize edited copy sits inside More');
-  assert.match(dock, /id="screenshot-export-button"[^>]*>Save</, 'the export button is labelled Save');
+// The button budget (AGENTS.md "Button Limit"): a button counts when it has the btn class and is
+// not a text link, a tool-tray item (screenshot-tool), a segmented toggle (aria-pressed) or a tab.
+const UNCOUNTED = /\b(?:link|screenshot-tool)\b|role="tab"|aria-pressed=/;
+function countedButtons(markup) {
+  return [...markup.matchAll(/<(button|summary|a)\b([^>]*)>/gi)]
+    .filter(([, , attributes]) => /\bclass="[^"]*\bbtn\b/.test(attributes) && !UNCOUNTED.test(attributes))
+    .length;
+}
+function sectionBetween(startMarker, endMarker) {
+  const start = html.indexOf(startMarker);
+  const end = html.indexOf(endMarker, start + startMarker.length);
+  assert.ok(start >= 0 && end > start, `${startMarker} is present`);
+  return html.slice(start, end);
+}
+
+test('empty state shows one counted button, Choose image, and nothing else', () => {
+  const empty = sectionBetween('<div id="screenshot-source-actions"', '<div id="screenshot-editor-shell"');
+  assert.equal(countedButtons(empty), 1, 'the drop zone has one counted button');
+  assert.match(empty, /<button\b[^>]*id="screenshot-select-button"[^>]*>Choose image…</, 'the button is Choose image…');
+  assert.match(empty, /<a\b[^>]*id="screenshot-capture-button"[^>]*>Capture area</, 'Capture area is a text link');
+  assert.match(empty, /<a\b[^>]*id="screenshot-paste-button"[^>]*>Paste from clipboard</, 'Paste from clipboard is a text link');
+  assert.doesNotMatch(empty, /id="screenshot-(toolbar|options-bar|canvas)"/, 'no rail, strip or canvas before an image is open');
+});
+
+test('loaded editor shows Copy, Save and the image menu, never more than three counted buttons', () => {
+  const dock = sectionBetween('<footer id="screenshot-action-dock"', '</footer>');
+  // Apply crop is in the dock markup but hidden until a crop is pending, so only Copy and Save show.
+  const cropActions = sectionBetween('<div id="screenshot-crop-actions"', '</div>');
+  assert.match(cropActions, /^<div id="screenshot-crop-actions"[^>]*\bhidden\b/, 'the crop actions start hidden');
+  // The Save format popup is closed until opened, so its options are not on screen and are not counted.
+  const savePopup = sectionBetween('<div class="ok-save-options"', '</div>');
+  const dockOnScreen = dock.replace(cropActions, '').replace(savePopup, '');
+  assert.equal(countedButtons(dockOnScreen), 2, 'the dock shows Copy and Save (with its caret) outside a crop');
+  assert.equal(countedButtons(cropActions), 1, 'Apply crop is the one counted button while cropping; Cancel is a link');
+  assert.match(cropActions, /<button\b[^>]*id="screenshot-crop-cancel"[^>]*class="link/, 'Cancel is a link-styled button');
+  assert.match(dock, /<button\b[^>]*id="screenshot-copy-button"[^>]*>Copy</, 'Copy is in the dock');
+  assert.match(dock, /<button\b[^>]*id="screenshot-export-button"[^>]*>Save</, 'Save is in the dock');
+  const topRow = sectionBetween('<div id="screenshot-filebar"', '<div id="screenshot-workspace"');
+  const imageMenu = sectionBetween('<details id="screenshot-image-menu"', '</details>');
+  assert.equal(countedButtons(topRow.replace(imageMenu, '') + imageMenu.slice(0, imageMenu.indexOf('<div class="absolute'))), 1, 'the top row keeps only the image menu summary');
+  assert.equal(countedButtons(dockOnScreen) + 1, 3, 'Copy, Save with its caret, and the image menu make three');
+  assert.doesNotMatch(html, /screenshot-more-menu|ok-screenshot-more/, 'the More menu is gone');
+  assert.doesNotMatch(topRow, /id="screenshot-select-button"/, 'Choose image is not in the editor');
+});
+
+test('Save and its format caret are one counted button and the Save menu offers the four formats', () => {
+  const dock = sectionBetween('<footer id="screenshot-action-dock"', '</footer>');
+  const saveGroup = sectionBetween('<div id="screenshot-save-group"', '</details>') + '</details>';
+  const popup = sectionBetween('<div class="ok-save-options"', '</div>');
+  // The caret is a summary without the btn class, so Save plus its caret counts as the one Save button.
+  const caret = saveGroup.match(/<summary\b([^>]*)>/i)?.[1] ?? '';
+  assert.ok(caret.length > 0, 'the caret is a summary');
+  assert.doesNotMatch(caret, /\bbtn\b/, 'the caret has no btn class');
+  assert.equal(countedButtons(saveGroup.replace(popup, '')), 1, 'Save plus its caret count as one button');
+  for (const format of ['png', 'png-optimized', 'jpeg', 'webp']) {
+    assert.match(popup, new RegExp(`<button\\b[^>]*role="menuitemradio"[^>]*data-save-format="${format}"`), `the Save menu offers ${format}`);
+  }
+  assert.equal([...popup.matchAll(/data-save-format="/g)].length, 4, 'the Save menu offers exactly four formats');
+  assert.match(popup, /aria-checked="true"[^>]*data-save-format="png"/, 'PNG lossless is the default');
+  assert.doesNotMatch(dock, /<select\b/, 'the format select is gone from the dock');
+  assert.match(html, /const OFFICEKIT_SAVE_FORMATS = \{ png: 'PNG', 'png-optimized': 'PNG', jpeg: 'JPEG', webp: 'WebP' \};/);
+  assert.match(html, /saveFormat: 'png'/, 'the chosen format is kept in the editor state for the session');
+  assert.match(html, /const format = state\.saveFormat;/, 'Save exports in the chosen format');
+});
+
+test('image menu holds replace, rotate both ways and clear, and the top row holds undo, redo and zoom', () => {
+  const imageMenu = sectionBetween('<details id="screenshot-image-menu"', '</details>');
+  for (const id of ['screenshot-replace-image-button', 'screenshot-rotate', 'screenshot-rotate-left', 'screenshot-clear-button']) {
+    assert.ok(imageMenu.includes(`id="${id}"`), `${id} is in the image menu`);
+  }
+  assert.match(imageMenu, />Rotate 90° right</);
+  assert.match(imageMenu, />Rotate 90° left</);
+  assert.match(imageMenu, />Clear image</);
+  const topRow = sectionBetween('<div id="screenshot-filebar"', '<div id="screenshot-workspace"');
+  for (const id of ['screenshot-undo-button', 'screenshot-redo-button', 'screenshot-zoom-level', 'screenshot-fit-view']) {
+    assert.ok(topRow.includes(`id="${id}"`), `${id} is in the top row`);
+  }
+});
+
+test('the rail, the options strip and the dock are shown and hidden with the hidden attribute', () => {
+  const tab = sectionBetween('<section id="tab-screenshot"', '\n        <div id="legacy-tool-pages"');
+  for (const id of ['screenshot-editor-shell', 'screenshot-toolbar', 'screenshot-filebar', 'screenshot-options-bar', 'screenshot-action-dock']) {
+    const tag = tab.match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))?.[0] ?? '';
+    assert.ok(tag.length > 0, `${id} is in the tab`);
+    if (id !== 'screenshot-options-bar') assert.match(tag, /\shidden>/, `${id} starts hidden`);
+  }
+  assert.doesNotMatch(html, /getElementById\('screenshot-(filebar|toolbar|editor-shell|action-dock|canvas|source-actions|selection)'\)\.classList/, 'the editor toggles its parts with the hidden attribute');
+  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
+  assert.match(css, /#tab-screenshot \[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}/);
+  assert.doesNotMatch(css, /#screenshot-options-bar > \*\s*\{\s*display:\s*inline-flex/, 'the strip no longer forces inline-flex on its children');
+  assert.doesNotMatch(css, /max-height:\s*66vh|min-height:\s*min\(66vh/, 'the stage is no longer capped at 66vh');
+  assert.match(css, /#screenshot-canvas-stage \{ flex: 1 1 0; min-height: 0; \}/, 'the stage fills the remaining height');
+  assert.match(css, /#screenshot-file-name, #screenshot-dimensions \{[^}]*text-overflow: ellipsis/, 'the image name truncates at 1100 px');
+});
+
+test('the editor drops the More menu, Pan, Delete selected and the annotation list from its markup', () => {
+  const tab = sectionBetween('<section id="tab-screenshot"', '\n        <div id="legacy-tool-pages"');
+  for (const id of ['screenshot-tool-pan', 'screenshot-delete-button', 'screenshot-object-list', 'screenshot-more-menu', 'screenshot-media-toolkit-button', 'screenshot-empty-state']) {
+    assert.doesNotMatch(tab, new RegExp(`\\bid="${id}"`), `${id} is gone`);
+  }
+});
+
+test('the screenshot shortcut picker lives in Settings › General, not in the empty state', () => {
+  const tab = sectionBetween('<section id="tab-screenshot"', '\n        <div id="legacy-tool-pages"');
+  assert.doesNotMatch(tab, /id="screenshot-shortcut"/, 'the empty state shows only the drop zone');
+  const general = sectionBetween('<section id="general-settings"', '</section>');
+  assert.match(general, /<div id="screenshot-shortcut-row" class="ok-gs-row">[\s\S]*?<strong>Screenshot shortcut<\/strong>[\s\S]*?<select id="screenshot-shortcut"[\s\S]*?<option value="1">⌘⇧6<\/option>[\s\S]*?<option value="2">⌃⇧S<\/option>[\s\S]*?<option value="0">Off<\/option>/, 'General holds the labelled picker with the three choices');
+  const settings = fs.readFileSync('assets/officekit-general-settings.js', 'utf8');
+  assert.match(settings, /root\.querySelector\('#screenshot-shortcut-row'\)/, 'the General card keeps the picker element when it rebuilds');
+  assert.match(settings, /data-gs-slot="screenshot-shortcut"/);
 });
 
 test('screenshot editor controls expose hover tooltips and shape menus use an opaque theme surface', () => {
-  const toolbarStart = html.indexOf('<div id="screenshot-toolbar"');
-  const toolbarEnd = html.indexOf('<section class="flex min-w-0 flex-col" aria-label="Screenshot preview"', toolbarStart);
-  assert.ok(toolbarStart >= 0 && toolbarEnd > toolbarStart, 'screenshot toolbar section exists');
-  const toolbar = html.slice(toolbarStart, toolbarEnd);
-  const interactiveControls = [...toolbar.matchAll(/<(button|summary|select|input)\b([^>]*)>/gi)];
-  assert.ok(interactiveControls.length >= 30, 'all annotation, adjustment, and export controls are covered');
+  const rail = sectionBetween('<nav id="screenshot-toolbar"', '</nav>');
+  const top = sectionBetween('<div id="screenshot-filebar"', '<div id="screenshot-workspace"');
+  const strip = sectionBetween('<div id="screenshot-options-bar"', '<section class="flex min-h-0 flex-1 flex-col" aria-label="Screenshot preview">');
+  const interactiveControls = [...`${rail}${top}${strip}`.matchAll(/<(button|summary|select|input)\b([^>]*)>/gi)];
+  assert.ok(interactiveControls.length >= 30, 'all annotation, adjustment, and history and zoom controls are covered');
   for (const [, tag, attributes] of interactiveControls) {
+    // A colour input is a visually hidden picker inside a labelled swatch; the swatch label carries the tooltip.
+    if (tag === 'input' && /type="color"/.test(attributes)) continue;
     assert.match(attributes, /\btitle=(?:"[^"]+"|'[^']+')/, `${tag} has a descriptive hover tooltip`);
   }
+  const pickers = [...strip.matchAll(/<input[^>]*type="color"/g)].length;
+  assert.equal([...strip.matchAll(/<label class="ok-swatch ok-swatch--custom" title="[^"]+">/g)].length, pickers, 'each colour picker has a titled swatch label');
   const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
   assert.match(css, /#screenshot-toolbar details > div\s*\{[^}]*background:\s*var\(--ok-bg\)\s*!important/);
+});
+
+test('the client counts a rotate like the engine: one full pass of work, quarter_turns 1 to 3, sides swap only for odd turns (ARCH-1)', () => {
+  const block = html.slice(html.indexOf('function officekitValidateScreenshotOperations'), html.indexOf('function officekitValidateScreenshotOperations') + 2500);
+  assert.match(block, /if \(type === 'rotate'\)/, 'the validator has a rotate branch');
+  assert.match(block, /const turns = operation\.quarter_turns \?\? 1;/, 'an absent quarter_turns is a single clockwise turn');
+  assert.match(block, /turns > 3/, 'more than three quarter turns is refused');
+  assert.match(block, /work \+= width \* height;/, 'a rotate adds one pass over the frame to the work budget');
+  assert.match(block, /if \(turns % 2\) \{ const swap = width; width = height; height = swap; \}/, 'the frame swaps only for an odd number of turns');
 });
 
 test('screenshot client sends original bytes and ordered operations to the authenticated local API', async () => {
@@ -119,6 +229,34 @@ test('screenshot client rejects invalid file, operation bounds, formats, MIME, s
   await assert.rejects(wrongSignature.officekitEditScreenshot(file, valid, 'png'), /invalid image/i);
   const empty = loadClient(async () => ({ ok: true, headers: { get: () => 'image/png' }, blob: async () => new Blob([]) }));
   await assert.rejects(empty.officekitEditScreenshot(file, valid, 'png'), /empty/i);
+});
+
+test('screenshot client accepts a WebP response by MIME type and RIFF/WEBP signature, and names the .webp file', async () => {
+  const file = new Blob(['image'], { type: 'image/png' });
+  const valid = [{ type: 'mask', x: 0, y: 0, width: 1, height: 1, color: '#000000' }];
+  const webpBytes = Uint8Array.from([82, 73, 70, 70, 20, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76]);
+  const accepted = loadClient(async () => ({ ok: true, headers: { get: () => 'image/webp' }, blob: async () => new Blob([webpBytes], { type: 'image/webp' }) }));
+  const result = await accepted.officekitEditScreenshot(file, valid, 'webp');
+  assert.equal(result.fileName, 'screenshot-edited.webp');
+  assert.equal(result.contentType, 'image/webp');
+  // A WAVE file is also a RIFF container; only the WEBP form type counts.
+  const wave = Uint8Array.from([82, 73, 70, 70, 20, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32]);
+  const notWebp = loadClient(async () => ({ ok: true, headers: { get: () => 'image/webp' }, blob: async () => new Blob([wave], { type: 'image/webp' }) }));
+  await assert.rejects(notWebp.officekitEditScreenshot(file, valid, 'webp'), /invalid image/i);
+  const wrongMimeForWebp = loadClient(async () => ({ ok: true, headers: { get: () => 'image/png' }, blob: async () => new Blob([webpBytes]) }));
+  await assert.rejects(wrongMimeForWebp.officekitEditScreenshot(file, valid, 'webp'), /unexpected image format/i);
+});
+
+test('the client validator accepts line breaks in text, caps them at twenty lines and still rejects other control characters', () => {
+  const source = sectionBetween('function officekitValidateScreenshotOperations', 'async function officekitRenderScreenshotPreview');
+  const context = { TextEncoder };
+  vm.runInNewContext(source, context);
+  const textOperation = value => [{ type: 'text', x: 0, y: 0, width: 40, height: 40, color: '#000000', text: value }];
+  assert.deepEqual({ ...context.officekitValidateScreenshotOperations(textOperation('one\ntwo'), 100, 100) }, { width: 100, height: 100 });
+  assert.deepEqual({ ...context.officekitValidateScreenshotOperations(textOperation(Array.from({ length: 20 }, () => 'a').join('\n')), 100, 100) }, { width: 100, height: 100 });
+  for (const value of [Array.from({ length: 21 }, () => 'a').join('\n'), 'one\x01two', 'one\ttwo', 'one\x00two', 'one\rtwo', 'one\x7ftwo', 'x'.repeat(201)]) {
+    assert.throws(() => context.officekitValidateScreenshotOperations(textOperation(value), 100, 100), /annotation/, JSON.stringify(value).slice(0, 40));
+  }
 });
 
 test('clipboard is read only after the explicit user action and editor cleanup releases image resources', () => {
@@ -270,3 +408,23 @@ test('Tauri registers only the explicit native image clipboard permissions used 
     'clipboard-manager:allow-write-image',
   ]);
 });
+
+test('the options strip has a markup slot for every control in the STRIP table, and blur has no strength slider', async () => {
+  const { officekitScreenshotStripControls: CONTROLS } = loadStripTables();
+  const strip = sectionBetween('<div id="screenshot-options-bar"', '<section class="flex min-h-0 flex-1 flex-col" aria-label="Screenshot preview">');
+  for (const control of CONTROLS) {
+    assert.ok(strip.includes(`id="screenshot-strip-${control}"`), `the strip has a ${control} slot`);
+  }
+  assert.doesNotMatch(html, /id="screenshot-blur-radius"|id="screenshot-blur-value"|>Blur strength/, 'the blur range is gone from the UI');
+  assert.doesNotMatch(html, /screenshot-(mask|outer)-color|screenshot-(stroke|outer)-width/, 'the Main, Outer and number boxes are gone');
+  assert.match(strip, /data-width-preset="S"[\s\S]*data-width-preset="XL"/, 'Width has S M L XL presets');
+  assert.match(strip, /id="screenshot-delete-link"[^>]*>Delete</, 'Delete is a link in the strip');
+  assert.match(strip, /id="screenshot-position-link"[^>]*>Position…</, 'Position… is a link in the strip');
+});
+
+// Loads the strip table from the asset in a sandbox, the same way the Node editor tests do.
+function loadStripTables() {
+  const context = { console, TextEncoder, document: { getElementById: () => ({ style: {}, addEventListener() {} }), querySelectorAll: () => [], createElement: () => ({}) }, officekitScreenshot: { width: 0, height: 0, operations: [], undo: [], redo: [], tool: 'select', bitmap: null } };
+  vm.runInNewContext(fs.readFileSync('assets/officekit-screenshot.js', 'utf8'), context);
+  return context;
+}
