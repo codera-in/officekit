@@ -415,7 +415,8 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     // Success Scenario
     await expect(page.locator('#system-info-status')).toContainText('System summary loaded');
     await expect(page.locator('#system-info-result')).toBeVisible();
-    await expect(page.locator('#system-resources-status')).toHaveText(/snapshot/i);
+    // The resources row refreshes every 2 s, so on a slow runner the first snapshot text may already be replaced by the live one.
+    await expect(page.locator('#system-resources-status')).toHaveText(/snapshot|live · updated/i);
     const dockLabels = await page.evaluate(() => [...document.querySelectorAll('[data-officekit-docked] button')]
       .filter(button => button.getClientRects().length && !button.closest('[hidden]')).map(button => button.textContent.trim()));
     expect(dockLabels).toEqual(['Copy report', 'Download report']);
