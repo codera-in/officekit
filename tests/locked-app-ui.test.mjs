@@ -39,6 +39,8 @@ class FakeElement {
     };
   }
   get hidden() { return this.classes.has('hidden'); }
+  // A DOM element has a first child once its markup is not empty; the notice guard reads it.
+  get firstChild() { return this.innerHTML ? {} : null; }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   removeAttribute(name) { delete this.attrs[name]; }
   insertAdjacentHTML(_position, markup) { this.chips.push(markup); }
@@ -813,6 +815,90 @@ test('the amber strip shows only for an active licence in its last week, with no
   assert.equal(fresh.element('inapp-announcement-banner').hidden, true);
 });
 
+// Dates are formatted the way the strip formats them, so the assertions hold in any locale or time zone.
+const shortDate = epoch => new Date(epoch * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+const LAST_CHECKED = OVERDUE_STATUS.last_checked_epoch;
+const PAUSE_EPOCH = OVERDUE_STATUS.offline_until_epoch;
+
+test('the overdue strip puts the last check date and the pause date in their own sentences (QA-1)', async () => {
+  const app = loadLockApp({ now: () => DETAILS_NOW, invoke: async command => command === 'license_status' ? OVERDUE_STATUS : null });
+  app.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  const since = shortDate(LAST_CHECKED);
+  const pause = shortDate(PAUSE_EPOCH);
+  assert.notEqual(since, pause, 'the two dates differ, so a swap is visible');
+  assert.ok(
+    app.element('license-lock-notice').innerHTML.includes(`OfficeKit hasn't been able to check your license since ${since}. Pro tools pause on ${pause} until it can.`),
+    'each date sits in its own sentence',
+  );
+});
+
+test('a current status with an offline window end but check_overdue false shows no strip (QA-1)', async () => {
+  const nowSeconds = DETAILS_NOW / 1000;
+  const current = { ...ACTIVE_STATUS, check_overdue: false, offline_until_epoch: nowSeconds + 60 * 86400 };
+  const app = loadLockApp({ now: () => DETAILS_NOW, invoke: async command => command === 'license_status' ? current : null });
+  app.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.element('license-lock-notice').innerHTML, '', 'a check that succeeded never shows the strip');
+  assert.equal(app.element('inapp-announcement-banner').hidden, true);
+});
+
+test('an active app that stays open into its last week shows the strip on the next read, with no state change (QA-2)', async () => {
+  let status = ACTIVE_STATUS;
+  const app = loadLockApp({
+    now: () => DETAILS_NOW,
+    invoke: async command => {
+      if (command === 'license_state') return 'active';
+      if (command === 'license_status') return status;
+      return null;
+    },
+  });
+  app.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.element('license-lock-notice').innerHTML, '', 'no strip on the first day of the window');
+  status = OVERDUE_STATUS;
+  await app.context.officekitReadLicenseState();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.state(), 'active', 'the state did not change');
+  assert.ok(app.element('license-lock-notice').innerHTML.includes('Connect to the internet within 7 days.'), 'the poll brought the strip in');
+});
+
+test('a strip with no recorded check time drops the "since" sentence and never prints 1970 (UX-7)', async () => {
+  const unchecked = { ...OVERDUE_STATUS, last_checked_epoch: 0 };
+  const app = loadLockApp({ now: () => DETAILS_NOW, invoke: async command => command === 'license_status' ? unchecked : null });
+  app.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  const slot = app.element('license-lock-notice').innerHTML;
+  assert.ok(slot.includes('Connect to the internet within 7 days.'), 'the strip still shows');
+  assert.doesNotMatch(slot, /since/, 'no "since" sentence');
+  assert.doesNotMatch(slot, /1970/, 'no epoch-zero date');
+  assert.ok(slot.includes(`Pro tools pause on ${shortDate(PAUSE_EPOCH)} until it can.`), 'the pause sentence is still there');
+});
+
+test('a poll that finds the same overdue strip does not rewrite the live region (UX-1)', async () => {
+  const app = loadLockApp({
+    now: () => DETAILS_NOW,
+    invoke: async command => {
+      if (command === 'license_state') return 'active';
+      if (command === 'license_status') return OVERDUE_STATUS;
+      return null;
+    },
+  });
+  const slot = app.element('license-lock-notice');
+  app.context.officekitSetLicenseState('active');
+  await new Promise(resolve => setImmediate(resolve));
+  const first = slot.innerHTML;
+  assert.ok(first.includes('Connect to the internet within 7 days.'));
+  // Count every write to the live region from here on.
+  let writes = 0;
+  Object.defineProperty(slot, 'innerHTML', { get: () => first, set: () => { writes += 1; } });
+  for (let poll = 0; poll < 3; poll += 1) {
+    await app.context.officekitReadLicenseState();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(writes, 0, 'three polls with the same strip write nothing to the polite live region');
+});
+
 test('Check now runs one licence check at once and shows the resulting state; a failed check says so', async () => {
   const app = loadLockApp({ invoke: async command => command === 'license_check_now' ? 'active' : null });
   app.context.officekitSetLicenseState('expired');
@@ -827,7 +913,41 @@ test('Check now runs one licence check at once and shows the resulting state; a 
   await failing.context.openLicenseBadge();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(failing.state(), 'expired', 'a failed check changes nothing');
-  assert.deepEqual(failing.log.toasts.at(-1), { message: 'unavailable', state: 'error' });
+  // Offline is the expected outcome here: a 'notice' toast, which carries no Report bug action (UX-3).
+  assert.deepEqual(failing.log.toasts.at(-1), { message: 'unavailable', state: 'notice' });
+});
+
+test('Check now holds the badge disabled and busy while the native check runs, then clears both (QA-9, UX-2)', async () => {
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  const app = loadLockApp({ invoke: async command => command === 'license_check_now' ? held : null });
+  app.context.officekitSetLicenseState('expired');
+  const badge = app.element('license-badge-btn');
+  const pending = app.context.openLicenseBadge();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(badge.disabled, true, 'a second click cannot start a second check');
+  assert.equal(badge.attrs['aria-busy'], 'true', 'the badge says it is working');
+  answer('active');
+  await pending;
+  assert.equal(badge.disabled, false);
+  assert.equal('aria-busy' in badge.attrs, false, 'busy is cleared once the check answers');
+  assert.equal(app.state(), 'active');
+});
+
+test('Check now that fails clears the busy state too, and a removed answer moves the state to removed (QA-9, UX-3)', async () => {
+  const failing = loadLockApp({ invoke: async command => { if (command === 'license_check_now') throw 'unavailable'; return null; } });
+  failing.context.officekitSetLicenseState('expired');
+  await failing.context.openLicenseBadge();
+  const failedBadge = failing.element('license-badge-btn');
+  assert.equal(failedBadge.disabled, false, 'a failed check re-enables the badge');
+  assert.equal('aria-busy' in failedBadge.attrs, false, 'and clears busy');
+
+  const removed = loadLockApp({ invoke: async command => command === 'license_check_now' ? 'removed' : null });
+  removed.context.officekitSetLicenseState('expired');
+  await removed.context.openLicenseBadge();
+  assert.equal(removed.state(), 'removed', 'the native answer is applied');
+  assert.equal(removed.element('license-status-text').textContent, 'Activate');
+  assert.match(removed.element('license-lock-notice').innerHTML, /This Mac was removed from your license/);
 });
 
 test('the removed notice links to the reset page natively and its badge opens the activation form', async () => {
@@ -847,8 +967,8 @@ test('button count: the activated details dialog has the header close, Close and
   const modal = html.match(/<div id="license-details-modal"[\s\S]*?<\/div>\n    <\/div>/)?.[0] ?? '';
   // Deactivate is an in-text link (not counted by the rule); the header X, Close and Copy details are the three buttons.
   const buttons = [...modal.matchAll(/<button\b[^>]*>/g)].map(match => match[0]).filter(tag => !tag.includes('license-deactivate-link'));
-  assert.equal(buttons.length, 3, 'X, Close and Copy details');
-  assert.ok(buttons.length <= 3, 'the three-button limit');
+  // Exactly the three buttons listed; the limit (no more than three) is what this pins.
+  assert.equal(buttons.length, 3, 'X, Close and Copy details: the three-button limit, exactly');
 });
 
 test('a licence rejection never reaches the window-snap or screenshot status text', () => {

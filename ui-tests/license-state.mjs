@@ -31,6 +31,8 @@ export async function stubNativeLicense(page, state = 'active') {
             return window.__officekitLicenseState;
           }
           if (command === 'license_status') {
+            // A spec sets __officekitLicenseStatusOverride to report an overdue or non-overdue licence record.
+            if (window.__officekitLicenseStatusOverride) return window.__officekitLicenseStatusOverride;
             return {
               activation_id: 'dGWuTkBfdEVWjS4Qh39fJA', edition: 'paid', features: [], device_slots_used: 1, device_slots_allowed: 3,
               last_checked_epoch: 1795171937, offline_until_epoch: null, offline_capable: true, check_overdue: false,
@@ -48,6 +50,13 @@ export async function stubNativeLicense(page, state = 'active') {
       event: { listen: async () => () => {} },
     };
   }, state);
+}
+
+// Sets the licence record that license_status answers with (null restores the default current record).
+export async function setNativeLicenseStatus(page, status) {
+  await page.evaluate(next => {
+    window.__officekitLicenseStatusOverride = next;
+  }, status);
 }
 
 // Changes what the stub reports and makes the page re-read it, as the 60-second timer or a focus would.

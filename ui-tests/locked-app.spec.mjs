@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
-import { setNativeLicenseState, stubNativeLicense } from './license-state.mjs';
+import { setNativeLicenseState, setNativeLicenseStatus, stubNativeLicense } from './license-state.mjs';
 
 const COPY = {
   locked: {
@@ -50,6 +50,24 @@ async function openToolsTab(page) {
 }
 
 const card = (page, id) => page.locator(`#tool-gallery-results [data-card-tool="${id}"]`);
+
+// Counted buttons on the licence surface: the notice slot and the header licence chip. Tabs, in-text links
+// and the Deactivate link are not counted (AGENTS.md Button Limit).
+const licenseSurfaceButtons = page => page.locator('#inapp-announcement-banner button:visible, #license-badge-btn:visible');
+
+// The strip's two dates, formatted in the browser so they match what the app printed.
+async function stripDates(page, lastChecked, pause) {
+  return page.evaluate(([a, b]) => {
+    const format = epoch => new Date(epoch * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    return { since: format(a), pause: format(b) };
+  }, [lastChecked, pause]);
+}
+
+const LAST_CHECKED = 1_795_171_937;
+const ACTIVE_RECORD = {
+  activation_id: 'dGWuTkBfdEVWjS4Qh39fJA', edition: 'paid', features: [], device_slots_used: 1, device_slots_allowed: 3,
+  last_checked_epoch: LAST_CHECKED, offline_capable: true,
+};
 
 test('locked app: banner, badge, hidden update controls, chips and the guarded entry points', async ({ page }) => {
   const problems = await openLockedApp(page, 'locked');
@@ -157,6 +175,9 @@ for (const state of ['expired', 'revoked', 'removed']) {
     await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].text);
     await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].keep);
     for (const sentence of REMOVED_SENTENCES) await expect(page.locator('#license-lock-notice')).not.toContainText(sentence);
+    // Button Limit: the notice has no button of its own, and the licence surface counts at most three.
+    await expect(page.locator('#license-lock-notice').getByRole('button')).toHaveCount(0);
+    expect(await licenseSurfaceButtons(page).count()).toBeLessThanOrEqual(3);
     await expect(page.locator('#update-check-button')).toBeHidden();
     await openToolsTab(page);
     await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveCount(1);
@@ -271,11 +292,50 @@ test('active app: the chip says Activated and opens the license details, not the
   await expect(page.locator('#license-details-modal')).toBeVisible();
   await expect(page.locator('#license-modal')).toBeHidden();
   await expect(page.locator('#license-details-devices')).toHaveText('1 of 3 used');
+  // The approved intro sentence (owner copy, 2026-12-03) and the Last checked label, word for word.
+  const details = page.locator('#license-details-modal');
+  await expect(details).toContainText("This Mac is licensed. OfficeKit checks your license once a week when you're online, and keeps working offline for up to 60 days between checks.");
+  await expect(details.locator('dt', { hasText: /^Last checked$/ })).toBeVisible();
+  // A current record (no overdue check) hides the Works offline row.
+  await expect(page.locator('#license-details-offline-row')).toBeHidden();
   // Deactivate this Mac is a text link, which the 3-button limit does not count.
   await expect(page.locator('#license-details-modal button:not(.ok-text-link):visible')).toHaveCount(3);
   await expect(page.locator('#license-deactivate-link')).toBeVisible();
   await page.locator('#license-details-close').click();
   await expect(page.locator('#license-details-modal')).toBeHidden();
+});
+
+test('active app in its last week: the amber strip has both dates and no button, and details show Works offline (QA-4, QA-1)', async ({ page }) => {
+  await openLockedApp(page, 'active');
+  const pause = LAST_CHECKED + 3 * 86400;
+  await setNativeLicenseStatus(page, { ...ACTIVE_RECORD, check_overdue: true, offline_until_epoch: pause });
+  await setNativeLicenseState(page, 'active');
+  const notice = page.locator('#license-lock-notice');
+  await expect(notice).toContainText('Connect to the internet within 7 days.');
+  const dates = await stripDates(page, LAST_CHECKED, pause);
+  await expect(notice).toContainText(`OfficeKit hasn't been able to check your license since ${dates.since}. Pro tools pause on ${dates.pause} until it can.`);
+  await expect(notice.getByRole('button')).toHaveCount(0);
+  expect(await licenseSurfaceButtons(page).count()).toBeLessThanOrEqual(3);
+  await expect(page.locator('#license-status-text')).toHaveText('Activated');
+
+  await page.locator('#license-badge-btn').click();
+  await expect(page.locator('#license-details-offline-row')).toBeVisible();
+  await expect(page.locator('#license-details-offline')).toHaveText(`Until ${dates.pause}`);
+  await page.locator('#license-details-close').click();
+  await expect(page.locator('#license-details-modal')).toBeHidden();
+});
+
+test('active app: the strip clears once a check succeeds again, with no reload (QA-1)', async ({ page }) => {
+  await openLockedApp(page, 'active');
+  await setNativeLicenseStatus(page, { ...ACTIVE_RECORD, check_overdue: true, offline_until_epoch: LAST_CHECKED + 3 * 86400 });
+  await setNativeLicenseState(page, 'active');
+  await expect(page.locator('#license-lock-notice')).toContainText('Connect to the internet within 7 days.');
+  // A current record: checks are on time, and offline use runs out a long way off.
+  const sixtyDays = Math.floor(Date.now() / 1000) + 60 * 86400;
+  await setNativeLicenseStatus(page, { ...ACTIVE_RECORD, check_overdue: false, offline_until_epoch: sixtyDays });
+  await setNativeLicenseState(page, 'active');
+  await expect(page.locator('#license-lock-notice')).toBeEmpty();
+  await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
 });
 
 test('active app: Deactivate this Mac asks for the email and key, tells the service, then locks', async ({ page }) => {
