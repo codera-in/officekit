@@ -77,11 +77,22 @@ test('a banner already showing hides when the app locks', async ({ page }) => {
 test('the app checks again on focus only when the last check is over an hour old', async ({ page }) => {
   const answer = { body: update() };
   await openApp(page, 'active', answer);
-  await page.evaluate(() => { officekitLastUpdateCheck = Date.now(); });
+  // checkAppUpdates stamps officekitLastUpdateCheck synchronously when it starts, so the stamp read right after the
+  // focus event shows whether a check began, with no wait for a request that should never come.
+  const recent = await page.evaluate(() => {
+    const stamp = Date.now();
+    officekitLastUpdateCheck = stamp;
+    window.dispatchEvent(new Event('focus'));
+    return officekitLastUpdateCheck === stamp;
+  });
+  expect(recent).toBe(true);
   const before = answer.count;
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.waitForTimeout(300);
-  expect(answer.count).toBe(before);
-  await page.evaluate(() => { officekitLastUpdateCheck = Date.now() - 2 * 60 * 60 * 1000; window.dispatchEvent(new Event('focus')); });
+  const stale = await page.evaluate(() => {
+    const stamp = Date.now() - 2 * 60 * 60 * 1000;
+    officekitLastUpdateCheck = stamp;
+    window.dispatchEvent(new Event('focus'));
+    return officekitLastUpdateCheck > stamp;
+  });
+  expect(stale).toBe(true);
   await expect.poll(() => answer.count).toBe(before + 1);
 });

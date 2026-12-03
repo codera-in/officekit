@@ -64,7 +64,7 @@ test('scalar results share Copy and Download while preserving computed inputs',a
 test('screenshot objects retain independent colors and can move, delete and undo',async({page})=>{
   await page.evaluate(()=>switchTab('screenshot'));
   const rendered=page.waitForResponse(response=>response.url().includes('/api/screenshot/edit'));
-  await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=200;canvas.height=140;canvas.getContext('2d').fillStyle='#fff';canvas.getContext('2d').fillRect(0,0,200,140);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));await officekitLoadScreenshot(new File([blob],'sample.png',{type:'image/png'}));officekitScreenshotSetTool('rectangle');document.getElementById('screenshot-colour').value='#d94b2d';document.getElementById('screenshot-outline-colour').value='#ffffff';await officekitApplyScreenshotRegion(10,10,80,50);});
+  await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=200;canvas.height=140;canvas.getContext('2d').fillStyle='#fff';canvas.getContext('2d').fillRect(0,0,200,140);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));await officekitLoadScreenshot(new File([blob],'sample.png',{type:'image/png'}));officekitScreenshotSetTool('rectangle');document.getElementById('screenshot-colour').value='#d94b2d';const outline=document.getElementById('screenshot-outline-colour');outline.value='#00aa55';outline.dispatchEvent(new Event('change',{bubbles:true}));await officekitApplyScreenshotRegion(10,10,80,50);});
   const renderResponse=await rendered;
   expect(renderResponse.status(),`${await renderResponse.text()}\n${renderResponse.request().postData()}`).toBe(200);
   // With an image open, results report in the dock's one text slot; the edit count is no longer shown in the top row.
@@ -80,8 +80,9 @@ test('screenshot objects retain independent colors and can move, delete and undo
   await expect.poll(()=>page.evaluate(()=>officekitScreenshot.operations.length)).toBe(0);
   await page.locator('#screenshot-undo-button').click();
   await expect.poll(()=>page.evaluate(()=>officekitScreenshot.operations.length)).toBe(1);
-  // Colours are stored in upper case (the engine's colour form), so the outline colour reads back as #FFFFFF.
-  expect(await page.evaluate(()=>officekitScreenshot.operations[0].outer_color)).toBe('#FFFFFF');
+  // A non-default outline colour set through the input's change event proves the input is used; colours are stored in
+  // upper case (the engine's colour form).
+  expect(await page.evaluate(()=>officekitScreenshot.operations[0].outer_color)).toBe('#00AA55');
 });
 
 test('filesystem selection never falls back to copying inputs in a browser',async({page})=>{

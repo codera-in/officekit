@@ -6603,7 +6603,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             };
         }
 
+        // Counts loads still decoding. The editor is not empty while one runs, so a second dropped image in the
+        // same batch takes the tool-choice route instead of replacing the first one.
+        let officekitScreenshotLoads = 0;
         async function officekitLoadScreenshot(file) {
+            officekitScreenshotLoads += 1;
+            try { return await officekitDecodeScreenshot(file); }
+            finally { officekitScreenshotLoads -= 1; }
+        }
+
+        async function officekitDecodeScreenshot(file) {
             if (!(file instanceof Blob) || file.size < 1 || file.size > 64 * 1024 * 1024) {
                 officekitScreenshotStatus('Choose an image between 1 byte and 64 MiB.');
                 return false;
@@ -6951,7 +6960,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             // An image dragged over the window highlights the empty editor's drop zone; dropping it loads the image.
             const dropZone = document.getElementById('screenshot-source-actions');
             const carriesFiles = event => Array.from(event.dataTransfer?.types || []).includes('Files');
-            const editorEmpty = () => officekitScreenshotVisible() && !officekitScreenshot.bitmap;
+            const editorEmpty = () => officekitScreenshotVisible() && !officekitScreenshot.bitmap && officekitScreenshotLoads === 0;
             const highlightDropZone = event => { if (editorEmpty() && carriesFiles(event)) { event.preventDefault(); dropZone.dataset.dropActive = 'true'; } };
             window.addEventListener('dragenter', highlightDropZone);
             window.addEventListener('dragover', highlightDropZone);
@@ -16511,10 +16520,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         // Update… and What's new both open the update dialog with the release notes.
-        function openUpdateFromBanner() {
-            if (!officekitUpdateInfo) return;
+        // A download that is running or finished is shown as it is (with progress); otherwise the release that is available.
+        async function openUpdateFromBanner() {
+            const info = officekitUpdateInfo;
+            if (!info) return;
             document.getElementById('update-badge-dot')?.classList.add('hidden');
-            officekitUpdateShowAvailable(officekitUpdateInfo);
+            try {
+                const status = await officekitUpdateInvoke('update_download_status');
+                if (status.state === 'downloading' || status.state === 'ready') {
+                    officekitUpdateShowStatus(status);
+                    if (status.state === 'downloading') officekitUpdateStartPolling();
+                    return;
+                }
+            } catch (error) { /* not in the desktop shell: show the available release */ }
+            officekitUpdateShowAvailable(info);
         }
 
         // × hides the banner for this version only; a newer version shows it again.

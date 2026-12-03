@@ -84,6 +84,9 @@ test('a native drop of one image on the empty editor opens it in the editor, not
   await expect(page.locator('#screenshot-file-name')).toHaveText('native-drop.png');
   await expect(page.locator('#tab-file-intake')).toBeHidden();
   await expect(page.locator('#screenshot-source-actions')).not.toHaveAttribute('data-drop-active');
+  // The selection DELETE is sent without awaiting it; let it finish so teardown never meets a request in flight.
+  await page.waitForLoadState('networkidle');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a native drop of a non-image file still goes to File intake', async ({ page }) => {

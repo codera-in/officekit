@@ -925,8 +925,30 @@ test('dragover over an empty editor is accepted for files and not for text (QA-1
 test('a drop onto a loaded editor does not replace the image (QA-10)', async ({ page }) => {
   await openSourceImage(page);
   const other = { name: 'other.png', type: 'image/png', bytes: Array.from(await makeScreenshotPng(page)) };
+  await page.evaluate(() => { window.__bitmapBeforeDrop = officekitScreenshot.bitmap; });
   await dispatchWindowDrag(page, 'drop', { files: [other] });
+  // Loading is asynchronous: let any load that started finish (two frames after no load is running) before checking
+  // that the same image object is still open, so a late replacement cannot pass on the first poll.
+  await page.waitForFunction(() => officekitScreenshotLoads === 0);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await page.evaluate(() => officekitScreenshot.bitmap === window.__bitmapBeforeDrop)).toBe(true);
   await expect(page.locator('#screenshot-file-name')).toHaveText('slice-three.png');
+});
+
+test('a second image dropped while the first is still loading does not replace it', async ({ page }) => {
+  await page.evaluate(() => switchTab('screenshot'));
+  const accepts = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4; canvas.height = 4;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const before = officekitScreenshotAcceptsDrop();
+    // The load is started and the editor asked again in the same task, while the image is still decoding.
+    const loading = officekitLoadScreenshot(new File([blob], 'first.png', { type: 'image/png' }));
+    const during = officekitScreenshotAcceptsDrop();
+    await loading;
+    return { before, during, after: officekitScreenshotAcceptsDrop() };
+  });
+  expect(accepts).toEqual({ before: true, during: false, after: false });
 });
 
 test('dropping a non-image file on the empty editor names the formats it takes (QA-10)', async ({ page }) => {
