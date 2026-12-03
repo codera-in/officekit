@@ -1456,3 +1456,15 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
   .ok-lock-notice .fa-spin { animation: none; }
 }
 
+
+/* Update available banner (approved mock update-available-banner, 2026-12-02): top of the work area,
+   one counted button (Update…), What's new as a text link, × hides it until the next version. */
+.ok-update-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 10px 12px 10px 14px; border: 1px solid color-mix(in srgb, var(--ok-accent) 35%, transparent); background: var(--ok-accent-wash); border-radius: 10px; color: var(--ok-text); }
+.ok-update-banner[hidden] { display: none; }
+.ok-update-banner__icon { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--ok-accent); background: color-mix(in srgb, var(--ok-accent) 18%, transparent); }
+.ok-update-banner__message { flex: 1; min-width: 0; margin: 0; font-size: 13px; }
+.ok-update-banner__message span { color: var(--ok-muted); }
+.ok-update-banner .ok-text-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--ok-accent); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.ok-update-banner__close { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ok-muted); cursor: pointer; }
+.ok-update-banner__close:hover { background: color-mix(in srgb, var(--ok-muted) 15%, transparent); }
+.ok-update-banner__close:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 2px; }

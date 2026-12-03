@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-03 | DESIGN_SYSTEM.md | 1.9.37 → 1.9.38 | Update available banner at the top of the work area: Update… (one counted button), What's new as a text link, × hides it until the next version; the app checks at launch, every 6 hours and on return to the front after an hour (approved mock `update-available-banner`, 2026-12-02). Bank Statement's Choose button sits in its drop zone, and the bottom bar never takes a Choose or Select button. |
 | 2026-12-03 | docs/hld/screenshot-editor-refresh.md | — → 1.0.3 | Screenshot Editor refresh HLD (tool rail, options strip, full-height canvas, dock with Copy and the Save format menu, WebP, multi-line text, native drop), written 2026-11-29 and brought onto main. |
 | 2026-12-03 | docs/lld/screenshot-editor-refresh.md | — → 1.0.1 | Screenshot Editor refresh build plan in five slices, written 2026-11-29 and brought onto main. |
 | 2026-12-03 | API-CONTRACT.md | 1.102.0 → 1.103.0 | Screenshot editor: `/api/screenshot/edit` accepts `webp`; text marks may hold up to 20 lines; `rotate` takes optional `quarter_turns` (1–3); WebP over 16,383 px per side returns a named 422. |

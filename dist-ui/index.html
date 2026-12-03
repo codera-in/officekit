@@ -1155,6 +1155,12 @@
       </aside>
       <div id="officekit-workspace-column">
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
+          <span class="ok-update-banner__icon" aria-hidden="true"><i class="fa-solid fa-arrow-up"></i></span>
+          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" class="ok-text-link" data-officekit-click="openUpdateFromBanner()">What's new</button></p>
+          <button type="button" id="update-banner-open" class="btn btn-primary btn-sm" data-officekit-click="openUpdateFromBanner()">Update…</button>
+          <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
 
         <section id="tab-home" class="hidden space-y-6" aria-labelledby="home-heading">
           <div class="ok-page-heading"><div><h1 id="home-heading">Home</h1><p>Your everyday tools, ready to use.</p></div><button type="button" data-officekit-click="switchTab('tools')" class="btn btn-ghost">Browse all tools →</button></div>
@@ -7393,7 +7399,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'switchCalc', 'switchTab', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'applyWindowSnap', 'toggleWindowSnapShortcutEditor', 'recordWindowSnapShortcut', 'resetWindowSnapShortcuts',
 'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
-            'closeUpdateDialog', 'startUpdateDownload', 'cancelUpdateDownload', 'openUpdateInstaller',
+            'closeUpdateDialog', 'startUpdateDownload', 'cancelUpdateDownload', 'openUpdateInstaller', 'openUpdateFromBanner', 'dismissUpdateBanner',
             'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'submitLicenseActivation', 'submitSupportTicket',
             'switchCalc', 'switchTab', 'setConverterMode', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'toggleMeetingRecording', 'handleMeetingAudioSourceChange', 'requestMeetingSystemAudioPermission',
@@ -15236,6 +15242,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const unlocked = officekitLicenseUnlocked();
             document.getElementById('update-check-button')?.classList.toggle('hidden', !unlocked);
             if (!unlocked) document.getElementById('update-badge-dot')?.classList.add('hidden');
+            if (typeof officekitRenderUpdateBanner === 'function') officekitRenderUpdateBanner();
         }
 
         function officekitRunLaunchUpdateCheck() {
@@ -16372,6 +16379,56 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // ==========================================
         // The window does not show browser alert boxes, so every result is drawn in #update-dialog. At launch
         // the check only lights the green dot; clicking the refresh button opens the dialog.
+        const OFFICEKIT_UPDATE_RECHECK_MS = 6 * 60 * 60 * 1000;
+        const OFFICEKIT_UPDATE_FOCUS_RECHECK_MS = 60 * 60 * 1000;
+        const OFFICEKIT_UPDATE_BANNER_DISMISSED_KEY = 'officekit.update-banner-dismissed';
+        let officekitLastUpdateCheck = 0;
+
+        function officekitUpdateBannerDismissedVersion() {
+            try { return localStorage.getItem(OFFICEKIT_UPDATE_BANNER_DISMISSED_KEY) || ''; } catch { return ''; }
+        }
+
+        // The banner shows a found update unless the app is locked or × hid this version.
+        function officekitRenderUpdateBanner() {
+            const banner = document.getElementById('update-banner');
+            if (!banner) return;
+            // Licence chrome renders during startup, before the update state below is declared.
+            let info = null;
+            try { info = officekitUpdateInfo; } catch { return; }
+            const show = Boolean(info?.update_available && info.latest_version)
+                && officekitLicenseUnlocked()
+                && officekitUpdateBannerDismissedVersion() !== info.latest_version;
+            banner.hidden = !show;
+            if (!show) return;
+            document.getElementById('update-banner-title').textContent = `OfficeKit ${info.latest_version} is available.`;
+            document.getElementById('update-banner-detail').textContent = `You have ${info.current_version}. Your data and settings stay.`;
+        }
+
+        // Update… and What's new both open the update dialog with the release notes.
+        function openUpdateFromBanner() {
+            if (!officekitUpdateInfo) return;
+            document.getElementById('update-badge-dot')?.classList.add('hidden');
+            officekitUpdateShowAvailable(officekitUpdateInfo);
+        }
+
+        // × hides the banner for this version only; a newer version shows it again.
+        function dismissUpdateBanner() {
+            const version = officekitUpdateInfo?.latest_version;
+            if (version) {
+                try { localStorage.setItem(OFFICEKIT_UPDATE_BANNER_DISMISSED_KEY, version); } catch {}
+            }
+            const banner = document.getElementById('update-banner');
+            if (banner) banner.hidden = true;
+        }
+
+        // Approved mock update-available-banner (2026-12-02): check every 6 hours while open,
+        // and on return to the front when the last check is over an hour old.
+        function officekitStartUpdateChecks() {
+            setInterval(() => { void checkAppUpdates(false); }, OFFICEKIT_UPDATE_RECHECK_MS);
+            window.addEventListener('focus', () => {
+                if (Date.now() - officekitLastUpdateCheck > OFFICEKIT_UPDATE_FOCUS_RECHECK_MS) void checkAppUpdates(false);
+            });
+        }
         const OFFICEKIT_UPDATE_POLL_MS = 500;
         let officekitUpdateInfo = null;
         let officekitUpdatePoll = null;
@@ -16607,6 +16664,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     }
                 } catch (error) { /* not in the desktop shell: just check */ }
             }
+            officekitLastUpdateCheck = Date.now();
             try {
                 const res = await fetch(officekitApiUrl('/api/system/check-update'));
                 if (!res.ok) throw new Error('Update information is unavailable.');
@@ -16620,8 +16678,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     const dot = document.getElementById('update-badge-dot');
                     if (isManual) { dot?.classList.add('hidden'); officekitUpdateShowAvailable(data); }
                     else dot?.classList.remove('hidden');
-                } else if (isManual) {
-                    officekitUpdateShowCurrent(data.current_version);
+                    officekitRenderUpdateBanner();
+                } else {
+                    officekitUpdateInfo = null;
+                    officekitRenderUpdateBanner();
+                    if (isManual) officekitUpdateShowCurrent(data.current_version);
                 }
             } catch (e) {
                 if (isManual) officekitUpdateShowUnavailable();
@@ -17351,7 +17412,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!document.getElementById('tab-tools')?.classList.contains('hidden')) {
                 requestAnimationFrame(() => document.getElementById('tool-gallery-search')?.focus({ preventScroll: true }));
             }
-            if (!officekitIsPrivateBeta()) void officekitInitLicenseLock();
+            if (!officekitIsPrivateBeta()) {
+                void officekitInitLicenseLock();
+                officekitStartUpdateChecks();
+            }
             if (typeof OfficeKitTour !== 'undefined' && typeof OfficeKitTour.checkAutoStart === 'function') {
                 OfficeKitTour.checkAutoStart();
             }
