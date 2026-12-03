@@ -177,6 +177,20 @@ pub fn capture_stop_error_from_code(code: i32) -> Option<CaptureStopError> {
     }
 }
 
+/// What the user sees when a recording cannot be used. Each cause has its own message so a failure
+/// says which check it failed, instead of one generic line.
+pub fn audio_input_error_message(error: AudioInputError) -> &'static str {
+    match error {
+        AudioInputError::Empty => {
+            "No audio reached OfficeKit from the microphone. Check the input device in System Settings > Sound, then try again."
+        }
+        AudioInputError::TooShort => "The recording was shorter than a tenth of a second. Hold the key a little longer.",
+        AudioInputError::TooLong => "Dictation exceeded the five-minute limit",
+        AudioInputError::IncompleteCopy => "Audio was recorded but could not be copied. Please try again.",
+        AudioInputError::InvalidSample => "Audio was recorded but contained invalid samples. Please try again.",
+    }
+}
+
 pub fn collect_audio_samples(
     sample_count: u64,
     mut copy_samples: impl FnMut(&mut [f32]) -> u64,
@@ -203,6 +217,29 @@ pub fn collect_audio_samples(
         return Err(AudioInputError::InvalidSample);
     }
     Ok(samples)
+}
+
+#[cfg(test)]
+mod audio_input_message_tests {
+    use super::{audio_input_error_message, AudioInputError};
+    use std::collections::HashSet;
+
+    #[test]
+    fn each_cause_has_its_own_non_empty_message() {
+        let causes = [
+            AudioInputError::Empty,
+            AudioInputError::TooShort,
+            AudioInputError::TooLong,
+            AudioInputError::IncompleteCopy,
+            AudioInputError::InvalidSample,
+        ];
+        let messages: HashSet<&str> = causes.into_iter().map(audio_input_error_message).collect();
+        assert_eq!(messages.len(), causes.len());
+        assert!(messages.iter().all(|message| !message.trim().is_empty()));
+        assert!(!messages
+            .iter()
+            .any(|message| message.contains("empty, incomplete")));
+    }
 }
 
 pub fn qwen3_chunk_ranges(sample_count: u64) -> Vec<std::ops::Range<usize>> {

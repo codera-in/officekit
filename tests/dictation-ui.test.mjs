@@ -164,6 +164,7 @@ test('downloaded model inventory failures stay visible and can be retried', asyn
     dictationModelInventory: [], dictationModelInventoryLoaded: false, dictationModelInventoryError: '',
     document: { getElementById: id => elements.get(id) || null, createElement: makeElement },
     tauriInvoke: () => async () => { throw new Error('Model storage is unavailable.'); },
+    officekitRenderDictationOptionStatus() {},
   };
   vm.runInNewContext(helpers, context);
   assert.equal(await context.refreshDictationModelInventory(), null);
@@ -538,6 +539,45 @@ test('dictation explains model language coverage, storage, tradeoffs and licensi
   assert.match(source, /dictation-model-footprint/);
   assert.match(source, /30 languages \+ 22 Chinese dialects/);
   assert.doesNotMatch(source, /52 languages/);
+  assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
+});
+
+test('speech model list is opaque, one row per model with aligned scores and download status', () => {
+  const listStart = source.indexOf('id="dictation-model-options"');
+  assert.ok(listStart > 0, 'model list exists');
+  const listEnd = source.indexOf('Ratings are reference scores', listStart);
+  const list = source.slice(listStart, listEnd);
+  assert.match(source.slice(listStart, listStart + 400), /style="background-color:#ffffff"/, 'list panel is opaque');
+  for (const id of [
+    'parakeet_v3', 'parakeet_v2', 'qwen3_asr', 'whisper_tiny', 'whisper_base', 'whisper_small',
+    'whisper_medium', 'whisper_large_v3', 'whisper_large_v3_turbo', 'whisper_large_v3_turbo_q5',
+  ]) {
+    assert.equal(list.split(`data-dictation-model-option="${id}"`).length - 1, 1, `${id} appears once`);
+    assert.ok(list.includes(`data-dictation-status="${id}"`), `${id} has a status cell`);
+  }
+  assert.equal((list.match(/grid-template-columns:58px 74px/g) || []).length, 10, 'every row aligns speed and accuracy');
+  assert.match(list, /data-dictation-rating="speed"[^>]*>9\.9<\/b>/, 'Parakeet v3 speed is visible in its row');
+  assert.match(list, /data-dictation-rating="accuracy"[^>]*>9\.4<\/b>/, 'Parakeet v3 accuracy is visible in its row');
+  assert.match(list, /<span>Speed —<\/span>/, 'a missing score shows a dash');
+  assert.doesNotMatch(list, /btn-ghost/, 'rows are not styled as ghost buttons over the panel');
+  assert.match(source, /function officekitRenderDictationOptionStatus\(\)/);
+  // Defined once, called after the inventory renders and when the picker syncs.
+  assert.equal((source.match(/officekitRenderDictationOptionStatus\(\)/g) || []).length, 3, 'definition plus two call sites');
+  for (const text of ['✓ Ready', '✓ Downloaded', 'Not downloaded']) assert.ok(source.includes(text), `status text ${text}`);
+  // Regression: a null inventory threw inside the picker sync and left the model select disabled.
+  const renderStatus = source.match(/function officekitRenderDictationOptionStatus\(\) \{[\s\S]*?\n        \}/)?.[0];
+  assert.ok(renderStatus, 'status renderer exists');
+  const makeStatus = modelId => ({ dataset: { dictationStatus: modelId }, textContent: '', classList: { toggle() {} } });
+  const cells = [makeStatus('parakeet_v3'), makeStatus('whisper_medium')];
+  const statusContext = {
+    dictationModelInventory: null, dictationModelInventoryLoaded: true,
+    document: { getElementById: id => (id === 'dictation-model-options' ? { querySelectorAll: () => cells } : { value: 'parakeet_v3' }) },
+  };
+  vm.runInNewContext(`${renderStatus}; officekitRenderDictationOptionStatus();`, statusContext);
+  assert.deepEqual(cells.map(cell => cell.textContent), ['Not downloaded', 'Not downloaded'], 'null inventory does not throw');
+  statusContext.dictationModelInventory = [{ model_id: 'parakeet_v3', state: 'installed' }, { model_id: 'whisper_medium', state: 'installed' }];
+  vm.runInNewContext(`${renderStatus}; officekitRenderDictationOptionStatus();`, statusContext);
+  assert.deepEqual(cells.map(cell => cell.textContent), ['✓ Ready', '✓ Downloaded'], 'selected installed model is Ready, others Downloaded');
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 

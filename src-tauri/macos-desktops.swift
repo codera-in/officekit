@@ -1214,6 +1214,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     private func pin(_ view: NSView, to container: NSView) {
+        // Constraints between views with no common ancestor throw an Objective-C exception, which aborts the app.
+        if view.superview !== container { container.addSubview(view) }
         view.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             view.leadingAnchor.constraint(equalTo: container.leadingAnchor),

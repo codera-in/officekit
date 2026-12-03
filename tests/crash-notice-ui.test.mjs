@@ -26,7 +26,7 @@ function element() {
 
 function makeContext(invoke) {
   const ids = ['crash-notice-modal', 'crash-notice-lead', 'crash-notice-facts', 'crash-notice-restart-row', 'crash-notice-status',
-    'crash-notice-title', 'crash-notice-body', 'crash-notice-later', 'crash-notice-send', 'crash-notice-send-label'];
+    'crash-notice-title', 'crash-notice-body', 'crash-notice-later', 'crash-notice-send', 'crash-notice-send-label', 'crash-notice-progress'];
   const nodes = Object.fromEntries(ids.map(id => [id, element()]));
   nodes['crash-notice-send-label'].textContent = 'Send report';
   const start = html.indexOf('        let crashNoticeState = null;');
@@ -35,6 +35,8 @@ function makeContext(invoke) {
   const context = {
     document: { getElementById: id => nodes[id] ?? null, createElement: () => element() },
     window: invoke ? { __TAURI__: { core: { invoke } } } : {},
+    // The retry waits in real time; tests run it without the wait.
+    setTimeout: fn => { fn(); return 0; },
   };
   vm.createContext(context);
   vm.runInContext(html.slice(start, end), context);
@@ -131,6 +133,57 @@ test('a failed send keeps the notice open and offers Try again; nothing is marke
   assert.match(nodes['crash-notice-status'].textContent, /offline/);
   assert.equal(nodes['crash-notice-send-label'].textContent, 'Try again');
   assert.ok(!nodes['crash-notice-modal'].classList.contains('hidden'));
+  assert.ok(!calls.some(call => call.command === 'crash_notice_dismiss'));
+});
+
+test('while sending, the progress bar shows and Send reads Sending… and is disabled; both reset after', async () => {
+  let seen = null;
+  const { invoke } = shell({ crash_notice_pending: NOTICE, support_ticket_submit: 'OK-1' });
+  const busy = (command, args) => {
+    if (command === 'support_ticket_submit') {
+      seen = { progress: nodes['crash-notice-progress'].classList.contains('hidden'), label: nodes['crash-notice-send-label'].textContent, disabled: nodes['crash-notice-send'].disabled };
+    }
+    return invoke(command, args);
+  };
+  const { context, nodes } = makeContext(busy);
+  await context.checkCrashNotice();
+  await context.crashNoticeSend();
+  assert.deepEqual(seen, { progress: false, label: 'Sending…', disabled: true });
+  assert.ok(nodes['crash-notice-progress'].classList.contains('hidden'), 'the bar hides when the send ends');
+  assert.equal(nodes['crash-notice-send'].disabled, false);
+});
+
+test('an offline send is retried once without the user pressing again, and succeeds', async () => {
+  let attempts = 0;
+  const { invoke, calls } = shell({ crash_notice_pending: NOTICE });
+  const flaky = (command, args) => {
+    if (command !== 'support_ticket_submit') return invoke(command, args);
+    attempts += 1;
+    return attempts === 1 ? Promise.reject('Could not reach OfficeKit support. Nothing was sent.') : Promise.resolve('OK-9');
+  };
+  const { context, nodes } = makeContext(flaky);
+  await context.checkCrashNotice();
+  await context.crashNoticeSend();
+  assert.equal(attempts, 2);
+  assert.equal(nodes['crash-notice-send-label'].textContent, 'Done');
+  assert.ok(calls.some(call => call.command === 'crash_notice_dismiss'));
+});
+
+test('an offline send that fails twice keeps the notice open with the message and Try again', async () => {
+  let attempts = 0;
+  const { invoke, calls } = shell({ crash_notice_pending: NOTICE });
+  const offline = (command, args) => {
+    if (command !== 'support_ticket_submit') return invoke(command, args);
+    attempts += 1;
+    return Promise.reject('Could not reach OfficeKit support. Nothing was sent.');
+  };
+  const { context, nodes } = makeContext(offline);
+  await context.checkCrashNotice();
+  await context.crashNoticeSend();
+  assert.equal(attempts, 2);
+  assert.match(nodes['crash-notice-status'].textContent, /Could not reach/);
+  assert.equal(nodes['crash-notice-send-label'].textContent, 'Try again');
+  assert.ok(nodes['crash-notice-progress'].classList.contains('hidden'));
   assert.ok(!calls.some(call => call.command === 'crash_notice_dismiss'));
 });
 
