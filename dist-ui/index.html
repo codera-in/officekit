@@ -14900,7 +14900,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return officekitLicenseState === 'active' || officekitLicenseState === 'none';
         }
         function officekitLicenseShowsLocks() {
-            return officekitLicenseState === 'locked' || officekitLicenseState === 'expired' || officekitLicenseState === 'revoked' || officekitLicenseState === 'removed';
+            return OFFICEKIT_PURCHASE_STATES.includes(officekitLicenseState);
         }
         function officekitToolIsFreeCategory(category) {
             return OFFICEKIT_FREE_TOOL_CATEGORIES.includes(category);
@@ -14928,10 +14928,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             officekitLicenseRead = (async () => {
                 let next = null;
                 try { next = await invoke('license_state'); } catch (_) { /* unreadable: keep what we knew */ }
+                // A move into active refreshes the check times in officekitSetLicenseState; a read that
+                // finds the state still active refreshes them here, so the strip appears in its last week.
+                const stayedActive = officekitLicenseState === 'active' && next === 'active';
                 if (OFFICEKIT_LICENSE_STATES.includes(next)) officekitSetLicenseState(next);
                 else if (officekitLicenseState === 'checking') officekitSetLicenseState('none');
-                // Each read while active refreshes the check times, so the strip appears in its last week.
-                if (officekitLicenseState === 'active') void officekitRefreshLicenseStatus();
+                if (stayedActive) void officekitRefreshLicenseStatus();
                 return officekitLicenseState;
             })().finally(() => { officekitLicenseRead = null; });
             return officekitLicenseRead;
@@ -15115,7 +15117,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const when = new Date(epochSeconds * 1000);
             const time = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             if (when.toDateString() === new Date(Date.now()).toDateString()) return `Today, ${time}`;
-            return `${when.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}, ${time}`;
+            return `${officekitFormatLicenseDate(epochSeconds)}, ${time}`;
         }
 
         function officekitShortActivationId(id) {

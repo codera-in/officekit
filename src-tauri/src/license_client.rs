@@ -19,7 +19,7 @@ const MAX_LICENSE_KEY_BYTES: usize = 512;
 // accepted address is `a@b.c`), so only the upper bound needs a constant.
 const MAX_EMAIL_BYTES: usize = 254;
 const MAX_DEVICE_PUBLIC_KEY_DER_BYTES: usize = 2048;
-const MAX_ECDSA_SIGNATURE_DER_BYTES: usize = 1024;
+pub(crate) const MAX_ECDSA_SIGNATURE_DER_BYTES: usize = 1024;
 const MAX_SIGNED_MESSAGE_BYTES: usize = 256;
 const MAX_LICENSE_RESPONSE_BYTES: usize = 8192;
 const MAX_LICENSE_PUBLIC_KEYRING_BYTES: usize = 32 * 1024;

@@ -7,9 +7,12 @@
 
 use crate::license_client::{
     validate_challenge, validate_slot_counts, ActivationChallengeResponse, DeviceKey,
-    LicenseClientError, StoredLicenseReceipt,
+    LicenseClientError, StoredLicenseReceipt, MAX_ECDSA_SIGNATURE_DER_BYTES,
 };
-use crate::licensing::verify_entitlement;
+use crate::licensing::{
+    verify_entitlement, MAX_ENTITLEMENT_BYTES,
+    MAX_FUTURE_ISSUED_AT_SKEW_SECONDS as CHECKED_AT_FUTURE_SKEW_SECONDS,
+};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -25,10 +28,6 @@ pub const EXPIRY_WARNING_SECONDS: u64 = 7 * 24 * 60 * 60;
 pub const CLOCK_ROLLBACK_TOLERANCE_SECONDS: u64 = 24 * 60 * 60;
 /// The high-water mark in the receipt is written at most this often.
 pub const HIGH_WATER_WRITE_INTERVAL_SECONDS: u64 = 60 * 60;
-/// A server answer may run this far ahead of the local clock (the same skew the entitlement allows).
-const CHECKED_AT_FUTURE_SKEW_SECONDS: u64 = 300;
-const MAX_ENTITLEMENT_BYTES: usize = 8192;
-const MAX_SIGNATURE_DER_BYTES: usize = 1024;
 pub const CHECK_CHALLENGE_PATH: &str = "/v1/license-activation-check-challenges";
 pub const CHECK_PATH: &str = "/v1/license-activation-checks";
 /// Domain separator signed before the raw nonce bytes (the nonce is decoded from base64url first).
@@ -100,15 +99,23 @@ pub fn check_message(nonce: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckInAnswer {
-    pub status: String,
+    pub status: CheckInStatus,
     pub signed_entitlement: Option<String>,
     pub device_slots_used: Option<u32>,
     pub device_slots_allowed: Option<u32>,
     pub checked_at_epoch: Option<u64>,
 }
 
+/// The three statuses the server may answer. Any other value fails to parse, so it changes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckInStatus {
+    Active,
+    Removed,
+    Revoked,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct ActivationCheckRequest {
     pub signed_entitlement: String,
     pub challenge_id: String,
@@ -146,8 +153,8 @@ pub fn read_check_answer(
     device_public_key_der: &[u8],
 ) -> Result<CheckInResult, LicenseClientError> {
     let invalid = LicenseClientError::InvalidResponse;
-    match answer.status.as_str() {
-        "active" => {
+    match answer.status {
+        CheckInStatus::Active => {
             let (Some(token), Some(used), Some(allowed), Some(checked_at)) = (
                 answer.signed_entitlement,
                 answer.device_slots_used,
@@ -178,7 +185,7 @@ pub fn read_check_answer(
                 next_retry_epoch: None,
             }))
         }
-        "removed" | "revoked" => {
+        status @ (CheckInStatus::Removed | CheckInStatus::Revoked) => {
             let carries_fields = answer.signed_entitlement.is_some()
                 || answer.device_slots_used.is_some()
                 || answer.device_slots_allowed.is_some()
@@ -186,13 +193,12 @@ pub fn read_check_answer(
             if carries_fields {
                 return Err(invalid);
             }
-            Ok(if answer.status == "removed" {
+            Ok(if status == CheckInStatus::Removed {
                 CheckInResult::Removed
             } else {
                 CheckInResult::Revoked
             })
         }
-        _ => Err(invalid),
     }
 }
 
@@ -210,15 +216,16 @@ pub fn check_in(
     }
     let device_public_key_der = device_key.public_key_der()?;
     let challenge = api.create_check_challenge(&receipt.signed_entitlement)?;
-    let nonce = validate_challenge(challenge.clone(), now_epoch)?;
+    let challenge_id = challenge.challenge_id.clone();
+    let nonce = validate_challenge(challenge, now_epoch)?;
     let message = check_message(&nonce)?;
     let signature_der = device_key.sign_challenge(&message)?;
-    if signature_der.is_empty() || signature_der.len() > MAX_SIGNATURE_DER_BYTES {
+    if signature_der.is_empty() || signature_der.len() > MAX_ECDSA_SIGNATURE_DER_BYTES {
         return Err(LicenseClientError::SecureStorage);
     }
     let answer = api.check_activation(ActivationCheckRequest {
         signed_entitlement: receipt.signed_entitlement.clone(),
-        challenge_id: challenge.challenge_id,
+        challenge_id,
         signature: URL_SAFE_NO_PAD.encode(signature_der),
     })?;
     read_check_answer(
@@ -473,12 +480,13 @@ mod tests {
 
     #[test]
     fn unknown_statuses_missing_fields_and_bad_types_never_change_anything() {
-        let unknown: CheckInAnswer =
-            serde_json::from_value(json!({ "status": "suspended" })).unwrap();
-        assert_eq!(
-            read_check_answer(unknown, NOW, &keyring(), DEVICE_DER),
-            Err(LicenseClientError::InvalidResponse)
-        );
+        // An unknown status fails to parse, which the HTTP client reports as InvalidResponse.
+        for word in ["suspended", "Active", "", "paused"] {
+            assert!(
+                serde_json::from_value::<CheckInAnswer>(json!({ "status": word })).is_err(),
+                "{word:?}"
+            );
+        }
         let token = entitlement(Some(NOW + DAY), DEVICE_DER);
         let missing: CheckInAnswer = serde_json::from_value(json!({
             "status": "active", "signed_entitlement": token, "device_slots_used": 1,
@@ -689,7 +697,6 @@ mod tests {
         for answer in [
             Err(LicenseClientError::Unavailable),
             Err(LicenseClientError::InvalidResponse),
-            Ok(serde_json::from_value::<CheckInAnswer>(json!({ "status": "paused" })).unwrap()),
             Ok(active_body("not-a-token", 1, 3, NOW)),
         ] {
             let mut api = FakeCheckApi {

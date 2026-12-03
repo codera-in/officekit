@@ -523,6 +523,15 @@ impl LicenseGate {
         transport: &impl EntitlementTransport,
     ) -> Result<(), PushError> {
         let _cycle = locked(&self.shared.cycle);
+        self.lock_with_reason(state, transport)
+    }
+
+    /// The body of `clear`, for a caller that already holds the cycle lock.
+    fn lock_with_reason(
+        &self,
+        state: LockState,
+        transport: &impl EntitlementTransport,
+    ) -> Result<(), PushError> {
         let state = match state {
             LockState::Revoked => LockState::Revoked,
             LockState::Removed => LockState::Removed,
@@ -576,18 +585,19 @@ impl LicenseGate {
                 let _ = Self::send(action, transport);
                 CheckInRun::Applied
             }
-            Ok(outcome) => {
+            Ok(outcome @ (CheckInResult::Removed | CheckInResult::Revoked)) => {
                 // The receipt goes first: the new state is announced only once it is gone.
                 if store.clear().is_err() {
                     schedule_check_in_retry(store, &receipt, now_epoch);
                     return CheckInRun::Failed;
                 }
-                let state = match outcome {
-                    CheckInResult::Removed => LockState::Removed,
-                    _ => LockState::Revoked,
+                let state = if outcome == CheckInResult::Removed {
+                    LockState::Removed
+                } else {
+                    LockState::Revoked
                 };
-                self.set(state, None);
-                let _ = transport.delete();
+                // A failed sidecar delete is retried by the scheduled loop; the state is already set.
+                let _ = self.lock_with_reason(state, transport);
                 CheckInRun::Applied
             }
             Err(error) => {
@@ -2301,14 +2311,13 @@ mod tests {
     #[test]
     fn every_failure_changes_nothing_and_schedules_the_retry() {
         let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
-        let mut unknown = CheckApi::answering(Ok(status_answer("paused")));
+        // An unknown status fails to parse in the client, so it arrives here as InvalidResponse.
         let mut invalid = CheckApi::answering(Err(LicenseClientError::InvalidResponse));
         let mut outage = CheckApi::answering(Err(LicenseClientError::Unavailable));
         let mut no_challenge = CheckApi::default();
         let mut bad_active = CheckApi::answering(Ok(active_answer("not-a-token", NOW)));
         for (name, api) in [
-            ("unknown status", &mut unknown),
-            ("invalid response", &mut invalid),
+            ("invalid response or unknown status", &mut invalid),
             ("outage", &mut outage),
             ("no challenge", &mut no_challenge),
             ("active that does not verify", &mut bad_active),

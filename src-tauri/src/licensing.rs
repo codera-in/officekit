@@ -6,10 +6,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-const MAX_ENTITLEMENT_BYTES: usize = 8192;
+pub(crate) const MAX_ENTITLEMENT_BYTES: usize = 8192;
 const MAX_PUBLIC_KEY_PEM_BYTES: usize = 4096;
 const MAX_DEVICE_PUBLIC_KEY_DER_BYTES: usize = 2048;
-const MAX_FUTURE_ISSUED_AT_SKEW_SECONDS: u64 = 300;
+pub(crate) const MAX_FUTURE_ISSUED_AT_SKEW_SECONDS: u64 = 300;
 const ISSUER: &str = "https://api.officekit.app";
 const AUDIENCE: &str = "officekit.desktop";
 const PRODUCT: &str = "officekit";
