@@ -1343,6 +1343,8 @@ mod tests {
             device_slots_used: used,
             device_slots_allowed: allowed,
             last_checked_epoch: NOW,
+            high_water_epoch: Some(NOW),
+            next_retry_epoch: None,
         }
     }
 

@@ -305,6 +305,7 @@ mod global_desktop;
 mod headphone_motion;
 mod invoice_native;
 mod launcher_apps;
+mod license_checkin;
 mod license_client;
 mod license_gate;
 #[cfg(test)]

@@ -1,3 +1,7 @@
+use crate::license_checkin::{
+    check_overdue, ActivationCheckRequest, CheckInAnswer, CheckInApi, CHECK_CHALLENGE_PATH,
+    CHECK_PATH,
+};
 use crate::licensing::{verify_entitlement, LicenseVerificationError, VerifiedEntitlement};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -16,6 +20,7 @@ const MAX_LICENSE_KEY_BYTES: usize = 512;
 const MAX_EMAIL_BYTES: usize = 254;
 const MAX_DEVICE_PUBLIC_KEY_DER_BYTES: usize = 2048;
 const MAX_ECDSA_SIGNATURE_DER_BYTES: usize = 1024;
+const MAX_SIGNED_MESSAGE_BYTES: usize = 256;
 const MAX_LICENSE_RESPONSE_BYTES: usize = 8192;
 const MAX_LICENSE_PUBLIC_KEYRING_BYTES: usize = 32 * 1024;
 const MAX_LICENSE_PUBLIC_KEYS: usize = 8;
@@ -99,7 +104,17 @@ pub struct StoredLicenseReceipt {
     pub signed_entitlement: String,
     pub device_slots_used: u32,
     pub device_slots_allowed: u32,
+    /// Server time of the last answer that proved this activation (activation or a check-in).
+    /// Zero when none is recorded, which makes the receipt due for a check-in at once.
+    #[serde(default)]
     pub last_checked_epoch: u64,
+    /// Latest wall-clock time seen, written at most hourly. Absent on a receipt written before
+    /// check-in existed; such a receipt is due for a check-in at once.
+    #[serde(default)]
+    pub high_water_epoch: Option<u64>,
+    /// Earliest time the next check-in may run after a failed one. Absent when none failed.
+    #[serde(default)]
+    pub next_retry_epoch: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -111,6 +126,10 @@ pub struct ActiveLicenseStatus {
     pub device_slots_allowed: u32,
     pub last_checked_epoch: u64,
     pub offline_capable: bool,
+    /// The entitlement's `exp`, or `None` for a legacy entitlement that never expires locally.
+    pub offline_until_epoch: Option<u64>,
+    /// True in the last seven days before `offline_until_epoch`, and after a clock rollback.
+    pub check_overdue: bool,
 }
 
 pub trait ActivationApi {
@@ -127,7 +146,9 @@ pub trait ActivationApi {
 
 pub trait DeviceKey {
     fn public_key_der(&self) -> Result<Vec<u8>, LicenseClientError>;
-    fn sign_challenge(&self, nonce: &[u8]) -> Result<Vec<u8>, LicenseClientError>;
+    /// Signs `message` with ECDSA P-256 / SHA-256 and returns the DER signature. Activation signs
+    /// the 32-byte nonce; a check-in signs its domain-prefixed message (`license_checkin`).
+    fn sign_challenge(&self, message: &[u8]) -> Result<Vec<u8>, LicenseClientError>;
 }
 
 pub trait ReceiptStore {
@@ -229,12 +250,16 @@ pub fn activate_license(
         activation.device_slots_used,
         activation.device_slots_allowed,
         now_epoch,
+        now_epoch,
+        Some(now_epoch),
     );
     receipt_store.save(StoredLicenseReceipt {
         signed_entitlement: activation.signed_entitlement,
         device_slots_used: activation.device_slots_used,
         device_slots_allowed: activation.device_slots_allowed,
         last_checked_epoch: now_epoch,
+        high_water_epoch: Some(now_epoch),
+        next_retry_epoch: None,
     })?;
     Ok(status)
 }
@@ -262,6 +287,8 @@ pub fn current_license_status(
         receipt.device_slots_used,
         receipt.device_slots_allowed,
         receipt.last_checked_epoch,
+        now_epoch,
+        receipt.high_water_epoch,
     )))
 }
 
@@ -270,7 +297,10 @@ fn status_from_verified(
     device_slots_used: u32,
     device_slots_allowed: u32,
     last_checked_epoch: u64,
+    now_epoch: u64,
+    high_water_epoch: Option<u64>,
 ) -> ActiveLicenseStatus {
+    let check_overdue = check_overdue(now_epoch, high_water_epoch, verified.expires_at);
     ActiveLicenseStatus {
         activation_id: verified.activation_id,
         edition: verified.edition,
@@ -279,6 +309,8 @@ fn status_from_verified(
         device_slots_allowed,
         last_checked_epoch,
         offline_capable: true,
+        offline_until_epoch: verified.expires_at,
+        check_overdue,
     }
 }
 
@@ -325,7 +357,7 @@ fn validate_activation_input(
     Ok(())
 }
 
-fn validate_challenge(
+pub(crate) fn validate_challenge(
     challenge: ActivationChallengeResponse,
     now_epoch: u64,
 ) -> Result<Vec<u8>, LicenseClientError> {
@@ -490,6 +522,31 @@ impl ActivationApi for HttpActivationApi {
     }
 }
 
+impl CheckInApi for HttpActivationApi {
+    fn create_check_challenge(
+        &mut self,
+        signed_entitlement: &str,
+    ) -> Result<ActivationChallengeResponse, LicenseClientError> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            signed_entitlement: &'a str,
+        }
+        self.post_json(
+            CHECK_CHALLENGE_PATH,
+            &Body {
+                signed_entitlement,
+            },
+        )
+    }
+
+    fn check_activation(
+        &mut self,
+        request: ActivationCheckRequest,
+    ) -> Result<CheckInAnswer, LicenseClientError> {
+        self.post_json(CHECK_PATH, &request)
+    }
+}
+
 impl DeactivationApi for HttpActivationApi {
     fn deactivate(
         &mut self,
@@ -596,13 +653,14 @@ impl DeviceKey for MacKeychainLicenseStore {
             .map_err(|_| LicenseClientError::SecureStorage)
     }
 
-    fn sign_challenge(&self, nonce: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
+    fn sign_challenge(&self, message: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
         use p256::ecdsa::signature::Signer;
-        if nonce.len() != 32 {
+        // Activation passes the validated 32-byte nonce; a check-in passes its prefixed message.
+        if message.is_empty() || message.len() > MAX_SIGNED_MESSAGE_BYTES {
             return Err(LicenseClientError::InvalidInput);
         }
         let key = self.load_or_create_private_key()?;
-        let signature: p256::ecdsa::Signature = key.sign(nonce);
+        let signature: p256::ecdsa::Signature = key.sign(message);
         Ok(signature.to_der().as_bytes().to_vec())
     }
 }
@@ -1387,6 +1445,8 @@ mod tests {
             device_slots_used: 2,
             device_slots_allowed: 5,
             last_checked_epoch: NOW - 15,
+            high_water_epoch: Some(NOW - 15),
+            next_retry_epoch: None,
         }]);
         let status = super::current_license_status(NOW, &keyring(), &FakeDeviceKey, &storage)
             .expect("valid local receipt")
@@ -1400,5 +1460,37 @@ mod tests {
             super::current_license_status(NOW, &keyring(), &FakeDeviceKey, &storage),
             Err(LicenseClientError::InvalidResponse)
         );
+    }
+
+    #[test]
+    fn a_receipt_written_before_check_in_still_deserializes_and_is_due_at_once() {
+        let legacy: StoredLicenseReceipt = serde_json::from_str(
+            r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3,"last_checked_epoch":1799999000}"#,
+        )
+        .expect("a receipt from before check-in");
+        assert_eq!(legacy.last_checked_epoch, 1_799_999_000);
+        assert_eq!(legacy.high_water_epoch, None);
+        assert_eq!(legacy.next_retry_epoch, None);
+        let bare: StoredLicenseReceipt = serde_json::from_str(
+            r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3}"#,
+        )
+        .expect("a receipt with no check time");
+        assert_eq!(bare.last_checked_epoch, 0);
+    }
+
+    #[test]
+    fn a_current_receipt_round_trips_its_check_in_fields_and_unknown_fields_are_refused() {
+        let receipt = StoredLicenseReceipt {
+            signed_entitlement: "a.b.c".into(),
+            device_slots_used: 2,
+            device_slots_allowed: 5,
+            last_checked_epoch: NOW,
+            high_water_epoch: Some(NOW + 5),
+            next_retry_epoch: Some(NOW + 6 * 3600),
+        };
+        let text = serde_json::to_string(&receipt).unwrap();
+        assert_eq!(serde_json::from_str::<StoredLicenseReceipt>(&text).unwrap(), receipt);
+        let extra = r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3,"mystery":1}"#;
+        assert!(serde_json::from_str::<StoredLicenseReceipt>(extra).is_err());
     }
 }
