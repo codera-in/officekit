@@ -2113,7 +2113,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
     let mut samples = collect_audio_samples(sample_count, |output| unsafe {
         officekit_dictation_copy_samples(output.as_mut_ptr(), output.len() as u64)
     })
-    .map_err(|_| "Audio capture was empty, incomplete, or outside supported limits".to_string())?;
+    .map_err(|error| crate::dictation::audio_input_error_message(error).to_string())?;
 
     let prompt = dictation_quality::build_initial_prompt(
         &current.vocabulary_terms,
