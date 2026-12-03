@@ -2238,6 +2238,7 @@
                     </div>
                     <p class="font-medium text-slate-800 text-lg">Choose or drop a supported statement file</p>
                     <p class="text-xs text-slate-500 mt-1">PDF (including scans), PNG, JPG, WebP, CSV, TSV · Layout coverage varies</p>
+                    <button type="button" id="statement-select-button" class="mt-4 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-lg btn btn-outline">Choose statement file…</button>
                 </div>
                 <p id="statement-file-error" class="hidden mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert" aria-live="polite" data-officekit-no-bug-report></p>
 
@@ -11145,6 +11146,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             stDropzone.click();
         });
         stDropzone.onclick = () => stFileInput.click();
+        // Choose lives in the work area (AGENTS.md "File and Folder Selection"); the drop zone opens the picker.
+        document.getElementById('statement-select-button').onclick = event => {
+            event.stopPropagation();
+            stFileInput.click();
+        };
         stDropzone.ondragover = (e) => { e.preventDefault(); stDropzone.classList.add('dragover'); };
         stDropzone.ondragleave = () => stDropzone.classList.remove('dragover');
         stDropzone.ondrop = (e) => {
@@ -11301,6 +11307,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const fileError = document.getElementById('statement-file-error');
             officekitOutcome.clear(fileError);
             fileError.classList.add('hidden');
+            document.getElementById('statement-select-button').textContent = 'Choose statement file…';
             const mappingResultStatus = document.getElementById('statement-mapping-result-status');
             officekitOutcome.show(mappingResultStatus, { state: 'info', text: '' });
             mappingResultStatus.classList.add('hidden');
@@ -11330,6 +11337,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         fileError.setAttribute('data-officekit-no-bug-report', '');
                         officekitOutcome.show(fileError, { state: 'error', text: inputError });
                         fileError.classList.remove('hidden');
+                        document.getElementById('statement-select-button').textContent = 'Choose another statement…';
                         window.OfficeKitToolActions?.refresh();
                         return;
                     }

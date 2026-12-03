@@ -1393,8 +1393,8 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 .ok-error-dialog__row { display: flex; justify-content: flex-end; gap: 8px; }
 .ok-app [data-officekit-message] .ok-outcome__recovery { display: none; }
 .ok-app .ok-tool-action-group { flex-wrap: nowrap; gap: 8px; }
-.ok-app .ok-tool-action-source :is(button, label.btn) { box-sizing: border-box; width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
-.ok-app .ok-tool-action-source:is(button, label.btn) { box-sizing: border-box; width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+.ok-app .ok-tool-action-source :is(button, label.btn) { box-sizing: border-box; width: auto; min-width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+.ok-app .ok-tool-action-source:is(button, label.btn) { box-sizing: border-box; width: auto; min-width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
 @media (max-width: 760px) { .ok-app .ok-tool-action-source :is(button, label.btn), .ok-app .ok-tool-action-source:is(button, label.btn) { width: auto; min-width: 96px; } }
 /* ==========================================================================
    Locked-app state (S3, mock approved 2026-10-21): Locked chip, banner notice,
