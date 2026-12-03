@@ -659,6 +659,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("crash_notice_pending", Exempt),
     ("crash_notice_dismiss", Exempt),
     ("license_state", Exempt),
+    // Opens the public checkout page in the browser; a locked Mac must still be able to buy.
+    ("open_checkout_page", Exempt),
     // Shell.
     ("officekit_quit", Exempt),
     ("launcher_recent_tools", Exempt),
@@ -2063,6 +2065,7 @@ mod tests {
             "support_ticket_list",
             "license_status",
             "license_state",
+            "open_checkout_page",
             "launcher_recent_tools",
             "officekit_quit",
         ] {

@@ -7,7 +7,7 @@ const COPY = {
     word: 'Activate',
     title: 'Activate OfficeKit to use your tools',
     text: 'Calculators, Converters and Developer tools are free. Activate to unlock the rest.',
-    keep: 'Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.',
+    keep: 'No license yet? Buy now — your key arrives by email. Have one? Use the Activate button with your purchase email and key.',
   },
   expired: {
     word: 'Reactivate',

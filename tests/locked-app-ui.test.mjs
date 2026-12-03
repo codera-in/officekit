@@ -64,6 +64,12 @@ function loadLockApp({ invoke, catalog = registry, loaded = true, extra = '', no
     button.dataset.sidebarTab = tab;
     return button;
   });
+  // The License page Buy now and the Activate dialog's "No license key yet? Buy now" line.
+  const buyEntries = ['license-buy-now', 'license-modal-buy'].map(id => {
+    const entry = element(id);
+    entry.classes.add('hidden');
+    return entry;
+  });
   const homeButtons = ['screenshot_editor', 'loan_emi'].map(tool => {
     const button = new FakeElement(`home-${tool}`, log);
     button.dataset.licenseTool = tool;
@@ -84,8 +90,9 @@ function loadLockApp({ invoke, catalog = registry, loaded = true, extra = '', no
       activeElement: null,
       visibilityState: 'visible',
       getElementById: id => elements.get(id) || null,
-      querySelectorAll: selector => selector === '[data-sidebar-tab]' ? sidebar : selector === '[data-license-tool]' ? homeButtons : [],
+      querySelectorAll: selector => ({ '[data-sidebar-tab]': sidebar, '[data-license-tool]': homeButtons, '[data-officekit-buy]': buyEntries })[selector] || [],
     },
+    showAppFeedbackToast: (message, state) => { log.toasts = [...(log.toasts || []), { message, state }]; },
     window: {
       __TAURI__: invoke ? { core: { invoke: async (...args) => { log.native.push(args[0]); return invoke(...args); } } } : undefined,
       setTimeout: timers || ((callback) => { callback(); return 0; }),
@@ -111,12 +118,48 @@ function loadLockApp({ invoke, catalog = registry, loaded = true, extra = '', no
     functionSource('openLicenseModal'), functionSource('closeLicenseModal'), functionSource('clearLicenseEmailInvalid'), 'let officekitLicenseReturnFocus = null;',    lockBlock, extra,
   ].filter(Boolean).join('\n'), context);
   const state = () => vm.runInContext('officekitLicenseState', context);
-  return { context, log, element, sidebar, homeButtons, listeners, state };
+  return { context, log, element, sidebar, homeButtons, buyEntries, listeners, state };
 }
+
+test('Buy entries show only while the app knows it is unlicensed (AC9)', () => {
+  const visible = { none: false, checking: false, active: false, locked: true, expired: true, revoked: true };
+  for (const [state, shown] of Object.entries(visible)) {
+    const app = loadLockApp();
+    app.context.officekitSetLicenseState('locked');
+    app.context.officekitSetLicenseState(state);
+    for (const entry of app.buyEntries) assert.equal(entry.hidden, !shown, `${entry.id} in ${state}`);
+  }
+});
+
+test('a release profile that hid the Buy entries keeps them hidden across license state changes', () => {
+  const app = loadLockApp();
+  for (const entry of app.buyEntries) entry.dataset.releaseHidden = 'true';
+  app.context.officekitSetLicenseState('locked');
+  for (const entry of app.buyEntries) assert.equal(entry.hidden, true, entry.id);
+});
+
+test('a release profile that hides purchases drops the Buy now link from the locked notice', () => {
+  const app = loadLockApp();
+  vm.runInContext('officekitPurchasesReleaseHidden = true', app.context);
+  app.context.officekitSetLicenseState('locked');
+  const slot = app.element('license-lock-notice').innerHTML;
+  assert.doesNotMatch(slot, /openCheckoutPage|Buy now/);
+  assert.ok(slot.includes('>Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.</span>'));
+});
+
+test('Buy now opens the fixed checkout page natively, never navigates, and toasts if the browser cannot open', async () => {
+  const opened = [];
+  const app = loadLockApp({ invoke: async (command) => { opened.push(command); if (command === 'open_checkout_page') throw new Error('no browser'); }, extra: functionSource('openCheckoutPage') });
+  app.log.native.length = 0;
+  assert.equal(app.context.openCheckoutPage(), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(app.log.native, ['open_checkout_page']);
+  assert.deepEqual(app.log.toasts, [{ message: "Couldn't open your browser. Go to officekit.app/buy.", state: 'error' }]);
+});
 
 const COPY = {
   checking: ['Checking your license', '', ''],
-  locked: ['Activate OfficeKit to use your tools', 'Calculators, Converters and Developer tools are free. Activate to unlock the rest.', 'Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.'],
+  locked: ['Activate OfficeKit to use your tools', 'Calculators, Converters and Developer tools are free. Activate to unlock the rest.', 'No license yet? <a href="#" class="ok-lock-notice__link" data-officekit-click="openCheckoutPage()">Buy now <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i></a> — your key arrives by email. Have one? Use the Activate button with your purchase email and key.'],
   expired: ['OfficeKit could not confirm your license', '', 'Calculators, Converters and Developer tools stay free. Support stays available.'],
   revoked: ['This license is no longer active', 'It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out.', 'Calculators, Converters and Developer tools stay free. Support stays available.'],
 };
