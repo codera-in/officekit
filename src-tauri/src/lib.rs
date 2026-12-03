@@ -927,14 +927,16 @@ fn license_check_in(
 }
 
 /// Verify the Keychain receipt and push the result to the sidecar (startup, after activation,
-/// and every 15 minutes). A check-in that is due runs first, so a removal is applied on this
-/// same tick. Never panics; returns false when the push failed so the caller can retry on a
-/// short backoff.
+/// and every 15 minutes). The local push goes first, so a slow network never holds Pro tools
+/// back; a check-in that is due runs after it and pushes or clears again itself when its answer
+/// changes anything, so a removal still lands on this same tick. Never panics; returns false
+/// when the push failed so the caller can retry on a short backoff.
 fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlementClient) -> bool {
     let keys = license_public_keys().unwrap_or_default();
     let device_key = MacKeychainLicenseStore::new();
     let mut store = MacKeychainLicenseStore::new();
     let now = unix_now();
+    let pushed = license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store);
     if let Some(now_epoch) = now {
         let _ = license_check_in(
             gate,
@@ -947,7 +949,7 @@ fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlem
         );
         gate.record_high_water(now_epoch, &mut store);
     }
-    license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store)
+    pushed
 }
 
 /// "Check now" on the badge: a check-in at once, whatever the schedule. Returns the lock state it
@@ -973,12 +975,9 @@ async fn license_check_now(
             &mut store,
             &push_client,
         );
-        match outcome {
-            Some(CheckInRun::Failed) | None => {
-                Err(LicenseClientError::Unavailable.public_message().to_string())
-            }
-            Some(_) => Ok(gate.state(now_epoch)),
-        }
+        license_gate::check_now_reply(outcome)
+            .map(|()| gate.state(now_epoch))
+            .map_err(str::to_string)
     })
     .await
     .map_err(|_| "The licence check could not be completed".to_string())?
@@ -1016,18 +1015,22 @@ async fn license_activate(
         let mut receipt_store = MacKeychainLicenseStore::new();
         let mut api = HttpActivationApi::new(&api_base_url)
             .map_err(|error| error.public_message().to_string())?;
-        let status = activate_license(
-            &email,
-            &license_key,
-            license_platform(),
-            env!("CARGO_PKG_VERSION"),
-            now_epoch,
-            &keys,
-            &mut api,
-            &device_key,
-            &mut receipt_store,
-        )
-        .map_err(|error| error.public_message().to_string())?;
+        // Under the gate's cycle lock, so a check-in or high-water write cannot overwrite it.
+        let status = gate
+            .with_cycle(|| {
+                activate_license(
+                    &email,
+                    &license_key,
+                    license_platform(),
+                    env!("CARGO_PKG_VERSION"),
+                    now_epoch,
+                    &keys,
+                    &mut api,
+                    &device_key,
+                    &mut receipt_store,
+                )
+            })
+            .map_err(|error| error.public_message().to_string())?;
         // Unlock the native gate and the sidecar before the UI proceeds. A failed push does not
         // fail the activation; it is retried on a short bounded backoff, then by the scheduler.
         if !license_push_tick(&gate, &push_client) {
@@ -1068,15 +1071,18 @@ async fn license_deactivate(
         let mut receipt_store = MacKeychainLicenseStore::new();
         let mut api = HttpActivationApi::new(&api_base_url)
             .map_err(|error| error.public_message().to_string())?;
-        deactivate_license(
-            &email,
-            &license_key,
-            now_epoch,
-            &keys,
-            &mut api,
-            &device_key,
-            &mut receipt_store,
-        )
+        // Under the gate's cycle lock, so a retry or high-water write cannot bring the receipt back.
+        gate.with_cycle(|| {
+            deactivate_license(
+                &email,
+                &license_key,
+                now_epoch,
+                &keys,
+                &mut api,
+                &device_key,
+                &mut receipt_store,
+            )
+        })
         .map_err(|error| error.public_message().to_string())?;
         // Lock the native gate and clear the sidecar even when there was no receipt to remove.
         gate.clear(license_gate::LockState::Locked, &*push_client)

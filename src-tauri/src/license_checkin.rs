@@ -6,11 +6,12 @@
 //! later. The gate applies the outcome (`LicenseGate::check_in_from_store`).
 
 use crate::license_client::{
-    validate_challenge, validate_slot_counts, ActivationChallengeResponse, DeviceKey,
-    LicenseClientError, StoredLicenseReceipt, MAX_ECDSA_SIGNATURE_DER_BYTES,
+    challenge_expiry_out_of_step, validate_challenge, validate_slot_counts,
+    ActivationChallengeResponse, DeviceKey, LicenseClientError, StoredLicenseReceipt,
+    MAX_ECDSA_SIGNATURE_DER_BYTES,
 };
 use crate::licensing::{
-    verify_entitlement, MAX_ENTITLEMENT_BYTES,
+    verify_entitlement, verify_entitlement_ignoring_expiry, MAX_ENTITLEMENT_BYTES,
     MAX_FUTURE_ISSUED_AT_SKEW_SECONDS as CHECKED_AT_FUTURE_SKEW_SECONDS,
 };
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -32,6 +33,16 @@ pub const CHECK_CHALLENGE_PATH: &str = "/v1/license-activation-check-challenges"
 pub const CHECK_PATH: &str = "/v1/license-activation-checks";
 /// Domain separator signed before the raw nonce bytes (the nonce is decoded from base64url first).
 pub const CHECK_MESSAGE_PREFIX: &[u8] = b"officekit.activation-check.v1\n";
+/// Entitlements issued before check-in existed carry no `exp`. This build bounds them: from this
+/// moment (2027-02-01T00:00:00Z) such a receipt reads as expired until a check-in replaces it with
+/// an `exp`-bearing one. Built in, so nothing on the Mac can move it. It must stay at least 60 days
+/// after this release ships (docs/FIRST-MAC-RELEASE.md checks it before each release).
+pub const LEGACY_CHECK_IN_DEADLINE_EPOCH: u64 = 1_801_440_000;
+
+/// When Pro tools pause without a check-in: the signed `exp`, or the legacy deadline without one.
+pub fn offline_until(expires_at: Option<u64>) -> u64 {
+    expires_at.unwrap_or(LEGACY_CHECK_IN_DEADLINE_EPOCH)
+}
 
 /// Whether the clock now reads more than the tolerance behind the latest time seen.
 pub fn clock_rolled_back(now_epoch: u64, high_water_epoch: Option<u64>) -> bool {
@@ -40,27 +51,26 @@ pub fn clock_rolled_back(now_epoch: u64, high_water_epoch: Option<u64>) -> bool 
     })
 }
 
-/// True in the last `EXPIRY_WARNING_SECONDS` before expiry, once the entitlement has lapsed, and
-/// after a clock rollback. A legacy entitlement without `exp` is overdue only after a rollback.
+/// True in the last `EXPIRY_WARNING_SECONDS` before the offline window ends (`offline_until`), once
+/// it has ended, and after a clock rollback.
 pub fn check_overdue(
     now_epoch: u64,
     high_water_epoch: Option<u64>,
     expires_at: Option<u64>,
 ) -> bool {
     clock_rolled_back(now_epoch, high_water_epoch)
-        || expires_at
-            .is_some_and(|expires| expires.saturating_sub(now_epoch) < EXPIRY_WARNING_SECONDS)
+        || offline_until(expires_at).saturating_sub(now_epoch) < EXPIRY_WARNING_SECONDS
 }
 
 /// Whether the receipt should be checked in now. A receipt with no check time, or with no
 /// high-water mark (written before check-in existed), is due at once. Otherwise it is due when the
 /// clock has rolled back or a week has passed since the last check. Either way a failed attempt's
-/// retry time must have passed.
+/// retry time must have passed. A retry time more than `CHECK_RETRY_SECONDS` ahead was written by
+/// a clock that ran fast, so it is ignored: it must never hold back the check that recovers.
 pub fn maybe_check_in(now_epoch: u64, receipt: &StoredLicenseReceipt) -> bool {
-    if receipt
-        .next_retry_epoch
-        .is_some_and(|retry_at| now_epoch < retry_at)
-    {
+    if receipt.next_retry_epoch.is_some_and(|retry_at| {
+        now_epoch < retry_at && retry_at <= now_epoch.saturating_add(CHECK_RETRY_SECONDS)
+    }) {
         return false;
     }
     if receipt.last_checked_epoch == 0 || receipt.high_water_epoch.is_none() {
@@ -93,11 +103,17 @@ pub fn check_message(nonce: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
     Ok(message)
 }
 
-/// Body of `POST /v1/license-activation-check-challenges` is `{signed_entitlement}`; the answer
-/// to `POST /v1/license-activation-checks` is parsed here with every field optional, then checked
-/// by `read_check_answer` for the status it names.
+/// Body of `POST /v1/license-activation-check-challenges` (C1).
+#[derive(Debug, Serialize)]
+pub struct CheckChallengeRequest<'a> {
+    pub signed_entitlement: &'a str,
+}
+
+/// The answer to `POST /v1/license-activation-checks` (C2), parsed with every field optional, then
+/// checked by `read_check_answer` for the status it names. Unknown fields are ignored on purpose:
+/// only the signed entitlement is trusted, and a field the server adds later must not stop every
+/// Mac from renewing.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CheckInAnswer {
     pub status: CheckInStatus,
     pub signed_entitlement: Option<String>,
@@ -144,6 +160,13 @@ pub trait CheckInApi {
     ) -> Result<CheckInAnswer, LicenseClientError>;
 }
 
+/// The licence and activation a stored receipt belongs to. A check-in answer must name the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivationIdentity {
+    pub license_id: String,
+    pub activation_id: String,
+}
+
 /// Validate a check-in answer strictly and turn it into the authoritative result. `Err` means the
 /// answer must not change anything.
 pub fn read_check_answer(
@@ -151,6 +174,7 @@ pub fn read_check_answer(
     now_epoch: u64,
     pinned_public_keys: &BTreeMap<String, String>,
     device_public_key_der: &[u8],
+    expected: &ActivationIdentity,
 ) -> Result<CheckInResult, LicenseClientError> {
     let invalid = LicenseClientError::InvalidResponse;
     match answer.status {
@@ -163,18 +187,27 @@ pub fn read_check_answer(
             ) else {
                 return Err(invalid);
             };
-            if token.is_empty()
-                || token.len() > MAX_ENTITLEMENT_BYTES
-                || checked_at == 0
-                || checked_at > now_epoch.saturating_add(CHECKED_AT_FUTURE_SKEW_SECONDS)
+            if token.is_empty() || token.len() > MAX_ENTITLEMENT_BYTES || checked_at == 0 {
+                return Err(invalid);
+            }
+            // The server's time is ahead of this Mac's by more than the allowed skew: this Mac's
+            // clock is behind, and no answer can be accepted until it is corrected.
+            if checked_at > now_epoch.saturating_add(CHECKED_AT_FUTURE_SKEW_SECONDS) {
+                return Err(LicenseClientError::ClockSkew);
+            }
+            validate_slot_counts(used, allowed)?;
+            // The server's entitlement replaces the old one only when it is genuine, bound to this
+            // device, not yet past its expiry (Expired maps to the same refusal), carries an expiry
+            // (every entitlement from a check-in does), and names the same licence and activation.
+            let verified =
+                verify_entitlement(&token, pinned_public_keys, device_public_key_der, now_epoch)
+                    .map_err(|_| invalid)?;
+            if verified.expires_at.is_none()
+                || verified.license_id != expected.license_id
+                || verified.activation_id != expected.activation_id
             {
                 return Err(invalid);
             }
-            validate_slot_counts(used, allowed)?;
-            // The server's entitlement replaces the old one only when it is genuine and bound to
-            // this device and not yet past its expiry (Expired maps to the same refusal).
-            verify_entitlement(&token, pinned_public_keys, device_public_key_der, now_epoch)
-                .map_err(|_| invalid)?;
             Ok(CheckInResult::Active(StoredLicenseReceipt {
                 signed_entitlement: token,
                 device_slots_used: used,
@@ -215,9 +248,29 @@ pub fn check_in(
         return Err(LicenseClientError::NoPinnedKeys);
     }
     let device_public_key_der = device_key.public_key_der()?;
+    // The stored receipt's identity, read whatever the clock says (it may be past its `exp`, and a
+    // clock running behind must not hide it). It was verified when it was saved.
+    let stored = verify_entitlement_ignoring_expiry(
+        &receipt.signed_entitlement,
+        pinned_public_keys,
+        &device_public_key_der,
+        u64::MAX,
+    )
+    .map_err(|_| LicenseClientError::InvalidInput)?;
+    let expected = ActivationIdentity {
+        license_id: stored.license_id,
+        activation_id: stored.activation_id,
+    };
     let challenge = api.create_check_challenge(&receipt.signed_entitlement)?;
     let challenge_id = challenge.challenge_id.clone();
-    let nonce = validate_challenge(challenge, now_epoch)?;
+    let challenge_expires_at = challenge.expires_at_epoch;
+    let nonce = validate_challenge(challenge, now_epoch).map_err(|error| {
+        if challenge_expiry_out_of_step(challenge_expires_at, now_epoch) {
+            LicenseClientError::ClockSkew
+        } else {
+            error
+        }
+    })?;
     let message = check_message(&nonce)?;
     let signature_der = device_key.sign_challenge(&message)?;
     if signature_der.is_empty() || signature_der.len() > MAX_ECDSA_SIGNATURE_DER_BYTES {
@@ -233,6 +286,7 @@ pub fn check_in(
         now_epoch,
         pinned_public_keys,
         &device_public_key_der,
+        &expected,
     )
 }
 
@@ -258,6 +312,24 @@ mod tests {
         BTreeMap::from([(TOKEN_KID.to_string(), PUBLIC_KEY.to_string())])
     }
 
+    /// The licence and activation every `entitlement()` names.
+    fn identity() -> ActivationIdentity {
+        ActivationIdentity {
+            license_id: URL_SAFE_NO_PAD.encode([7_u8; 16]),
+            activation_id: URL_SAFE_NO_PAD.encode([9_u8; 16]),
+        }
+    }
+
+    /// `read_check_answer` for the receipt these tests hold (shadows the glob import).
+    fn read_check_answer(
+        answer: CheckInAnswer,
+        now_epoch: u64,
+        keys: &BTreeMap<String, String>,
+        device_der: &[u8],
+    ) -> Result<CheckInResult, LicenseClientError> {
+        super::read_check_answer(answer, now_epoch, keys, device_der, &identity())
+    }
+
     fn challenge_id() -> String {
         URL_SAFE_NO_PAD.encode([1_u8; 16])
     }
@@ -275,7 +347,8 @@ mod tests {
             "edition": "paid",
             "features": ["pdf.merge"],
             "device_key_sha256": URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(device)),
-            "iat": NOW - 100,
+            // Issued before its expiry, so an entitlement that lapsed long ago is still well formed.
+            "iat": exp.map_or(NOW - 100, |exp| (NOW - 100).min(exp.saturating_sub(DAY))),
         });
         if let Some(exp) = exp {
             claims["exp"] = json!(exp);
@@ -498,7 +571,6 @@ mod tests {
             Err(LicenseClientError::InvalidResponse)
         );
         for body in [
-            json!({ "status": "removed", "unexpected": true }),
             json!({ "status": "active", "signed_entitlement": token, "device_slots_used": "2", "device_slots_allowed": 5, "checked_at_epoch": NOW }),
             json!({ "status": "active", "signed_entitlement": token, "device_slots_used": -1, "device_slots_allowed": 5, "checked_at_epoch": NOW }),
             json!({ "status": 7 }),
@@ -539,8 +611,8 @@ mod tests {
                 &keyring(),
                 DEVICE_DER
             ),
-            Err(LicenseClientError::InvalidResponse),
-            "checked in the future"
+            Err(LicenseClientError::ClockSkew),
+            "checked in the future: this Mac's clock is behind"
         );
         assert_eq!(
             read_check_answer(active_body(&token, 1, 1, 0), NOW, &keyring(), DEVICE_DER),
@@ -720,5 +792,198 @@ mod tests {
             Err(LicenseClientError::NoPinnedKeys)
         );
         assert!(api.challenge_bodies.is_empty());
+    }
+
+    // ----- review round 1 regressions ----------------------------------------
+
+    #[test]
+    fn a_retry_time_written_by_a_fast_clock_never_holds_back_the_next_check() {
+        // CR-1 / QA-5: a failed check while the clock ran days fast stored a far retry time.
+        let far = receipt(NOW - 2 * WEEK, Some(NOW), Some(NOW + 3 * DAY));
+        assert!(maybe_check_in(NOW, &far), "a retry beyond 6 h is stale");
+        let boundary = receipt(NOW - 2 * WEEK, Some(NOW), Some(NOW + CHECK_RETRY_SECONDS));
+        assert!(
+            !maybe_check_in(NOW, &boundary),
+            "exactly 6 h ahead is a real retry"
+        );
+        let just_over = receipt(
+            NOW - 2 * WEEK,
+            Some(NOW),
+            Some(NOW + CHECK_RETRY_SECONDS + 1),
+        );
+        assert!(maybe_check_in(NOW, &just_over));
+    }
+
+    #[test]
+    fn a_legacy_entitlement_is_bounded_by_the_build_deadline() {
+        // ARCH-1: no `exp` means the build's legacy deadline is the end of the offline window.
+        assert_eq!(offline_until(None), LEGACY_CHECK_IN_DEADLINE_EPOCH);
+        assert_eq!(offline_until(Some(NOW)), NOW);
+        let deadline = LEGACY_CHECK_IN_DEADLINE_EPOCH;
+        assert!(!check_overdue(
+            deadline - EXPIRY_WARNING_SECONDS,
+            Some(deadline - EXPIRY_WARNING_SECONDS),
+            None
+        ));
+        assert!(check_overdue(
+            deadline - EXPIRY_WARNING_SECONDS + 1,
+            Some(deadline - EXPIRY_WARNING_SECONDS + 1),
+            None
+        ));
+        assert_eq!(
+            LEGACY_CHECK_IN_DEADLINE_EPOCH, 1_801_440_000,
+            "2027-02-01T00:00:00Z; move it only with the release checklist"
+        );
+    }
+
+    #[test]
+    fn an_active_answer_without_an_expiry_is_refused() {
+        // ARCH-1(a): every check-in entitlement carries `exp`; one without it would never expire.
+        let no_exp = entitlement(None, DEVICE_DER);
+        assert_eq!(
+            read_check_answer(active_body(&no_exp, 1, 1, NOW), NOW, &keyring(), DEVICE_DER),
+            Err(LicenseClientError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn an_active_answer_for_another_licence_or_activation_is_refused() {
+        // ARCH-2 / CR-4 / builder item 2.
+        let token = entitlement(Some(NOW + 60 * DAY), DEVICE_DER);
+        let answer = || active_body(&token, 1, 3, NOW);
+        assert!(
+            super::read_check_answer(answer(), NOW, &keyring(), DEVICE_DER, &identity()).is_ok()
+        );
+        let other_activation = ActivationIdentity {
+            activation_id: URL_SAFE_NO_PAD.encode([8_u8; 16]),
+            ..identity()
+        };
+        assert_eq!(
+            super::read_check_answer(answer(), NOW, &keyring(), DEVICE_DER, &other_activation),
+            Err(LicenseClientError::InvalidResponse)
+        );
+        let other_license = ActivationIdentity {
+            license_id: URL_SAFE_NO_PAD.encode([6_u8; 16]),
+            ..identity()
+        };
+        assert_eq!(
+            super::read_check_answer(answer(), NOW, &keyring(), DEVICE_DER, &other_license),
+            Err(LicenseClientError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn unknown_answer_fields_are_ignored_but_removed_and_revoked_still_carry_no_active_field() {
+        // ARCH-7: a field the server adds later must not stop renewals.
+        let removed: CheckInAnswer =
+            serde_json::from_value(json!({ "status": "removed", "reason": "reset" })).unwrap();
+        assert_eq!(
+            read_check_answer(removed, NOW, &keyring(), DEVICE_DER),
+            Ok(CheckInResult::Removed)
+        );
+        let token = entitlement(Some(NOW + 60 * DAY), DEVICE_DER);
+        let active: CheckInAnswer = serde_json::from_value(json!({
+            "status": "active", "signed_entitlement": token, "device_slots_used": 1,
+            "device_slots_allowed": 3, "checked_at_epoch": NOW, "server_version": "x",
+        }))
+        .unwrap();
+        assert!(matches!(
+            read_check_answer(active, NOW, &keyring(), DEVICE_DER),
+            Ok(CheckInResult::Active(_))
+        ));
+        let padded: CheckInAnswer =
+            serde_json::from_value(json!({ "status": "revoked", "device_slots_used": 1 })).unwrap();
+        assert_eq!(
+            read_check_answer(padded, NOW, &keyring(), DEVICE_DER),
+            Err(LicenseClientError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn a_challenge_out_of_step_with_this_clock_is_a_clock_problem_and_nothing_is_signed() {
+        // ARCH-8 / CR-2 / QA-6: a clock days behind (challenge too far ahead) or ahead (challenge
+        // already expired) can never pass; the user is told to check the date and time.
+        let stored = receipt(NOW - WEEK, Some(NOW - WEEK), None);
+        for expires_at in [NOW, NOW - 1, NOW + 10 * DAY] {
+            let mut challenge = good_challenge();
+            challenge.expires_at_epoch = expires_at;
+            let mut api = FakeCheckApi {
+                challenge: Some(Ok(challenge)),
+                ..FakeCheckApi::default()
+            };
+            let device = signing_device();
+            assert_eq!(
+                check_in(NOW, &keyring(), &stored, &device, &mut api),
+                Err(LicenseClientError::ClockSkew),
+                "expires_at {expires_at}"
+            );
+            assert!(device.messages.borrow().is_empty());
+            assert!(api.requests.is_empty());
+        }
+        // A malformed challenge with a sane expiry stays an invalid response.
+        let mut bad_id = good_challenge();
+        bad_id.challenge_id = "short".into();
+        let mut api = FakeCheckApi {
+            challenge: Some(Ok(bad_id)),
+            ..FakeCheckApi::default()
+        };
+        assert_eq!(
+            check_in(NOW, &keyring(), &stored, &signing_device(), &mut api),
+            Err(LicenseClientError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn a_stored_receipt_past_its_expiry_can_still_be_checked() {
+        // The identity read ignores expiry: an expired Mac must be able to recover.
+        let mut stored = receipt(NOW - 70 * DAY, Some(NOW - 70 * DAY), None);
+        stored.signed_entitlement = entitlement(Some(NOW - 10 * DAY), DEVICE_DER);
+        let fresh = entitlement(Some(NOW + 60 * DAY), DEVICE_DER);
+        let mut api = FakeCheckApi {
+            challenge: Some(Ok(good_challenge())),
+            answer: Some(Ok(active_body(&fresh, 1, 3, NOW))),
+            ..FakeCheckApi::default()
+        };
+        assert!(matches!(
+            check_in(NOW, &keyring(), &stored, &signing_device(), &mut api),
+            Ok(CheckInResult::Active(_))
+        ));
+        // A stored receipt that does not verify at all is never sent.
+        stored.signed_entitlement = "not-a-token".into();
+        let mut api = FakeCheckApi {
+            challenge: Some(Ok(good_challenge())),
+            ..FakeCheckApi::default()
+        };
+        assert_eq!(
+            check_in(NOW, &keyring(), &stored, &signing_device(), &mut api),
+            Err(LicenseClientError::InvalidInput)
+        );
+        assert!(api.challenge_bodies.is_empty());
+    }
+
+    #[test]
+    fn the_wire_paths_and_request_bodies_match_contract_c1_and_c2() {
+        // QA-8.
+        assert_eq!(
+            CHECK_CHALLENGE_PATH,
+            "/v1/license-activation-check-challenges"
+        );
+        assert_eq!(CHECK_PATH, "/v1/license-activation-checks");
+        assert_eq!(
+            serde_json::to_value(CheckChallengeRequest {
+                signed_entitlement: "a.b.c"
+            })
+            .unwrap(),
+            json!({ "signed_entitlement": "a.b.c" })
+        );
+        assert_eq!(
+            serde_json::to_value(ActivationCheckRequest {
+                signed_entitlement: "a.b.c".into(),
+                challenge_id: "cid".into(),
+                signature: "sig".into(),
+            })
+            .unwrap(),
+            json!({ "signed_entitlement": "a.b.c", "challenge_id": "cid", "signature": "sig" })
+        );
     }
 }
