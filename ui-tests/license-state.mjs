@@ -10,7 +10,8 @@
 // `license_state` are left ungated by the app (an unreadable state is treated as "no gate to show").
 export async function stubNativeLicense(page, state = 'active') {
   await page.addInitScript(initialState => {
-    const alwaysAllowed = new Set(['license_state', 'license_status', 'license_activate', 'license_deactivate']);
+    // Licence-exempt native commands answer in every state, as the Rust gate does.
+    const alwaysAllowed = new Set(['license_state', 'license_status', 'license_activate', 'license_deactivate', 'open_checkout_page']);
     window.__officekitLicenseState = initialState;
     window.__officekitInvokeLog = [];
     window.__officekitDeactivateCalls = [];

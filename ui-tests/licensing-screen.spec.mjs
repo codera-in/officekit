@@ -38,6 +38,8 @@ test('Buy now asks the native shell to open the checkout page', async ({ page })
   await expect(buyNow).toBeVisible();
   await buyNow.click();
   expect(await page.evaluate(() => window.__officekitInvokeLog)).toContain('open_checkout_page');
+  // The command succeeded: no "Couldn't open your browser" toast.
+  await expect(page.locator('#app-feedback-toast')).toBeHidden();
 });
 
 test('the Activate dialog and the locked notice link to checkout without navigating', async ({ page }) => {
@@ -57,6 +59,7 @@ test('the Activate dialog and the locked notice link to checkout without navigat
   await expect(dialog.getByText('No license key yet?')).toBeVisible();
   await dialog.getByRole('link', { name: 'Buy now' }).click();
   expect(await checkoutCalls()).toBe(2);
+  await expect(page.locator('#app-feedback-toast')).toBeHidden();
   await expect(dialog).toBeVisible();
   expect(await dialog.locator('button:visible').count()).toBe(3);
 });

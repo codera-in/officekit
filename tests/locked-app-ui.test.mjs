@@ -138,6 +138,15 @@ test('a release profile that hid the Buy entries keeps them hidden across licens
   for (const entry of app.buyEntries) assert.equal(entry.hidden, true, entry.id);
 });
 
+test('a release profile that hides purchases drops the Buy now link from the locked notice', () => {
+  const app = loadLockApp();
+  vm.runInContext('officekitPurchasesReleaseHidden = true', app.context);
+  app.context.officekitSetLicenseState('locked');
+  const slot = app.element('license-lock-notice').innerHTML;
+  assert.doesNotMatch(slot, /openCheckoutPage|Buy now/);
+  assert.ok(slot.includes('>Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.</span>'));
+});
+
 test('Buy now opens the fixed checkout page natively, never navigates, and toasts if the browser cannot open', async () => {
   const opened = [];
   const app = loadLockApp({ invoke: async (command) => { opened.push(command); if (command === 'open_checkout_page') throw new Error('no browser'); }, extra: functionSource('openCheckoutPage') });
