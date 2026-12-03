@@ -2374,3 +2374,5 @@
 | 2026-11-27 | API-CONTRACT.md | 1.98.0 → 1.99.0 | Update check returns `download_sha256` and `download_size`; native `update_download_*` and `update_installer_open` commands download and verify the installer in place. |
 | 2026-11-27 | DESIGN_SYSTEM.md | 1.9.24 → 1.9.25 | Update dialog replaces the silent browser alerts: update found, downloading, ready, failed, up to date, cannot check (approved mock `update-check-dialog`). |
 | 2026-11-27 | docs/TESTING.md | 1.12.418 → 1.12.419 | Tests for the update dialog, the in-place download and the manifest checksum. |
+| 2026-12-02 | API-CONTRACT.md | 1.102.0 → 1.103.0 | Native open_checkout_page (licence-exempt) opens https://officekit.app/buy. |
+| 2026-12-02 | DESIGN_SYSTEM.md | 1.9.36 → 1.9.37 | Locked-app state records the Buy entries (locked notice link, Activate dialog line, License page button). |

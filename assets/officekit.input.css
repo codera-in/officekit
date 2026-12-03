@@ -1495,6 +1495,7 @@ button.ok-storage-tile:focus-visible { outline: 2px solid var(--ok-focus); outli
 .ok-lock-notice__title { display: block; font-size: var(--ok-text-sm); font-weight: 700; color: var(--ok-text); }
 .ok-lock-notice__text { display: block; font-size: var(--ok-text-sm); color: var(--ok-muted); }
 .ok-lock-notice__keep { display: block; margin-top: 4px; font-size: var(--ok-text-xs); color: var(--ok-muted); }
+.ok-lock-notice__link { color: inherit; font-weight: 700; text-decoration: underline; }
 #license-badge-btn[data-license-state="checking"] {
   border-color: var(--ok-control-line);
   background: transparent;

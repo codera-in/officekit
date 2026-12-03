@@ -60,6 +60,16 @@ fn open_cloudflare_speed_test(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+const CHECKOUT_PAGE_URL: &str = "https://officekit.app/buy";
+
+// Opens the public checkout page. The URL is fixed here, so the webview cannot choose what opens.
+#[tauri::command]
+fn open_checkout_page(app: tauri::AppHandle) -> Result<(), String> {
+    app.shell()
+        .open(CHECKOUT_PAGE_URL, None)
+        .map_err(|error| error.to_string())
+}
+
 /// Start downloading a new installer. Returns at once; the dialog polls `update_download_status`.
 #[tauri::command]
 fn update_download_start(
@@ -6140,6 +6150,7 @@ pub fn run() {
                 check_backend_status,
                 open_network_settings,
                 open_cloudflare_speed_test,
+                open_checkout_page,
                 update_download_start,
                 update_download_status,
                 update_download_cancel,
@@ -6286,6 +6297,7 @@ pub fn run() {
                 check_backend_status,
                 open_network_settings,
                 open_cloudflare_speed_test,
+                open_checkout_page,
                 update_download_start,
                 update_download_status,
                 update_download_cancel,

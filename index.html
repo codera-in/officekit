@@ -3316,22 +3316,23 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             <header class="max-w-3xl space-y-2">
                 <p class="text-xs font-bold uppercase tracking-widest text-indigo-700">OfficeKit license</p>
                 <h1 id="license-page-title" class="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Your OfficeKit license</h1>
-                <p class="text-base text-slate-600">This build does not offer purchases or checkout. If you already have a license key, activate it here.</p>
+                <p class="text-base text-slate-600">Buy a license on officekit.app, or activate a key you already have.</p>
             </header>
 
             <div class="max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                 <div class="flex items-start gap-4">
                     <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700" aria-hidden="true"><i class="fa-solid fa-key"></i></span>
                     <div>
-                        <h2 class="text-lg font-bold text-slate-900">Have a license key?</h2>
-                        <p class="mt-1 text-sm leading-6 text-slate-600">Activation securely links this device to your license. Device limits depend on the key you were issued.</p>
+                        <h2 class="text-lg font-bold text-slate-900">Unlock every tool</h2>
+                        <p class="mt-1 text-sm leading-6 text-slate-600">Early adopter pricing, limited slots. One-time payment; your key arrives by email right after checkout.</p>
                     </div>
                 </div>
                 <div class="mt-6 flex flex-wrap gap-3">
-                    <button type="button" data-officekit-click="openLicenseModal()" class="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 btn btn-primary">Activate a license key</button>
+                    <button type="button" id="license-buy-now" data-officekit-buy data-officekit-click="openCheckoutPage()" class="hidden rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 btn btn-primary">Buy now <i class="fa-solid fa-arrow-up-right-from-square ml-1 text-xs" aria-hidden="true"></i></button>
+                    <button type="button" data-officekit-click="openLicenseModal()" class="rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 btn btn-ghost">Activate a license key</button>
                     <button type="button" data-officekit-click="switchTab('tools')" class="rounded-xl border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 btn btn-ghost">Browse available tools</button>
                 </div>
-                <p class="mt-5 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-500">See the tool gallery for the tools included in this build. Purchase options and license terms will appear here when they are available.</p>
+                <p class="mt-5 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-500">Activation securely links this device to your license. Device limits depend on the key you were issued.</p>
             </div>
         </section>
         </div>
@@ -7325,7 +7326,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
             'officekitClearColor', 'openDictationPermissionSettings', 'openToolCategory',
-            'officekitRunColorConversion', 'openGlobalSearchModal', 'openLicenseModal', 'openPdfTool',
+            'officekitRunColorConversion', 'openGlobalSearchModal', 'openCheckoutPage', 'openLicenseModal', 'openPdfTool',
             'openSupportModal', 'prepareDictationModel', 'processMeetingNotes', 'requestDictationAccessibility', 'selectCategoryPill', 'selectDictationLanguage', 'selectDictationModel', 'selectSearchTool',
             'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'reportCrashBug', 'reportToastBug', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
             'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'startAppTour', 'openFirstRunSetup', 'submitLicenseActivation', 'submitSupportTicket',
@@ -14696,6 +14697,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('license-email').removeAttribute('aria-invalid');
         }
         let officekitLicenseReturnFocus = null;
+        // Opens the public checkout page (the desktop app opens the URL fixed in Rust; the browser
+        // fallback is for the web build). Returns false so an in-text link's `#` href never navigates.
+        function openCheckoutPage() {
+            const invoke = window.__TAURI__?.core?.invoke;
+            if (typeof invoke === 'function') {
+                // The command is license-exempt, so a rejection means the browser could not be opened.
+                void invoke('open_checkout_page').catch(() => {
+                    showAppFeedbackToast("Couldn't open your browser. Go to officekit.app/buy.", 'error');
+                });
+            } else {
+                window.open('https://officekit.app/buy', '_blank', 'noopener');
+            }
+            return false;
+        }
         // `message` fills the existing status line (for example "Activate OfficeKit to use Settings.").
         function openLicenseModal(message) {
             officekitLicenseReturnFocus = document.activeElement || null;
@@ -14750,7 +14765,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             locked: {
                 tone: '', icon: 'fa-lock', title: 'Activate OfficeKit to use your tools',
                 text: 'Calculators, Converters and Developer tools are free. Activate to unlock the rest.',
-                keep: 'Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.',
+                keep: 'No license yet? <a href="#" class="ok-lock-notice__link" data-officekit-click="openCheckoutPage()">Buy now <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i></a> — your key arrives by email. Have one? Use the Activate button with your purchase email and key.',
             },
             expired: {
                 tone: 'ok-lock-notice--warn', icon: 'fa-lock', title: 'OfficeKit could not confirm your license',
@@ -14765,6 +14780,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // 'none' = no native shell to ask (browser build) or the state was unreadable: the interface does
         // not gate, and the sidecar and native commands stay authoritative.
         let officekitLicenseState = 'none';
+        // Native states in which the app offers a purchase (the License page and Activate dialog Buy entries).
+        const OFFICEKIT_PURCHASE_STATES = ['locked', 'expired', 'revoked'];
         let officekitLicenseRead = null;
         let officekitLaunchUpdateCheckPending = false;
 
@@ -14916,6 +14933,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function officekitRenderLicenseBadge() {
+            // Buy entries show only once the app knows it is unlicensed (not while checking, never when active),
+            // and never in a release profile that hid them.
+            const offersPurchase = OFFICEKIT_PURCHASE_STATES.includes(officekitLicenseState);
+            document.querySelectorAll('[data-officekit-buy]').forEach(entry => {
+                entry.classList.toggle('hidden', !offersPurchase || entry.dataset.releaseHidden === 'true');
+            });
             const badge = document.getElementById('license-status-text');
             const button = document.getElementById('license-badge-btn');
             if (!badge || !button) return;
@@ -17117,6 +17140,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const isEnabledStatementShortcut = button.dataset.officekitClick === "switchTab('statement')" && statementToolCount === 1;
                 if (!isEnabledStatementShortcut && ['switchTab(\'statement\')', 'openPdfTool(\'merge\')', 'openLicenseModal()', 'openLicenseBadge()', 'checkAppUpdates(true)', 'openSupportModal()'].includes(button.dataset.officekitClick)) button.classList.add('hidden');
             });
+            // The license renderer re-shows Buy entries on state changes, so mark them rather than only hiding them.
+            document.querySelectorAll('[data-officekit-buy]').forEach(entry => {
+                entry.dataset.releaseHidden = 'true';
+                entry.classList.add('hidden');
+            });
             const textShortcut = [...document.querySelectorAll('aside button[data-officekit-click]')].find(button => button.dataset.officekitClick === "switchTab('converter')");
             if (textShortcut) {
                 textShortcut.textContent = 'JSON & text tools';
@@ -17306,6 +17334,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     Cancel
                 </button>
             </div>
+            <p id="license-modal-buy" data-officekit-buy class="hidden text-xs text-slate-500 text-center">No license key yet? <a href="#" class="ok-lock-notice__link" data-officekit-click="openCheckoutPage()">Buy now <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i></a></p>
         </div>
     </div>
 
