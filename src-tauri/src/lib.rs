@@ -70,6 +70,16 @@ fn open_checkout_page(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+const LICENSE_RESET_PAGE_URL: &str = "https://officekit.app/reset";
+
+// Opens the licence reset page for a Mac whose licence was removed. The URL is fixed here.
+#[tauri::command]
+fn open_license_reset_page(app: tauri::AppHandle) -> Result<(), String> {
+    app.shell()
+        .open(LICENSE_RESET_PAGE_URL, None)
+        .map_err(|error| error.to_string())
+}
+
 /// Start downloading a new installer. Returns at once; the dialog polls `update_download_status`.
 #[tauri::command]
 fn update_download_start(
@@ -167,7 +177,7 @@ use crate::license_client::{
     parse_pinned_keyring, ActiveLicenseStatus, HttpActivationApi, LicenseClientError,
     MacKeychainLicenseStore,
 };
-use crate::license_gate::{LicenseGate, LockState};
+use crate::license_gate::{CheckInKeys, CheckInRun, LicenseGate, LockState};
 
 #[cfg(target_os = "macos")]
 use fluidaudio_rs::FluidAudio;
@@ -896,13 +906,82 @@ fn unix_now() -> Option<u64> {
     license_gate::epoch_seconds(std::time::SystemTime::now())
 }
 
+/// Runs a check-in with the configured licence service, through the gate (which applies the answer).
+/// `None` when the service is not configured in this build.
+fn license_check_in(
+    gate: &LicenseGate,
+    now_epoch: u64,
+    force: bool,
+    keys: &BTreeMap<String, String>,
+    device_key: &MacKeychainLicenseStore,
+    store: &mut MacKeychainLicenseStore,
+    client: &license_gate::LoopbackEntitlementClient,
+) -> Option<CheckInRun> {
+    let base_url = configured_license_api_base_url().ok()?;
+    let mut api = HttpActivationApi::new(base_url).ok()?;
+    let verify = CheckInKeys {
+        pinned_public_keys: keys,
+        device_key,
+    };
+    Some(gate.check_in_from_store(now_epoch, force, verify, store, &mut api, client))
+}
+
 /// Verify the Keychain receipt and push the result to the sidecar (startup, after activation,
-/// and every 15 minutes). Never panics; returns false when the push failed so the caller can
-/// retry on a short backoff.
+/// and every 15 minutes). A check-in that is due runs first, so a removal is applied on this
+/// same tick. Never panics; returns false when the push failed so the caller can retry on a
+/// short backoff.
 fn license_push_tick(gate: &LicenseGate, client: &license_gate::LoopbackEntitlementClient) -> bool {
     let keys = license_public_keys().unwrap_or_default();
-    let store = MacKeychainLicenseStore::new();
-    license_gate::tick_from_store(gate, client, unix_now(), &keys, &store, &store)
+    let device_key = MacKeychainLicenseStore::new();
+    let mut store = MacKeychainLicenseStore::new();
+    let now = unix_now();
+    if let Some(now_epoch) = now {
+        let _ = license_check_in(
+            gate,
+            now_epoch,
+            false,
+            &keys,
+            &device_key,
+            &mut store,
+            client,
+        );
+        gate.record_high_water(now_epoch, &mut store);
+    }
+    license_gate::tick_from_store(gate, client, now, &keys, &device_key, &store)
+}
+
+/// "Check now" on the badge: a check-in at once, whatever the schedule. Returns the lock state it
+/// leaves, so the webview can show the result. A failed check says so and changes nothing.
+#[tauri::command]
+async fn license_check_now(
+    gate: State<'_, LicenseGate>,
+    push: State<'_, LicensePushClient>,
+) -> Result<LockState, String> {
+    let keys = license_public_keys().map_err(|error| error.public_message().to_string())?;
+    let gate = gate.inner().clone();
+    let push_client = push.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let now_epoch = unix_now().ok_or_else(|| "System time is unavailable".to_string())?;
+        let device_key = MacKeychainLicenseStore::new();
+        let mut store = MacKeychainLicenseStore::new();
+        let outcome = license_check_in(
+            &gate,
+            now_epoch,
+            true,
+            &keys,
+            &device_key,
+            &mut store,
+            &push_client,
+        );
+        match outcome {
+            Some(CheckInRun::Failed) | None => {
+                Err(LicenseClientError::Unavailable.public_message().to_string())
+            }
+            Some(_) => Ok(gate.state(now_epoch)),
+        }
+    })
+    .await
+    .map_err(|_| "The licence check could not be completed".to_string())?
 }
 
 /// Read the Keychain receipt into the native gate before any webview exists, so a licensed
@@ -6152,6 +6231,7 @@ pub fn run() {
                 open_network_settings,
                 open_cloudflare_speed_test,
                 open_checkout_page,
+                open_license_reset_page,
                 update_download_start,
                 update_download_status,
                 update_download_cancel,
@@ -6215,6 +6295,7 @@ pub fn run() {
                 license_status,
                 license_activate,
                 license_deactivate,
+                license_check_now,
                 support_ticket_submit,
                 support_ticket_updates,
                 support_ticket_list,
@@ -6299,6 +6380,7 @@ pub fn run() {
                 open_network_settings,
                 open_cloudflare_speed_test,
                 open_checkout_page,
+                open_license_reset_page,
                 update_download_start,
                 update_download_status,
                 update_download_cancel,
@@ -6362,6 +6444,7 @@ pub fn run() {
                 license_status,
                 license_activate,
                 license_deactivate,
+                license_check_now,
                 support_ticket_submit,
                 support_ticket_updates,
                 support_ticket_list,

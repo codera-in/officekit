@@ -531,12 +531,7 @@ impl CheckInApi for HttpActivationApi {
         struct Body<'a> {
             signed_entitlement: &'a str,
         }
-        self.post_json(
-            CHECK_CHALLENGE_PATH,
-            &Body {
-                signed_entitlement,
-            },
-        )
+        self.post_json(CHECK_CHALLENGE_PATH, &Body { signed_entitlement })
     }
 
     fn check_activation(
@@ -1098,6 +1093,17 @@ mod tests {
         assert_eq!(status.device_slots_allowed, 5);
         assert_eq!(storage.0.len(), 1);
         assert_eq!(storage.0[0].signed_entitlement, valid_entitlement());
+        assert_eq!(storage.0[0].last_checked_epoch, NOW);
+        assert_eq!(storage.0[0].high_water_epoch, Some(NOW));
+        assert_eq!(storage.0[0].next_retry_epoch, None);
+        assert!(
+            !status.check_overdue,
+            "a fresh activation is not in its warning window"
+        );
+        assert_eq!(
+            status.offline_until_epoch, None,
+            "this fixture has no exp (a legacy entitlement)"
+        );
     }
 
     #[test]
@@ -1489,8 +1495,67 @@ mod tests {
             next_retry_epoch: Some(NOW + 6 * 3600),
         };
         let text = serde_json::to_string(&receipt).unwrap();
-        assert_eq!(serde_json::from_str::<StoredLicenseReceipt>(&text).unwrap(), receipt);
+        assert_eq!(
+            serde_json::from_str::<StoredLicenseReceipt>(&text).unwrap(),
+            receipt
+        );
         let extra = r#"{"signed_entitlement":"a.b.c","device_slots_used":1,"device_slots_allowed":3,"mystery":1}"#;
         assert!(serde_json::from_str::<StoredLicenseReceipt>(extra).is_err());
+    }
+
+    fn entitlement_expiring_at(exp: u64) -> String {
+        let digest = sha2::Sha256::digest(DEVICE_PUBLIC_KEY_DER);
+        let claims: Value = json!({
+            "iss": "https://api.officekit.app", "aud": "officekit.desktop",
+            "product": "officekit", "schema": "officekit.entitlement.v2",
+            "license_id": URL_SAFE_NO_PAD.encode([7_u8; 16]),
+            "activation_id": ACTIVATION_ID, "email_sha256": EMAIL_SHA256,
+            "edition": "paid", "features": ["pdf.merge"],
+            "device_key_sha256": URL_SAFE_NO_PAD.encode(digest), "iat": NOW - 60, "exp": exp
+        });
+        let key = EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).expect("test key");
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some("officekit-test-2026".to_string());
+        header.typ = Some("JWT".to_string());
+        encode(&header, &claims, &key).expect("sign expiring receipt")
+    }
+
+    #[test]
+    fn the_status_names_the_offline_window_and_warns_in_its_last_week_and_after_a_rollback() {
+        const DAY: u64 = 24 * 60 * 60;
+        let status_for = |exp: u64, high_water: u64| {
+            let receipt = StoredLicenseReceipt {
+                signed_entitlement: entitlement_expiring_at(exp),
+                device_slots_used: 1,
+                device_slots_allowed: 3,
+                last_checked_epoch: NOW - 10,
+                high_water_epoch: Some(high_water),
+                next_retry_epoch: None,
+            };
+            super::current_license_status(
+                NOW,
+                &keyring(),
+                &FakeDeviceKey,
+                &FakeReceiptStore(vec![receipt]),
+            )
+            .expect("genuine receipt")
+            .expect("present")
+        };
+        let far = status_for(NOW + 60 * DAY, NOW - 10);
+        assert_eq!(far.offline_until_epoch, Some(NOW + 60 * DAY));
+        assert_eq!(
+            far.last_checked_epoch,
+            NOW - 10,
+            "the real check time, not the activation"
+        );
+        assert!(!far.check_overdue);
+        assert!(
+            status_for(NOW + 3 * DAY, NOW - 10).check_overdue,
+            "three days left"
+        );
+        assert!(
+            status_for(NOW + 60 * DAY, NOW + 2 * DAY).check_overdue,
+            "clock rolled back"
+        );
     }
 }

@@ -36,8 +36,9 @@ pub const CHECK_MESSAGE_PREFIX: &[u8] = b"officekit.activation-check.v1\n";
 
 /// Whether the clock now reads more than the tolerance behind the latest time seen.
 pub fn clock_rolled_back(now_epoch: u64, high_water_epoch: Option<u64>) -> bool {
-    high_water_epoch
-        .is_some_and(|high_water| now_epoch.saturating_add(CLOCK_ROLLBACK_TOLERANCE_SECONDS) < high_water)
+    high_water_epoch.is_some_and(|high_water| {
+        now_epoch.saturating_add(CLOCK_ROLLBACK_TOLERANCE_SECONDS) < high_water
+    })
 }
 
 /// True in the last `EXPIRY_WARNING_SECONDS` before expiry, once the entitlement has lapsed, and
@@ -48,7 +49,8 @@ pub fn check_overdue(
     expires_at: Option<u64>,
 ) -> bool {
     clock_rolled_back(now_epoch, high_water_epoch)
-        || expires_at.is_some_and(|expires| expires.saturating_sub(now_epoch) < EXPIRY_WARNING_SECONDS)
+        || expires_at
+            .is_some_and(|expires| expires.saturating_sub(now_epoch) < EXPIRY_WARNING_SECONDS)
 }
 
 /// Whether the receipt should be checked in now. A receipt with no check time, or with no
@@ -66,7 +68,10 @@ pub fn maybe_check_in(now_epoch: u64, receipt: &StoredLicenseReceipt) -> bool {
         return true;
     }
     clock_rolled_back(now_epoch, receipt.high_water_epoch)
-        || now_epoch >= receipt.last_checked_epoch.saturating_add(CHECK_INTERVAL_SECONDS)
+        || now_epoch
+            >= receipt
+                .last_checked_epoch
+                .saturating_add(CHECK_INTERVAL_SECONDS)
 }
 
 /// Whether the receipt's high-water mark should be written now (at most hourly, never lowered).
@@ -216,7 +221,12 @@ pub fn check_in(
         challenge_id: challenge.challenge_id,
         signature: URL_SAFE_NO_PAD.encode(signature_der),
     })?;
-    read_check_answer(answer, now_epoch, pinned_public_keys, &device_public_key_der)
+    read_check_answer(
+        answer,
+        now_epoch,
+        pinned_public_keys,
+        &device_public_key_der,
+    )
 }
 
 #[cfg(test)]
@@ -274,7 +284,11 @@ mod tests {
         .expect("sign test entitlement")
     }
 
-    fn receipt(last: u64, high_water: Option<u64>, next_retry: Option<u64>) -> StoredLicenseReceipt {
+    fn receipt(
+        last: u64,
+        high_water: Option<u64>,
+        next_retry: Option<u64>,
+    ) -> StoredLicenseReceipt {
         StoredLicenseReceipt {
             signed_entitlement: entitlement(Some(NOW + 60 * DAY), DEVICE_DER),
             device_slots_used: 1,
@@ -335,7 +349,10 @@ mod tests {
 
     #[test]
     fn a_clock_more_than_one_day_behind_the_high_water_mark_is_rolled_back() {
-        assert!(!clock_rolled_back(NOW - DAY, Some(NOW)), "exactly a day behind is tolerated");
+        assert!(
+            !clock_rolled_back(NOW - DAY, Some(NOW)),
+            "exactly a day behind is tolerated"
+        );
         assert!(clock_rolled_back(NOW - DAY - 1, Some(NOW)));
         assert!(!clock_rolled_back(NOW + 10, Some(NOW)));
         assert!(!clock_rolled_back(0, None), "nothing to roll back from");
@@ -343,10 +360,22 @@ mod tests {
 
     #[test]
     fn check_overdue_starts_seven_days_before_expiry_and_after_a_rollback_or_expiry() {
-        assert!(!check_overdue(NOW, Some(NOW), Some(NOW + WEEK)), "exactly seven days left");
-        assert!(check_overdue(NOW + 1, Some(NOW + 1), Some(NOW + WEEK)), "one second under seven days");
-        assert!(check_overdue(NOW + 10, Some(NOW + 10), Some(NOW + 5)), "lapsed");
-        assert!(!check_overdue(NOW, Some(NOW), None), "legacy entitlement never expires locally");
+        assert!(
+            !check_overdue(NOW, Some(NOW), Some(NOW + WEEK)),
+            "exactly seven days left"
+        );
+        assert!(
+            check_overdue(NOW + 1, Some(NOW + 1), Some(NOW + WEEK)),
+            "one second under seven days"
+        );
+        assert!(
+            check_overdue(NOW + 10, Some(NOW + 10), Some(NOW + 5)),
+            "lapsed"
+        );
+        assert!(
+            !check_overdue(NOW, Some(NOW), None),
+            "legacy entitlement never expires locally"
+        );
         assert!(check_overdue(NOW, Some(NOW + 2 * DAY), None), "rolled back");
     }
 
@@ -355,7 +384,10 @@ mod tests {
         assert!(high_water_write_due(NOW, None));
         assert!(!high_water_write_due(NOW + 3599, Some(NOW)));
         assert!(high_water_write_due(NOW + 3600, Some(NOW)));
-        assert!(!high_water_write_due(NOW, Some(NOW + DAY)), "a rolled back clock never lowers it");
+        assert!(
+            !high_water_write_due(NOW, Some(NOW + DAY)),
+            "a rolled back clock never lowers it"
+        );
     }
 
     #[test]
@@ -381,9 +413,15 @@ mod tests {
     }
 
     #[test]
-    fn an_active_answer_becomes_a_fresh_receipt_only_when_the_entitlement_verifies_for_this_device() {
+    fn an_active_answer_becomes_a_fresh_receipt_only_when_the_entitlement_verifies_for_this_device()
+    {
         let token = entitlement(Some(NOW + 60 * DAY), DEVICE_DER);
-        let result = read_check_answer(active_body(&token, 2, 5, NOW - 30), NOW, &keyring(), DEVICE_DER);
+        let result = read_check_answer(
+            active_body(&token, 2, 5, NOW - 30),
+            NOW,
+            &keyring(),
+            DEVICE_DER,
+        );
         assert_eq!(
             result,
             Ok(CheckInResult::Active(StoredLicenseReceipt {
@@ -413,11 +451,18 @@ mod tests {
 
     #[test]
     fn removed_and_revoked_answers_carry_no_other_field() {
-        for (status, expected) in [("removed", CheckInResult::Removed), ("revoked", CheckInResult::Revoked)] {
+        for (status, expected) in [
+            ("removed", CheckInResult::Removed),
+            ("revoked", CheckInResult::Revoked),
+        ] {
             let plain: CheckInAnswer = serde_json::from_value(json!({ "status": status })).unwrap();
-            assert_eq!(read_check_answer(plain, NOW, &keyring(), DEVICE_DER), Ok(expected));
+            assert_eq!(
+                read_check_answer(plain, NOW, &keyring(), DEVICE_DER),
+                Ok(expected)
+            );
             let padded: CheckInAnswer =
-                serde_json::from_value(json!({ "status": status, "checked_at_epoch": NOW })).unwrap();
+                serde_json::from_value(json!({ "status": status, "checked_at_epoch": NOW }))
+                    .unwrap();
             assert_eq!(
                 read_check_answer(padded, NOW, &keyring(), DEVICE_DER),
                 Err(LicenseClientError::InvalidResponse),
@@ -428,7 +473,8 @@ mod tests {
 
     #[test]
     fn unknown_statuses_missing_fields_and_bad_types_never_change_anything() {
-        let unknown: CheckInAnswer = serde_json::from_value(json!({ "status": "suspended" })).unwrap();
+        let unknown: CheckInAnswer =
+            serde_json::from_value(json!({ "status": "suspended" })).unwrap();
         assert_eq!(
             read_check_answer(unknown, NOW, &keyring(), DEVICE_DER),
             Err(LicenseClientError::InvalidResponse)
@@ -449,7 +495,10 @@ mod tests {
             json!({ "status": "active", "signed_entitlement": token, "device_slots_used": -1, "device_slots_allowed": 5, "checked_at_epoch": NOW }),
             json!({ "status": 7 }),
         ] {
-            assert!(serde_json::from_value::<CheckInAnswer>(body.clone()).is_err(), "{body}");
+            assert!(
+                serde_json::from_value::<CheckInAnswer>(body.clone()).is_err(),
+                "{body}"
+            );
         }
     }
 
@@ -458,14 +507,30 @@ mod tests {
         let token = entitlement(Some(NOW + 60 * DAY), DEVICE_DER);
         for (used, allowed) in [(0, 5), (6, 5), (1, 0), (1, 10_001)] {
             assert_eq!(
-                read_check_answer(active_body(&token, used, allowed, NOW), NOW, &keyring(), DEVICE_DER),
+                read_check_answer(
+                    active_body(&token, used, allowed, NOW),
+                    NOW,
+                    &keyring(),
+                    DEVICE_DER
+                ),
                 Err(LicenseClientError::InvalidResponse),
                 "slots {used}/{allowed}"
             );
         }
-        assert!(read_check_answer(active_body(&token, 1, 1, NOW + 300), NOW, &keyring(), DEVICE_DER).is_ok());
+        assert!(read_check_answer(
+            active_body(&token, 1, 1, NOW + 300),
+            NOW,
+            &keyring(),
+            DEVICE_DER
+        )
+        .is_ok());
         assert_eq!(
-            read_check_answer(active_body(&token, 1, 1, NOW + 301), NOW, &keyring(), DEVICE_DER),
+            read_check_answer(
+                active_body(&token, 1, 1, NOW + 301),
+                NOW,
+                &keyring(),
+                DEVICE_DER
+            ),
             Err(LicenseClientError::InvalidResponse),
             "checked in the future"
         );
@@ -476,7 +541,12 @@ mod tests {
         );
         for oversize in ["".to_string(), "a".repeat(8193)] {
             assert_eq!(
-                read_check_answer(active_body(&oversize, 1, 1, NOW), NOW, &keyring(), DEVICE_DER),
+                read_check_answer(
+                    active_body(&oversize, 1, 1, NOW),
+                    NOW,
+                    &keyring(),
+                    DEVICE_DER
+                ),
                 Err(LicenseClientError::InvalidResponse)
             );
         }
@@ -496,7 +566,9 @@ mod tests {
             signed_entitlement: &str,
         ) -> Result<ActivationChallengeResponse, LicenseClientError> {
             self.challenge_bodies.push(signed_entitlement.to_string());
-            self.challenge.clone().unwrap_or(Err(LicenseClientError::Unavailable))
+            self.challenge
+                .clone()
+                .unwrap_or(Err(LicenseClientError::Unavailable))
         }
 
         fn check_activation(
@@ -504,7 +576,9 @@ mod tests {
             request: ActivationCheckRequest,
         ) -> Result<CheckInAnswer, LicenseClientError> {
             self.requests.push(request);
-            self.answer.clone().unwrap_or(Err(LicenseClientError::Unavailable))
+            self.answer
+                .clone()
+                .unwrap_or(Err(LicenseClientError::Unavailable))
         }
     }
 
@@ -571,23 +645,44 @@ mod tests {
         bad_nonce.nonce = URL_SAFE_NO_PAD.encode([4_u8; 31]);
 
         // Network failure on the challenge: nothing else is called.
-        let mut api = FakeCheckApi { challenge: Some(Err(LicenseClientError::Unavailable)), ..FakeCheckApi::default() };
+        let mut api = FakeCheckApi {
+            challenge: Some(Err(LicenseClientError::Unavailable)),
+            ..FakeCheckApi::default()
+        };
         let device = signing_device();
-        assert_eq!(check_in(NOW, &keyring(), &stored, &device, &mut api), Err(LicenseClientError::Unavailable));
+        assert_eq!(
+            check_in(NOW, &keyring(), &stored, &device, &mut api),
+            Err(LicenseClientError::Unavailable)
+        );
         assert!(api.requests.is_empty());
         assert!(device.messages.borrow().is_empty());
 
         // A challenge whose nonce is not 32 bytes: refused before the device signs.
-        let mut api = FakeCheckApi { challenge: Some(Ok(bad_nonce)), ..FakeCheckApi::default() };
+        let mut api = FakeCheckApi {
+            challenge: Some(Ok(bad_nonce)),
+            ..FakeCheckApi::default()
+        };
         let device = signing_device();
-        assert_eq!(check_in(NOW, &keyring(), &stored, &device, &mut api), Err(LicenseClientError::InvalidResponse));
+        assert_eq!(
+            check_in(NOW, &keyring(), &stored, &device, &mut api),
+            Err(LicenseClientError::InvalidResponse)
+        );
         assert!(device.messages.borrow().is_empty());
         assert!(api.requests.is_empty());
 
         // The device key cannot sign: the check is not sent.
-        let mut api = FakeCheckApi { challenge: Some(Ok(good_challenge())), ..FakeCheckApi::default() };
-        let device = DeviceFake { signature: Err(LicenseClientError::SecureStorage), messages: RefCell::new(Vec::new()) };
-        assert_eq!(check_in(NOW, &keyring(), &stored, &device, &mut api), Err(LicenseClientError::SecureStorage));
+        let mut api = FakeCheckApi {
+            challenge: Some(Ok(good_challenge())),
+            ..FakeCheckApi::default()
+        };
+        let device = DeviceFake {
+            signature: Err(LicenseClientError::SecureStorage),
+            messages: RefCell::new(Vec::new()),
+        };
+        assert_eq!(
+            check_in(NOW, &keyring(), &stored, &device, &mut api),
+            Err(LicenseClientError::SecureStorage)
+        );
         assert!(api.requests.is_empty());
 
         // The check itself fails (503, timeout, captive portal, bad JSON) or answers an unknown status.
@@ -608,9 +703,15 @@ mod tests {
         }
 
         // No pinned keys: an entitlement cannot be verified, so nothing is called.
-        let mut api = FakeCheckApi { challenge: Some(Ok(good_challenge())), ..FakeCheckApi::default() };
+        let mut api = FakeCheckApi {
+            challenge: Some(Ok(good_challenge())),
+            ..FakeCheckApi::default()
+        };
         let device = signing_device();
-        assert_eq!(check_in(NOW, &BTreeMap::new(), &stored, &device, &mut api), Err(LicenseClientError::NoPinnedKeys));
+        assert_eq!(
+            check_in(NOW, &BTreeMap::new(), &stored, &device, &mut api),
+            Err(LicenseClientError::NoPinnedKeys)
+        );
         assert!(api.challenge_bodies.is_empty());
     }
 }

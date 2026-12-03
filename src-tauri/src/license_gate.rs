@@ -5,7 +5,13 @@
 //! Trust model: the receipt in the Keychain is the only source of truth. This module never logs
 //! or returns the licence key, the email, the signed token or either loopback token.
 
-use crate::license_client::{validate_slot_counts, DeviceKey, ReceiptStore};
+use crate::license_checkin::{
+    check_in, clock_rolled_back, high_water_write_due, maybe_check_in, CheckInApi, CheckInResult,
+    CHECK_RETRY_SECONDS,
+};
+use crate::license_client::{
+    validate_slot_counts, DeviceKey, ReceiptClear, ReceiptStore, StoredLicenseReceipt,
+};
 use crate::licensing::{verify_entitlement, LicenseVerificationError};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -49,7 +55,6 @@ pub const LICENSE_REQUIRED: &str = "license_required";
 /// What the webview may be told about the licence. No email, key, ids or dates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-#[allow(dead_code)] // `Revoked` is only produced by `clear` (S4 revalidation / deactivate)
 pub enum LockState {
     /// Nothing verified yet (startup, or the Keychain could not be read yet).
     Checking,
@@ -57,11 +62,14 @@ pub enum LockState {
     Locked,
     /// A genuine, device-bound, unexpired receipt.
     Active,
-    /// A genuine, device-bound receipt that is past its expiry.
+    /// A genuine, device-bound receipt that is past its expiry, or whose clock was rolled back
+    /// until a check-in succeeds.
     Expired,
-    /// The licence was revoked or deactivated server-side (set by `clear`; the offline receipt
-    /// alone cannot show this until online revalidation lands in S4).
+    /// The licence was revoked server-side (a check-in answered `revoked`).
     Revoked,
+    /// This Mac was removed from the licence (a check-in answered `removed`: deactivated elsewhere,
+    /// or the licence was reset). Locks like `Locked`, with its own notice.
+    Removed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +114,8 @@ pub fn evaluate_receipt(
         &public_key_der,
         now_epoch,
     ) {
+        // A clock behind the latest time seen reads as expired until a check-in succeeds.
+        Ok(_) if clock_rolled_back(now_epoch, receipt.high_water_epoch) => Evaluation::Expired,
         Ok(verified) => Evaluation::Active(GateSummary {
             activation_id: verified.activation_id,
             features: verified.features,
@@ -429,7 +439,15 @@ impl LicenseGate {
                 PushAction::Delete
             }
             Evaluation::Locked => {
-                self.set(LockState::Locked, None);
+                // A removed or revoked licence has no receipt left to read, so a tick must not turn
+                // that state back into a plain lock.
+                let previous = locked(&self.shared.inner).state;
+                let state = if matches!(previous, LockState::Removed | LockState::Revoked) {
+                    previous
+                } else {
+                    LockState::Locked
+                };
+                self.set(state, None);
                 PushAction::Delete
             }
             Evaluation::Unavailable => {
@@ -497,22 +515,132 @@ impl LicenseGate {
         let _ = self.apply(now_epoch, evaluate());
     }
 
-    /// Deactivation or revocation: lock now and clear the sidecar. Only `Locked` and `Revoked`
-    /// are meaningful; anything else locks.
+    /// Deactivation, removal or revocation: lock now and clear the sidecar. Only `Locked`,
+    /// `Removed` and `Revoked` are meaningful; anything else locks.
     pub fn clear(
         &self,
         state: LockState,
         transport: &impl EntitlementTransport,
     ) -> Result<(), PushError> {
         let _cycle = locked(&self.shared.cycle);
-        let state = if state == LockState::Revoked {
-            LockState::Revoked
-        } else {
-            LockState::Locked
+        let state = match state {
+            LockState::Revoked => LockState::Revoked,
+            LockState::Removed => LockState::Removed,
+            _ => LockState::Locked,
         };
         self.set(state, None);
         transport.delete()
     }
+
+    /// Run one check-in against the server and apply its authoritative answer. The whole run holds
+    /// the cycle lock, so no tick or activation can interleave with it. `force` skips the schedule
+    /// (Check now). A receipt replaced while the server was answering makes the answer stale, so it
+    /// is dropped. A failure changes no state and schedules the retry in the stored receipt.
+    pub fn check_in_from_store(
+        &self,
+        now_epoch: u64,
+        force: bool,
+        keys: CheckInKeys<'_, impl DeviceKey>,
+        store: &mut (impl ReceiptStore + ReceiptClear),
+        api: &mut impl CheckInApi,
+        transport: &impl EntitlementTransport,
+    ) -> CheckInRun {
+        let _cycle = locked(&self.shared.cycle);
+        let receipt = match store.load() {
+            Ok(Some(receipt)) => receipt,
+            _ => return CheckInRun::Skipped,
+        };
+        if !force && !maybe_check_in(now_epoch, &receipt) {
+            return CheckInRun::Skipped;
+        }
+        let answer = check_in(
+            now_epoch,
+            keys.pinned_public_keys,
+            &receipt,
+            keys.device_key,
+            api,
+        );
+        if store.load().ok().flatten().as_ref() != Some(&receipt) {
+            return CheckInRun::Skipped;
+        }
+        match answer {
+            Ok(CheckInResult::Active(fresh)) => {
+                if store.save(fresh).is_err() {
+                    schedule_check_in_retry(store, &receipt, now_epoch);
+                    return CheckInRun::Failed;
+                }
+                let evaluation =
+                    evaluate_receipt(now_epoch, keys.pinned_public_keys, keys.device_key, &*store);
+                let action = self.apply(now_epoch, evaluation);
+                // A failed push is retried by the scheduled loop; the state above is already right.
+                let _ = Self::send(action, transport);
+                CheckInRun::Applied
+            }
+            Ok(outcome) => {
+                // The receipt goes first: the new state is announced only once it is gone.
+                if store.clear().is_err() {
+                    schedule_check_in_retry(store, &receipt, now_epoch);
+                    return CheckInRun::Failed;
+                }
+                let state = match outcome {
+                    CheckInResult::Removed => LockState::Removed,
+                    _ => LockState::Revoked,
+                };
+                self.set(state, None);
+                let _ = transport.delete();
+                CheckInRun::Applied
+            }
+            Err(error) => {
+                // The error names a variant only: it never carries the entitlement, token or key.
+                eprintln!("OfficeKit licence check-in did not complete: {error:?}");
+                schedule_check_in_retry(store, &receipt, now_epoch);
+                CheckInRun::Failed
+            }
+        }
+    }
+
+    /// Write the latest wall-clock time into the receipt, at most hourly. Holds the cycle lock so it
+    /// cannot overwrite a receipt that an activation or check-in is writing at the same time.
+    pub fn record_high_water(&self, now_epoch: u64, store: &mut impl ReceiptStore) {
+        let _cycle = locked(&self.shared.cycle);
+        let Ok(Some(receipt)) = store.load() else {
+            return;
+        };
+        if high_water_write_due(now_epoch, receipt.high_water_epoch) {
+            let _ = store.save(StoredLicenseReceipt {
+                high_water_epoch: Some(now_epoch),
+                ..receipt
+            });
+        }
+    }
+}
+
+/// What a check-in verifies with: the build-pinned keyring and this Mac's device key.
+pub struct CheckInKeys<'a, K: DeviceKey> {
+    pub pinned_public_keys: &'a BTreeMap<String, String>,
+    pub device_key: &'a K,
+}
+
+/// What one check-in run did. `Failed` means the answer was not authoritative, or could not be
+/// saved, and the next attempt is scheduled. `Skipped` means nothing was due (or the receipt
+/// changed meanwhile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckInRun {
+    Skipped,
+    Failed,
+    Applied,
+}
+
+/// Records the retry time in the receipt. If even that write fails, the next tick tries again.
+fn schedule_check_in_retry(
+    store: &mut impl ReceiptStore,
+    receipt: &StoredLicenseReceipt,
+    now_epoch: u64,
+) {
+    let _ = store.save(StoredLicenseReceipt {
+        next_retry_epoch: Some(now_epoch.saturating_add(CHECK_RETRY_SECONDS)),
+        ..receipt.clone()
+    });
 }
 
 /// `Err("license_required")` unless the licence is Active right now. `now_epoch` is `None` when
@@ -651,6 +779,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Needs the purchase email and licence key typed again, so it is safe to leave open: a locked
     // or expired Mac must still be able to free its seat.
     ("license_deactivate", Exempt),
+    // "Check now" on the badge of an expired or removed Mac: it must run while the gate is locked.
+    ("license_check_now", Exempt),
     // Hosted support reports: a locked or expired Mac must still be able to ask for help.
     ("support_ticket_submit", Exempt),
     ("support_ticket_updates", Exempt),
@@ -661,6 +791,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("license_state", Exempt),
     // Opens the public checkout page in the browser; a locked Mac must still be able to buy.
     ("open_checkout_page", Exempt),
+    // Opens the fixed reset page for a Mac whose licence was removed; a locked Mac must reach it.
+    ("open_license_reset_page", Exempt),
     // Shell.
     ("officekit_quit", Exempt),
     ("launcher_recent_tools", Exempt),
@@ -1274,6 +1406,7 @@ mod tests {
     fn clear_locks_or_revokes_and_deletes() {
         for (requested, expected) in [
             (LockState::Revoked, LockState::Revoked),
+            (LockState::Removed, LockState::Removed),
             (LockState::Locked, LockState::Locked),
             (LockState::Active, LockState::Locked),
         ] {
@@ -1295,6 +1428,7 @@ mod tests {
             (LockState::Active, "active"),
             (LockState::Expired, "expired"),
             (LockState::Revoked, "revoked"),
+            (LockState::Removed, "removed"),
         ] {
             assert_eq!(serde_json::to_value(state).unwrap(), word);
         }
@@ -1920,6 +2054,453 @@ mod tests {
         }
     }
 
+    // ----- check-in -----------------------------------------------------------
+
+    use crate::license_checkin::{
+        ActivationCheckRequest, CheckInAnswer, CheckInApi, CHECK_RETRY_SECONDS,
+    };
+    use crate::license_client::{ActivationChallengeResponse, ReceiptClear};
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use std::rc::Rc;
+
+    const DAY: u64 = 24 * 60 * 60;
+    const WEEK: u64 = 7 * DAY;
+
+    fn stored(
+        token: &str,
+        last: u64,
+        high_water: Option<u64>,
+        retry: Option<u64>,
+    ) -> StoredLicenseReceipt {
+        StoredLicenseReceipt {
+            signed_entitlement: token.into(),
+            device_slots_used: 1,
+            device_slots_allowed: 3,
+            last_checked_epoch: last,
+            high_water_epoch: high_water,
+            next_retry_epoch: retry,
+        }
+    }
+
+    /// A receipt a week old: due for a check-in now.
+    fn due(token: &str) -> StoredLicenseReceipt {
+        stored(token, NOW - WEEK, Some(NOW - WEEK), None)
+    }
+
+    type SharedReceipt = Rc<RefCell<Option<StoredLicenseReceipt>>>;
+
+    /// Receipt store that records what happened, so ordering can be checked against the observer.
+    #[derive(Default)]
+    struct CheckStore {
+        receipt: SharedReceipt,
+        fail_save: bool,
+        fail_clear: bool,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl CheckStore {
+        fn holding(receipt: StoredLicenseReceipt) -> Self {
+            Self {
+                receipt: Rc::new(RefCell::new(Some(receipt))),
+                ..Self::default()
+            }
+        }
+    }
+
+    impl ReceiptStore for CheckStore {
+        fn load(&self) -> Result<Option<StoredLicenseReceipt>, LicenseClientError> {
+            Ok(self.receipt.borrow().clone())
+        }
+        fn save(&mut self, receipt: StoredLicenseReceipt) -> Result<(), LicenseClientError> {
+            if self.fail_save {
+                return Err(LicenseClientError::SecureStorage);
+            }
+            self.log.lock().unwrap().push("save".into());
+            *self.receipt.borrow_mut() = Some(receipt);
+            Ok(())
+        }
+    }
+
+    impl ReceiptClear for CheckStore {
+        fn clear(&mut self) -> Result<(), LicenseClientError> {
+            if self.fail_clear {
+                return Err(LicenseClientError::SecureStorage);
+            }
+            self.log.lock().unwrap().push("clear".into());
+            *self.receipt.borrow_mut() = None;
+            Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    struct CheckApi {
+        challenge_ok: bool,
+        answer: Option<Result<CheckInAnswer, LicenseClientError>>,
+        /// Runs between the device proof and the answer, as a concurrent activation would.
+        before_answer: Option<Box<dyn Fn()>>,
+        calls: usize,
+    }
+
+    impl CheckApi {
+        fn answering(answer: Result<CheckInAnswer, LicenseClientError>) -> Self {
+            Self {
+                challenge_ok: true,
+                answer: Some(answer),
+                ..Self::default()
+            }
+        }
+    }
+
+    impl CheckInApi for CheckApi {
+        fn create_check_challenge(
+            &mut self,
+            _signed_entitlement: &str,
+        ) -> Result<ActivationChallengeResponse, LicenseClientError> {
+            self.calls += 1;
+            if !self.challenge_ok {
+                return Err(LicenseClientError::Unavailable);
+            }
+            Ok(ActivationChallengeResponse {
+                challenge_id: URL_SAFE_NO_PAD.encode([1_u8; 16]),
+                nonce: URL_SAFE_NO_PAD.encode([4_u8; 32]),
+                expires_at_epoch: NOW + 300,
+            })
+        }
+
+        fn check_activation(
+            &mut self,
+            _request: ActivationCheckRequest,
+        ) -> Result<CheckInAnswer, LicenseClientError> {
+            if let Some(hook) = &self.before_answer {
+                hook();
+            }
+            self.answer
+                .clone()
+                .unwrap_or(Err(LicenseClientError::Unavailable))
+        }
+    }
+
+    struct SigningKey;
+    impl DeviceKey for SigningKey {
+        fn public_key_der(&self) -> Result<Vec<u8>, LicenseClientError> {
+            Ok(signed::DEVICE_DER.to_vec())
+        }
+        fn sign_challenge(&self, _message: &[u8]) -> Result<Vec<u8>, LicenseClientError> {
+            Ok(vec![1, 2, 3])
+        }
+    }
+
+    fn active_answer(token: &str, checked_at: u64) -> CheckInAnswer {
+        serde_json::from_value(serde_json::json!({
+            "status": "active",
+            "signed_entitlement": token,
+            "device_slots_used": 1,
+            "device_slots_allowed": 3,
+            "checked_at_epoch": checked_at,
+        }))
+        .unwrap()
+    }
+
+    fn status_answer(word: &str) -> CheckInAnswer {
+        serde_json::from_value(serde_json::json!({ "status": word })).unwrap()
+    }
+
+    fn active_gate() -> LicenseGate {
+        let gate = LicenseGate::new();
+        gate.refresh(NOW, Evaluation::Active(summary(None)), &Recorder::default())
+            .unwrap();
+        gate
+    }
+
+    fn run_check(
+        gate: &LicenseGate,
+        force: bool,
+        store: &mut CheckStore,
+        api: &mut CheckApi,
+        transport: &Recorder,
+    ) -> CheckInRun {
+        let keyring = signed::keyring();
+        gate.check_in_from_store(
+            NOW,
+            force,
+            CheckInKeys {
+                pinned_public_keys: &keyring,
+                device_key: &SigningKey,
+            },
+            store,
+            api,
+            transport,
+        )
+    }
+
+    #[test]
+    fn an_active_check_in_saves_the_fresh_receipt_and_keeps_the_gate_active() {
+        let gate = active_gate();
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let fresh = signed::token(Some(NOW + 60 * DAY), signed::DEVICE_DER);
+        let mut store = CheckStore::holding(due(&old));
+        let mut api = CheckApi::answering(Ok(active_answer(&fresh, NOW)));
+        let transport = Recorder::default();
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &transport),
+            CheckInRun::Applied
+        );
+        let saved = store.receipt.borrow().clone().expect("receipt saved");
+        assert_eq!(saved.signed_entitlement, fresh);
+        assert_eq!(saved.last_checked_epoch, NOW);
+        assert_eq!(saved.high_water_epoch, Some(NOW));
+        assert_eq!(gate.state(NOW), LockState::Active);
+        assert_eq!(
+            transport.calls.borrow().last().unwrap(),
+            &format!("PUT {}", ENTITLEMENT_LIFETIME_SECONDS)
+        );
+    }
+
+    #[test]
+    fn a_removed_answer_clears_the_receipt_before_the_state_moves() {
+        let gate = active_gate();
+        let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let observer_log = log.clone();
+        gate.on_change(move |state| {
+            observer_log
+                .lock()
+                .unwrap()
+                .push(format!("state:{}", serde_json::to_string(&state).unwrap()))
+        });
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let mut store = CheckStore::holding(due(&old));
+        store.log = log.clone();
+        let mut api = CheckApi::answering(Ok(status_answer("removed")));
+        let transport = Recorder::default();
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &transport),
+            CheckInRun::Applied
+        );
+        assert_eq!(*log.lock().unwrap(), ["clear", "state:\"removed\""]);
+        assert_eq!(gate.state(NOW), LockState::Removed);
+        assert!(store.receipt.borrow().is_none());
+        assert_eq!(transport.calls.borrow().as_slice(), ["DELETE"]);
+    }
+
+    #[test]
+    fn a_revoked_answer_clears_the_receipt_and_revokes() {
+        let gate = active_gate();
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let mut store = CheckStore::holding(due(&old));
+        let mut api = CheckApi::answering(Ok(status_answer("revoked")));
+        let transport = Recorder::default();
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &transport),
+            CheckInRun::Applied
+        );
+        assert!(store.receipt.borrow().is_none());
+        assert_eq!(gate.state(NOW), LockState::Revoked);
+    }
+
+    #[test]
+    fn every_failure_changes_nothing_and_schedules_the_retry() {
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let mut unknown = CheckApi::answering(Ok(status_answer("paused")));
+        let mut invalid = CheckApi::answering(Err(LicenseClientError::InvalidResponse));
+        let mut outage = CheckApi::answering(Err(LicenseClientError::Unavailable));
+        let mut no_challenge = CheckApi::default();
+        let mut bad_active = CheckApi::answering(Ok(active_answer("not-a-token", NOW)));
+        for (name, api) in [
+            ("unknown status", &mut unknown),
+            ("invalid response", &mut invalid),
+            ("outage", &mut outage),
+            ("no challenge", &mut no_challenge),
+            ("active that does not verify", &mut bad_active),
+        ] {
+            let gate = active_gate();
+            let mut store = CheckStore::holding(due(&old));
+            let transport = Recorder::default();
+            assert_eq!(
+                run_check(&gate, false, &mut store, api, &transport),
+                CheckInRun::Failed,
+                "{name}"
+            );
+            assert_eq!(gate.state(NOW), LockState::Active, "{name}");
+            let kept = store.receipt.borrow().clone().expect("receipt kept");
+            assert_eq!(kept.signed_entitlement, old, "{name}");
+            assert_eq!(kept.last_checked_epoch, NOW - WEEK, "{name}");
+            assert_eq!(
+                kept.next_retry_epoch,
+                Some(NOW + CHECK_RETRY_SECONDS),
+                "{name}"
+            );
+            assert!(
+                transport.calls.borrow().is_empty(),
+                "{name} pushed to the sidecar"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fresh_receipt_that_cannot_be_saved_keeps_the_previous_state() {
+        let gate = active_gate();
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let fresh = signed::token(Some(NOW + 60 * DAY), signed::DEVICE_DER);
+        let mut store = CheckStore::holding(due(&old));
+        store.fail_save = true;
+        let mut api = CheckApi::answering(Ok(active_answer(&fresh, NOW)));
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &Recorder::default()),
+            CheckInRun::Failed
+        );
+        assert_eq!(gate.state(NOW), LockState::Active);
+        assert_eq!(
+            store.receipt.borrow().as_ref().unwrap().signed_entitlement,
+            old
+        );
+    }
+
+    #[test]
+    fn a_removal_that_cannot_clear_the_receipt_keeps_the_state_and_retries() {
+        let gate = active_gate();
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let mut store = CheckStore::holding(due(&old));
+        store.fail_clear = true;
+        let mut api = CheckApi::answering(Ok(status_answer("removed")));
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &Recorder::default()),
+            CheckInRun::Failed
+        );
+        assert_eq!(gate.state(NOW), LockState::Active);
+        let kept = store.receipt.borrow().clone().expect("receipt kept");
+        assert_eq!(kept.next_retry_epoch, Some(NOW + CHECK_RETRY_SECONDS));
+    }
+
+    #[test]
+    fn a_check_that_finishes_after_a_new_activation_does_not_overwrite_it() {
+        let gate = active_gate();
+        let old = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let newer = signed::token(Some(NOW + 60 * DAY), signed::DEVICE_DER);
+        let mut store = CheckStore::holding(due(&old));
+        let shared = store.receipt.clone();
+        let replacement = stored(&newer, NOW, Some(NOW), None);
+        let mut api = CheckApi::answering(Ok(status_answer("removed")));
+        api.before_answer = Some(Box::new(move || {
+            *shared.borrow_mut() = Some(replacement.clone());
+        }));
+        let transport = Recorder::default();
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &transport),
+            CheckInRun::Skipped
+        );
+        assert_eq!(
+            store.receipt.borrow().as_ref().unwrap().signed_entitlement,
+            newer
+        );
+        assert_eq!(gate.state(NOW), LockState::Active);
+        assert!(transport.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_legacy_receipt_is_checked_on_the_first_tick_and_a_fresh_one_is_skipped() {
+        let token = signed::token(Some(NOW + 2 * DAY), signed::DEVICE_DER);
+        let gate = active_gate();
+        let mut legacy = CheckStore::holding(stored(&token, NOW - 3 * DAY, None, None));
+        let mut api = CheckApi::answering(Ok(active_answer(&token, NOW)));
+        assert_eq!(
+            run_check(&gate, false, &mut legacy, &mut api, &Recorder::default()),
+            CheckInRun::Applied
+        );
+        assert_eq!(api.calls, 1);
+
+        let mut fresh = CheckStore::holding(stored(&token, NOW, Some(NOW), None));
+        let mut untouched = CheckApi::answering(Ok(active_answer(&token, NOW)));
+        assert_eq!(
+            run_check(
+                &gate,
+                false,
+                &mut fresh,
+                &mut untouched,
+                &Recorder::default()
+            ),
+            CheckInRun::Skipped
+        );
+        assert_eq!(
+            untouched.calls, 0,
+            "a fresh receipt is not checked before it is due"
+        );
+    }
+
+    #[test]
+    fn check_now_runs_even_when_the_receipt_is_not_due() {
+        let token = signed::token(Some(NOW + 60 * DAY), signed::DEVICE_DER);
+        let gate = active_gate();
+        let mut store = CheckStore::holding(stored(&token, NOW, Some(NOW), None));
+        let mut api = CheckApi::answering(Ok(active_answer(&token, NOW)));
+        assert_eq!(
+            run_check(&gate, true, &mut store, &mut api, &Recorder::default()),
+            CheckInRun::Applied
+        );
+        assert_eq!(api.calls, 1);
+    }
+
+    #[test]
+    fn a_clock_rollback_reads_as_expired_until_a_check_in_succeeds() {
+        let token = signed::token(Some(NOW + 60 * DAY), signed::DEVICE_DER);
+        let rolled = stored(&token, NOW, Some(NOW + 2 * DAY), None);
+        assert_eq!(evaluate(Ok(Some(rolled.clone()))), Evaluation::Expired);
+
+        let gate = active_gate();
+        let mut store = CheckStore::holding(rolled);
+        let mut api = CheckApi::answering(Ok(active_answer(&token, NOW)));
+        assert_eq!(
+            run_check(&gate, false, &mut store, &mut api, &Recorder::default()),
+            CheckInRun::Applied
+        );
+        assert_eq!(gate.state(NOW), LockState::Active);
+    }
+
+    #[test]
+    fn a_removed_or_revoked_state_survives_ticks_that_find_no_receipt() {
+        for state in [LockState::Removed, LockState::Revoked] {
+            let gate = active_gate();
+            let transport = Recorder::default();
+            gate.clear(state, &transport).unwrap();
+            gate.refresh(NOW, Evaluation::Locked, &transport).unwrap();
+            assert_eq!(gate.state(NOW), state, "{state:?}");
+            gate.evaluate_locally(NOW, || Evaluation::Locked);
+            assert_eq!(gate.state(NOW), state, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn a_removed_state_is_locked_for_paid_work_and_clear_keeps_it() {
+        let gate = active_gate();
+        let transport = Recorder::default();
+        gate.clear(LockState::Removed, &transport).unwrap();
+        assert_eq!(require_paid(&gate, NOW), Err("license_required"));
+        assert_eq!(gate.state(NOW), LockState::Removed);
+    }
+
+    #[test]
+    fn the_high_water_mark_is_written_hourly_and_not_while_the_clock_is_rolled_back() {
+        let token = signed::token(Some(NOW + 60 * DAY), signed::DEVICE_DER);
+        let gate = LicenseGate::new();
+        let mut store = CheckStore::holding(stored(&token, NOW, None, None));
+        let high_water =
+            |store: &CheckStore| store.receipt.borrow().as_ref().unwrap().high_water_epoch;
+        gate.record_high_water(NOW, &mut store);
+        assert_eq!(high_water(&store), Some(NOW));
+        gate.record_high_water(NOW + 3599, &mut store);
+        assert_eq!(high_water(&store), Some(NOW));
+        gate.record_high_water(NOW + 3600, &mut store);
+        assert_eq!(high_water(&store), Some(NOW + 3600));
+
+        let mut rolled = CheckStore::holding(stored(&token, NOW, Some(NOW + 2 * DAY), None));
+        gate.record_high_water(NOW, &mut rolled);
+        assert_eq!(
+            high_water(&rolled),
+            Some(NOW + 2 * DAY),
+            "a rolled back clock never lowers it"
+        );
+    }
+
     // ----- command classification -----------------------------------------
 
     fn source_files() -> Vec<(String, String)> {
@@ -2027,6 +2608,8 @@ mod tests {
                 "license_status",
                 "license_activate",
                 "license_deactivate",
+                "license_check_now",
+                "open_license_reset_page",
                 "support_ticket_submit",
                 "support_ticket_updates",
                 "support_ticket_list",
@@ -2067,7 +2650,9 @@ mod tests {
             "support_ticket_list",
             "license_status",
             "license_state",
+            "license_check_now",
             "open_checkout_page",
+            "open_license_reset_page",
             "launcher_recent_tools",
             "officekit_quit",
         ] {
