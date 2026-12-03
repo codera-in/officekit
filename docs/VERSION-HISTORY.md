@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-03 | docs/lld/license-checkin.md | — → 1.0.0 | Client side of the weekly licence check-in: rules, receipt fields, the flow and each answer, lock states, UI and a file-by-file map. |
+| 2026-12-03 | API-CONTRACT.md | 1.104.0 → 1.105.0 | Licence check-in: `license_status` adds `last_checked_epoch`, `offline_until_epoch`, `offline_capable` and `check_overdue`; lock state `removed`; `license_check_now` and `open_license_reset_page` (both licence-exempt). |
+| 2026-12-03 | DESIGN_SYSTEM.md | 1.9.39 → 1.9.40 | Licence check-in notices: Last checked row, Works offline only when checks fall behind, amber strip in the last seven days (no button), Check now on Expired, and the Removed notice with its reset link. |
 | 2026-12-03 | DESIGN_SYSTEM.md | 1.9.38 → 1.9.39 | Update available banner at the top of the work area: Update… (one counted button), What's new as a text link, × hides it until the next version; the app checks at launch, every 6 hours and on return to the front after an hour (approved mock `update-available-banner`, 2026-12-02). Bank Statement's Choose button sits in its drop zone, and the bottom bar never takes a Choose or Select button. |
 | 2026-12-03 | docs/hld/screenshot-editor-refresh.md | — → 1.0.3 | Screenshot Editor refresh HLD (tool rail, options strip, full-height canvas, dock with Copy and the Save format menu, WebP, multi-line text, native drop), written 2026-11-29 and brought onto main. |
 | 2026-12-03 | docs/lld/screenshot-editor-refresh.md | — → 1.0.1 | Screenshot Editor refresh build plan in five slices, written 2026-11-29 and brought onto main. |
