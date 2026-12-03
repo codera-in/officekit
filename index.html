@@ -8720,6 +8720,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 working: { icon: 'fa-solid fa-spinner fa-spin text-sky-400', progress: 'h-0.5 bg-sky-500', role: 'status', timeout: 0 },
                 success: { icon: 'fa-solid fa-circle-check text-emerald-400', progress: 'h-0.5 bg-emerald-500', role: 'status', timeout: 5000 },
                 error: { icon: 'fa-solid fa-circle-exclamation text-rose-400', progress: 'h-0.5 bg-rose-500', role: 'alert', timeout: 9000 },
+                // An expected, non-fault outcome (for example a licence check while offline): no Report bug action.
+                notice: { icon: 'fa-solid fa-circle-info text-amber-400', progress: 'h-0.5 bg-amber-500', role: 'status', timeout: 9000 },
             };
             const style = styles[state] || styles.working;
             const textEl = document.getElementById('app-feedback-text');
@@ -15041,13 +15043,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             // The slot exists only for licence notices: hidden when there is nothing to say.
             if (!notice) {
                 slot.innerHTML = '';
+                delete slot.dataset.noticeMarkup;
                 banner.classList.add('hidden');
                 return;
             }
             banner.classList.remove('hidden');
             // A release profile that hides purchases gets the notice text without the Buy now link.
             const keep = officekitPurchasesReleaseHidden && notice.keepWithoutPurchase ? notice.keepWithoutPurchase : notice.keep;
-            slot.innerHTML = `<div class="ok-lock-notice ${notice.tone}"><span class="ok-lock-notice__glyph" aria-hidden="true"><i class="fa-solid ${notice.icon}"></i></span><div class="min-w-0"><strong class="ok-lock-notice__title">${notice.title}</strong>${notice.text ? `<span class="ok-lock-notice__text">${notice.text}</span>` : ''}${keep ? `<span class="ok-lock-notice__keep">${keep}</span>` : ''}</div></div>`;
+            const markup = `<div class="ok-lock-notice ${notice.tone}"><span class="ok-lock-notice__glyph" aria-hidden="true"><i class="fa-solid ${notice.icon}"></i></span><div class="min-w-0"><strong class="ok-lock-notice__title">${notice.title}</strong>${notice.text ? `<span class="ok-lock-notice__text">${notice.text}</span>` : ''}${keep ? `<span class="ok-lock-notice__keep">${keep}</span>` : ''}</div></div>`;
+            // The slot is a polite live region: rewriting the same notice would make a screen reader repeat it
+            // on every poll, so it is written only when its text changes.
+            if (slot.dataset.noticeMarkup === markup && slot.firstChild) return;
+            slot.innerHTML = markup;
+            slot.dataset.noticeMarkup = markup;
         }
 
         // "since <date>" and "pause on <date>" in the amber strip: a day, in the user's locale.
@@ -15059,9 +15067,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitStripNotice() {
             const status = officekitLicenseStatus;
             if (!status || status.check_overdue !== true || !Number.isSafeInteger(status.offline_until_epoch)) return null;
+            // "since <date>" is dropped when no check time is recorded, rather than printing 1970.
+            const since = Number.isSafeInteger(status.last_checked_epoch) && status.last_checked_epoch > 0
+                ? `OfficeKit hasn't been able to check your license since ${officekitFormatLicenseDate(status.last_checked_epoch)}. `
+                : '';
             return {
                 tone: 'ok-lock-notice--warn', icon: 'fa-clock', title: 'Connect to the internet within 7 days.',
-                text: `OfficeKit hasn't been able to check your license since ${officekitFormatLicenseDate(status.last_checked_epoch)}. Pro tools pause on ${officekitFormatLicenseDate(status.offline_until_epoch)} until it can.`,
+                text: `${since}Pro tools pause on ${officekitFormatLicenseDate(status.offline_until_epoch)} until it can.`,
                 keep: '',
             };
         }
@@ -15294,15 +15306,22 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const invoke = window.__TAURI__?.core?.invoke;
             if (typeof invoke !== 'function') return false;
             const button = document.getElementById('license-badge-btn');
-            if (button) button.disabled = true;
+            if (button) {
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+            }
             try {
                 const next = await invoke('license_check_now');
                 if (OFFICEKIT_LICENSE_STATES.includes(next)) officekitSetLicenseState(next);
                 else await officekitReadLicenseState();
             } catch (error) {
-                showAppFeedbackToast(typeof error === 'string' ? error : 'The license check could not be completed.', 'error');
+                // Offline is the expected case here, not a bug: a notice without the Report bug action.
+                showAppFeedbackToast(typeof error === 'string' ? error : 'The license check could not be completed.', 'notice');
             } finally {
-                if (button) button.disabled = false;
+                if (button) {
+                    button.disabled = false;
+                    button.removeAttribute('aria-busy');
+                }
             }
             return false;
         }
