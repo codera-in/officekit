@@ -55,6 +55,10 @@ jobs:
       - name: Install locked Node dependencies
         run: npm ci
 
+      # package.json pins exact versions; this fails the run on any high or critical advisory.
+      - name: Audit Node dependencies
+        run: npm audit --audit-level=high
+
       - name: Run Node and Python test suites
         run: npm test
 
