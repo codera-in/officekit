@@ -1668,41 +1668,29 @@
           </div>
         </section>
 
-        <section id="tab-system" class="hidden space-y-6" aria-labelledby="system-heading">
-          <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-600">System · this Mac only</p><h1 id="system-heading" class="text-3xl font-extrabold tracking-tight text-slate-900">System overview</h1><p class="mt-1 max-w-3xl text-sm text-slate-600">Load a redacted summary or refresh a short CPU and memory snapshot. OfficeKit does not monitor continuously or send this information anywhere.</p></div>
-          <div class="ok-action-dock"><button id="system-refresh" type="button" hidden class="btn btn-primary">Refresh</button></div>
-          <div class="grid gap-4 lg:grid-cols-2">
-            <section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2" aria-labelledby="system-recommendations-heading">
-              <details class="ok-on-demand" data-on-demand="system-recommendations-run">
-              <summary class="flex flex-wrap items-start justify-between gap-3"><span><span id="system-recommendations-heading" role="heading" aria-level="2" class="block text-lg font-bold text-slate-900">System recommendations</span><span class="mt-1 block text-sm text-slate-600">Compatibility and practical guidance for this Mac.</span></span><span class="ok-on-demand-toggle text-sm font-semibold text-sky-800"></span></summary><button id="system-recommendations-run" type="button" hidden class="min-h-10 rounded-lg bg-sky-800 px-4 py-2 text-sm font-bold text-white btn btn-ghost">Check this Mac</button>
-              <p id="system-recommendations-status" role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"></p>
-              <div id="system-recommendations-result" hidden class="mt-3 space-y-3">
-                <article class="rounded-lg border border-slate-200 bg-slate-50 p-4"><h3 id="system-recommendations-compat-title" class="font-semibold text-slate-900"></h3><p id="system-recommendations-compat" class="mt-1 text-sm text-slate-700"></p></article>
-                <div class="grid gap-3 md:grid-cols-3"><article class="rounded-lg border border-slate-200 p-4"><h3 class="text-sm font-semibold text-slate-800">Everyday tools</h3><p id="system-recommendations-tools" class="mt-1 text-sm text-slate-600"></p></article><article class="rounded-lg border border-slate-200 p-4"><h3 class="text-sm font-semibold text-slate-800">On-device dictation</h3><p id="system-recommendations-dictation" class="mt-1 text-sm text-slate-600"></p></article><article class="rounded-lg border border-slate-200 p-4"><h3 class="text-sm font-semibold text-slate-800">Performance guidance</h3><p id="system-recommendations-performance" class="mt-1 text-sm text-slate-600"></p></article></div>
-                <p id="system-recommendations-limit" class="text-xs leading-5 text-slate-600"></p><p class="text-xs text-slate-600">Uses this Mac’s OS version, architecture, CPU counts, memory capacity and current resource snapshot. The check stays on this device.</p>
+        <section id="tab-system" class="hidden ok-sysov" aria-labelledby="system-heading">
+          <!-- System overview (approved mock system-overview, 2026-12-04): loads on open, live while visible. One button: Copy summary. -->
+          <div class="ok-sysov-head"><h1 id="system-heading">System overview</h1><span id="system-about" class="ok-sysov-info" tabindex="0" role="note" aria-label="Read from this Mac only, while this page is open. Nothing is sent anywhere or kept." title="Read from this Mac only, while this page is open. Nothing is sent anywhere or kept.">i</span><span class="ok-sysov-live">Live · updates every 2 s while open</span></div>
+          <div class="ok-sysov-body">
+            <div class="ok-sysov-left">
+              <div id="system-tiles" class="ok-sysov-tiles" data-count="4">
+                <article id="system-tile-cpu" class="ok-sysov-tile" aria-label="CPU"><small>CPU</small><p class="ok-sysov-v"><span id="system-cpu-value">—</span></p><p id="system-cpu-detail" class="ok-sysov-d"></p><div id="system-cpu-trend" class="ok-sysov-spark" data-tone="blue" aria-hidden="true"></div></article>
+                <article id="system-tile-memory" class="ok-sysov-tile" aria-label="Memory"><small>Memory</small><p class="ok-sysov-v"><span id="system-memory-value">—</span><span id="system-memory-unit" class="ok-sysov-unit"></span></p><p class="ok-sysov-d"><span id="system-memory-pressure" class="ok-sysov-pressure"></span><span id="system-memory-swap"></span></p><div id="system-memory-trend" class="ok-sysov-spark" data-tone="cyan" aria-hidden="true"></div></article>
+                <article id="system-tile-disk" class="ok-sysov-tile" aria-label="Disk"><small>Disk</small><p class="ok-sysov-v"><span id="system-disk-value">—</span><span id="system-disk-unit" class="ok-sysov-unit"></span></p><p class="ok-sysov-d"><span id="system-disk-detail"></span> · <button type="button" class="ok-text-link link" data-system-open-tool="storage_analyzer">Free up space</button></p><div class="ok-sysov-bar" aria-hidden="true"><i id="system-disk-bar"></i></div></article>
+                <article id="system-tile-battery" class="ok-sysov-tile" aria-label="Battery" hidden><small>Battery</small><p class="ok-sysov-v"><span id="system-battery-value">—</span></p><p id="system-battery-detail" class="ok-sysov-d"></p><div class="ok-sysov-bar" aria-hidden="true"><i id="system-battery-bar"></i></div></article>
               </div>
-              </details>
-            </section>
-            <section class="rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="system-resources-heading">
-              <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 id="system-resources-heading" class="text-lg font-bold text-slate-900">CPU and memory</h2><p class="mt-1 text-sm text-slate-600">Updates every 2 seconds while this page is open.</p></div><button id="system-resources-run" type="button" hidden class="min-h-10 rounded-lg bg-sky-800 px-4 py-2 text-sm font-bold text-white btn btn-ghost">Refresh metrics</button></div>
-              <div id="system-stat-cards" class="mt-3 grid gap-3"></div>
-              <p id="system-resources-status" role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"></p>
-              <div id="system-resources-result" hidden class="mt-3 grid gap-3 sm:grid-cols-2">
-                <article hidden class="rounded-lg border border-slate-200 p-4"><h3 class="text-sm font-semibold text-slate-700">CPU use</h3><p id="system-cpu-value" class="mt-1 text-2xl font-extrabold tabular-nums text-slate-900"></p><p id="system-cpu-caption" class="mt-1 text-xs text-slate-600"></p></article>
-                <article hidden class="rounded-lg border border-slate-200 p-4"><h3 class="text-sm font-semibold text-slate-700">Memory</h3><p id="system-memory-value" class="mt-1 text-2xl font-extrabold tabular-nums text-slate-900"></p><progress id="system-memory-bar" class="mt-2 h-2 w-full accent-sky-800" aria-label="Estimated memory in use" max="100" value="0"></progress><p id="system-memory-caption" class="mt-1 text-xs text-slate-600"></p></article>
-                <article class="rounded-lg border border-slate-200 p-4 sm:col-span-2"><h3 class="text-sm font-semibold text-slate-700">Suggested concurrent jobs</h3><p id="system-workers-value" class="mt-1 text-xl font-bold text-slate-900"></p><p class="mt-1 text-xs text-slate-600">A rough estimate based on available RAM and logical cores. It is not a performance guarantee.</p></article>
-              </div>
-              <p class="mt-3 text-xs text-slate-600">Metrics are snapshots. The local API can reuse a sample younger than one second.</p>
-            </section>
-            <section class="rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="system-info-heading">
-              <details class="ok-on-demand" data-on-demand="system-info-run">
-              <summary class="flex flex-wrap items-start justify-between gap-3"><span><span id="system-info-heading" role="heading" aria-level="2" class="block text-lg font-bold text-slate-900">Redacted system summary</span><span class="mt-1 block text-sm text-slate-600">macOS version, architecture, CPU counts and memory capacity only.</span></span><span class="ok-on-demand-toggle text-sm font-semibold text-sky-800"></span></summary><button id="system-info-run" type="button" hidden class="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 btn btn-outline">Load summary</button>
-              <p id="system-info-status" role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"></p>
-              <div id="system-info-result" hidden class="mt-3 space-y-3"><p id="system-info-privacy" class="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-700"></p><pre id="system-info-report" class="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-4 font-mono text-sm leading-6 text-slate-800"></pre><button id="system-info-copy" type="button" class="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 btn btn-outline">Copy report</button><p id="system-info-copy-status" role="status" aria-live="polite" class="text-xs text-slate-600"></p></div>
-              <p class="mt-3 text-xs text-slate-600">Hostnames, usernames, serial numbers, MAC addresses and device identifiers are excluded. Unsupported systems show a clear message.</p>
-              </details>
-            </section>
+              <section class="ok-sysov-card ok-sysov-apps" aria-labelledby="system-apps-heading">
+                <h2><span id="system-apps-heading">What's using your Mac</span><span class="ok-segmented ok-sysov-seg" role="tablist" aria-label="Sort by"><button type="button" role="tab" class="ok-segment" data-system-sort="cpu" aria-selected="true" tabindex="0">CPU</button><button type="button" role="tab" class="ok-segment" data-system-sort="memory" aria-selected="false" tabindex="-1">Memory</button><button type="button" role="tab" class="ok-segment" data-system-sort="energy" aria-selected="false" tabindex="-1">Energy</button></span></h2>
+                <table class="ok-sysov-table"><thead><tr><th scope="col">App</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody id="system-apps-body"></tbody></table>
+                <p id="system-apps-empty" class="ok-sysov-muted" hidden>Reading the apps that are running…</p>
+              </section>
+            </div>
+            <div class="ok-sysov-right">
+              <section class="ok-sysov-card" aria-labelledby="system-suggestions-heading"><h2><span id="system-suggestions-heading">For this Mac</span> <small id="system-suggestion-count"></small></h2><div id="system-suggestions"></div></section>
+              <section class="ok-sysov-card" aria-labelledby="system-this-mac-heading"><h2 id="system-this-mac-heading">This Mac</h2><dl id="system-this-mac" class="ok-sysov-kv"></dl><p class="ok-sysov-muted">No serial number, user name or network details are shown or copied.</p></section>
+            </div>
           </div>
+          <footer class="ok-action-dock" aria-label="System overview actions"><p id="system-status" role="status" aria-live="polite" class="ok-action-dock__status">Read from this Mac · nothing sent</p><div class="ok-action-dock__controls"><button id="system-copy-summary" type="button" class="btn btn-outline" disabled>Copy summary</button></div></footer>
         </section>
 
         <section id="tab-pdf" class="hidden space-y-6" aria-labelledby="pdf-workbench-heading">
@@ -7501,7 +7489,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (typeof openFilesystemTool === 'function') openFilesystemTool('storage');
             }
             if (tab === 'home') { loadToolGallery(); renderPersonalToolList('recents', 'tool-gallery-recent'); renderPersonalToolList('favorites', 'tool-gallery-favorites'); }
-            if (tab === 'quick-stats' || tab === 'system') officekitRefreshQuickStats();
+            if (tab === 'quick-stats') officekitRefreshQuickStats();
             if (tab === 'activity') {
                 const activityHistory = document.getElementById('officekit-activity-history');
                 const legacyHistory = document.getElementById('tab-history');
@@ -7512,11 +7500,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!['home','tools','recents','favorites','history','activity','settings'].includes(tab)) officekitSetSidebarCollapsed(true, false, true);
             if (tab === 'favorites' && typeof renderPersonalToolList === 'function') renderPersonalToolList('favorites');
             if (tab === 'history' && typeof renderPersonalToolList === 'function') renderPersonalToolList('recents');
-            // The live cards load on open; the recommendations and the summary load only when their row is opened.
-            if (tab === 'system') ['system-resources-run'].forEach(id => {
-                const button = document.getElementById(id);
-                if (button && !button.disabled) button.click();
-            });
+            // System overview loads itself on open (assets/officekit-system-overview.js listens for officekit:tab-shown).
         }
 
         function officekitMountPdfEditor() {
@@ -7558,10 +7542,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
         }
 
-        /** Gigabytes rounded to one decimal, so 16 - 6.86 reads "9.1" and never "9.139999999999999". */
-        function officekitFormatGb(value) {
-            return Number.isFinite(value) ? String(Math.round(value * 10) / 10) : '—';
-        }
         function officekitNetworkFinite(value, min, max) {
             return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
         }
@@ -7918,175 +7898,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         officekitBindNetworkWorkbench();
-
-        function officekitSystemExactKeys(value, keys) {
-            return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-        }
-
-        function officekitValidateSystemInfo(result) {
-            const keys = ['os_name', 'os_version', 'architecture', 'logical_cpu_count', 'physical_cpu_count', 'memory_total_bytes', 'memory_total_gb', 'privacy_notice', 'report_text'];
-            if (!officekitSystemExactKeys(result, keys) || result.os_name !== 'macOS' || typeof result.os_version !== 'string' || !/^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(result.os_version) ||
-                typeof result.architecture !== 'string' || !/^[A-Za-z0-9_.-]{1,32}$/.test(result.architecture) || !Number.isInteger(result.logical_cpu_count) || result.logical_cpu_count < 1 || result.logical_cpu_count > 1024 ||
-                !(result.physical_cpu_count === null || (Number.isInteger(result.physical_cpu_count) && result.physical_cpu_count >= 1 && result.physical_cpu_count <= result.logical_cpu_count)) ||
-                !Number.isSafeInteger(result.memory_total_bytes) || result.memory_total_bytes <= 0 || !officekitNetworkFinite(result.memory_total_gb, 0.01, 1_000_000) ||
-                result.memory_total_gb !== Math.round(result.memory_total_bytes / (1024 ** 3) * 10) / 10 ||
-                result.privacy_notice !== 'Contains macOS version, architecture, CPU core counts and memory capacity only. Device identifiers and host/account names are excluded.' ||
-                typeof result.report_text !== 'string' || result.report_text.length < 1 || result.report_text.length > 512) return false;
-            const cpu = result.physical_cpu_count === null ? `CPU cores: ${result.logical_cpu_count} logical` : `CPU cores: ${result.physical_cpu_count} physical, ${result.logical_cpu_count} logical`;
-            const expected = `Operating system: macOS ${result.os_version}\nArchitecture: ${result.architecture}\n${cpu}\nMemory: ${Number(result.memory_total_gb).toString()} GB`;
-            return result.report_text === expected;
-        }
-
-        function officekitValidateSystemResources(result) {
-            const keys = ['cpu_count', 'cpu_percent', 'cpu_sample_interval_seconds', 'total_ram_gb', 'available_ram_gb', 'memory_total_bytes', 'memory_available_bytes', 'memory_used_estimate_bytes', 'memory_percent', 'optimal_workers', 'cached', 'sample_age_ms'];
-            if (!officekitSystemExactKeys(result, keys) || !Number.isInteger(result.cpu_count) || result.cpu_count < 1 || result.cpu_count > 1024 ||
-                !officekitNetworkFinite(result.cpu_percent, 0, 100) || result.cpu_sample_interval_seconds !== 0.1 ||
-                !Number.isSafeInteger(result.memory_total_bytes) || result.memory_total_bytes <= 0 || !Number.isSafeInteger(result.memory_available_bytes) || result.memory_available_bytes < 0 || result.memory_available_bytes > result.memory_total_bytes ||
-                result.memory_used_estimate_bytes !== result.memory_total_bytes - result.memory_available_bytes ||
-                !officekitNetworkFinite(result.memory_percent, 0, 100) || result.memory_percent !== Math.round(result.memory_used_estimate_bytes / result.memory_total_bytes * 1000) / 10 ||
-                !officekitNetworkFinite(result.total_ram_gb, 0.01, 1_000_000) || result.total_ram_gb !== Math.round(result.memory_total_bytes / (1024 ** 3) * 100) / 100 ||
-                !officekitNetworkFinite(result.available_ram_gb, 0, 1_000_000) || result.available_ram_gb !== Math.round(result.memory_available_bytes / (1024 ** 3) * 100) / 100 ||
-                !Number.isInteger(result.optimal_workers) || result.optimal_workers < 1 || result.optimal_workers > 32 || typeof result.cached !== 'boolean' || !Number.isInteger(result.sample_age_ms) || result.sample_age_ms < 0 || result.sample_age_ms > 60_000) return false;
-            return true;
-        }
-
-        function officekitSystemRecommendations(info, resources) {
-            const version = info.os_version.split('.').map(Number);
-            const meetsMinimumOs = version[0] >= 14;
-            const appleSilicon = /^arm64$/i.test(info.architecture);
-            const meetsAppRequirements = meetsMinimumOs && appleSilicon;
-            const qwenSupported = appleSilicon && version[0] >= 15;
-            const dictation = !appleSilicon
-                ? 'On-device Parakeet and Qwen3 require Apple silicon. Check the model picker for other available choices.'
-                : qwenSupported
-                    ? 'This Mac meets the listed Apple silicon and macOS 15+ requirements for Qwen3; Parakeet also supports Apple silicon. Check the model picker for download and storage needs.'
-                    : 'Parakeet supports Apple silicon. Qwen3 needs macOS 15 or later, so it is not available on this OS. Check the model picker for download and storage needs.';
-            const cpuHeadroom = Math.max(0, 100 - resources.cpu_percent);
-            const memoryHeadroomPercent = resources.total_ram_gb ? resources.available_ram_gb / resources.total_ram_gb * 100 : 0;
-            const performance = `This Mac has ${info.logical_cpu_count} logical cores and ${info.memory_total_gb} GB memory. The snapshot shows ${officekitFormatGb(resources.available_ram_gb)} GB available and ${cpuHeadroom.toFixed(0)}% CPU idle, with a rough estimate of ${resources.optimal_workers} concurrent jobs. This is not a benchmark; actual speed depends on the task and model.`;
-            return {
-                compatible: meetsAppRequirements,
-                compatibilityTitle: meetsAppRequirements ? 'This Mac meets the declared Mac app requirements' : 'This Mac does not meet the declared Mac app requirements',
-                compatibility: `Detected macOS ${info.os_version} on ${appleSilicon ? 'Apple silicon' : info.architecture}. The current Mac app requires macOS 14 or later and Apple silicon.`,
-                tools: meetsAppRequirements ? 'The detected OS version and architecture meet the current Mac app requirements.' : 'The detected OS version or architecture is below the current Mac app requirements.',
-                dictation,
-                performance: memoryHeadroomPercent < 15 || resources.cpu_percent > 85
-                    ? `${performance} The Mac was busy during this snapshot; refresh when idle for a clearer estimate.`
-                    : performance,
-                limit: 'For an older computer, run this check on that device. OS and memory alone cannot predict its speed; this check does not benchmark hardware or assess Windows/Linux.'
-            };
-        }
-
-        async function officekitLoadSystemData(kind, fetchImpl = fetch) {
-            const paths = { info: '/api/system/info', resources: '/api/system/resources' };
-            if (!Object.hasOwn(paths, kind)) throw new Error('Choose a supported system report.');
-            const response = await fetchImpl(officekitApiUrl(paths[kind]));
-            const result = await officekitReadApiResponse(response);
-            const valid = kind === 'info' ? officekitValidateSystemInfo(result) : officekitValidateSystemResources(result);
-            if (!valid) throw new Error('OfficeKit received an incomplete or inconsistent system report.');
-            return result;
-        }
-
-        // CPU and memory stay live while the System page is on screen in a focused window.
-        const OFFICEKIT_SYSTEM_LIVE_MS = 2000;
-        function officekitSystemLiveTick() {
-            const page = document.getElementById('tab-system');
-            const run = document.getElementById('system-resources-run');
-            if (!page || page.classList.contains('hidden') || document.hidden || !document.hasFocus() || !run || run.disabled) return;
-            run.dataset.live = '1';
-            run.click();
-        }
-        setInterval(officekitSystemLiveTick, OFFICEKIT_SYSTEM_LIVE_MS);
-
-        function officekitBindSystemWorkbench() {
-            document.querySelectorAll('#tab-system details[data-on-demand]').forEach(row => row.addEventListener('toggle', () => {
-                const run = document.getElementById(row.dataset.onDemand);
-                if (row.open && run && !run.disabled) run.click();
-            }));
-            document.getElementById('system-refresh')?.addEventListener('click', () => {
-                ['system-recommendations-run', 'system-resources-run', 'system-info-run'].forEach(id => {
-                    const run = document.getElementById(id);
-                    if (run && !run.disabled) run.click();
-                });
-            });
-            document.getElementById('system-recommendations-run')?.addEventListener('click', async event => {
-                const button = event.currentTarget;
-                const status = document.getElementById('system-recommendations-status');
-                const output = document.getElementById('system-recommendations-result');
-                button.disabled = true; output.hidden = true; officekitOutcome.show(status, { state: 'working', text: 'Checking this Mac’s compatibility and current resources…' });
-                try {
-                    const [info, resources] = await Promise.all([officekitLoadSystemData('info'), officekitLoadSystemData('resources')]);
-                    const recommendation = officekitSystemRecommendations(info, resources);
-                    document.getElementById('system-recommendations-compat-title').textContent = recommendation.compatibilityTitle;
-                    document.getElementById('system-recommendations-compat').textContent = recommendation.compatibility;
-                    document.getElementById('system-recommendations-tools').textContent = recommendation.tools;
-                    document.getElementById('system-recommendations-dictation').textContent = recommendation.dictation;
-                    document.getElementById('system-recommendations-performance').textContent = recommendation.performance;
-                    document.getElementById('system-recommendations-limit').textContent = recommendation.limit;
-                    output.hidden = false;
-                    officekitOutcome.show(status, { state: 'success', text: recommendation.compatible ? 'Recommendations ready.' : 'Recommendations ready; this Mac does not meet the declared app requirements.' });
-                } catch (error) {
-                    officekitOutcome.show(status, { state: 'error', text: error instanceof Error ? error.message : 'Recommendations could not be generated. Refresh the system services and try again.' });
-                } finally { button.disabled = false; }
-            });
-            document.getElementById('system-resources-run')?.addEventListener('click', async event => {
-                const button = event.currentTarget;
-                const status = document.getElementById('system-resources-status');
-                const resultPanel = document.getElementById('system-resources-result');
-                const live = button.dataset?.live === '1';
-                if (button.dataset) delete button.dataset.live;
-                button.disabled = true;
-                if (!live) { resultPanel.hidden = true; officekitOutcome.show(status, { state: 'working', text: 'Measuring CPU and reading memory…' }); }
-                try {
-                    const result = await officekitLoadSystemData('resources');
-                    document.getElementById('system-cpu-value').textContent = `${result.cpu_percent.toFixed(1)}%`;
-                    document.getElementById('system-cpu-caption').textContent = `${result.cpu_count} logical cores · measured over ${Math.round(result.cpu_sample_interval_seconds * 1000)} ms`;
-                    document.getElementById('system-memory-value').textContent = `${officekitFormatGb(result.total_ram_gb - result.available_ram_gb)} of ${officekitFormatGb(result.total_ram_gb)} GB`;
-                    const bar = document.getElementById('system-memory-bar');
-                    bar.value = result.memory_percent;
-                    bar.setAttribute('aria-valuenow', String(result.memory_percent));
-                    document.getElementById('system-memory-caption').textContent = `${officekitFormatGb(result.available_ram_gb)} GB available · estimated use ${result.memory_percent.toFixed(1)}%`;
-                    document.getElementById('system-workers-value').textContent = `${result.optimal_workers} concurrent jobs · heuristic`;
-                    resultPanel.hidden = false;
-                    officekitPublishComputedResult(resultPanel,result,'CPU & Memory Overview','system_resources');
-                    // One Copy and Download pair is enough here: the report's. The metrics change every second.
-                    resultPanel.querySelector(':scope > .officekit-result-actions')?.setAttribute('hidden', '');
-                    officekitOutcome.show(status, { state: 'info', text: live ? `Live · updated ${new Date().toLocaleTimeString()}` : result.cached ? `Snapshot reused · ${result.sample_age_ms} ms old.` : 'Fresh system snapshot loaded.' });
-                } catch (error) { officekitOutcome.show(status, { state: 'error', text: error instanceof Error ? error.message : 'System metrics could not be read.' }); }
-                finally { button.disabled = false; }
-            });
-            document.getElementById('system-info-run')?.addEventListener('click', async event => {
-                const button = event.currentTarget;
-                const status = document.getElementById('system-info-status');
-                const resultPanel = document.getElementById('system-info-result');
-                button.disabled = true; resultPanel.hidden = true; officekitOutcome.show(status, { state: 'working', text: 'Loading the redacted system summary…' });
-                try {
-                    const result = await officekitLoadSystemData('info');
-                    document.getElementById('system-info-privacy').textContent = result.privacy_notice;
-                    document.getElementById('system-info-report').textContent = result.report_text;
-                    officekitOutcome.show(document.getElementById('system-info-copy-status'), { state: 'info', text: '' });
-                    resultPanel.hidden = false;
-                    officekitOutcome.show(status, { state: 'info', text: 'System summary loaded. It remains on this Mac unless you choose to copy it.' });
-                    document.getElementById('system-info-copy').hidden=true;
-                    officekitPublishTextResult(resultPanel,result.report_text,'System Information','system_info');
-                    const [copyReport, downloadReport] = resultPanel.querySelectorAll(':scope > .officekit-result-actions > button');
-                    if (copyReport) copyReport.textContent = 'Copy report';
-                    if (downloadReport) downloadReport.textContent = 'Download report';
-                } catch (error) { officekitOutcome.show(status, { state: 'error', text: error instanceof Error ? error.message : 'System information could not be read.' }); }
-                finally { button.disabled = false; }
-            });
-            document.getElementById('system-info-copy')?.addEventListener('click', async () => {
-                const status = document.getElementById('system-info-copy-status');
-                const report = document.getElementById('system-info-report').textContent;
-                try {
-                    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
-                    await navigator.clipboard.writeText(report);
-                    officekitOutcome.show(status, { state: 'success', text: 'Redacted summary copied.' });
-                } catch (_) { officekitOutcome.show(status, { state: 'error', text: 'Could not copy. Select the report text and copy it manually.' }); }
-            });
-        }
-
-        officekitBindSystemWorkbench();
 
         // ==========================================
         // PDF Unlocker & Password Remover Logic
@@ -15713,8 +15524,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             network_dns: { tab: 'network', focusId: 'network-dns-hostname' },
             network_ping: { tab: 'network', focusId: 'network-ping-target' },
             network_interfaces: { tab: 'network', focusId: 'network-interfaces-run' },
-            system_info: { tab: 'system', focusId: 'system-refresh' },
-            system_resources: { tab: 'system', focusId: 'system-refresh' },
+            system_info: { tab: 'system' },
+            system_resources: { tab: 'system' },
             // Mac features live in Settings since 2026-12-04; their catalogue entries open the category.
             clipboard_manager: { tab: 'settings', settingsCategory: 'clipboard' },
             global_launcher: { tab: 'settings', settingsCategory: 'launcher' },
@@ -18011,6 +17822,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-action-icons.js"></script>
 <script src="./assets/officekit-results.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
+<link rel="stylesheet" href="./assets/officekit-system-overview.css">
+<script src="./assets/officekit-system-overview.js"></script>
 <script src="./assets/officekit-files.js"></script>
 <script src="./assets/officekit-media-preview.js"></script>
 <script src="./assets/officekit-media.js"></script>

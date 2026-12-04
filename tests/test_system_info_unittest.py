@@ -1,3 +1,5 @@
+import plistlib
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -5,7 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import app
-from officekit.engines.engine_system_info import SystemInfoService, SystemInfoUnavailableError, SystemInfoUnsupportedError
+from officekit.engines.engine_system_info import (
+    SystemInfoService,
+    SystemInfoUnavailableError,
+    SystemInfoUnsupportedError,
+    macos_model_name,
+)
 
 
 def make_service(**overrides):
@@ -16,6 +23,7 @@ def make_service(**overrides):
         "logical_cpu_provider": lambda: 8,
         "physical_cpu_provider": lambda: 4,
         "memory_provider": lambda: SimpleNamespace(total=16 * 1024**3),
+        "model_provider": lambda: "MacBook Pro (16-inch, 2021)",
     }
     providers.update(overrides)
     return SystemInfoService(**providers)
@@ -28,13 +36,68 @@ def test_system_report_contains_redacted_macos_identity_and_hardware_summary():
         "os_name": "macOS",
         "os_version": "15.5.1",
         "architecture": "arm64",
+        "model_name": "MacBook Pro (16-inch, 2021)",
         "logical_cpu_count": 8,
         "physical_cpu_count": 4,
         "memory_total_bytes": 16 * 1024**3,
         "memory_total_gb": 16.0,
-        "privacy_notice": "Contains macOS version, architecture, CPU core counts and memory capacity only. Device identifiers and host/account names are excluded.",
-        "report_text": "Operating system: macOS 15.5.1\nArchitecture: arm64\nCPU cores: 4 physical, 8 logical\nMemory: 16 GB",
+        "privacy_notice": "Contains the Mac model, macOS version, architecture, CPU core counts and memory capacity only. Serial numbers, device identifiers and host/account names are excluded.",
+        "report_text": "Model: MacBook Pro (16-inch, 2021)\nOperating system: macOS 15.5.1\nArchitecture: arm64\nCPU cores: 4 physical, 8 logical\nMemory: 16 GB",
     }
+
+
+@pytest.mark.parametrize("model", [None, "", "C02XK0ABCDEF\nserial", "x" * 65, "Mac;rm", 42])
+def test_missing_or_unsafe_model_names_are_omitted(model):
+    result = make_service(model_provider=lambda: model).snapshot()
+
+    assert result["model_name"] is None
+    assert result["report_text"].startswith("Operating system: macOS 15.5.1")
+
+
+def test_model_probe_failure_is_omitted_and_the_model_is_read_once():
+    probe = Mock(side_effect=OSError("ioreg failed"))
+    service = make_service(model_provider=probe)
+
+    assert service.snapshot()["model_name"] is None
+    assert service.snapshot()["model_name"] is None
+    assert probe.call_count == 1
+
+
+def _completed(stdout=b"", returncode=0):
+    return SimpleNamespace(stdout=stdout, returncode=returncode)
+
+
+def test_macos_model_name_reads_only_the_product_name_from_the_device_tree():
+    plist = plistlib.dumps([{"IORegistryEntryName": "product", "product-name": b"MacBook Pro (16-inch, 2021)\x00"}])
+    run = Mock(return_value=_completed(plist))
+
+    assert macos_model_name(run) == "MacBook Pro (16-inch, 2021)"
+    command = run.call_args.args[0]
+    assert command[0] == "/usr/sbin/ioreg" and "product-name" in command
+    assert run.call_count == 1
+
+
+def test_macos_model_name_falls_back_to_the_model_identifier():
+    run = Mock(side_effect=[_completed(plistlib.dumps([])), _completed(b"MacBookPro16,1\n")])
+
+    assert macos_model_name(run) == "MacBookPro16,1"
+    assert run.call_args.args[0] == ["/usr/sbin/sysctl", "-n", "hw.model"]
+
+
+@pytest.mark.parametrize("fallback", [
+    _completed(b"", 1),
+    _completed(b"bad\nvalue"),
+    subprocess.TimeoutExpired("sysctl", 2),
+])
+def test_macos_model_name_returns_none_when_nothing_safe_is_found(fallback):
+    def run(command, **_kwargs):
+        if command[0].endswith("ioreg"):
+            return _completed(b"not a plist")
+        if isinstance(fallback, Exception):
+            raise fallback
+        return fallback
+
+    assert macos_model_name(run) is None
 
 
 def test_unknown_physical_cpu_count_is_reported_without_inventing_a_value():
@@ -117,7 +180,8 @@ def test_api_returns_shareable_report_without_host_or_account_identifiers():
 
     assert response.status_code == 200
     body = response.json()
-    assert body["report_text"].startswith("Operating system: macOS 15.5.1")
+    assert body["report_text"].startswith("Model: MacBook Pro (16-inch, 2021)\nOperating system: macOS 15.5.1")
+    assert body["model_name"] == "MacBook Pro (16-inch, 2021)"
     assert not {"hostname", "username", "serial_number", "mac_address", "device_id"}.intersection(body)
 
 

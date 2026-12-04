@@ -64,6 +64,14 @@ def test_api_get_processes_accepts_gpu_sort(client):
         mock_list.assert_called_once_with(limit=30, sort_by="gpu")
 
 
+def test_api_get_processes_accepts_energy_sort_and_rejects_unknown_sorts(client):
+    with patch("app.process_manager_service.list_processes") as mock_list:
+        mock_list.return_value = {"processes": [], "applications": [], "total_applications": 0, "total_count": 0, "captured_at": "2026-12-04T10:00:00Z"}
+        assert client.get("/api/system/processes?sort_by=energy&limit=8").status_code == 200
+        mock_list.assert_called_once_with(limit=8, sort_by="energy")
+        assert client.get("/api/system/processes?sort_by=disk").status_code == 422
+
+
 @pytest.mark.parametrize("invalid_field,invalid_value", [
     ("name", "A" * 129),
     ("process_names", ["one", "two", "three", "four", "five"]),

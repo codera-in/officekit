@@ -472,15 +472,11 @@ test('network diagnostic searches open the shared workbench and focus the exact 
   }
 });
 
-test('system summary and resource searches open their exact manual actions', () => {
+test('System Information and CPU & Memory Overview searches both open the System overview', () => {
   const { context, calls } = loadSelector();
-  for (const [id, focusId] of [
-    ['system_info', 'system-refresh'],
-    ['system_resources', 'system-refresh'],
-  ]) {
+  for (const id of ['system_info', 'system_resources']) {
     assert.equal(context.selectSearchTool(id), true);
     assert.equal(calls.tabs.at(-1), 'system');
-    assert.equal(calls.focused.at(-1), focusId);
   }
 });
 

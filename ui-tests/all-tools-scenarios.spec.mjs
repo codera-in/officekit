@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 const ARTIFACTS_DIR = '.test-artifacts/screenshots';
 const SCREENSHOT_DIR = path.resolve('.test-artifacts/tool-verification');
@@ -14,11 +16,11 @@ test.beforeAll(async () => {
 test.beforeEach(async ({ context }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== UI_ORIGIN) {
       return route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       const response = await route.fetch({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${API_ORIGIN}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -402,29 +404,21 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('19. System Metrics & Hardware Summary (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => switchTab('system'));
-    await expect(page.locator('#system-refresh')).toBeHidden();
-    for (const id of ['system-info-run', 'system-resources-run', 'system-recommendations-run']) await expect(page.locator(`#${id}`)).toBeHidden();
-
-    // The recommendations and the summary load only when their row is opened
-    await expect(page.locator('#system-info-status')).toHaveText('');
-    await expect(page.locator('#system-recommendations-status')).toHaveText('');
-    await page.locator('[data-on-demand="system-recommendations-run"] > summary').click();
-    await expect(page.locator('#system-recommendations-status')).toContainText('Recommendations ready');
-    await page.locator('[data-on-demand="system-info-run"] > summary').click();
-
-    // Success Scenario
-    await expect(page.locator('#system-info-status')).toContainText('System summary loaded');
-    await expect(page.locator('#system-info-result')).toBeVisible();
-    // The resources row refreshes every 2 s, so on a slow runner the first snapshot text may already be replaced by the live one.
-    await expect(page.locator('#system-resources-status')).toHaveText(/snapshot|live · updated/i);
+    // Success Scenario: System overview loads everything on open, with no Load, Show or Refresh controls.
+    await expect(page.locator('#tab-system')).toHaveAttribute('data-loaded', 'true', { timeout: 8000 });
+    await expect(page.locator('#system-cpu-value')).toHaveText(/^\d+%$/);
+    await expect(page.locator('#system-this-mac')).toContainText('macOS');
+    await expect(page.locator('#tab-system details')).toHaveCount(0);
     const dockLabels = await page.evaluate(() => [...document.querySelectorAll('[data-officekit-docked] button')]
       .filter(button => button.getClientRects().length && !button.closest('[hidden]')).map(button => button.textContent.trim()));
-    expect(dockLabels).toEqual(['Copy report', 'Download report']);
+    expect(dockLabels).toEqual(['Copy summary']);
     await captureEvidence(page, 'tool-system-info-success');
 
-    // Resources stay live without a click
-    await expect(page.locator('#system-resources-status')).toHaveText(/live · updated/i, { timeout: 8000 });
-    await captureEvidence(page, 'tool-system-resources-success');
+    // Failure Scenario: the metrics service fails; the page says so in plain words and keeps working.
+    await page.route(url => url.pathname === '/api/system/metrics', route => route.fulfill({ status: 503, json: { detail: 'System metrics are unavailable.' } }));
+    await page.evaluate(() => window.officekitSystemOverviewTick());
+    await expect(page.locator('#system-status')).toContainText('System metrics are unavailable.');
+    await captureEvidence(page, 'tool-system-resources-failure');
   });
 
   test('20. Screenshot Editor Studio (Success & Failure)', async ({ page }) => {

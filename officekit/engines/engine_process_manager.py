@@ -150,8 +150,8 @@ class ProcessManagerService:
         """Return a bounded snapshot of running processes sorted by resource consumption."""
         if not isinstance(limit, int) or isinstance(limit, bool) or not (1 <= limit <= MAX_PROCESS_LIMIT):
             raise ValueError(f"Limit must be an integer between 1 and {MAX_PROCESS_LIMIT}.")
-        if sort_by not in ("cpu", "memory", "gpu"):
-            raise ValueError("sort_by must be 'cpu', 'memory' or 'gpu'.")
+        if sort_by not in ("cpu", "memory", "gpu", "energy"):
+            raise ValueError("sort_by must be 'cpu', 'memory', 'gpu' or 'energy'.")
 
         now = self._clock()
         with self._lock:
@@ -166,6 +166,8 @@ class ProcessManagerService:
             sorted_procs = sorted(raw_list, key=lambda p: (p["memory_bytes"], p["cpu_percent"]), reverse=True)
         elif sort_by == "gpu":
             sorted_procs = sorted(raw_list, key=lambda p: (p["gpu_percent"] if p["gpu_percent"] is not None else -1, p["cpu_percent"], p["memory_bytes"]), reverse=True)
+        elif sort_by == "energy":
+            sorted_procs = sorted(raw_list, key=lambda p: (self.energy_score(p), p["memory_bytes"]), reverse=True)
         else:
             sorted_procs = sorted(raw_list, key=lambda p: (p["cpu_percent"], p["memory_bytes"]), reverse=True)
         applications = self._aggregate_applications(raw_list)
@@ -173,6 +175,8 @@ class ProcessManagerService:
             applications.sort(key=lambda item: (item["memory_bytes"], item["cpu_percent"]), reverse=True)
         elif sort_by == "gpu":
             applications.sort(key=lambda item: (item["gpu_percent"] if item["gpu_percent"] is not None else -1, item["cpu_percent"], item["memory_bytes"]), reverse=True)
+        elif sort_by == "energy":
+            applications.sort(key=lambda item: (self.energy_score(item), item["memory_bytes"]), reverse=True)
         else:
             applications.sort(key=lambda item: (item["cpu_percent"], item["memory_bytes"]), reverse=True)
 
@@ -183,6 +187,12 @@ class ProcessManagerService:
             "total_count": len(raw_list),
             "captured_at": datetime.fromtimestamp(self._wall_clock(), timezone.utc).isoformat(),
         }
+
+    @staticmethod
+    def energy_score(item: dict[str, Any]) -> float:
+        """A relative energy estimate for sorting: CPU plus GPU activity. GPU counts as 0 when unknown."""
+        gpu = item.get("gpu_percent")
+        return float(item["cpu_percent"]) + (float(gpu) if isinstance(gpu, (int, float)) else 0.0)
 
     def terminate_process(self, pid: int, *, force: bool = False) -> dict[str, Any]:
         """Safely terminate a user-space process with strict bounds and protection."""

@@ -2076,6 +2076,7 @@ class SystemInfoResponse(BaseModel):
     os_name: Literal["macOS"]
     os_version: StrictStr = PydanticField(min_length=1, max_length=16)
     architecture: StrictStr = PydanticField(min_length=1, max_length=32)
+    model_name: Optional[StrictStr] = PydanticField(default=None, min_length=1, max_length=64)
     logical_cpu_count: StrictInt = PydanticField(ge=1, le=1024)
     physical_cpu_count: Optional[StrictInt] = PydanticField(default=None, ge=1, le=1024)
     memory_total_bytes: StrictInt = PydanticField(gt=0, le=2**70)
@@ -2302,7 +2303,7 @@ class ProcessTerminateResponse(BaseModel):
 @app.get("/api/system/processes", response_model=ProcessListResponse)
 def get_system_processes(
     limit: int = Query(default=30, ge=1, le=100),
-    sort_by: Literal["cpu", "memory", "gpu"] = Query(default="cpu"),
+    sort_by: Literal["cpu", "memory", "gpu", "energy"] = Query(default="cpu"),
 ):
     """Return a bounded snapshot of active processes sorted by resource consumption."""
     try:

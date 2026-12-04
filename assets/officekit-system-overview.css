@@ -1,0 +1,65 @@
+/* System overview (approved mock system-overview, 2026-12-04). Owned by assets/officekit-system-overview.js. */
+#tab-system.ok-sysov { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#tab-system.ok-sysov.hidden { display: none; }
+.ok-sysov-head { display: flex; align-items: center; gap: 10px; min-height: 42px; border-bottom: 1px solid var(--ok-line); white-space: nowrap; }
+.ok-sysov-head h1 { margin: 0; color: var(--ok-text); font-size: 18px; font-weight: 750; letter-spacing: -0.01em; }
+.ok-sysov-info { display: inline-grid; flex: none; place-items: center; width: 18px; height: 18px; border: 1px solid var(--ok-muted); border-radius: 50%; color: var(--ok-muted); font-size: 10px; font-weight: 700; cursor: help; }
+.ok-sysov-info:focus-visible { outline: 2px solid var(--ok-focus, var(--ok-accent)); outline-offset: 2px; }
+.ok-sysov-live { margin-left: auto; color: var(--ok-muted); font-size: 12px; }
+.ok-sysov-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+.ok-sysov-left, .ok-sysov-right { display: grid; gap: 14px; min-width: 0; align-content: start; }
+.ok-sysov-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ok-sysov-tiles[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ok-sysov-tile, .ok-sysov-card { min-width: 0; border: 1px solid var(--ok-line); border-radius: 12px; background: var(--ok-surface-raised); }
+.ok-sysov-tile { padding: 10px 12px; }
+.ok-sysov-tile[hidden] { display: none; }
+.ok-sysov-tile small { display: block; color: var(--ok-muted); font-size: 11px; }
+.ok-sysov-v { margin: 0; color: var(--ok-text); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.ok-sysov-unit { color: var(--ok-muted); font-size: 12px; font-weight: 500; }
+.ok-sysov-d { min-height: 1.45em; margin: 0; overflow: hidden; color: var(--ok-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.ok-sysov-d .ok-text-link { font-size: 11px; }
+.ok-sysov-tile[data-tone="warn"] .ok-sysov-d { color: var(--ok-warning); }
+.ok-sysov-pressure[data-tone="ok"] { color: var(--ok-success); }
+.ok-sysov-pressure[data-tone="warn"] { color: var(--ok-warning); }
+.ok-sysov-pressure[data-tone="bad"] { color: var(--ok-error); }
+.ok-sysov-spark { display: flex; align-items: flex-end; gap: 1px; height: 30px; margin-top: 6px; }
+.ok-sysov-spark i { flex: 1; border-radius: 1px 1px 0 0; background: #4f8cff; opacity: .8; }
+.ok-sysov-spark[data-tone="cyan"] i { background: #3cc8e6; }
+.ok-sysov-spark i[data-empty] { height: 0; }
+.ok-sysov-bar { height: 6px; margin-top: 18px; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--ok-text) 12%, transparent); }
+.ok-sysov-bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--ok-success); }
+.ok-sysov-tile[data-tone="warn"] .ok-sysov-bar i { background: var(--ok-warning); }
+.ok-sysov-card { padding: 12px 14px; }
+.ok-sysov-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--ok-text); font-size: 13px; font-weight: 700; }
+.ok-sysov-card h2 small { color: var(--ok-muted); font-size: 11.5px; font-weight: 500; }
+.ok-sysov-seg { margin-left: auto; padding: 2px; }
+.ok-app .ok-sysov-seg button { min-height: 0; height: auto; padding: 2px 10px; font-size: 11.5px; }
+.ok-sysov-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ok-sysov-table th { padding: 3px 6px; color: var(--ok-muted); font-size: 11px; font-weight: 500; text-align: left; }
+.ok-sysov-table td { height: 26px; padding: 3px 6px; border-top: 1px solid var(--ok-line); color: var(--ok-text); font-variant-numeric: tabular-nums; }
+.ok-sysov-table tbody tr:hover td, .ok-sysov-table tbody tr:focus-within td { background: color-mix(in srgb, var(--ok-text) 5%, transparent); }
+.ok-sysov-app span { overflow-wrap: anywhere; }
+.ok-sysov-app small { margin-left: 4px; color: var(--ok-muted); }
+.ok-sysov-mini { display: inline-block; width: 60px; height: 4px; margin-right: 6px; overflow: hidden; vertical-align: middle; border-radius: 2px; background: color-mix(in srgb, var(--ok-text) 10%, transparent); }
+.ok-sysov-mini i { display: block; height: 100%; background: #4f8cff; }
+.ok-sysov-quit-cell { width: 64px; text-align: right; }
+.ok-app .ok-sysov-quit { min-height: 0; padding: 1px 8px; border: 0; border-radius: 5px; background: rgba(255, 69, 58, .88); color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; opacity: 0; }
+.ok-sysov-table tbody tr:hover .ok-sysov-quit, .ok-sysov-table tbody tr:focus-within .ok-sysov-quit, .ok-sysov-quit:disabled { opacity: 1; }
+.ok-sysov-quit:focus-visible { outline: 2px solid var(--ok-focus, var(--ok-accent)); outline-offset: 1px; }
+.ok-sysov-rec { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--ok-line); font-size: 12px; }
+.ok-sysov-rec:first-child { border-top: 0; }
+.ok-sysov-rec-icon { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ok-success-wash); color: var(--ok-success); font-size: 11px; font-weight: 800; }
+.ok-sysov-rec[data-tone="warn"] .ok-sysov-rec-icon { background: var(--ok-warning-wash); color: var(--ok-warning); }
+.ok-sysov-rec b { display: block; color: var(--ok-text); font-size: 12.5px; }
+.ok-sysov-rec small { color: var(--ok-muted); font-size: 12px; }
+.ok-sysov-rec .ok-text-link, .ok-sysov-d .ok-text-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ok-accent); font: inherit; font-weight: 500; text-decoration: underline; white-space: nowrap; cursor: pointer; }
+.ok-sysov-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 12px; }
+.ok-sysov-kv dt { color: var(--ok-muted); }
+.ok-sysov-kv dd { margin: 0; color: var(--ok-text); overflow-wrap: anywhere; }
+.ok-sysov-muted { margin: 8px 0 0; color: var(--ok-muted); font-size: 11px; }
+@media (max-width: 1180px) {
+  .ok-sysov-body { grid-template-columns: minmax(0, 1fr) 300px; }
+  .ok-sysov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ok-sysov-tiles[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) { .ok-sysov-body { grid-template-columns: 1fr; } .ok-sysov-live { display: none; } }

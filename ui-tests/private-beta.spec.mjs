@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
+const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 test.skip(process.env.OFFICEKIT_RELEASE_PROFILE !== 'private-beta', 'Beta-specific scope acceptance');
 
@@ -9,7 +11,7 @@ test('beta exposes supported bank-statement and PDF password tools while blockin
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     await route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `${API_ORIGIN}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, origin: 'tauri://localhost' },
     });
   });
@@ -123,7 +125,7 @@ test('beta exposes supported bank-statement and PDF password tools while blockin
   const protectedFile = await protectedDownload;
   const protectedBytes = await fs.readFile(await protectedFile.path());
   expect(protectedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
-  const passwordRoundTrip = await page.request.post('http://127.0.0.1:19873/api/pdf/unlock', {
+  const passwordRoundTrip = await page.request.post(`${API_ORIGIN}/api/pdf/unlock`, {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     multipart: { password: 'beta password 123', file: { name: 'protected.pdf', mimeType: 'application/pdf', buffer: protectedBytes } },
   });

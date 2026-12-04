@@ -9,8 +9,6 @@ test('shared action titles match the catalog names for mapped tool results', () 
     ["toolId:'pdf_table_extractor',title:'Extract PDF Tables'", 'pdf tables'],
     ["'Extract PDF Text','pdf_text_extract'", 'PDF text'],
     ["'Color Converter','color_converter'", 'color conversion'],
-    ["'CPU & Memory Overview','system_resources'", 'system resources'],
-    ["'System Information','system_info'", 'system information'],
     ["'Strip EXIF & GPS Metadata'", 'EXIF and GPS metadata'],
     ["'Resize Images'", 'image resize'],
     ["'URL Encoder & Decoder'", 'URL codec'],

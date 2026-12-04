@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { expectGalleryMatchesCatalog } from './gallery-count.mjs';
+const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 let externalRequests;
 let errors;
@@ -14,13 +16,13 @@ test.beforeEach(async ({ context, page }) => {
   page.on('pageerror', error => errors.push(error.message));
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== UI_ORIGIN) {
       externalRequests.push(url.href);
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       // Real backend, matching the desktop's bearer and trusted origin policy.
       const response = await route.fetch({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${API_ORIGIN}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,

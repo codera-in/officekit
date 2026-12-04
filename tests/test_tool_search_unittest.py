@@ -294,18 +294,18 @@ class ToolSearchTests(unittest.TestCase):
                 self.assertIn(f"{tool_id}: {{ tab: 'network'", html)
         self.assertIn('id="tab-network"', html)
 
-    def test_system_report_and_resource_queries_find_the_manual_overview(self):
+    def test_system_report_and_resource_queries_find_the_system_overview(self):
         queries = {
-            "system_info": ("system information", "mac system report", "computer specs"),
-            "system_resources": ("cpu usage", "memory usage", "available memory"),
+            "system_info": ("system information", "system overview", "mac system report", "computer specs"),
+            "system_resources": ("cpu usage", "memory usage", "available memory", "battery health"),
         }
         for tool_id, terms in queries.items():
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("system_info: { tab: 'system', focusId: 'system-refresh' }", html)
-        self.assertIn("system_resources: { tab: 'system', focusId: 'system-refresh' }", html)
+        self.assertIn("system_info: { tab: 'system' }", html)
+        self.assertIn("system_resources: { tab: 'system' }", html)
 
     def test_burst_and_similar_photo_queries_route_to_selected_copy_workspace(self):
         for query in ("similar images", "find similar photos", "burst photos", "camera burst", "near duplicate photos"):

@@ -705,8 +705,7 @@ async function officekitRefreshQuickStats() {
   const panel = document.getElementById('tab-quick-stats');
   const enabled = officekitMenuStatsAny();
   if (!panel) { clearTimeout(officekitStatsTimer); return; }
-  const systemPanel = document.getElementById('tab-system');
-  const onScreen = !panel.classList.contains('hidden') || (!!systemPanel && !systemPanel.classList.contains('hidden'));
+  const onScreen = !panel.classList.contains('hidden');
   const needsFullStats = onScreen || enabled;
   const showing = needsFullStats;
   officekitStatsRequest = true;
@@ -749,21 +748,18 @@ async function officekitRefreshQuickStats() {
   }
 }
 
-/** Fills the in-app cards (System Stats page and System page) from one snapshot; does nothing when neither page is open. */
+/** Fills the System Stats page's cards from one snapshot; does nothing when the page is closed. System overview reads its own. */
 async function officekitShowStatCards(data) {
   const statsPage = document.getElementById('tab-quick-stats');
-  const systemPage = document.getElementById('tab-system');
   const statsOpen = !!statsPage && !statsPage.classList.contains('hidden');
-  const systemOpen = !!systemPage && !systemPage.classList.contains('hidden');
-  if (!statsOpen && !systemOpen) return;
+  if (!statsOpen) return;
   let processes = [];
   try {
     const response = await fetch(officekitApiUrl('/api/system/processes?limit=100&sort_by=cpu'));
     if (response.ok) processes = (await response.json()).processes || [];
   } catch { /* the cards still show the headline numbers */ }
   const drawers = officekitBuildDrawers(data, processes).drawers;
-  if (statsOpen) officekitRenderStatCards('quick-stat-cards', drawers);
-  if (systemOpen) officekitRenderStatCards('system-stat-cards', drawers, ['cpu', 'ram']);
+  officekitRenderStatCards('quick-stat-cards', drawers);
 }
 
 let officekitProcessData = [];

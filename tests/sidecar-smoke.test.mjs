@@ -779,12 +779,16 @@ test('sidecar smoke check validates measured and reconciled CPU/memory metrics',
 
 test('sidecar smoke check validates the redacted macOS system-information report', () => {
   const payload = {
-    os_name: 'macOS', os_version: '15.5.1', architecture: 'arm64',
+    os_name: 'macOS', os_version: '15.5.1', architecture: 'arm64', model_name: 'Mac Studio',
     logical_cpu_count: 8, physical_cpu_count: 4, memory_total_bytes: 16 * 1024 ** 3,
-    memory_total_gb: 16, privacy_notice: 'Device identifiers and host/account names are excluded.',
-    report_text: 'Operating system: macOS 15.5.1\nArchitecture: arm64\nCPU cores: 4 physical, 8 logical\nMemory: 16 GB',
+    memory_total_gb: 16, privacy_notice: 'Serial numbers, device identifiers and host/account names are excluded.',
+    report_text: 'Model: Mac Studio\nOperating system: macOS 15.5.1\nArchitecture: arm64\nCPU cores: 4 physical, 8 logical\nMemory: 16 GB',
   };
   assert.equal(isRedactedSystemInfoResponse(200, payload), true);
+  assert.equal(isRedactedSystemInfoResponse(200, { ...payload, model_name: null }), true);
+  assert.equal(isRedactedSystemInfoResponse(200, { ...payload, model_name: 'Mac\nserial C02' }), false);
+  const { model_name: _model, ...withoutModel } = payload;
+  assert.equal(isRedactedSystemInfoResponse(200, withoutModel), false);
   assert.equal(isRedactedSystemInfoResponse(200, { ...payload, hostname: 'private-host' }), false);
   assert.equal(isRedactedSystemInfoResponse(200, { ...payload, physical_cpu_count: 9 }), false);
   assert.equal(isRedactedSystemInfoResponse(501, payload), false);
