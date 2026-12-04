@@ -1,4 +1,5 @@
-// Capture bar settings, shown as a card in Settings under General. Only the master switch shows until the bar is on. Every switch and select saves as soon as it changes
+// Capture bar settings, shown as a card in Settings › Screenshots; its Trim copied text switch renders in Settings ›
+// Clipboard & snippets (#clipboard-trim-row). Only the master switch shows until the bar is on. Every switch and select saves as soon as it changes
 // through the native settings commands; the settings that come back are what the section shows. On a failed
 // save the control goes back to the last saved value and the error appears under the section. Nothing is logged.
 (function (global) {

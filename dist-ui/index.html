@@ -15638,17 +15638,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 renderSearchResults(tools, local);
             } catch (error) {
                 if (requestSequence !== globalSearchRequestSequence) return;
-                // Settings still answer when tool search is down.
-                if (local.features.length || local.settings.length) renderSearchResults([], local);
-                else renderSearchUnavailable(() => filterGlobalTools());
+                // Tool search is down: say so with Retry, and still list matching settings below.
+                renderSearchUnavailable(() => filterGlobalTools(), local);
             }
         }
 
-        function renderSearchUnavailable(retrySearch = () => openGlobalSearchModal()) {
+        function renderSearchUnavailable(retrySearch = () => openGlobalSearchModal(), local = { features: [], settings: [] }, options = {}) {
             const container = document.getElementById('search-results-list');
-            container.innerHTML = '<div class="space-y-3 text-center"><p>Tool search is unavailable right now. Check that OfficeKit is ready, then try again.</p><button id="search-retry-button" type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 btn btn-outline">Retry search</button></div>';
+            const settingsSearch = globalThis.officekitSettingsSearch;
+            const groups = settingsSearch ? settingsSearch.groupsHtml(local, options) : '';
+            container.innerHTML = `<div class="space-y-3 text-center"><p>Tool search is unavailable right now. Check that OfficeKit is ready, then try again.</p><button id="search-retry-button" type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 btn btn-outline">Retry search</button></div>${groups ? `<div class="mt-4 text-left">${groups}</div>` : ''}`;
             container.className = 'max-h-96 overflow-y-auto p-6 text-center text-xs text-slate-500';
             container.querySelector('#search-retry-button')?.addEventListener('click', async () => { await retrySearch(); });
+            if (groups) settingsSearch.bind(container, local, closeGlobalSearchModal, next => renderSearchUnavailable(retrySearch, local, next));
         }
 
         function renderSearchPrompt() {

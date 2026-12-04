@@ -399,7 +399,7 @@ test('reopening title-bar search reapplies the query already in its input', asyn
 
 test('global search exposes retry after catalog failures and recovers with normal result styling', async () => {
   const openModal = html.match(/async function openGlobalSearchModal\(\) \{[\s\S]*?\n        \}/)?.[0];
-  const unavailable = html.match(/function renderSearchUnavailable\(retrySearch = \(\) => openGlobalSearchModal\(\)\) \{[\s\S]*?\n        \}/)?.[0];
+  const unavailable = html.match(/function renderSearchUnavailable\(retrySearch = \(\) => openGlobalSearchModal\(\)[^)]*\) \{[\s\S]*?\n        \}/)?.[0];
   const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   const filterSource = html.match(/async function filterGlobalTools\(\) \{[\s\S]*?\n        \}(?=\n\n        function renderSearchUnavailable)/)?.[0];
   assert.ok(openModal, 'global search modal loader exists');

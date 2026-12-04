@@ -230,6 +230,8 @@ test('title-bar Quick Search remains interactive and reports when the local cata
   await expect(page.locator('#search-modal')).toBeVisible();
   await page.locator('#global-search-input').fill('PDF to');
   await expect(page.locator('#search-results-list')).toContainText('Tool search is unavailable');
+  // Settings are matched on the Mac, so a matching setting still shows under the Retry message.
+  await expect(page.locator('#search-results-list [data-search-setting="agents.tools.pdf"]')).toBeVisible();
 });
 
 test('title-bar Quick Search retries the current catalogue request after the local API starts', async ({ page }) => {
