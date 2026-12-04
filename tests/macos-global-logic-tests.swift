@@ -290,10 +290,11 @@ struct MacOSGlobalLogicTests {
         require(detailed[2].storageAction == false, "A string is not an explicit true")
         require(detailed[1].summary.isEmpty, "Missing summary is empty on the disk drawer")
         require(detailed[1].history.isEmpty && detailed[1].details.isEmpty && detailed[1].rings.isEmpty, "Missing optional sections are empty")
-        require(menuDrawerButtonCount(memory) == 3 && menuDrawerButtonCount(detailed[2]) == 2, "CPU and RAM disclosure controls stay within the button limit")
+        require(menuDrawerButtonCount(memory) == 0 && menuDrawerButtonCount(detailed[2]) == 0, "Drawer actions are links and tabs, so no counted buttons show")
         let statsDrawer = MenuDrawerModel(id: "cpu", barText: "CPU", heading: "CPU", big: "10%", subtitle: "Load", rows: [])
         let ramDrawer = MenuDrawerModel(id: "ram", barText: "RAM", heading: "RAM", big: "8 GB", subtitle: "Used", rows: [])
-        require(menuDrawerButtonCount(statsDrawer) == 3 && menuDrawerButtonCount(ramDrawer) == 3, "CPU and RAM disclosure controls fit the three-button limit")
+        require(menuDrawerButtonCount(statsDrawer) == 0 && menuDrawerButtonCount(ramDrawer) == 0, "CPU and RAM tabs are not counted buttons")
+        require(menuDrawerButtonCount(statsDrawer, confirmingQuit: true) == 2, "The quit confirmation shows Cancel and Quit, within the limit")
         let quitJSON = Data("""
         {"drawers":[{"id":"cpu","bar":"CPU","heading":"CPU","big":"10%","sub":"Load","rows":[{"pid":812,"name":"Editor","value":"2%","killable":true}],"quitFeedback":{"pid":812,"state":"error","message":"Access denied"}}]}
         """.utf8)
@@ -320,19 +321,19 @@ struct MacOSGlobalLogicTests {
         require(network?.networkCheckAuto == true, "The network drawer carries the run-on-open flag")
         require(network?.settingsPane == "network", "Network Settings remains available beside the check action")
         require(network?.networkHealth == MenuDrawerHealth(headline: "Slow: ISP, not Wi-Fi", detail: "The gateway is quick, while internet responses are slow or missing.", tone: "orange", routerTone: "teal", internetTone: "red", connection: "Wi-Fi · en1", router: "Fast · 4 ms", internet: "186 ms", checked: "10:00 AM"), "The Network health result parses with bounded display fields")
-        require(network.map(menuDrawerButtonCount) == 3, "The network drawer stays within the three-action limit")
+        require(network.map { menuDrawerButtonCount($0) } == 0, "Check again and Settings are links in the Network drawer")
         let malformedHealthJSON = Data("""
         {"drawers":[{"id":"net","bar":"Network","heading":"Network","big":"","sub":"Updated","networkCheck":true,
           "networkHealth":{"headline":"Status","detail":"Details","tone":"orange","internetTone":"red","connection":"Wi-Fi","router":"4 ms","internet":"20 ms","checked":"10:00 AM"}}]}
         """.utf8)
         require(menuDrawerModels(fromJSON: malformedHealthJSON)?.first?.networkHealth == nil, "Incomplete health payloads are not rendered")
         let disk = MenuDrawerModel(id: "d", barText: "b", heading: "h", big: "1", subtitle: "s", rows: [], storageAction: true)
-        require(menuDrawerButtonCount(disk) == 3 && menuDrawerButtonCount(disk) <= 3, "The disk drawer stays within three buttons")
+        require(menuDrawerButtonCount(disk) == 0, "The storage analyser is a link in the disk drawer")
         let batteryJSON = Data("{\"drawers\":[{\"id\":\"battery\",\"bar\":\"Battery 76%\",\"heading\":\"Battery\",\"big\":\"76%\",\"sub\":\"Discharging\",\"battery\":true}]}".utf8)
         let batteryDrawer = menuDrawerModels(fromJSON: batteryJSON)?.first
         require(batteryDrawer?.batteryAction == true, "The battery drawer enables its settings action only from a boolean flag")
         if let batteryDrawer {
-            require(menuDrawerButtonCount(batteryDrawer) == 2, "The battery drawer keeps Activity Monitor and settings within the button limit")
+            require(menuDrawerButtonCount(batteryDrawer) == 0, "The battery drawer's Settings and Activity Monitor are links")
         }
         let paneJSON = Data("{\"drawers\":[{\"id\":\"b\",\"bar\":\"BT 90%\",\"heading\":\"Bluetooth\",\"big\":\"\",\"sub\":\"s\",\"settings\":\"bluetooth\"},{\"id\":\"x\",\"bar\":\"x\",\"heading\":\"x\",\"big\":\"1\",\"sub\":\"s\",\"settings\":\"file:///etc/passwd\"},{\"id\":\"n\",\"bar\":\"n\",\"heading\":\"n\",\"big\":\"1\",\"sub\":\"s\"}]}".utf8)
         let panes = menuDrawerModels(fromJSON: paneJSON) ?? []

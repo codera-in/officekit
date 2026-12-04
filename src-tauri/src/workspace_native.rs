@@ -2179,8 +2179,9 @@ fn rebuild_clipboard_paused_menu(app: &tauri::AppHandle, paused: bool) {
     }
 }
 
-const QUICK_CONTROLS_WIDTH: f64 = 360.0;
-const QUICK_CONTROLS_HEIGHT: f64 = 880.0;
+/// The compact panel (UI item 10): a 300 px card on an 8 px transparent margin, about 430 px tall.
+const QUICK_CONTROLS_WIDTH: f64 = 316.0;
+const QUICK_CONTROLS_HEIGHT: f64 = 480.0;
 /// Room kept for the menu bar and the Dock on a short screen.
 const QUICK_CONTROLS_SCREEN_MARGIN: f64 = 96.0;
 
@@ -2326,9 +2327,9 @@ mod tests {
 
     #[test]
     fn quick_controls_height_fits_short_screens() {
-        assert_eq!(fit_quick_controls_height(1440.0), 880.0);
-        assert_eq!(fit_quick_controls_height(900.0), 804.0);
-        assert_eq!(fit_quick_controls_height(700.0), 604.0);
+        assert_eq!(fit_quick_controls_height(1440.0), 480.0);
+        assert_eq!(fit_quick_controls_height(900.0), 480.0);
+        assert_eq!(fit_quick_controls_height(500.0), 404.0);
         assert_eq!(fit_quick_controls_height(100.0), 320.0);
     }
 

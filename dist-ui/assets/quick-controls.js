@@ -1,7 +1,12 @@
 (() => {
   const invoke = window.__TAURI__?.core?.invoke;
   const statusNode = document.getElementById('quick-control-status');
+  const pauseLink = document.getElementById('quick-controls-pause-all');
+  const pauseNote = document.getElementById('quick-pause-note');
+  const recordLink = document.getElementById('quick-meeting-record');
+  const settingsLink = document.getElementById('quick-controls-all-settings');
   const controls = [...document.querySelectorAll('.quick-control-row')];
+  const switches = controls.filter(row => row.querySelector('input'));
   const names = {
     speechCoach: 'Speech Coach',
     listenIn: 'Listen In',
@@ -29,8 +34,31 @@
     accessibility: { label: 'Accessibility', status: 'dictation_accessibility_permission', request: 'dictation_request_accessibility_permission' },
     microphone: { label: 'Microphone', status: 'dictation_microphone_permission', request: 'dictation_request_microphone_permission' }
   };
+  const modifierSymbols = [['Option', '⌥'], ['Command', '⌘'], ['Control', '⌃'], ['Shift', '⇧']];
   let snapshot = null;
   let missing = {};
+  let busy = false;
+
+  /** "Right Option" reads "Right ⌥", as in the menu bar. */
+  function shortcutText(label) {
+    if (typeof label !== 'string' || !label.trim()) return '';
+    return modifierSymbols.reduce((text, [word, symbol]) => text.replace(word, symbol), label.trim()).slice(0, 40);
+  }
+
+  /**
+   * The grey subtitle after a tool's name. It appears only when it says something the switch does not:
+   * the shortcut, the practice mode, the current desktop, a recording in progress, or missing access.
+   * It never just says "Enabled".
+   */
+  function subtitle(key, enabled, blocked) {
+    if (blocked) return `Needs ${accessCommands[access[key]].label} · tap to allow`;
+    if (key.startsWith('menu')) return enabled ? 'In menu bar' : 'Off';
+    if (key === 'speechToText') return snapshot.speechToTextShortcut ? `hold ${shortcutText(snapshot.speechToTextShortcut)}` : '';
+    if (key === 'listenIn') return enabled ? 'solo practice · listening' : 'solo practice';
+    if (key === 'desktops') return enabled && snapshot.desktopsCurrent ? String(snapshot.desktopsCurrent) : '';
+    if (key === 'meetingRecorder') return enabled ? 'Recording' : '';
+    return '';
+  }
 
   async function refreshAccess() {
     const next = {};
@@ -41,6 +69,11 @@
     missing = next;
   }
 
+  function pausedUntil() {
+    const until = snapshot?.pausedUntil;
+    return typeof until === 'number' && Number.isFinite(until) && until > Date.now() ? until : null;
+  }
+
   function render() {
     if (!snapshot) return;
     for (const row of controls) {
@@ -49,24 +82,30 @@
       row.hidden = key === 'menuBattery' && snapshot.hasBattery === false;
       const enabled = Boolean(snapshot[key]);
       const input = row.querySelector('input');
-      input.checked = enabled;
-      input.disabled = false;
+      if (input) {
+        input.checked = enabled;
+        input.disabled = false;
+      }
       row.dataset.enabled = String(enabled);
-      row.querySelector('[data-state]').textContent = key.startsWith('menu')
-        ? (enabled ? 'In menu bar' : 'Off')
-        : key === 'meetingRecorder'
-        ? (enabled ? 'Recording' : 'Ready · click to record')
-        : key === 'listenIn'
-          ? (enabled ? 'Solo practice · listening' : 'Ready · solo practice')
-        : key === 'desktops'
-          ? (enabled ? (snapshot.desktopsCurrent ? 'On · ' + snapshot.desktopsCurrent : 'On') : 'Off')
-        : (enabled ? 'Enabled' : 'Disabled');
       const needs = access[key];
       const blocked = Boolean(needs && missing[needs] && !enabled);
-      if (blocked) row.querySelector('[data-state]').textContent = `Needs ${accessCommands[needs].label} · tap to allow`;
+      row.querySelector('[data-state]').textContent = subtitle(key, enabled, blocked);
       row.dataset.needsAccess = String(blocked);
     }
+    const recording = Boolean(snapshot.meetingRecorder);
+    recordLink.textContent = recording ? 'Stop' : 'Record';
+    recordLink.setAttribute('aria-label', recording ? 'Stop the meeting recording' : 'Start a meeting recording');
+    const until = pausedUntil();
+    pauseLink.textContent = until ? 'Resume now' : 'Pause all for 1 hour';
+    pauseNote.hidden = !until;
+    pauseNote.textContent = until
+      ? `Paused until ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · back on by itself`
+      : '';
     document.getElementById('quick-controls-hud-position').value = snapshot.hudPosition || 'top_center';
+  }
+
+  function errorText(error, fallback) {
+    return typeof error === 'string' ? error : (error?.message || fallback);
   }
 
   async function refresh() {
@@ -79,54 +118,96 @@
       await refreshAccess();
       render();
     } catch (error) {
-      statusNode.textContent = typeof error === 'string' ? error : (error?.message || 'Tool states could not be loaded.');
+      statusNode.textContent = errorText(error, 'Tool states could not be loaded.');
     }
   }
 
-  for (const row of controls) {
+  async function requestAccessFor(key) {
+    const needs = access[key];
+    if (needs && missing[needs]) {
+      try { await invoke(accessCommands[needs].request); } catch (_) {}
+      await refreshAccess();
+    }
+  }
+
+  for (const row of switches) {
     const input = row.querySelector('input');
     input.addEventListener('change', async () => {
       const key = row.dataset.tool;
       input.disabled = true;
       statusNode.textContent = (input.checked ? 'Enabling ' : 'Disabling ') + names[key] + '…';
       try {
-        const needs = access[key];
-        if (input.checked && needs && missing[needs]) {
-          try { await invoke(accessCommands[needs].request); } catch (_) {}
-          await refreshAccess();
-        }
+        if (input.checked) await requestAccessFor(key);
         snapshot = await invoke('quick_controls_set_tool', { tool: key, enabled: input.checked });
         render();
         statusNode.textContent = key.startsWith('menu')
           ? names[key] + (input.checked ? ' is on.' : ' is off.')
-          : key === 'meetingRecorder' && input.checked
-          ? 'Meeting recording has started on this Mac.'
           : key === 'listenIn' && input.checked
             ? 'Listen In is on. Speak naturally; coaching stays on this Mac.'
           : names[key] + (input.checked ? ' enabled.' : ' disabled.');
       } catch (error) {
         input.checked = !input.checked;
         input.disabled = false;
-        statusNode.textContent = typeof error === 'string' ? error : (error?.message || names[key] + ' could not be changed.');
+        statusNode.textContent = errorText(error, names[key] + ' could not be changed.');
         await refresh();
       }
     });
   }
 
-  document.getElementById('quick-controls-disable-all').addEventListener('click', async event => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    statusNode.textContent = 'Disabling tools and safely finalizing active work…';
-    try {
-      snapshot = await invoke('quick_controls_disable_all');
-      render();
-      statusNode.textContent = 'All tools are disabled. Any active transcript or recording was finalized.';
-    } catch (error) {
-      statusNode.textContent = typeof error === 'string' ? error : (error?.message || 'Some tools could not be disabled. Check each state below.');
-      await refresh();
-    } finally {
-      button.disabled = false;
+  /** Runs one link action at a time; the link reads as unavailable while it runs. */
+  async function runLink(link, action) {
+    if (busy || !invoke) return;
+    busy = true;
+    link.setAttribute('aria-disabled', 'true');
+    try { await action(); }
+    finally {
+      busy = false;
+      link.removeAttribute('aria-disabled');
     }
+  }
+
+  // Meeting Recorder is a "Record" link, not a switch that starts recording when brushed.
+  recordLink.addEventListener('click', event => {
+    event.preventDefault();
+    void runLink(recordLink, async () => {
+      const start = !snapshot?.meetingRecorder;
+      statusNode.textContent = start ? 'Starting the meeting recording…' : 'Stopping the meeting recording…';
+      try {
+        if (start) await requestAccessFor('meetingRecorder');
+        snapshot = await invoke('quick_controls_set_tool', { tool: 'meetingRecorder', enabled: start });
+        render();
+        statusNode.textContent = start ? 'Meeting recording has started on this Mac.' : 'Meeting recording stopped and saved.';
+      } catch (error) {
+        statusNode.textContent = errorText(error, 'Meeting Recorder could not be changed.');
+        await refresh();
+      }
+    });
+  });
+
+  // "Pause all for 1 hour" replaces Disable all: everything goes off and comes back on by itself an hour later.
+  pauseLink.addEventListener('click', event => {
+    event.preventDefault();
+    void runLink(pauseLink, async () => {
+      const resume = Boolean(pausedUntil());
+      statusNode.textContent = resume ? 'Turning your tools back on…' : 'Pausing tools and safely finalizing active work…';
+      try {
+        snapshot = await invoke(resume ? 'quick_controls_resume_all' : 'quick_controls_pause_all');
+        render();
+        // While paused, the line under the title says until when; the status line stays free for errors.
+        statusNode.textContent = resume ? 'Your tools are back on.' : '';
+      } catch (error) {
+        statusNode.textContent = errorText(error, 'Some tools could not be changed. Check each state below.');
+        await refresh();
+      }
+    });
+  });
+
+  settingsLink.addEventListener('click', event => {
+    event.preventDefault();
+    void runLink(settingsLink, async () => {
+      try { await invoke('quick_controls_open_settings'); }
+      catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+    });
   });
 
   document.getElementById('quick-controls-hud-position').addEventListener('change', async event => {
@@ -137,7 +218,7 @@
       render();
       statusNode.textContent = 'Speech Coach HUD position saved.';
     } catch (error) {
-      statusNode.textContent = typeof error === 'string' ? error : (error?.message || 'HUD position could not be saved.');
+      statusNode.textContent = errorText(error, 'HUD position could not be saved.');
       await refresh();
     } finally {
       select.disabled = false;
@@ -149,8 +230,7 @@
   // flight, so a stale snapshot cannot overwrite a switch the user has just flipped.
   const POLL_MS = 2000;
   function changeInFlight() {
-    return controls.some(row => row.querySelector('input').disabled)
-      || document.getElementById('quick-controls-disable-all').disabled;
+    return busy || switches.some(row => row.querySelector('input').disabled);
   }
   setInterval(() => {
     if (!document.hidden && !changeInFlight()) void refresh();

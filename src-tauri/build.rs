@@ -25,6 +25,7 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
     println!("cargo:rerun-if-changed=macos-window.swift");
     println!("cargo:rerun-if-changed=macos-drawers.swift");
+    println!("cargo:rerun-if-changed=macos-drawers-logic.swift");
     println!("cargo:rerun-if-changed=macos-sensors.swift");
     println!("cargo:rerun-if-changed=macos-hardware.swift");
     println!("cargo:rerun-if-changed=macos-headphone-motion.swift");
@@ -146,6 +147,7 @@ fn compile_macos_dictation_bridge() {
             "macos-global.swift",
             "macos-global-logic.swift",
             "macos-window.swift",
+            "macos-drawers-logic.swift",
             "macos-drawers.swift",
             "macos-sensors.swift",
             "macos-hardware.swift",

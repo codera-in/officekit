@@ -15,6 +15,7 @@ mkdirSync(outputDirectory, { recursive: true });
 const compilation = spawnSync('swiftc', [
   '-parse-as-library',
   path.join(root, 'src-tauri', 'macos-global-logic.swift'),
+  path.join(root, 'src-tauri', 'macos-drawers-logic.swift'),
   path.join(root, 'tests', 'macos-global-logic-tests.swift'),
   '-o', output,
 ], { cwd: root, stdio: 'inherit' });

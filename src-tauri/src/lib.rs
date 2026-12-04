@@ -324,6 +324,7 @@ mod licensing;
 mod meeting_calendar;
 mod menu_stats;
 mod panic_log;
+mod quick_pause;
 mod raw_audio;
 mod speech_coach;
 mod speech_model;
@@ -3969,6 +3970,10 @@ struct QuickControlsSnapshot {
     /// False on a desktop Mac, so the panel leaves out the Battery switch.
     has_battery: bool,
     hud_position: speech_coach::CoachPlacement,
+    /// The key held for speech to text ("Right Option", or a custom shortcut's label), shown under its switch.
+    speech_to_text_shortcut: Option<String>,
+    /// While "Pause all for 1 hour" is running: when the paused tools come back, in ms since 1970.
+    paused_until: Option<u64>,
 }
 
 /// True when macOS reports an internal battery. Asked once; a failed check keeps the switch visible.
@@ -4009,7 +4014,7 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
         .and_then(|runtime| ergonomics::quick_controls_enabled(&runtime).ok())
         .unwrap_or(false);
     #[cfg(target_os = "macos")]
-    let (speech_to_text, meeting_recorder) = {
+    let (speech_to_text, meeting_recorder, speech_to_text_shortcut) = {
         let runtime = app.state::<DictationRuntime>();
         let state = runtime
             .0
@@ -4018,10 +4023,11 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
         (
             state.hotkey_state == HotkeyState::Ready,
             state.meeting_recording,
+            speech_to_text_shortcut_label(state.hotkey_key, state.custom_hotkey.as_ref()),
         )
     };
     #[cfg(not(target_os = "macos"))]
-    let (speech_to_text, meeting_recorder) = (false, false);
+    let (speech_to_text, meeting_recorder, speech_to_text_shortcut) = (false, false, None);
     let menu = menu_stats::status(app);
     Ok(QuickControlsSnapshot {
         speech_coach: coach.settings.enabled && !coach.settings.paused,
@@ -4045,7 +4051,24 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
         desktops_current: desktops::current_name(app),
         has_battery: has_internal_battery(),
         hud_position: coach.settings.placement,
+        speech_to_text_shortcut,
+        paused_until: quick_pause::paused_until(),
     })
+}
+
+/// The speech-to-text key as Quick controls names it: a custom shortcut's own label, otherwise the key's name.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn speech_to_text_shortcut_label(
+    key: DictationHotkeyKey,
+    custom: Option<&DictationCustomHotkey>,
+) -> Option<String> {
+    match (key, custom) {
+        (DictationHotkeyKey::Custom, Some(binding)) if !binding.label.trim().is_empty() => {
+            Some(binding.label.chars().take(40).collect())
+        }
+        (DictationHotkeyKey::Custom, _) => None,
+        (key, _) => Some(key.display_name().to_string()),
+    }
 }
 
 /// Starts a microphone meeting recording, or stops the one in progress. Used by the launcher.
@@ -4221,6 +4244,81 @@ async fn quick_controls_disable_all(
     } else {
         Err(failures.join("; "))
     }
+}
+
+/// The switches that are on now, by Quick controls name, so a pause knows what to turn back on.
+fn quick_controls_on(snapshot: &QuickControlsSnapshot) -> Vec<String> {
+    quick_pause::tools_to_restore(&[
+        ("speechCoach", snapshot.speech_coach),
+        ("speechToText", snapshot.speech_to_text),
+        ("windowManager", snapshot.window_manager),
+        ("clipboardHistory", snapshot.clipboard_history),
+        ("ergonomics", snapshot.ergonomics),
+        ("desktops", snapshot.desktops),
+        ("menuCpu", snapshot.menu_cpu),
+        ("menuRam", snapshot.menu_ram),
+        ("menuStorage", snapshot.menu_storage),
+        ("menuNetwork", snapshot.menu_network),
+        ("menuGpu", snapshot.menu_gpu),
+        ("menuTemperature", snapshot.menu_temperature),
+        ("menuBattery", snapshot.menu_battery),
+        ("menuBluetooth", snapshot.menu_bluetooth),
+    ])
+}
+
+/// Turns the paused tools back on through the Quick controls window, the only one allowed to change them.
+/// A tool that cannot come back (its access was withdrawn meanwhile) stays off; the rest still return.
+async fn quick_controls_restore(app: tauri::AppHandle, tools: Vec<String>) {
+    let Some(window) = app.get_webview_window("quick-controls") else {
+        return;
+    };
+    for tool in tools {
+        if quick_controls_set_tool(window.clone(), app.clone(), tool.clone(), true)
+            .await
+            .is_err()
+        {
+            eprintln!("Quick controls could not turn {tool} back on after the pause");
+        }
+    }
+}
+
+/// "Pause all for 1 hour": turns everything off like Disable all, then turns back on what was on after an hour.
+#[tauri::command]
+async fn quick_controls_pause_all(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<QuickControlsSnapshot, String> {
+    let before = quick_controls_snapshot(&app)?;
+    let generation = quick_pause::begin(quick_pause::now_ms(), quick_controls_on(&before));
+    let result = quick_controls_disable_all(window, app.clone()).await;
+    let timer_app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(quick_pause::PAUSE_DURATION);
+        if let Some(tools) = quick_pause::finish(Some(generation)) {
+            tauri::async_runtime::spawn(quick_controls_restore(timer_app, tools));
+        }
+    });
+    result
+}
+
+/// Ends a pause early and turns the paused tools back on now.
+#[tauri::command]
+async fn quick_controls_resume_all(app: tauri::AppHandle) -> Result<QuickControlsSnapshot, String> {
+    if let Some(tools) = quick_pause::finish(None) {
+        quick_controls_restore(app.clone(), tools).await;
+    }
+    quick_controls_snapshot(&app)
+}
+
+/// "All settings ↗": shows the main window on its Settings page.
+#[tauri::command]
+fn quick_controls_open_settings(app: tauri::AppHandle) -> Result<(), String> {
+    show_main_window(&app);
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+    app.emit("quick-access", serde_json::json!({"action": "settings"}))
+        .map_err(|_| "Settings could not be opened".to_string())
 }
 
 #[cfg(target_os = "macos")]
@@ -6378,7 +6476,10 @@ pub fn run() {
                 quick_controls_status,
                 quick_controls_set_tool,
                 quick_controls_set_hud_position,
-                quick_controls_disable_all
+                quick_controls_disable_all,
+                quick_controls_pause_all,
+                quick_controls_resume_all,
+                quick_controls_open_settings
             ],
         )))
     } else {
@@ -6471,7 +6572,10 @@ pub fn run() {
                 quick_controls_status,
                 quick_controls_set_tool,
                 quick_controls_set_hud_position,
-                quick_controls_disable_all
+                quick_controls_disable_all,
+                quick_controls_pause_all,
+                quick_controls_resume_all,
+                quick_controls_open_settings
             ],
         )))
     };

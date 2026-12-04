@@ -92,8 +92,12 @@ test('menu-bar resource drawers show application names, grouped helper detail an
   assert.equal(drawers.cpu.rows[0].name, 'Browser');
   assert.equal(drawers.cpu.rows[0].detail, '3 processes · Browser, Browser Helper, Browser GPU');
   assert.equal(drawers.ram.rows[0].name, 'Browser');
-  assert.equal(drawers.gpu.details.find(item => item.label === 'Per-app activity').value, 'Unavailable');
+  assert.equal(drawers.gpu.details.find(item => item.label === 'Per-app activity'), undefined, 'the unavailable per-app row is gone');
+  assert.ok(!JSON.stringify(drawers.gpu).includes('Unavailable'));
   assert.equal(drawers.gpu.rows, undefined);
+  assert.equal(drawers.cpu.rows[0].count, 3, 'the grey process count travels with the row');
+  assert.equal(drawers.cpu.rows[0].bar, 44, 'the CPU row bar is its share of the CPU');
+  assert.equal(drawers.ram.rows[0].bar, 100, 'the busiest memory row fills its bar');
 
   applications.gpu = [{ ...applications.cpu[0], gpu_percent: 37 }];
   const attributedGpu = byId(api.officekitBuildDrawers(snapshot({ gpu: { utilization_percent: 23, renderer_percent: 18, tiler_percent: 5 } }), applications, { groupApplications: true }).drawers).gpu;
@@ -280,4 +284,47 @@ test('uptime and rate history read cleanly', () => {
   assert.deepEqual(api.officekitHistorySeries('network'), [100, 25]);
   api.officekitRecordStatSample({ download_bytes_per_second: 'x', upload_bytes_per_second: 1 });
   assert.deepEqual(api.officekitStatHistory().network, [400, 100]);
+});
+
+test('compact drawers carry the headline in the header and up to three small labelled meters (UI item 10)', () => {
+  const api = load();
+  const drawers = byId(api.officekitBuildDrawers(coreSnapshot({
+    gpu: { utilization_percent: 12, renderer_percent: 11, tiler_percent: 12.4, model: 'Apple M1 Max', core_count: 24 },
+    hardware: { power_w: { gpu: 0.2 } },
+    network: { interface: 'en1', local_address: '192.168.1.103', sent_total_bytes: 2.1 * GB, received_total_bytes: 590 * 1024 ** 2 },
+  }), processes).drawers);
+
+  assert.equal(drawers.cpu.head.text, '37%');
+  assert.ok(drawers.cpu.head.aside, 'the time sits on the right of the header');
+  assert.deepEqual(drawers.cpu.meters.map(meter => [meter.label, meter.value]), [['User / System', '18% / 12%'], ['Temperature', '58 °C'], ['Load (1 min)', '25.5']]);
+  assert.ok(drawers.cpu.meters.every(meter => meter.percent >= 0 && meter.percent <= 100));
+
+  assert.deepEqual([drawers.ram.head.usedBytes, drawers.ram.head.totalBytes], [26.89 * GB, 32 * GB], 'memory sends bytes; the native drawer writes "26.9 of 32 GB"');
+  assert.deepEqual(drawers.ram.meters.map(meter => meter.label), ['Pressure', 'Used', 'Swap']);
+  assert.equal(drawers.ram.meters[0].pressure, 'warning', 'the pressure word and colour come from the level');
+  assert.equal(drawers.ram.meters[2].value, '5.3 GB');
+
+  assert.equal(drawers.gpu.head.text, '12%');
+  assert.equal(drawers.gpu.head.aside, 'Apple M1 Max · 24 cores', 'model and cores move into the header');
+  assert.deepEqual(drawers.gpu.meters.map(meter => [meter.label, meter.value]), [['Device', '12%'], ['Renderer', '11%'], ['Tiler', '12%']]);
+  assert.deepEqual(drawers.gpu.facts, [{ label: 'Power', value: '0.2 W' }]);
+
+  assert.deepEqual(drawers.net.head, { downBytes: 512 * 1024, upBytes: 40 * 1024 }, 'down and up speeds are sent as numbers with direction');
+  assert.equal(drawers.net.note, 'en1 · 192.168.1.103');
+  assert.deepEqual(drawers.net.facts, [{ label: 'Since start-up', value: '↓ 590.0 MB · ↑ 2.1 GB' }]);
+
+  assert.ok(drawers.cpu.meters.length <= 3 && drawers.ram.meters.length <= 3 && drawers.gpu.meters.length <= 3);
+  // The in-app cards still read the rings and details, so they are unchanged.
+  assert.ok(drawers.cpu.rings.length && drawers.ram.rings.length && drawers.net.rings.length);
+});
+
+test('compact drawers leave out meters the Mac does not report', () => {
+  const api = load();
+  const drawers = byId(api.officekitBuildDrawers({ captured_at: '2026-10-22T16:50:27.000Z', cpu_percent: null, memory_percent: null, storage_percent: null, upload_bytes_per_second: null, download_bytes_per_second: null }, []).drawers);
+  assert.deepEqual(drawers.cpu.meters, []);
+  assert.deepEqual(drawers.ram.meters, []);
+  assert.equal(drawers.ram.head.text, '—');
+  assert.deepEqual(drawers.net.head, { downBytes: 0, upBytes: 0 });
+  assert.equal(drawers.net.note, undefined);
+  assert.deepEqual(drawers.ssd.meters, []);
 });

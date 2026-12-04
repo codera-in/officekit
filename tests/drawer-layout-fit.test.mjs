@@ -20,17 +20,25 @@ test('an in-place refresh that changes the height resizes the host and the conte
   assert.match(fit, /popover\?\.contentSize = size/, 'the popover follows');
 });
 
-test('the drawer footer is as wide as the rows, so its buttons and link line up with them', () => {
-  assert.match(drawers, /footer\.widthAnchor\.constraint\(equalToConstant: drawerContentWidth\)\.isActive = true/);
+test('every drawer is 300 pt wide and stops at about 420 pt, scrolling the rest inside (UI item 10)', () => {
+  assert.match(drawers, /private let drawerContentWidth = CGFloat\(menuDrawerContentWidthValue\)/);
+  assert.match(drawers, /stack\.widthAnchor\.constraint\(equalToConstant: CGFloat\(menuDrawerWidth\)\)\.isActive = true/);
+  const build = drawers.match(/private func makeViewController\(_ model: MenuDrawerModel\) -> NSViewController \{[\s\S]*?\n    \}\n/)?.[0] || '';
+  assert.match(build, /if menuDrawerScrolls\(Double\(size\.height\)\) \{[\s\S]*?NSScrollView\(frame: NSRect\(x: 0, y: 0, width: size\.width, height: CGFloat\(menuDrawerFittedHeight/);
+  assert.match(build, /scroll\.documentView = stack/);
+  const update = drawers.match(/func update\(with next: NSView, in popover: NSPopover\?\) -> Bool \{[\s\S]*?\n    \}\n/)?.[0] || '';
+  assert.match(update, /\(content is NSScrollView\) == \(next is NSScrollView\)/, 'a drawer that starts or stops scrolling is rebuilt, not merged');
 });
 
-test('the two footer buttons are pinned edge to edge at equal width and the link is centred under them', () => {
-  // A nested fill-equally stack measured 262 wide and sat against the right edge; the pair is explicit now.
-  assert.doesNotMatch(drawers, /pair\.distribution = \.fillEqually/, 'no nested fill-equally stack');
-  assert.match(drawers, /primary\.leadingAnchor\.constraint\(equalTo: pair\.leadingAnchor\)\.isActive = true/, 'Run again on the left edge');
-  assert.match(drawers, /settings\.trailingAnchor\.constraint\(equalTo: pair\.trailingAnchor\)\.isActive = true/, 'Network settings on the right edge');
-  assert.match(drawers, /settings\.leadingAnchor\.constraint\(equalTo: primary\.trailingAnchor, constant: 8\)\.isActive = true/, 'eight points between them');
-  assert.match(drawers, /primary\.widthAnchor\.constraint\(equalTo: settings\.widthAnchor\)\.isActive = true/, 'equal widths');
-  assert.match(drawers, /pair\.widthAnchor\.constraint\(equalToConstant: drawerContentWidth\)\.isActive = true/, 'as wide as the rows');
-  assert.match(drawers, /speedTest\.alignment = \.center\s*speedTest\.widthAnchor\.constraint\(equalToConstant: drawerContentWidth\)\.isActive = true/, 'the link is centred across the row width');
+test('the footer is one line of links as wide as the rows: no bordered buttons in a drawer outside the quit prompt', () => {
+  const footer = drawers.match(/private func footerView\(_ model: MenuDrawerModel\) -> NSView \{[\s\S]*?\n    \}\n/)?.[0] || '';
+  assert.match(footer, /menuDrawerFooterLinks\(/);
+  assert.match(footer, /horizontal\(views, spacing: 12\)/);
+  assert.match(drawers, /private func horizontal\([\s\S]*?row\.widthAnchor\.constraint\(equalToConstant: drawerContentWidth\)\.isActive = true/);
+  const link = drawers.match(/private func linkButton\([\s\S]*?\n    \}\n/)?.[0] || '';
+  assert.match(link, /button\.isBordered = false/);
+  assert.match(link, /button\.contentTintColor = \.linkColor/);
+  const bezels = drawers.match(/bezelStyle = \.rounded/g) || [];
+  assert.equal(bezels.length, 2, 'only Cancel and Quit in the quit confirmation are bordered buttons');
+  assert.doesNotMatch(drawers, /Cloudflare Speed Test/, 'the approved Network footer is Check again, Settings and Activity Monitor');
 });
