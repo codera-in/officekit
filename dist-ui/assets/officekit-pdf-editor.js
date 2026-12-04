@@ -2,6 +2,10 @@
 (function (global) {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';
+  // Curved-arrow history icons, 20 px, drawn in the current text colour (UI item 7).
+  const HISTORY_SVG = paths => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+  const UNDO_SVG = HISTORY_SVG('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>');
+  const REDO_SVG = HISTORY_SVG('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>');
   const limit = (value, min, max) => Math.min(max, Math.max(min, Number(value) || min));
   function pointInPage(clientX, clientY, rect, geometry) {
     const u = limit((clientX - rect.left) / rect.width, 0, 1);
@@ -108,9 +112,9 @@
     const compactTool=select('Tool',[...TOOLS.annotate.filter(([key])=>key!=='shapes'),...SHAPES,...TOOLS.edit,...TOOLS.sign].map(([key,label])=>[key,label]),compactControls);
     compactTool.onchange=()=>setTool(compactTool.value);
     const historyGroup=node('div',undefined,'ok-pdf-history');toolbar.append(historyGroup);
-    const historyButton=(label,icon,title,action)=>{const b=button('',action,historyGroup);const glyph=node('i',undefined,`fa-solid ${icon}`);glyph.setAttribute('aria-hidden','true');b.append(glyph);b.setAttribute('aria-label',label);b.title=title;return b;};
-    ui.undo=historyButton('Undo','fa-rotate-left','Undo (⌘Z)',()=>history(-1));
-    ui.redo=historyButton('Redo','fa-rotate-right','Redo (⇧⌘Z)',()=>history(1));
+    const historyButton=(label,icon,title,action)=>{const b=button('',action,historyGroup);b.insertAdjacentHTML('beforeend',icon==='undo'?UNDO_SVG:REDO_SVG);b.classList.add('ok-history-button');b.setAttribute('aria-label',label);b.title=title;return b;};
+    ui.undo=historyButton('Undo','undo','Undo (⌘Z)',()=>history(-1));
+    ui.redo=historyButton('Redo','redo','Redo (⇧⌘Z)',()=>history(1));
 
     // Work area: page list, the page, and the settings panel. With no PDF open it holds the drop zone.
     const layoutNode=node('div',undefined,'ok-pdf-layout');root.append(layoutNode);ui.layout=layoutNode;

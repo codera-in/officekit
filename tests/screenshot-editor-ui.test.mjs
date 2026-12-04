@@ -165,7 +165,8 @@ test('screenshot editor controls expose hover tooltips and shape menus use an op
   for (const [, tag, attributes] of interactiveControls) {
     // A colour input is a visually hidden picker inside a labelled swatch; the swatch label carries the tooltip.
     if (tag === 'input' && /type="color"/.test(attributes)) continue;
-    assert.match(attributes, /\btitle=(?:"[^"]+"|'[^']+')/, `${tag} has a descriptive hover tooltip`);
+    // The rail's tools carry one styled name-and-shortcut tip (data-tip) in place of a native title (UI item 7).
+    assert.match(attributes, /\b(?:title|data-tip)=(?:"[^"]+"|'[^']+')/, `${tag} has a descriptive hover tooltip`);
   }
   const pickers = [...strip.matchAll(/<input[^>]*type="color"/g)].length;
   assert.equal([...strip.matchAll(/<label class="ok-swatch ok-swatch--custom" title="[^"]+">/g)].length, pickers, 'each colour picker has a titled swatch label');

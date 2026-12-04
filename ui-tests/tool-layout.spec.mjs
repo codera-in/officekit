@@ -100,6 +100,60 @@ test('the Screenshot editor puts its file, Undo, Redo and zoom in the header row
   expect(await counted(page, '#screenshot-action-dock')).toBeLessThanOrEqual(3);
 });
 
+test('Screenshot editor: 34 px Undo and Redo with 20 px curved arrows, a 40 px tool rail with a clear selected tool and the tool in the dock status', async ({ page }) => {
+  await open(page, 'screenshot');
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800; canvas.height = 600;
+    canvas.getContext('2d').fillRect(0, 0, 800, 600);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], 'small.png', { type: 'image/png' }));
+    const input = document.getElementById('screenshot-file-input');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.locator('#screenshot-file-name')).toHaveText('small.png');
+  const sizes = await page.evaluate(() => {
+    const size = selector => { const node = document.querySelector(selector); const box = node.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height)]; };
+    return {
+      undo: size('#screenshot-undo-button'), redo: size('#screenshot-redo-button'),
+      undoIcon: size('#screenshot-undo-button svg'), redoIcon: size('#screenshot-redo-button svg'),
+      pen: size('#screenshot-tool-freehand'), penIcon: size('#screenshot-tool-freehand i'),
+      fontAwesomeHistory: document.querySelectorAll('#screenshot-undo-button i, #screenshot-redo-button i').length,
+    };
+  });
+  expect(sizes.undo).toEqual([34, 34]);
+  expect(sizes.redo).toEqual([34, 34]);
+  expect(sizes.undoIcon).toEqual([20, 20]);
+  expect(sizes.redoIcon).toEqual([20, 20]);
+  expect(sizes.fontAwesomeHistory).toBe(0);
+  expect(sizes.pen).toEqual([40, 40]);
+  expect(sizes.penIcon[0]).toBeGreaterThanOrEqual(20);
+  // The selected tool is a filled accent button, and the dock names it with what it does.
+  await expect(page.locator('#screenshot-dock-hint')).toHaveText('Select · click a mark to edit it');
+  await page.locator('#screenshot-tool-arrow').click();
+  await expect(page.locator('#screenshot-dock-hint')).toHaveText('Arrow · drag from tail to tip');
+  const pressed = await page.locator('#screenshot-tool-arrow').evaluate(node => getComputedStyle(node).backgroundColor);
+  const idle = await page.locator('#screenshot-tool-freehand').evaluate(node => getComputedStyle(node).backgroundColor);
+  expect(pressed).not.toBe(idle);
+  // Name and shortcut come from one styled tip, not a second native tooltip.
+  await expect(page.locator('#screenshot-tool-arrow')).toHaveAttribute('data-tip', 'Arrow · A');
+  await expect(page.locator('#screenshot-tool-arrow')).not.toHaveAttribute('title', /.+/);
+});
+
+test('PDF editor: Undo and Redo are 34 px with 20 px curved arrows', async ({ page }) => {
+  await open(page, 'pdf-editor');
+  await expect(page.locator('.ok-pdf-history button')).toHaveCount(2);
+  // The toolbar appears once a PDF is open; show it here so the controls can be measured without a document.
+  await page.evaluate(() => { document.querySelector('.ok-pdf-toolbar').hidden = false; });
+  const sizes = await page.evaluate(() => [...document.querySelectorAll('.ok-pdf-history button')].map(button => {
+    const box = button.getBoundingClientRect(), icon = button.querySelector('svg').getBoundingClientRect();
+    return [Math.round(box.width), Math.round(box.height), Math.round(icon.width), Math.round(icon.height), button.getAttribute('aria-label')];
+  }));
+  expect(sizes).toEqual([[34, 34, 20, 20, 'Undo'], [34, 34, 20, 20, 'Redo']]);
+});
+
 test('EMI: inputs and the answer in a 300 px left column, the whole schedule in one scroll area with fixed headings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, 'calculators');

@@ -390,7 +390,7 @@ test('the dock has one text slot: the state hint, and a result that returns to t
   e.context.officekitShowScreenshotHint('Saved to Desktop.');
   assert.equal(e.node('screenshot-dock-hint').textContent, 'Saved to Desktop.');
   e.context.officekitShowScreenshotHint(null);
-  assert.equal(e.node('screenshot-dock-hint').textContent, 'Edits stay editable until you save · original untouched');
+  assert.equal(e.node('screenshot-dock-hint').textContent, 'Select · click a mark to edit it');
 });
 
 test('the Position popover opens from its link and reports aria-expanded (UX-3)', async () => {

@@ -787,6 +787,9 @@
   function dockStateHint() {
     if (officekitScreenshot.crop) return 'Cropping · marks outside the crop are kept until you save';
     if (selectedRef && selected >= 0) return '1 mark selected · arrows nudge 1 px, Shift+arrows 10 px';
+    // Idle: the tool's name and what it does, as the mock's dock status reads ("Select · click a mark to edit it").
+    const tool = officekitScreenshot.tool, hint = TOOL_HINTS[tool];
+    if (hint && TOOL_NAMES[tool]) return `${TOOL_NAMES[tool]} · ${hint.charAt(0).toLowerCase()}${hint.slice(1)}`;
     return 'Edits stay editable until you save · original untouched';
   }
   function renderDockHint() {

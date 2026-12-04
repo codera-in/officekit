@@ -638,13 +638,13 @@ test('? opens the shortcut sheet and Escape closes it', async ({ page }) => {
 
 test('the rail tooltips show their letters and the Pan tool is gone', async ({ page }) => {
   await openSourceImage(page);
-  await expect(page.locator('#screenshot-tool-select')).toHaveAttribute('title', /· V$/);
-  await expect(page.locator('#screenshot-tool-freehand')).toHaveAttribute('title', /· P$/);
-  await expect(page.locator('#screenshot-tool-text')).toHaveAttribute('title', /· T$/);
+  await expect(page.locator('#screenshot-tool-select')).toHaveAttribute('data-tip', /· V$/);
+  await expect(page.locator('#screenshot-tool-freehand')).toHaveAttribute('data-tip', /· P$/);
+  await expect(page.locator('#screenshot-tool-text')).toHaveAttribute('data-tip', /· T$/);
   await expect(page.locator('#screenshot-tool-pan')).toHaveCount(0);
 });
 
-test('tool rail buttons share one 32px square and one vertical axis', async ({ page }) => {
+test('tool rail buttons share one 40px square and one vertical axis', async ({ page }) => {
   await page.locator('#screenshot-file-input').setInputFiles({ name: 'alignment-test.png', mimeType: 'image/png', buffer: await makeScreenshotPng(page) });
   await expect(page.locator('#screenshot-toolbar')).toBeVisible();
   const metrics = await page.locator('#screenshot-toolbar > button, #screenshot-toolbar > details > summary').evaluateAll(nodes => nodes.map(node => {
@@ -653,8 +653,8 @@ test('tool rail buttons share one 32px square and one vertical axis', async ({ p
   }));
   expect(metrics.length).toBeGreaterThanOrEqual(12);
   for (const metric of metrics) {
-    expect(metric.width, metric.id).toBe(32);
-    expect(metric.height, metric.id).toBe(32);
+    expect(metric.width, metric.id).toBe(40);
+    expect(metric.height, metric.id).toBe(40);
   }
   const axis = metrics.map(metric => metric.centerX);
   expect(Math.max(...axis) - Math.min(...axis)).toBeLessThanOrEqual(1);

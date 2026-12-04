@@ -2034,18 +2034,18 @@
                 </div>
               </details>
               <span class="mx-1 h-6 w-px shrink-0 bg-[var(--ok-line)]" aria-hidden="true"></span>
-              <button type="button" id="screenshot-undo-button" class="screenshot-tool disabled:opacity-40" disabled aria-label="Undo" title="Undo · ⌘Z"><i class="fa-solid fa-arrow-rotate-left" aria-hidden="true"></i></button>
-              <button type="button" id="screenshot-redo-button" class="screenshot-tool disabled:opacity-40" disabled aria-label="Redo" title="Redo · ⇧⌘Z"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i></button>
+              <button type="button" id="screenshot-undo-button" class="screenshot-tool ok-history-button disabled:opacity-40" disabled aria-label="Undo" title="Undo · ⌘Z"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+              <button type="button" id="screenshot-redo-button" class="screenshot-tool ok-history-button disabled:opacity-40" disabled aria-label="Redo" title="Redo · ⇧⌘Z"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
               <span class="mx-1 h-6 w-px shrink-0 bg-[var(--ok-line)]" aria-hidden="true"></span>
               <span id="screenshot-zoom-level" class="w-12 shrink-0 text-center text-xs tabular-nums text-[var(--ok-text)]" aria-live="polite">100%</span>
               <button type="button" id="screenshot-fit-view" class="screenshot-tool screenshot-tool--text" aria-label="Fit image to view" title="Fit to view · ⌘0">Fit</button>
             </div>
             <div id="screenshot-workspace" class="flex min-h-0 flex-1">
               <nav id="screenshot-toolbar" aria-label="Annotation tools" class="flex min-h-0 shrink-0 flex-col items-center gap-0.5 border-r border-[var(--ok-line)] p-1.5" hidden>
-                <button type="button" id="screenshot-tool-select" data-screenshot-tool="select" aria-label="Select" aria-pressed="true" title="Select · V" class="screenshot-tool"><i class="fa-solid fa-arrow-pointer text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-freehand" data-screenshot-tool="freehand" aria-label="Pen" aria-pressed="false" title="Pen · P" class="screenshot-tool"><i class="fa-solid fa-pencil text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-select" data-screenshot-tool="select" aria-label="Select" aria-pressed="true" data-tip="Select · V" class="screenshot-tool"><i class="fa-solid fa-arrow-pointer text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-freehand" data-screenshot-tool="freehand" aria-label="Pen" aria-pressed="false" data-tip="Pen · P" class="screenshot-tool"><i class="fa-solid fa-pencil text-sm" aria-hidden="true"></i></button>
                 <details id="screenshot-shape-picker" class="relative dropdown">
-                  <summary class="screenshot-tool list-none cursor-pointer" aria-label="Shapes" title="Shapes · R"><i class="fa-solid fa-shapes text-sm" aria-hidden="true"></i></summary>
+                  <summary class="screenshot-tool list-none cursor-pointer" aria-label="Shapes" data-tip="Shapes · R"><i class="fa-solid fa-shapes text-sm" aria-hidden="true"></i></summary>
                   <div class="dropdown-content absolute left-full top-0 z-40 ml-1 grid min-w-40 gap-1 rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-1 shadow-xl">
                     <button type="button" id="screenshot-tool-rectangle" data-screenshot-tool="rectangle" aria-label="Rectangle" title="Rectangle · R" class="btn btn-ghost justify-start"><i class="fa-solid fa-square mr-2 text-xs" aria-hidden="true"></i>Rectangle</button>
                     <button type="button" data-screenshot-tool="rounded_rectangle" aria-label="Rounded rectangle" title="Rounded rectangle · R" class="btn btn-ghost justify-start"><svg class="mr-2 h-3 w-3" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect x="1" y="1" width="10" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Rounded</button>
@@ -2053,11 +2053,11 @@
                     <button type="button" data-screenshot-tool="line" aria-label="Line" title="Line · R" class="btn btn-ghost justify-start"><i class="fa-solid fa-slash mr-2 text-xs" aria-hidden="true"></i>Line</button>
                   </div>
                 </details>
-                <button type="button" id="screenshot-tool-arrow" data-screenshot-tool="arrow" aria-label="Arrow" aria-pressed="false" title="Arrow · A" class="screenshot-tool"><i class="fa-solid fa-arrow-right text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-highlight" data-screenshot-tool="highlight" aria-label="Highlight" aria-pressed="false" title="Highlight · H" class="screenshot-tool"><i class="fa-solid fa-highlighter text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-text" data-screenshot-tool="text" aria-label="Text" aria-pressed="false" title="Text · T" class="screenshot-tool"><i class="fa-solid fa-font text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-arrow" data-screenshot-tool="arrow" aria-label="Arrow" aria-pressed="false" data-tip="Arrow · A" class="screenshot-tool"><i class="fa-solid fa-arrow-right text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-highlight" data-screenshot-tool="highlight" aria-label="Highlight" aria-pressed="false" data-tip="Highlight · H" class="screenshot-tool"><i class="fa-solid fa-highlighter text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-text" data-screenshot-tool="text" aria-label="Text" aria-pressed="false" data-tip="Text · T" class="screenshot-tool"><i class="fa-solid fa-font text-sm" aria-hidden="true"></i></button>
                 <details id="screenshot-stamp-picker" class="relative dropdown">
-                  <summary class="screenshot-tool list-none cursor-pointer" aria-label="Stamps" title="Stamps · N"><i class="fa-solid fa-stamp text-sm" aria-hidden="true"></i></summary>
+                  <summary class="screenshot-tool list-none cursor-pointer" aria-label="Stamps" data-tip="Stamps · N"><i class="fa-solid fa-stamp text-sm" aria-hidden="true"></i></summary>
                   <div class="dropdown-content absolute left-full top-0 z-40 ml-1 flex gap-1 rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-2 shadow-xl">
                     <button type="button" data-stamp="check" title="Check callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-check text-emerald-600" aria-hidden="true"></i></button>
                     <button type="button" data-stamp="question" title="Question callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-question text-sky-600" aria-hidden="true"></i></button>
@@ -2066,12 +2066,12 @@
                     <button type="button" data-stamp="heart" title="Heart callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-heart text-red-500" aria-hidden="true"></i></button>
                   </div>
                 </details>
-                <button type="button" id="screenshot-tool-eraser" data-screenshot-tool="eraser" aria-label="Eraser" aria-pressed="false" title="Eraser · E" class="screenshot-tool"><i class="fa-solid fa-eraser text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-eraser" data-screenshot-tool="eraser" aria-label="Eraser" aria-pressed="false" data-tip="Eraser · E" class="screenshot-tool"><i class="fa-solid fa-eraser text-sm" aria-hidden="true"></i></button>
                 <span class="my-0.5 h-px w-5 bg-[var(--ok-line)]" aria-hidden="true"></span>
-                <button type="button" id="screenshot-tool-crop" data-screenshot-tool="crop" aria-label="Crop" aria-pressed="false" title="Crop · C" class="screenshot-tool"><i class="fa-solid fa-crop-simple text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-blur" data-screenshot-tool="blur" aria-label="Blur" aria-pressed="false" title="Blur · B" class="screenshot-tool"><i class="fa-solid fa-droplet text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-mask" data-screenshot-tool="mask" aria-label="Mask" aria-pressed="false" title="Mask · M" class="screenshot-tool"><i class="fa-solid fa-shield-halved text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-pixelate" data-screenshot-tool="pixelate" aria-label="Pixelate" aria-pressed="false" title="Pixelate · X" class="screenshot-tool"><i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-crop" data-screenshot-tool="crop" aria-label="Crop" aria-pressed="false" data-tip="Crop · C" class="screenshot-tool"><i class="fa-solid fa-crop-simple text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-blur" data-screenshot-tool="blur" aria-label="Blur" aria-pressed="false" data-tip="Blur · B" class="screenshot-tool"><i class="fa-solid fa-droplet text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-mask" data-screenshot-tool="mask" aria-label="Mask" aria-pressed="false" data-tip="Mask · M" class="screenshot-tool"><i class="fa-solid fa-shield-halved text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-pixelate" data-screenshot-tool="pixelate" aria-label="Pixelate" aria-pressed="false" data-tip="Pixelate · X" class="screenshot-tool"><i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i></button>
               </nav>
               <div class="flex min-w-0 flex-1 flex-col">
                 <div id="screenshot-options-bar" class="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden border-b border-[var(--ok-line)] px-3 text-xs text-[var(--ok-muted)]">
@@ -2158,7 +2158,7 @@
             </div>
           </div>
           <footer id="screenshot-action-dock" class="ok-action-dock shrink-0" aria-label="Screenshot image actions" hidden>
-            <p id="screenshot-dock-hint" class="ok-action-dock__hint text-xs text-[var(--ok-muted)]">Edits stay editable until you save · original untouched</p>
+            <p id="screenshot-dock-hint" class="ok-action-dock__hint text-xs text-[var(--ok-muted)]">Select · click a mark to edit it</p>
             <a id="screenshot-download-link" class="px-3 py-2 text-sm font-semibold text-[var(--ok-accent)] underline" download hidden></a>
             <div class="ok-action-dock__controls">
               <button type="button" id="screenshot-copy-button" disabled class="min-h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-40 btn btn-outline">Copy</button>
