@@ -3,12 +3,12 @@ import { expect, test } from '@playwright/test';
 async function routeApi(context, observed = []) {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) {
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       observed.push(url.pathname);
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     } else {
@@ -47,5 +47,5 @@ test('startup reads the release profile and shows no private-beta marker outside
   await expect(page.locator('#release-profile-badge')).toBeHidden();
   await expect(page).not.toHaveTitle(/Private beta/);
   await expect(page.locator('#release-profile-badge')).not.toHaveAttribute('title', /Private beta/);
-  await expect(page.locator('#dictation-audio-media-button')).not.toHaveClass(/\bhidden\b/);
+  expect(await page.evaluate(() => officekitReleaseAllowsTool('media_toolkit'))).toBe(true);
 });

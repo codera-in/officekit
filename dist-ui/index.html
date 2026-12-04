@@ -769,6 +769,8 @@
                         !Number.isFinite(Date.parse(entry.createdAt))) throw new Error('Transcript history is invalid.');
                     const valid = { id: entry.id, text: entry.text, source: entry.source, createdAt: entry.createdAt };
                     if (steps) valid.steps = steps;
+                    // Optional: a recording made in Voice Transcription (source "meeting"). Older builds drop it and read a meeting.
+                    if (entry.tool === 'voice' && entry.source === 'meeting') valid.tool = 'voice';
                     return valid;
                 });
             }
@@ -811,12 +813,14 @@
                 return list();
             }
 
-            function add(text, source, steps) {
+            // Returns the list with the new entry first; `extra.tool` may mark a Voice Transcription recording.
+            function add(text, source, steps, extra) {
                 const kept = steps === undefined ? undefined : cleanSteps(steps);
                 if (typeof text !== 'string' || !textAllowed(text, kept) || text.length > MAX_TRANSCRIPT_LENGTH ||
                     !['push-to-talk', 'meeting', 'audio-file'].includes(source)) throw new Error('Transcript cannot be saved to history.');
                 const entry = { id: createId(), text, source, createdAt: now() };
                 if (kept) entry.steps = kept;
+                if (extra?.tool === 'voice' && source === 'meeting') entry.tool = 'voice';
                 const entries=[entry, ...list()].slice(0, MAX_ENTRIES);
                 while(entries.length>1&&JSON.stringify(entries).length>2_000_000)entries.pop();
                 return write(entries);
@@ -1413,6 +1417,146 @@
             </div>
             <div class="ok-settings-pane" data-settings-pane="dictation" role="region" aria-label="Dictation" hidden>
               <section id="dictation-settings" class="ok-gs-card ok-settings-card" aria-labelledby="dictation-settings-heading"><div class="ok-gs-head"><h2 id="dictation-settings-heading">Dictation</h2></div><p class="ok-setup-fine">Dictation settings are available in the OfficeKit desktop app.</p></section>
+              <section id="dictation-key-settings" class="ok-gs-card ok-settings-card" aria-labelledby="dictation-key-heading">
+                <div class="ok-gs-head"><h2 id="dictation-key-heading">Key and language</h2></div>
+                <div class="ok-gs-row"><label for="dictation-hotkey-choice" class="ok-setup-copy"><strong>Key</strong><small>Hold it, speak, let go. Turn the shortcut off above to change the key.</small></label><select id="dictation-hotkey-choice" data-officekit-change="configureDictationHotkey(this.value)" class="select select-sm ok-gs-select">
+                            <option value="fn">Fn</option>
+                            <option value="left_option" selected>Left Option</option><option value="right_option">Right Option</option>
+                            <option value="left_control">Left Control</option><option value="right_control">Right Control</option>
+                            <option value="left_command">Left Command</option><option value="right_command">Right Command</option>
+                            <option value="left_shift">Left Shift</option><option value="right_shift">Right Shift</option>
+                            <option value="custom">Custom key combination…</option>
+                        </select></div>
+                <div id="dictation-custom-hotkey-controls" class="hidden ok-gs-row"><span class="ok-setup-copy"><strong>Custom key combination</strong><small id="dictation-hotkey-capture-status" role="status" aria-live="polite" data-officekit-no-bug-report>Use a modifier with a key, or F13–F20 alone. Choose a chord that will not type text or trigger another app shortcut; macOS passes the keys through.</small></span><button type="button" id="dictation-hotkey-record" data-officekit-click="beginDictationHotkeyCapture()" class="btn btn-sm ok-row-action">Record shortcut</button></div>
+                <div class="ok-gs-row"><label for="dictation-spoken-language" class="ok-setup-copy"><strong>Spoken language</strong><small>Whisper models use it as a hint; the other models detect it</small></label><select id="dictation-spoken-language" data-officekit-change="selectDictationLanguage(this.value)" class="select select-sm ok-gs-select">
+                                <option value="auto">Auto-detect</option>
+                                <option value="ta">Tamil</option><option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option><option value="ml">Malayalam</option><option value="kn">Kannada</option><option value="bn">Bengali</option><option value="mr">Marathi</option><option value="gu">Gujarati</option><option value="ur">Urdu</option><option value="si">Sinhala</option><option value="ar">Arabic</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="id">Indonesian</option><option value="ms">Malay</option><option value="th">Thai</option>
+                            </select></div>
+                <div class="ok-gs-row"><label for="dictation-output-language" class="ok-setup-copy"><strong>Transcript output</strong><small id="dictation-output-language-note">English translation is available with Whisper Medium and Large v3.</small></label><select id="dictation-output-language" class="select select-sm ok-gs-select" aria-describedby="dictation-output-language-note">
+                                <option value="source">Transcribe only · keep spoken language</option>
+                                <option value="en">English · translate transcript</option>
+                            </select></div>
+                <div class="ok-dictation-about" role="group" aria-label="About this speech model"><select id="dictation-model-choice" hidden aria-hidden="true" tabindex="-1" class="select">
+                                <option value="parakeet_v3">Parakeet v3 · Multilingual</option>
+                                <option value="parakeet_v2">Parakeet v2 · English</option>
+                                <option value="qwen3_asr">Qwen3 ASR 0.6B · wider language coverage</option>
+                                <option value="whisper_tiny">Whisper Tiny · multilingual · 78 MB</option>
+                                <option value="whisper_base">Whisper Base · multilingual · 148 MB</option>
+                                <option value="whisper_small">Whisper Small · multilingual · 488 MB</option>
+                                <option value="whisper_medium">Whisper Medium · multilingual · 1.54 GB</option>
+                                <option value="whisper_large_v3">Whisper Large v3 · multilingual · 3.10 GB</option>
+                                <option value="whisper_large_v3_turbo">Whisper Large v3 Turbo · fast · 1.63 GB</option>
+                                <option value="whisper_large_v3_turbo_q5">Whisper Large v3 Turbo Quantized · 574 MB</option>
+                            </select><p id="dictation-model-support">25 European languages</p><p id="dictation-model-fit">Best for supported European languages. Does not cover Tamil or Hindi.</p><p id="dictation-model-footprint">About 460 MB on disk after setup · macOS 14+</p><p id="dictation-model-license">Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.</p></div>
+                <section id="dictation-model-library" class="hidden grid gap-1" aria-labelledby="dictation-model-library-heading">
+                                <div class="flex flex-wrap items-baseline justify-between gap-2"><h4 id="dictation-model-library-heading" class="text-sm font-semibold text-slate-800">Downloaded models</h4><span id="dictation-model-library-total" class="text-xs text-slate-500"></span></div>
+                                <p id="dictation-model-library-error" role="alert" aria-live="assertive" class="hidden mt-2 text-sm text-rose-700"></p>
+                                <button id="dictation-model-library-retry" type="button" data-officekit-click="refreshDictationModelInventory()" class="hidden btn btn-sm ok-row-action">Retry model list</button>
+                                <ul id="dictation-model-library-list" class="mt-2 divide-y divide-slate-100"></ul>
+                                <p class="mt-2 text-xs text-slate-500">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>
+                            </section>
+                <div id="dictation-events-recovery" class="hidden mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status" aria-live="polite">
+                        <span id="dictation-events-detail" class="min-w-0 flex-1">Dictation controls could not connect.</span>
+                        <button type="button" id="dictation-events-retry" data-officekit-click="retryNativeDictationEvents()" class="btn btn-sm ok-row-action">Retry connection</button>
+                    </div>
+              </section>
+              <dialog id="dictation-model-delete-dialog" class="modal officekit-download-dialog">
+                    <form method="dialog" class="modal-box space-y-4">
+                        <div><h2 class="text-slate-900">Remove downloaded model?</h2><p id="dictation-model-delete-copy" class="text-sm text-slate-600">This only removes the local model files. Saved transcripts will stay on this Mac.</p></div>
+                        <div class="modal-action"><button value="cancel" class="btn btn-outline">Keep model</button><button id="dictation-model-delete-confirm" type="button" class="btn btn-error">Remove model</button></div>
+                    </form>
+                </dialog>
+              <section id="dictation-smart-card" class="ok-gs-card ok-settings-card" aria-labelledby="dictation-smart-heading">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div><h2 id="dictation-smart-heading" class="text-lg font-bold text-slate-900">Smart dictation</h2><p class="mt-1 text-sm text-slate-600">Cleaner text without leaving your Mac. Nothing you say or type is sent anywhere or written to logs.</p></div>
+                        <span class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">Runs on this Mac</span>
+                    </div>
+                    <div class="mt-4 divide-y divide-slate-200">
+                        <div class="flex items-start justify-between gap-4 pb-3">
+                            <div class="min-w-0"><h3 id="dictation-smart-cleanup-title" class="text-sm font-semibold text-slate-900">Smart cleanup</h3><p id="dictation-smart-cleanup-hint" class="mt-1 text-sm text-slate-600">Removes “um” and false starts, applies corrections (“at 3, no, 4” becomes “at 4”) and fixes punctuation. Never adds new content. Your text is pasted even if cleanup fails. English only.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-smart-cleanup" class="toggle toggle-primary" aria-labelledby="dictation-smart-cleanup-title" aria-describedby="dictation-smart-cleanup-hint"></label>
+                        </div>
+                        <div class="flex items-start justify-between gap-4 py-3">
+                            <div class="min-w-0"><h3 id="dictation-fix-grammar-title" class="text-sm font-semibold text-slate-900">Fix grammar</h3><p id="dictation-fix-grammar-hint" class="mt-1 text-sm text-slate-600">Fixes clear mistakes such as “we was” → “we were” and “a apple” → “an apple” before pasting. Names, jargon, spelling and anything in your dictionary are left alone. Works offline on every Mac, and “How it was made” shows what changed.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-fix-grammar" class="toggle toggle-primary" aria-labelledby="dictation-fix-grammar-title" aria-describedby="dictation-fix-grammar-hint"></label>
+                        </div>
+                        <div class="flex items-start justify-between gap-4 py-3">
+                            <div class="min-w-0"><h3 id="dictation-app-context-title" class="text-sm font-semibold text-slate-900">Use the app you are typing in</h3><p id="dictation-app-context-hint" class="mt-1 text-sm text-slate-600">Uses the app name (for example Slack or Mail) to pick vocabulary. Password fields are never used.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-app-context" class="toggle toggle-primary" aria-labelledby="dictation-app-context-title" aria-describedby="dictation-app-context-hint"></label>
+                        </div>
+                        <div class="py-3">
+                            <div class="flex items-start justify-between gap-4">
+                                <div class="min-w-0"><h3 class="text-sm font-semibold text-slate-900"><span id="dictation-field-text-title">Use text around the cursor</span> <span id="dictation-field-text-state" aria-hidden="true" class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Off</span></h3><p id="dictation-field-text-hint" class="mt-1 text-sm text-slate-600">Lets on-device cleanup read a short piece of the text already in the field to spell names correctly. It has no effect until on-device cleanup is available. Off by default. The text is used for this dictation only and is not stored.</p></div>
+                                <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-field-text" class="toggle toggle-primary" aria-labelledby="dictation-field-text-title" aria-describedby="dictation-field-text-hint"></label>
+                            </div>
+                            <p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Needs Accessibility access, which dictation already uses. Password fields are always skipped.</p>
+                        </div>
+                        <div class="flex items-start justify-between gap-4 pt-3">
+                            <div class="min-w-0"><h3 id="dictation-faster-results-title" class="text-sm font-semibold text-slate-900">Faster results</h3><p id="dictation-faster-results-hint" class="mt-1 text-sm text-slate-600">Finalizes completed phrases while you are still speaking, so pasting is quicker after you release the key. Turn off if words go missing after pauses.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-faster-results" class="toggle toggle-primary" aria-labelledby="dictation-faster-results-title" aria-describedby="dictation-faster-results-hint"></label>
+                        </div>
+                    </div>
+                    <div id="dictation-troubleshooting" class="mt-4 border-t border-slate-200 pt-4">
+                        <h3 class="text-sm font-semibold text-slate-900">Troubleshooting</h3>
+                        <div class="mt-2 flex items-start justify-between gap-4">
+                            <div class="min-w-0"><h4 id="dictation-raw-audio-title" class="text-sm font-semibold text-slate-900">Keep raw audio for 24 hours</h4><p id="dictation-raw-audio-hint" class="mt-1 text-sm text-slate-600">Saves each dictation’s untouched microphone audio on this Mac. Never sent anywhere and never included in support or crash reports. Deleted automatically after 24 hours.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-raw-audio" class="toggle toggle-primary" aria-labelledby="dictation-raw-audio-title" aria-describedby="dictation-raw-audio-hint"></label>
+                        </div>
+                        <p id="dictation-raw-audio-status" class="mt-2 hidden flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700" role="status"><span id="dictation-raw-audio-summary"></span><span><button type="button" id="dictation-raw-audio-show" class="ok-text-link">Show in Finder</button> · <button type="button" id="dictation-raw-audio-clear" class="ok-text-link">Clear now</button></span></p>
+                    </div>
+                    <div id="dictation-app-modes" class="mt-4 border-t border-slate-200 pt-4">
+                        <h3 id="dictation-app-modes-title" class="text-sm font-semibold text-slate-900">Per app</h3>
+                        <p id="dictation-app-modes-hint" class="mt-1 text-sm text-slate-600">Apps you have dictated into. “Default” follows the switches above. Only the app name is kept, on this Mac.</p>
+                        <div class="mt-2 overflow-x-auto">
+                            <table id="dictation-app-modes-table" class="hidden w-full text-sm" aria-labelledby="dictation-app-modes-title">
+                                <thead><tr><th scope="col" class="py-1.5 pr-2 text-left font-semibold text-slate-600">App</th><th scope="col" class="py-1.5 pr-2 text-left font-semibold text-slate-600">Smart cleanup</th><th scope="col" class="py-1.5 text-left font-semibold text-slate-600">Fix grammar</th></tr></thead>
+                                <tbody id="dictation-app-modes-rows"></tbody>
+                            </table>
+                        </div>
+                        <p id="dictation-app-modes-empty" class="mt-2 rounded-lg border border-dashed border-slate-300 p-3 text-sm text-slate-600">No apps yet. Dictate into an app and it will appear here. Needs “Use the app you are typing in” to be on.</p>
+                    </div>
+                    <p id="dictation-smart-message" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600"></p>
+                </section>
+              <section id="dictation-dictionary-section" class="ok-gs-card ok-settings-card" aria-labelledby="dictionary-heading">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div><h2 id="dictionary-heading" class="text-lg font-bold text-slate-900">Personal dictionary</h2><p class="mt-1 text-sm text-slate-600">Saved on this Mac and applied to future transcripts.</p></div>
+                        <div class="flex flex-col items-end gap-1">
+                            <span id="dictation-dictionary-count" class="text-sm text-slate-500">0 of 256 terms</span>
+                            <div class="flex gap-3 text-sm">
+                                <button type="button" id="dictation-dictionary-import" data-officekit-click="chooseDictationDictionaryImport()" class="ok-text-link">Import…</button>
+                                <button type="button" id="dictation-dictionary-export" data-officekit-click="exportDictationDictionary()" class="ok-text-link">Export</button>
+                            </div>
+                            <input id="dictation-dictionary-import-file" type="file" accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/plain" class="sr-only" tabindex="-1" aria-label="Choose a dictionary file to import" data-officekit-change="importDictationDictionaryFile(event)">
+                        </div>
+                    </div>
+                    <form id="dictation-dictionary-form" class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]" data-officekit-submit="addDictationDictionaryEntry(event)">
+                        <div><label for="dictation-dictionary-replacement" class="mb-1 block text-sm font-medium text-slate-700">Word or phrase</label><input id="dictation-dictionary-replacement" autocomplete="off" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 input " required></div>
+                        <div><label for="dictation-dictionary-source" class="mb-1 block text-sm font-medium text-slate-700">Often misheard as <span class="font-normal text-slate-500">(optional, separate variants with commas)</span></label><input id="dictation-dictionary-source" maxlength="64" autocomplete="off" placeholder="Leave empty if unsure" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 input "></div>
+                        <button type="submit" class="min-h-11 self-end rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 btn btn-ghost">Add</button>
+                    </form>
+                    <p class="mt-2 text-xs text-slate-500">Paste several words at once, separated by commas. Several variants in “Often misheard as” are saved as separate entries for the same word. Words with nothing in “Often misheard as” are listened for and fixed when something close is heard.</p>
+                    <ul id="dictation-dictionary-list" class="mt-3 space-y-2" aria-label="Personal dictionary entries"></ul>
+                    <div id="dictation-suggestions" class="hidden mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4" role="region" aria-labelledby="dictation-suggestions-heading">
+                        <div class="flex flex-wrap items-center justify-between gap-2"><h3 id="dictation-suggestions-heading" class="text-sm font-bold text-slate-900">Suggested from your edits</h3><span id="dictation-suggestions-count" class="text-xs text-slate-600"></span></div>
+                        <p class="mt-1 text-sm text-slate-600">You corrected these in recent transcripts. Add only the ones you want. Suggestions stay on this Mac.</p>
+                        <ul id="dictation-suggestions-list" class="mt-3 space-y-2" aria-label="Suggested dictionary terms"></ul>
+                    </div>
+                    <p id="dictation-dictionary-message" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600"></p>
+                </section>
+              <section id="speech-coach-settings" class="ok-gs-card ok-settings-card" aria-labelledby="speech-coach-settings-heading">
+                <div class="ok-gs-head"><h2 id="speech-coach-settings-heading">Speech Coach</h2></div>
+                <label class="ok-gs-row" for="speech-coach-enabled"><span class="ok-setup-copy"><strong>Pace and filler cues while you speak</strong><small>Live cues in every app. Only the numbers are kept, never the audio.</small></span><input id="speech-coach-enabled" type="checkbox" class="toggle" aria-label="Enable Speech Coach"></label>
+                <div class="ok-gs-row"><label for="speech-coach-context" class="ok-setup-copy"><strong>Practice context</strong><small>The Speech Coach overview compares sessions in this context</small></label><select id="speech-coach-context" class="select select-sm ok-gs-select"><option value="casual">Casual conversation</option><option value="practice">Solo practice</option><option value="presentation">Presentation</option><option value="interview">Interview</option><option value="dictation">Dictation</option></select></div>
+                <div class="ok-gs-row"><label for="speech-coach-focus" class="ok-setup-copy"><strong>Next-session focus</strong></label><select id="speech-coach-focus" class="select select-sm ok-gs-select"><option value="pace">Speaking pace</option><option value="fillers">Filler words</option><option value="pauses">Pauses between points</option><option value="grammar">Grammar suggestions</option><option value="vocabulary">Vocabulary suggestions</option></select></div>
+                <div class="ok-gs-row"><label for="speech-coach-pace-zone" class="ok-setup-copy"><strong>Pace zone · WPM</strong><small>Words per minute that count as in range</small></label><select id="speech-coach-pace-zone" class="select select-sm ok-gs-select"><option value="90-130">90–130</option><option value="100-150">100–150</option><option value="110-160">110–160</option><option value="120-170">120–170</option><option value="130-180">130–180</option><option value="140-190">140–190</option><option value="150-200">150–200</option></select></div>
+                <div class="ok-gs-row"><label for="speech-coach-placement" class="ok-setup-copy"><strong>HUD position</strong></label><select id="speech-coach-placement" class="select select-sm ok-gs-select"><option value="top_center">Top center</option><option value="top_left">Top left</option><option value="top_right">Top right</option><option value="bottom_center">Bottom center</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option></select></div>
+                <label class="ok-gs-row" for="speech-coach-overlay-visible"><span class="ok-setup-copy"><strong>Show HUD</strong><small>The small cue window while you speak</small></span><input id="speech-coach-overlay-visible" type="checkbox" class="toggle" checked aria-label="Show Speech Coach HUD"></label>
+              </section>
+              <section id="dictation-history-settings" class="ok-gs-card ok-settings-card dictation-history-retention" aria-labelledby="dictation-history-settings-heading">
+                <div class="ok-gs-head"><h2 id="dictation-history-settings-heading">Transcript history</h2></div>
+                <label id="dictation-history-toggle-hitarea" class="ok-gs-row" for="dictation-history-auto-clear"><span class="ok-setup-copy"><strong>Automatically clear old transcripts</strong><small>History stays on this Mac. Automatic cleanup is off until you enable it.</small></span><input type="checkbox" id="dictation-history-auto-clear" class="toggle"></label>
+                <div class="ok-gs-row"><label class="ok-setup-copy dictation-history-days-label" for="dictation-history-retention-days"><strong>Keep for</strong><small class="dictation-history-retention-note">When enabled, transcripts older than this are deleted automatically. You can still remove any transcript sooner.</small></label><select id="dictation-history-retention-days" class="select select-sm ok-gs-select" disabled><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></div>
+              </section>
             </div>
             <div class="ok-settings-pane" data-settings-pane="windows" role="region" aria-label="Windows &amp; desktops" hidden>
               <section id="windows-settings" class="ok-gs-card ok-settings-card" aria-labelledby="windows-settings-heading"><div class="ok-gs-head"><h2 id="windows-settings-heading">Windows &amp; desktops</h2></div><p class="ok-setup-fine">Window layouts and Desktops are available in the OfficeKit desktop app.</p></section>
@@ -2942,394 +3086,134 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         <!-- ========================================== -->
         <!-- TAB: DICTATE & LOCAL MEETING NOTES -->
         <!-- ========================================== -->
-        <section id="tab-dictate" class="hidden space-y-6">
-            <div class="max-w-5xl mx-auto space-y-2">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Audio &amp; Dictation</p>
-                <h1 id="audio-tool-title" class="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Voice Transcription</h1>
-                <p id="audio-tool-description" class="max-w-3xl text-base text-slate-600">Transcribe speech with a shared on-device model. Audio and transcripts stay on this Mac.</p>
-                <div class="flex flex-wrap gap-2" role="tablist" aria-label="Audio tools">
-                    <button type="button" role="tab" aria-selected="true" data-audio-tool-tab="voice" data-officekit-click="setAudioToolView('voice')" class="min-h-10 rounded-lg border border-indigo-600 bg-indigo-50 dark:bg-indigo-500/20 dark:border-indigo-500 dark:text-indigo-300 px-4 text-sm font-semibold text-indigo-800 btn btn-outline">Voice Transcription</button>
-                    <button type="button" role="tab" aria-selected="false" data-audio-tool-tab="meeting" data-officekit-click="setAudioToolView('meeting')" class="min-h-10 rounded-lg border border-slate-300 dark:border-white/10 dark:text-slate-300 px-4 text-sm font-semibold text-slate-700 btn btn-outline">Meeting Notes</button>
-                </div>
-            </div>
-
-            <div class="officekit-section-layout max-w-5xl mx-auto">
-                <nav class="officekit-section-nav" aria-label="Voice transcription sections" data-section-nav data-audio-view="voice">
-                    <p class="officekit-section-nav__title">On this screen</p>
-                    <a href="#dictation-ready-heading" aria-current="true">Dictation<small>Shortcut and model</small></a>
-                    <a href="#dictation-smart-heading">Smart dictation<small>Cleanup and context</small></a>
-                    <a href="#speech-coach-notes-heading">Speech Coach<small>Pace and filler cues</small></a>
-                    <a href="#transcript-heading">Meetings and files<small>Record or transcribe</small></a>
-                    <a href="#dictation-history-heading">Recent transcripts<small>Saved on this Mac</small></a>
-                </nav>
-            <div class="officekit-section-body space-y-5">
-                <section data-audio-view="voice" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="dictation-ready-heading">
-                    <div data-audio-view="voice" class="flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                            <h2 id="dictation-ready-heading" class="text-lg font-bold text-slate-900">Hold your chosen key to dictate anywhere</h2>
-                            <p class="mt-1 max-w-2xl text-sm text-slate-600">Choose an open speech model for on-device dictation. Audio is never uploaded.</p>
-                        </div>
-                        <span id="dictation-hotkey-status" role="status" aria-live="polite" class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">Shortcut is off</span>
-                    </div>
-                    <div data-audio-view="voice" class="mt-4 max-w-sm">
-                        <label for="dictation-hotkey-choice" class="block text-sm font-semibold text-slate-700">Push-to-talk key</label>
-                        <select id="dictation-hotkey-choice" data-officekit-change="configureDictationHotkey(this.value)" class="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 select ">
-                            <option value="fn">Fn</option>
-                            <option value="left_option" selected>Left Option</option><option value="right_option">Right Option</option>
-                            <option value="left_control">Left Control</option><option value="right_control">Right Control</option>
-                            <option value="left_command">Left Command</option><option value="right_command">Right Command</option>
-                            <option value="left_shift">Left Shift</option><option value="right_shift">Right Shift</option>
-                            <option value="custom">Custom key combination…</option>
-                        </select>
-                        <p class="mt-1 text-xs text-slate-500">Saved on this Mac. Left Option is the default because Fn events vary by keyboard. Change it here any time.</p>
-                        <div id="dictation-custom-hotkey-controls" class="hidden mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <button type="button" id="dictation-hotkey-record" data-officekit-click="beginDictationHotkeyCapture()" class="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 btn btn-outline">Record shortcut</button>
-                            <p id="dictation-hotkey-capture-status" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600" data-officekit-no-bug-report>Use a modifier with a key, or F13–F20 alone. Choose a chord that will not type text or trigger another app shortcut; macOS passes the keys through.</p>
-                        </div>
-                    </div>
-                    <div data-audio-view="voice" class="mt-4 flex flex-wrap items-center gap-3">
-                        <button type="button" id="dictation-hotkey-toggle" data-officekit-click="toggleDictationHotkey()" class="min-h-11 rounded-lg bg-indigo-700 px-4 py-2 font-semibold text-white hover:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 btn btn-ghost">Enable Left Option shortcut</button>
-                        <span id="recording-status" role="status" aria-live="polite" class="text-sm text-slate-600">Set up the model and permissions to begin.</span>
-                    </div>
-                    <div data-access-banner="microphone" data-access-text="Speech to text and Speech Coach cannot hear you without it." class="mt-5" hidden></div>
-                    <div id="dictation-setup-grid" class="mt-5 grid gap-3 md:grid-cols-2">
-                        <div class="rounded-xl border border-slate-200 p-4 md:col-span-2">
-                            <h3 class="font-semibold text-slate-900">Speech model</h3>
-                            <label id="dictation-model-picker-label" for="dictation-model-trigger" class="mt-3 block text-sm font-medium text-slate-700">Open-source model</label>
-                            <select id="dictation-model-choice" aria-hidden="true" tabindex="-1" class="sr-only select ">
-                                <option value="parakeet_v3">Parakeet v3 · Multilingual</option>
-                                <option value="parakeet_v2">Parakeet v2 · English</option>
-                                <option value="qwen3_asr">Qwen3 ASR 0.6B · wider language coverage</option>
-                                <option value="whisper_tiny">Whisper Tiny · multilingual · 78 MB</option>
-                                <option value="whisper_base">Whisper Base · multilingual · 148 MB</option>
-                                <option value="whisper_small">Whisper Small · multilingual · 488 MB</option>
-                                <option value="whisper_medium">Whisper Medium · multilingual · 1.54 GB</option>
-                                <option value="whisper_large_v3">Whisper Large v3 · multilingual · 3.10 GB</option>
-                                <option value="whisper_large_v3_turbo">Whisper Large v3 Turbo · fast · 1.63 GB</option>
-                                <option value="whisper_large_v3_turbo_q5">Whisper Large v3 Turbo Quantized · 574 MB</option>
-                            </select>
-                            <div class="relative mt-2">
-                                <button type="button" id="dictation-model-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="dictation-model-options" class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-slate-400 bg-white px-3 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-600 btn btn-outline">
-                                    <span id="dictation-model-trigger-label" class="min-w-0 truncate">Parakeet v3 · Multilingual</span><i class="fa-solid fa-chevron-down shrink-0 text-xs text-slate-600" aria-hidden="true"></i>
-                                </button>
-                                <div id="dictation-model-options" role="listbox" aria-labelledby="dictation-model-picker-label" class="absolute left-0 right-0 top-full z-30 mt-1 hidden max-h-80 overflow-y-auto rounded-lg border border-slate-400 shadow-xl" style="background-color:#ffffff">
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="parakeet_v3" data-speed="9.9" data-accuracy="9.4" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Parakeet v3</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>494 MB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">9.9</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">9.4</b></span></span>
-                                        <span data-dictation-status="parakeet_v3" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="parakeet_v2" data-speed="9.9" data-accuracy="9.4" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Parakeet v2</span> <span class="text-xs text-slate-500"><span data-dictation-tag>English</span> · <span data-dictation-tag>474 MB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">9.9</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">9.4</b></span></span>
-                                        <span data-dictation-status="parakeet_v2" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="qwen3_asr" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Qwen3 ASR 0.6B</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed —</span><span>Accuracy —</span></span>
-                                        <span data-dictation-status="qwen3_asr" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_tiny" data-speed="9.5" data-accuracy="6" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Tiny</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>78 MB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">9.5</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">6.0</b></span></span>
-                                        <span data-dictation-status="whisper_tiny" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_base" data-speed="8.5" data-accuracy="7.2" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Base</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>148 MB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">8.5</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">7.2</b></span></span>
-                                        <span data-dictation-status="whisper_base" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_small" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Small</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>488 MB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed —</span><span>Accuracy —</span></span>
-                                        <span data-dictation-status="whisper_small" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_medium" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Medium</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>1.54 GB</span> · <span data-dictation-tag>Translates to English</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed —</span><span>Accuracy —</span></span>
-                                        <span data-dictation-status="whisper_medium" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_large_v3" data-speed="3" data-accuracy="9.5" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Large v3</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>3.10 GB</span> · <span data-dictation-tag>Translates to English</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">3.0</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">9.5</b></span></span>
-                                        <span data-dictation-status="whisper_large_v3" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_large_v3_turbo" data-speed="7.5" data-accuracy="9.4" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50 border-b border-slate-100" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Large v3 Turbo</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>Fast</span> · <span data-dictation-tag>1.63 GB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">7.5</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">9.4</b></span></span>
-                                        <span data-dictation-status="whisper_large_v3_turbo" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                    <button type="button" role="option" aria-selected="false" data-dictation-model-option="whisper_large_v3_turbo_q5" data-speed="7.5" data-accuracy="9.4" class="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 aria-selected:bg-indigo-50" style="background-color:#ffffff">
-                                        <span class="min-w-0 flex-1 truncate"><span class="font-semibold">Whisper Large v3 Turbo Quantized</span> <span class="text-xs text-slate-500"><span data-dictation-tag>Multilingual</span> · <span data-dictation-tag>Fast</span> · <span data-dictation-tag>574 MB</span></span></span>
-                                        <span class="grid shrink-0 items-center gap-x-3 text-right text-[11px] text-slate-500 whitespace-nowrap" style="grid-template-columns:58px 74px"><span>Speed <b data-dictation-rating="speed" class="font-semibold text-slate-800">7.5</b></span><span>Accuracy <b data-dictation-rating="accuracy" class="font-semibold text-slate-800">9.4</b></span></span>
-                                        <span data-dictation-status="whisper_large_v3_turbo_q5" class="w-24 shrink-0 text-right text-[11px] text-slate-500 whitespace-nowrap">Not downloaded</span>
-                                    </button>
-                                </div>
-                                <p class="mt-1 text-xs text-slate-500">Ratings are reference scores for comparison, not measured on this Mac. “—” means no score is available for that model.</p>
-                            </div>
-                            <div class="mt-4 grid gap-3 sm:grid-cols-2">
-                            <div>
-                            <label for="dictation-spoken-language" class="block text-sm font-medium text-slate-700">Spoken language</label>
-                            <select id="dictation-spoken-language" data-officekit-change="selectDictationLanguage(this.value)" class="mt-2 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 select ">
-                                <option value="auto">Auto-detect</option>
-                                <option value="ta">Tamil</option><option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option><option value="ml">Malayalam</option><option value="kn">Kannada</option><option value="bn">Bengali</option><option value="mr">Marathi</option><option value="gu">Gujarati</option><option value="ur">Urdu</option><option value="si">Sinhala</option><option value="ar">Arabic</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="pt">Portuguese</option><option value="ru">Russian</option><option value="id">Indonesian</option><option value="ms">Malay</option><option value="th">Thai</option>
-                            </select>
-                            </div><div>
-                            <label for="dictation-output-language" class="block text-sm font-medium text-slate-700">Transcript output</label>
-                            <select id="dictation-output-language" class="mt-2 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 select " aria-describedby="dictation-output-language-note">
-                                <option value="source">Transcribe only · keep spoken language</option>
-                                <option value="en">English · translate transcript</option>
-                            </select>
-                            <p id="dictation-output-language-note" class="mt-1 text-xs text-slate-500">English translation is available with Whisper Medium and Large v3.</p>
-                            </div></div>
-                            <p id="dictation-model-support" class="mt-1 text-xs text-slate-500">25 European languages</p>
-                            <p id="dictation-model-fit" class="mt-1 text-sm text-slate-600">Best for supported European languages. Does not cover Tamil or Hindi.</p>
-                            <p id="dictation-model-footprint" class="mt-1 text-xs text-slate-500">About 460 MB on disk after setup · macOS 14+</p>
-                            <p id="dictation-model-license" class="mt-1 text-xs text-slate-500">Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.</p>
-                            <p id="dictation-model-status" role="status" class="mt-1 min-h-10 text-sm text-slate-600">Checking local model…</p>
-                            <button type="button" id="dictation-model-download" data-inline-action data-officekit-click="prepareDictationModel()" class="mt-3 min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 btn btn-ghost">Download model</button>
-                            <div id="dictation-model-progress" class="hidden mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3" role="status" aria-live="polite">
-                                <div class="flex items-center justify-between gap-3 text-xs font-semibold text-slate-700"><span id="dictation-model-progress-label">Preparing model…</span><span id="dictation-model-progress-value"></span></div>
+        <!-- Audio tools (approved mock voice-transcription-revamp, 2026-12-04): Voice Transcription, Meeting Notes and Speech Coach
+             share this page shell; assets/officekit-audio-tools.js switches the tool. Setup is in Settings › Dictation. -->
+        <section id="tab-dictate" class="hidden ok-audio" data-audio-tool-view="voice" data-audio-panel="record" aria-labelledby="audio-tool-title">
+            <header class="ok-audio-head">
+                <p class="ok-audio-eyebrow">Audio</p>
+                <h1 id="audio-tool-title">Voice Transcription</h1>
+                <p id="audio-tool-description">Turn speech into text on this Mac. Audio is never uploaded.</p>
+            </header>
+            <p id="audio-ready" class="ok-audio-ready" data-tone="off" role="status" aria-live="polite"><span class="ok-audio-dot" aria-hidden="true"></span><span id="audio-ready-text">Checking speech setup…</span><a href="#" id="audio-ready-link" class="ok-text-link">Dictation settings</a></p>
+            <div id="audio-panel-tabs" class="ok-segmented ok-audio-tabs" role="tablist" aria-label="Voice Transcription"></div>
+            <div class="ok-audio-work">
+                <div id="audio-setup" class="ok-audio-setup" hidden>
+                    <p id="audio-setup-title">Steps before you can record</p>
+                    <ol class="ok-audio-check">
+                        <li data-audio-step="model"><span class="ok-audio-n" aria-hidden="true">1</span><span class="ok-audio-t">Download a speech model<small id="dictation-model-status" role="status">Checking local model…</small></span><button type="button" id="dictation-model-download" data-inline-action data-officekit-click="prepareDictationModel()" class="btn btn-sm ok-row-action">Download</button>
+                            <div id="dictation-model-progress" class="hidden ok-audio-progress" role="status" aria-live="polite">
+                                <div class="flex items-center justify-between gap-3 text-xs font-semibold"><span id="dictation-model-progress-label">Preparing model…</span><span id="dictation-model-progress-value"></span></div>
                                 <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100"><div id="dictation-model-progress-bar" class="h-full w-0 rounded-full bg-indigo-600 transition-[width]" style="width:0%"></div></div>
-                                <p id="dictation-model-progress-detail" class="mt-1 text-xs text-slate-500"></p>
+                                <p id="dictation-model-progress-detail" class="mt-1 text-xs"></p>
                             </div>
-                            <section id="dictation-model-library" class="hidden mt-5 border-t border-slate-200 pt-4" aria-labelledby="dictation-model-library-heading">
-                                <div class="flex flex-wrap items-baseline justify-between gap-2"><h4 id="dictation-model-library-heading" class="text-sm font-semibold text-slate-800">Downloaded models</h4><span id="dictation-model-library-total" class="text-xs text-slate-500"></span></div>
-                                <p id="dictation-model-library-error" role="alert" aria-live="assertive" class="hidden mt-2 text-sm text-rose-700"></p>
-                                <button id="dictation-model-library-retry" type="button" data-officekit-click="refreshDictationModelInventory()" class="hidden mt-2 min-h-8 rounded-md border border-slate-300 px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 btn btn-ghost">Retry model list</button>
-                                <ul id="dictation-model-library-list" class="mt-2 divide-y divide-slate-100"></ul>
-                                <p class="mt-2 text-xs text-slate-500">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>
-                            </section>
-                        </div>
-                        <div class="rounded-xl border border-slate-200 p-4">
-                            <h3 class="font-semibold text-slate-900">Microphone</h3>
-                            <p id="dictation-microphone-status" role="status" class="mt-1 min-h-10 text-sm text-slate-600">Checking permission…</p>
-                            <button type="button" id="dictation-microphone-request" data-officekit-click="requestDictationMicrophone()" class="mt-3 min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 btn btn-ghost">Allow microphone</button>
-                        </div>
-                        <div class="rounded-xl border border-slate-200 p-4">
-                            <h3 class="font-semibold text-slate-900">Accessibility</h3>
-                            <p id="dictation-accessibility-status" role="status" class="mt-1 min-h-10 text-sm text-slate-600">Checking permission…</p>
-                            <button type="button" id="dictation-accessibility-request" data-officekit-click="requestDictationAccessibility()" class="mt-3 min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 btn btn-ghost">Set up shortcut</button>
-                        </div>
-                    </div>
-                    <div id="dictation-events-recovery" class="hidden mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status" aria-live="polite">
-                        <span id="dictation-events-detail" class="min-w-0 flex-1">Dictation controls could not connect.</span>
-                        <button type="button" id="dictation-events-retry" data-officekit-click="retryNativeDictationEvents()" class="min-h-9 rounded-lg border border-amber-300 bg-white px-3 font-semibold hover:bg-amber-100 btn btn-outline">Retry connection</button>
-                    </div>
-                </section>
-
-                <dialog id="dictation-model-delete-dialog" class="modal officekit-download-dialog">
-                    <form method="dialog" class="modal-box space-y-4">
-                        <div><h2 class="text-slate-900">Remove downloaded model?</h2><p id="dictation-model-delete-copy" class="text-sm text-slate-600">This only removes the local model files. Saved transcripts will stay on this Mac.</p></div>
-                        <div class="modal-action"><button value="cancel" class="btn btn-outline">Keep model</button><button id="dictation-model-delete-confirm" type="button" class="btn btn-error">Remove model</button></div>
-                    </form>
-                </dialog>
-
-                <section data-audio-view="voice" id="dictation-smart-card" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="dictation-smart-heading">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div><h2 id="dictation-smart-heading" class="text-lg font-bold text-slate-900">Smart dictation</h2><p class="mt-1 text-sm text-slate-600">Cleaner text without leaving your Mac. Nothing you say or type is sent anywhere or written to logs.</p></div>
-                        <span class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">Runs on this Mac</span>
-                    </div>
-                    <div class="mt-4 divide-y divide-slate-200">
-                        <div class="flex items-start justify-between gap-4 pb-3">
-                            <div class="min-w-0"><h3 id="dictation-smart-cleanup-title" class="text-sm font-semibold text-slate-900">Smart cleanup</h3><p id="dictation-smart-cleanup-hint" class="mt-1 text-sm text-slate-600">Removes “um” and false starts, applies corrections (“at 3, no, 4” becomes “at 4”) and fixes punctuation. Never adds new content. Your text is pasted even if cleanup fails. English only.</p></div>
-                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-smart-cleanup" class="toggle toggle-primary" aria-labelledby="dictation-smart-cleanup-title" aria-describedby="dictation-smart-cleanup-hint"></label>
-                        </div>
-                        <div class="flex items-start justify-between gap-4 py-3">
-                            <div class="min-w-0"><h3 id="dictation-fix-grammar-title" class="text-sm font-semibold text-slate-900">Fix grammar</h3><p id="dictation-fix-grammar-hint" class="mt-1 text-sm text-slate-600">Fixes clear mistakes such as “we was” → “we were” and “a apple” → “an apple” before pasting. Names, jargon, spelling and anything in your dictionary are left alone. Works offline on every Mac, and “How it was made” shows what changed.</p></div>
-                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-fix-grammar" class="toggle toggle-primary" aria-labelledby="dictation-fix-grammar-title" aria-describedby="dictation-fix-grammar-hint"></label>
-                        </div>
-                        <div class="flex items-start justify-between gap-4 py-3">
-                            <div class="min-w-0"><h3 id="dictation-app-context-title" class="text-sm font-semibold text-slate-900">Use the app you are typing in</h3><p id="dictation-app-context-hint" class="mt-1 text-sm text-slate-600">Uses the app name (for example Slack or Mail) to pick vocabulary. Password fields are never used.</p></div>
-                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-app-context" class="toggle toggle-primary" aria-labelledby="dictation-app-context-title" aria-describedby="dictation-app-context-hint"></label>
-                        </div>
-                        <div class="py-3">
-                            <div class="flex items-start justify-between gap-4">
-                                <div class="min-w-0"><h3 class="text-sm font-semibold text-slate-900"><span id="dictation-field-text-title">Use text around the cursor</span> <span id="dictation-field-text-state" aria-hidden="true" class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Off</span></h3><p id="dictation-field-text-hint" class="mt-1 text-sm text-slate-600">Lets on-device cleanup read a short piece of the text already in the field to spell names correctly. It has no effect until on-device cleanup is available. Off by default. The text is used for this dictation only and is not stored.</p></div>
-                                <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-field-text" class="toggle toggle-primary" aria-labelledby="dictation-field-text-title" aria-describedby="dictation-field-text-hint"></label>
-                            </div>
-                            <p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Needs Accessibility access, which dictation already uses. Password fields are always skipped.</p>
-                        </div>
-                        <div class="flex items-start justify-between gap-4 pt-3">
-                            <div class="min-w-0"><h3 id="dictation-faster-results-title" class="text-sm font-semibold text-slate-900">Faster results</h3><p id="dictation-faster-results-hint" class="mt-1 text-sm text-slate-600">Finalizes completed phrases while you are still speaking, so pasting is quicker after you release the key. Turn off if words go missing after pauses.</p></div>
-                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-faster-results" class="toggle toggle-primary" aria-labelledby="dictation-faster-results-title" aria-describedby="dictation-faster-results-hint"></label>
-                        </div>
-                    </div>
-                    <div id="dictation-troubleshooting" class="mt-4 border-t border-slate-200 pt-4">
-                        <h3 class="text-sm font-semibold text-slate-900">Troubleshooting</h3>
-                        <div class="mt-2 flex items-start justify-between gap-4">
-                            <div class="min-w-0"><h4 id="dictation-raw-audio-title" class="text-sm font-semibold text-slate-900">Keep raw audio for 24 hours</h4><p id="dictation-raw-audio-hint" class="mt-1 text-sm text-slate-600">Saves each dictation’s untouched microphone audio on this Mac. Never sent anywhere and never included in support or crash reports. Deleted automatically after 24 hours.</p></div>
-                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-raw-audio" class="toggle toggle-primary" aria-labelledby="dictation-raw-audio-title" aria-describedby="dictation-raw-audio-hint"></label>
-                        </div>
-                        <p id="dictation-raw-audio-status" class="mt-2 hidden flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700" role="status"><span id="dictation-raw-audio-summary"></span><span><button type="button" id="dictation-raw-audio-show" class="ok-text-link">Show in Finder</button> · <button type="button" id="dictation-raw-audio-clear" class="ok-text-link">Clear now</button></span></p>
-                    </div>
-                    <div id="dictation-app-modes" class="mt-4 border-t border-slate-200 pt-4">
-                        <h3 id="dictation-app-modes-title" class="text-sm font-semibold text-slate-900">Per app</h3>
-                        <p id="dictation-app-modes-hint" class="mt-1 text-sm text-slate-600">Apps you have dictated into. “Default” follows the switches above. Only the app name is kept, on this Mac.</p>
-                        <div class="mt-2 overflow-x-auto">
-                            <table id="dictation-app-modes-table" class="hidden w-full text-sm" aria-labelledby="dictation-app-modes-title">
-                                <thead><tr><th scope="col" class="py-1.5 pr-2 text-left font-semibold text-slate-600">App</th><th scope="col" class="py-1.5 pr-2 text-left font-semibold text-slate-600">Smart cleanup</th><th scope="col" class="py-1.5 text-left font-semibold text-slate-600">Fix grammar</th></tr></thead>
-                                <tbody id="dictation-app-modes-rows"></tbody>
-                            </table>
-                        </div>
-                        <p id="dictation-app-modes-empty" class="mt-2 rounded-lg border border-dashed border-slate-300 p-3 text-sm text-slate-600">No apps yet. Dictate into an app and it will appear here. Needs “Use the app you are typing in” to be on.</p>
-                    </div>
-                    <p id="dictation-smart-message" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600"></p>
-                </section>
-
-                <section data-audio-view="voice" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="dictionary-heading">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div><h2 id="dictionary-heading" class="text-lg font-bold text-slate-900">Personal dictionary</h2><p class="mt-1 text-sm text-slate-600">Saved on this Mac and applied to future transcripts.</p></div>
-                        <div class="flex flex-col items-end gap-1">
-                            <span id="dictation-dictionary-count" class="text-sm text-slate-500">0 of 256 terms</span>
-                            <div class="flex gap-3 text-sm">
-                                <button type="button" id="dictation-dictionary-import" data-officekit-click="chooseDictationDictionaryImport()" class="ok-text-link">Import…</button>
-                                <button type="button" id="dictation-dictionary-export" data-officekit-click="exportDictationDictionary()" class="ok-text-link">Export</button>
-                            </div>
-                            <input id="dictation-dictionary-import-file" type="file" accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/plain" class="sr-only" tabindex="-1" aria-label="Choose a dictionary file to import" data-officekit-change="importDictationDictionaryFile(event)">
-                        </div>
-                    </div>
-                    <form id="dictation-dictionary-form" class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]" data-officekit-submit="addDictationDictionaryEntry(event)">
-                        <div><label for="dictation-dictionary-replacement" class="mb-1 block text-sm font-medium text-slate-700">Word or phrase</label><input id="dictation-dictionary-replacement" autocomplete="off" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 input " required></div>
-                        <div><label for="dictation-dictionary-source" class="mb-1 block text-sm font-medium text-slate-700">Often misheard as <span class="font-normal text-slate-500">(optional, separate variants with commas)</span></label><input id="dictation-dictionary-source" maxlength="64" autocomplete="off" placeholder="Leave empty if unsure" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 input "></div>
-                        <button type="submit" class="min-h-11 self-end rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 btn btn-ghost">Add</button>
-                    </form>
-                    <p class="mt-2 text-xs text-slate-500">Paste several words at once, separated by commas. Several variants in “Often misheard as” are saved as separate entries for the same word. Words with nothing in “Often misheard as” are listened for and fixed when something close is heard.</p>
-                    <ul id="dictation-dictionary-list" class="mt-3 space-y-2" aria-label="Personal dictionary entries"></ul>
-                    <div id="dictation-suggestions" class="hidden mt-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4" role="region" aria-labelledby="dictation-suggestions-heading">
-                        <div class="flex flex-wrap items-center justify-between gap-2"><h3 id="dictation-suggestions-heading" class="text-sm font-bold text-slate-900">Suggested from your edits</h3><span id="dictation-suggestions-count" class="text-xs text-slate-600"></span></div>
-                        <p class="mt-1 text-sm text-slate-600">You corrected these in recent transcripts. Add only the ones you want. Suggestions stay on this Mac.</p>
-                        <ul id="dictation-suggestions-list" class="mt-3 space-y-2" aria-label="Suggested dictionary terms"></ul>
-                    </div>
-                    <p id="dictation-dictionary-message" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600"></p>
-                </section>
-
-                <section id="dictation-editor-section" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="transcript-heading">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div><h2 id="transcript-heading" class="text-lg font-bold text-slate-900">Transcript and meeting notes</h2><p class="mt-1 text-sm text-slate-600">Pasted transcripts can also be edited here before you generate notes.</p></div>
-                        <span id="dictation-word-count" class="text-sm text-slate-500">0 words</span>
-                    </div>
-
-                    <p data-audio-view="meeting" id="meeting-notes-local-hint" class="mt-4 text-xs text-slate-500">Audio stays on this Mac. Review the transcript before generating heuristic meeting notes.</p>
-
-                    <div id="meeting-recorder-card" data-audio-view="meeting" class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                        <div class="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <h3 class="text-sm font-bold text-slate-900">Whole Meeting Recorder</h3>
-                                <p class="text-xs text-slate-500">Record a continuous meeting session with rolling live transcription.</p>
-                            </div>
-                            <span id="meeting-record-status" role="status" aria-live="polite" class="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200">Recorder idle</span>
-                        </div>
-                        <div class="mt-3 flex flex-wrap items-center gap-3">
-                            <button type="button" id="meeting-record-toggle" data-officekit-click="toggleMeetingRecording()" class="inline-flex min-h-10 items-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500 btn btn-error">
-                                <i id="meeting-record-icon" class="fa-solid fa-circle text-xs mr-2 text-white"></i><span id="meeting-record-btn-text">Start meeting recording</span>
-                            </button>
-                            <div class="flex items-center gap-2">
-                                <label for="meeting-audio-source" class="text-xs font-semibold text-slate-700">Audio source:</label>
-                                <select id="meeting-audio-source" data-officekit-change="handleMeetingAudioSourceChange(this.value)" class="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 select ">
-                                    <option value="microphone">Microphone only</option>
-                                    <option value="dual">Microphone + Meeting audio (Zoom/Meet)</option>
-                                </select>
-                            </div>
-                            <span id="meeting-timer" class="font-mono text-xs font-bold text-slate-600">00:00:00</span>
-                        </div>
-                        <p id="meeting-record-error" role="alert" class="hidden mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"></p>
-                        <p id="meeting-system-audio-note" class="hidden mt-2 text-xs text-amber-800 bg-amber-50 rounded-lg p-2 border border-amber-200">
-                            Dual audio recording requires macOS Screen &amp; System Audio Recording access to capture meeting participants.
-                            <button type="button" id="meeting-system-audio-perm-btn" data-officekit-click="requestMeetingSystemAudioPermission()" class="ml-2 font-semibold underline btn btn-ghost">Grant access</button>
-                        </p>
-                    </div>
-
-                    <section data-audio-view="meeting" class="mt-4 rounded-xl border border-slate-200 bg-white p-4" aria-labelledby="dictation-live-heading">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div><h3 id="dictation-live-heading" class="text-sm font-bold text-slate-900">Live transcript</h3><p class="text-xs text-slate-500">Meeting recording updates after each recognized segment. Push-to-talk previews words while you speak; final text is pasted on release.</p></div>
-                            <span class="text-xs font-medium text-slate-500">Saved on this Mac</span>
-                        </div>
-                        <p id="dictation-live-transcript" role="status" aria-live="polite" aria-atomic="false" class="mt-3 min-h-12 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-sm leading-6 text-slate-800">Waiting for speech…</p>
-                    </section>
-
-                    <div id="dictation-audio-file-card" class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                        <div class="flex flex-wrap items-center justify-between gap-3">
-                            <div><h3 class="text-sm font-bold text-slate-900">Transcribe an audio file</h3><p class="mt-1 text-xs text-slate-600">Choose a WAV, MP3, or M4A file. It is decoded and processed on this Mac (up to 64 MiB and five minutes).</p></div>
-                            <div class="flex flex-wrap gap-2"><button type="button" id="dictation-audio-file-button" data-officekit-click="transcribeDictationAudioFile()" class="min-h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100 btn btn-outline">Choose audio file</button><button type="button" id="dictation-audio-media-button" class="ok-text-link self-center text-sm">Optimize audio copy</button></div>
-                        </div>
-                        <p id="dictation-audio-file-status" class="mt-2 text-sm text-slate-600" role="status" aria-live="polite">Audio files are only opened when you choose them.</p>
-                    </div>
-                    <label for="dictate-transcript" class="sr-only">Transcript text</label>
-                    <textarea id="dictate-transcript" rows="7" maxlength="262144" placeholder="Hold your selected key in another app to dictate, start a meeting recording above, or paste a transcript here…" class="mt-4 w-full rounded-xl border border-slate-300 p-4 text-sm leading-6 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 textarea "></textarea>
-                    <section data-audio-view="voice" class="mt-5 card card-border bg-base-100" aria-labelledby="speech-coach-notes-heading">
-                        <div class="card-body gap-4">
-                            <div class="flex flex-wrap items-start justify-between gap-3">
-                                <div><h2 id="speech-coach-notes-heading" class="card-title text-base">Speech Coach notes</h2><p class="text-sm text-base-content/70">Review recurring speaking patterns and progress from local dictation sessions.</p></div>
-                                <label class="flex items-center gap-2 text-sm font-semibold"><span>Coach</span><input id="speech-coach-enabled" type="checkbox" class="toggle toggle-primary toggle-sm" aria-label="Enable Speech Coach"></label>
-                            </div>
-                            <p id="speech-coach-status" role="status" aria-live="polite" class="text-sm text-base-content/70">Loading local coaching history…</p>
-                            <div id="speech-coach-summary" class="stats stats-vertical sm:stats-horizontal w-full border border-base-300 bg-base-100" hidden aria-label="Speech Coach progress summary">
-                                <div class="stat px-4 py-3"><div class="stat-title">Sessions</div><div id="speech-coach-session-count" class="stat-value text-2xl">0</div><div class="stat-desc">retained locally</div></div>
-                                <div class="stat px-4 py-3"><div class="stat-title">Filler words</div><div id="speech-coach-filler-trend" class="stat-value text-2xl">—</div><div class="stat-desc">per 100 recognized words</div></div>
-                                <div class="stat px-4 py-3"><div class="stat-title">Speaking pace</div><div id="speech-coach-pace-trend" class="stat-value text-2xl">—</div><div class="stat-desc">words per minute</div></div>
-                                <div class="stat px-4 py-3"><div class="stat-title">Pitch median</div><div id="speech-coach-pitch-trend" class="stat-value text-2xl">—</div><div class="stat-desc">Hz · descriptive only</div></div>
-                            </div>
-                            <div id="speech-coach-retrospective" class="rounded-xl bg-base-200 p-4 text-sm" hidden></div>
-                            <ul id="speech-coach-patterns" class="menu menu-sm w-full rounded-box bg-base-200" aria-label="Common speaking patterns" hidden></ul>
-                            <div class="flex flex-wrap items-end justify-between gap-3 border-t border-base-300 pt-3">
-                                <div class="flex flex-wrap gap-3"><label for="speech-coach-context" class="form-control"><span class="label-text text-xs font-semibold">Practice context</span><select id="speech-coach-context" class="select select-bordered select-sm mt-1"><option value="casual">Casual conversation</option><option value="practice">Solo practice</option><option value="presentation">Presentation</option><option value="interview">Interview</option><option value="dictation">Dictation</option></select></label><label for="speech-coach-focus" class="form-control"><span class="label-text text-xs font-semibold">Next-session focus</span><select id="speech-coach-focus" class="select select-bordered select-sm mt-1"><option value="pace">Speaking pace</option><option value="fillers">Filler words</option><option value="pauses">Pauses between points</option><option value="grammar">Grammar suggestions</option><option value="vocabulary">Vocabulary suggestions</option></select></label><label for="speech-coach-pace-zone" class="form-control"><span class="label-text text-xs font-semibold">Pace zone · WPM</span><select id="speech-coach-pace-zone" class="select select-bordered select-sm mt-1"><option value="90-130">90–130</option><option value="100-150">100–150</option><option value="110-160">110–160</option><option value="120-170">120–170</option><option value="130-180">130–180</option><option value="140-190">140–190</option><option value="150-200">150–200</option></select></label><label for="speech-coach-placement" class="form-control"><span class="label-text text-xs font-semibold">HUD position</span><select id="speech-coach-placement" class="select select-bordered select-sm mt-1"><option value="top_center">Top center</option><option value="top_left">Top left</option><option value="top_right">Top right</option><option value="bottom_center">Bottom center</option><option value="bottom_left">Bottom left</option><option value="bottom_right">Bottom right</option></select></label><label class="label cursor-pointer gap-2"><span class="label-text text-xs font-semibold">Show HUD</span><input id="speech-coach-overlay-visible" type="checkbox" class="toggle toggle-sm" checked aria-label="Show Speech Coach HUD"></label></div>
-                                <button id="speech-coach-clear" type="button" class="btn btn-ghost btn-sm">Clear coach history</button>
-                            </div>
-                            <p class="text-xs text-base-content/60">Audio is never saved. Retrospectives use completed dictation sessions; short samples are excluded from pace estimates.</p>
-                        </div>
-                    </section>
-                    <section id="dictation-translation-result" class="hidden mt-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4" aria-labelledby="dictation-translation-heading">
-                        <div class="flex flex-wrap items-center justify-between gap-3">
-                            <div><h3 id="dictation-translation-heading" class="text-sm font-bold text-slate-900">English translation</h3><p class="mt-1 text-xs text-slate-600">The source transcript remains above. Review this translation before sharing.</p></div>
-                            <div class="flex gap-2"><button type="button" data-officekit-click="copyDictationTranslation()" class="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 btn btn-outline">Copy</button><button type="button" data-officekit-click="downloadDictationTranslation()" class="min-h-9 rounded-lg border border-indigo-200 bg-white px-3 text-sm font-semibold text-indigo-700 btn btn-outline">Download .txt</button></div>
-                        </div>
-                        <textarea id="dictation-translation-text" rows="4" maxlength="262144" aria-label="Editable English translation" class="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm leading-6 text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 textarea "></textarea>
-                    </section>
-                    <div data-audio-view="meeting" class="mt-3 flex flex-wrap items-center justify-between gap-3">
-                        <span id="dictation-transcript-status" role="status" aria-live="polite" class="text-sm text-slate-600">Transcript stays in this window until you clear or close it.</span>
-                        <div class="flex flex-wrap gap-2">
-                            <button type="button" id="dictation-clear" data-officekit-click="clearDictationTranscript()" class="ok-text-link text-sm">Clear transcript and notes</button>
-                            <button type="button" id="meeting-notes-generate" data-officekit-click="processMeetingNotes()" class="min-h-10 rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white hover:bg-indigo-800 btn btn-ghost" hidden>Generate meeting notes</button>
-                        </div>
-                    </div>
-                    <section class="mt-5 border-t border-slate-200 pt-4" aria-labelledby="dictation-history-heading">
-                        <div class="flex flex-wrap items-start justify-between gap-3">
-                            <div><h3 id="dictation-history-heading" class="text-base font-bold text-slate-900">Recent transcripts</h3><p class="mt-1 text-xs text-slate-500">Saved only on this Mac. Open one to return it to the editor, or select a transcript to see how it was made.</p></div>
-                        </div>
-                        <div id="dictation-history-main">
-                        <div class="dictation-history-retention mt-4">
-                            <div class="dictation-history-retention-copy"><strong>Automatically clear old transcripts</strong><span>History stays on this Mac. Automatic cleanup is off until you enable it.</span></div>
-                            <label id="dictation-history-toggle-hitarea" class="flex min-h-11 min-w-11 items-center"><input type="checkbox" id="dictation-history-auto-clear" class="toggle toggle-primary"><span class="sr-only">Automatically clear old transcripts</span></label>
-                            <label class="dictation-history-days-label" for="dictation-history-retention-days">Keep for</label>
-                            <select id="dictation-history-retention-days" class="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 select " disabled>
-                                <option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option>
-                            </select>
-                            <p class="dictation-history-retention-note">When enabled, transcripts older than your chosen period are deleted automatically. You can still remove any transcript sooner.</p>
-                        </div>
-                        <div class="dictation-history-toolbar mt-3"><span id="dictation-history-count" class="text-xs text-slate-500">0 transcripts · stored on this Mac</span><button type="button" id="dictation-history-clear" data-officekit-click="clearDictationHistory()" class="ok-text-link text-xs">Clear all history</button></div>
-                        <ul id="dictation-history-list" class="dictation-history-list" aria-label="Recent transcripts"></ul>
-                        <p id="dictation-history-empty" class="mt-3 rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">Your recognized transcripts will appear here.</p>
-                        </div>
-                        <div id="dictation-history-detail" class="dictation-history-detail" hidden></div>
-                        <p id="dictation-history-status" class="mt-2 text-xs text-slate-500" role="status" aria-live="polite"></p>
-                    </section>
-                    <p id="meeting-notes-empty-state" data-audio-view="meeting" class="rounded-xl border border-dashed border-base-300 p-4 text-sm text-base-content/70"><strong class="block text-base-content">No notes yet</strong>Generate meeting notes once there is a transcript. They show here: summary, decisions and action items.</p>
-                    <div id="notes-result" data-audio-view="meeting" class="hidden mt-5 space-y-3 border-t border-slate-200 pt-4">
-                        <div class="flex flex-wrap items-center justify-between gap-3">
-                            <h3 class="font-semibold text-slate-900">Formatted meeting notes</h3>
-                            <div id="meeting-notes-actions" class="officekit-result-actions flex flex-wrap gap-2" role="group" aria-label="Meeting note actions">
-                                <button type="button" id="meeting-notes-copy" disabled data-officekit-click="copyMeetingMarkdown()" class="btn btn-outline text-sm disabled:cursor-not-allowed disabled:opacity-50">Copy Markdown</button>
-                                <button type="button" id="meeting-notes-download" disabled data-officekit-click="downloadMeetingMarkdown()" class="btn btn-primary text-sm disabled:cursor-not-allowed disabled:opacity-50">Download Markdown</button>
-                                <button type="button" id="meeting-notes-save" disabled data-officekit-click="saveMeetingNotes()" class="btn btn-outline text-sm disabled:cursor-not-allowed disabled:opacity-50">Save to History</button>
-                            </div>
-                        </div>
-                        <label for="notes-markdown-output" class="sr-only">Editable meeting notes Markdown</label>
-                        <textarea id="notes-markdown-output" maxlength="262144" rows="10" spellcheck="false" aria-describedby="meeting-notes-edit-help" class="max-h-96 min-h-48 w-full resize-y overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-sm leading-6 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 textarea "></textarea>
-                        <p id="meeting-notes-edit-help" class="text-xs text-slate-500">Edit these local notes before copying, downloading, or saving. Saving stores this exact Markdown locally, with no separate transcript or audio field.</p>
-                    </div>
-                </section>
+                        </li>
+                        <li data-audio-step="microphone"><span class="ok-audio-n" aria-hidden="true">2</span><span class="ok-audio-t">Allow the microphone<small id="dictation-microphone-status" role="status">macOS asks once</small></span><button type="button" id="dictation-microphone-request" data-inline-action data-officekit-click="requestDictationMicrophone()" class="btn btn-sm ok-row-action">Allow</button></li>
+                        <li data-audio-step="screen" hidden><span class="ok-audio-n" aria-hidden="true">3</span><span class="ok-audio-t">Allow this Mac’s audio<small id="meeting-system-audio-note">Screen &amp; System Audio Recording, to hear the other people on a call</small></span><button type="button" id="meeting-system-audio-perm-btn" data-inline-action data-officekit-click="requestMeetingSystemAudioPermission()" class="btn btn-sm ok-row-action">Allow</button></li>
+                        <li data-audio-step="accessibility" hidden><span class="ok-audio-n" aria-hidden="true">3</span><span class="ok-audio-t">Accessibility<small id="dictation-accessibility-status">Only needed to type dictation into other apps</small></span><button type="button" id="dictation-accessibility-request" data-inline-action data-officekit-click="requestDictationAccessibility()" class="btn btn-sm ok-row-action">Allow</button></li>
+                    </ol>
                 </div>
+
+                <div id="audio-record" class="grid gap-3">
+                    <fieldset id="meeting-source" class="ok-audio-src" hidden>
+                        <legend class="sr-only">What to record</legend>
+                        <label class="ok-audio-opt"><input type="radio" name="meeting-audio-source" value="dual" checked><b>Microphone + this Mac’s audio</b><span>For calls in Zoom, Meet, Teams…</span></label>
+                        <label class="ok-audio-opt"><input type="radio" name="meeting-audio-source" value="microphone"><b>Microphone only</b><span>For a meeting in the room</span></label>
+                    </fieldset>
+                    <div id="audio-mic" class="ok-audio-mic">
+                        <span class="ok-audio-big" aria-hidden="true"><i class="fa-solid fa-microphone"></i></span>
+                        <b id="audio-mic-title">Start recording</b>
+                        <span id="audio-mic-hint"></span>
+                    </div>
+                    <div id="audio-live" class="ok-audio-live" hidden>
+                        <div class="ok-audio-meter"><span id="meeting-timer" class="ok-audio-timer" role="timer" aria-label="Recording time">00:00</span><span class="ok-audio-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+                        <p class="ok-audio-label" id="dictation-live-heading">Live transcript</p>
+                        <p id="dictation-live-transcript" role="status" aria-live="polite" aria-atomic="false" aria-labelledby="dictation-live-heading" class="ok-audio-transcript">Waiting for speech…</p>
+                    </div>
+                    <p id="meeting-record-error" role="alert" class="hidden ok-audio-error"></p>
+                    <div class="ok-action-dock" data-audio-dock="record"><button type="button" id="meeting-record-toggle" data-officekit-click="toggleMeetingRecording()" class="btn btn-primary"><span id="meeting-record-btn-text">Start recording</span></button></div>
+                </div>
+
+                <div id="audio-file" class="grid gap-3" hidden>
+                    <div class="ok-audio-drop">
+                        <i class="fa-solid fa-file-audio" aria-hidden="true"></i>
+                        <span>Transcribe a recording on this Mac. <button type="button" id="dictation-audio-file-button" data-officekit-click="transcribeDictationAudioFile()" class="ok-text-link">Choose file…</button></span>
+                        <small>WAV, MP3 or M4A · up to 64 MB and five minutes</small>
+                        <p id="dictation-audio-file-status" class="ok-audio-status" role="status" aria-live="polite"></p>
+                    </div>
+                    <p id="audio-file-meeting-hint" class="ok-audio-hint">A recorded meeting? <a href="#" class="ok-text-link" data-audio-go="meeting:import">Make meeting notes from it in Meeting Notes</a></p>
+                </div>
+
+                <section id="audio-history" aria-labelledby="dictation-history-heading" hidden>
+                    <h2 id="dictation-history-heading" class="sr-only">History</h2>
+                    <div id="dictation-history-main" class="grid gap-2">
+                        <ul id="dictation-history-list" class="dictation-history-list" aria-label="Recent transcripts"></ul>
+                        <p id="dictation-history-empty" class="ok-audio-hint">Recordings, files and dictation from other apps appear here.</p>
+                        <p class="ok-audio-foot dictation-history-toolbar"><span id="dictation-history-count">0 transcripts · stored on this Mac</span> · <span id="audio-history-kept">Kept until you remove them</span> · <a href="#" class="ok-text-link" data-audio-settings="#dictation-history-auto-clear">Change in Settings</a> · <button type="button" id="dictation-history-clear" data-officekit-click="clearDictationHistory()" class="ok-text-link ok-audio-danger">Clear all</button></p>
+                    </div>
+                    <div id="dictation-history-detail" class="dictation-history-detail" hidden></div>
+                    <p id="dictation-history-status" class="ok-audio-status" role="status" aria-live="polite"></p>
+                </section>
+
+                <section id="audio-saved" aria-labelledby="audio-saved-heading" hidden>
+                    <h2 id="audio-saved-heading" class="sr-only">Saved meetings</h2>
+                    <ul id="audio-saved-list" class="ok-audio-list" aria-label="Saved meetings"></ul>
+                    <p id="audio-saved-empty" class="ok-audio-hint">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>
+                </section>
+
+                <div id="audio-result" class="grid gap-2" hidden>
+                    <div id="audio-result-tabs" class="ok-audio-rtabs" role="tablist" aria-label="Result">
+                        <button type="button" role="tab" data-audio-result-tab="notes">Notes</button>
+                        <button type="button" role="tab" data-audio-result-tab="transcript">Transcript</button>
+                        <button type="button" role="tab" data-audio-result-tab="translation">English translation</button>
+                    </div>
+                    <div data-audio-result-pane="transcript">
+                        <label for="dictate-transcript" class="sr-only">Transcript text</label>
+                        <textarea id="dictate-transcript" rows="7" maxlength="262144" class="ok-audio-text" placeholder="The transcript appears here."></textarea>
+                    </div>
+                    <div data-audio-result-pane="translation" hidden>
+                        <section id="dictation-translation-result" class="hidden" aria-label="English translation">
+                            <textarea id="dictation-translation-text" rows="7" maxlength="262144" aria-label="Editable English translation" class="ok-audio-text"></textarea>
+                        </section>
+                    </div>
+                    <div data-audio-result-pane="notes" hidden>
+                        <p id="meeting-notes-empty-state" class="ok-audio-hint">The transcript changed. <a href="#" id="meeting-notes-remake" class="ok-text-link">Make the notes again</a></p>
+                        <div id="notes-result" class="hidden">
+                            <label for="notes-markdown-output" class="sr-only">Editable meeting notes Markdown</label>
+                            <textarea id="notes-markdown-output" maxlength="262144" rows="12" spellcheck="false" class="ok-audio-text"></textarea>
+                        </div>
+                    </div>
+                    <p class="ok-audio-meta"><span id="audio-result-length" hidden></span><span id="dictation-word-count">0 words</span><span id="audio-result-saved">Saved to History</span><a href="#" id="audio-result-edit" class="ok-text-link">Edit</a><a href="#" id="audio-result-new" class="ok-text-link">Start a new recording</a><a href="#" id="audio-result-delete" class="ok-text-link ok-audio-danger">Delete</a></p>
+                    <div class="ok-action-dock" data-audio-dock="result"><button type="button" id="audio-result-copy" class="btn btn-primary" data-officekit-action>Copy</button><button type="button" id="audio-result-download" class="btn btn-outline" data-officekit-action>Download .txt</button></div>
+                </div>
+
+                <div id="audio-coach-overview" class="grid gap-3" hidden>
+                    <div id="speech-coach-summary" class="ok-audio-tiles" aria-label="Speech Coach progress summary" hidden>
+                        <div class="ok-audio-tile"><span>Pace</span><b><span id="speech-coach-pace-trend">—</span> <span class="ok-audio-unit">words/min</span></b><span id="speech-coach-pace-note"></span></div>
+                        <div class="ok-audio-tile"><span>Filler words</span><b><span id="speech-coach-filler-trend">—</span> <span class="ok-audio-unit">per 100 words</span></b><span id="speech-coach-filler-note"></span></div>
+                        <div class="ok-audio-tile"><span>Sessions</span><b id="speech-coach-session-count">0</b><span>Pitch median <span id="speech-coach-pitch-trend">—</span></span></div>
+                    </div>
+                    <div id="speech-coach-trend-block" hidden>
+                        <p class="ok-audio-chart">Filler words per 100 words, last 10 sessions</p>
+                        <svg class="ok-audio-trend" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions"><polyline id="speech-coach-trend-line" points=""></polyline></svg>
+                    </div>
+                    <div class="ok-audio-coach-notes">
+                        <p id="speech-coach-status" role="status" aria-live="polite">Loading local coaching history…</p>
+                        <div id="speech-coach-retrospective" class="rounded-xl bg-base-200 p-4 text-sm" hidden></div>
+                        <ul id="speech-coach-patterns" class="menu menu-sm w-full rounded-box bg-base-200" aria-label="Common speaking patterns" hidden></ul>
+                    </div>
+                    <div class="ok-action-dock" data-audio-dock="coach"><button type="button" id="speech-coach-practice" class="btn btn-primary" data-officekit-action>Start a practice session</button></div>
+                </div>
+
+                <section id="audio-coach-sessions" aria-labelledby="speech-coach-notes-heading" hidden>
+                    <h2 id="speech-coach-notes-heading" class="sr-only">Speech Coach sessions</h2>
+                    <ul id="speech-coach-sessions" class="ok-audio-list" aria-label="Speech Coach sessions"></ul>
+                    <p id="speech-coach-sessions-empty" class="ok-audio-hint">No sessions yet. Turn on Speech Coach in Settings, then speak in any app or start a practice session.</p>
+                    <p class="ok-audio-foot">Only the numbers are kept, never the audio · <button id="speech-coach-clear" type="button" class="ok-text-link ok-audio-danger">Clear coach history</button></p>
+                </section>
+
+                <p id="dictation-transcript-status" class="ok-audio-status" role="status" aria-live="polite"></p>
             </div>
+            <p id="audio-related" class="ok-audio-related" hidden></p>
         </section>
 
 
@@ -7460,12 +7344,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'openGlobalSearchModal', 'openCheckoutPage', 'openLicenseModal', 'openLicenseResetPage', 'openPdfTool',
             'openSupportModal', 'prepareDictationModel', 'processMeetingNotes', 'requestDictationAccessibility', 'selectCategoryPill', 'selectDictationLanguage', 'selectDictationModel', 'selectSearchTool',
             'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'reportCrashBug', 'reportToastBug', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
-            'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'startAppTour', 'openFirstRunSetup', 'submitLicenseActivation', 'submitSupportTicket',
+            'saveMeetingNotes', 'setAudioToolView', 'setPasswordMode', 'setToolGalleryView', 'startAppTour', 'openFirstRunSetup', 'submitLicenseActivation', 'submitSupportTicket',
             'switchCalc', 'switchTab', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'applyWindowSnap', 'toggleWindowSnapShortcutEditor', 'recordWindowSnapShortcut', 'resetWindowSnapShortcuts',
 'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
             'closeUpdateDialog', 'startUpdateDownload', 'cancelUpdateDownload', 'openUpdateInstaller', 'openUpdateFromBanner', 'dismissUpdateBanner',
-            'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'submitLicenseActivation', 'submitSupportTicket',
+            'saveMeetingNotes', 'setAudioToolView', 'setPasswordMode', 'setToolGalleryView', 'submitLicenseActivation', 'submitSupportTicket',
             'switchCalc', 'switchTab', 'setConverterMode', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'toggleMeetingRecording', 'handleMeetingAudioSourceChange', 'requestMeetingSystemAudioPermission',
             'transcribeDictationAudioFile', 'updateSimilarImageThreshold', 'updateSupportFeedbackFields', 'runNewCalculator',
@@ -7933,6 +7817,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let speechCoachFocus = 'pace';
         let speechCoachLanguageModelAvailable = false;
         let speechCoachRules = [];
+        let speechCoachSettings = null;
 
         async function refreshSpeechCoachNotes() {
             const statusNode = document.getElementById('speech-coach-status');
@@ -7959,6 +7844,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     }
                 }
                 speechCoachState = status?.state || 'unavailable';
+                speechCoachSettings = status?.settings && typeof status.settings === 'object' ? status.settings : null;
                 speechCoachLanguageModelAvailable = Boolean(status?.languageModelAvailable);
                 document.getElementById('speech-coach-enabled').checked = Boolean(status?.settings?.enabled);
                 document.getElementById('speech-coach-context').value = status?.settings?.context || 'casual';
@@ -7973,7 +7859,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
+        // The Speech Coach page: tiles, notes and patterns here; the trend and the Sessions list in the audio module.
         function renderSpeechCoachNotes() {
+            try { renderSpeechCoachNoteDetails(); }
+            finally {
+                const context = document.getElementById('speech-coach-context')?.value;
+                const sessions = speechCoachNotes.filter(item => item?.context === context && (item?.focus || 'pace') === speechCoachFocus);
+                window.OfficeKitAudio?.renderCoach(sessions, speechCoachSettings);
+            }
+        }
+
+        function renderSpeechCoachNoteDetails() {
             const status = document.getElementById('speech-coach-status');
             const summary = document.getElementById('speech-coach-summary');
             const retrospective = document.getElementById('speech-coach-retrospective');
@@ -7997,7 +7893,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 status.textContent = 'Speech Coach is paused. Resume it from the OfficeKit menu bar controls.';
             }
             const paceModelNotice = speechCoachState === 'waiting_for_model'
-                ? 'Live pace cues need a prepared local speech model. Set one up in Audio & Dictation; microphone audio stays on this Mac.'
+                ? 'Live pace cues need a prepared local speech model. Download one in Settings › Dictation; microphone audio stays on this Mac.'
                 : '';
             const languageModelNotice = ['grammar', 'vocabulary'].includes(speechCoachFocus) && !speechCoachLanguageModelAvailable
                 ? 'Grammar and vocabulary suggestions need Apple’s on-device language model (macOS 26 and supported Apple Intelligence settings). Pace and pitch monitoring remain available.'
@@ -8331,7 +8227,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const retryButton = document.getElementById('dictation-model-library-retry');
             if (!section || !list || !total || !errorElement || !retryButton) return;
             const installed = dictationModelInventory.filter(model => model.state === 'installed' || model.state === 'ready');
-            officekitRenderDictationOptionStatus();
             section.classList.toggle('hidden', dictationModelInventory.length === 0 && !dictationModelInventoryError);
             errorElement.textContent = dictationModelInventoryError;
             errorElement.classList.toggle('hidden', !dictationModelInventoryError);
@@ -8354,7 +8249,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 label.textContent = `${model.model} · ${formatLocalModelSize(model.size_bytes)}`;
                 const remove = document.createElement('button');
                 remove.type = 'button';
-                remove.className = 'min-h-8 rounded-md border border-slate-300 px-2 text-xs font-semibold text-rose-700 hover:bg-rose-50';
+                remove.className = 'btn btn-sm ok-row-action text-rose-700';
+                remove.dataset.inlineAction = '';
                 remove.textContent = 'Delete';
                 remove.setAttribute('data-officekit-click', `deleteDictationModel('${model.model_id}')`);
                 row.append(label, remove);
@@ -8610,7 +8506,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-model-footprint').textContent = details.footprint;
             document.getElementById('dictation-model-license').textContent = details.license;
             updateDictationModeControls(modelId);
-            officekitSyncDictationModelPicker(modelId);
             const languageChoice = document.getElementById('dictation-spoken-language');
             const supportsLanguageHints = modelId.startsWith('whisper_');
             languageChoice.disabled = !supportsLanguageHints;
@@ -8633,98 +8528,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 : 'English translation requires Whisper Medium or Large v3. Transcription stays in the spoken language.';
         }
 
-        function officekitSyncDictationModelPicker(modelId) {
-            const choice = document.getElementById('dictation-model-choice');
-            const trigger = document.getElementById('dictation-model-trigger');
-            const label = document.getElementById('dictation-model-trigger-label');
-            const menu = document.getElementById('dictation-model-options');
-            if (!choice || !trigger || !label || !menu) return;
-            const option = [...choice.options].find(item => item.value === modelId);
-            if (option) label.textContent = option.textContent;
-            trigger.disabled = choice.disabled;
-            trigger.setAttribute('aria-label', `Speech model: ${option?.textContent || 'Choose a model'}`);
-            menu.querySelectorAll('[data-dictation-model-option]').forEach(item => {
-                const selected = item.dataset.dictationModelOption === modelId;
-                const nativeOption = [...choice.options].find(entry => entry.value === item.dataset.dictationModelOption);
-                item.setAttribute('aria-selected', String(selected));
-                const speed = item.dataset.speed;
-                const accuracy = item.dataset.accuracy;
-                const ratingText = speed && accuracy ? `Speed ${speed} out of 10. Accuracy ${accuracy} out of 10.` : 'Speed rating unavailable. Accuracy rating unavailable.';
-                item.setAttribute('aria-label', `${nativeOption?.textContent || item.textContent.trim()}. ${ratingText}`);
-            });
-            officekitRenderDictationOptionStatus();
-        }
-
-        // Each speech model row shows whether its files are on this Mac, taken from the inventory.
-        function officekitRenderDictationOptionStatus() {
-            const menu = document.getElementById('dictation-model-options');
-            const choice = document.getElementById('dictation-model-choice');
-            if (!menu || !choice) return;
-            // Never let a missing inventory break the picker sync that calls this.
-            const inventory = Array.isArray(dictationModelInventory) ? dictationModelInventory : [];
-            menu.querySelectorAll('[data-dictation-status]').forEach(status => {
-                const modelId = status.dataset.dictationStatus;
-                const entry = inventory.find(model => model?.model_id === modelId);
-                const downloaded = entry?.state === 'installed' || entry?.state === 'ready';
-                const selected = choice.value === modelId;
-                status.classList.toggle('font-semibold', downloaded);
-                status.classList.toggle('text-green-700', downloaded);
-                if (!dictationModelInventoryLoaded) {
-                    status.textContent = '';
-                } else if (downloaded) {
-                    status.textContent = selected ? '✓ Ready' : '✓ Downloaded';
-                } else {
-                    status.textContent = 'Not downloaded';
-                }
-            });
-        }
-
-        function officekitSetDictationPickerOpen(open, focusSelected = false) {
-            const trigger = document.getElementById('dictation-model-trigger');
-            const menu = document.getElementById('dictation-model-options');
-            if (!trigger || !menu) return;
-            menu.classList.toggle('hidden', !open);
-            trigger.setAttribute('aria-expanded', String(open));
-            if (open && focusSelected) {
-                (menu.querySelector('[aria-selected="true"]') || menu.querySelector('[role="option"]'))?.focus();
-            }
-        }
-
+        // The speech model is chosen in Settings › Dictation (the [data-gs-model] select); this wires the output language.
         function officekitInitDictationModelPicker() {
-            const trigger = document.getElementById('dictation-model-trigger');
-            const menu = document.getElementById('dictation-model-options');
-            const choice = document.getElementById('dictation-model-choice');
-            if (!trigger || !menu || !choice) return;
-            trigger.addEventListener('click', () => officekitSetDictationPickerOpen(menu.classList.contains('hidden'), true));
-            trigger.addEventListener('keydown', event => {
-                if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault(); officekitSetDictationPickerOpen(true, true);
-                }
-            });
-            menu.querySelectorAll('[data-dictation-model-option]').forEach((option, index, all) => {
-                option.addEventListener('click', async () => {
-                    officekitSetDictationPickerOpen(false);
-                    choice.value = option.dataset.dictationModelOption;
-                    await selectDictationModel(choice.value);
-                });
-                option.addEventListener('keydown', event => {
-                    let nextIndex = index;
-                    if (event.key === 'ArrowDown') nextIndex = Math.min(all.length - 1, index + 1);
-                    else if (event.key === 'ArrowUp') nextIndex = Math.max(0, index - 1);
-                    else if (event.key === 'Home') nextIndex = 0;
-                    else if (event.key === 'End') nextIndex = all.length - 1;
-                    else if (event.key === 'Escape') { event.preventDefault(); officekitSetDictationPickerOpen(false); trigger.focus(); return; }
-                    else return;
-                    event.preventDefault(); all[nextIndex].focus();
-                });
-            });
-            document.addEventListener('pointerdown', event => {
-                if (!(event.target instanceof Element) || !event.target.closest('#dictation-model-trigger, #dictation-model-options')) officekitSetDictationPickerOpen(false);
-            });
-            document.getElementById('dictation-output-language').addEventListener('change', event => {
+            document.getElementById('dictation-output-language')?.addEventListener('change', event => {
                 void selectDictationOutputLanguage(event.target.value);
             });
-            officekitSyncDictationModelPicker(choice.value);
         }
 
         async function selectDictationOutputLanguage(language) {
@@ -8815,7 +8623,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 button.textContent = status.state === 'preparing' ? 'Preparing…' : status.state === 'ready' ? 'Model ready' : status.state === 'unsupported' ? 'Unavailable on this Mac' : status.state === 'installed' ? 'Prepare model' : status.state === 'failed' ? 'Retry setup' : 'Download model';
                 button.classList.toggle('opacity-60', button.disabled);
                 choice.disabled = status.state === 'preparing' || status.state === 'unsupported';
-                officekitSyncDictationModelPicker(status.model_id);
                 if (status.state === 'preparing' && !dictationModelPoll) {
                     dictationModelPoll = window.setInterval(() => refreshDictationModelStatus().catch(() => {}), 1000);
                 } else if (status.state !== 'preparing' && dictationModelPoll) {
@@ -8834,7 +8641,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function selectDictationModel(modelId) {
             const choice = document.getElementById('dictation-model-choice');
             choice.disabled = true;
-            officekitSyncDictationModelPicker(modelId);
             try {
                 const status = await tauriInvoke()('dictation_model_select', { modelId });
                 currentDictationMode = 'transcribe';
@@ -8852,7 +8658,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 button.classList.toggle('opacity-60', button.disabled);
                 choice.value = status.model_id;
                 choice.disabled = status.state === 'preparing' || status.state === 'unsupported';
-                officekitSyncDictationModelPicker(status.model_id);
                 return status;
             } catch (error) {
                 setDictationStatus(error?.message || error, true);
@@ -9022,11 +8827,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     ? `Current shortcut: ${status.custom_binding.label}. Use a modifier with a key, or F13–F20 alone.`
                     : 'Use a modifier with a key, or F13–F20 alone.' });
                 officekitOutcome.show(statusElement, { state: 'success', text: status.state === 'disabled' ? 'Shortcut is off' : status.state === 'ready' ? `${hotkeyLabel} shortcut is on` : status.state === 'recording' ? `Recording while ${hotkeyLabel} is held` : 'Cleaning transcript' });
-                button.textContent = status.state === 'disabled' ? `Enable ${hotkeyLabel} shortcut` : 'Disable shortcut';
-                button.disabled = false;
+                if (button) {
+                    button.textContent = status.state === 'disabled' ? `Enable ${hotkeyLabel} shortcut` : 'Disable shortcut';
+                    button.disabled = false;
+                }
+                window.OfficeKitAudio?.render();
             } catch (error) {
                 officekitOutcome.show(statusElement, { state: 'error', text: typeof error === 'string' ? error : (error?.message || 'Shortcut check failed.') });
-                button.disabled = true;
+                if (button) button.disabled = true;
             }
         }
 
@@ -9217,14 +9025,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function toggleDictationHotkey() {
             const button = document.getElementById('dictation-hotkey-toggle');
             const statusElement = document.getElementById('dictation-hotkey-status');
-            button.disabled = true;
-            button.textContent = 'Checking shortcut…';
+            const setButtonText = text => { if (button) button.textContent = text; };
+            if (button) button.disabled = true;
+            setButtonText('Checking shortcut…');
             officekitOutcome.show(statusElement, { state: 'working', text: 'Checking shortcut status…' });
             showAppFeedbackToast('Checking the push-to-talk shortcut…', 'working');
             try {
                 const status = await tauriInvoke()('dictation_hotkey_status');
                 if (status.state === 'disabled') {
-                    button.textContent = 'Enabling…';
+                    setButtonText('Enabling…');
                     officekitOutcome.show(statusElement, { state: 'working', text: `Enabling ${dictationHotkeyLabel(status.key, status.custom_binding)} shortcut…` });
                     showAppFeedbackToast('Enabling the push-to-talk shortcut…', 'working');
                     const enabled = await enablePreparedDictationHotkey();
@@ -9234,7 +9043,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     await refreshDictationHotkeyStatus();
                     showAppFeedbackToast(message, 'success');
                 } else {
-                    button.textContent = 'Disabling…';
+                    setButtonText('Disabling…');
                     officekitOutcome.show(statusElement, { state: 'working', text: `Disabling ${dictationHotkeyLabel(status.key, status.custom_binding)} shortcut…` });
                     showAppFeedbackToast('Disabling the push-to-talk shortcut…', 'working');
                     await tauriInvoke()('dictation_hotkey_disable');
@@ -9250,7 +9059,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 await refreshDictationHotkeyStatus();
                 showAppFeedbackToast(message, 'error');
             } finally {
-                button.disabled = false;
+                if (button) button.disabled = false;
             }
         }
 
@@ -9798,6 +9607,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-history-empty').classList.toggle('hidden', entries.length > 0);
             document.getElementById('dictation-history-clear').disabled = entries.length === 0;
             document.getElementById('dictation-history-count').textContent = `${entries.length} ${entries.length === 1 ? 'transcript' : 'transcripts'} · stored on this Mac`;
+            const kept = document.getElementById('audio-history-kept');
+            if (kept) kept.textContent = policy.enabled ? `Kept ${policy.days} days` : 'Kept until you remove them';
             for (const entry of entries) {
                 const row = document.createElement('li');
                 row.className = 'dictation-history-card';
@@ -9811,7 +9622,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 time.textContent = dictationHistoryWhen(date);
                 const source = document.createElement('span');
                 source.className = 'dictation-history-source';
-                source.textContent = entry.source === 'meeting' ? 'Meeting recording' : entry.source === 'audio-file' ? 'Audio file' : 'Push-to-talk';
+                source.textContent = entry.source === 'meeting' ? (entry.tool === 'voice' ? 'Recording' : 'Meeting recording') : entry.source === 'audio-file' ? 'Audio file' : 'Push-to-talk';
+                // What made it: DICTATION (hold a key), RECORDING, FILE or MEETING.
+                const kind = document.createElement('span');
+                kind.className = 'ok-audio-kind';
+                kind.textContent = window.OfficeKitAudio ? window.OfficeKitAudio.historyKind(entry) : (entry.source === 'audio-file' ? 'FILE' : entry.source === 'meeting' ? 'MEETING' : 'DICTATION');
+                kind.dataset.kind = kind.textContent;
                 const expiry = document.createElement('span');
                 expiry.className = 'dictation-history-expiry';
                 if (policy.enabled && !Number.isNaN(date.getTime())) {
@@ -9821,8 +9637,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const actions = document.createElement('div');
                 actions.className = 'dictation-history-actions';
                 const copy = document.createElement('button');
-                copy.type = 'button'; copy.className = 'btn btn-ghost btn-square dictation-history-icon-action'; copy.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>'; copy.title = 'Copy transcript'; copy.setAttribute('aria-label', `Copy complete transcript from ${time.textContent}`);
-                const download = document.createElement('button'); download.type = 'button'; download.className = 'btn btn-ghost btn-square dictation-history-icon-action'; download.innerHTML = '<i class="fa-solid fa-download" aria-hidden="true"></i>'; download.title = 'Download transcript'; download.setAttribute('aria-label', `Download transcript from ${time.textContent}`);
+                copy.type = 'button'; copy.className = 'btn btn-ghost btn-square ok-row-action dictation-history-icon-action'; copy.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>'; copy.title = 'Copy transcript'; copy.setAttribute('aria-label', `Copy complete transcript from ${time.textContent}`);
+                const download = document.createElement('button'); download.type = 'button'; download.className = 'btn btn-ghost btn-square ok-row-action dictation-history-icon-action'; download.innerHTML = '<i class="fa-solid fa-download" aria-hidden="true"></i>'; download.title = 'Download transcript'; download.setAttribute('aria-label', `Download transcript from ${time.textContent}`);
                 const feedback = document.createElement('p'); feedback.className = 'dictation-history-feedback'; feedback.setAttribute('role', 'status');
                 copy.addEventListener('click', async () => {
                     copy.disabled = true;
@@ -9838,13 +9654,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 });
                 const remove = document.createElement('button');
                 remove.type = 'button';
-                remove.className = 'btn btn-ghost btn-square dictation-history-icon-action dictation-history-remove';
+                remove.className = 'btn btn-ghost btn-square ok-row-action dictation-history-icon-action dictation-history-remove';
                 remove.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9h6.8L12 4M6.5 6.5v4M9.5 6.5v4"/></svg>';
                 remove.title = 'Remove transcript';
                 remove.setAttribute('aria-label', `Remove transcript from ${time.textContent}`);
                 remove.addEventListener('click', () => removeDictationHistoryEntry(entry.id));
                 // An attempt that produced no text has nothing to open, copy or download.
-                if (entry.text) actions.append(copy, download, remove); else actions.append(remove);
+                if (entry.text) {
+                    const open = document.createElement('a');
+                    open.href = '#'; open.className = 'ok-text-link dictation-history-open'; open.textContent = 'Open';
+                    open.setAttribute('aria-label', `Open the transcript from ${time.textContent}`);
+                    open.addEventListener('click', event => { event.preventDefault(); openDictationHistoryEntry(entry.id); });
+                    actions.append(open, copy, download, remove);
+                } else actions.append(remove);
                 meta.append(time, source, expiry);
                 if (entry.steps) {
                     const failure = entry.steps.failure;
@@ -9875,14 +9697,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (openText) {
                     text.dataset.open = 'true';
                     text.tabIndex = 0;
-                    text.title = entry.text ? 'Open in the editor above' : 'See how this attempt went';
+                    text.title = entry.text ? 'Open this transcript' : 'See how this attempt went';
                     text.addEventListener('click', openText);
                     text.addEventListener('keydown', event => { if (event.key === 'Enter') openText(); });
                 }
                 const body = document.createElement('div');
                 body.className = 'dictation-history-body';
                 body.append(text, meta);
-                header.append(body, actions);
+                header.append(kind, body, actions);
                 row.append(header);
                 if (entry.text && entry.steps?.failure) {
                     const note = document.createElement('p');
@@ -9915,13 +9737,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
-        function saveDictationHistory(text, source, steps) {
+        // Returns the saved entry's id (truthy), or false when it could not be saved.
+        function saveDictationHistory(text, source, steps, extra) {
             try {
                 if (!dictationHistoryStore) throw new Error('Transcript history is unavailable in this window.');
-                dictationHistoryStore.add(text, source, steps);
+                const entries = extra === undefined ? dictationHistoryStore.add(text, source, steps) : dictationHistoryStore.add(text, source, steps, extra);
                 officekitOutcome.show(document.getElementById('dictation-history-status'), { state: 'success', text: 'Transcript saved on this Mac.' });
                 renderDictationHistory();
-                return true;
+                return entries?.[0]?.id || true;
             } catch (error) {
                 officekitOutcome.show(document.getElementById('dictation-history-status'), { state: 'error', text: error.message });
                 return false;
@@ -10244,15 +10067,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try {
                 const entry = dictationHistoryStore?.list().find(item => item.id === id);
                 if (!entry) throw new Error('Transcript was not found in history.');
-                dictationFinalizationSequence += 1;
+                resetAudioResultText();
                 const transcript = document.getElementById('dictate-transcript');
                 transcript.value = entry.text;
                 dictationEditBaseline = entry.text;
                 setDictationLiveTranscript(entry.text);
                 updateDictationWordCount();
-                invalidateMeetingNotes();
+                window.OfficeKitAudio?.showResult({ view: 'voice', historyId: entry.id, from: 'history' });
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Transcript reopened from this Mac’s history.' });
-                transcript.focus();
             } catch (error) {
                 officekitOutcome.show(document.getElementById('dictation-history-status'), { state: 'error', text: error.message });
             }
@@ -10268,7 +10090,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
-        function clearDictationHistory() {
+        function clearDictationHistory(options = {}) {
+            if (!options.confirmed && typeof window.confirm === 'function' && !window.confirm('Clear every transcript in History from this Mac? Saved meeting notes are kept.')) return false;
             try {
                 dictationHistoryStore?.clear();
                 officekitOutcome.show(document.getElementById('dictation-history-status'), { state: 'success', text: 'Transcript history cleared from this Mac.' });
@@ -10386,18 +10209,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         let meetingRecordingActive = false;
-        let meetingRecordingSource = 'microphone';
+        let meetingRecordingSource = 'dual';
+        let meetingRecordingOwner = null;
         let meetingTranscriptDraft = '';
         let meetingTranslationDraft = '';
+        window.officekitMeetingRecordingActive = () => meetingRecordingActive;
 
+        // One recorder for Voice Transcription (microphone) and Meeting Notes (microphone, or microphone and this Mac's
+        // audio). The tool that starts it owns it; leaving the page does not stop it.
         async function toggleMeetingRecording() {
             const button = document.getElementById('meeting-record-toggle');
-            const btnText = document.getElementById('meeting-record-btn-text');
-            const btnIcon = document.getElementById('meeting-record-icon');
-            const statusBadge = document.getElementById('meeting-record-status');
             const meetingRecordError = document.getElementById('meeting-record-error');
-            const sourceSelect = document.getElementById('meeting-audio-source');
-
+            if (!button) return;
+            button.dataset.busy = 'true';
             button.disabled = true;
             if (meetingRecordError) {
                 meetingRecordError.textContent = '';
@@ -10405,67 +10229,62 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
             try {
                 if (!meetingRecordingActive) {
-                    const source = sourceSelect ? sourceSelect.value : 'microphone';
+                    const owner = window.officekitAudioToolView === 'meeting' ? 'meeting' : 'voice';
+                    const source = owner === 'meeting'
+                        ? (document.querySelector('input[name="meeting-audio-source"]:checked')?.value === 'microphone' ? 'microphone' : 'dual')
+                        : 'microphone';
                     await tauriInvoke()('dictation_meeting_record_start', { source });
                     meetingRecordingActive = true;
-                    syncMeetingNotesActionState();
+                    meetingRecordingOwner = owner;
                     meetingTranscriptDraft = '';
                     meetingTranslationDraft = '';
-                    invalidateDictationTranslation();
+                    resetAudioResultText();
                     setDictationLiveTranscript('', 'Recording; recognized words will appear here as each segment is transcribed.');
-                    if (sourceSelect) sourceSelect.disabled = true;
-                    if (btnText) btnText.textContent = 'Stop meeting recording';
-                    if (btnIcon) btnIcon.className = 'fa-solid fa-stop text-xs mr-2 text-white';
-                    button.className = 'inline-flex min-h-10 items-center rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-500';
-                    if (statusBadge) {
-                        statusBadge.className = 'rounded-lg bg-rose-100 text-rose-800 px-3 py-1.5 text-xs font-semibold border border-rose-200 animate-pulse';
-                        officekitOutcome.show(statusBadge, { state: 'info', text: 'Recording meeting' });
-                    }
-                    setDictationStatus('Meeting recording in progress… Live speech is being transcribed.');
+                    window.OfficeKitAudio?.recordingChanged(owner, source);
+                    setDictationStatus(owner === 'meeting' ? 'Meeting recording in progress… Live speech is being transcribed.' : 'Recording… Live speech is being transcribed.');
                 } else {
                     await tauriInvoke()('dictation_meeting_record_stop');
+                    // The owner stays until the native "stopped" event saves the transcript.
                     meetingRecordingActive = false;
-                    syncMeetingNotesActionState();
-                    if (sourceSelect) sourceSelect.disabled = false;
-                    if (btnText) btnText.textContent = 'Start meeting recording';
-                    if (btnIcon) btnIcon.className = 'fa-solid fa-circle text-xs mr-2 text-white';
-                    button.className = 'inline-flex min-h-10 items-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500';
-                    if (statusBadge) {
-                        statusBadge.className = 'rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200';
-                        officekitOutcome.show(statusBadge, { state: 'info', text: 'Recorder idle' });
-                    }
-                    setDictationStatus('Meeting recording complete. Full transcript is ready below.');
+                    setDictationStatus('Recording stopped. The transcript is being finished.');
                 }
             } catch (error) {
-                const message = typeof error === 'string' ? error : (error?.message || 'Meeting recording failed.');
-                if (statusBadge) {
-                    statusBadge.className = 'rounded-lg bg-rose-100 text-rose-800 px-3 py-1.5 text-xs font-semibold border border-rose-200';
-                    officekitOutcome.show(statusBadge, { state: 'error', text: 'Recording failed' });
-                }
+                const message = typeof error === 'string' ? error : (error?.message || 'Recording failed.');
                 if (meetingRecordError) {
                     meetingRecordError.textContent = message;
                     meetingRecordError.classList.remove('hidden');
                 }
                 setDictationStatus(message, true);
             } finally {
+                delete button.dataset.busy;
                 button.disabled = false;
+                window.OfficeKitAudio?.render();
             }
         }
 
+        // A new recording or file starts from an empty result.
+        function resetAudioResultText() {
+            dictationFinalizationSequence += 1;
+            const transcript = document.getElementById('dictate-transcript');
+            if (transcript) transcript.value = '';
+            dictationEditBaseline = null;
+            const translation = document.getElementById('dictation-translation-result');
+            translation?.classList.add('hidden');
+            const translationText = document.getElementById('dictation-translation-text');
+            if (translationText) translationText.value = '';
+            meetingNotesRequestSequence += 1;
+            meetingNotesInFlight = false;
+            const notes = document.getElementById('notes-markdown-output');
+            if (notes) notes.value = '';
+            document.getElementById('notes-result')?.classList.add('hidden');
+            updateDictationWordCount();
+        }
+
         async function handleMeetingAudioSourceChange(val) {
-            meetingRecordingSource = val;
-            const note = document.getElementById('meeting-system-audio-note');
-            if (!note) return;
-            if (val === 'dual') {
-                try {
-                    const status = await tauriInvoke()('dictation_screen_recording_permission');
-                    note.classList.toggle('hidden', status.permission === 'granted');
-                } catch (_) {
-                    note.classList.remove('hidden');
-                }
-            } else {
-                note.classList.add('hidden');
-            }
+            meetingRecordingSource = val === 'microphone' ? 'microphone' : 'dual';
+            const radio = document.querySelector(`input[name="meeting-audio-source"][value="${meetingRecordingSource}"]`);
+            if (radio && !radio.checked) radio.checked = true;
+            await window.OfficeKitAudio?.refresh();
         }
 
         async function requestMeetingSystemAudioPermission() {
@@ -10496,57 +10315,34 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
             setDictationLiveTranscript(meetingTranscriptDraft);
             updateDictationWordCount();
-            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Live speech transcribed into the transcript area.' });
         }
 
         function handleNativeMeetingProgress(event) {
             const payload = event?.payload;
-            if (payload && Number.isFinite(payload.duration_seconds)) {
-                const totalSec = Math.floor(payload.duration_seconds);
-                const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
-                const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
-                const secs = String(totalSec % 60).padStart(2, '0');
-                const formatted = `${hrs}:${mins}:${secs}`;
-                const timer = document.getElementById('meeting-timer');
-                if (timer) timer.textContent = formatted;
-                const statusBadge = document.getElementById('meeting-record-status');
-                if (statusBadge && meetingRecordingActive) {
-                    officekitOutcome.show(statusBadge, { state: 'info', text: `Recording · ${formatted}` });
-                }
-            }
+            if (payload && Number.isFinite(payload.duration_seconds)) window.OfficeKitAudio?.progress(payload.duration_seconds);
         }
 
-        function handleNativeMeetingStopped() {
+        function handleNativeMeetingStopped(event) {
+            if (Number.isFinite(event?.payload?.duration_seconds)) window.OfficeKitAudio?.progress(event.payload.duration_seconds);
             const completedTranscript = meetingTranscriptDraft.trim();
             const completedTranslation = meetingTranslationDraft.trim();
+            const owner = meetingRecordingOwner || (window.officekitAudioToolView === 'meeting' ? 'meeting' : 'voice');
+            let historyId = null;
             if (completedTranscript) {
                 setDictationLiveTranscript(completedTranscript);
-                saveDictationHistory(completedTranscript, 'meeting');
-                if (completedTranslation) saveDictationHistory(completedTranslation, 'translation');
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: completedTranslation
-                    ? 'Meeting source transcript and English translation are ready and saved on this Mac.'
-                    : 'Meeting transcript is ready and saved on this Mac.' });
+                // Voice recordings are marked so History can tell them from meetings; older builds read them as meetings.
+                historyId = saveDictationHistory(completedTranscript, 'meeting', undefined, owner === 'voice' ? { tool: 'voice' } : undefined) || null;
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: completedTranslation
+                    ? 'The transcript and its English translation are ready and saved on this Mac.'
+                    : owner === 'meeting' ? 'The meeting transcript is saved on this Mac. Making the notes…' : 'The transcript is ready and saved on this Mac.' });
             } else setDictationLiveTranscript('', 'Recording stopped. No speech has been recognized yet.');
             meetingTranscriptDraft = '';
             meetingTranslationDraft = '';
             meetingRecordingActive = false;
-            syncMeetingNotesActionState();
+            meetingRecordingOwner = null;
             const button = document.getElementById('meeting-record-toggle');
-            const btnText = document.getElementById('meeting-record-btn-text');
-            const btnIcon = document.getElementById('meeting-record-icon');
-            const statusBadge = document.getElementById('meeting-record-status');
-            const sourceSelect = document.getElementById('meeting-audio-source');
-            if (button) {
-                button.disabled = false;
-                button.className = 'inline-flex min-h-10 items-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-500';
-            }
-            if (btnText) btnText.textContent = 'Start meeting recording';
-            if (btnIcon) btnIcon.className = 'fa-solid fa-circle text-xs mr-2 text-white';
-            if (statusBadge) {
-                statusBadge.className = 'rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 border border-slate-200';
-                officekitOutcome.show(statusBadge, { state: 'info', text: 'Recorder idle' });
-            }
-            if (sourceSelect) sourceSelect.disabled = false;
+            if (button) { delete button.dataset.busy; button.disabled = false; }
+            window.OfficeKitAudio?.recordingFinished({ owner, historyId, text: completedTranscript });
         }
 
         async function connectNativeDictationEvents() {
@@ -10568,35 +10364,42 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function transcribeDictationAudioFile() {
             const button = document.getElementById('dictation-audio-file-button');
             const status = document.getElementById('dictation-audio-file-status');
+            const view = window.officekitAudioToolView === 'meeting' ? 'meeting' : 'voice';
             if (!window.__TAURI__?.core?.invoke) {
                 officekitOutcome.show(status, { state: 'info', text: 'Audio-file transcription is available in the macOS desktop app.' });
                 return;
             }
-            button.disabled = true;
-            officekitOutcome.show(status, { state: 'info', text: 'Choose an audio file to transcribe locally…' });
+            if (button) { button.dataset.busy = 'true'; button.disabled = true; }
+            officekitOutcome.show(status, { state: 'working', text: 'Choose an audio file to transcribe on this Mac…' });
             try {
                 const payload = await window.__TAURI__.core.invoke('dictation_transcribe_audio_file');
                 const transcript = typeof payload?.text === 'string' ? payload.text.trim() : '';
                 if (!transcript) throw new Error('No speech was recognized in this audio file.');
+                resetAudioResultText();
                 const editor = document.getElementById('dictate-transcript');
-                editor.value = [editor.value.trim(), transcript].filter(Boolean).join('\n\n');
-                editor.dispatchEvent(new Event('input', { bubbles: true }));
+                editor.value = transcript;
+                dictationEditBaseline = transcript;
+                updateDictationWordCount();
                 const translated = typeof payload?.translated_text === 'string' ? payload.translated_text.trim() : '';
                 if (translated) {
                     document.getElementById('dictation-translation-result').classList.remove('hidden');
                     document.getElementById('dictation-translation-text').value = translated;
                 }
-                saveDictationHistory(transcript, 'audio-file');
-                officekitOutcome.show(status, { state: 'success', text: translated
-                    ? 'Audio transcribed locally. English translation is ready below.'
-                    : 'Audio transcribed locally. Review or edit the transcript below.' });
+                // A meeting recording imported into Meeting Notes is kept with the meetings, not as a file.
+                const historyId = saveDictationHistory(transcript, view === 'meeting' ? 'meeting' : 'audio-file') || null;
+                officekitOutcome.clear(status);
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: view === 'meeting'
+                    ? 'Audio transcribed on this Mac. Making the notes…'
+                    : translated ? 'Audio transcribed on this Mac, with an English translation.' : 'Audio transcribed on this Mac and saved to History.' });
+                window.OfficeKitAudio?.fileTranscribed({ view, historyId });
             } catch (error) {
                 const message = typeof error === 'string' ? error : (error?.message || 'Audio could not be transcribed.');
-                if (/cancel/i.test(message)) officekitOutcome.show(status, { state: 'error', text: 'Audio selection canceled.' });
-                else if (/prepare|model/i.test(message)) officekitOutcome.show(status, { state: 'error', text: 'Choose and prepare a speech model above, then try again.' });
+                if (/cancel/i.test(message)) officekitOutcome.show(status, { state: 'info', text: 'No file was chosen.' });
+                else if (/prepare|model/i.test(message)) officekitOutcome.show(status, { state: 'error', text: 'Download the speech model in Settings › Dictation, then try again.' });
                 else officekitOutcome.show(status, { state: 'error', text: message });
             } finally {
-                button.disabled = false;
+                if (button) { delete button.dataset.busy; button.disabled = false; }
+                window.OfficeKitAudio?.render();
             }
         }
 
@@ -10608,7 +10411,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 ? 'Dictation events are unavailable in this app window. Retry after reloading OfficeKit.'
                 : `OfficeKit could not connect the “${eventName}” event. Retry the connection; if it keeps failing, include this event name when reporting a bug.`;
             setDictationStatus('Dictation controls are not connected yet. You can retry without restarting OfficeKit.', true);
-            document.getElementById('dictation-hotkey-toggle').disabled = true;
+            (document.getElementById('dictation-hotkey-toggle') || {}).disabled = true;
         }
 
         async function retryNativeDictationEvents() {
@@ -10617,7 +10420,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const result = await connectNativeDictationEvents();
             if (result.ok) {
                 document.getElementById('dictation-events-recovery').classList.add('hidden');
-                document.getElementById('dictation-hotkey-toggle').disabled = false;
+                (document.getElementById('dictation-hotkey-toggle') || {}).disabled = false;
                 setDictationStatus('Dictation controls are connected.');
             } else {
                 showDictationEventRecovery(result.event);
@@ -10627,7 +10430,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         async function initNativeDictation() {
-            document.getElementById('dictation-hotkey-toggle').disabled = true;
+            (document.getElementById('dictation-hotkey-toggle') || {}).disabled = true;
             try { dictationDictionaryStore = createOfficeKitDictationDictionary(window.localStorage); }
             catch (_) { officekitOutcome.show(document.getElementById('dictation-dictionary-message'), { state: 'error', text: 'Personal dictionary storage is unavailable.' }); }
             try { dictationHistoryStore = createOfficeKitDictationHistory(window.localStorage); }
@@ -10655,7 +10458,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitOutcome.show(document.getElementById('dictation-model-status'), { state: 'info', text: 'Local speech models require the macOS desktop app.' });
                 officekitOutcome.show(document.getElementById('dictation-microphone-status'), { state: 'info', text: 'Available in the macOS desktop app.' });
                 officekitOutcome.show(document.getElementById('dictation-accessibility-status'), { state: 'info', text: 'Available in the macOS desktop app.' });
-                document.getElementById('dictation-hotkey-toggle').disabled = true;
+                (document.getElementById('dictation-hotkey-toggle') || {}).disabled = true;
                 document.getElementById('dictation-model-choice').disabled = true;
                 document.getElementById('dictation-model-download').disabled = true;
                 document.getElementById('dictation-microphone-request').disabled = true;
@@ -10691,27 +10494,22 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 return;
             }
             document.getElementById('dictation-events-recovery').classList.add('hidden');
-            document.getElementById('dictation-hotkey-toggle').disabled = false;
+            (document.getElementById('dictation-hotkey-toggle') || {}).disabled = false;
             dictationStartupReady = true;
             initializeSpeechCoachNotes();
             await restoreDictationHotkeyIfRequested();
         }
 
-        function clearDictationTranscript() {
-            dictationFinalizationSequence += 1;
-            meetingNotesRequestSequence += 1;
-            meetingNotesInFlight = false;
-            document.getElementById('dictate-transcript').value = '';
-            dictationEditBaseline = null;
-            setDictationLiveTranscript('', 'Transcript and notes cleared.');
-            document.getElementById('notes-markdown-output').value = '';
-            document.getElementById('notes-result').classList.add('hidden');
-            document.getElementById('meeting-notes-empty-state')?.classList.toggle('hidden', window.officekitAudioToolView !== 'meeting');
+        // Clears the open transcript, translation and notes. Delete in a result uses it after removing the saved copy.
+        function clearDictationTranscript(options = {}) {
+            resetAudioResultText();
+            setDictationLiveTranscript('', 'Waiting for speech…');
             syncMeetingNotesActions();
-            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'Transcript and notes cleared.' });
-                syncMeetingNotesActionState();
-            setDictationStatus('Transcript and notes cleared.');
-            updateDictationWordCount();
+            if (!options.quiet) {
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'Transcript and notes cleared.' });
+                setDictationStatus('Transcript and notes cleared.');
+            }
+            window.OfficeKitAudio?.render();
         }
 
         function invalidateDictationTranslation() {
@@ -10747,52 +10545,47 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function syncMeetingNotesActions() {
-            const hasNotes = document.getElementById('notes-markdown-output').value.trim().length > 0;
-            document.getElementById('meeting-notes-copy').disabled = !hasNotes;
-            document.getElementById('meeting-notes-download').disabled = !hasNotes;
-            document.getElementById('meeting-notes-save').disabled = !hasNotes;
+            window.OfficeKitAudio?.render();
         }
 
+        // Notes are made when a recording stops, so there is no Generate button; this only refreshes the page.
         function syncMeetingNotesActionState() {
-            const transcript = document.getElementById('dictate-transcript');
-            const hasTranscript = !!transcript?.value.trim();
-            const hasResult = !document.getElementById('notes-result')?.classList.contains('hidden');
-            const generate = document.getElementById('meeting-notes-generate');
-            const recorder = document.getElementById('meeting-record-toggle');
-            const audioFile = document.getElementById('dictation-audio-file-button');
-            if (!generate || !recorder || !audioFile) return;
-            const isMeeting = window.officekitAudioToolView === 'meeting';
-            generate.hidden = !isMeeting || !hasTranscript || hasResult;
-            generate.disabled = !hasTranscript || hasResult || meetingNotesInFlight || meetingRecordingActive;
-            if (isMeeting) {
-                recorder.hidden = hasResult;
-                audioFile.hidden = hasResult || meetingRecordingActive;
-            }
+            window.OfficeKitAudio?.render();
             window.OfficeKitToolActions?.schedule?.();
         }
 
-        function saveMeetingNotes() {
+        /**
+         * Saves the open meeting notes on this Mac (History › Saved results and Meeting Notes › Saved meetings).
+         * Only the Markdown is stored, never the transcript or audio. `replaceId` swaps an earlier copy of the same
+         * notes, so edits update the saved meeting instead of adding another. Returns the saved id, or null.
+         */
+        function saveMeetingNotes(options = {}) {
             const markdown = document.getElementById('notes-markdown-output').value;
-            if (!markdown.trim() || markdown.length > 262144) return;
+            const status = document.getElementById('dictation-transcript-status');
+            if (!markdown.trim() || markdown.length > 262144) return null;
             const loaded = officekitRecordStore?.read();
-            if (!loaded?.ok) return showRecordStoreError(loaded?.code || 'storage-unavailable');
-            const duplicate = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown);
-            if (duplicate) {
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'These exact notes are already saved in History.' });
-                return;
+            if (!loaded?.ok) { showRecordStoreError(loaded?.code || 'storage-unavailable'); return null; }
+            const existing = loaded.state.savedResults.find(item => item.kind === 'meeting-notes' && item.result?.markdown === markdown);
+            if (existing) {
+                if (!options.quiet) officekitOutcome.show(status, { state: 'success', text: 'These exact notes are already saved.' });
+                return existing.id;
             }
             const createdAt = new Date().toISOString();
+            const title = typeof options.title === 'string' && options.title.trim() ? options.title.trim().slice(0, 120) : `Meeting notes · ${new Date(createdAt).toLocaleDateString()}`;
             const saved = officekitRecordStore.saveResultSnapshot({
-                kind: 'meeting-notes', toolId: 'dictate_stt', title: `Meeting notes · ${new Date(createdAt).toLocaleDateString()}`,
-                createdAt, inputs: {}, result: { markdown },
+                kind: 'meeting-notes', toolId: 'dictate_stt', title, createdAt, inputs: {}, result: { markdown },
             });
             if (!saved.ok) {
                 showRecordStoreError(saved.code);
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'error', text: 'Could not save these notes. Your edited notes are unchanged.' });
-                return;
+                officekitOutcome.show(status, { state: 'error', text: 'Could not save these notes. Your edited notes are unchanged.' });
+                return null;
             }
+            if (options.replaceId && options.replaceId !== saved.snapshot.id) officekitRecordStore.deleteSavedResult(options.replaceId);
             renderSavedResults();
-            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'Meeting notes saved on this device. Find them in History → Saved results.' });
+            // Auto-saves are quiet: the result's "Saved to Saved meetings" line says it, and a new status line here would
+            // shift the bar under a click that blurred the notes (an edit is saved on change).
+            if (!options.quiet) officekitOutcome.show(status, { state: 'success', text: options.replaceId ? 'Your edits are saved.' : 'Meeting notes saved on this Mac.' });
+            return saved.snapshot.id;
         }
 
         function invalidateMeetingNotes() {
@@ -10803,33 +10596,30 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             meetingNotesInFlight = false;
             document.getElementById('notes-markdown-output').value = '';
             result.classList.add('hidden');
-            document.getElementById('meeting-notes-empty-state')?.classList.toggle('hidden', window.officekitAudioToolView !== 'meeting');
-            syncMeetingNotesActions();
-            // A typed or edited transcript decides whether Generate meeting notes is offered.
             syncMeetingNotesActionState();
             if (hadVisibleResult || hadPendingRequest) {
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Transcript changed. Generate meeting notes again to refresh this result.' });
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'The transcript changed. Make the notes again from the Notes tab.' });
             }
         }
 
+        // The notes come from a local formatter that picks out decisions and action items; it is not AI.
         async function processMeetingNotes() {
             const transcriptInput = document.getElementById('dictate-transcript');
             const transcript = transcriptInput.value.trim();
             if (!transcript) {
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Add or record a transcript before generating meeting notes.' });
-                transcriptInput.focus();
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'There is no transcript to make notes from yet.' });
                 return;
             }
 
             if (meetingRecordingActive) {
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Stop the meeting recording before generating notes.' });
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Stop the recording before making notes.' });
                 return;
             }
 
             const requestSequence = ++meetingNotesRequestSequence;
             meetingNotesInFlight = true;
             syncMeetingNotesActionState();
-            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'working', text: 'Generating meeting notes locally…' });
+            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'working', text: 'Making the meeting notes on this Mac…' });
             try {
                 const res = await fetch(officekitApiUrl('/api/dictate/format-notes'), {
                     method: 'POST',
@@ -10848,12 +10638,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     throw new Error('The notes service returned an invalid Markdown result.');
                 }
                 document.getElementById('notes-result').classList.remove('hidden');
-                document.getElementById('meeting-notes-empty-state')?.classList.add('hidden');
                 document.getElementById('notes-markdown-output').value = data.markdown;
-                syncMeetingNotesActions();
-                syncMeetingNotesActionState();
-                document.getElementById('notes-markdown-output').focus({ preventScroll: true });
-                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'Meeting notes are ready. Review or edit them before sharing.' });
+                officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Meeting notes are ready. Review or edit them before sharing.' });
+                window.OfficeKitAudio?.notesReady();
             } catch (e) {
                 if (requestSequence !== meetingNotesRequestSequence) return;
                 meetingNotesInFlight = false;
@@ -10887,7 +10674,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             link.click();
             link.remove();
             setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'Edited meeting notes downloaded as Markdown.' });
+            officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'success', text: 'Meeting notes downloaded as Markdown.' });
         }
 
         // ==========================================
@@ -15271,9 +15058,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             devtools_format: { tab: 'converter', converterMode: 'json_formatter', focusId: 'devlive-json-input' },
             jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector', focusId: 'devlive-jwt-input' },
             crypto_hashes: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'hashes', focusId: 'developer-tools-input' },
-            voice_transcription: { tab: 'dictate', audioView: 'voice', focusId: 'dictation-audio-file-button' },
-            meeting_notes: { tab: 'dictate', audioView: 'meeting', focusId: 'meeting-record-toggle' },
-            speech_coach: { tab: 'dictate', audioView: 'voice', scrollId: 'speech-coach-notes-heading', focusId: 'speech-coach-enabled' },
+            // Three audio tools on one page shell (approved 2026-12-04); each opens on its own first tab.
+            voice_transcription: { tab: 'dictate', audioView: 'voice' },
+            meeting_notes: { tab: 'dictate', audioView: 'meeting' },
+            speech_coach: { tab: 'dictate', audioView: 'coach' },
             loan_emi: { tab: 'calculators', calculator: 'emi' },
             compound_interest: { tab: 'calculators', calculator: 'compound' },
             vat_salestax: { tab: 'calculators', calculator: 'vat' },
@@ -15726,127 +15514,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return true;
         }
 
-        let voiceToolPanel = 'dictate';
-        let voiceToolPanelsInitialized = false;
-
-        function ensureVoiceToolPanels() {
-            // The approved Voice layout is one screen with a section list; nothing is moved into tab panels.
-            return;
-            if (voiceToolPanelsInitialized) return;
-            const coachPanel = document.getElementById('voice-tool-panel-coach');
-            const setupPanel = document.getElementById('voice-tool-panel-setup');
-            const setupGrid = document.getElementById('dictation-setup-grid');
-            const notes = document.querySelector('[aria-labelledby="speech-coach-notes-heading"]');
-            const smartCard = document.getElementById('dictation-smart-card');
-            const dictionary = document.getElementById('dictation-dictionary-form')?.closest('section');
-            const history = document.getElementById('dictation-history-heading')?.closest('section');
-            const audioFile = document.getElementById('dictation-audio-file-card');
-            const meetingRecorder = document.getElementById('meeting-recorder-card');
-            const meetingNotes = document.getElementById('notes-result');
-            const transcriptClear = document.getElementById('dictation-clear');
-            if (!coachPanel || !setupPanel || !setupGrid || !notes || !smartCard || !dictionary || !history || !audioFile || !meetingRecorder || !meetingNotes || !transcriptClear) return;
-
-            coachPanel.append(notes);
-            coachPanel.append(meetingNotes);
-            setupPanel.append(smartCard);
-            const addSetupDisclosure = (panel, content, summaryText) => {
-                const disclosure = document.createElement('details');
-                disclosure.className = 'rounded-xl border border-base-300 bg-base-100 p-3';
-                if (content.dataset?.audioView) disclosure.dataset.audioView = content.dataset.audioView;
-                const summary = document.createElement('summary');
-                summary.className = 'cursor-pointer text-sm font-semibold';
-                summary.textContent = summaryText;
-                disclosure.append(summary, content);
-                panel.append(disclosure);
-                disclosure.addEventListener('toggle', () => {
-                    if (disclosure.open) {
-                        panel.querySelectorAll('details[open]').forEach(other => {
-                            if (other !== disclosure) other.open = false;
-                        });
-                    }
-                });
-            };
-            const setupCards = [...setupGrid.children];
-            const modelCard = setupCards.shift();
-            const permissionCards = document.createElement('div');
-            permissionCards.className = 'grid gap-3 md:grid-cols-2';
-            setupCards.forEach(card => permissionCards.append(card));
-            setupGrid.remove();
-            addSetupDisclosure(setupPanel, modelCard, 'Speech model');
-            addSetupDisclosure(setupPanel, permissionCards, 'Microphone and shortcut permissions');
-            addSetupDisclosure(setupPanel, audioFile, 'Transcribe an audio file');
-            addSetupDisclosure(setupPanel, dictionary, 'Personal dictionary');
-            addSetupDisclosure(setupPanel, history, 'Transcript history');
-            addSetupDisclosure(setupPanel, meetingRecorder, 'Meeting recorder');
-            transcriptClear.dataset.audioView = 'meeting';
-            addSetupDisclosure(setupPanel, transcriptClear, 'Transcript actions');
-            voiceToolPanelsInitialized = true;
-        }
-
-        function setVoiceToolPanel(view) {
-            ensureVoiceToolPanels();
-            voiceToolPanel = ['dictate', 'coach', 'setup'].includes(view) ? view : 'dictate';
-            const tablist = document.getElementById('voice-tool-tablist');
-            if (tablist) tablist.hidden = false;
-            document.querySelectorAll('[data-voice-panel]').forEach(panel => {
-                panel.hidden = panel.dataset.voicePanel !== voiceToolPanel;
-            });
-            document.querySelectorAll('[data-voice-tool-tab]').forEach(button => {
-                const active = button.dataset.voiceToolTab === voiceToolPanel;
-                button.setAttribute('aria-selected', String(active));
-                button.classList.toggle('btn-primary', active);
-                button.classList.toggle('btn-ghost', !active);
-                button.textContent = window.officekitAudioToolView === 'meeting'
-                    ? ({ dictate: 'Record & transcript', coach: 'Meeting notes', setup: 'Setup & history' }[button.dataset.voiceToolTab])
-                    : ({ dictate: 'Dictate', coach: 'Speech Coach', setup: 'Setup & history' }[button.dataset.voiceToolTab]);
-            });
-        }
-
+        // Voice Transcription, Meeting Notes and Speech Coach are three tools on the dictate page
+        // (assets/officekit-audio-tools.js); this keeps the old entry point for links, search and tests.
         function setAudioToolView(view) {
-            if (typeof ensureVoiceToolPanels === 'function') ensureVoiceToolPanels();
-            const selected = view === 'meeting' ? 'meeting' : 'voice';
-            const isMeeting = selected === 'meeting';
-            document.getElementById('audio-tool-title').textContent = isMeeting ? 'Meeting Notes' : 'Voice Transcription';
-            document.getElementById('audio-tool-description').textContent = isMeeting
-                ? 'Record or transcribe audio locally, then review and edit heuristic meeting notes.'
-                : 'Transcribe live speech or a local audio file. Choose English translation when supported by the selected Whisper model.';
-            const heading = document.getElementById('transcript-heading');
-            if (heading) {
-                heading.textContent = isMeeting ? 'Meeting transcript' : 'Transcript';
-                if (heading.nextElementSibling) {
-                    heading.nextElementSibling.textContent = isMeeting
-                        ? 'Review the local transcript before generating and editing meeting notes.'
-                        : 'Edit recognized speech or paste text here. Translation stays separate below.';
-                }
-            }
-            document.getElementById('dictate-transcript').placeholder = isMeeting
-                ? 'Start a meeting recording, transcribe an audio file, or paste a transcript here…'
-                : 'Hold your selected key in another app to dictate, transcribe an audio file, or paste text here…';
-            document.getElementById('dictation-clear').textContent = isMeeting ? 'Clear transcript and notes' : 'Clear transcript';
-            document.querySelectorAll('[data-audio-view]').forEach(element => {
-                element.hidden = element.dataset.audioView !== 'shared' && element.dataset.audioView !== selected;
-            });
-            document.querySelectorAll('[data-audio-tool-tab]').forEach(button => {
-                const active = button.dataset.audioToolTab === selected;
-                button.setAttribute('aria-selected', String(active));
-                button.classList.toggle('bg-indigo-50', active);
-                button.classList.toggle('text-indigo-800', active);
-                button.classList.toggle('border-indigo-600', active);
-                button.classList.toggle('dark:bg-indigo-500/20', active);
-                button.classList.toggle('dark:text-indigo-300', active);
-                button.classList.toggle('dark:border-indigo-500', active);
-                button.classList.toggle('text-slate-700', !active);
-                button.classList.toggle('border-slate-300', !active);
-                button.classList.toggle('dark:text-slate-300', !active);
-                button.classList.toggle('dark:border-white/10', !active);
-            });
+            const selected = window.OfficeKitAudio ? window.OfficeKitAudio.setView(view) : (['meeting', 'coach'].includes(view) ? view : 'voice');
             window.officekitAudioToolView = selected;
-            if (isMeeting || globalThis.officekitActiveToolId !== 'speech_coach') globalThis.officekitActiveToolId = isMeeting ? 'meeting_notes' : 'voice_transcription';
-            document.getElementById('tab-dictate').dataset.audioToolView = selected;
-            if (typeof voiceToolPanel !== 'undefined' && isMeeting && voiceToolPanel === 'coach') voiceToolPanel = 'dictate';
-            if (typeof setVoiceToolPanel === 'function') setVoiceToolPanel(typeof voiceToolPanel === 'undefined' ? 'dictate' : voiceToolPanel);
-            syncMeetingNotesActionState();
             window.OfficeKitToolActions?.schedule?.();
+            return selected;
         }
 
         const WINDOW_SNAP_SHORTCUT_KEY = 'officekit.window-snap-shortcuts';
@@ -16563,10 +16237,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (typeof zipArchiveName !== 'undefined' && zipArchiveName) metadata['Archive name'] = zipArchiveName;
             } else if (tab === 'dictate') {
                 category = category || 'Audio & Dictation';
-                const isMeeting = document.getElementById('audio-tool-title')?.textContent?.includes('Meeting') || false;
-                toolId = toolId || (isMeeting ? 'meeting_notes' : 'voice_transcription');
-                toolName = toolName || (isMeeting ? 'Meeting Notes' : 'Voice Transcription');
-                metadata['Audio mode'] = isMeeting ? 'meeting' : 'voice';
+                const audioView = ['meeting', 'coach'].includes(window.officekitAudioToolView) ? window.officekitAudioToolView : 'voice';
+                const audioTools = { voice: ['voice_transcription', 'Voice Transcription'], meeting: ['meeting_notes', 'Meeting Notes'], coach: ['speech_coach', 'Speech Coach'] };
+                toolId = toolId || audioTools[audioView][0];
+                toolName = toolName || audioTools[audioView][1];
+                metadata['Audio mode'] = audioView;
                 if (typeof selectedSpeechModelId !== 'undefined' && selectedSpeechModelId) metadata['Model'] = selectedSpeechModelId;
                 if (typeof dictationSelectedAudioFile !== 'undefined' && dictationSelectedAudioFile) {
                     metadata['Audio file'] = `${dictationSelectedAudioFile.name} (${dictationSelectedAudioFile.size ? Number(dictationSelectedAudioFile.size).toLocaleString() : '0'} bytes)`;
@@ -17008,10 +16683,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 (data.profile === 'private-beta' ? data.tool_ids.length === 0 : data.tool_ids.length !== 0)) throw new Error('Invalid OfficeKit release profile.');
             officekitReleaseProfile = { profile: data.profile, tool_ids: [...data.tool_ids] };
             officekitReleaseProfileState = 'ready';
-            if (typeof document !== 'undefined') {
-                const audioHandoff = document.getElementById('dictation-audio-media-button');
-                if (audioHandoff) audioHandoff.classList.toggle('hidden', !officekitReleaseAllowsTool('media_toolkit'));
-            }
             globalThis.OfficeKitFileIntake?.refresh?.();
         }
         function officekitIsPrivateBeta() {
@@ -17636,6 +17307,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-settings-index.js"></script>
 <script src="./assets/officekit-settings-search.js"></script>
 <script src="./assets/officekit-general-settings.js"></script>
+<link rel="stylesheet" href="./assets/officekit-audio.css">
+<script src="./assets/officekit-audio-tools.js"></script>
 <script src="./assets/officekit-tour.js"></script>
 <script src="./assets/officekit-agents.js"></script>
 <script src="./assets/officekit-section-nav.js"></script>

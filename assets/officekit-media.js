@@ -1214,24 +1214,6 @@
       return false;
     }
   }
-  async function chooseAudioFromTranscription() {
-    const button = document.getElementById('dictation-audio-media-button');
-    const statusNode = document.getElementById('dictation-audio-file-status');
-    if (typeof window.__TAURI__?.core?.invoke !== 'function') {
-      officekitOutcome.show(statusNode, { state: 'info', text: 'Choose audio in the OfficeKit desktop app to grant local file access.' });
-      return;
-    }
-    button.disabled = true;
-    officekitOutcome.show(statusNode, { state: 'info', text: 'Choose audio to prepare a separate optimized copy…' });
-    try {
-      const selection = await window.__TAURI__.core.invoke('file_selection_open', { mode: 'files', access: 'read', filterKind: 'audio' });
-      if (!selection) { officekitOutcome.show(statusNode, { state: 'info', text: 'Audio selection canceled.' }); return; }
-      if (!await addAudioSelection(selection)) return;
-      officekitOutcome.show(statusNode, { state: 'info', text: 'Audio selected in Media Toolkit. Choose settings and prepare a copy; the original remains unchanged.' });
-    } catch (error) {
-      officekitOutcome.show(statusNode, { state: 'error', text: typeof error === 'string' ? error : (error?.message || 'The audio file could not be selected.') });
-    } finally { button.disabled = false; }
-  }
   async function previewImport() {
     const url = $('url').value.trim();
     if (!url) { officekitOutcome.show($('import-status'), { state: 'error', text: 'Enter a public HTTPS media link.' }); return; }
@@ -1548,7 +1530,6 @@
     renderOperations();
     return true;
   }
-  document.getElementById('dictation-audio-media-button')?.addEventListener('click', chooseAudioFromTranscription);
   window.officekitMediaReady = null;
   // The drop-target registration is a paid native command; it can be rejected while the licence is still
   // being checked at launch. The shell announces the move to active once, so register again then.

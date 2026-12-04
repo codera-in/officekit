@@ -26,7 +26,7 @@ test('shared action titles match the catalog names for mapped tool results', () 
 
 test('tool selection refreshes the shared action title after updating the active tool', () => {
   const start = html.indexOf('function selectSearchTool(toolId)');
-  const end = html.indexOf('\n        let voiceToolPanel', start);
+  const end = html.indexOf('\n        function setAudioToolView(view)', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const selection = html.slice(start, end);

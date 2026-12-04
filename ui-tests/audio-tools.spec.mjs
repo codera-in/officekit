@@ -1,0 +1,210 @@
+import { expect, test } from '@playwright/test';
+import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
+
+// Voice Transcription, Meeting Notes and Speech Coach as three tools (approved mock voice-transcription-revamp, 2026-12-04).
+// A fake desktop bridge stands in for the native recorder; the notes come from the real local API.
+
+const countedButtons = page => page.locator('#tab-dictate').evaluate(root => [...root.querySelectorAll('button')]
+  .filter(button => button.getClientRects().length && getComputedStyle(button).visibility !== 'hidden')
+  .filter(button => !button.matches('.ok-text-link, .ok-segment, .ok-row-action, [role="tab"], [aria-pressed]'))
+  .map(button => button.textContent.trim()));
+
+async function installDesktop(page, overrides = {}) {
+  await page.evaluate(options => {
+    window.__calls = [];
+    const state = {
+      model: { model_id: 'parakeet_v3', model: 'Parakeet v3', state: 'ready' },
+      microphone: 'granted', accessibility: 'granted', screen: 'granted', listenIn: false,
+      ...options,
+    };
+    window.__desktop = state;
+    window.__TAURI__ = { core: { invoke: async (command, args) => {
+      window.__calls.push([command, args ?? null]);
+      if (command === 'dictation_model_status') return state.model;
+      if (command === 'dictation_microphone_permission') return { permission: state.microphone, input_available: true };
+      if (command === 'dictation_accessibility_permission') return { permission: state.accessibility };
+      if (command === 'dictation_screen_recording_permission') return { permission: state.screen };
+      if (command === 'dictation_hotkey_status') return { state: 'disabled', key: 'left_option' };
+      if (command === 'ergonomics_get_state') return state.calendar ? { calendar: { selectedEvent: state.calendar } } : {};
+      if (command === 'speech_coach_status') return { settings: { enabled: true, paused: false, context: 'casual', focus: 'pace', targetPaceMin: 110, targetPaceMax: 160, placement: 'top_center', overlayVisible: true }, state: 'enabled', languageModelAvailable: false };
+      if (command === 'speech_coach_notes') return state.sessions || [];
+      if (command === 'speech_coach_rules') return [];
+      if (command === 'quick_controls_status') return { listenIn: state.listenIn };
+      if (command === 'quick_controls_set_tool') { state.listenIn = args.enabled; return { listenIn: state.listenIn }; }
+      if (command === 'dictation_transcribe_audio_file') return { text: 'We agreed to ship on Thursday. Action: Priya sends the invoice.' };
+      return null;
+    } } };
+  }, overrides);
+}
+
+async function openTool(page, toolId, desktop) {
+  await routeAuthenticatedApi(page);
+  await page.goto('/');
+  await waitForAppReady(page);
+  if (desktop) await installDesktop(page, desktop === true ? {} : desktop);
+  await page.evaluate(id => selectSearchTool(id), toolId);
+  await expect(page.locator('#tab-dictate')).toBeVisible();
+}
+
+async function record(page, words, seconds = 12) {
+  await page.locator('#meeting-record-toggle').click();
+  await expect(page.locator('#meeting-record-btn-text')).toHaveText('Stop');
+  await page.evaluate(([text, duration]) => {
+    handleNativeMeetingChunk({ payload: { text } });
+    handleNativeMeetingProgress({ payload: { duration_seconds: duration } });
+  }, [words, seconds]);
+  await expect(page.locator('#meeting-timer')).toHaveText(`00:${String(seconds).padStart(2, '0')}`);
+  await expect(page.locator('#dictation-live-transcript')).toContainText(words);
+  expect(await countedButtons(page)).toEqual(['Stop']);
+  await expect(page.locator('#audio-related')).toBeHidden();
+  await page.locator('#meeting-record-toggle').click();
+  await page.evaluate(duration => handleNativeMeetingStopped({ payload: { duration_seconds: duration } }), seconds);
+}
+
+test('the three audio tools have their own tabs, a status line and Related links to each other', async ({ page }) => {
+  await openTool(page, 'voice_transcription', true);
+  await expect(page.locator('#audio-tool-title')).toHaveText('Voice Transcription');
+  await expect(page.locator('#audio-panel-tabs [role="tab"]')).toHaveText(['Record', 'Transcribe a file', 'History']);
+  await expect(page.locator('#audio-ready')).toContainText('Ready · Parakeet v3 · Auto-detect · Microphone');
+  await expect(page.locator('#audio-related a')).toHaveText(['Meeting Notes', 'Speech Coach']);
+  expect(await countedButtons(page)).toEqual(['Start recording']);
+
+  await page.locator('#audio-related a', { hasText: 'Meeting Notes' }).click();
+  await expect(page.locator('#audio-tool-title')).toHaveText('Meeting Notes');
+  await expect(page.locator('#audio-panel-tabs [role="tab"]')).toHaveText(['Record', 'Import a recording', 'Saved meetings']);
+  await expect(page.locator('input[name="meeting-audio-source"][value="dual"]')).toBeChecked();
+  await expect(page.locator('#audio-ready')).toContainText('Microphone + Mac audio');
+  await expect(page.locator('#audio-related a')).toHaveText(['Voice Transcription', 'Speech Coach']);
+  expect(await countedButtons(page)).toEqual(['Start recording']);
+
+  await page.locator('#audio-related a', { hasText: 'Speech Coach' }).click();
+  await expect(page.locator('#audio-tool-title')).toHaveText('Speech Coach');
+  await expect(page.locator('#audio-panel-tabs [role="tab"]')).toHaveText(['Overview', 'Sessions']);
+  await expect(page.locator('#audio-ready')).toContainText('Live cues are on in every app');
+  expect(await countedButtons(page)).toEqual(['Start a practice session']);
+  await page.locator('#audio-panel-tabs [role="tab"]', { hasText: 'Sessions' }).click();
+  expect(await countedButtons(page)).toEqual([]);
+  await expect(page.locator('#speech-coach-clear')).toHaveText('Clear coach history');
+});
+
+test('the setup checklist appears only while something is missing, and its actions are row actions', async ({ page }) => {
+  await openTool(page, 'voice_transcription', { model: { model_id: 'parakeet_v3', model: 'Parakeet v3', state: 'not_installed' }, microphone: 'not_determined' });
+  await expect(page.locator('#audio-setup')).toBeVisible();
+  await expect(page.locator('#audio-setup-title')).toHaveText('2 steps before you can record');
+  await expect(page.locator('#audio-ready')).toBeHidden();
+  await expect(page.locator('#audio-record')).toBeHidden();
+  await expect(page.locator('#audio-setup [data-audio-step]:visible')).toHaveCount(3);
+  expect(await countedButtons(page)).toEqual([]);
+  await page.evaluate(() => { window.__desktop.model = { ...window.__desktop.model, state: 'ready' }; window.__desktop.microphone = 'granted'; });
+  await page.evaluate(() => OfficeKitAudio.refresh());
+  await expect(page.locator('#audio-setup')).toBeHidden();
+  await expect(page.locator('#audio-ready')).toBeVisible();
+
+  await page.locator('#audio-ready-link').click();
+  await expect(page.locator('#tab-settings')).toBeVisible();
+  await expect(page.locator('[data-settings-pane="dictation"]')).toBeVisible();
+  await expect(page.locator('#dictation-hotkey-choice')).toBeVisible();
+});
+
+test('a voice recording shows its transcript with Copy and Download, saved to History automatically', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await openTool(page, 'voice_transcription', true);
+  await record(page, 'Remind me to call the bank tomorrow');
+  await expect(page.locator('#audio-result')).toBeVisible();
+  await expect(page.locator('#dictate-transcript')).toHaveValue('Remind me to call the bank tomorrow');
+  await expect(page.locator('#audio-result-saved')).toHaveText('Saved to History');
+  await expect(page.locator('#audio-result-length')).toHaveText('12 s');
+  await expect(page.locator('#audio-result-tabs')).toBeHidden();
+  expect(await countedButtons(page)).toEqual(['Copy', 'Download .txt']);
+  await expect(page.locator('#audio-result .ok-audio-meta a')).toHaveText(['Edit', 'Start a new recording', 'Delete']);
+  await page.locator('#audio-result-copy').click();
+  await expect(page.locator('#audio-result-copy')).toHaveText('Copied ✓');
+  await expect(page.locator('#audio-result-copy')).toHaveText('Copy', { timeout: 3000 });
+
+  const history = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.dictation.history.v1')));
+  expect(history[0]).toMatchObject({ text: 'Remind me to call the bank tomorrow', source: 'meeting', tool: 'voice' });
+
+  await page.locator('#audio-result-new').click();
+  await expect(page.locator('#audio-record')).toBeVisible();
+  await page.locator('#audio-panel-tabs [role="tab"]', { hasText: 'History' }).click();
+  const row = page.locator('#dictation-history-list li').first();
+  await expect(row.locator('.ok-audio-kind')).toHaveText('RECORDING');
+  expect(await countedButtons(page)).toEqual([]);
+  await row.locator('.dictation-history-open').click();
+  await expect(page.locator('#audio-result')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#audio-result-delete').click();
+  await expect(page.locator('#audio-history')).toBeVisible();
+  await expect(page.locator('#dictation-history-list li')).toHaveCount(0);
+});
+
+test('Meeting Notes makes the notes when a recording stops, names them after the calendar meeting and saves them', async ({ page }) => {
+  await openTool(page, 'meeting_notes', { calendar: { id: 'e1', title: 'Weekly planning', start: Math.floor(Date.now() / 1000) + 300 } });
+  await expect(page.locator('#audio-mic-hint')).toContainText('Weekly planning');
+  await record(page, 'We decided to ship on Thursday. Action item: Priya sends the invoice by Friday.', 30);
+  await expect(page.locator('#notes-result')).toBeVisible();
+  await expect(page.locator('#notes-markdown-output')).not.toHaveValue('');
+  await expect(page.locator('#audio-result-tabs [role="tab"]:visible')).toHaveText(['Notes', 'Transcript']);
+  await expect(page.locator('#audio-result-saved')).toHaveText('Saved to Saved meetings');
+  expect(await countedButtons(page)).toEqual(['Copy', 'Download .md']);
+  expect(await page.evaluate(() => __calls.find(([command]) => command === 'dictation_meeting_record_start')[1])).toEqual({ source: 'dual' });
+  const saved = await page.evaluate(() => officekitRecordStore.read().state.savedResults.filter(item => item.kind === 'meeting-notes'));
+  expect(saved).toHaveLength(1);
+  expect(saved[0].title).toBe('Weekly planning');
+  expect(saved[0].inputs).toEqual({});
+  expect(Object.keys(saved[0].result)).toEqual(['markdown']);
+
+  await page.locator('#audio-result-tabs [role="tab"]', { hasText: 'Transcript' }).click();
+  expect(await countedButtons(page)).toEqual(['Copy', 'Download .txt']);
+  await expect(page.locator('#dictation-transcript-status')).not.toBeEmpty();
+  await page.locator('#audio-result-new').click();
+  // The result's status line leaves with the result.
+  await expect(page.locator('#dictation-transcript-status')).toBeEmpty();
+  await page.locator('#audio-panel-tabs [role="tab"]', { hasText: 'Saved meetings' }).click();
+  await expect(page.locator('#audio-saved-list li')).toHaveCount(1);
+  await page.locator('#audio-saved-list li a', { hasText: 'Open' }).click();
+  await expect(page.locator('#audio-result-tabs')).toBeHidden();
+  await expect(page.locator('#notes-markdown-output')).not.toHaveValue('');
+});
+
+test('Meeting Notes records the microphone only when chosen, and asks for Mac audio only when it is recorded', async ({ page }) => {
+  await openTool(page, 'meeting_notes', { screen: 'denied' });
+  await expect(page.locator('#audio-setup')).toBeVisible();
+  await expect(page.locator('[data-audio-step="screen"]')).toBeVisible();
+  await expect(page.locator('#meeting-system-audio-perm-btn')).toHaveClass(/ok-row-action/);
+  await page.evaluate(() => { document.querySelector('input[name="meeting-audio-source"][value="microphone"]').checked = true; handleMeetingAudioSourceChange('microphone'); });
+  await expect(page.locator('#audio-setup')).toBeHidden();
+  await page.locator('#meeting-record-toggle').click();
+  expect(await page.evaluate(() => __calls.find(([command]) => command === 'dictation_meeting_record_start')[1])).toEqual({ source: 'microphone' });
+});
+
+test('Transcribe a file keeps Choose file… in the drop zone and shows the result', async ({ page }) => {
+  await openTool(page, 'voice_transcription', true);
+  await page.locator('#audio-panel-tabs [role="tab"]', { hasText: 'Transcribe a file' }).click();
+  await expect(page.locator('.ok-audio-drop #dictation-audio-file-button')).toHaveText('Choose file…');
+  await expect(page.locator('#audio-file')).toContainText('WAV, MP3 or M4A');
+  expect(await countedButtons(page)).toEqual([]);
+  await page.locator('#dictation-audio-file-button').click();
+  await expect(page.locator('#dictate-transcript')).toHaveValue(/ship on Thursday/);
+  await expect(page.locator('#audio-result-new')).toHaveText('Transcribe another file');
+  const history = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.dictation.history.v1')));
+  expect(history[0].source).toBe('audio-file');
+});
+
+test('Speech Coach shows pace and filler tiles, a session list and a practice session button', async ({ page }) => {
+  const sessions = Array.from({ length: 6 }, (_, index) => ({ id: `s${index}`, startedAt: `2026-12-0${index + 1}T09:00:00Z`, context: 'casual', focus: 'pace', recognizedWords: 200, fillerWords: 8 - index, paceWpm: 130 + index, speechSeconds: 60, durationSeconds: 90, pitchMedianHz: 120, dismissedPatterns: [], usefulPatterns: [], languagePatterns: [] }));
+  await openTool(page, 'speech_coach', { sessions });
+  await page.evaluate(() => refreshSpeechCoachNotes());
+  await expect(page.locator('#speech-coach-summary')).toBeVisible();
+  await expect(page.locator('#speech-coach-pace-note')).toHaveText('In range (110–160)');
+  await expect(page.locator('#speech-coach-filler-note')).toContainText('↓');
+  await expect(page.locator('#speech-coach-trend-block')).toBeVisible();
+  await page.locator('#speech-coach-practice').click();
+  await expect(page.locator('#speech-coach-practice')).toHaveText('Stop practice session');
+  expect(await page.evaluate(() => __calls.some(([command, args]) => command === 'quick_controls_set_tool' && args.tool === 'listenIn' && args.enabled === true))).toBe(true);
+  await page.locator('#audio-panel-tabs [role="tab"]', { hasText: 'Sessions' }).click();
+  await expect(page.locator('#speech-coach-sessions li')).toHaveCount(6);
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#speech-coach-clear').click();
+  expect(await page.evaluate(() => __calls.some(([command]) => command === 'speech_coach_clear_notes'))).toBe(false);
+});

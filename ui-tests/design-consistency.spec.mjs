@@ -5,10 +5,10 @@ test('every available screen shares control sizing and primary action color', as
   test.setTimeout(180_000);
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -164,10 +164,10 @@ test('every available screen shares control sizing and primary action color', as
 test('sidebar rows keep one icon column and consistent heights at desktop, compact and phone widths', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -214,10 +214,10 @@ test('sidebar rows keep one icon column and consistent heights at desktop, compa
 test('stt floating hud dismisses via Esc button, Done button, and Escape key', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -254,10 +254,10 @@ test('stt floating hud dismisses via Esc button, Done button, and Escape key', a
 test('sidebar badges do not wrap to a second line and stay within row height', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -294,10 +294,10 @@ test("typing 'pd' in tool gallery search displays pdf tools even if another cate
   if (testInfo.project.name !== 'desktop-webkit') return;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -330,10 +330,10 @@ test('collapsed sidebar renders cleanly without overflowing badges or broken foo
   if (testInfo.project.name !== 'desktop-webkit') return;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -377,10 +377,10 @@ test('collapsed sidebar renders cleanly without overflowing badges or broken foo
 test('studio pages keep All Tools selected in the six-row sidebar and workspace initializes storage', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -413,10 +413,10 @@ test('studio pages keep All Tools selected in the six-row sidebar and workspace 
 test('gallery tool cards and Open Tool CTA buttons open target tool views when clicked', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }

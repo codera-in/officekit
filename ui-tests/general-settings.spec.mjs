@@ -112,7 +112,9 @@ test('each category shows its own settings: setup in General, model in Dictation
   await expect(dictation.locator('[data-gs-model]')).toHaveValue('parakeet_v3');
   await expect(dictation).toContainText('Downloaded');
   await expect(dictation.locator('input[data-gs-tool="dictation"]')).toHaveCount(1);
-  expect(await countedButtons(dictation)).toBe(0);
+  // The setup moved here from Voice Transcription (approved 2026-12-04); the dictionary's Add is its one button.
+  expect(await countedButtons(dictation)).toBe(1);
+  await expect(dictation.locator('#dictation-dictionary-form button[type="submit"]')).toHaveText('Add');
 
   await showCategory(page, 'launcher');
   await expect(pane(page, 'launcher').locator('input[data-gs-tool="desktop"]')).toBeChecked();

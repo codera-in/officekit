@@ -10,7 +10,7 @@ async function openApp(page) {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
@@ -54,9 +54,10 @@ test('in dark mode every light wash with an opacity suffix is dark', async ({ pa
 
 test('the English translation card is dark with readable text in dark mode', async ({ page }) => {
   await openApp(page);
-  const contrast = await page.locator('#dictation-translation-result').evaluate(node => {
+  // The translation is now the English translation tab of the result (approved 2026-12-04): an editable text box.
+  const contrast = await page.locator('#dictation-translation-text').evaluate(node => {
     const background = window.__luminance(getComputedStyle(node).backgroundColor, true);
-    const text = window.__luminance(getComputedStyle(node.querySelector('p')).color);
+    const text = window.__luminance(getComputedStyle(node).color);
     const [hi, lo] = [text, background].sort((a, b) => b - a);
     return (hi + 0.05) / (lo + 0.05);
   });

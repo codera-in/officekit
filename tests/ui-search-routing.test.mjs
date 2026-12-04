@@ -133,7 +133,7 @@ test('each developer catalogue destination opens its live view or its actual ope
 });
 
 test('voice transcription and meeting notes searches open their separate audio views', () => {
-  for (const [toolId, view] of [['voice_transcription', 'voice'], ['meeting_notes', 'meeting'], ['speech_coach', 'voice']]) {
+  for (const [toolId, view] of [['voice_transcription', 'voice'], ['meeting_notes', 'meeting'], ['speech_coach', 'coach']]) {
     const { context, calls } = loadSelector();
     assert.equal(context.selectSearchTool(toolId), true);
     assert.deepEqual(calls.tabs, ['dictate']);

@@ -30,7 +30,7 @@
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "object-src": "'none'",
         "frame-src": "'self' blob:",
-        "script-src": "'self' 'sha256-XQpTlMl9RgGDH+vMCEqu/Uw7+tQvXgPrLsvRqfVKD5k=' 'sha256-l8SWuTbzRjCKlFLmnWpsb04jb2Nun+o3HERu8+XZHsI=' 'sha256-fwsvtlFPz5O6VFzt687S0BYzTX8eIRQbcMsb2EeS/JQ='",
+        "script-src": "'self' 'sha256-XQpTlMl9RgGDH+vMCEqu/Uw7+tQvXgPrLsvRqfVKD5k=' 'sha256-2yFtsBwTE7umELxtOtChRtIBhOzonFLMh7eP1++2Cg4=' 'sha256-v8HA48hHu+XDw5v2dL68D2ZDg7ffL270BHUsBk2Lpds='",
         "style-src": "'self' 'unsafe-inline'"
       }
     }

@@ -454,7 +454,9 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('21. Speech-to-Text & Siri Dictation HUD (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => switchTab('dictate'));
-    await expect(page.locator('#dictate-transcript')).toBeVisible();
+    // The transcript appears once a recording starts; before that the Record panel shows the start control.
+    await expect(page.locator('#meeting-record-toggle')).toBeVisible();
+    await page.evaluate(() => OfficeKitAudio.recordingChanged('voice'));
 
     // Success Scenario: Live Recognition & Siri HUD Overlay
     await page.evaluate(() => {

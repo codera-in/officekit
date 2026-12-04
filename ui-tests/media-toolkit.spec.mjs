@@ -814,7 +814,9 @@ test('Media Toolkit Save all identifies an expired copy, retains completed saves
   await expect(page.locator('#media-toolkit-results')).toContainText('Saved');
 });
 
-test('Voice Transcription hands a native audio selection to Media Toolkit without copying its path', async ({ page }) => {
+// Voice Transcription no longer offers "Optimize audio copy" (approved 2026-12-04); a native audio selection still
+// reaches Media Toolkit by its id, never its path.
+test('a native audio selection opens in Media Toolkit without copying its path', async ({ page }) => {
   const selectionId = '55555555-5555-4555-8555-555555555555';
   const fileId = '66666666-6666-4666-8666-666666666666';
   await routeAuthenticatedApi(page);
@@ -832,8 +834,11 @@ test('Voice Transcription hands a native audio selection to Media Toolkit withou
   await waitForAppReady(page);
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
   expect(await page.evaluate(() => selectSearchTool('voice_transcription'))).toBe(true);
-  await expect(page.locator('#dictation-audio-media-button')).toBeVisible();
-  await page.locator('#dictation-audio-media-button').click();
+  await expect(page.getByText('Optimize audio copy')).toHaveCount(0);
+  expect(await page.evaluate(async () => {
+    const selection = await window.__TAURI__.core.invoke('file_selection_open', { mode: 'files', access: 'read', filterKind: 'audio' });
+    return window.officekitMediaToolkit.addAudioSelection(selection);
+  })).toBe(true);
   await expect(page.locator('#media-toolkit-panel')).toBeVisible();
   await expect(page.locator('#media-toolkit-file-list')).toContainText('meeting.m4a');
   await expect(page.locator('#media-toolkit-kind')).toHaveValue('audio');

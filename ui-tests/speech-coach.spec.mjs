@@ -5,8 +5,9 @@ test('Speech Coach shows real session measures, language suggestions and a basel
   await routeAuthenticatedApi(page);
   await page.goto('/');
   await waitForAppReady(page);
-  await page.evaluate(() => switchTab('dictate'));
-  await expect(page.locator('#speech-coach-notes-heading')).toBeVisible();
+  // Speech Coach is its own tool; its switch and options are in Settings › Dictation (approved 2026-12-04).
+  await page.evaluate(() => { switchTab('dictate'); setAudioToolView('coach'); });
+  await expect(page.locator('#audio-coach-overview')).toBeVisible();
   await page.evaluate(async () => {
     const session = {
       id: 'coach-session-1',
@@ -48,6 +49,7 @@ test('Speech Coach shows real session measures, language suggestions and a basel
   await expect(page.locator('#speech-coach-patterns')).toContainText('subject–verb agreement appeared 2 times');
   await expect(page.locator('#speech-coach-status')).toContainText('on-device language model');
   await expect(page.locator('#speech-coach-retrospective')).toContainText('Progress will appear after four comparable sessions');
+  await page.evaluate(() => officekitOpenSettings('dictation'));
   await expect(page.getByRole('combobox', { name: 'Next-session focus' }).locator('option')).toHaveCount(5);
   await expect(page.locator('#speech-coach-pace-zone option')).toHaveCount(7);
   await page.locator('#speech-coach-pace-zone').selectOption('120-170');
@@ -58,7 +60,7 @@ test('a saved note explains the rule behind a repeated pattern, and a dismissed 
   await routeAuthenticatedApi(page);
   await page.goto('/');
   await waitForAppReady(page);
-  await page.evaluate(() => switchTab('dictate'));
+  await page.evaluate(() => { switchTab('dictate'); setAudioToolView('coach'); });
   await page.evaluate(async () => {
     const session = { id: 'coach-session-2', context: 'casual', focus: 'grammar', recognizedWords: 40, fillerWords: 0, paceWpm: 120, grammarSuggestions: 2, vocabularySuggestions: 0, languagePatterns: ['grammar.subject_verb', 'grammar.subject_verb'], dismissedPatterns: [], usefulPatterns: [], speechSeconds: 20 };
     const rules = [{ id: 'grammar.subject_verb', title: 'Subject–verb agreement', rule: 'A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.', wrong: 'The prices is low.', right: 'The prices are low.' }];
