@@ -325,7 +325,8 @@ class ToolSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIn("folder_compare", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("compare folders")}['folder_compare']
-        self.assertIn("SHA-256", record["desc"])
+        self.assertIn("folders", record["desc"])
+        self.assertIn("structure", record["desc"])
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text()
         self.assertIn("folder_compare: { tab: 'workspace', fileTool: 'folder_compare' }", html)
 
@@ -414,7 +415,12 @@ class ToolSearchTests(unittest.TestCase):
                 if "calculator" in option_pairs:
                     self.assertRegex(html, re.escape(f'id="calc-form-{option_pairs["calculator"]}"'))
                 if "focusId" in option_pairs:
-                    self.assertRegex(html, re.escape(f'id="{option_pairs["focusId"]}"'))
+                    # The Timestamp, Text and UUID views (UI item 21) build their fields when first opened.
+                    views_script = (Path(__file__).resolve().parents[1] / "assets" / "officekit-dev-views.js").read_text(encoding="utf-8")
+                    self.assertTrue(
+                        f'id="{option_pairs["focusId"]}"' in html or f"'{option_pairs['focusId']}'" in views_script or option_pairs["focusId"] in views_script,
+                        f"{tool_id} focuses a missing field",
+                    )
 
     def test_two_character_prefix_finds_pdf_tools(self):
         pdf_ids = self.ids('pd')

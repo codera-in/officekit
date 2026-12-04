@@ -441,6 +441,8 @@ test('list, favorite and recent controls have separate targets and live favorite
 
 async function openGalleryTool(page, toolId) {
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator(`[data-open-tool="${toolId}"]`) });
+  // Merged tools (UI item 21) are search-only: they open through the search route, not a card.
+  if (await card.count() === 0) { await page.evaluate(id => selectSearchTool(id), toolId); return; }
   await card.locator('[data-open-tool]').click();
 }
 
@@ -596,7 +598,9 @@ test('the category chips show tool counts that add up to the catalogue', async (
   const counts = await page.locator('.ok-chip[data-tool-chip]:not([data-tool-chip=""]):not([data-tool-chip="★ Favorites"]) .ok-chip__count').allTextContents();
   const total = Number((await page.locator('[data-tool-chip=""] .ok-chip__count').textContent()).trim());
   expect(counts.length).toBeGreaterThan(5);
-  expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(total);
+  // Compare is listed under Developer & network as well as Files (UI item 21), so it counts in both chips.
+  const extra = await page.evaluate(() => officekitBrowsableTools(allToolsCache).reduce((n, tool) => n + officekitToolCategories(tool).length - 1, 0));
+  expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(total + extra);
   await page.locator('.ok-chip[data-tool-chip="Calculators"]').click();
   await expect(page.locator('[data-tool-chip="Calculators"]')).toHaveAttribute('aria-pressed', 'true');
 });

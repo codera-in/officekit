@@ -10,7 +10,7 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const catalog = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const searchFetcher = html.match(/async function fetchToolSearchResults\(query = ''\) \{[\s\S]*?\n        \}/)?.[0];
 // Catalogue entries found by search but not listed when browsing (UI item 18).
-const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = [^\n]+\n\s+const officekitBrowsableTools = [^\n]+/)?.[0];
+const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = [^\n]+\n\s+const officekitBrowsableTools = [^\n]+\n(?:\s+\/\/[^\n]*\n)?\s+const officekitToolCategories = [^\n]+/)?.[0];
 
 test('the app opens on one Tools page: heading, chips, Recent, Favorites and every tool by category', () => {
   assert.match(html, /<section id="tab-tools"[^>]*>/);

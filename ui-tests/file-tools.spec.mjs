@@ -89,6 +89,8 @@ test('opening an old name lands in the matching mode or chip', async ({ page }) 
   await open(page, 'file_compare');
   await expect(page.locator('.ok-segment[data-value="files"]')).toHaveAttribute('aria-pressed', 'true');
   await open(page, 'folder_compare');
+  await page.locator('#ft-compare-tab-files').click();
+  await page.locator('.ok-segment[data-value="folders"]').click();
   await expect(page.locator('.ok-segment[data-value="folders"]')).toHaveAttribute('aria-pressed', 'true');
   const root = await makeDir('find-modes');
   try {
@@ -253,6 +255,7 @@ test('compare folders by content and download the CSV with spreadsheet formulas 
     await fs.writeFile(path.join(right, 'extra.txt'), 'y');
     await queueSelections(page, await authorize(page, [left]), await authorize(page, [right]));
     await open(page, 'folder_compare');
+    await page.locator('#ft-compare-tab-files').click();
     await page.locator('#ft-choose-a').click();
     await page.locator('#ft-choose-b').click();
     await expect(page.locator('[data-count="different"]')).toHaveText('1');

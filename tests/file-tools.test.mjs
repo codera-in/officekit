@@ -46,7 +46,8 @@ test('every old name opens the merged tool in the right mode or chip', () => {
   const expected = {
     file_hash: ['inspect', ''], file_type: ['inspect', ''], file_info: ['inspect', ''], file_inspector: ['inspect', ''],
     file_age_finder: ['find', 'old'], empty_file_finder: ['find', 'empty-files'], empty_folder_finder: ['find', 'empty-folders'], symlink_inspector: ['find', 'links'], find_files: ['find', 'old'],
-    file_compare: ['compare', 'files'], folder_compare: ['compare', 'folders'],
+    // Compare opens its own tab (UI item 21): the Text tab by default, and JSON Compare and Text Diff land on it.
+    file_compare: ['compare', 'files'], folder_compare: ['compare', ''], json_compare: ['compare', 'text'], text_diff: ['compare', 'text'],
     zip_create: ['zip', 'make'], zip_extract: ['zip', 'open'], archive_inspector: ['zip', 'open'], archive_manager: ['zip', ''],
     batch_rename: ['rename', ''], file_split_join: ['split', ''],
   };
