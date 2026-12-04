@@ -206,7 +206,12 @@
       inspect.photos[key] = report.photo || null;
     } catch (_) { inspect.photos[key] = null; }
     finally { inspect.loading.delete(key); }
-    if (token === state.token && state.tool === 'inspect' && inspectRow()?.id === key) inspectRender();
+    if (token === state.token && state.tool === 'inspect' && inspectRow()?.id === key) {
+      // The photo details arrive late; redrawing must not wipe a message the person is reading (for example "Renamed to …").
+      const kept = state.statusNode ? { text: state.statusNode.textContent, tone: state.statusNode.dataset.tone } : null;
+      inspectRender();
+      if (kept && kept.text) setStatus(kept.text, kept.tone);
+    }
   }
   function photoCard(row) {
     if (!PHOTO_NAME.test(row.name)) return null;

@@ -92,7 +92,8 @@ function withExif(jpeg) {
 test('Images lists four tools, and the old image names open the merged tool with only their step', async ({ page }, testInfo) => {
   await page.evaluate(() => window.selectCategoryPill('Images'));
   const ids = await page.locator('#tool-gallery-results [data-open-tool]').evaluateAll(nodes => [...new Set(nodes.map(node => node.dataset.openTool))].sort());
-  expect(ids).toEqual(['image_batch', 'image_collage_sheet', 'image_icon_pack', 'screenshot_editor']);
+  // QR code joined Images in UI item 21.
+  expect(ids).toEqual(['image_batch', 'image_collage_sheet', 'image_icon_pack', 'qr_generator', 'screenshot_editor']);
   await page.screenshot({ path: `${SHOTS}/images-category-${testInfo.project.name}.png` });
   const steps = { image_converter: ['format'], image_resize: ['resize'], image_compress: ['compress'], image_rotate_flip: ['rotate_flip'], image_grayscale: ['grayscale'], image_adjust: ['adjust'], image_border: ['border'], image_dpi: ['density'], image_exif_strip: ['strip'] };
   for (const [id, expected] of Object.entries(steps)) {

@@ -61,7 +61,7 @@ test('pages that are not tools show no header row', async ({ page }) => {
 
 test('the Screenshot editor puts its file, Undo, Redo and zoom in the header row and fills the window', async ({ page }) => {
   await open(page, 'screenshot');
-  await expect(page.locator('#ok-toolbar-title')).toHaveText('Screenshot editor');
+  await expect(page.locator('#ok-toolbar-title')).toHaveText('Image editor');
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 2560; canvas.height = 1080;

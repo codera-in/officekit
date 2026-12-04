@@ -15596,7 +15596,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     image_exif_strip: { tab: 'converter', converterMode: 'image_metadata', focusId: 'image-metadata-input' },
                     pdf_compress: { tab: 'pdf', pdfTool: 'compress' },
                 };
-                destination = betaDestinations[canonicalId] || destination;
+                // The merged Images tool (UI item 20) owns the old image names; the old converter tab no longer serves them.
+                destination = (destination?.slice === 'image' ? null : betaDestinations[canonicalId]) || destination;
             }
             if (!destination) return false;
             if (officekitReleaseProfile === null) return officekitQueueStartupNavigation(() => selectSearchTool(toolId));
