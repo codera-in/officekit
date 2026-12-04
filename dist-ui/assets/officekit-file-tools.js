@@ -11,7 +11,8 @@
     file_info: ['inspect', ''], file_type: ['inspect', ''], file_hash: ['inspect', ''], file_inspector: ['inspect', ''],
     file_age_finder: ['find', 'old'], empty_file_finder: ['find', 'empty-files'], empty_folder_finder: ['find', 'empty-folders'],
     symlink_inspector: ['find', 'links'], find_files: ['find', 'old'],
-    file_compare: ['compare', 'files'], folder_compare: ['compare', 'folders'],
+    // Compare has tabs (UI item 21): Text, Files & folders, Images. JSON Compare and Text Diff open the Text tab.
+    file_compare: ['compare', 'files'], folder_compare: ['compare', ''], json_compare: ['compare', 'text'], text_diff: ['compare', 'text'],
     zip_create: ['zip', 'make'], zip_extract: ['zip', 'open'], archive_inspector: ['zip', 'open'], archive_manager: ['zip', ''],
     batch_rename: ['rename', ''], file_split_join: ['split', ''],
   });
@@ -25,7 +26,7 @@
   const ABOUT = Object.freeze({
     inspect: 'Reads the file on this Mac and shows what it really is. Nothing is uploaded and the file is not changed. A link is shown as a link, never followed.',
     find: 'Searches one folder in a single pass. It only lists what it finds: nothing is moved or deleted. App packages are skipped and links are not followed.',
-    compare: 'Compares by content (SHA-256). Nothing is merged or changed.',
+    compare: 'Compare text, JSON, files, folders or images. Files and folders are compared by content (SHA-256). Nothing is merged or changed.',
     zip: 'Makes a new ZIP or extracts into a new folder. The files you chose and the archive are never changed.',
     rename: 'Renames the originals in their own folder. Names that would clash are flagged before anything runs, and the last rename can be undone this session.',
     split: 'Splits one file into parts with a SHA-256 checksum each, or joins them again after checking every part. The original is not changed.',
@@ -492,7 +493,33 @@
   }
 
   // ---------------------------------------------------------------- Compare
-  const compare = { mode: 'folders', slots: [null, null], report: null, jobId: null, chip: 'different' };
+  // tab: 'text' (paste two texts), 'files' (two files or two folders) or 'images' (opens Compare images).
+  const compare = { tab: 'text', mode: 'folders', slots: [null, null], report: null, jobId: null, chip: 'different' };
+  // The Text tab uses the developer engines, which a private beta build does not ship.
+  const textCompareAllowed = () => typeof global.officekitReleaseAllowsTool !== 'function' || global.officekitReleaseAllowsTool('text_diff');
+  function compareSetTab(tab) {
+    if (tab === 'images') { if (typeof global.selectSearchTool === 'function') global.selectSearchTool('image_compare'); return; }
+    if (tab === compare.tab) return;
+    stale();
+    if (tab !== 'files') for (const slot of compare.slots) if (slot) dropSelection(slot.id);
+    if (tab !== 'files') { compare.slots = [null, null]; compare.report = null; }
+    compare.tab = tab; compareRender();
+  }
+  function compareTabs() {
+    const strip = el('div', 'ok-segmented ok-devlive-seg'); strip.setAttribute('role', 'tablist'); strip.setAttribute('aria-label', 'Compare');
+    const tabs = [['text', 'Text'], ['files', 'Files & folders'], ['images', 'Images']].filter(([key]) => key !== 'text' || textCompareAllowed());
+    for (const [key, text] of tabs) {
+      const tab = el('button', 'ok-segment', text); tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.dataset.tab = key; tab.id = `ft-compare-tab-${key}`;
+      tab.setAttribute('aria-selected', String(key === compare.tab)); tab.tabIndex = key === compare.tab ? 0 : -1; tab.onclick = () => compareSetTab(key);
+      strip.append(tab);
+    }
+    strip.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      const all = [...strip.children]; const at = all.indexOf(document.activeElement); if (at < 0) return;
+      event.preventDefault(); const next = all[(at + (event.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]; next.focus(); next.click();
+    });
+    return strip;
+  }
   const COMPARE_CHIPS = Object.freeze([['different', 'Different', 'different'], ['only-left', 'Only left', 'only-left'], ['only-right', 'Only right', 'only-right'], ['equal', 'Same', 'equal']]);
   const csvCell = value => {
     let text = value === null || value === undefined ? '' : String(value);
@@ -516,7 +543,7 @@
     await compareRun();
   }
   async function compareSetMode(mode) {
-    stale();
+    stale(); compare.tab = 'files';
     for (const slot of compare.slots) if (slot) dropSelection(slot.id);
     compare.mode = mode; compare.slots = [null, null]; compare.report = null; compareRender();
   }
@@ -557,7 +584,11 @@
     return wrap;
   }
   function compareRender() {
-    const page = buildPage('compare', { segments: segmentGroup('Compare', [['folders', 'Folders'], ['files', 'Files']], compare.mode, compareSetMode) });
+    if (compare.tab === 'text' && !textCompareAllowed()) compare.tab = 'files';
+    const heads = el('span', 'ok-ft-compare-head'); heads.append(compareTabs());
+    if (compare.tab === 'files') heads.append(segmentGroup('Compare', [['folders', 'Folders'], ['files', 'Files']], compare.mode, compareSetMode));
+    const page = buildPage('compare', { segments: heads });
+    if (compare.tab === 'text') { global.officekitCompareText.render(page); return; }
     const files = compare.mode === 'files';
     const slotsWrap = el('div', 'ok-ft-pair');
     ['A', 'B'].forEach((letter, index) => {
@@ -995,7 +1026,12 @@
     ensureRoot(); show(true);
     stale(); state.tool = key; state.primary = null;
     if (key === 'find' && view) find.chip = view;
-    if (key === 'compare' && (view === 'files' || view === 'folders') && compare.mode !== view) { for (const slot of compare.slots) if (slot) dropSelection(slot.id); compare.mode = view; compare.slots = [null, null]; compare.report = null; }
+    if (key !== 'compare') global.officekitCompareText?.reset();
+    if (key === 'compare' && view === 'text') compare.tab = 'text';
+    if (key === 'compare' && (view === 'files' || view === 'folders')) {
+      compare.tab = 'files';
+      if (compare.mode !== view) { for (const slot of compare.slots) if (slot) dropSelection(slot.id); compare.mode = view; compare.slots = [null, null]; compare.report = null; }
+    }
     if (key === 'zip' && (view === 'make' || view === 'open')) zip.mode = view;
     OPENERS[key]();
     return true;
@@ -1016,7 +1052,8 @@
     else if (tool === 'rename') { const previous = rename.selection; rename.selection = picked; rename.preview = null; if (previous) dropSelection(previous.id); renameRender(); await renamePreview(); }
     else if (tool === 'split') { const previous = split.selection; try { const manifest = await (await api(`/api/file-selections/${picked.id}`)).json(); if (manifest.files.length !== 1) throw Error('Choose one file.'); split.selection = picked; split.size = manifest.files[0].size_bytes; split.name = manifest.files[0].name; if (previous) dropSelection(previous.id); splitRender(); } catch (error) { setStatus(error.message, 'bad'); return false; } }
     else if (tool === 'compare') {
-      // A single drop fills the first empty side.
+      // A single drop fills the first empty side; dropping files on the Text tab switches to Files & folders.
+      if (compare.tab !== 'files') { compare.tab = 'files'; compare.mode = picked.mode === 'folder' || picked.mode === 'folders' ? 'folders' : 'files'; compare.slots = [null, null]; compare.report = null; }
       const index = compare.slots[0] ? 1 : 0; const previous = compare.slots[index]; compare.slots[index] = picked; if (previous) dropSelection(previous.id); await compareRun();
     }
     return true;
@@ -1025,7 +1062,7 @@
     if (!Array.isArray(selections) || selections.length !== 2 || selections.some(item => !item || typeof item.id !== 'string')) return false;
     ensureRoot(); show(true); stale(); state.tool = 'compare';
     for (const slot of compare.slots) if (slot) dropSelection(slot.id);
-    compare.mode = 'files'; compare.slots = selections.map(item => ({ ...item, mode: 'files' })); compare.report = null;
+    compare.tab = 'files'; compare.mode = 'files'; compare.slots = selections.map(item => ({ ...item, mode: 'files' })); compare.report = null;
     await compareRun();
     return true;
   }

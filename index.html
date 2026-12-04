@@ -48,6 +48,11 @@
                 image_converter: 'image_batch', image_resize: 'image_batch', image_compress: 'image_batch', image_rotate_flip: 'image_batch', image_grayscale: 'image_batch',
                 image_adjust: 'image_batch', image_border: 'image_batch', image_dpi: 'image_batch', image_exif_view: 'file_inspector', image_palette: 'file_inspector',
                 image_collage: 'image_collage_sheet', image_contact_sheet: 'image_collage_sheet',
+                // Developer tools (UI item 21): text and JSON compare join Compare; the utilities join one workbench.
+                json_compare: 'folder_compare', text_diff: 'folder_compare',
+                timestamp_converter: 'developer_utilities', uuid_generator: 'developer_utilities', text_metrics: 'developer_utilities', text_case: 'developer_utilities',
+                devtools_format: 'developer_utilities', url_codec: 'developer_utilities', jwt_inspector: 'developer_utilities', crypto_hashes: 'developer_utilities',
+                network_dns: 'network_diagnostics', network_ping: 'network_diagnostics', network_interfaces: 'network_diagnostics',
             });
             const mergedToolId = id => (Object.hasOwn(MERGED_TOOL_IDS, id) ? MERGED_TOOL_IDS[id] : id);
             function migrateToolIds(state) {
@@ -2628,8 +2633,6 @@
                     <optgroup label="Base64"><option value="base64_encode">Encode Base64</option><option value="base64_decode">Decode Base64</option></optgroup>
                     <optgroup label="Security inspection"><option value="decode_jwt">Inspect JWT (unverified)</option></optgroup>
                     <optgroup label="Text hashes"><option value="hashes">Calculate hashes</option></optgroup>
-                    <optgroup label="Text"><option value="text_metrics">Text metrics</option><option value="text_case">Change case</option></optgroup>
-                    <optgroup label="Time"><option value="timestamp_convert">Convert timestamp</option></optgroup>
                 </select>
                 <div id="developer-slice-fields" class="mt-3" hidden></div>
                 <div class="mt-4 flex items-baseline justify-between gap-2"><label id="developer-tools-input-label" for="developer-tools-input" class="block text-sm font-semibold ok-dev-text">Input</label><button type="button" id="developer-tools-clear" class="ok-text-link">Clear</button></div>
@@ -11650,13 +11653,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             // Live, side-by-side developer views (approved mock developer-tools, 2026-12-04); their logic is in
             // assets/officekit-slice-developer.js and each panel is #devlive-<mode with dashes>-panel.
             const liveDeveloperModes = ['json_formatter', 'url_codec', 'jwt_inspector', 'data_convert'];
+            // Timestamp, Text and UUID views of Developer utilities (UI item 21); they use the developer engines, which a private beta build does not ship.
+            const devViewModes = ['dev_timestamp', 'dev_text', 'dev_uuid'];
+            if (devViewModes.includes(mode) && officekitIsPrivateBeta() && !officekitReleaseAllowsTool('uuid_generator')) mode = 'developer_tools';
             const betaImageConversion = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_converter');
             const betaImageResize = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_resize');
             const betaImageMetadata = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_exif_strip');
-            if (officekitIsPrivateBeta() && !['url_codec', 'developer_tools', 'json_formatter', 'jwt_inspector'].includes(mode) && !(mode === 'media_toolkit' && officekitReleaseAllowsTool('media_toolkit')) && !(mode === 'convert' && betaImageConversion) && !(mode === 'image_resize' && betaImageResize) && !(mode === 'image_metadata' && betaImageMetadata)) mode = 'developer_tools';
+            if (officekitIsPrivateBeta() && !['url_codec', 'developer_tools', 'json_formatter', 'jwt_inspector', ...devViewModes].includes(mode) && !(mode === 'media_toolkit' && officekitReleaseAllowsTool('media_toolkit')) && !(mode === 'convert' && betaImageConversion) && !(mode === 'image_resize' && betaImageResize) && !(mode === 'image_metadata' && betaImageMetadata)) mode = 'developer_tools';
             // Sub-navigation inside the mixed converter tab goes through the same licence guard as every other way in.
             if (typeof requireLicensedTool === 'function' && !requireLicensedTool({ converterMode: mode }, () => setConverterMode(mode))) return false;
-            converterMode = ['media_toolkit', 'image_metadata', 'image_resize', 'url_codec', 'developer_tools', ...liveDeveloperModes].includes(mode) ? mode : 'convert';
+            converterMode = ['media_toolkit', 'image_metadata', 'image_resize', 'url_codec', 'developer_tools', ...liveDeveloperModes, ...devViewModes].includes(mode) ? mode : 'convert';
             if (converterMode !== 'convert') clearGenericImagePreview();
             else if (selectedGenericFile && officekitGetConversionPlan(selectedGenericFile.name).kind === 'image') void updateGenericImagePreview(selectedGenericFile);
             if (converterMode === 'convert' && betaImageConversion) {
@@ -11677,6 +11683,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (liveDeveloperModes.includes(converterMode)) window.OfficeKitDevLive?.open(converterMode);
             document.getElementById('developer-tools-panel').hidden = converterMode !== 'developer_tools';
             document.getElementById('developer-tools-action-dock').hidden = converterMode !== 'developer_tools';
+            // The workbench strip and the three views follow the mode (assets/officekit-dev-views.js).
+            window.OfficeKitDevViews?.open(converterMode);
             document.getElementById('converter-general-intro').classList.toggle('hidden', converterMode !== 'convert');
             document.getElementById('open-media-toolkit').classList.toggle('hidden', converterMode !== 'convert');
             if (converterMode === 'media_toolkit') void window.officekitMediaToolkit?.init();
@@ -14192,7 +14200,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         const OFFICEKIT_PAID_TABS = Object.freeze(Object.keys(OFFICEKIT_PAID_TAB_NAMES));
         // Tools that sit in a free catalog category but are paid by owner decision (2026-10-22: Clipboard & Snippets Studio;
         // 2026-12-04: Network diagnostics joined "Developer & network" and stays paid).
-        const OFFICEKIT_PAID_TOOL_IDS = Object.freeze(['clipboard_manager', 'global_launcher', 'network_dns', 'network_ping', 'network_interfaces']);
+        const OFFICEKIT_PAID_TOOL_IDS = Object.freeze(['clipboard_manager', 'global_launcher', 'network_diagnostics', 'network_dns', 'network_ping', 'network_interfaces']);
+        // QR code moved to Images (UI item 21) but stays free, as it was under Developer & network.
+        const OFFICEKIT_FREE_TOOL_IDS = Object.freeze(['qr_generator']);
         // Sub-modes of the mixed 'converter' tab. media_toolkit, image_resize and image_metadata are paid tools;
         // convert (the free spreadsheet and data converter), url_codec and developer_tools are free.
         const OFFICEKIT_PAID_CONVERTER_MODES = Object.freeze({ media_toolkit: 'Media Toolkit', image_resize: 'Image Resize', image_metadata: 'Image Metadata Stripper' });
@@ -14248,6 +14258,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return OFFICEKIT_FREE_TOOL_CATEGORIES.includes(category);
         }
         function officekitToolIsFree(tool) {
+            if (OFFICEKIT_FREE_TOOL_IDS.includes(tool.id)) return true;
             return officekitToolIsFreeCategory(tool.category) && !OFFICEKIT_PAID_TOOL_IDS.includes(tool.id);
         }
 
@@ -15047,6 +15058,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             password_generator: { tab: 'password' },
             color_converter: { tab: 'color' },
             // One Network diagnostics page (2026-12-04): DNS and ping open "Check a host", interfaces open "This Mac".
+            network_diagnostics: { tab: 'network', focusId: 'network-host-input' },
             network_dns: { tab: 'network', focusId: 'network-host-input' },
             network_ping: { tab: 'network', focusId: 'network-host-input' },
             network_interfaces: { tab: 'network', focusId: 'network-tab-mac' },
@@ -15064,8 +15076,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         });
         // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
         // The ten old file tools that became File inspector, Find files, Compare and ZIP & archives (UI item 19) are search entries too.
-        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri']);
+        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces', 'clipboard_manager', 'global_launcher']);
         const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
+        // The category a tool is filed under, plus any other it is also shown in (the catalogue's `also_in`).
+        const officekitToolCategories = tool => [String(tool.category || 'Other'), ...(Array.isArray(tool.also_in) ? tool.also_in.map(String) : [])];
 
         function renderSearchResults(tools, local = { features: [], settings: [] }, options = {}) {
             const container = document.getElementById('search-results-list');
@@ -15195,7 +15209,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (sequence !== toolGalleryRequest) return;
                 galleryToolsCache = tools;
                 // A remembered chip that no longer names a category (renamed, or not in this build) falls back to All.
-                if (toolGalleryCategory && toolGalleryCategory !== OFFICEKIT_TOOLS_FAVORITES_CHIP && !officekitBrowsableTools(allToolsCache).some(tool => String(tool.category || 'Other') === toolGalleryCategory)) toolGalleryCategory = '';
+                if (toolGalleryCategory && toolGalleryCategory !== OFFICEKIT_TOOLS_FAVORITES_CHIP && !officekitBrowsableTools(allToolsCache).some(tool => officekitToolCategories(tool).includes(toolGalleryCategory))) toolGalleryCategory = '';
                 if (typeof officekitRefreshToolCounts === 'function') officekitRefreshToolCounts();
                 renderToolGallery();
                 const shown = query ? tools.length : officekitBrowsableTools(tools).length;
@@ -15218,7 +15232,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitToolsCategoryCounts() {
             const counts = new Map();
             // Search-only entries (the ergonomics reminders, UI item 18) get no chip; a search still finds them.
-            officekitBrowsableTools(allToolsCache).forEach(tool => { const name = String(tool.category || 'Other'); counts.set(name, (counts.get(name) || 0) + 1); });
+            officekitBrowsableTools(allToolsCache).forEach(tool => { for (const name of officekitToolCategories(tool)) counts.set(name, (counts.get(name) || 0) + 1); });
             return counts;
         }
 
@@ -15422,7 +15436,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (favorites) favorites.hidden = !(showHead || favoritesOnly) || Boolean(query);
             if (favorites && !favorites.hidden) officekitRenderFavoriteTiles(allToolsCache);
             // Browsing leaves out search-only entries (the ergonomics reminders); a search still finds them.
-            let tools = favoritesOnly ? [] : (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || tool.category === category);
+            let tools = favoritesOnly ? [] : (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || officekitToolCategories(tool).includes(category));
             if (!tools.length && category && query && galleryToolsCache.length > 0) {
                 selectCategoryPill('');
                 return;
@@ -15451,7 +15465,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 return;
             }
             const groups = new Map();
-            tools.forEach(tool => { const name = String(tool.category || 'Other'); groups.set(name, [...(groups.get(name) || []), tool]); });
+            // A tool shared with another category (Compare is under Files and Developer & network) is listed under each.
+            // With a chip pressed, only that category's section shows.
+            tools.forEach(tool => { for (const name of (category ? [category] : officekitToolCategories(tool))) groups.set(name, [...(groups.get(name) || []), tool]); });
             const orderedGroups = [...groups];
             if (!query) orderedGroups.sort(([a], [b]) => a.localeCompare(b));
             // Every tool, the image workbench tools included, is one toolCardMarkup tile: one component, one layout.
@@ -15464,7 +15480,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function openToolCategory(category) {
-            if (typeof category !== 'string' || !officekitBrowsableTools(allToolsCache).some(tool => tool.category === category && officekitToolDestination(tool.id))) return false;
+            if (typeof category !== 'string' || !officekitBrowsableTools(allToolsCache).some(tool => officekitToolCategories(tool).includes(category) && officekitToolDestination(tool.id))) return false;
             const search = document.getElementById('tool-gallery-search');
             if (!search) return false;
             search.value = '';
@@ -16323,7 +16339,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             } else if (tab === 'converter') {
                 category = category || 'Converters';
                 const mode = typeof converterMode !== 'undefined' ? converterMode : 'convert';
-                const liveTools = { json_formatter: ['devtools_format', 'JSON & YAML Formatter'], jwt_inspector: ['jwt_inspector', 'Offline JWT Inspector'], data_convert: ['data_converter', 'Spreadsheet & Data Converter'] };
+                const liveTools = { json_formatter: ['devtools_format', 'JSON & YAML Formatter'], jwt_inspector: ['jwt_inspector', 'Offline JWT Inspector'], data_convert: ['data_converter', 'Spreadsheet & Data Converter'], dev_timestamp: ['developer_utilities', 'Developer utilities'], dev_text: ['developer_utilities', 'Developer utilities'], dev_uuid: ['developer_utilities', 'Developer utilities'] };
                 if (liveTools[mode]) { toolId = toolId || liveTools[mode][0]; toolName = toolName || liveTools[mode][1]; }
                 toolId = toolId || (mode === 'developer_tools' ? 'devtools_format' : mode === 'image_resize' ? 'image_resize' : mode === 'image_metadata' ? 'image_exif_strip' : mode === 'url_codec' ? 'url_codec' : 'file_converter');
                 toolName = toolName || (mode === 'developer_tools' ? 'Developer Tools' : mode === 'image_resize' ? 'Image Resizer' : mode === 'image_metadata' ? 'Image Metadata Stripper' : mode === 'url_codec' ? 'URL Codec' : 'File Converter');
@@ -16805,7 +16821,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     // The File inspector replaces the two released checksum and file type tools, so it ships with them.
                     || (id === 'file_inspector' && ['file_hash', 'file_type'].some(old => officekitReleaseProfile.tool_ids.includes(old)))
                     // Resize, convert & compress replaces the released image converter and resize tools, so it ships with them.
-                    || (id === 'image_batch' && ['image_converter', 'image_resize'].some(old => officekitReleaseProfile.tool_ids.includes(old))));
+                    || (id === 'image_batch' && ['image_converter', 'image_resize'].some(old => officekitReleaseProfile.tool_ids.includes(old)))
+                    // Developer utilities replaces the released formatter, URL, JWT and hash tools, so it ships with them.
+                    || (id === 'developer_utilities' && ['devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes'].some(old => officekitReleaseProfile.tool_ids.includes(old))));
         }
         function officekitReleaseAllowsTab(tab) {
             if (officekitReleaseProfileState !== 'ready' || officekitReleaseProfile === null) return false;
@@ -17399,6 +17417,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-slice-calculators.js"></script>
 <link rel="stylesheet" href="./assets/officekit-slice-developer.css">
 <script src="./assets/officekit-slice-developer.js"></script>
+<link rel="stylesheet" href="./assets/officekit-dev-views.css">
+<script src="./assets/officekit-compare-text.js"></script>
+<script src="./assets/officekit-dev-views.js"></script>
+<script src="./assets/officekit-qr.js"></script>
 <link rel="stylesheet" href="./assets/officekit-slice-files.css">
 <script src="./assets/officekit-slice-files.js"></script>
 <link rel="stylesheet" href="./assets/officekit-slice-image.css">

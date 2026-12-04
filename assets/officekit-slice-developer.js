@@ -3,13 +3,14 @@
 window.OfficeKitExtensions.register({
   slice: 'developer',
   destinations: {
-    json_compare: { tab: 'developer', sliceView: 'compare-json' },
-    text_diff: { tab: 'developer', sliceView: 'compare-text' },
-    uuid_generator: { tab: 'developer', sliceView: 'uuid' },
+    developer_utilities: { tab: 'converter', converterMode: 'json_formatter', focusId: 'devlive-json-input' },
+    json_compare: { tab: 'workspace', sliceView: 'compare-json' },
+    text_diff: { tab: 'workspace', sliceView: 'compare-text' },
+    uuid_generator: { tab: 'converter', converterMode: 'dev_uuid', focusId: 'devlive-uuid-list' },
     qr_generator: { tab: 'developer', sliceView: 'qr' },
-    text_metrics: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'text_metrics', focusId: 'developer-tools-input' },
-    text_case: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'text_case', focusId: 'developer-tools-input' },
-    timestamp_converter: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'timestamp_convert', focusId: 'developer-tools-input' },
+    text_metrics: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
+    text_case: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
+    timestamp_converter: { tab: 'converter', converterMode: 'dev_timestamp', focusId: 'devlive-timestamp-input' },
   },
   tabs: ['developer'],
   openView: view => window.OfficeKitDeveloperSlice?.openView(view),
@@ -746,270 +747,14 @@ window.OfficeKitExtensions.register({
     throw new Error('Choose a supported developer-tool operation.');
   }
 
-  // ---- compare panel ------------------------------------------------------
-
-  const compareState = { mode: 'json', layout: 'side', json: null, text: null, textStale: false };
-
-  function labelled(id, label, ...controls) {
-    return el('div', {}, el('label', { for: id, className: 'block text-sm font-semibold ok-dev-text', text: label }), ...controls);
-  }
-
-  function areaNode(id, label) {
-    return labelled(id, label,
-      el('textarea', { id, rows: 10, spellcheck: 'false', maxlength: LIMITS.text, className: 'mt-1 w-full rounded-xl border ok-dev-control-line ok-dev-surface p-3 font-mono text-sm' }),
-      el('p', { id: `${id}-guidance`, role: 'alert', 'data-officekit-no-bug-report': 'true', hidden: true, className: 'mt-1 text-sm ok-calc-error' }));
-  }
-
-  function modeButton(mode, label) {
-    return el('button', { type: 'button', 'data-compare-mode': mode, 'aria-pressed': mode === compareState.mode ? 'true' : 'false', className: 'ok-segment rounded-md px-3 py-1.5 text-sm font-semibold', text: label });
-  }
-
-  function buildCompare(root) {
-    const section = el('section', { id: 'developer-compare-panel', 'aria-label': 'Compare', className: 'ok-dev-panel p-6 space-y-4' },
-      el('h2', { className: 'ok-dev-title font-bold ok-dev-text', text: 'Compare' }),
-      el('p', { className: 'text-sm ok-dev-muted', text: 'Compare JSON by structure, or text line by line. Input stays on this computer and is not saved.' }),
-      el('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
-        el('div', { role: 'group', 'aria-label': 'Comparison type', className: 'inline-flex rounded-lg border ok-dev-control-line p-0.5', id: 'developer-compare-mode' }, modeButton('json', 'JSON'), modeButton('text', 'Text')),
-        el('div', { className: 'flex items-center gap-4' },
-          el('button', { type: 'button', id: 'developer-compare-swap', className: 'ok-text-link', text: 'Swap' }),
-          el('button', { type: 'button', id: 'developer-compare-clear', className: 'ok-text-link', text: 'Clear' }))),
-      el('div', { className: 'grid gap-4 md:grid-cols-2' }, areaNode('developer-compare-original', 'Original'), areaNode('developer-compare-changed', 'Changed')),
-      el('details', { id: 'developer-compare-json-details', open: true, className: 'ok-dev-details' }, el('summary', { text: 'Options' }),
-        el('div', { id: 'developer-compare-json-options', className: 'grid gap-4 md:grid-cols-2' },
-          labelled('developer-compare-array', 'Array order', selectNode('developer-compare-array', [['ordered', 'Order matters (align items)'], ['unordered', 'Ignore order (compare as sets)']])),
-          labelled('developer-compare-numbers', 'Numbers', selectNode('developer-compare-numbers', [['value', 'Compare values (1 equals 1.0)'], ['lexical', 'Compare as written (1 differs from 1.0)']]))),
-        el('p', { className: 'ok-dev-muted text-xs', text: 'Object key order is always ignored. Duplicate keys, NaN and Infinity are rejected.' })),
-      el('details', { id: 'developer-compare-text-details', hidden: true, className: 'ok-dev-details' }, el('summary', { text: 'Options: whitespace, line endings, Unicode' }),
-        el('div', { id: 'developer-compare-text-options', className: 'grid gap-4 md:grid-cols-3' },
-          labelled('developer-compare-whitespace', 'Whitespace', selectNode('developer-compare-whitespace', [['exact', 'Compare exactly'], ['ignore_trailing', 'Ignore trailing spaces'], ['ignore_all', 'Ignore all whitespace']])),
-          labelled('developer-compare-eol', 'Line endings', selectNode('developer-compare-eol', [['normalize', 'Treat CRLF, CR, LF alike'], ['exact', 'Compare exactly']])),
-          labelled('developer-compare-nfc', 'Unicode', selectNode('developer-compare-nfc', [['as_typed', 'Compare as typed'], ['nfc', 'Normalize (NFC) first']])))),
-      el('div', { role: 'group', 'aria-label': 'Result layout', id: 'developer-compare-layout', hidden: true, className: 'inline-flex rounded-lg border ok-dev-control-line p-0.5' },
-        el('button', { type: 'button', 'data-compare-layout': 'side', 'aria-pressed': 'true', className: 'ok-segment rounded-md px-3 py-1.5 text-sm font-semibold', text: 'Side by side' }),
-        el('button', { type: 'button', 'data-compare-layout': 'unified', 'aria-pressed': 'false', className: 'ok-segment rounded-md px-3 py-1.5 text-sm font-semibold', text: 'Unified' })),
-      el('footer', { className: 'ok-action-dock', 'aria-label': 'Compare actions' },
-        el('p', { id: 'developer-compare-status', role: 'status', 'aria-live': 'polite', className: 'ok-action-dock__status' }),
-        el('div', { className: 'ok-action-dock__controls flex flex-wrap items-center gap-2' },
-          el('button', { type: 'button', id: 'developer-compare-run', className: 'rounded-xl  px-4 py-2.5 text-sm font-semibold  btn btn-primary', text: 'Compare' }),
-          el('button', { type: 'button', id: 'developer-compare-copy', disabled: true, hidden: true, className: 'rounded-xl border ok-dev-control-line px-4 py-2.5 text-sm font-semibold ok-dev-text btn btn-ghost', text: 'Copy result' }),
-          el('select', { id: 'developer-compare-format', 'aria-label': 'Download format', hidden: true, className: 'rounded-lg border ok-dev-control-line px-2 py-2 text-sm' },
-            el('option', { value: 'patch', text: '.patch' }), el('option', { value: 'markdown', text: 'Markdown' })),
-          el('button', { type: 'button', id: 'developer-compare-download', disabled: true, hidden: true, className: 'rounded-xl border ok-dev-control-line px-4 py-2.5 text-sm font-semibold ok-dev-text btn btn-ghost', text: 'Download' }))),
-      el('div', { id: 'developer-compare-results', 'aria-live': 'polite', className: 'space-y-2' }));
-    root.append(section);
-    if (typeof win.ResizeObserver === 'function') {
-      new win.ResizeObserver(entries => { for (const entry of entries) applyCompactWidth(entry.contentRect.width); }).observe(section);
-    }
-    section.querySelectorAll('[data-compare-mode]').forEach(node => node.addEventListener('click', () => setCompareMode(node.dataset.compareMode)));
-    for (const fieldId of ['developer-compare-original', 'developer-compare-changed']) {
-      byId(fieldId).addEventListener('input', () => {
-        clearCompareFieldError(fieldId);
-        const status = byId('developer-compare-status');
-        status.removeAttribute('data-officekit-no-bug-report');
-        if (compareState.mode === 'text') markTextDiffStale();
-        else setStatus(status, '');
-      });
-    }
-    for (const fieldId of ['developer-compare-whitespace', 'developer-compare-eol', 'developer-compare-nfc']) {
-      byId(fieldId).addEventListener('change', markTextDiffStale);
-    }
-    section.querySelectorAll('[data-compare-layout]').forEach(node => node.addEventListener('click', () => setCompareLayout(node.dataset.compareLayout)));
-    byId('developer-compare-run').addEventListener('click', runCompare);
-    byId('developer-compare-clear').addEventListener('click', clearCompare);
-    byId('developer-compare-swap').addEventListener('click', swapCompare);
-    byId('developer-compare-copy').addEventListener('click', copyCompare);
-    byId('developer-compare-download').addEventListener('click', downloadCompare);
-  }
-
-  function setCompareMode(mode) {
-    compareState.mode = mode === 'text' ? 'text' : 'json';
-    clearCompareValidation();
-    const status = byId('developer-compare-status');
-    status.removeAttribute('data-officekit-no-bug-report');
-    setStatus(status, '');
-    doc().querySelectorAll('[data-compare-mode]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.compareMode === compareState.mode)));
-    byId('developer-compare-json-details').hidden = compareState.mode !== 'json';
-    byId('developer-compare-text-details').hidden = compareState.mode !== 'text';
-    byId('developer-compare-copy').textContent = compareState.mode === 'text' ? 'Copy patch' : 'Copy differences';
-    byId('developer-compare-download').textContent = compareState.mode === 'text' ? 'Download' : 'Download JSON';
-    byId('developer-compare-layout').hidden = compareState.mode !== 'text' || (compareState.width ?? Infinity) <= LIMITS.compactWidth;
-    byId('developer-compare-format').hidden = compareState.mode !== 'text';
-    clearCompareResults();
-  }
+  // ---- compare, UUID and QR screens ---------------------------------------
+  // The old Compare, UUID and QR panels were folded into Compare > Text (assets/officekit-compare-text.js),
+  // Developer utilities > UUID (assets/officekit-dev-views.js) and QR code in Images (assets/officekit-qr.js) (UI item 21).
 
   // Below the compact width the text diff is unified only, and Side by side is not offered (UX-9).
   function layoutFor(width, requested) {
     if (width <= LIMITS.compactWidth) return 'unified';
     return requested === 'unified' ? 'unified' : 'side';
-  }
-
-  function applyCompactWidth(width) {
-    compareState.width = width;
-    byId('developer-compare-layout').hidden = compareState.mode !== 'text' || width <= LIMITS.compactWidth;
-    if (compareState.text) renderTextResult(compareState.text);
-  }
-
-  function setCompareLayout(layout) {
-    compareState.layout = layout === 'unified' ? 'unified' : 'side';
-    doc().querySelectorAll('[data-compare-layout]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.compareLayout === compareState.layout)));
-    if (compareState.text) renderTextResult(compareState.text);
-  }
-
-  function clearCompareResults() {
-    compareState.json = null;
-    compareState.text = null;
-    compareState.textStale = false;
-    byId('developer-compare-results').replaceChildren();
-    byId('developer-compare-copy').disabled = true;
-    byId('developer-compare-download').disabled = true;
-    byId('developer-compare-copy').hidden = true;
-    byId('developer-compare-download').hidden = true;
-  }
-
-  function clearCompareFieldError(fieldId) {
-    const field = byId(fieldId);
-    const guidance = byId(`${fieldId}-guidance`);
-    field.removeAttribute('aria-invalid');
-    field.removeAttribute('aria-describedby');
-    if (guidance) { guidance.hidden = true; guidance.textContent = ''; }
-  }
-
-  function clearCompareValidation() {
-    clearCompareFieldError('developer-compare-original');
-    clearCompareFieldError('developer-compare-changed');
-  }
-
-  function showCompareFieldError(fieldId, message) {
-    const field = byId(fieldId);
-    const guidance = byId(`${fieldId}-guidance`);
-    field.setAttribute('aria-invalid', 'true');
-    field.setAttribute('aria-describedby', guidance.id);
-    guidance.hidden = false;
-    guidance.textContent = message;
-  }
-
-  function markTextDiffStale() {
-    if (compareState.mode !== 'text' || !compareState.text || compareState.textStale) return;
-    compareState.textStale = true;
-    byId('developer-compare-copy').disabled = true;
-    byId('developer-compare-download').disabled = true;
-    setStatus(byId('developer-compare-status'), 'Inputs changed. Compare again to update the result.');
-    renderTextResult(compareState.text);
-  }
-
-  function clearCompare() {
-    byId('developer-compare-original').value = '';
-    byId('developer-compare-changed').value = '';
-    clearCompareResults();
-    setStatus(byId('developer-compare-status'), '');
-  }
-
-  function swapCompare() {
-    const original = byId('developer-compare-original');
-    const changed = byId('developer-compare-changed');
-    [original.value, changed.value] = [changed.value, original.value];
-    clearCompareResults();
-  }
-
-  function renderJsonResult(data) {
-    const results = byId('developer-compare-results');
-    results.replaceChildren();
-    if (data.equal) {
-      results.append(el('p', { className: 'text-sm font-semibold ok-dev-success', text: 'No differences. The two JSON documents are equal (key order ignored).' }));
-      return;
-    }
-    const count = data.changes.length;
-    results.append(el('p', { className: 'text-sm font-semibold ok-dev-text', text: `${count} ${count === 1 ? 'difference' : 'differences'} · keys reordered (ignored)` }));
-    if (data.truncated) results.append(el('p', { className: 'text-sm font-semibold ok-dev-warning', text: 'Only the first 10,000 differences are shown.' }));
-    results.append(el('table', { className: 'ok-dev-table', 'aria-label': 'JSON differences' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'Path' }), el('th', { text: 'Change' }), el('th', { text: 'Original → Changed' }))),
-      el('tbody', {}, jsonChangeNodes(data))));
-  }
-
-  function renderTextResult(data) {
-    const results = byId('developer-compare-results');
-    results.replaceChildren();
-    if (compareState.textStale) {
-      results.append(el('div', { role: 'status', className: 'ok-dev-alert ok-dev-alert-warn', text: 'Inputs changed — compare again to update. The result below uses the previous text. Copy and Download are paused until you compare again.' }));
-      results.append(el('h3', { className: 'text-sm font-semibold ok-dev-text', text: 'Previous comparison' }));
-    }
-    if (data.equal) {
-      results.append(el('p', { className: 'text-sm font-semibold ok-dev-success', text: 'No differences. The texts are equal under the chosen options.' }));
-      return;
-    }
-    results.append(el('p', { className: 'text-sm font-semibold ok-dev-text', text: `${data.stats.deleted} deleted · ${data.stats.changed} changed · ${data.stats.inserted} inserted` }));
-    results.append(el('div', { className: 'max-h-96 overflow-auto rounded-xl border ok-dev-line p-3' }, textRowNodes(data.rows, layoutFor(compareState.width ?? Infinity, compareState.layout))));
-    results.append(el('p', { className: 'ok-dev-muted text-xs', text: 'Content is always shown as text. Markup in either input is never run.' }));
-  }
-
-  function renderCompareError(message) {
-    const results = byId('developer-compare-results');
-    results.replaceChildren(el('p', { role: 'alert', className: 'text-sm ok-dev-error', text: message }));
-  }
-
-  async function runCompare() {
-    const status = byId('developer-compare-status');
-    const run = byId('developer-compare-run');
-    run.disabled = true;
-    clearCompareResults();
-    clearCompareValidation();
-    status.removeAttribute('data-officekit-no-bug-report');
-    try {
-      const original = byId('developer-compare-original').value;
-      const changed = byId('developer-compare-changed').value;
-      if (compareState.mode === 'json') {
-        const request = jsonDiffRequest({ original, changed, arrayOrder: byId('developer-compare-array').value, numeric: byId('developer-compare-numbers').value });
-        const data = parseJsonDiffResponse(await postJson(request.path, request.body, MESSAGES.json));
-        compareState.json = data;
-        renderJsonResult(data);
-        setStatus(status, data.equal ? 'Compared locally. No differences.' : `Compared locally. ${data.changes.length} ${data.changes.length === 1 ? 'difference' : 'differences'}.`);
-        byId('developer-compare-copy').disabled = false;
-        byId('developer-compare-download').disabled = false;
-        byId('developer-compare-copy').hidden = false;
-        byId('developer-compare-download').hidden = false;
-        return;
-      } else {
-        const request = textDiffRequest({
-          original,
-          changed,
-          whitespace: byId('developer-compare-whitespace').value,
-          lineEndings: byId('developer-compare-eol').value,
-          unicodeNfc: byId('developer-compare-nfc').value === 'nfc',
-        });
-        const data = parseTextDiffResponse(await postJson(request.path, request.body, MESSAGES.text));
-        compareState.text = data;
-        compareState.textStale = false;
-        renderTextResult(data);
-      }
-      byId('developer-compare-copy').disabled = false;
-      byId('developer-compare-download').disabled = false;
-      byId('developer-compare-copy').hidden = false;
-      byId('developer-compare-download').hidden = false;
-      setStatus(status, MESSAGES.compared);
-    } catch (error) {
-      if (error?.inputError && error.validationField) {
-        showCompareFieldError(error.validationField, error.validationMessage);
-        status.setAttribute('data-officekit-no-bug-report', 'true');
-        setStatus(status, 'Correct the highlighted JSON before comparing.', true);
-      } else {
-        renderCompareError(error.message);
-        setStatus(status, error.message, true);
-      }
-    } finally {
-      run.disabled = false;
-    }
-  }
-
-  function compareOutput() {
-    if (compareState.mode === 'text') return compareState.text ? compareState.text.patch : '';
-    if (!compareState.json || compareState.json.changes.length === 0) return '';
-    return compareState.json.changes.map(change => `${change.path || '(root)'} ${change.kind} ${change.before ?? ''} -> ${change.after ?? ''}`).join('\n') + '\n';
-  }
-
-  function copyCompare() {
-    if (compareState.mode === 'text' && compareState.textStale) return;
-    const output = compareOutput();
-    if (output) copyText(output, byId('developer-compare-status'));
   }
 
   // Markdown wraps the patch in a fence longer than any backtick run inside it.
@@ -1019,263 +764,28 @@ window.OfficeKitExtensions.register({
     return `${fence}diff\n${patch}${fence}\n`;
   }
 
-  function downloadCompare() {
-    if (compareState.mode === 'json') {
-      if (!compareState.json || compareState.json.changes.length === 0) return;
-      saveBlob(`${JSON.stringify({ counts: compareState.json.counts, changes: compareState.json.changes }, null, 2)}\n`, 'application/json;charset=utf-8', 'officekit-json-differences.json');
-      return;
-    }
-    if (compareState.mode === 'text' && compareState.textStale) return;
-    const output = compareOutput();
-    if (!output) return;
-    if (compareState.mode === 'text') {
-      if (byId('developer-compare-format').value === 'markdown') saveBlob(markdownFence(output), 'text/markdown;charset=utf-8', 'officekit-text.md');
-      else saveBlob(output, 'text/x-diff;charset=utf-8', 'officekit-text.patch');
-    } else saveBlob(output, 'text/plain;charset=utf-8', 'officekit-json-changes.txt');
-  }
-
-  // ---- UUID panel ---------------------------------------------------------
-
-  const uuidState = { uuids: [], countBeforeV5: null };
-
-  function buildUuid(root) {
-    const section = el('section', { id: 'developer-uuid-panel', 'aria-label': 'UUID generator', className: 'ok-dev-panel p-6 space-y-4' },
-      el('h2', { className: 'ok-dev-title font-bold ok-dev-text', text: 'UUID generator' }),
-      el('p', { className: 'text-sm ok-dev-muted', text: 'Generate up to 1,000 UUIDs on this computer. Version 4 and 7 are random identifiers, not secrets.' }),
-      el('div', { className: 'grid gap-4 md:grid-cols-2' },
-        labelled('developer-uuid-version', 'Version', selectNode('developer-uuid-version', [['4', 'v4 · random'], ['7', 'v7 · time-ordered'], ['5', 'v5 · from a name']])),
-        labelled('developer-uuid-count', 'How many', el('input', { id: 'developer-uuid-count', type: 'number', min: '1', max: String(LIMITS.uuidBatch), value: '25', className: 'mt-1 w-full rounded-lg border ok-dev-control-line px-3 py-2 text-sm' }))),
-      // The v5 fields keep their slot when hidden, so Generate and the dock do not move when Version changes (UX-12).
-      el('div', { id: 'developer-uuid-v5', className: 'grid gap-4 md:grid-cols-2' },
-        labelled('developer-uuid-namespace', 'Namespace', selectNode('developer-uuid-namespace', [['dns', 'DNS'], ['url', 'URL'], ['oid', 'OID'], ['x500', 'X.500'], ['custom', 'Custom UUID…']])),
-        labelled('developer-uuid-name', 'Name', el('input', { id: 'developer-uuid-name', type: 'text', maxlength: '1024', className: 'mt-1 w-full rounded-lg border ok-dev-control-line px-3 py-2 text-sm' }))),
-      el('div', { id: 'developer-uuid-custom-wrap', className: 'ok-dev-invisible' }, labelled('developer-uuid-custom', 'Custom namespace UUID', el('input', { id: 'developer-uuid-custom', type: 'text', className: 'mt-1 w-full rounded-lg border ok-dev-control-line px-3 py-2 font-mono text-sm' }))),
-      el('div', { className: 'flex items-start justify-between gap-2' },
-        el('p', { id: 'developer-uuid-hint', className: 'hint ok-dev-muted text-xs', text: '1 to 1,000 at a time. v7 sorts by creation time and includes it, so do not use v7 where the creation time should stay private.' }),
-        el('button', { type: 'button', id: 'developer-uuid-clear', className: 'ok-text-link', text: 'Clear' })),
-      el('details', { id: 'developer-uuid-details', className: 'ok-dev-details' }, el('summary', { text: 'Letters and format' }),
-        el('div', { className: 'grid gap-4 md:grid-cols-2' },
-          labelled('developer-uuid-letters', 'Letters', selectNode('developer-uuid-letters', [['lower', 'lowercase'], ['upper', 'UPPERCASE']])),
-          labelled('developer-uuid-style', 'Format', selectNode('developer-uuid-style', [['canonical', 'Standard'], ['braces', '{braces}'], ['urn', 'urn:uuid:'], ['compact', 'No hyphens']])))),
-      el('footer', { className: 'ok-action-dock', 'aria-label': 'UUID actions' },
-        el('p', { id: 'developer-uuid-status', role: 'status', 'aria-live': 'polite', className: 'ok-action-dock__status' }),
-        el('div', { className: 'ok-action-dock__controls flex flex-wrap gap-2' },
-          el('button', { type: 'button', id: 'developer-uuid-generate', className: 'rounded-xl  px-4 py-2.5 text-sm font-semibold  btn btn-primary', text: 'Generate' }),
-          el('button', { type: 'button', id: 'developer-uuid-copy', disabled: true, className: 'rounded-xl border ok-dev-control-line px-4 py-2.5 text-sm font-semibold ok-dev-text btn btn-ghost', text: 'Copy all' }),
-          el('select', { id: 'developer-uuid-format', 'aria-label': 'Download format', className: 'rounded-lg border ok-dev-control-line px-2 py-2 text-sm' },
-            el('option', { value: 'txt', text: '.txt' }), el('option', { value: 'csv', text: '.csv' })),
-          el('button', { type: 'button', id: 'developer-uuid-download', disabled: true, className: 'rounded-xl border ok-dev-control-line px-4 py-2.5 text-sm font-semibold ok-dev-text btn btn-ghost', text: 'Download' }))),
-      el('ol', { id: 'developer-uuid-list', className: 'max-h-96 overflow-auto rounded-xl border ok-dev-line ok-dev-surface-muted p-3 font-mono text-sm space-y-1' }));
-    root.append(section);
-    byId('developer-uuid-version').addEventListener('change', syncUuidFields);
-    byId('developer-uuid-namespace').addEventListener('change', syncUuidFields);
-    byId('developer-uuid-generate').addEventListener('click', runUuid);
-    byId('developer-uuid-copy').addEventListener('click', () => copyText(uuidState.uuids.join('\n'), byId('developer-uuid-status')));
-    byId('developer-uuid-download').addEventListener('click', downloadUuids);
-    byId('developer-uuid-clear').addEventListener('click', clearUuids);
-    byId('developer-uuid-version').value = '7';
-    syncUuidFields();
-  }
-
-  function clearUuids() {
-    setUuidList([]);
-    setStatus(byId('developer-uuid-status'), '');
-  }
-
-  function downloadUuids() {
-    if (uuidState.uuids.length === 0) return;
-    if (byId('developer-uuid-format').value === 'csv') saveBlob(uuidExport(uuidState.uuids, 'csv'), 'text/csv;charset=utf-8', 'officekit-uuids.csv');
-    else saveBlob(uuidExport(uuidState.uuids, 'txt'), 'text/plain;charset=utf-8', 'officekit-uuids.txt');
-  }
-
-  function syncUuidFields() {
-    const isV5 = byId('developer-uuid-version').value === '5';
-    byId('developer-uuid-v5').classList.toggle('ok-dev-invisible', !isV5);
-    // The Custom UUID slot keeps its space (visibility, not hidden), so choosing it does not move Generate or the dock (UX-12).
-    byId('developer-uuid-custom-wrap').classList.toggle('ok-dev-invisible', !(isV5 && byId('developer-uuid-namespace').value === 'custom'));
-    byId('developer-uuid-hint').textContent = isV5
-      ? 'The same namespace and name always give the same UUID, so “How many” is fixed at 1.'
-      : '1 to 1,000 at a time. v7 sorts by creation time and includes it, so do not use v7 where the creation time should stay private.';
-    // v5 is one name per UUID, so How many is fixed at 1 and disabled (UX-11).
-    // Leaving v5 restores the count the user had before it (UX-19); a re-sync while still on v5 keeps that remembered count.
-    const count = byId('developer-uuid-count');
-    if (isV5) {
-      if (!count.disabled) uuidState.countBeforeV5 = count.value;
-      count.value = '1';
-    } else if (uuidState.countBeforeV5 !== null) {
-      count.value = uuidState.countBeforeV5;
-      uuidState.countBeforeV5 = null;
-    }
-    count.disabled = isV5;
-  }
-
-  function setUuidList(uuids) {
-    uuidState.uuids = uuids;
-    const list = byId('developer-uuid-list');
-    list.replaceChildren(...uuids.map(uuid => el('li', { text: uuid })));
-    const hasItems = uuids.length > 0;
-    byId('developer-uuid-copy').disabled = !hasItems;
-    byId('developer-uuid-download').disabled = !hasItems;
-  }
-
-  async function runUuid() {
-    const status = byId('developer-uuid-status');
-    const version = Number(byId('developer-uuid-version').value);
-    setUuidList([]);
-    try {
-      const count = Number(byId('developer-uuid-count').value);
-      const namespaceChoice = byId('developer-uuid-namespace').value;
-      const request = uuidRequest({
-        version,
-        count: Number.isInteger(count) ? count : NaN,
-        namespace: namespaceChoice === 'custom' ? byId('developer-uuid-custom').value : namespaceChoice,
-        name: byId('developer-uuid-name').value,
-        letters: byId('developer-uuid-letters').value,
-        style: byId('developer-uuid-style').value,
-      });
-      const data = parseUuidResponse(await postJson(request.path, request.body, MESSAGES.uuid));
-      setUuidList(data.uuids);
-      setStatus(status, `Generated ${data.uuids.length} ${data.uuids.length === 1 ? 'UUID' : 'UUIDs'} on this computer.`);
-    } catch (error) {
-      setStatus(status, error.message, true);
-    }
-  }
-
-  // ---- QR panel -----------------------------------------------------------
-
-  const qrState = { url: null, format: null, data: null };
-
-  function buildQr(root) {
-    const section = el('section', { id: 'developer-qr-panel', 'aria-label': 'QR code generator', className: 'ok-dev-panel p-6 space-y-4' },
-      el('h2', { className: 'ok-dev-title font-bold ok-dev-text', text: 'QR code generator' }),
-      el('div', { className: 'flex items-start justify-between gap-2' },
-        el('p', { className: 'text-sm ok-dev-muted', text: 'Create a QR code from text or a link on this device. Links are not opened or checked.' }),
-        el('button', { type: 'button', id: 'developer-qr-clear', className: 'ok-text-link', text: 'Clear' })),
-      labelled('developer-qr-payload', 'Text or link', el('textarea', { id: 'developer-qr-payload', rows: 4, maxlength: '2953', spellcheck: 'false', className: 'mt-1 w-full rounded-xl border ok-dev-control-line ok-dev-surface p-3 font-mono text-sm' })),
-      el('div', { className: 'grid gap-4 md:grid-cols-3' },
-        labelled('developer-qr-ecc', 'Error correction', selectNode('developer-qr-ecc', [['L', 'Low (7%)'], ['M', 'Medium (15%)'], ['Q', 'Quartile (25%)'], ['H', 'High (30%)']])),
-        labelled('developer-qr-size', 'Size', selectNode('developer-qr-size', [['256', '256 px'], ['512', '512 px'], ['1024', '1024 px'], ['2048', '2048 px']])),
-        labelled('developer-qr-format', 'Download as', selectNode('developer-qr-format', [['png', 'PNG image'], ['svg', 'SVG vector']]))),
-      el('div', { id: 'developer-qr-capacity', className: 'text-sm ok-dev-muted' },
-        el('progress', { id: 'developer-qr-meter', max: String(QR_CAPACITY.M), value: '0', className: 'w-full' }),
-        el('p', { id: 'developer-qr-capacity-text', className: 'mt-1 text-xs', text: '0 of 2,331 bytes at Medium error correction.' })),
-      el('footer', { className: 'ok-action-dock', 'aria-label': 'QR actions' },
-        el('p', { id: 'developer-qr-status', role: 'status', 'aria-live': 'polite', className: 'ok-action-dock__status' }),
-        el('div', { className: 'ok-action-dock__controls flex flex-wrap gap-2' },
-          el('button', { type: 'button', id: 'developer-qr-generate', className: 'rounded-xl  px-4 py-2.5 text-sm font-semibold  btn btn-primary', text: 'Create QR code' }),
-          el('button', { type: 'button', id: 'developer-qr-copy', disabled: true, className: 'rounded-xl border ok-dev-control-line px-4 py-2.5 text-sm font-semibold ok-dev-text btn btn-ghost', text: 'Copy image' }),
-          el('button', { type: 'button', id: 'developer-qr-download', disabled: true, className: 'rounded-xl border ok-dev-control-line px-4 py-2.5 text-sm font-semibold ok-dev-text btn btn-ghost', text: 'Download' }))),
-      el('div', { id: 'developer-qr-preview', className: 'flex min-h-40 items-center justify-center rounded-xl border border-dashed ok-dev-control-line ok-dev-surface p-4' },
-        el('p', { className: 'text-sm ok-dev-muted', text: 'Generate a code to preview it here.' })));
-    root.append(section);
-    byId('developer-qr-payload').addEventListener('input', updateQrCapacity);
-    byId('developer-qr-ecc').addEventListener('change', updateQrCapacity);
-    byId('developer-qr-generate').addEventListener('click', runQr);
-    byId('developer-qr-download').addEventListener('click', downloadQr);
-    byId('developer-qr-copy').addEventListener('click', copyQrImage);
-    byId('developer-qr-clear').addEventListener('click', clearQr);
-  }
-
-  function updateQrCapacity() {
-    const ecc = byId('developer-qr-ecc').value;
-    const { used, limit } = qrCapacity(byId('developer-qr-payload').value, ecc);
-    const meter = byId('developer-qr-meter');
-    meter.max = limit;
-    meter.value = Math.min(used, limit);
-    byId('developer-qr-capacity-text').textContent = `${used.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} bytes at ${{ L: 'Low', M: 'Medium', Q: 'Quartile', H: 'High' }[ecc]} error correction.`;
-  }
-
-  function clearQr() {
-    byId('developer-qr-copy').disabled = true;
-    if (qrState.url) win.URL.revokeObjectURL(qrState.url);
-    qrState.url = null;
-    qrState.format = null;
-    byId('developer-qr-preview').replaceChildren(el('p', { className: 'text-sm ok-dev-muted', text: 'Generate a code to preview it here.' }));
-    byId('developer-qr-download').disabled = true;
-    setStatus(byId('developer-qr-status'), '');
-  }
-
-  function qrPreviewNode(data) {
-    const alt = 'QR code for the text you entered';
-    if (data.format === 'png') return el('img', { src: `data:image/png;base64,${data.data}`, alt, width: String(data.size_px), height: String(data.size_px), className: 'max-w-full h-auto' });
-    if (qrState.url) win.URL.revokeObjectURL(qrState.url);
-    qrState.url = win.URL.createObjectURL(new win.Blob([data.data], { type: 'image/svg+xml' }));
-    return el('img', { src: qrState.url, alt, className: 'max-w-full h-auto' });
-  }
-
-  async function runQr() {
-    const status = byId('developer-qr-status');
-    byId('developer-qr-download').disabled = true;
-    byId('developer-qr-copy').disabled = true;
-    try {
-      const request = qrRequest({
-        payload: byId('developer-qr-payload').value,
-        errorCorrection: byId('developer-qr-ecc').value,
-        sizePx: Number(byId('developer-qr-size').value),
-        format: byId('developer-qr-format').value,
-      });
-      const data = parseQrResponse(await postJson(request.path, request.body, MESSAGES.qr));
-      qrState.format = data.format;
-      qrState.data = data.data;
-      byId('developer-qr-preview').replaceChildren(qrPreviewNode(data));
-      byId('developer-qr-download').disabled = false;
-      // Copy image puts the PNG on the clipboard; an SVG cannot be copied as an image, so its slot stays disabled.
-      byId('developer-qr-copy').disabled = data.format !== 'png';
-      setStatus(status, `Generated locally as ${data.format.toUpperCase()}. Nothing was uploaded.`);
-    } catch (error) {
-      setStatus(status, error.message, true);
-    }
-  }
-
-  async function copyQrImage() {
-    const status = byId('developer-qr-status');
-    if (qrState.format !== 'png') return;
-    try {
-      if (!win.navigator?.clipboard?.write || typeof win.ClipboardItem !== 'function') throw new Error('Clipboard access is unavailable.');
-      const bytes = Uint8Array.from(win.atob(qrState.data), char => char.charCodeAt(0));
-      await win.navigator.clipboard.write([new win.ClipboardItem({ 'image/png': new win.Blob([bytes], { type: 'image/png' }) })]);
-      setStatus(status, 'Copied the QR image. Nothing was saved.');
-      toast('Copied the QR image.', 'success');
-    } catch {
-      setStatus(status, MESSAGES.copyDenied, true);
-      toast(MESSAGES.copyDenied, 'error');
-    }
-  }
-
-  function downloadQr() {
-    if (!qrState.format) return;
-    if (qrState.format === 'png') {
-      const bytes = Uint8Array.from(win.atob(qrState.data), char => char.charCodeAt(0));
-      saveBlob(bytes, 'image/png', 'officekit-qr.png');
-    } else {
-      saveBlob(qrState.data, 'image/svg+xml', 'officekit-qr.svg');
-    }
-  }
-
   // ---- views and public surface -----------------------------------------
 
-  const builders = { compare: buildCompare, uuid: buildUuid, qr: buildQr };
-  const built = new Set();
-  const viewSection = { 'compare-json': 'compare', 'compare-text': 'compare', uuid: 'uuid', qr: 'qr' };
-
+  // The old names open the merged tools: Compare > Text, and QR code in Images (UI item 21). UUID is a converter mode.
   function openView(view) {
-    const key = viewSection[view];
-    if (!key) return;
-    const root = byId('tab-developer');
-    if (!root) return;
-    if (!built.has(key)) {
-      builders[key](root);
-      built.add(key);
+    if (view === 'compare-json' || view === 'compare-text') return win.officekitFileTools?.open('compare', 'text') ?? false;
+    if (view === 'qr') {
+      const root = byId('tab-developer');
+      if (!root || !win.OfficeKitQr) return false;
+      win.OfficeKitQr.open(root);
+      return true;
     }
-    for (const name of Object.keys(builders)) {
-      const section = byId(`developer-${name}-panel`);
-      if (section) section.hidden = name !== key;
-    }
-    if (key === 'compare') setCompareMode(view === 'compare-text' ? 'text' : 'json');
+    return false;
   }
 
   win.OfficeKitDeveloperSlice = Object.freeze({
     openView,
+    markdownFence,
+    postJson,
+    getJson,
+    copyText,
+    saveBlob,
+    expectObject,
     syncOperation,
     clear: clearSlice,
     clearResult: clearSliceResult,

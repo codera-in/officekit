@@ -693,7 +693,8 @@ def _local_micros(value, zone_key, fold):
     match = _LOCAL_PATTERN.fullmatch(value)
     if match is None:
         raise _timestamp_error()
-    parts = [int(part) for part in match.groups()[:6]]
+    # Seconds are optional in a local time ("2026-12-04T15:00"), so a missing group counts as 0.
+    parts = [int(part or 0) for part in match.groups()[:6]]
     fraction = match.group(7) or ""
     try:
         naive = datetime(*parts, int(fraction.ljust(6, "0")))
