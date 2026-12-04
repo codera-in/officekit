@@ -45,7 +45,7 @@ pydantic_core==2.50.4
 psutil==7.2.2
 Pygments==2.21.0
 pypdf==6.19.0
-pypdfium2==5.13.0
+pypdfium2==5.15.2
 pytesseract==0.3.13
 pytest==9.1.1
 python-dateutil==2.9.0.post0
