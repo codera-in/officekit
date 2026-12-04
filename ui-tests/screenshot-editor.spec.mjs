@@ -487,7 +487,7 @@ function operationCount(page) {
 // and Position popovers are layers over the screen, and their own items are not separate buttons on it. The approved
 // mock counts its menu triggers ("Image menu (…)") and not their items. Their summaries still count.
 async function countedVisibleButtons(page) {
-  return page.evaluate(() => [...document.querySelectorAll('#screenshot-editor-shell button.btn, #screenshot-editor-shell summary.btn, #screenshot-source-actions button.btn, #screenshot-action-dock button.btn, #screenshot-action-dock summary.btn')]
+  return page.evaluate(() => [...document.querySelectorAll('#screenshot-filebar summary.btn, #screenshot-editor-shell button.btn, #screenshot-editor-shell summary.btn, #screenshot-source-actions button.btn, #screenshot-action-dock button.btn, #screenshot-action-dock summary.btn')]
     .filter(element => element.getClientRects().length > 0
       && !(element.closest('details') && !element.closest('summary'))
       && !/\b(?:link|screenshot-tool)\b/.test(element.className) && !element.hasAttribute('aria-pressed'))

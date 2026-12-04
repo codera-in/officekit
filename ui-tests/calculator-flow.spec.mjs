@@ -106,7 +106,7 @@ test('find, calculate, save, export and reopen an immutable result', async ({ pa
   expect(calculationRequests).toHaveLength(2);
 });
 
-test('freelance rate calculation exposes expenses and preserves them with disclosed assumptions', async ({ page }, testInfo) => {
+test('freelance rate calculation shows the answer first and keeps its assumptions in the header info', async ({ page }, testInfo) => {
   const requests = [];
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().includes('/api/calculator/freelance-rate')) requests.push(request.postDataJSON());
@@ -124,25 +124,17 @@ test('freelance rate calculation exposes expenses and preserves them with disclo
   await expect(result).toContainText('$111,666.67');
   await expect(result.locator('[data-freelance-assumptions]')).toContainText('$5,000.00 annual business expenses');
   await expect(result.locator('[data-freelance-assumptions]')).toContainText('48 working weeks');
-  const exportButton = result.locator('[data-export-calculation]');
-  const saveButton = result.locator('[data-save-calculation]');
-  await expect(exportButton).toHaveClass(/bg-indigo-600/);
-  await expect(saveButton).toHaveClass(/bg-white/);
-  expect(await saveButton.evaluate(element => element.nextElementSibling?.matches('[data-export-calculation]'))).toBe(true);
+  // A calculator that is one answer has no file: the bar holds Copy and nothing else (UI item 7).
+  await expect(result.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(1);
+  await expect(result.locator('[data-save-calculation], [data-export-calculation]')).toHaveCount(0);
   await result.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('freelance-rate-result.png') });
   // Results are live, so earlier edits may also have been calculated; the last request carries the final inputs.
   expect(requests.at(-1)).toEqual({ target_annual_take_home: 80000, billable_hours_per_week: 25, vacation_weeks: 4, business_expenses_annual: 5000, tax_rate_percent: 25 });
-
-  await result.getByRole('button', { name: 'Save result', exact: true }).click();
-  await page.locator('#free-expenses').fill('1');
-  await page.locator('[data-sidebar-tab="activity"]').click();
-  await page.getByRole('button', { name: 'Reuse inputs', exact: true }).click();
-  await expect(page.locator('#free-expenses')).toHaveValue('5000');
   expect(requests.at(-1).business_expenses_annual).toBe(5000);
 });
 
-test('everyday percentage modes use local APIs and saved results retain their operation', async ({ page }) => {
+test('everyday percentage modes use local APIs and show one answer', async ({ page }) => {
   const requests = [];
   page.on('request', request => {
     if (['/api/calculator/percent-of', '/api/calculator/percentage-change', '/api/calculator/discount'].some(path => request.url().includes(path))) requests.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
@@ -156,8 +148,7 @@ test('everyday percentage modes use local APIs and saved results retain their op
   await page.locator('#percentage-value').fill('240');
   await page.locator('#percentages-run').dispatchEvent('click');
   await expect(page.locator('#percentages-result')).toContainText('36.00');
-  await page.getByRole('button', { name: 'Save result', exact: true }).click();
-  await expect(page.locator('[data-calculation-action-status]')).toContainText('Saved');
+  await expect(page.locator('#percentages-result .officekit-result-actions').getByRole('button', { name: 'Copy', exact: true })).toHaveCount(1);
 
   await page.locator('#percentage-mode').selectOption('percentage_change');
   await page.locator('#percentage-original').fill('80');
@@ -177,20 +168,10 @@ test('everyday percentage modes use local APIs and saved results retain their op
     '/api/calculator/percentage-change': { original_value: 80, new_value: 100 },
     '/api/calculator/discount': { price: 100, discount_percent: 20 },
   });
-
-  await page.locator('[data-sidebar-tab="activity"]').click();
-  await expect(page.locator('[data-saved-result]')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Open result', exact: true }).click();
-  await expect(page.locator('#saved-result-detail-content')).toContainText('36');
-  await page.locator('#saved-result-detail-reuse').click();
-  await expect(page.locator('#percentage-mode')).toHaveValue('percent_of');
-  await expect(page.locator('#percentage-percent')).toHaveValue('15');
-  await expect(page.locator('#percentage-value')).toHaveValue('240');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults[0].inputs.operation)).toBe('percent_of');
   expect(requests.length).toBeGreaterThanOrEqual(3);
 });
 
-test('loan EMI schedule pages on compact screens and saved JSON retains every month', async ({ page }) => {
+test('loan EMI schedule lists every month on compact screens and saved JSON retains every month', async ({ page }) => {
   const calculationRequests = [];
   page.on('request', request => {
     if (request.url().includes('/api/calculator/loan-emi')) calculationRequests.push(request.postDataJSON());
@@ -204,18 +185,11 @@ test('loan EMI schedule pages on compact screens and saved JSON retains every mo
   await page.locator('#calc-form-emi [data-calc-run]').dispatchEvent('click');
 
   const schedule = page.locator('[data-loan-schedule]');
-  await expect(schedule.locator('tbody tr')).toHaveCount(12);
-  await expect(page.locator('#loan-schedule-range')).toHaveText('Months 1–12 of 24');
+  // The whole schedule is one scroll area with fixed headings (no paging select).
+  await expect(schedule.locator('tbody tr')).toHaveCount(24);
   await expect(schedule.locator('tbody tr').first()).toContainText('1');
-  // Pages are chosen from one "Schedule page" select (no Previous/Next buttons, per the button limit).
-  const schedulePage = page.getByRole('combobox', { name: 'Schedule page', exact: true });
-  await expect(schedulePage.locator('option')).toHaveText(['Months 1–12 of 24', 'Months 13–24 of 24']);
-  await schedulePage.selectOption('1');
-  await expect(page.locator('#loan-schedule-range')).toHaveText('Months 13–24 of 24');
-  await expect(schedule.locator('tbody tr')).toHaveCount(12);
   await expect(schedule.locator('tbody tr').last()).toContainText('24');
-  await page.getByRole('combobox', { name: 'Schedule page', exact: true }).selectOption('0');
-  await expect(page.locator('#loan-schedule-range')).toHaveText('Months 1–12 of 24');
+  await expect(page.getByRole('combobox', { name: 'Schedule page', exact: true })).toHaveCount(0);
 
   const pageMetrics = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, width: innerWidth }));
   const overflow = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(node => node.getBoundingClientRect().right > innerWidth + 2).map(node => ({tag:node.tagName,id:node.id,classes:String(node.className).slice(0,100),left:Math.round(node.getBoundingClientRect().left),right:Math.round(node.getBoundingClientRect().right),width:node.clientWidth})).slice(0,20));
@@ -250,15 +224,10 @@ test('gallery remains readable at supported desktop widths', async ({ page }, te
 });
 
 const reuseCases = [
+  // The calculators that are one answer (compound interest, VAT, freelance rate, margin, break-even, simple interest, depreciation)
+  // have no Save result since UI item 7, so they have no reuse flow.
   { tool: 'loan_emi', form: 'emi', runName: 'Calculate EMI', result: 'emi-result', fields: { 'emi-principal': '2400', 'emi-rate': '0', 'emi-years': '2' } },
-  { tool: 'compound_interest', form: 'compound', runName: 'Calculate Wealth Growth', result: 'ci-result', fields: { 'ci-principal': '1400', 'ci-rate': '8', 'ci-years': '3', 'ci-monthly': '25' } },
-  { tool: 'vat_salestax', form: 'vat', runName: 'Calculate Tax', result: 'vat-result', fields: { 'vat-amount': '150', 'vat-rate': '12' } },
-  { tool: 'freelance_rate', form: 'freelance', runName: 'Calculate Hourly Rate', result: 'free-result', fields: { 'free-target': '55000', 'free-hours': '25', 'free-vacation': '5', 'free-tax': '15', 'free-expenses': '12000' } },
   { tool: 'math_eval', form: 'scientific', run: 'math-run', result: 'math-result', fields: { 'math-expression': '6 * 7', 'math-angle-mode': 'degrees' } },
-  { tool: 'margin_markup', form: 'margin', run: 'margin-run', result: 'margin-result', fields: { 'margin-cost': '73', 'margin-revenue': '101' } },
-  { tool: 'break_even', form: 'break-even', run: 'break-run', result: 'break-result', fields: { 'break-fixed': '1234', 'break-price': '55', 'break-cost': '21' } },
-  { tool: 'simple_interest', form: 'simple-interest', run: 'simple-run', result: 'simple-result', fields: { 'simple-principal': '1400', 'simple-rate': '8', 'simple-time': '18', 'simple-unit': 'months' } },
-  { tool: 'depreciation', form: 'depreciation', run: 'depreciation-run', result: 'depreciation-result', fields: { 'depreciation-cost': '15000', 'depreciation-salvage': '1500', 'depreciation-life': '5' } },
   // The 13 pending calculators (C06-C07, C15-C25): each form restores from its saved result without recalculating.
   { tool: 'roi', form: 'roi', run: 'calc-roi-run', result: 'calc-roi-result', fields: { 'calc-roi-invested': '1000', 'calc-roi-returned': '1250', 'calc-roi-fees': '25' } },
   { tool: 'cagr', form: 'cagr', run: 'calc-cagr-run', result: 'calc-cagr-result', fields: { 'calc-cagr-start': '10000', 'calc-cagr-end': '16000', 'calc-cagr-years': '5' } },
@@ -319,7 +288,7 @@ test('margin and markup displays negative half-cent money with half-up rounding'
   await expect(result).toContainText('Profit');
   await expect(result).toContainText('-0.13');
   await expect(result).toContainText('-11.11%');
-  await expect(result).toContainText('-10%');
+  await expect(result).toContainText('-10.00%');
 });
 
 test('VAT results disclose user-supplied rate and rounding assumptions and reject malformed responses', async ({ page }) => {
@@ -337,14 +306,15 @@ test('VAT results disclose user-supplied rate and rounding assumptions and rejec
   await expect(result.locator('[data-vat-assumptions]')).toContainText('Rate supplied by you');
   await expect(result.locator('[data-vat-assumptions]')).toContainText('Jurisdiction not specified');
   await expect(result.locator('[data-vat-assumptions]')).toContainText('half-up to 2 decimal places');
-  await expect(result.getByRole('button', { name: 'Save result', exact: true })).toBeVisible();
+  await expect(result.getByRole('button', { name: 'Save result', exact: true })).toHaveCount(0);
+  await expect(result.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
 
   await page.locator('#vat-inclusive').check();
   await page.locator('#vat-amount').fill('21.49');
   await page.locator('#calc-form-vat [data-calc-run]').dispatchEvent('click');
-  await expect(result).toContainText('Net Amount');
+  await expect(result).toContainText('Net amount');
   await expect(result).toContainText('19.99');
-  await expect(result).toContainText('Gross Amount');
+  await expect(result).toContainText('Gross amount');
   await expect(result).toContainText('21.49');
 
   await page.locator('#vat-inclusive').uncheck();

@@ -1805,7 +1805,7 @@
         <section id="tab-password" class="hidden space-y-6" aria-labelledby="password-heading">
           <div class="flex flex-wrap items-end justify-between gap-3">
             <div><p class="text-xs font-semibold uppercase tracking-wide text-indigo-600">Privacy &amp; Security</p><h1 id="password-heading" class="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">Password &amp; Passphrase Generator</h1><p class="mt-1 max-w-2xl text-sm text-slate-500">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask.</p></div>
-            <span class="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">Runs locally · no account needed</span>
+            <span data-ok-info class="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">Runs locally, no account needed.</span>
           </div>
           <div class="grid max-w-5xl gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(17rem,.75fr)]">
             <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="password-settings-heading">
@@ -1833,7 +1833,7 @@
         </section>
 
         <section id="tab-pdf-editor" class="hidden" aria-labelledby="pdf-editor-heading">
-          <header class="mb-4"><button type="button" data-officekit-click="switchTab('tools')" class="min-h-10 px-2 text-sm btn btn-ghost">← All tools</button><h1 id="pdf-editor-heading" class="text-2xl font-bold">Edit, Annotate &amp; Sign PDF</h1><p class="text-sm text-slate-500">Edit content, review scanned text, annotate and sign a separate PDF. Processing stays on this device.</p></header>
+          <header><h1 id="pdf-editor-heading" class="text-2xl font-bold">Edit, Annotate &amp; Sign PDF</h1><p class="text-sm text-slate-500">Edit content, review scanned text, annotate and sign a separate PDF. Processing stays on this device.</p></header>
           <div id="pdf-editor-workspace"></div>
         </section>
 
@@ -2000,16 +2000,7 @@
 
         <section id="tab-screenshot" class="screenshot-editor hidden" aria-labelledby="screenshot-heading">
           <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
-          <header class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <button type="button" data-officekit-click="switchTab('tools')" class="min-h-10 rounded-lg px-2 text-sm text-[var(--ok-text)] hover:bg-[var(--ok-bg)] btn btn-ghost" aria-label="Back to all tools">← <span class="hidden sm:inline">All tools</span></button>
-              <div>
-                <h1 id="screenshot-heading" class="text-2xl font-bold tracking-tight text-[var(--ok-text)]">Screenshot editor</h1>
-                <p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched. · <button type="button" id="screenshot-capture-bar-link" class="ok-text-link" data-officekit-click="officekitOpenCaptureBarSettings()">Capture bar settings</button></p>
-              </div>
-            </div>
-            <span class="rounded-full bg-[var(--ok-accent-wash)] px-3 py-1 text-xs font-semibold text-[var(--ok-accent)]">On this device</span>
-          </header>
+          <header><h1 id="screenshot-heading" class="text-2xl font-bold tracking-tight text-[var(--ok-text)]">Screenshot editor</h1><p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched, and everything stays on this device.</p></header>
 
           <div id="screenshot-source-actions" class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--ok-line)] bg-[var(--ok-surface)] p-8 text-center">
             <i class="fa-solid fa-arrow-up-from-bracket text-3xl text-[var(--ok-accent)]" aria-hidden="true"></i>
@@ -2019,7 +2010,7 @@
             <p class="text-sm text-[var(--ok-muted)]">
               <a href="#" id="screenshot-capture-button" class="font-semibold text-[var(--ok-accent)] underline">Capture area</a>
               <span id="screenshot-capture-separator" aria-hidden="true">·</span>
-              <a href="#" id="screenshot-paste-button" class="font-semibold text-[var(--ok-accent)] underline">Paste from clipboard</a> <kbd>⌘V</kbd>
+              <a href="#" id="screenshot-paste-button" class="font-semibold text-[var(--ok-accent)] underline">Paste from clipboard</a> <kbd>⌘V</kbd> · <button type="button" id="screenshot-capture-bar-link" class="ok-text-link" data-officekit-click="officekitOpenCaptureBarSettings()">Capture bar settings</button>
             </p>
             <p id="screenshot-status" role="status" aria-live="polite" class="text-center text-xs text-[var(--ok-text)] empty:hidden"></p>
             <input id="screenshot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="sr-only" aria-label="Choose a screenshot image">
@@ -2038,6 +2029,7 @@
                   <button type="button" id="screenshot-replace-image-button" title="Replace image" class="btn btn-ghost justify-start text-sm"><i class="fa-solid fa-arrow-up-from-bracket mr-2 text-xs" aria-hidden="true"></i>Replace image…</button>
                   <button type="button" id="screenshot-rotate" aria-label="Rotate 90° right" title="Rotate 90° right" class="btn btn-ghost justify-start text-sm"><i class="fa-solid fa-rotate-right mr-2 text-xs" aria-hidden="true"></i>Rotate 90° right</button>
                   <button type="button" id="screenshot-rotate-left" aria-label="Rotate 90° left" title="Rotate 90° left" class="btn btn-ghost justify-start text-sm"><i class="fa-solid fa-rotate-left mr-2 text-xs" aria-hidden="true"></i>Rotate 90° left</button>
+                  <button type="button" id="screenshot-capture-bar-menu-link" title="Open Settings › Screenshots" class="btn btn-ghost justify-start text-sm" data-officekit-click="officekitOpenCaptureBarSettings()"><i class="fa-solid fa-sliders mr-2 text-xs" aria-hidden="true"></i>Capture bar settings</button>
                   <button type="button" id="screenshot-clear-button" title="Clear image" class="btn btn-ghost justify-start text-sm text-error"><i class="fa-solid fa-trash-can mr-2 text-xs" aria-hidden="true"></i>Clear image</button>
                 </div>
               </details>
@@ -12887,36 +12879,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return data;
         }
 
-        function officekitLoanScheduleMarkup(data, pageIndex) {
-            const pageSize = 12;
-            const start = pageIndex * pageSize;
-            const rows = data.schedule.slice(start, start + pageSize);
-            const end = start + rows.length;
-            const rowMarkup = rows.map(row => `<tr><th scope="row" class="px-2 py-2 text-left font-medium text-slate-600">${row.month}</th><td class="px-2 py-2 text-right tabular-nums">${officekitEscapeHtml(officekitFormatUsd(row.payment))}</td><td class="px-2 py-2 text-right tabular-nums">${officekitEscapeHtml(officekitFormatUsd(row.principal_paid))}</td><td class="px-2 py-2 text-right tabular-nums">${officekitEscapeHtml(officekitFormatUsd(row.interest_paid))}</td><td class="px-2 py-2 text-right tabular-nums">${officekitEscapeHtml(officekitFormatUsd(row.remaining_balance))}</td></tr>`).join('');
-            const pageCount = Math.ceil(data.schedule.length / pageSize);
-            const pageOptions = Array.from({ length: pageCount }, (_, index) => {
-                const pageStart = index * pageSize + 1;
-                const pageEnd = Math.min((index + 1) * pageSize, data.schedule.length);
-                return `<option value="${index}" ${index === pageIndex ? 'selected' : ''}>Months ${pageStart}–${pageEnd} of ${data.schedule.length}</option>`;
-            }).join('');
-            return `<section class="mt-4" aria-labelledby="loan-schedule-heading"><h3 id="loan-schedule-heading" class="font-semibold text-slate-800">Monthly repayment schedule</h3><p class="mt-1 text-xs text-slate-600">Nominal annual rate · monthly payments · fees and extra payments excluded · final payment adjusts for cent rounding.</p><div class="mt-2 overflow-x-auto rounded-lg border border-slate-200" role="region" tabindex="0" aria-label="Monthly repayment schedule table"><table class="w-full min-w-[560px] border-collapse text-xs"><thead class="bg-slate-50 text-slate-600"><tr><th scope="col" class="px-2 py-2 text-left">Month</th><th scope="col" class="px-2 py-2 text-right">Payment</th><th scope="col" class="px-2 py-2 text-right">Principal</th><th scope="col" class="px-2 py-2 text-right">Interest</th><th scope="col" class="px-2 py-2 text-right">Remaining balance</th></tr></thead><tbody>${rowMarkup}</tbody></table></div><div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs"><label for="loan-schedule-page" class="text-slate-600">Schedule page</label><select id="loan-schedule-page" data-calculator-presentation-control aria-label="Schedule page" class="min-h-9 max-w-full rounded-lg border border-slate-300 bg-white px-3 font-medium text-slate-800 select">${pageOptions}</select><span id="loan-schedule-range" role="status" aria-live="polite" class="text-center text-slate-600">Months ${start + 1}–${end} of ${data.schedule.length}</span></div><p class="mt-2 text-xs text-slate-600">Save and reopen keeps the full ${data.schedule.length}-month schedule. Exports include all months.</p></section>`;
+        // The whole schedule in one scroll area with fixed column headings (UI item 7).
+        function officekitLoanScheduleMarkup(data) {
+            const money = value => officekitEscapeHtml(officekitFormatUsd(value));
+            const rowMarkup = data.schedule.map(row => `<tr><th scope="row" class="text-left font-medium">${row.month}</th><td class="text-right tabular-nums">${money(row.payment)}</td><td class="text-right tabular-nums">${money(row.principal_paid)}</td><td class="text-right tabular-nums">${money(row.interest_paid)}</td><td class="text-right tabular-nums">${money(row.remaining_balance)}</td></tr>`).join('');
+            return `<section class="ok-calc-schedule" aria-labelledby="loan-schedule-heading"><h3 id="loan-schedule-heading" class="font-semibold text-slate-800">Monthly repayment schedule <span class="ok-calc-schedule__count">· ${data.schedule.length} payments</span></h3><p data-ok-info>Nominal annual rate, monthly payments. Fees and extra payments are excluded, and the final payment adjusts for cent rounding. Saving keeps all ${data.schedule.length} months.</p><div class="ok-calc-schedule__scroll" role="region" tabindex="0" aria-label="Monthly repayment schedule table"><table class="w-full border-collapse text-xs"><thead><tr><th scope="col" class="text-left">Month</th><th scope="col" class="text-right">Payment</th><th scope="col" class="text-right">Principal</th><th scope="col" class="text-right">Interest</th><th scope="col" class="text-right">Remaining balance</th></tr></thead><tbody>${rowMarkup}</tbody></table></div></section>`;
         }
 
-        function officekitBindLoanSchedulePagination(container, data, initialPage = 0) {
-            let pageIndex = initialPage;
+        function officekitBindLoanSchedulePagination(container, data) {
             const schedule = container.querySelector('[data-loan-schedule]');
-            const render = () => {
-                schedule.innerHTML = officekitLoanScheduleMarkup(data, pageIndex);
-                schedule.querySelector('#loan-schedule-page')?.addEventListener('change', event => {
-                    const selectedPage = Number(event.currentTarget.value);
-                    if (Number.isInteger(selectedPage) && selectedPage >= 0 && selectedPage < Math.ceil(data.schedule.length / 12)) {
-                        pageIndex = selectedPage;
-                        render();
-                        schedule.querySelector('#loan-schedule-page')?.focus();
-                    }
-                });
-            };
-            render();
+            schedule.innerHTML = officekitLoanScheduleMarkup(data);
         }
 
         function officekitShowCalculatorError(container, error, options = {}) {
@@ -13104,24 +13076,50 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
-        function officekitFinancialSummary(container, rows) {
+        // Answer first (UI item 7): one big answer with its formula in words, then plain rows. Rows named in
+        // options.omit repeat an input or describe the method, so they move into the header's info text.
+        function officekitFinancialSummary(container, rows, { answer = 0, formula = '', omit = [] } = {}) {
             container.replaceChildren();
             container.classList.remove('hidden');
-            const list = document.createElement('dl');
-            list.className = 'grid grid-cols-1 gap-2 sm:grid-cols-2';
-            for (const [label, value] of rows) {
-                const item = document.createElement('div');
-                item.className = 'rounded-lg border border-indigo-100 bg-white p-3';
-                const term = document.createElement('dt');
-                term.className = 'text-xs text-slate-500';
-                term.textContent = label;
-                const definition = document.createElement('dd');
-                definition.className = 'mt-1 break-all font-semibold text-slate-900';
-                definition.textContent = value;
-                item.append(term, definition);
-                list.appendChild(item);
+            const shown = rows.filter(([label], index) => index !== answer && !omit.includes(label));
+            const [answerLabel, answerValue] = rows[answer];
+            const wrap = document.createElement('div');
+            wrap.className = 'ok-calc-answer';
+            const label = document.createElement('p');
+            label.className = 'ok-calc-answer__label';
+            label.textContent = answerLabel;
+            const value = document.createElement('p');
+            value.className = 'ok-calc-answer__value';
+            value.textContent = answerValue;
+            wrap.append(label, value);
+            if (formula) {
+                const words = document.createElement('p');
+                words.className = 'ok-calc-answer__formula';
+                words.textContent = formula;
+                wrap.append(words);
             }
-            container.appendChild(list);
+            if (shown.length) {
+                const list = document.createElement('dl');
+                list.className = 'ok-calc-rows';
+                for (const [rowLabel, rowValue] of shown) {
+                    const item = document.createElement('div');
+                    const term = document.createElement('dt');
+                    term.textContent = rowLabel;
+                    const definition = document.createElement('dd');
+                    definition.textContent = rowValue;
+                    item.append(term, definition);
+                    list.appendChild(item);
+                }
+                wrap.appendChild(list);
+            }
+            container.appendChild(wrap);
+            const noted = rows.filter(([rowLabel]) => omit.includes(rowLabel));
+            if (noted.length) {
+                const note = document.createElement('p');
+                note.setAttribute('data-ok-info', '');
+                note.textContent = noted.map(([rowLabel, rowValue]) => rowLabel + ': ' + rowValue + '.').join(' ');
+                container.appendChild(note);
+            }
         }
 
         function officekitBreakEvenInputError(inputs) {
@@ -13241,21 +13239,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const result = await officekitCalculateFinancialUtility(toolId, inputs);
                 let summary;
                 if (toolId === 'margin_markup') {
-                    const show = value => value === null ? 'Undefined (zero denominator)' : `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}%`;
-                    const rows = [['Profit', result.profit.toLocaleString(undefined, { maximumFractionDigits: 2 })], ['Gross margin (profit ÷ revenue)', show(result.gross_margin_percent)], ['Markup (profit ÷ cost)', show(result.markup_percent)]];
-                    officekitFinancialSummary(container, rows);
+                    const show = value => value === null ? 'Undefined (zero denominator)' : `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+                    const rows = [['Profit', result.profit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })], ['Gross margin (profit ÷ revenue)', show(result.gross_margin_percent)], ['Markup (profit ÷ cost)', show(result.markup_percent)]];
+                    officekitFinancialSummary(container, rows, { formula: `${inputs.revenue.toLocaleString()} − ${inputs.cost.toLocaleString()} (revenue − cost)` });
                     summary = rows.map(([label, value]) => `${label}: ${value}`).join('\n');
                 } else if (toolId === 'break_even') {
-                    const rows = [['Contribution per unit', result.contribution_margin.toLocaleString(undefined, { maximumFractionDigits: 2 })], ['Whole units required', result.break_even_units.toLocaleString()], ['Revenue required', result.break_even_revenue.toLocaleString(undefined, { maximumFractionDigits: 2 })]];
-                    officekitFinancialSummary(container, rows);
+                    const rows = [['Contribution per unit', result.contribution_margin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })], ['Whole units required', result.break_even_units.toLocaleString()], ['Revenue required', result.break_even_revenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]];
+                    officekitFinancialSummary(container, rows, { answer: 1, formula: `${inputs.fixed_costs.toLocaleString()} ÷ (${inputs.price_per_unit.toLocaleString()} − ${inputs.cost_per_unit.toLocaleString()}), rounded up` });
                     summary = rows.map(([label, value]) => `${label}: ${value}`).join('\n');
                 } else if (toolId === 'simple_interest') {
-                    const rows = [['Simple interest', result.interest_amount.toLocaleString(undefined, { maximumFractionDigits: 2 })], ['Total amount', result.total_amount.toLocaleString(undefined, { maximumFractionDigits: 2 })], ['Duration in years', result.time_in_years.toLocaleString(undefined, { maximumFractionDigits: 4 })], ['Method', 'No compounding · half-up cent rounding']];
-                    officekitFinancialSummary(container, rows);
+                    const rows = [['Simple interest', result.interest_amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })], ['Total amount', result.total_amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })], ['Duration in years', result.time_in_years.toLocaleString(undefined, { maximumFractionDigits: 4 })], ['Method', 'No compounding · half-up cent rounding']];
+                    officekitFinancialSummary(container, rows, { formula: `${inputs.principal.toLocaleString()} × ${inputs.annual_rate_percent.toLocaleString()}% × ${inputs.time_value.toLocaleString()} ${inputs.time_unit}`, omit: ['Duration in years', 'Method'] });
                     summary = rows.map(([label, value]) => `${label}: ${value}`).join('\n');
                 } else if (toolId === 'depreciation') {
-                    const rows = [['Annual depreciation', result.annual_depreciation.toLocaleString(undefined, { maximumFractionDigits: 2 })], ['Total depreciable', result.total_depreciable.toLocaleString(undefined, { maximumFractionDigits: 2 })], ['Final book value', result.schedule.at(-1).book_value.toLocaleString(undefined, { maximumFractionDigits: 2 })]];
-                    officekitFinancialSummary(container, rows);
+                    const rows = [['Annual depreciation', result.annual_depreciation.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })], ['Total depreciable', result.total_depreciable.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })], ['Final book value', result.schedule.at(-1).book_value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]];
+                    officekitFinancialSummary(container, rows, { formula: `(${inputs.asset_cost.toLocaleString()} − ${inputs.salvage_value.toLocaleString()}) ÷ ${inputs.useful_life_years} years` });
                     const table = document.createElement('table');
                     table.className = 'mt-4 w-full border-collapse text-left text-sm';
                     const caption = document.createElement('caption');
@@ -13276,7 +13274,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     const body = document.createElement('tbody');
                     for (const item of result.schedule) {
                         const row = document.createElement('tr');
-                        for (const value of [item.year, item.depreciation.toLocaleString(undefined, { maximumFractionDigits: 2 }), item.book_value.toLocaleString(undefined, { maximumFractionDigits: 2 })]) {
+                        for (const value of [item.year, item.depreciation.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), item.book_value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]) {
                             const cell = document.createElement('td');
                             cell.className = 'border-b border-slate-100 p-2';
                             cell.textContent = String(value);
@@ -13289,16 +13287,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     summary = `Annual depreciation: ${rows[0][1]}\nTotal depreciable: ${rows[1][1]}\nFinal book value: ${rows[2][1]}`;
                 } else if (toolId === 'percent_of') {
                     const rows = [[`${inputs.percent}% of ${inputs.value}`, result.result.toFixed(2)]];
-                    officekitFinancialSummary(container, rows);
+                    officekitFinancialSummary(container, rows, { formula: `${inputs.value.toLocaleString()} × ${inputs.percent.toLocaleString()}%` });
                     summary = `${rows[0][0]}: ${rows[0][1]}\nRounded half-up to two decimal places; unit and currency not inferred.`;
                 } else if (toolId === 'percentage_change') {
                     const sign = result.change_percent > 0 ? '+' : '';
                     const rows = [['Change', result.change_value.toFixed(2)], ['Percentage change', `${sign}${result.change_percent.toFixed(2)}%`], ['Direction', result.direction.replace('_', ' ')]];
-                    officekitFinancialSummary(container, rows);
+                    officekitFinancialSummary(container, rows, { answer: 1, formula: `(${inputs.new_value.toLocaleString()} − ${inputs.original_value.toLocaleString()}) ÷ ${inputs.original_value.toLocaleString()}` });
                     summary = `${rows.map(([label, value]) => `${label}: ${value}`).join('\n')}\nOriginal value must be non-zero; currency and units are not inferred.`;
                 } else {
                     const rows = [['Savings', result.savings.toFixed(2)], ['Price after discount', result.discounted_price.toFixed(2)], ['Discount', `${inputs.discount_percent.toFixed(2)}%`]];
-                    officekitFinancialSummary(container, rows);
+                    officekitFinancialSummary(container, rows, { answer: 1, formula: `${inputs.price.toLocaleString()} − ${inputs.discount_percent.toLocaleString()}% of ${inputs.price.toLocaleString()}`, omit: ['Discount'] });
                     summary = `${rows.map(([label, value]) => `${label}: ${value}`).join('\n')}\nTaxes and currency are not inferred.`;
                 }
                 officekitAppendCalculatorCopy(container, summary);
@@ -13403,10 +13401,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const d = officekitValidateLoanEmiResult(await officekitReadCalculatorResponse(res), inputs);
             div.classList.remove('hidden');
             div.innerHTML = `
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                    <div class="min-w-0 bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Monthly EMI</p><p class="text-base font-bold text-indigo-600 break-words">${officekitEscapeHtml(officekitFormatUsd(d.monthly_emi))}</p></div>
-                    <div class="min-w-0 bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Total Interest</p><p class="text-base font-bold text-slate-800 break-words">${officekitEscapeHtml(officekitFormatUsd(d.total_interest))}</p></div>
-                    <div class="min-w-0 bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Total Payment</p><p class="text-base font-bold text-slate-800 break-words">${officekitEscapeHtml(officekitFormatUsd(d.total_payment))}</p></div>
+                <div class="ok-calc-answer">
+                    <p class="ok-calc-answer__label">Monthly EMI</p>
+                    <p class="ok-calc-answer__value">${officekitEscapeHtml(officekitFormatUsd(d.monthly_emi))}</p>
+                    <dl class="ok-calc-rows">
+                        <div><dt>Total interest</dt><dd>${officekitEscapeHtml(officekitFormatUsd(d.total_interest))}</dd></div>
+                        <div><dt>Total payment</dt><dd>${officekitEscapeHtml(officekitFormatUsd(d.total_payment))}</dd></div>
+                    </dl>
                 </div>
                 <div data-loan-schedule></div>
             `;
@@ -13474,12 +13475,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }).join('');
             div.classList.remove('hidden');
             div.innerHTML = `
-                <div class="grid grid-cols-3 gap-2 text-center">
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Future Balance</p><p class="text-base font-bold text-emerald-600">${officekitEscapeHtml(officekitFormatUsd(d.future_value))}</p></div>
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Total Invested</p><p class="text-base font-bold text-slate-800">${officekitEscapeHtml(officekitFormatUsd(d.total_invested))}</p></div>
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Total Interest</p><p class="text-base font-bold text-indigo-600">${officekitEscapeHtml(officekitFormatUsd(d.total_interest_earned))}</p></div>
+                <div class="ok-calc-answer">
+                    <p class="ok-calc-answer__label">Future balance</p>
+                    <p class="ok-calc-answer__value">${officekitEscapeHtml(officekitFormatUsd(d.future_value))}</p>
+                    <p class="ok-calc-answer__formula">${officekitEscapeHtml(officekitFormatUsd(d.total_invested))} invested + ${officekitEscapeHtml(officekitFormatUsd(d.total_interest_earned))} interest</p>
+                    <dl class="ok-calc-rows">
+                        <div><dt>Total invested</dt><dd>${officekitEscapeHtml(officekitFormatUsd(d.total_invested))}</dd></div>
+                        <div><dt>Total interest</dt><dd>${officekitEscapeHtml(officekitFormatUsd(d.total_interest_earned))}</dd></div>
+                    </dl>
                 </div>
-                <p data-compound-assumptions class="mt-3 text-xs leading-5 text-slate-600">${officekitEscapeHtml(assumptionSummary)}</p>
+                <p data-compound-assumptions data-ok-info class="mt-3 text-xs leading-5 text-slate-600">${officekitEscapeHtml(assumptionSummary)}</p>
                 <details class="mt-2 rounded-lg border border-slate-200 bg-white p-3">
                     <summary class="cursor-pointer font-semibold text-slate-700">Growth history (${d.growth_history.length} periods)</summary>
                     <div class="mt-2 overflow-x-auto">
@@ -13531,12 +13536,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             delete div.dataset.vatValidation;
             const formatAmount = value => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             div.innerHTML = `
-                <div class="grid grid-cols-3 gap-2 text-center">
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Net Amount</p><p class="text-base font-bold text-slate-800">${officekitEscapeHtml(formatAmount(d.net_amount))}</p></div>
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Tax (${officekitEscapeHtml(d.tax_rate_percent)}%)</p><p class="text-base font-bold text-indigo-600">${officekitEscapeHtml(formatAmount(d.tax_amount))}</p></div>
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Gross Amount</p><p class="text-base font-bold text-slate-800">${officekitEscapeHtml(formatAmount(d.gross_amount))}</p></div>
+                <div class="ok-calc-answer">
+                    <p class="ok-calc-answer__label">Tax (${officekitEscapeHtml(d.tax_rate_percent)}%)</p>
+                    <p class="ok-calc-answer__value">${officekitEscapeHtml(formatAmount(d.tax_amount))}</p>
+                    <p class="ok-calc-answer__formula">${officekitEscapeHtml(formatAmount(d.net_amount))} × ${officekitEscapeHtml(d.tax_rate_percent)}%</p>
+                    <dl class="ok-calc-rows">
+                        <div><dt>Net amount</dt><dd>${officekitEscapeHtml(formatAmount(d.net_amount))}</dd></div>
+                        <div><dt>Gross amount</dt><dd>${officekitEscapeHtml(formatAmount(d.gross_amount))}</dd></div>
+                    </dl>
                 </div>
-                <p data-vat-assumptions role="note" class="mt-3 rounded-lg border border-indigo-100 bg-white p-3 text-xs leading-5 text-slate-600">Rate supplied by you · Jurisdiction not specified · Amounts rounded half-up to 2 decimal places. This is an arithmetic estimate, not jurisdiction-specific tax guidance.</p>
+                <p data-vat-assumptions data-ok-info role="note" class="mt-3 rounded-lg border border-indigo-100 bg-white p-3 text-xs leading-5 text-slate-600">Rate supplied by you · Jurisdiction not specified · Amounts rounded half-up to 2 decimal places. This is an arithmetic estimate, not jurisdiction-specific tax guidance.</p>
             `;
             officekitRenderCalculationActions(div, { toolId: 'calculator.vat-sales-tax', title: 'VAT and sales tax calculation', inputs, result: d });
             } catch (error) { officekitShowCalculatorError(div, error, { hideActions: error?.inputError === true }); }
@@ -13610,12 +13619,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const d = officekitValidateFreelanceRateResult(await officekitReadCalculatorResponse(res), inputs);
             div.classList.remove('hidden');
             div.innerHTML = `
-                <div class="grid grid-cols-2 gap-2 text-center">
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Recommended Hourly</p><p class="text-lg font-bold text-indigo-600">${officekitEscapeHtml(officekitFormatUsd(d.recommended_hourly_rate))} / hr</p></div>
-                    <div class="bg-white p-2 rounded-lg border"><p class="text-xs text-slate-500">Recommended Day Rate</p><p class="text-lg font-bold text-slate-800">${officekitEscapeHtml(officekitFormatUsd(d.recommended_day_rate))} / day</p></div>
+                <div class="ok-calc-answer">
+                    <p class="ok-calc-answer__label">Recommended hourly rate</p>
+                    <p class="ok-calc-answer__value">${officekitEscapeHtml(officekitFormatUsd(d.recommended_hourly_rate))} / hr</p>
+                    <p class="ok-calc-answer__formula">${officekitEscapeHtml(officekitFormatUsd(d.gross_annual_revenue_needed))} a year ÷ ${officekitEscapeHtml(d.total_annual_billable_hours)} billable hours</p>
+                    <dl class="ok-calc-rows">
+                        <div><dt>Recommended day rate</dt><dd>${officekitEscapeHtml(officekitFormatUsd(d.recommended_day_rate))} / day</dd></div>
+                        <div><dt>Gross annual revenue needed</dt><dd>${officekitEscapeHtml(officekitFormatUsd(d.gross_annual_revenue_needed))}</dd></div>
+                    </dl>
                 </div>
-                <p class="mt-2 text-xs text-slate-600">Gross annual revenue needed: ${officekitEscapeHtml(officekitFormatUsd(d.gross_annual_revenue_needed))} · ${officekitEscapeHtml(d.total_annual_billable_hours)} billable hours/year</p>
-                <p data-freelance-assumptions role="note" class="mt-3 rounded-lg border border-indigo-100 bg-white p-3 text-xs leading-5 text-slate-600">Estimate assumptions · Grosses up your take-home target using your tax estimate, then adds ${officekitEscapeHtml(officekitFormatUsd(inputs.business_expenses_annual))} annual business expenses. Uses ${(52 - inputs.vacation_weeks)} working weeks of billable time. Day rate assumes 5 workdays/week. Jurisdiction-specific taxes, benefits and fees are not included.</p>
+                <p data-freelance-assumptions data-ok-info role="note" class="mt-3 rounded-lg border border-indigo-100 bg-white p-3 text-xs leading-5 text-slate-600">Estimate assumptions · Grosses up your take-home target using your tax estimate, then adds ${officekitEscapeHtml(officekitFormatUsd(inputs.business_expenses_annual))} annual business expenses. Uses ${(52 - inputs.vacation_weeks)} working weeks of billable time. Day rate assumes 5 workdays/week. Jurisdiction-specific taxes, benefits and fees are not included.</p>
             `;
             officekitRenderCalculationActions(div, { toolId: 'calculator.freelance-rate', title: 'Freelance hourly rate calculation', inputs, result: d });
             } catch (error) { officekitShowCalculatorError(div, error); }
@@ -13760,6 +13773,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let officekitResultExportSnapshot = null;
         let officekitResultExportReturnFocus = null;
 
+        // The calculators that are one answer (no table): Simple interest, Compound interest, VAT & sales tax, Freelance rate,
+        // Margin & markup, Break-even, Depreciation and Everyday percentages.
+        const OFFICEKIT_ANSWER_ONLY_CALCULATORS = new Set(['simple_interest', 'calculator.compound-interest', 'calculator.vat-sales-tax', 'calculator.freelance-rate', 'margin_markup', 'break_even', 'depreciation', 'everyday_percentages']);
         function officekitRenderCalculationActions(container, calculation) {
             const createdAt = new Date().toISOString();
             const snapshot = {
@@ -13772,9 +13788,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             };
             officekitCurrentCalculationSnapshot = snapshot;
             container.querySelectorAll('[data-calculator-copy], .officekit-result-actions, [data-calc-copy-head]').forEach(node => node.remove());
+            // A calculator that is only one answer has no file to save: its bar holds Copy and nothing else (UI item 7).
+            const answerOnly = OFFICEKIT_ANSWER_ONLY_CALCULATORS.has(calculation.toolId);
             const actions = document.createElement('div');
             actions.className = 'mt-4 flex flex-wrap items-center gap-2 border-t border-indigo-100 pt-3 officekit-result-actions';
-            actions.innerHTML = '<button type="button" data-save-calculation class="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm btn btn-outline">Save result</button><button type="button" data-export-calculation class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white btn btn-primary">Download…</button><span data-calculation-action-status role="status" aria-live="polite" class="text-xs text-slate-600"></span>';
+            actions.innerHTML = answerOnly
+                ? '<button type="button" data-copy-calculation class="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm btn btn-outline">Copy</button><span data-calculation-action-status role="status" aria-live="polite" class="text-xs text-slate-600"></span>'
+                : '<button type="button" data-save-calculation class="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm btn btn-outline">Save result</button><button type="button" data-export-calculation class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white btn btn-primary">Download…</button><span data-calculation-action-status role="status" aria-live="polite" class="text-xs text-slate-600"></span>';
             container.append(actions);
             // The label row: the result label (when the calculator names one) on the left, Copy result on the right.
             const copyHead = document.createElement('div');
@@ -13793,14 +13813,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             copyButton.className = 'link text-sm font-semibold text-indigo-700 underline underline-offset-2 hover:text-indigo-900';
             copyButton.textContent = 'Copy result';
             copyHead.append(copyButton);
-            container.prepend(copyHead);
-            copyHead.querySelector('[data-copy-calculation]').addEventListener('click', async event => {
+            if (!answerOnly) container.prepend(copyHead);
+            const copyTrigger = answerOnly ? actions.querySelector('[data-copy-calculation]') : copyHead.querySelector('[data-copy-calculation]');
+            copyTrigger.addEventListener('click', async event => {
                 const button = event.currentTarget; button.disabled = true;
                 try { await officekitCopyResultText(officekitResultSnapshotText(snapshot)); officekitOutcome.show(actions.querySelector('[data-calculation-action-status]'), { state: 'success', text: 'Result copied with inputs and units.' }); }
                 catch (error) { officekitOutcome.show(actions.querySelector('[data-calculation-action-status]'), { state: 'error', text: error.message }); }
                 finally { button.disabled = false; }
             });
-            actions.querySelector('[data-save-calculation]').addEventListener('click', () => {
+            actions.querySelector('[data-save-calculation]')?.addEventListener('click', () => {
                 const state = officekitRecordStore?.read();
                 if (!state?.ok) return showRecordStoreError(state?.code || 'storage-unavailable');
                 const duplicate = state.state.savedResults.find(item => item.toolId === snapshot.toolId &&
@@ -13818,7 +13839,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitOutcome.show(actions.querySelector('[data-calculation-action-status]'), { state: 'success', text: 'Saved on this device. Find it in History → Saved results.' });
                 renderSavedResults();
             });
-            actions.querySelector('[data-export-calculation]').addEventListener('click', () => officekitOpenResultExport(snapshot));
+            actions.querySelector('[data-export-calculation]')?.addEventListener('click', () => officekitOpenResultExport(snapshot));
             globalThis.officekitCalcMarkFresh?.(container);
         }
 
@@ -17294,6 +17315,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-result-state.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
 <script src="./assets/officekit-chrome.js"></script>
+<link rel="stylesheet" href="./assets/officekit-tool-layout.css">
+<script src="./assets/officekit-tool-layout.js"></script>
 <link rel="stylesheet" href="./assets/officekit-system-overview.css">
 <link rel="stylesheet" href="./assets/officekit-color.css">
 <script src="./assets/officekit-system-overview.js"></script>

@@ -36,7 +36,7 @@
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "object-src": "'none'",
         "frame-src": "'self' blob:",
-        "script-src": "'self' 'sha256-XQpTlMl9RgGDH+vMCEqu/Uw7+tQvXgPrLsvRqfVKD5k=' 'sha256-8Wc80dTfTe6Fbn/oBRL2ALsnuFrnIUkWUQnqyuUmb5I=' 'sha256-Dvn7SitqjpE3VzcyEqET+oLyVGGiCEcmlnXjTIUO0l0='",
+        "script-src": "'self' 'sha256-XQpTlMl9RgGDH+vMCEqu/Uw7+tQvXgPrLsvRqfVKD5k=' 'sha256-8Wc80dTfTe6Fbn/oBRL2ALsnuFrnIUkWUQnqyuUmb5I=' 'sha256-3CNkwawXPnxbvyNRAw92SWJBBXTVDe2b9xGbgJXPb20='",
         "style-src": "'self' 'unsafe-inline'"
       }
     }

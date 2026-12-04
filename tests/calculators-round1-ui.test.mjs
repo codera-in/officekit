@@ -16,7 +16,7 @@ const calcSection = html.slice(calcStart, html.indexOf('</section>', calcStart))
 const calcForms = calcSection.split(/(?=<div id="calc-form-)/).slice(1);
 // A button counts toward the Button Limit unless it is an in-text link or the inline Copy link.
 const countsAsButton = tag => !/\bclass="[^"]*\blink\b/.test(tag) && !/data-inline-action/.test(tag);
-const resultActionsTemplate = html.match(/actions\.innerHTML = '([^']*data-export-calculation[^']*)';/)?.[1];
+const resultActionsTemplate = html.match(/: '(<button[^']*data-save-calculation[^']*data-export-calculation[^']*)';/)?.[1];
 
 test('every calculator form keeps at most three buttons: before a result, after a result and after an input change', () => {
   assert.equal(calcForms.length, 24);
