@@ -604,6 +604,7 @@ fn tool_icon(icon: Option<&str>, category: &str) -> String {
 /// The subtitle of a Go to row: its desktop number, or why Go to cannot run from the launcher.
 fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
     match row.reason {
+        None if row.fullscreen => "Full-screen app".to_string(),
         None => format!("Desktop {}", row.index),
         Some(refusal) => refusal.subtitle(row.index),
     }
@@ -2612,8 +2613,21 @@ mod tests {
             uuid: format!("6b2f4c1e-0a1b-4c2d-8e3f-{index:012}"),
             name: name.into(),
             index,
+            fullscreen: index == 0,
             reason,
         }
+    }
+
+    #[test]
+    fn a_full_screen_app_row_says_so_instead_of_a_desktop_number() {
+        assert_eq!(
+            desktop_row_subtitle(&desktop_row("Chrome", 0, None)),
+            "Full-screen app"
+        );
+        assert_eq!(
+            desktop_row_subtitle(&desktop_row("Design", 3, None)),
+            "Desktop 3"
+        );
     }
 
     #[test]

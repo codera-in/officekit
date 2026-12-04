@@ -272,6 +272,36 @@ func desktopsGoToOutcome(index: Int, trusted: Bool, shortcutStates: () -> [Deskt
     }
 }
 
+/// The owner process of full-screen space `uuid`, or nil when that space is not a full-screen space in
+/// the list or has no owner. Go to reads the list again first, so a space that has closed is not found.
+func desktopsFullscreenOwner(uuid: String, in displays: [DesktopDisplay]) -> Int? {
+    displays
+        .flatMap(\.spaces)
+        .first { $0.kind == .fullscreen && $0.uuid.caseInsensitiveCompare(uuid) == .orderedSame }?
+        .ownerProcessID
+}
+
+/// The code `officekit_desktops_go_to_fullscreen` returns: 2 without Accessibility access, 6 when the
+/// space or its full-screen window is not found, 0 once the window was raised.
+func desktopsFullscreenGoToOutcome(trusted: Bool, owner: Int?, raiseWindow: (Int) -> Bool) -> Int32 {
+    guard trusted else { return 2 }
+    guard let owner else { return 6 }
+    return raiseWindow(owner) ? 0 : 6
+}
+
+/// Of an app's windows, the one to raise: the first that reports itself as full screen.
+func desktopsFullscreenWindowIndex(_ fullScreenFlags: [Bool?]) -> Int? {
+    fullScreenFlags.firstIndex { $0 == true }
+}
+
+/// The drawer's subtitle for one display: "1 desktop", "3 desktops · 1 full-screen app".
+func desktopsCountSubtitle(userCount: Int, fullscreenCount: Int) -> String {
+    let desktops = userCount == 1 ? "1 desktop" : "\(userCount) desktops"
+    guard fullscreenCount > 0 else { return desktops }
+    let apps = fullscreenCount == 1 ? "1 full-screen app" : "\(fullscreenCount) full-screen apps"
+    return desktops + " · " + apps
+}
+
 /// The one notice the drawer shows at most. Accessibility wins when it is missing, and the shortcut
 /// notice lists the desktops (1 to 9) whose shortcut is off or changed.
 enum DesktopsNotice: Equatable {
