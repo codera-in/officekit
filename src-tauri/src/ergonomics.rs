@@ -992,7 +992,7 @@ fn show_without_activation<R: TauriRuntime>(
 /// app is brought back, so the main window stays where it was.
 static PREVIOUS_FRONT_PID: AtomicI32 = AtomicI32::new(0);
 #[cfg(all(target_os = "macos", not(test)))]
-fn remember_frontmost_app() {
+pub(crate) fn remember_frontmost_app() {
     let pid = guard_appkit(|| {
         let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
         let own = objc2_app_kit::NSRunningApplication::currentApplication().processIdentifier();
@@ -1009,10 +1009,10 @@ fn remember_frontmost_app() {
     }
 }
 #[cfg(any(not(target_os = "macos"), test))]
-fn remember_frontmost_app() {}
+pub(crate) fn remember_frontmost_app() {}
 /// Brings back the app recorded when the reminder appeared, if it is still running.
 #[cfg(all(target_os = "macos", not(test)))]
-fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {
+pub(crate) fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {
     let pid = PREVIOUS_FRONT_PID.swap(0, Ordering::SeqCst);
     if pid <= 0 {
         return;
@@ -1032,7 +1032,7 @@ fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {
     });
 }
 #[cfg(any(not(target_os = "macos"), test))]
-fn return_to_previous_app<R: TauriRuntime>(_app: &AppHandle<R>) {}
+pub(crate) fn return_to_previous_app<R: TauriRuntime>(_app: &AppHandle<R>) {}
 /// Runs AppKit work so that an Objective-C exception becomes an error instead of unwinding into
 /// Rust, where it aborts the process.
 #[cfg(target_os = "macos")]

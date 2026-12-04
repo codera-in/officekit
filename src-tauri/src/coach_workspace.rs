@@ -425,6 +425,8 @@ pub fn open_window(app: &tauri::AppHandle) -> Result<(), String> {
         .try_state::<CoachWorkspaceRuntime>()
         .ok_or("Live Workspace is unavailable")?;
     runtime.with(|workspace| workspace.open());
+    // Pressing Done activates OfficeKit, which raises its main window; remember the app the user is in so Done can go back to it.
+    crate::ergonomics::remember_frontmost_app();
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
         return window
             .show()
@@ -594,6 +596,9 @@ pub fn coach_workspace_done(
     #[cfg(target_os = "macos")]
     dismiss_for_dictation(unsafe { crate::officekit_dictation_overlay_generation() });
     close_window(&app);
+    // Done only closes the panel: the click activated OfficeKit, so hand the focus back to the app the user was in and
+    // leave the main window where it was.
+    crate::ergonomics::return_to_previous_app(&app);
     crate::speech_coach::speech_coach_set_listen_in(&coach, false).map(|_| ())
 }
 
@@ -965,6 +970,33 @@ mod tests {
             DISMISSED_GENERATION.load(std::sync::atomic::Ordering::Acquire),
             42
         );
+    }
+
+    #[test]
+    fn done_closes_the_panel_and_returns_to_the_app_the_user_was_in() {
+        // Pressing Done activates OfficeKit, which would raise the main window (owner report 2026-12-04). The panel remembers
+        // the frontmost app when it opens and Done hands the focus back to it, the way the reminder companion does.
+        let source = include_str!("coach_workspace.rs");
+        let open = source
+            .split("pub fn open_window")
+            .nth(1)
+            .and_then(|rest| rest.split("pub fn open_for_dictation").next())
+            .expect("open_window");
+        assert!(open.contains("crate::ergonomics::remember_frontmost_app();"));
+        let done = source
+            .split("pub fn coach_workspace_done")
+            .nth(1)
+            .and_then(|rest| rest.split("fn plain").next())
+            .expect("coach_workspace_done");
+        let close = done.find("close_window(&app);").expect("closes the panel");
+        let back = done
+            .find("crate::ergonomics::return_to_previous_app(&app);")
+            .expect("returns to the previous app");
+        assert!(
+            close < back,
+            "the panel is closed before the focus goes back"
+        );
+        assert!(!done.contains("set_focus") && !done.contains(".show()"));
     }
 
     #[test]
