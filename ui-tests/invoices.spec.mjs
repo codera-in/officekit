@@ -5,6 +5,8 @@ import path from 'node:path';
 
 const apiOrigin = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 const auth = () => ({ authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, 'X-OfficeKit-Native-Grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN, origin: 'tauri://localhost' });
+// Optional verification screenshots (set OFFICEKIT_UI_SHOTS to a folder); nothing is written by default.
+const shotsDir = process.env.OFFICEKIT_UI_SHOTS || '';
 
 // Background polls (system metrics) can still be in flight through the proxy route when a test ends.
 test.afterEach(async ({ context }) => { await context.unrouteAll({ behavior: 'ignoreErrors' }); });
@@ -15,6 +17,13 @@ test.beforeEach(async ({ context, page }) => {
     window.__TAURI__ = { event: { listen: async () => () => {} }, core: { invoke: async (command, args) => {
       if (command === 'file_selection_open') return window.__invoiceSelected;
       if (command === 'result_save') { window.__invoiceSaved = args; return { state: 'saved', name: args.suggestedName }; }
+      if (command === 'invoice_library_reconnect') {
+        // The native command reconnects with the grant credential; the proxy route adds it here.
+        const response = await fetch(`/api/invoice-libraries/${encodeURIComponent(args.bindingId)}/reconnections`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message || 'Reconnect failed.');
+        return body;
+      }
       return null;
     } } };
   });
@@ -23,12 +32,16 @@ test.beforeEach(async ({ context, page }) => {
     const response = await route.fetch({ url: `${apiOrigin}${url.pathname}${url.search}`, headers: { ...route.request().headers(), ...auth() } });
     await route.fulfill({ response });
   });
+  await openInvoices(page);
+});
+
+async function openInvoices(page) {
   await page.goto('/?tour=off');
   await page.locator('[data-sidebar-tab="tools"]').click();
   await page.locator('#tool-gallery-search').fill('invoice');
-  await page.locator('[data-open-tool="invoice_manager"]').click();
+  await page.locator('[data-open-tool="invoice_manager"]:visible').first().click();
   await expect(page.locator('#tab-invoices')).toBeVisible();
-});
+}
 
 async function selected(page, selectedPath, access = 'read-write') {
   const response = await page.request.post(`${apiOrigin}/api/file-selections`, { headers: auth(), data: { paths: [await fs.realpath(selectedPath)], access } });
@@ -36,128 +49,253 @@ async function selected(page, selectedPath, access = 'read-write') {
   await page.evaluate(value => { window.__invoiceSelected = value; }, await response.json());
 }
 
-async function countedButtons(page) {
-  const screen = page.locator('#tab-invoices');
-  const counted = await screen.locator('button.btn:visible').allTextContents();
-  expect(counted.length, counted.join(', ')).toBeLessThanOrEqual(3);
-  const overflow = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth, offenders: [...document.querySelectorAll('body *')].filter(node => { const r = node.getBoundingClientRect(); return r.right > innerWidth + 1 && getComputedStyle(node).position !== 'fixed'; }).slice(0, 8).map(node => ({ tag: node.tagName, id: node.id, className: String(node.className).slice(0, 80), right: Math.round(node.getBoundingClientRect().right) })) }));
-  expect(overflow.width, JSON.stringify(overflow)).toBeLessThanOrEqual(overflow.viewport);
+// AGENTS.md button limit: every invoices screen shows at most 3 buttons; each screen asserts its exact count.
+async function buttons(page, expected) {
+  const counted = await page.locator('#tab-invoices button.btn:visible').allTextContents();
+  expect(counted.length, counted.join(', ')).toBe(expected);
+  expect(counted.length).toBeLessThanOrEqual(3);
+  const overflow = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth }));
+  expect(overflow.width).toBeLessThanOrEqual(overflow.viewport);
 }
 
-async function profile(page, profileName, currency = 'USD') {
+async function shot(page, name, testInfo) {
+  if (!shotsDir) return;
+  await fs.mkdir(shotsDir, { recursive: true });
+  await page.screenshot({ path: path.join(shotsDir, `${name}-${testInfo.project.name}.png`) });
+}
+
+async function setUpWorkspace(page, root, { tax = true } = {}) {
   const screen = page.locator('#tab-invoices');
+  await selected(page, root);
+  await screen.getByRole('button', { name: 'Choose a folder…', exact: true }).click();
   const dialog = screen.getByRole('dialog');
-  await dialog.getByLabel('Profile name', { exact: true }).fill(profileName);
-  await dialog.getByLabel('Business name', { exact: true }).fill('Northstar Studio');
-  await dialog.getByLabel('Business address', { exact: true }).fill('Business address');
-  await countedButtons(page);
+  await dialog.getByLabel('Business name', { exact: true }).fill('Acme Studio');
+  await dialog.getByLabel('Business address', { exact: true }).fill('12 Park Rd, Bengaluru');
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  const defaults = screen.getByRole('dialog');
-  await countedButtons(page);
-  await defaults.getByRole('combobox', { name: 'Currency', exact: true }).selectOption(currency);
-  await defaults.getByRole('button', { name: 'Finish profile', exact: true }).click();
-  await expect(screen.getByRole('status')).toHaveText('Business profile saved.');
-  await countedButtons(page);
+  if (tax) { await dialog.getByLabel('Tax name (optional)', { exact: true }).fill('GST'); await dialog.getByLabel('Tax rate %', { exact: true }).fill('18'); }
+  await dialog.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect(screen.getByRole('status').filter({ hasText: 'Business profile saved' })).toBeVisible();
 }
 
-async function clickTab(page, name) {
-  const tab = page.locator('#tab-invoices').getByRole('tab', { name, exact: true });
-  await tab.click(); await expect(tab).toHaveAttribute('aria-selected', 'true');
+async function tab(page, name) {
+  const control = page.locator('#tab-invoices').getByRole('tab', { name, exact: true });
+  await control.click(); await expect(control).toHaveAttribute('aria-selected', 'true');
 }
 
-test('real API: profiles, catalogue-local edits, invoice issue, payment, PDF, history and backup', async ({ page }, testInfo) => {
+async function addClient(page, name, email) {
+  const screen = page.locator('#tab-invoices');
+  await tab(page, 'Clients');
+  await screen.getByRole('button', { name: '+ New client', exact: true }).click();
+  await screen.getByLabel('Name', { exact: true }).fill(name);
+  await screen.getByLabel('Email for invoices', { exact: true }).fill(email);
+  await expect(screen.locator('.ok-inv-status')).toHaveText('Saved');
+}
+
+test('first run to an issued, part-paid, repeating invoice with live totals and preview', async ({ page }, testInfo) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'officekit-invoice-ui-'));
+  const screen = page.locator('#tab-invoices');
+  const saves = []; const previews = [];
+  page.on('request', request => {
+    const url = request.url();
+    if (/\/documents(\/[0-9a-f-]+)?$/.test(url) && ['POST', 'PUT'].includes(request.method())) saves.push(url);
+    if (url.endsWith('/document-previews')) previews.push(url);
+  });
+  // The API server is shared by both projects; show the first-run screen as a fresh install sees it.
+  const fresh = route => (route.request().method() === 'GET' ? route.fulfill({ json: { items: [] } }) : route.fallback());
+  await page.route('**/api/invoice-libraries', fresh);
   try {
-    await fs.mkdir(path.resolve('docs/verification/tool-unification/before'), { recursive: true });
-    await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/before/invoice_manager-initial-${testInfo.project.name}.png`), fullPage: true });
-    await selected(page, root); await page.locator('#tab-invoices').getByRole('button', { name: 'Choose folder', exact: true }).click();
-    await profile(page, 'India', 'INR');
-    const screen = page.locator('#tab-invoices');
-    await clickTab(page, 'Settings');
-    await screen.getByRole('link', { name: 'Edit profile', exact: true }).click();
-    const editDialog = screen.getByRole('dialog');
-    await expect(editDialog).toHaveClass(/modal/);
-    await editDialog.getByRole('button', { name: 'Continue', exact: true }).click();
-    const logoPreview = editDialog.locator('.ok-invoice-logo-preview');
-    const previewBeforeUpload = await logoPreview.boundingBox();
-    await selected(page, path.join(process.cwd(), 'app-icon.png'), 'read');
-    await screen.getByRole('dialog').getByRole('button', { name: 'Upload logo', exact: true }).click();
-    await expect(screen.getByRole('dialog').getByRole('img', { name: 'Invoice logo preview', exact: true })).toBeVisible();
-    const previewAfterUpload = await logoPreview.boundingBox();
-    expect(previewAfterUpload.height).toBe(previewBeforeUpload.height);
-    await countedButtons(page);
-    await screen.getByRole('dialog').getByRole('button', { name: 'Finish profile', exact: true }).click();
-    await screen.getByRole('link', { name: 'New profile', exact: true }).click(); await profile(page, 'International', 'USD');
-    await expect(screen.getByRole('combobox', { name: 'Business profile', exact: true }).locator('option')).toHaveCount(2);
-    await clickTab(page, 'Clients & items');
-    await screen.getByRole('combobox', { name: 'Catalogue', exact: true }).selectOption('clients'); await screen.getByRole('button', { name: 'New record', exact: true }).click();
-    await screen.getByLabel('Client name', { exact: true }).fill('Acme Design'); await screen.getByLabel('Email', { exact: true }).fill('billing@example.test'); await screen.getByLabel('Address', { exact: true }).fill('Acme address');
-    await screen.getByRole('button', { name: 'Save record', exact: true }).click(); await expect(screen.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
-    // The catalogue keeps the type last chosen (Clients), so switch back to Items for the item record.
-    await screen.getByRole('combobox', { name: 'Catalogue', exact: true }).selectOption('items'); await screen.getByRole('button', { name: 'New record', exact: true }).click();
-    await screen.getByLabel('Private item name', { exact: true }).fill('Design sprint'); await screen.getByLabel('Printed description', { exact: true }).fill('Reusable design work'); await screen.getByLabel('Default rate', { exact: true }).fill('100');
-    await screen.getByRole('button', { name: 'Save record', exact: true }).click(); await expect(screen.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
-    await clickTab(page, 'Documents'); await screen.getByRole('button', { name: 'New document', exact: true }).click();
-    await screen.getByRole('combobox', { name: 'Saved item', exact: true }).selectOption({ label: 'Design sprint' });
-    await expect(screen.getByLabel('Description & invoice-specific details', { exact: true })).toHaveValue('Reusable design work');
-    await screen.getByLabel('Description & invoice-specific details', { exact: true }).fill('Reusable design work\nAdditional project details');
-    await screen.getByLabel('Quantity', { exact: true }).fill('2');
-    await screen.getByRole('button', { name: 'Save draft', exact: true }).click(); await expect(screen.getByRole('status')).toHaveText('Draft saved.'); await countedButtons(page);
-    // The preview is an inline link (not a counted button): "Preview PDF", or "Refresh preview" once one exists.
-    await screen.getByRole('link', { name: /^(?:Preview PDF|Refresh preview)$/ }).click(); await expect(screen.locator('iframe')).toHaveAttribute('src', /^blob:/);
-    await screen.getByRole('button', { name: 'Issue document', exact: true }).click(); await expect(screen.getByRole('button', { name: 'Record payment', exact: true })).toBeVisible();
-    const issuedActions = screen.locator('.ok-invoice-actions[data-officekit-docked="true"]');
-    await expect(issuedActions).toBeVisible();
-    await expect(issuedActions.locator('button:visible')).toHaveCount(3);
-    await expect(issuedActions).toContainText('Draft email');
-    await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
-    await expect(page.locator('#officekit-tool-actions')).toHaveCSS('height', '64px');
+    await openInvoices(page);
+    await expect(screen.getByRole('heading', { name: 'Start invoicing' })).toBeVisible();
+    await page.unroute('**/api/invoice-libraries', fresh);
+    await expect(screen).toContainText('Pick a folder');
+    await expect(screen.getByRole('button', { name: 'Restore from a backup…' })).toBeVisible();
+    await buttons(page, 1);
+    await shot(page, '01-first-run', testInfo);
+
+    await setUpWorkspace(page, root);
+    await expect(screen.locator('.ok-inv-tile')).toHaveCount(4);
+    await expect(screen.locator('.ok-inv-tile').first()).toContainText('Outstanding');
+    await buttons(page, 1);
+
+    await addClient(page, 'Fabrikam', 'ap@fabrikam.test');
+    await buttons(page, 1);
+    await expect(screen.getByRole('button', { name: 'New invoice for Fabrikam', exact: true })).toBeVisible();
+    await shot(page, '05-clients', testInfo);
+
+    await tab(page, 'Items');
+    await screen.getByRole('button', { name: '+ New item', exact: true }).click();
+    await screen.getByLabel('Name (only you see this)', { exact: true }).fill('Consulting hour');
+    await screen.getByLabel('Unit', { exact: true }).fill('hr');
+    await screen.getByLabel('Rate', { exact: true }).fill('120');
+    await expect(screen.locator('.ok-inv-status')).toHaveText('Saved');
+    await buttons(page, 1);
+
+    await tab(page, 'Documents');
+    await screen.getByRole('button', { name: 'New invoice', exact: true }).click();
+    await expect(screen.getByRole('heading', { name: 'New invoice' })).toBeVisible();
+    await screen.getByRole('combobox', { name: 'Bill to' }).fill('Fab');
+    await screen.getByRole('option', { name: /Fabrikam/ }).click();
+    const item = screen.getByRole('combobox', { name: 'Item 1', exact: true });
+    await item.fill('con');
+    await expect(screen.getByRole('option', { name: /Consulting hour/ })).toBeVisible();
+    await item.press('Enter');
+    await expect(screen.getByLabel('Quantity 1', { exact: true })).toBeFocused();
+    await expect(screen.getByLabel('Rate 1', { exact: true })).toHaveValue('120');
+    const savesBefore = saves.length;
+    await screen.getByLabel('Quantity 1', { exact: true }).pressSequentially('3', { delay: 30 });
+    await screen.getByLabel('Quantity 1', { exact: true }).fill('3');
+    // Server totals: 3 × 120 = 360.00, GST 18% = 64.80, total 424.80.
+    await expect(screen.locator('.ok-inv-sums')).toContainText('$424.80');
+    await expect(screen.locator('.ok-inv-sums')).toContainText('GST 18%');
+    await expect(screen.locator('.ok-inv-status')).toContainText('Draft saved');
+    await expect(screen.locator('iframe.ok-inv-frame')).toHaveAttribute('src', /^blob:/);
+    // Debounced: a burst of typing is one save, not one per key.
+    const rate = screen.getByLabel('Rate 1', { exact: true });
+    await rate.fill(''); await rate.pressSequentially('125', { delay: 40 });
+    await expect(screen.locator('.ok-inv-sums')).toContainText('$442.50');
+    expect(saves.length - savesBefore).toBeLessThanOrEqual(3);
+    expect(previews.length).toBeLessThanOrEqual(saves.length);
+    await expect(screen.getByRole('button', { name: 'Save draft' })).toHaveCount(0);
+    await buttons(page, 2);
+    await shot(page, '03-editor-live-preview', testInfo);
+
+    await screen.getByRole('button', { name: 'Issue invoice', exact: true }).click();
+    await expect(screen.getByRole('heading', { name: 'INV-001 · Fabrikam' })).toBeVisible();
+    await expect(screen.getByLabel('Amount', { exact: true })).toHaveValue('442.50');
+    await expect(screen.getByRole('button', { name: 'Record $442.50', exact: true })).toBeVisible();
+    await expect(screen.locator('.ok-inv-timeline')).toContainText('Issued');
+    const docked = screen.locator('.ok-invoice-actions[data-officekit-docked="true"]');
+    await expect(docked).toBeVisible();
+    await expect(docked.locator('button.btn:visible')).toHaveCount(3);
+    await buttons(page, 3);
+    await expect(screen.locator('iframe.ok-inv-frame')).toHaveAttribute('src', /^blob:/);
+    await shot(page, '04-issued', testInfo);
+
     await screen.getByRole('button', { name: 'Download PDF', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => Boolean(window.__invoiceSaved))).toBe(true);
-    await expect(screen.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
-    const saved = await page.evaluate(() => window.__invoiceSaved); expect(saved.suggestedName).toBe('invoice.pdf'); expect(Buffer.from(saved.base64Data, 'base64').subarray(0, 4).toString()).toBe('%PDF');
-    await fs.mkdir(path.resolve('docs/verification/tool-unification/after'), { recursive: true });
-    await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/invoice_manager-issued-${testInfo.project.name}.png`), fullPage: true });
-    await screen.getByText('Record or correct a payment', { exact: true }).click(); await screen.getByLabel('Amount', { exact: true }).fill('50');
-    await screen.getByRole('button', { name: 'Record payment', exact: true }).click(); await expect(screen).toContainText('Partially paid'); await countedButtons(page);
-    await clickTab(page, 'Clients & items'); await screen.getByRole('button', { name: 'Design sprint', exact: true }).click(); await expect(screen.getByLabel('Printed description', { exact: true })).toHaveValue('Reusable design work');
-    await clickTab(page, 'Reports'); await expect(screen).toContainText('$200.00'); await countedButtons(page);
-    await clickTab(page, 'Data folder'); await countedButtons(page);
-    const folderActions = screen.locator('.ok-invoice-folder-actions');
-    await expect(folderActions).toHaveAttribute('data-officekit-docked', 'true');
-    await expect(folderActions.locator('button:visible')).toHaveCount(3);
-    await expect(page.locator('#officekit-tool-actions')).toBeVisible();
-    await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
-    await expect(page.locator('#officekit-tool-actions')).toHaveCSS('height', '64px');
-    await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/invoice_manager-folder-actions-docked-${testInfo.project.name}.png`), fullPage: true });
-    const secondaryActions = screen.locator('.ok-invoice-folder-secondary');
-    await expect(folderActions.locator('.ok-invoice-folder-secondary')).toHaveCount(0);
-    await secondaryActions.scrollIntoViewIfNeeded();
-    const secondaryBox = await secondaryActions.boundingBox();
-    const dockBox = await page.locator('#officekit-tool-actions').boundingBox();
-    expect(secondaryBox).not.toBeNull(); expect(dockBox).not.toBeNull();
-    expect(secondaryBox.y + secondaryBox.height).toBeLessThanOrEqual(dockBox.y);
-    await screen.getByText('More workspace actions', { exact: true }).click(); await screen.getByRole('combobox', { name: 'More workspace actions', exact: true }).selectOption('history'); await expect(screen).toContainText('Workspace history'); await countedButtons(page);
-    await screen.getByRole('button', { name: 'Workspace settings', exact: true }).click(); await screen.getByRole('button', { name: 'Create backup', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => window.__invoiceSaved?.suggestedName)).toBe('officekit-invoices-backup.zip');
-    const backup = await page.evaluate(() => window.__invoiceSaved); expect(backup.suggestedName).toBe('officekit-invoices-backup.zip'); expect(Buffer.from(backup.base64Data, 'base64').subarray(0, 2).toString()).toBe('PK');
-    await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/invoice_manager-workspace-${testInfo.project.name}.png`), fullPage: true });
+    await expect.poll(() => page.evaluate(() => window.__invoiceSaved?.suggestedName)).toBe('INV-001.pdf');
+    const pdf = await page.evaluate(() => window.__invoiceSaved);
+    expect(Buffer.from(pdf.base64Data, 'base64').subarray(0, 4).toString()).toBe('%PDF');
+
+    await screen.getByLabel('Amount', { exact: true }).fill('100');
+    await screen.getByRole('button', { name: 'Record $100.00', exact: true }).click();
+    await expect(screen.getByRole('status').filter({ hasText: 'Payment of $100.00 recorded.' })).toBeVisible();
+    await expect(screen.locator('.ok-inv-head .ok-inv-st')).toHaveText('Part paid');
+    await expect(screen.getByLabel('Amount', { exact: true })).toHaveValue('342.50');
+    await expect(screen.getByRole('button', { name: /Correct payment of \$100\.00/ })).toBeVisible();
+
+    await screen.getByRole('button', { name: 'Repeat monthly…', exact: true }).click();
+    await screen.getByRole('button', { name: 'Create schedule', exact: true }).click();
+    await expect(screen.getByRole('status').filter({ hasText: 'Every month from' })).toBeVisible();
+    await buttons(page, 3);
+
+    await screen.getByRole('button', { name: 'Invoices ›', exact: true }).click();
+    await expect(screen.locator('.ok-inv-tile').first()).toContainText('$342.50');
+    await screen.getByRole('tab', { name: /^Unpaid/ }).click();
+    await expect(screen.locator('tbody tr')).toHaveCount(1);
+    await screen.getByRole('searchbox', { name: 'Find documents' }).fill('nothing-matches');
+    await expect(screen).toContainText('No matching documents.');
+    await screen.getByRole('searchbox', { name: 'Find documents' }).fill('');
+    await buttons(page, 1);
+    await shot(page, '02-home', testInfo);
+
+    await tab(page, 'Recurring');
+    await expect(screen.locator('tbody tr')).toHaveCount(1);
+    await expect(screen.getByRole('button', { name: /^Pause / })).toBeVisible();
+    await buttons(page, 0);
+
+    await tab(page, 'Reports');
+    await expect(screen.getByRole('tab', { name: 'This month', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(screen.locator('.ok-inv-tile').first()).toContainText('$442.50');
+    await screen.getByRole('tab', { name: 'This year', exact: true }).click();
+    await expect(screen.getByRole('tab', { name: 'This year', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(screen.locator('tbody')).toContainText('Fabrikam');
+    await buttons(page, 1);
+    await shot(page, '06-reports', testInfo);
+    await screen.getByRole('button', { name: 'Download CSV', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.__invoiceSaved?.suggestedName)).toBe('invoice-report.csv');
+
+    await screen.getByRole('button', { name: 'Invoice settings', exact: true }).click();
+    await expect(screen.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Invoice design', exact: true }).click();
+    await expect(screen.locator('iframe.ok-inv-frame')).toHaveAttribute('src', /^blob:/);
+    await screen.getByRole('button', { name: 'Bold', exact: true }).click();
+    await expect(screen.locator('.ok-inv-status')).toHaveText('Saved');
+    await expect(screen.getByRole('button', { name: 'Bold', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await buttons(page, 0);
+    await shot(page, '07-settings-design', testInfo);
+    await screen.getByRole('button', { name: 'Taxes', exact: true }).click();
+    await expect(screen).toContainText('GST 18%, added on top');
+    await screen.getByRole('button', { name: 'Business details', exact: true }).click();
+    await screen.getByLabel('Contact details', { exact: true }).fill('hello@acme.test');
+    await expect(screen.locator('.ok-inv-status')).toHaveText('Saved');
+    await buttons(page, 0);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('workspace restore uses separate destination and preserves a complete backup', async ({ page }) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'officekit-invoice-restore-ui-')); const destination = await fs.mkdtemp(path.join(os.tmpdir(), 'officekit-invoice-restore-dest-'));
+test('a conflicting change keeps the local draft and offers Reload', async ({ page }) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'officekit-invoice-conflict-'));
+  const screen = page.locator('#tab-invoices');
   try {
-    const screen = page.locator('#tab-invoices');
-    await selected(page, root); await screen.getByRole('button', { name: 'Choose folder', exact: true }).click(); await profile(page, 'Original');
-    await clickTab(page, 'Data folder'); await screen.getByRole('button', { name: 'Create backup', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => Boolean(window.__invoiceSaved))).toBe(true);
-    const backup = await page.evaluate(() => window.__invoiceSaved); const backupPath = path.join(root, 'backup.zip'); await fs.writeFile(backupPath, Buffer.from(backup.base64Data, 'base64'));
-    await screen.getByRole('button', { name: 'Restore backup', exact: true }).click(); await expect(screen.getByRole('button', { name: 'Restore & open workspace', exact: true })).toBeDisabled();
-    await selected(page, backupPath, 'read'); await screen.getByRole('button', { name: 'Choose backup file', exact: true }).click();
-    await selected(page, destination); await screen.getByRole('button', { name: 'Choose parent folder', exact: true }).click(); await countedButtons(page);
-    await screen.getByRole('button', { name: 'Restore & open workspace', exact: true }).click(); await expect(screen).toContainText('Invoice workspace');
-    await expect(screen.getByRole('combobox', { name: 'Business profile', exact: true })).toContainText('Original');
-    expect((await fs.readdir(root)).includes('backup.zip')).toBe(true);
+    await setUpWorkspace(page, root, { tax: false });
+    await addClient(page, 'Northwind', 'billing@northwind.test');
+    await screen.getByRole('button', { name: 'New invoice for Northwind', exact: true }).click();
+    await screen.getByRole('combobox', { name: 'Item 1', exact: true }).fill('Design review');
+    await screen.getByLabel('Rate 1', { exact: true }).fill('80');
+    await expect(screen.locator('.ok-inv-status')).toContainText('Draft saved');
+    // Another window changes the workspace: bump the revision through the API.
+    const libraryId = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.invoice-last-workspace.v1')));
+    const library = await (await page.request.get(`${apiOrigin}/api/invoice-libraries/${libraryId}`, { headers: auth() })).json();
+    const businessId = library.businesses[0].id;
+    const created = await page.request.post(`${apiOrigin}/api/invoice-libraries/${libraryId}/clients`, { headers: auth(), data: { business_id: businessId, name: 'Other window', expected_revision: library.revision } });
+    expect(created.status()).toBe(201);
+    await screen.getByLabel('Rate 1', { exact: true }).fill('90');
+    await expect(screen.locator('.ok-inv-status')).toContainText('Changed in another window');
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('officekit.invoice-draft.v1'))).editor.lines[0].rate).toBe('90');
+    await screen.locator('.ok-inv-status').getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(screen.locator('.ok-inv-status')).toContainText('Reloaded the saved version');
+    await expect(screen.getByLabel('Rate 1', { exact: true })).toHaveValue('80');
+    await buttons(page, 2);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('the last workspace reopens, a missing one offers Locate…, and a backup restores from the first screen', async ({ page }, testInfo) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'officekit-invoice-reopen-'));
+  const destination = await fs.mkdtemp(path.join(os.tmpdir(), 'officekit-invoice-restore-'));
+  const screen = page.locator('#tab-invoices');
+  try {
+    await setUpWorkspace(page, root, { tax: false });
+    await screen.getByRole('button', { name: 'Invoice settings', exact: true }).click();
+    await screen.getByRole('button', { name: 'Workspace & backup', exact: true }).click();
+    await screen.getByRole('button', { name: 'Back up now', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.__invoiceSaved?.suggestedName)).toBe('officekit-invoices-backup.zip');
+    const backup = await page.evaluate(() => window.__invoiceSaved);
+    const backupPath = path.join(destination, '..', `${path.basename(destination)}-backup.zip`);
+    await fs.writeFile(backupPath, Buffer.from(backup.base64Data, 'base64'));
+    await expect(screen).toContainText('Last backup');
+    await buttons(page, 0);
+
+    await openInvoices(page);
+    await expect(screen.getByRole('heading', { name: 'Invoices' })).toBeVisible();
+    await expect(screen.locator('.ok-inv-tile')).toHaveCount(4);
+
+    await fs.rm(root, { recursive: true, force: true });
+    await openInvoices(page);
+    await expect(screen.getByRole('heading', { name: 'Open an invoice workspace' })).toBeVisible();
+    await expect(screen.locator('.ok-inv-workspaces li.missing')).toContainText('folder moved or missing');
+    await expect(screen.getByRole('button', { name: 'Locate…', exact: true })).toBeVisible();
+    await buttons(page, 1);
+    await shot(page, '01-workspace-list', testInfo);
+
+    await screen.getByRole('button', { name: 'Restore from a backup…', exact: true }).click();
+    await expect(screen.getByRole('button', { name: 'Restore & open', exact: true })).toBeDisabled();
+    await selected(page, backupPath, 'read');
+    await screen.getByRole('button', { name: 'Choose backup file', exact: true }).click();
+    await selected(page, destination);
+    await screen.getByRole('button', { name: 'Choose destination folder', exact: true }).click();
+    await buttons(page, 1);
+    await screen.getByRole('button', { name: 'Restore & open', exact: true }).click();
+    await expect(screen.getByRole('status').filter({ hasText: 'Backup restored' })).toBeVisible();
+    await expect(screen.getByRole('combobox', { name: 'Business profile' })).toContainText('Acme Studio');
+    await fs.rm(backupPath, { force: true });
   } finally { await fs.rm(root, { recursive: true, force: true }); await fs.rm(destination, { recursive: true, force: true }); }
 });

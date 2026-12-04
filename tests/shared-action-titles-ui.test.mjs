@@ -83,14 +83,17 @@ test('shared dock action discovery inherits the publishing tool scope', () => {
   assert.match(actions, /\|copy\|paste\|save result/);
 });
 
-test('invoice workspace folder actions are docked as one three-action group', () => {
+test('invoice screens dock one action bar with its status, and keep secondary actions as links', () => {
   const actions = readFileSync(new URL('../assets/officekit-tool-actions.js', import.meta.url), 'utf8');
   const invoices = readFileSync(new URL('../assets/officekit-slice-invoices.js', import.meta.url), 'utf8');
   assert.match(actions, /\.ok-invoice-actions,\.ok-invoice-folder-actions,\.ok-trash-dock/);
-  assert.match(invoices, /const controls = element\('div', '', 'ok-invoice-folder-actions', screen\);/);
-  assert.match(invoices, /state\.library\.status === 'ready' \? 'Choose folder'/);
-  assert.match(invoices, /action\('Create backup'/);
-  assert.match(invoices, /action\('Restore backup'/);
+  assert.match(invoices, /const bar = node\('footer', 'ok-invoice-actions', '', parent\);/);
+  assert.match(invoices, /node\('span', 'ok-action-dock__status ok-inv-status', '', bar\)/);
+  // Links carry .link and data-inline-action so neither the icon decorator nor the bar counts them as buttons.
+  assert.match(invoices, /node\('button', `\$\{className\} link`, label, parent\)/);
+  assert.match(invoices, /element\.dataset\.inlineAction = 'true';/);
+  assert.match(invoices, /link\('Back up now', backupNow, actions\);/);
+  assert.match(invoices, /link\('Restore…'/);
 });
 
 test('approved Image ↔ Data URI malformed-image recovery stays editable and reports in the shared action area', () => {

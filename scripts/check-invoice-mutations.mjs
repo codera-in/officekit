@@ -31,9 +31,9 @@ const cases = [
   },
   {
     name: 'invoice PDF download action', file: 'assets/officekit-slice-invoices.js',
-    find: "await download(blob, 'invoice.pdf');", replace: "await download(blob, 'broken.pdf');",
+    find: "'GET', null, true), `${editor.number}.pdf`);", replace: "'GET', null, true), 'broken.pdf');",
     command: 'node', args: ['--test', 'tests/invoices-ui.test.mjs'],
-    expectRed: "expected: 'invoice.pdf'",
+    expectRed: "expected: 'INV-001.pdf'",
   },
 ];
 
