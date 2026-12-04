@@ -258,7 +258,7 @@ func globalPickerApplicationPath(fromIcon icon: String) -> String? {
 
 private let globalToolCategoryTints: [String: String] = [
     "PDF & Documents": "red", "Images": "orange", "Finance & Documents": "green",
-    "Calculators": "blue", "Unit Converters": "blue", "Developer & Data": "purple",
+    "Calculators": "blue", "Unit Converters": "blue", "Developer & network": "purple",
     "Audio & Dictation": "pink", "File Utilities": "yellow", "Storage & Cleanup": "yellow",
     "Network": "teal", "System": "gray", "Ergonomics": "green",
 ]
@@ -391,7 +391,7 @@ let menuDrawerMaxDetails = 40
 let menuDrawerMaxCores = 64
 let menuDrawerMaxSegments = 6
 /// Colour names the drawer may use for rings, bars and dots. Anything else falls back to the default colour.
-let menuDrawerTones: Set<String> = ["blue", "orange", "red", "grey", "teal", "violet"]
+let menuDrawerTones: Set<String> = ["blue", "orange", "red", "grey", "teal", "violet", "green", "yellow"]
 /// The Activity Monitor action runs this fixed command with no shell and no interpolated text.
 let menuDrawerActivityMonitorCommand: (executable: String, arguments: [String]) = ("/usr/bin/open", ["-a", "Activity Monitor"])
 
@@ -402,6 +402,10 @@ struct MenuDrawerRow: Equatable {
     let value: String
     let killable: Bool
     var detail: String? = nil
+    /// How many processes the application runs; shown in grey after its name when more than one.
+    var count: Int? = nil
+    /// The small usage bar beside the value, 0 to 100.
+    var bar: Double? = nil
 }
 
 /// A ring gauge: a percentage (0 to 100) with a caption in its centre and an optional small title beneath it.
@@ -482,8 +486,18 @@ struct MenuDrawerModel: Equatable {
     var networkCheckAuto = false
     var networkHealth: MenuDrawerHealth? = nil
     var quitFeedback: MenuDrawerQuitFeedback? = nil
-    /// A key of `menuDrawerSettingsPanes`; the footer button opens that System Settings pane instead of Activity Monitor.
+    /// A key of `menuDrawerSettingsPanes`; the footer link opens that System Settings pane.
     var settingsPane: String? = nil
+    /// The compact header (headline value, unit, aside); without it the header shows `big` and `subtitle` below.
+    var head: MenuDrawerHead? = nil
+    /// One line under the header (Network's interface and address).
+    var note: String? = nil
+    /// Small labelled meters; without them the rings are drawn as meters.
+    var meters: [MenuDrawerMeter] = []
+    /// Label and value lines shown under the strip (GPU power, Network totals).
+    var facts: [MenuDrawerLine] = []
+    /// Grey text at the right of the footer ("Updates every 5 s").
+    var footNote: String? = nil
 }
 
 /// The only System Settings panes a drawer can open: fixed names and addresses, nothing taken from the model.
@@ -500,10 +514,10 @@ func menuDrawerClampPercent(_ value: Double) -> Double {
     min(100, max(0, value))
 }
 
-/// Number of button-like actions: Activity Monitor in the header, one footer action, optional Storage
-/// and optional Network check footer actions. The Cloudflare shortcut is a text link; Quit chips are per-row.
-func menuDrawerButtonCount(_ model: MenuDrawerModel) -> Int {
-    2 + ((model.id == "cpu" || model.id == "ram") ? 1 : 0) + (model.storageAction ? 1 : 0) + (model.networkCheckAction ? 1 : 0)
+/// Counted buttons in a drawer. Its actions are footer links, its tabs and per-row Quit are not counted, so a
+/// drawer shows none; only the in-drawer quit confirmation shows two (Cancel and Quit).
+func menuDrawerButtonCount(_ model: MenuDrawerModel, confirmingQuit: Bool = false) -> Int {
+    confirmingQuit ? 2 : 0
 }
 
 /// Bar heights for the usage history as fractions of the graph height, oldest first.
@@ -597,8 +611,10 @@ func menuDrawerModels(fromJSON data: Data) -> [MenuDrawerModel]? {
         for row in (drawer["rows"] as? [[String: Any]] ?? []).prefix(menuDrawerMaxRows) {
             guard let name = menuDrawerText(row["name"], allowEmpty: false), let value = menuDrawerText(row["value"]),
                   let pid = row["pid"] as? Int, pid >= 0, pid <= 4_194_304 else { continue }
+            let count = (row["count"] as? Int).flatMap { $0 >= 0 && $0 <= 1_000_000 ? $0 : nil }
             rows.append(MenuDrawerRow(pid: pid, name: name, value: value, killable: (row["killable"] as? Bool ?? false) && pid >= 2,
-                                      detail: menuDrawerText(row["detail"], allowEmpty: false)))
+                                      detail: menuDrawerText(row["detail"], allowEmpty: false),
+                                      count: count, bar: menuDrawerNumber(row["bar"]).map(menuDrawerClampPercent)))
         }
         let rings: [MenuDrawerRing] = (drawer["rings"] as? [[String: Any]] ?? []).prefix(menuDrawerMaxRings).compactMap { ring in
             guard let label = menuDrawerText(ring["label"]), let percent = menuDrawerNumber(ring["percent"]) else { return nil }
@@ -624,7 +640,12 @@ func menuDrawerModels(fromJSON data: Data) -> [MenuDrawerModel]? {
             networkHealth: menuDrawerHealth(drawer["networkHealth"]),
             quitFeedback: menuDrawerQuitFeedback(drawer["quitFeedback"]),
             settingsPane: (drawer["settings"] as? String).flatMap { menuDrawerSettingsPanes[$0] != nil ? $0 : nil }
-                ?? ((drawer["battery"] as? Bool ?? false) ? "battery" : nil)
+                ?? ((drawer["battery"] as? Bool ?? false) ? "battery" : nil),
+            head: menuDrawerHead(from: drawer["head"]),
+            note: menuDrawerText(drawer["note"], allowEmpty: false),
+            meters: menuDrawerMeters(from: drawer["meters"]),
+            facts: (drawer["facts"] as? [[String: Any]] ?? []).prefix(menuDrawerMaxFacts).compactMap(menuDrawerLine),
+            footNote: menuDrawerText(drawer["foot"], allowEmpty: false)
         ))
     }
     return models

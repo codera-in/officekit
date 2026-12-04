@@ -25,7 +25,7 @@ test('network rates appear in System Stats and are sent to the persistent menu-b
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(metrics) });
     } else {
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -92,7 +92,7 @@ test('only the menu bar stats that are switched on get a drawer', async ({ page 
       }) });
     } else {
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }

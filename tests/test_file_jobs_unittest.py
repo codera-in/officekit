@@ -463,7 +463,12 @@ def test_rename_noop_collision_and_expired_preview(tmp_path):
     ref = selections.register_native([str(source)], access='read-write', credential='secret')['id']
     jobs = FileJobStore(selections, clock=lambda: now[0], release_profile='development')
     collision = jobs.submit({'kind': 'rename-preview', 'selectionIds': [ref], 'options': {'prefix': 'target'}})
-    assert await_job(jobs, collision['id'])['state'] == 'failed'
+    assert await_job(jobs, collision['id'])['state'] == 'ready'
+    clashing = jobs.result(collision['id'])
+    # A clash is shown in the preview (so it can be fixed before running) and refuses the apply.
+    assert clashing['clashes'] == 1 and clashing['files'][0]['clash'] == 'exists'
+    with pytest.raises(FileExistsError):
+        jobs.submit({'kind': 'rename-apply', 'selectionIds': [ref], 'options': {'previewId': clashing['previewId']}})
     preview = jobs.submit({'kind': 'rename-preview', 'selectionIds': [ref], 'options': {'pattern_type': 'affix'}})
     assert await_job(jobs, preview['id'])['state'] == 'ready'
     key = jobs.result(preview['id'])['previewId']

@@ -1,16 +1,18 @@
 import { test, expect } from '@playwright/test';
 import { expectPdfNavToolSelected } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 async function clickPdfOutputDownload(page) {
-  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions button').nth(1).click();
+  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions .officekit-result-download').click();
 }
 
 test('removes standard PDF metadata while retaining readable pages and the untouched source', async ({ context, page }) => {
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     await route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `${OK_API}${url.pathname}${url.search}`,
       headers: {
         ...route.request().headers(),
         authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -37,7 +39,7 @@ test('removes standard PDF metadata while retaining readable pages and the untou
   await page.locator('#pdf-workbench-run').click();
   const response = await responseReady;
   expect(response.status()).toBe(200);
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const preview = document.getElementById('pdf-workbench-preview');
     const dock = document.getElementById('officekit-tool-actions');
@@ -51,7 +53,7 @@ test('removes standard PDF metadata while retaining readable pages and the untou
   const output = await fs.readFile(await download.path());
   expect(output.subarray(0, 5).toString('ascii')).toBe('%PDF-');
   expect(output.toString('latin1')).not.toContain('OfficeKit PDF test fixture');
-  const countResponse = await page.request.post('http://127.0.0.1:19873/api/pdf/page-counts', {
+  const countResponse = await page.request.post(`${OK_API}/api/pdf/page-counts`, {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     multipart: { files: { name: download.suggestedFilename(), mimeType: 'application/pdf', buffer: output } },
   });

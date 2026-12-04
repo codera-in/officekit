@@ -1,4 +1,5 @@
-// Capture bar settings, shown as a card in Settings under General. Only the master switch shows until the bar is on. Every switch and select saves as soon as it changes
+// Capture bar settings, shown as a card in Settings › Screenshots; its Trim copied text switch renders in Settings ›
+// Clipboard & snippets (#clipboard-trim-row). Only the master switch shows until the bar is on. Every switch and select saves as soon as it changes
 // through the native settings commands; the settings that come back are what the section shows. On a failed
 // save the control goes back to the last saved value and the error appears under the section. Nothing is logged.
 (function (global) {
@@ -6,6 +7,7 @@
 
   const ROOT_ID = 'screenshot-capture-bar-settings';
   const STATUS_ID = 'screenshot-capture-bar-status';
+  const TRIM_SLOT_ID = 'clipboard-trim-row';
   const FOLDER_FALLBACK = 'your screenshot folder';
   const SAVE_FALLBACK = 'That change could not be saved. Nothing was changed.';
 
@@ -94,7 +96,6 @@
       selectRow('closeAfterSeconds', 'Close the preview after', 'Hovering or right-clicking pauses it', CLOSE_OPTIONS.map(([value, text]) => [String(value), text])),
       selectRow('keepOriginalsDays', 'Keep originals', 'For Restore original. Stored privately in OfficeKit\'s app data', KEEP_OPTIONS.map(([value, text]) => [String(value), text])),
       `<div class="ok-gs-row" data-cb-row="corner"><span class="ok-setup-copy"><strong id="cb-corner-label">Corner</strong></span><div class="ok-segmented" role="group" aria-labelledby="cb-corner-label">${corners}</div></div>`,
-      switchRow('trimCopiedText'),
       '</div>',
     ].join('');
   }
@@ -126,8 +127,10 @@
     byId('cb-shortcut-help').textContent = shortcutHelp();
     for (const key of SWITCH_KEYS) {
       const input = byId(`cb-${key}`);
+      if (!input) continue;
       input.checked = SWITCHES[key].read(settings) === true;
-      input.disabled = !on && key !== 'enabled';
+      // Trim copied text is a clipboard setting (Settings › Clipboard & snippets); it works with the bar off.
+      input.disabled = !on && key !== 'enabled' && key !== 'trimCopiedText';
     }
     const auto = byId('cb-autoAction');
     auto.innerHTML = autoOptions(settings.autoAction).map(([value, text]) => `<option value="${escapeText(value)}">${escapeText(text)}</option>`).join('');
@@ -177,6 +180,8 @@
   function setVisible(on) {
     const root = section();
     if (root) root.hidden = !on;
+    const trim = byId(TRIM_SLOT_ID);
+    if (trim) trim.hidden = !on;
   }
 
   // No native app (browser preview) or a failed read: the section stays hidden.
@@ -203,7 +208,9 @@
   // The capture bar's settings live in Settings (owner decision 2026-12-01). The editor link and the bar's own
   // Settings item open that tab; the card is scrolled into view now if it is shown, and again once it has loaded.
   function openSettings() {
-    if (typeof global.switchTab !== 'function' || global.switchTab('settings') === false) return;
+    if (typeof global.officekitOpenSettings === 'function') {
+      if (global.officekitOpenSettings('screenshots', '#screenshot-capture-bar-settings') === false) return;
+    } else if (typeof global.switchTab !== 'function' || global.switchTab('settings') === false) return;
     state.reveal = true;
     const root = section();
     if (root && !root.hidden) root.scrollIntoView({ block: 'start' });
@@ -240,6 +247,12 @@
     rows.innerHTML = rowsMarkup();
     root.addEventListener('change', onChange);
     root.addEventListener('click', onClick);
+    // Trim copied text is stored with the capture bar but shown in Settings › Clipboard & snippets.
+    const trim = byId(TRIM_SLOT_ID);
+    if (trim) {
+      trim.innerHTML = switchRow('trimCopiedText');
+      trim.addEventListener('change', onChange);
+    }
     byId('screenshot-shortcut')?.addEventListener('change', () => { if (byId('cb-shortcut-help')) byId('cb-shortcut-help').textContent = shortcutHelp(); });
     global.document.addEventListener('officekit:tab-shown', () => { if (visible()) load(); });
     if (visible()) load();

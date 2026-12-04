@@ -1,19 +1,67 @@
-#tab-ergonomics { color:var(--ok-text); }
-#tab-ergonomics h1 { font-size:var(--ok-title); font-weight:700; }
-#tab-ergonomics p { color:var(--ok-muted); }
-.ergonomics-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--ok-space-5); }
-.ergonomics-card { padding:var(--ok-space-5); margin-bottom:var(--ok-space-5); background:var(--ok-surface); border-color:var(--ok-line); border-radius:var(--ok-radius-panel); }
-.ergonomics-row,.ergonomics-actions { display:flex; align-items:center; justify-content:space-between; gap:var(--ok-space-3); flex-wrap:wrap; }
-.ergonomics-actions { justify-content:flex-start; }
-.ergonomics-fields { display:flex; flex-wrap:wrap; gap:var(--ok-space-4); padding:var(--ok-space-3) 0; }
-.ergonomics-field { display:grid; gap:var(--ok-space-2); font-size:13px; color:var(--ok-muted); }
-.ergonomics-card .ergonomics-field :is(.input,.select) { box-sizing:border-box; height:40px; min-height:40px; width:100%; min-width:9rem; padding:0 10px; border:1px solid var(--ok-line); border-radius:8px; background:var(--ok-surface); color:var(--ok-text); font-size:14px; }
-.ergonomics-card .ergonomics-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(10rem,1fr)); gap:var(--ok-space-3) var(--ok-space-4); }
-.ergonomics-card .ergonomics-row { min-height:40px; font-size:14px; color:var(--ok-text); }
-.ergonomics-card .ergonomics-row > span[data-due] { font-size:13px; color:var(--ok-muted); }
+/* Settings › Ergonomics (UI item 18, 2026-12-04): a status line, then grouped rows with a switch and a sentence. */
+.ergonomics-page { display:grid; gap:14px; max-width:780px; color:var(--ok-text); }
+.ergonomics-now { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:10px 14px; border:1px solid var(--ok-line); border-radius:12px; background:var(--ok-surface-opaque); font-size:13px; }
+.ergonomics-now__dot { width:9px; height:9px; flex:none; border-radius:50%; background:var(--ok-control-line); }
+.ergonomics-now__dot.on { background:#22a463; }
+.ergonomics-now__dot.paused { background:#d99a1e; }
+.ergonomics-now__text { flex:1 1 220px; min-width:0; }
+.ergonomics-now__links { display:flex; align-items:center; gap:14px; margin-left:auto; }
+/* The companion window keeps its own action row and text links. */
+.ergonomics-actions { display:flex; align-items:center; justify-content:flex-start; gap:var(--ok-space-3); flex-wrap:wrap; }
 .ergonomics-link { background:none; border:0; padding:0; min-height:0; font:inherit; font-weight:600; color:var(--ok-primary,var(--color-primary)); text-decoration:underline; cursor:pointer; }
 .ergonomics-link:disabled { opacity:.5; cursor:default; }
-#tab-ergonomics > p, #tab-ergonomics form > p { font-size:13px; }
+.ergonomics-page .ergonomics-link, .ergonomics-page .ok-text-link { background:none; border:0; padding:0; min-height:0; height:auto; font:inherit; font-size:12.5px; font-weight:600; color:var(--ok-accent); text-decoration:underline; text-underline-offset:2px; white-space:nowrap; cursor:pointer; }
+.ergonomics-page .ok-text-link:disabled { opacity:.5; cursor:default; }
+.ergonomics-page [hidden] { display:none !important; }
+.ergonomics-menu-wrap { position:relative; }
+.ergonomics-menu { position:absolute; z-index:30; top:calc(100% + 6px); right:0; display:grid; min-width:190px; padding:4px; border:1px solid var(--ok-control-line); border-radius:10px; background:var(--ok-surface-opaque); box-shadow:var(--ok-shadow); }
+.ergonomics-page .ergonomics-menu__item { display:block; width:100%; padding:7px 10px; border-radius:7px; text-align:left; text-decoration:none; font-weight:500; color:var(--ok-text); }
+.ergonomics-page .ergonomics-menu__item:hover, .ergonomics-page .ergonomics-menu__item:focus-visible { background:var(--ok-accent-wash); outline:none; }
+.ergonomics-note { margin:0; font-size:12px; color:var(--ok-muted); }
+.ergonomics-note:empty { display:none; }
+.ergonomics-form { display:grid; gap:16px; }
+.ergonomics-section { display:grid; gap:6px; }
+.ergonomics-section__title { margin:0 0 0 2px; font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ok-muted); }
+.ergonomics-group { border:1px solid var(--ok-line); border-radius:12px; overflow:visible; background:var(--ok-surface-opaque); }
+.ergonomics-row { display:flex; align-items:center; gap:12px; padding:10px 14px; border-top:1px solid var(--ok-line); font-size:13px; }
+.ergonomics-row:first-child { border-top:0; border-radius:12px 12px 0 0; }
+.ergonomics-row:last-child { border-radius:0 0 12px 12px; }
+.ergonomics-row:only-child { border-radius:12px; }
+.ergonomics-row__icon { display:grid; place-items:center; width:28px; height:28px; flex:none; border-radius:8px; font-size:13px; }
+.ergonomics-row__icon--eyes { background:#e0eef9; color:#1d5f99; }
+.ergonomics-row__icon--break { background:#e2f3e8; color:#1f7a4d; }
+.ergonomics-row__icon--water { background:#dff0f8; color:#16749a; }
+.ergonomics-row__icon--posture { background:#ece5f6; color:#6b46a8; }
+.ergonomics-row__icon--meeting { background:#f8eedb; color:#8a5a0b; }
+:root[data-theme="dark"] .ergonomics-row__icon--eyes { background:#173244; color:#9cc9ef; }
+:root[data-theme="dark"] .ergonomics-row__icon--break { background:#1b3a2c; color:#9ad8b4; }
+:root[data-theme="dark"] .ergonomics-row__icon--water { background:#10283a; color:#86c8eb; }
+:root[data-theme="dark"] .ergonomics-row__icon--posture { background:#2f2140; color:#cdb6ef; }
+:root[data-theme="dark"] .ergonomics-row__icon--meeting { background:#3a2f1a; color:#f1c777; }
+.ergonomics-row__text { flex:1; min-width:0; display:grid; gap:2px; }
+.ergonomics-row__text > b { font-weight:600; }
+.ergonomics-row__text > small { display:block; font-size:12px; line-height:1.9; color:var(--ok-muted); }
+.ergonomics-row.off .ergonomics-row__text > b, .ergonomics-row.off .ergonomics-row__text > small:first-of-type { opacity:.7; }
+.ergonomics-row__state { line-height:1.5 !important; }
+.ergonomics-row__state .ok-outcome:not([data-state="error"]) { font-weight:inherit; color:inherit; }
+.ergonomics-row__fixed { flex:none; font-size:12px; color:var(--ok-muted); }
+.ergonomics-switch { flex:none; }
+/* Step menus sit inside the sentence, so they are small and inline. */
+/* The app gives every #app-main select a 40 px control height through a high-specificity rule; a step menu inside a
+   sentence must stay small, so its box is set with !important. */
+.ergonomics-page select.ergonomics-step { display:inline-block; width:auto; height:22px !important; min-height:0 !important; margin:0 1px; padding:0 4px !important; border:1px solid var(--ok-control-line); border-radius:6px; background:var(--ok-surface-opaque); color:var(--ok-text); font:inherit; font-size:12px; line-height:20px; vertical-align:baseline; cursor:pointer; }
+.ergonomics-page select.ergonomics-step:focus-visible { outline:2px solid var(--ok-focus); outline-offset:1px; }
+.ergonomics-inline-check { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; cursor:pointer; }
+.ergonomics-inline-check input.checkbox { width:14px; height:14px; border-radius:4px; }
+.ergonomics-corners { display:grid; grid-template-columns:22px 22px; gap:3px; flex:none; }
+.ergonomics-corner { position:relative; display:block; cursor:pointer; }
+.ergonomics-corner input { position:absolute; inset:0; opacity:0; margin:0; cursor:pointer; }
+.ergonomics-corner i { display:block; width:22px; height:14px; border:1px solid var(--ok-control-line); border-radius:3px; }
+.ergonomics-corner input:checked + i { background:var(--ok-accent); border-color:var(--ok-accent); }
+.ergonomics-corner input:focus-visible + i { outline:2px solid var(--ok-focus); outline-offset:1px; }
+.ergonomics-save-status { flex:none; font-size:12px; }
+.ergonomics-save-status:empty { display:none; }
+.ergonomics-save-status .ok-outcome__recovery { margin-left:4px; }
 .ergonomics-overlay { width:100vw; height:100vh; box-sizing:border-box; margin:0; background:transparent !important; color:var(--ok-text); font:var(--ok-text-base)/1.5 var(--ok-font); overflow:hidden; }
 .ergonomics-overlay html { background:transparent; }
 html:has(.ergonomics-overlay) { background:transparent !important; }

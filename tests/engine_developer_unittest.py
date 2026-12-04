@@ -629,6 +629,11 @@ class TimestampConverterTests(unittest.TestCase):
         before_epoch = self.convert("1969-12-31T23:59:59", "local_datetime", source_zone="UTC")
         self.assertEqual(before_epoch["unix_seconds"], "-1")
 
+    def test_local_datetime_without_seconds_counts_them_as_zero(self):
+        # Regression: the pattern allows "2024-07-01T12:00", which used to raise a TypeError (a 500) instead of converting.
+        result = self.convert("2024-07-01T12:00", "local_datetime", source_zone="Europe/Berlin")
+        self.assertEqual(result["instant_utc"], "2024-07-01T10:00:00Z")
+
     def test_local_datetime_requires_a_known_zone(self):
         self.assertRejected("2024-07-01T12:00:00", "local_datetime")
         self.assertRejected("2024-07-01T12:00:00", "local_datetime", source_zone="Mars/Olympus")

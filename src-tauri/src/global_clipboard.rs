@@ -154,6 +154,83 @@ pub enum PanelEntry {
     Native {
         action: String,
     },
+    /// One OfficeKit setting from the shared settings list: Enter opens Settings at its row.
+    Setting {
+        id: String,
+    },
+}
+
+/// The shared settings list (also used by ⌘K and the tool catalogue in the web view). The file is a
+/// script that assigns one pure-JSON object; the object is parsed once.
+const SETTINGS_INDEX_SOURCE: &str = include_str!("../../assets/officekit-settings-index.js");
+/// More settings than this are never listed, whatever the file holds.
+const LAUNCHER_SETTINGS_LIMIT: usize = 200;
+
+/// A setting row for the launcher: its id, label, category label and the hidden search words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LauncherSetting {
+    pub id: String,
+    pub label: String,
+    pub category: String,
+    pub words: String,
+}
+
+fn valid_setting_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 80
+        && id.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'.'
+        })
+}
+
+/// Parses the settings list. Rows with a bad id or no label are skipped; a broken file gives no rows.
+fn parse_settings_index(source: &str) -> Vec<LauncherSetting> {
+    let (Some(start), Some(end)) = (source.find("= {"), source.rfind('}')) else {
+        return Vec::new();
+    };
+    let Ok(index) = serde_json::from_str::<Value>(&source[start + 2..=end]) else {
+        return Vec::new();
+    };
+    let categories = &index["categories"];
+    index["settings"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .take(LAUNCHER_SETTINGS_LIMIT)
+        .filter_map(|entry| {
+            let id = entry["id"].as_str().filter(|id| valid_setting_id(id))?;
+            let label = entry["label"].as_str().filter(|label| !label.is_empty())?;
+            let category_id = entry["category"].as_str().unwrap_or("");
+            let category = categories[category_id].as_str().unwrap_or("Settings");
+            let keywords = entry["keywords"]
+                .as_array()
+                .map(|words| {
+                    words
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .take(24)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            let help = entry["help"].as_str().unwrap_or("");
+            Some(LauncherSetting {
+                id: id.to_string(),
+                label: clip_title(label, "text"),
+                category: format!("Setting · {category}"),
+                words: format!("{help} {keywords} setting settings")
+                    .trim()
+                    .to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The settings the launcher lists, parsed once from the bundled list.
+pub fn launcher_settings() -> &'static [LauncherSetting] {
+    static SETTINGS: OnceLock<Vec<LauncherSetting>> = OnceLock::new();
+    SETTINGS.get_or_init(|| parse_settings_index(SETTINGS_INDEX_SOURCE))
 }
 
 /// The launcher's native action that starts a meeting recording, or stops the one in progress.
@@ -604,6 +681,7 @@ fn tool_icon(icon: Option<&str>, category: &str) -> String {
 /// The subtitle of a Go to row: its desktop number, or why Go to cannot run from the launcher.
 fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
     match row.reason {
+        None if row.fullscreen => "Full-screen app".to_string(),
         None => format!("Desktop {}", row.index),
         Some(refusal) => refusal.subtitle(row.index),
     }
@@ -737,6 +815,32 @@ pub fn launcher_panel(
         item["kind"] = json!("snippet");
         item["icon"] = json!("snippet");
         items.push(item);
+    }
+    // OfficeKit settings are listed with the tools: Enter opens Settings at the row.
+    if options.tools {
+        for setting in launcher_settings() {
+            if items.len() >= LAUNCHER_ITEM_LIMIT {
+                break;
+            }
+            // Row ids allow only letters, digits, '-' and '_', so the dots in a setting id become '_'.
+            let key = format!("setting-{}", setting.id.replace('.', "_"));
+            entries.insert(
+                key.clone(),
+                PanelEntry::Setting {
+                    id: setting.id.clone(),
+                },
+            );
+            items.push(json!({
+                "id": key,
+                "title": setting.label,
+                "subtitle": setting.category,
+                // Not shown in the launcher, but searchable.
+                "badge": setting.words,
+                "kind": "tool",
+                "icon": tool_icon(Some("fa-gear"), "Settings"),
+                "pinned": false,
+            }));
+        }
     }
     // The Go to desktop rows are listed with the tools, and only while Desktops is on.
     let desktop_rows = if options.tools {
@@ -1590,6 +1694,10 @@ impl Worker {
                 remember_launch(&mut self.recent, id);
                 self.run_command(&name);
             }
+            (PanelEntry::Setting { id: setting }, 0 | 1) => {
+                remember_launch(&mut self.recent, id);
+                self.open_setting(&setting);
+            }
             (PanelEntry::Native { action }, 0 | 1) => {
                 remember_launch(&mut self.recent, id);
                 self.run_native(&action);
@@ -1690,6 +1798,21 @@ impl Worker {
             let _ = window.set_focus();
         }
         let _ = self.app.emit("launcher-open-tool", json!({ "toolId": id }));
+    }
+
+    /// Brings OfficeKit forward and asks the webview to open Settings at one setting.
+    fn open_setting(&self, id: &str) {
+        if !valid_setting_id(id) {
+            return;
+        }
+        if let Some(window) = self.app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        let _ = self
+            .app
+            .emit("launcher-open-setting", json!({ "settingId": id }));
     }
 
     fn report_paste(&self, code: i32) {
@@ -2353,7 +2476,7 @@ mod tests {
         let items = panel["items"].as_array().unwrap();
         assert_eq!(
             items.len(),
-            5 + LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS
+            5 + launcher_settings().len() + LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS
         );
         // Mac apps and Finder commands come first, then OfficeKit tools, then snippets.
         assert_eq!(items[0]["id"], "app-safari");
@@ -2410,7 +2533,7 @@ mod tests {
             },
         );
         // With no tools, apps or snippets, only OfficeKit's own rows remain: the two Finder commands,
-        // the window layouts and Quick controls.
+        // the settings, the window layouts and Quick controls.
         let ids: Vec<&str> = empty["items"]
             .as_array()
             .unwrap()
@@ -2420,7 +2543,7 @@ mod tests {
         assert_eq!(ids[..2], ["command-open-trash", "command-empty-trash"]);
         assert_eq!(
             ids.len(),
-            2 + LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS
+            2 + launcher_settings().len() + LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS
         );
         assert_eq!(ids.last(), Some(&"native-quick-controls"));
         assert_eq!(none.len(), ids.len());
@@ -2551,11 +2674,92 @@ mod tests {
             .iter()
             .map(|item| item["id"].as_str().unwrap())
             .collect();
-        // Three apps, the two built-in Finder commands, the window layouts and Quick controls.
-        let native = LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS;
+        // Three apps, the two built-in Finder commands, the settings, the window layouts and Quick controls.
+        let native =
+            launcher_settings().len() + LAUNCHER_WINDOW_COMMANDS.len() + LAUNCHER_NATIVE_EXTRAS;
         assert_eq!(ids.len(), 5 + native);
         assert_eq!(entries.len(), 5 + native);
         assert!(ids.iter().all(|id| valid_id(id)), "{ids:?}");
+    }
+
+    #[test]
+    fn the_bundled_settings_list_parses_with_valid_ids_and_category_labels() {
+        let settings = launcher_settings();
+        assert!(settings.len() > 40, "the shared list holds every setting");
+        let trim = settings
+            .iter()
+            .find(|setting| setting.id == "clipboard.trim")
+            .expect("Trim copied text is listed");
+        assert_eq!(trim.label, "Trim copied text");
+        assert_eq!(trim.category, "Setting · Clipboard & snippets");
+        assert!(trim.words.contains("whitespace"), "{}", trim.words);
+        assert!(settings.iter().all(|setting| valid_setting_id(&setting.id)));
+        let mut ids: Vec<&str> = settings.iter().map(|setting| setting.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), settings.len(), "setting ids are unique");
+    }
+
+    #[test]
+    fn a_broken_settings_list_gives_no_rows_and_bad_rows_are_skipped() {
+        assert!(parse_settings_index("").is_empty());
+        assert!(parse_settings_index("window.X = {not json};").is_empty());
+        let source = r#"window.OFFICEKIT_SETTINGS_INDEX = {"categories": {"general": "General"}, "settings": [
+            {"id": "general.ok", "category": "general", "label": "Fine", "help": "h", "keywords": ["k"]},
+            {"id": "Bad Id", "category": "general", "label": "Skipped"},
+            {"id": "general.nolabel", "category": "general", "label": ""},
+            {"id": "other.unknown", "category": "nope", "label": "Unknown category"}
+        ]};"#;
+        let parsed = parse_settings_index(source);
+        assert_eq!(
+            parsed
+                .iter()
+                .map(|setting| setting.id.as_str())
+                .collect::<Vec<_>>(),
+            ["general.ok", "other.unknown"]
+        );
+        assert_eq!(parsed[0].category, "Setting · General");
+        assert_eq!(parsed[0].words, "h k setting settings");
+        assert_eq!(parsed[1].category, "Setting · Settings");
+        assert!(!valid_setting_id("../etc"));
+        assert!(!valid_setting_id(&"a".repeat(81)));
+    }
+
+    #[test]
+    fn settings_rows_open_their_setting_and_follow_the_tools_switch() {
+        let filters = crate::global_desktop::default_launcher_filters();
+        let mut sources = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &[],
+            options: LauncherOptions::default(),
+        };
+        let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &sources);
+        let row = panel["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "setting-clipboard_trim")
+            .expect("the trim setting is a launcher row");
+        assert_eq!(row["title"], "Trim copied text");
+        assert_eq!(row["subtitle"], "Setting · Clipboard & snippets");
+        assert_eq!(row["kind"], "tool");
+        assert!(row["badge"].as_str().unwrap().contains("spaces"));
+        assert_eq!(
+            entries["setting-clipboard_trim"],
+            PanelEntry::Setting {
+                id: "clipboard.trim".into()
+            }
+        );
+        sources.options.tools = false;
+        let (panel, entries) = launcher_panel(&Value::Null, &Value::Null, &sources);
+        assert!(panel["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| !item["id"].as_str().unwrap().starts_with("setting-")));
+        assert!(!entries.contains_key("setting-clipboard_trim"));
     }
 
     #[test]
@@ -2612,8 +2816,21 @@ mod tests {
             uuid: format!("6b2f4c1e-0a1b-4c2d-8e3f-{index:012}"),
             name: name.into(),
             index,
+            fullscreen: index == 0,
             reason,
         }
+    }
+
+    #[test]
+    fn a_full_screen_app_row_says_so_instead_of_a_desktop_number() {
+        assert_eq!(
+            desktop_row_subtitle(&desktop_row("Chrome", 0, None)),
+            "Full-screen app"
+        );
+        assert_eq!(
+            desktop_row_subtitle(&desktop_row("Design", 3, None)),
+            "Desktop 3"
+        );
     }
 
     #[test]

@@ -6,36 +6,23 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../assets/officekit.input.css', import.meta.url), 'utf8');
 const navSource = readFileSync(new URL('../assets/officekit-section-nav.js', import.meta.url), 'utf8');
 
-function voiceNav() {
-  const start = html.indexOf('<nav class="officekit-section-nav"');
-  assert.notEqual(start, -1, 'the Voice transcription section list exists');
-  return html.slice(start, html.indexOf('</nav>', start) + '</nav>'.length);
+function audioPage() {
+  const start = html.indexOf('<section id="tab-dictate"');
+  assert.notEqual(start, -1, 'the audio tools page exists');
+  return html.slice(start, html.indexOf('<section id="tab-unlocker"', start));
 }
 
-test('the Voice transcription section list has one link per section, in screen order', () => {
-  const nav = voiceNav();
-  const targets = [...nav.matchAll(/href="#([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(targets, [
-    'dictation-ready-heading',
-    'dictation-smart-heading',
-    'speech-coach-notes-heading',
-    'transcript-heading',
-    'dictation-history-heading',
-  ]);
+// The audio tools are short pages with their own tabs now (approved 2026-12-04), so the Voice section list is gone.
+test('the audio tools page uses tabs instead of a section list', () => {
+  const page = audioPage();
+  assert.doesNotMatch(page, /officekit-section-nav|data-section-nav/);
+  assert.match(page, /id="audio-panel-tabs" class="ok-segmented ok-audio-tabs" role="tablist"/);
 });
 
-test('every section link points at an element that exists on the page', () => {
-  const nav = voiceNav();
-  for (const [, id] of nav.matchAll(/href="#([^"]+)"/g)) {
+test('every in-page link on the audio tools page points at an element that exists', () => {
+  for (const [, id] of audioPage().matchAll(/href="#([a-z][^"]+)"/g)) {
     assert.match(html, new RegExp(`id="${id}"`), `#${id} exists`);
   }
-});
-
-test('the section list is limited to the Voice view and is marked for the scroll-spy script', () => {
-  const nav = voiceNav();
-  assert.match(nav, /data-section-nav/);
-  assert.match(nav, /data-audio-view="voice"/);
-  assert.match(nav, /aria-current="true"/);
 });
 
 test('the section list is a left column on wide screens and a row on phones', () => {

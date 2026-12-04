@@ -49,7 +49,7 @@ test('registered tool actions share icon geometry in both themes',async({page})=
   }));
   await page.goto('/');
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
-  const ids=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(t=>OFFICEKIT_TOOL_DESTINATIONS[t.id]).map(t=>t.id);});
+  const ids=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(t=>OFFICEKIT_TOOL_DESTINATIONS[t.id]&&!OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(t.id)&&t.id!=='image_exif_strip').map(t=>t.id);});
   expect(ids.length).toBeGreaterThan(0);
   for(const width of [1440,900,390])for(const theme of ['light','dark']){
     await page.setViewportSize({width,height:1000});

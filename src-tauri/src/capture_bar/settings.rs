@@ -184,9 +184,10 @@ impl CaptureBarSettings {
         self.enabled && self.sources.clipboard
     }
 
-    /// The bar is on and trims copied plain text.
+    /// Trims copied plain text. This is a clipboard setting (Settings › Clipboard & snippets since
+    /// 2026-12-04), so it runs whether or not the capture bar is on; only the stored key stays here.
     pub fn trim_on(&self) -> bool {
-        self.enabled && self.trim_copied_text
+        self.trim_copied_text
     }
 }
 
@@ -478,7 +479,7 @@ mod tests {
     #[test]
     fn each_source_needs_the_master_switch_and_its_own_switch() {
         type Probe = fn(&CaptureBarSettings) -> bool;
-        let probes: [(&str, Probe, fn(&mut CaptureBarSettings, bool)); 4] = [
+        let probes: [(&str, Probe, fn(&mut CaptureBarSettings, bool)); 3] = [
             ("shortcut", CaptureBarSettings::shortcut_on, |s, v| {
                 s.sources.shortcut = v
             }),
@@ -488,10 +489,16 @@ mod tests {
             ("clipboard", CaptureBarSettings::clipboard_on, |s, v| {
                 s.sources.clipboard = v
             }),
-            ("trim", CaptureBarSettings::trim_on, |s, v| {
-                s.trim_copied_text = v
-            }),
         ];
+        // Trim copied text follows only its own switch: it is a clipboard setting, not a bar source.
+        for (enabled, trim) in [(false, true), (true, true), (false, false), (true, false)] {
+            let settings = CaptureBarSettings {
+                enabled,
+                trim_copied_text: trim,
+                ..CaptureBarSettings::default()
+            };
+            assert_eq!(settings.trim_on(), trim, "trim: enabled={enabled}");
+        }
         for (name, probe, set) in probes {
             for (enabled, source, expected) in [
                 (false, true, false),

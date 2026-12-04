@@ -1,0 +1,134 @@
+/* Full-window tool layout (UI item 7, approved 2026-12-04): one 42 px header row on every tool, and three layout types:
+   work area (edge to edge), calculator (300 px left column, content fills the rest), form (a centred 760 px column). */
+
+/* ---- the header row ---- */
+.ok-toolbar { display: flex; flex: none; align-items: center; gap: 8px; box-sizing: border-box; height: 42px; min-height: 42px; padding: 0 16px; border-bottom: 1px solid var(--ok-line); background: var(--ok-surface); color: var(--ok-text); min-width: 0; }
+.ok-toolbar[hidden] { display: none; }
+.ok-toolbar .ok-toolbar__crumb, .ok-crumb .ok-text-link { background: none; border: 0; padding: 0; min-height: 0; height: auto; color: var(--ok-accent); font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.ok-toolbar .ok-toolbar__crumb:hover, .ok-crumb .ok-text-link:hover { text-decoration: underline; }
+.ok-toolbar__sep, .ok-crumb > span { color: var(--ok-muted); font-size: 13px; }
+.ok-crumb { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.ok-toolbar__title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.ok-toolbar__info { position: relative; display: inline-flex; flex: none; }
+.ok-toolbar__i { display: inline-grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; border: 1px solid var(--ok-muted); border-radius: 999px; color: var(--ok-muted); font-size: 11px; font-style: italic; font-weight: 700; line-height: 1; cursor: help; }
+.ok-toolbar__i[hidden] { display: none; }
+.ok-toolbar__i:hover, .ok-toolbar__i:focus-visible { color: var(--ok-accent); border-color: var(--ok-accent); }
+.ok-toolbar__tip { position: absolute; z-index: 60; top: 26px; left: -8px; box-sizing: border-box; width: max-content; max-width: min(26rem, 80vw); padding: 10px 12px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface); color: var(--ok-text); font-size: 13px; line-height: 1.45; box-shadow: 0 10px 30px rgb(0 0 0 / 22%); visibility: hidden; opacity: 0; transition: opacity .12s; pointer-events: none; }
+@media (max-width: 640px) { .ok-toolbar__tip { display: none; } }
+.ok-toolbar__tip:empty { display: none; }
+.ok-toolbar__info:hover .ok-toolbar__tip, .ok-toolbar__info:focus-within .ok-toolbar__tip { visibility: visible; opacity: 1; }
+.ok-toolbar__slot { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; margin-left: 4px; }
+.ok-toolbar__slot:empty { display: none; }
+
+/* A tool's own title, eyebrow and description stay for screen readers; the header row shows them instead. */
+.ok-title-source { position: absolute !important; width: 1px; height: 1px; margin: -1px !important; padding: 0 !important; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ok-title-block { display: contents !important; }
+.ok-title-back { display: none !important; }
+
+/* Tools that already carry their own head row get the breadcrumb in front of the name. */
+.ok-devlive-head > .ok-crumb, .ok-color-head > .ok-crumb, .ok-sysov-head > .ok-crumb { margin-right: 2px; }
+
+/* ---- layout types on #app-main ---- */
+#app-main[data-ok-layout="wide"] { padding-top: 16px; padding-bottom: 16px; }
+#app-main[data-ok-layout="form"] > .ok-tool-section, #app-main[data-ok-layout="form"] > #legacy-tool-pages > .ok-tool-section { box-sizing: border-box; width: 100%; max-width: 760px; margin-inline: auto; }
+#app-main[data-ok-layout="form"], #app-main[data-ok-layout="calc"] { padding-top: 16px; padding-bottom: 16px; }
+
+/* Work area: no card, no margins, the whole window below the header row. */
+#app-main[data-ok-layout="work"] { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+#app-main[data-ok-layout="work"] > .ok-tool-section { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0; margin: 0; }
+#app-main[data-ok-layout="work"] > .ok-tool-section > * + * { margin-top: 0; }
+#app-main[data-ok-layout="work"] #update-banner { margin: 8px 16px; }
+
+/* PDF editor */
+#tab-pdf-editor.ok-tool-section #pdf-editor-workspace { flex: 1 1 auto; min-height: 0; min-width: 0; border: 0; border-radius: 0; }
+#tab-pdf-editor.ok-tool-section .ok-pdf-layout { flex: 1 1 auto; height: auto; min-height: 0; }
+#tab-pdf-editor.ok-tool-section .ok-toolbar .ok-pdf-head { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; padding: 0; border: 0; gap: 10px; margin: 0; }
+#tab-pdf-editor.ok-tool-section .ok-toolbar .ok-pdf-name { max-width: 24ch; font-weight: 600; font-size: 13px; }
+#tab-pdf-editor.ok-tool-section .ok-toolbar .ok-pdf-head-end { flex-wrap: nowrap; }
+#tab-pdf-editor.ok-tool-section .ok-toolbar .ok-pdf-head-end :is(input, select) { height: 30px; min-height: 30px; }
+
+/* Screenshot editor */
+#tab-screenshot.ok-tool-section { gap: 0; height: auto; }
+#tab-screenshot.ok-tool-section #screenshot-editor-shell { flex: 1 1 auto; border: 0; border-radius: 0; box-shadow: none; }
+#tab-screenshot.ok-tool-section #screenshot-source-actions { flex: 1 1 auto; margin: 16px; }
+#tab-screenshot.ok-tool-section .ok-toolbar #screenshot-filebar { flex: 1 1 auto; height: 100%; border: 0; padding: 0; }
+#tab-screenshot.ok-tool-section #screenshot-canvas-stage { padding: 8px; }
+#tab-screenshot.ok-tool-section #screenshot-canvas { border-radius: 0; }
+#tab-screenshot.ok-tool-section #screenshot-action-dock { margin: 0; }
+
+/* ---- calculators ---- */
+.ok-tool-section [data-ok-info] { display: none !important; }
+#tab-calculators.ok-tool-section { display: block !important; }
+#tab-calculators.ok-tool-section > * { margin: 0 !important; }
+#tab-calculators.ok-tool-section .calc-card { display: block !important; box-sizing: border-box; width: 100%; max-width: none; margin: 0 !important; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+#tab-calculators.ok-tool-section #calc-card-title { display: none !important; }
+.ok-app #app-main #tab-calculators.ok-tool-section .calc-card, .ok-app #app-main #tab-calculators.ok-tool-section .calc-card [id$="-result"]:not(.hidden) { background: transparent !important; background-color: transparent !important; border: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* Calculators are live; the old "Result appears here" row is not needed on the two-column screens. */
+#tab-calculators[data-ok-calc="table"] .calc-actionbar, #tab-calculators[data-ok-calc="answer"] .calc-actionbar { display: none; }
+#tab-calculators.ok-tool-section [data-calc-form]:not(.hidden) { overflow: visible; }
+
+/* Table and answer calculators: inputs and the answer in a 300 px column; the schedule or the big answer takes the rest. */
+#tab-calculators[data-ok-calc="table"] > .calc-card, #tab-calculators[data-ok-calc="answer"] > .calc-card { max-width: none; }
+#tab-calculators[data-ok-calc="table"] [data-calc-form]:not(.hidden), #tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) {
+  display: grid !important; grid-template-columns: 300px minmax(0, 1fr); column-gap: 32px; row-gap: 12px; align-items: start; align-content: start; flex: none; min-height: 0 !important;
+}
+#tab-calculators[data-ok-calc="table"] [data-calc-form]:not(.hidden) > *, #tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) > * { grid-column: 1; margin: 0 !important; min-width: 0; }
+#tab-calculators[data-ok-calc="table"] [data-calc-form]:not(.hidden) > .grid, #tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) > .grid { grid-template-columns: minmax(0, 1fr) !important; }
+#tab-calculators[data-ok-calc="table"] [data-calc-form]:not(.hidden) > [data-calc-run], #tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) > [data-calc-run] { width: 100%; }
+#tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) > [id$="-result"] { grid-column: 2; grid-row: 1 / span 12; }
+#tab-calculators[data-ok-calc="table"] [data-calc-form]:not(.hidden) > [id$="-result"] { display: contents; }
+#tab-calculators[data-ok-calc] [id$="-result"]:not(.hidden) { border: 0; background: none; padding: 0; }
+/* The unit menu sits beside its field (Duration and Years). */
+#tab-calculators[data-ok-calc="answer"] #calc-form-simple-interest > .grid { grid-template-columns: minmax(0, 1fr) 7.5rem !important; }
+#tab-calculators[data-ok-calc="answer"] #calc-form-simple-interest > .grid > label:nth-child(-n+2) { grid-column: 1 / -1; }
+
+.ok-calc-answer { min-width: 0; }
+.ok-calc-answer__label { margin: 0; color: var(--ok-muted); font-size: 13px; font-weight: 600; }
+.ok-calc-answer__value { margin: 2px 0 0; color: var(--ok-accent); font-size: 40px; font-weight: 750; line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ok-calc-answer__formula { margin: 6px 0 0; color: var(--ok-muted); font-size: 13px; overflow-wrap: anywhere; }
+.ok-calc-rows { display: grid; gap: 6px; margin: 14px 0 0; }
+.ok-calc-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-width: 0; }
+.ok-calc-rows dt { margin: 0; color: var(--ok-muted); font-size: 13px; }
+.ok-calc-rows dd { margin: 0; color: var(--ok-text); font-size: 15px; font-weight: 650; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#tab-calculators[data-ok-calc="answer"] .ok-calc-answer__value { font-size: 56px; }
+#tab-calculators[data-ok-calc="answer"] .ok-calc-rows { max-width: 28rem; }
+#tab-calculators[data-ok-calc="table"] .ok-calc-answer__value { font-size: 34px; }
+#tab-calculators[data-ok-calc="table"] [data-calc-copy-head] { grid-column: 1; justify-content: flex-start; }
+
+/* The repayment schedule fills the rest of the window: one scroll area, headings fixed at the top. */
+.ok-calc-schedule { min-width: 0; }
+.ok-calc-schedule__count { color: var(--ok-muted); font-weight: 400; font-size: 13px; }
+.ok-calc-schedule__scroll { max-height: calc(100dvh - 40px - 42px - 64px - 76px); overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--ok-line); margin-top: 8px; }
+.ok-calc-schedule table { font-variant-numeric: tabular-nums; }
+.ok-calc-schedule th, .ok-calc-schedule td { padding: 7px 10px; border-bottom: 1px solid var(--ok-line); }
+.ok-calc-schedule thead th { position: sticky; top: 0; z-index: 1; background: var(--ok-surface); color: var(--ok-muted); font-weight: 600; }
+.ok-calc-schedule tbody th { color: var(--ok-muted); font-weight: 500; }
+#tab-calculators[data-ok-calc="table"] #emi-result > .ok-calc-schedule, #tab-calculators[data-ok-calc="table"] #emi-result > [data-loan-schedule] { grid-column: 2; grid-row: 1 / span 12; }
+#tab-calculators[data-ok-calc="table"] #emi-result > .ok-calc-answer { grid-column: 1; }
+
+@media (max-width: 900px) {
+  #tab-calculators[data-ok-calc="table"] [data-calc-form]:not(.hidden), #tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) { grid-template-columns: minmax(0, 1fr); }
+  #tab-calculators[data-ok-calc="answer"] [data-calc-form]:not(.hidden) > [id$="-result"], #tab-calculators[data-ok-calc="table"] #emi-result > * { grid-column: 1 !important; grid-row: auto !important; }
+  .ok-calc-schedule__scroll { max-height: 22rem; }
+  #tab-calculators[data-ok-calc="answer"] .ok-calc-answer__value { font-size: 44px; }
+}
+
+/* ---- Screenshot editor: bigger history buttons and a roomier tool rail (UI item 7) ---- */
+#tab-screenshot .screenshot-tool.ok-history-button { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
+#tab-screenshot .ok-history-button svg { width: 20px; height: 20px; }
+#tab-screenshot #screenshot-toolbar { width: 56px; }
+#tab-screenshot #screenshot-toolbar .screenshot-tool { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 10px; position: relative; }
+#tab-screenshot #screenshot-toolbar .screenshot-tool i, #tab-screenshot #screenshot-toolbar .screenshot-tool svg { font-size: 22px; width: 22px; height: 22px; line-height: 1; }
+#tab-screenshot #screenshot-toolbar .screenshot-tool[aria-pressed="true"],
+#tab-screenshot #screenshot-toolbar details[open] > summary.screenshot-tool { color: var(--ok-on-accent) !important; background: var(--ok-accent) !important; box-shadow: none; }
+/* One name-and-shortcut tip on hover or focus, drawn to the right of the rail. */
+#tab-screenshot #screenshot-toolbar [data-tip]:hover::after, #tab-screenshot #screenshot-toolbar [data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; z-index: 70; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 10px; padding: 5px 9px; border: 1px solid var(--ok-line); border-radius: 8px;
+  background: var(--ok-surface); color: var(--ok-text); font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / 20%); pointer-events: none;
+}
+
+/* ---- narrow windows ---- */
+@media (max-width: 900px) {
+  .ok-toolbar { padding-inline: 10px; }
+  .ok-toolbar__slot { overflow: hidden; }
+}

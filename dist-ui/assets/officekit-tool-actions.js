@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const groups = '.ok-action-dock,.officekit-result-actions,.officekit-result-action-status,.ok-pdf-dock,.ok-storage-footer,.ok-invoice-actions,.ok-invoice-folder-actions,.ok-trash-dock,#direct-file-actions';
-  const browsing = new Set(['tab-home','tab-tools','tab-recents','tab-favorites','tab-history','tab-activity','tab-settings','tab-pricing']);
+  const browsing = new Set(['tab-tools','tab-history','tab-activity','tab-settings','tab-pricing']);
   const taskLabel = /^(?:draft email|email draft|calculate|convert|generate|create|run|find|scan|analy[sz]e|detect|inspect|compare|extract|merge|split|join|compress|remove (?:exif|metadata)|encode|decode|protect|unlock|decrypt|encrypt|capture|apply|start|stop|record|download|export|copy|paste|save result|refresh|load summary|look up|prepare model|generate notes)\b/i;
   const messageSelector = '.ok-outcome,.ok-action-dock__status,.officekit-result-action-status,#direct-file-status';
   const BAR_HEIGHT = 64, MESSAGE_HEIGHT = 36, SLOT_GAP = 8, EDGE = 16;
@@ -57,11 +57,6 @@
       !officekitDirectFilesState.report;
     const hideDirect = !!result && !archiveListing && (typeof officekitDirectFilesState === 'undefined' || officekitDirectFilesState.action !== 'rename');
     if (direct && direct.classList.contains('ok-tool-actions-suppressed') !== hideDirect) direct.classList.toggle('ok-tool-actions-suppressed', hideDirect);
-    const storageResult = active?.querySelector('#storage-candidates:not([hidden]),#storage-footer:not([hidden])');
-    const storageRun = active?.querySelector('#storage-run');
-    if (storageRun && storageRun.classList.contains('ok-tool-actions-suppressed') !== !!storageResult) {
-      storageRun.classList.toggle('ok-tool-actions-suppressed', !!storageResult);
-    }
     if (active && !browsing.has(active.id)) {
       const roots = [...active.querySelectorAll(groups)].filter(logicalVisible).filter(appliesToActiveTool).filter(root => !root.matches('.officekit-result-actions--inline'));
       for (const root of roots) if (!roots.some(other => other !== root && other.contains(root))) wanted.add(root);

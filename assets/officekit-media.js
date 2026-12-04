@@ -141,14 +141,84 @@
     // The bar never shows more than three buttons: what it offers depends on where the job is.
     const readyCount = finished ? state.lastItems.filter(item => item.state === 'ready' && item.artifactId && !['saved', 'download-started', 'missing'].includes(state.saveOutcomes.get(item.artifactId)?.state)).length : 0;
     const retryName = missingArtifact ? (state.files.find(file => file.id === missingArtifact.fileId)?.name || missingArtifact.name) : '';
-    $('run').textContent = finished ? missingArtifact ? `Retry ${retryName}` : `${runLabel(total)} again` : runLabel(total);
+    // Done (approved result states, 2026-12-04): the action leaves the bar and Download takes it; "Do another" is a
+    // link in the green card. Only an expired copy brings back a Retry for that one file.
+    $('run').textContent = finished && missingArtifact ? `Retry ${retryName}` : runLabel(total);
     $('select').hidden = finished;
     $('select').setAttribute('aria-disabled', String(state.running));
-    $('run').hidden = state.running;
+    $('run').hidden = state.running || (finished && !missingArtifact);
     $('cancel').hidden = !state.running;
-    $('reset').hidden = !finished;
+    $('reset').hidden = true;
     $('save').hidden = !finished || !readyCount;
-    $('save').textContent = readyCount > 1 ? 'Save all' : 'Save';
+    const [savedNoun, savedNouns] = resultNoun();
+    $('save').textContent = window.OfficeKitResultState ? window.OfficeKitResultState.downloadLabel(savedNoun, readyCount, savedNouns) : readyCount > 1 ? 'Save all' : 'Save';
+    $('save').className = finished && !missingArtifact ? 'btn btn-primary' : 'btn btn-outline';
+    panel.hidden = finished;
+    if (!finished && $('result') && !$('result').hidden) window.OfficeKitResultState?.clear($('result'));
+  }
+  // What the finished job made, for the done card and the Download label: [singular, plural].
+  function resultNoun(items = state.lastItems || []) {
+    const kindsMade = new Set(items.map(item => kindForFile(state.files.find(file => file.id === item.fileId) || { media_type: mediaTypeForName(item.name) }) || 'file'));
+    if (kindsMade.size === 1) {
+      const kind = [...kindsMade][0];
+      if (kind === 'image') return ['image', 'images'];
+      if (kind === 'video') return ['video', 'videos'];
+      if (kind === 'pdf') return ['PDF', 'PDFs'];
+      if (kind === 'audio') return ['audio file', 'audio files'];
+    }
+    return ['file', 'files'];
+  }
+  const RESULT_VERBS = Object.freeze({
+    'image-optimize': 'compressed', 'image-fit-size': 'fitted to size', 'image-resize': 'resized', 'image-crop': 'cropped',
+    'image-strip-metadata': 'cleaned of metadata', 'image-watermark': 'watermarked', 'image-watermark-overlay': 'watermarked',
+    'video-optimize': 'compressed', 'video-fit-size': 'fitted to size', 'video-resize': 'resized', 'video-crop': 'cropped',
+    'video-watermark-overlay': 'watermarked', 'video-mute': 'muted', 'video-to-gif': 'turned into GIFs', 'video-hevc-convert': 'converted to HEVC',
+    'pdf-lossless-compress': 'compressed', 'pdf-visual-optimize': 'compressed', 'pdf-fit-size': 'fitted to size', 'pdf-crop': 'cropped',
+    'audio-optimize': 'compressed', 'audio-normalize': 'normalized', 'audio-artwork': 'updated',
+  });
+  function resultVerb() {
+    if (state.activePipeline) return 'prepared';
+    const operation = activeOperation();
+    if (!operation) return 'prepared';
+    if (/convert$/.test(operation.id)) {
+      const format = String(readOptionsSafe().targetFormat || '').toUpperCase();
+      return format ? `converted to ${format}` : 'converted';
+    }
+    return RESULT_VERBS[operation.id] || 'prepared';
+  }
+  function readOptionsSafe() { try { return readOptions() || {}; } catch { return {}; } }
+  // Plain reasons for a failed file, with the fix where there is one. Codes come from engine_media_jobs.py.
+  const FAILURE_REASONS = Object.freeze({
+    input_limit: 'Too large to process here.', output_limit: 'The result would be too large.', unsafe_target: 'The link points somewhere OfficeKit won’t fetch.',
+    import_rejected: 'The link didn’t return a supported file.', engine_unavailable: 'This operation isn’t available on this Mac.',
+    invalid_media: 'This file isn’t a supported or readable format.', permission_denied: 'OfficeKit isn’t allowed to read this file.',
+    source_unavailable: 'The file was moved or deleted.', source_changed: 'The file changed while it was being read.',
+    read_failed: 'The file couldn’t be read.', operation_failed: 'This file couldn’t be processed.', cancelled: 'Cancelled before it finished.',
+  });
+  // The shared done card: headline counts what worked and the total saving, each file gets a row, failures keep their reason.
+  function renderDone(items) {
+    const host = $('result'), shared = window.OfficeKitResultState;
+    if (!host || !shared) return;
+    // Nothing worked: there is no result to celebrate; the status and the per-file reasons say why.
+    if (!state.finished || state.running || !items.some(item => item.state === 'ready')) { shared.clear(host); return; }
+    const [noun, nouns] = resultNoun(items), verb = resultVerb();
+    const ready = items.filter(item => item.state === 'ready');
+    const measured = ready.filter(item => Number.isSafeInteger(item.inputBytes) && Number.isSafeInteger(item.outputBytes));
+    const before = measured.reduce((sum, item) => sum + item.inputBytes, 0), after = measured.reduce((sum, item) => sum + item.outputBytes, 0);
+    const saving = ready.length && measured.length === ready.length ? shared.saving(before, after) : '';
+    const failed = items.length - ready.length;
+    const rows = items.map(item => item.state === 'ready'
+      ? { ok: true, name: item.outputName || item.name, detail: Number.isSafeInteger(item.inputBytes) ? `${shared.size(item.inputBytes)} → ${shared.size(item.outputBytes)}` : shared.size(item.outputBytes) }
+      : { ok: false, name: item.name, error: FAILURE_REASONS[item.errorCode] || FAILURE_REASONS[item.state] || FAILURE_REASONS.operation_failed,
+        fix: ['failed', 'cancelled'].includes(item.state) && state.files.some(file => file.id === item.fileId) ? { label: 'Try this file again', onClick: () => run({ retryFileId: item.fileId }) } : null });
+    shared.show(host, {
+      headline: shared.batchHeadline({ ok: ready.length, total: items.length, noun, many: nouns, verb }),
+      detail: [saving, failed && ready.length ? 'Download saves only the files that worked.' : ''].filter(Boolean).join(' '),
+      originals: Math.max(items.length, 1),
+      rows: items.length > 1 || failed ? rows : [],
+      file: items.length === 1 && ready.length === 1 ? { name: ready[0].outputName || ready[0].name, size: ready[0].outputBytes } : null,
+      again: { label: `Prepare more ${nouns}`, onClick: () => { void reset(); } },
+    });
   }
   // The main button names what will happen to what: "Optimize 1 image", not "Prepare copies".
   function runLabel(total) {
@@ -1144,24 +1214,6 @@
       return false;
     }
   }
-  async function chooseAudioFromTranscription() {
-    const button = document.getElementById('dictation-audio-media-button');
-    const statusNode = document.getElementById('dictation-audio-file-status');
-    if (typeof window.__TAURI__?.core?.invoke !== 'function') {
-      officekitOutcome.show(statusNode, { state: 'info', text: 'Choose audio in the OfficeKit desktop app to grant local file access.' });
-      return;
-    }
-    button.disabled = true;
-    officekitOutcome.show(statusNode, { state: 'info', text: 'Choose audio to prepare a separate optimized copy…' });
-    try {
-      const selection = await window.__TAURI__.core.invoke('file_selection_open', { mode: 'files', access: 'read', filterKind: 'audio' });
-      if (!selection) { officekitOutcome.show(statusNode, { state: 'info', text: 'Audio selection canceled.' }); return; }
-      if (!await addAudioSelection(selection)) return;
-      officekitOutcome.show(statusNode, { state: 'info', text: 'Audio selected in Media Toolkit. Choose settings and prepare a copy; the original remains unchanged.' });
-    } catch (error) {
-      officekitOutcome.show(statusNode, { state: 'error', text: typeof error === 'string' ? error : (error?.message || 'The audio file could not be selected.') });
-    } finally { button.disabled = false; }
-  }
   async function previewImport() {
     const url = $('url').value.trim();
     if (!url) { officekitOutcome.show($('import-status'), { state: 'error', text: 'Enter a public HTTPS media link.' }); return; }
@@ -1301,16 +1353,17 @@
         } else if (saveOutcome?.state === 'missing') {
           const unavailable = document.createElement('span'); unavailable.className = 'badge badge-error badge-outline badge-sm'; unavailable.textContent = 'Needs a new copy'; row.append(unavailable);
         } else {
-          const download = document.createElement('button'); download.type = 'button'; download.className = 'btn btn-outline btn-sm'; download.textContent = 'Save';
+          const download = document.createElement('button'); download.type = 'button'; download.className = 'ok-row-action btn btn-outline btn-sm'; download.textContent = 'Save';
           download.addEventListener('click', async () => { download.disabled = true; try { await saveOne(item); } finally { if (download.isConnected) download.disabled = false; } }); row.append(download); appendHandoff(row, item);
         }
       } else if (['failed', 'cancelled'].includes(item.state) && state.files.some(file => file.id === item.fileId)) {
-        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'btn btn-outline btn-sm'; retry.textContent = 'Retry';
+        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'ok-row-action btn btn-outline btn-sm'; retry.textContent = 'Retry';
         retry.disabled = state.running;
         retry.addEventListener('click', () => run({ retryFileId: item.fileId })); row.append(retry);
       }
       root.append(row);
     }
+    renderDone(items);
   }
   async function run({ retryFileId = null } = {}) {
     const operation = activeOperation();
@@ -1364,7 +1417,12 @@
         activity?.update({ state: ['ready', 'partial', 'failed', 'cancelled'].includes(result.state) ? 'complete' : result.state, phase: result.phase, progress: result.progress, total: result.total, percent: result.total ? result.progress / result.total * 100 : null });
         renderResults([...state.retainedItems, ...result.items]);
         if (['ready', 'partial', 'failed', 'cancelled'].includes(result.state)) {
-          if (result.state === 'ready') status('Results are ready. Save each one below.', 'success');
+          // The bar status counts what worked; a partial job is still a result, so only a job where nothing worked is an error.
+          const all = [...state.retainedItems, ...result.items], worked = all.filter(item => item.state === 'ready').length;
+          const [noun, nouns] = resultNoun(all);
+          const headline = window.OfficeKitResultState?.batchHeadline({ ok: worked, total: all.length, noun, many: nouns, verb: resultVerb() }) || `${worked} ${resultVerb()}`;
+          if (result.state === 'ready') status(`✓ ${headline}. Results are ready.`, 'success');
+          else if (result.state === 'partial' && worked) status(`✓ ${headline} · ${all.length - worked} failed`, 'info');
           else status(`Job ${result.state}.`, result.state === 'cancelled' ? 'info' : 'error', result.state === 'cancelled' ? '' : 'Review each file result below.');
           const recent = $('recent-summary');
           if (recent) recent.textContent = `${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${state.activePipeline?.name || operation.label} · ${result.progress} of ${result.total} files · ${result.state}. Detailed results are shown in Prepare.`;
@@ -1472,7 +1530,6 @@
     renderOperations();
     return true;
   }
-  document.getElementById('dictation-audio-media-button')?.addEventListener('click', chooseAudioFromTranscription);
   window.officekitMediaReady = null;
   // The drop-target registration is a paid native command; it can be rejected while the licence is still
   // being checked at launch. The shell announces the move to active once, so register again then.

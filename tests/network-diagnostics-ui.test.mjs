@@ -9,6 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const registry = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const mock = fs.readFileSync(path.join(root, 'design/mocks/network-diagnostics-workbench.html'), 'utf8');
+const slice = fs.readFileSync(path.join(root, 'assets/officekit-slice-developer.js'), 'utf8');
+const networkPage = slice.slice(slice.indexOf('(function networkDiagnosticsPage(win)'));
 
 function extract(source, pattern, name) {
   const match = source.match(pattern);
@@ -55,24 +57,26 @@ test('network mock contrasts API-only state and a responsive user-triggered work
   assert.match(mock, /@media\(max-width:620px\)/);
 });
 
-test('DNS, ping and interface tools are catalogued and route to exact controls', () => {
+test('DNS, ping and interface tools are catalogued and route to the one Network diagnostics page', () => {
   const destinations = extract(html, /const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{[\s\S]*?\n        \}\);/, 'stable tool destinations');
   const expected = {
-    network_dns: "network_dns: { tab: 'network', focusId: 'network-dns-hostname' }",
-    network_ping: "network_ping: { tab: 'network', focusId: 'network-ping-target' }",
-    network_interfaces: "network_interfaces: { tab: 'network', focusId: 'network-interfaces-run' }",
+    network_dns: "network_dns: { tab: 'network', focusId: 'network-host-input' }",
+    network_ping: "network_ping: { tab: 'network', focusId: 'network-host-input' }",
+    network_interfaces: "network_interfaces: { tab: 'network', focusId: 'network-tab-mac' }",
   };
   for (const [id, route] of Object.entries(expected)) {
     assert.ok(registry.includes(`"id": "${id}"`));
     assert.match(registry, new RegExp(`"${id}":[^\\n]+\\[(?:[^\\]]+)\\]`));
     assert.ok(destinations.includes(route));
   }
-  for (const id of ['network-dns-form', 'network-ping-form', 'network-interfaces-run']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /id="network-interfaces-show-addresses" type="checkbox"/);
-  assert.match(html, /id="network-dns-run" type="submit"/);
-  assert.match(html, /id="network-ping-run" type="submit"/);
-  assert.match(html, /No check runs until you choose it/);
-  assert.match(html, /officekitBindNetworkWorkbench\(\);/);
+  // One host field, two sections and one counted button: the old three forms and their Run buttons are gone.
+  for (const id of ['network-host-form', 'network-host-input', 'network-tab-host', 'network-tab-mac', 'network-panel-host', 'network-panel-mac', 'network-copy']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['network-dns-form', 'network-ping-form', 'network-interfaces-run', 'network-dns-run', 'network-ping-run', 'network-interfaces-show-addresses']) assert.doesNotMatch(html, new RegExp(`id="${id}"`));
+  const pageStart = html.indexOf('<section id="tab-network"');
+  const page = html.slice(pageStart, html.indexOf('</footer>', pageStart));
+  assert.equal([...page.matchAll(/<button\b[^>]*class="btn\b/g)].length, 1, 'only Copy report is a counted button');
+  assert.match(slice, /win\.officekitSelectNetworkSection = selectSection;/);
+  assert.match(slice, /win\.officekitNetworkSectionFor = sectionFor;/);
 });
 
 test('network client uses only declared POST routes and validates responses before returning', async () => {
@@ -137,7 +141,7 @@ test('DKIM needs a valid selector and SPF does not take one', async () => {
   assert.equal(calls[0].selector, 'google');
   await assert.rejects(c.queryDns({ hostname: 'example.com', recordType: 'DKIM', selector: '', timeoutSeconds: 3 }), /selector/);
   assert.match(html, /<option value="SPF">SPF · who may send email<\/option><option value="DKIM">DKIM · email signing key<\/option>/);
-  assert.match(html, /dnsType\.value !== 'DKIM'/);
+  assert.match(networkPage, /dnsType\.value !== 'DKIM'/);
 });
 
 test('SPF and DKIM results are explained in plain language', () => {
@@ -196,7 +200,7 @@ test('the DNS server presets are Cloudflare, Google and OpenDNS and only fill th
     assert.match(html, new RegExp(`<option value="${ip.replaceAll('.', '\\.')}">`));
   }
   assert.match(html, /id="network-dns-resolver-preset"/);
-  assert.match(html, /dnsPreset\.value !== 'custom'\) dnsServer\.value = dnsPreset\.value/);
+  assert.match(networkPage, /preset\.value !== 'custom'\) server\.value = preset\.value/);
 });
 
 test('All DNS type option issues six validated requests and preserves partial failures', async () => {
@@ -237,34 +241,33 @@ test('interface response keeps addresses hidden unless opted in and rejects malf
   assert.equal(c.validate('interfaces', { ...interfaceResult(false), include_addresses: true }, { include_addresses: false }), false);
 });
 
-test('network result renderers create text nodes for untrusted host and resolver content', () => {
-  const dnsRenderer = extract(html, /function officekitRenderNetworkDns\([\s\S]*?\n        \}/, 'DNS result renderer');
-  const textRenderer = extract(html, /function officekitNetworkRenderText\([\s\S]*?\n        \}/, 'safe text renderer');
-  const statusLabel = extract(html, /function officekitNetworkStatusLabel\([\s\S]*?\n        \}/, 'network status labels');
-  const pingRenderer = extract(html, /function officekitRenderNetworkPing\([\s\S]*?\n        \}/, 'ping result renderer');
-  const interfaceRenderer = extract(html, /function officekitRenderNetworkInterfaces\([\s\S]*?\n        \}/, 'interface result renderer');
-  const elements = new Map();
-  function node(tag = 'div') {
-    return {
-      tag, children: [], textContent: '', className: '', hidden: true,
-      append(child) { this.children.push(child); },
-      replaceChildren() { this.children = []; },
-    };
-  }
-  const document = {
-    getElementById(id) { if (!elements.has(id)) elements.set(id, node(id)); return elements.get(id); },
-    createElement: tag => node(tag),
-  };
-  const context = { document };
-  vm.runInNewContext(`${textRenderer}\n${statusLabel}\n${explain}\n${dnsRenderer}\n${pingRenderer}\n${interfaceRenderer}\nglobalThis.renderDns = officekitRenderNetworkDns; globalThis.renderPing = officekitRenderNetworkPing; globalThis.renderInterfaces = officekitRenderNetworkInterfaces;`, context);
-  context.renderDns(dns('success', ['<img src=x onerror=alert(1)>']));
-  const dnsResult = elements.get('network-dns-result');
-  assert.equal(dnsResult.hidden, false);
-  const findText = element => [element.textContent, ...(element.children || []).map(findText)].join(' ');
-  assert.match(findText(dnsResult), /<img src=x onerror=alert\(1\)>/);
-  context.renderPing(ping('permission_denied'));
-  assert.match(elements.get('network-ping-result').children[0].textContent, /permission/i);
-  context.renderInterfaces(interfaceResult(false));
-  assert.match(elements.get('network-interfaces-result').children[0].textContent, /hidden/);
-  assert.doesNotMatch(`${textRenderer}\n${statusLabel}\n${dnsRenderer}\n${pingRenderer}\n${interfaceRenderer}`, /innerHTML\s*=/);
+test('ping latency accepts the standard deviation from ping as jitter, and nothing else', () => {
+  const c = client();
+  const req = { target: 'example.com', count: 4, timeout_seconds: 3 };
+  const base = { packets_sent: 4, packets_received: 4, packet_loss_percent: 0 };
+  assert.equal(c.validate('ping', ping('reachable', { ...base, latency_ms: { min: 1, avg: 2, max: 3, stddev: 0.8 } }), req), true);
+  assert.equal(c.validate('ping', ping('reachable', { ...base, latency_ms: { min: 1, avg: 2, max: 3, stddev: null } }), req), true);
+  assert.equal(c.validate('ping', ping('reachable', { ...base, latency_ms: { min: 1, avg: 2, max: 3, stddev: -1 } }), req), false);
+  assert.equal(c.validate('ping', ping('reachable', { ...base, latency_ms: { min: 1, avg: 2, max: 3, jitter: 1 } }), req), false);
+});
+
+test('the active connection is validated: exact keys, real IPs, and nothing extra without the opt-in', () => {
+  const c = client();
+  const address = { family: 'IPv4', address: '192.168.1.2', netmask: '255.255.255.0', broadcast: '192.168.1.255' };
+  const shown = active => ({ ...interfaceResult(true, [address]), active });
+  const good = { interface: 'en0', link_type: 'wifi', router: '192.168.1.1', dns_servers: ['192.168.1.1', '2001:db8::1'] };
+  assert.equal(c.validate('interfaces', shown(good), { include_addresses: true }), true);
+  assert.equal(c.validate('interfaces', shown(null), { include_addresses: true }), true);
+  assert.equal(c.validate('interfaces', shown({ ...good, router: 'not-an-ip' }), { include_addresses: true }), false);
+  assert.equal(c.validate('interfaces', shown({ ...good, dns_servers: ['x'] }), { include_addresses: true }), false);
+  assert.equal(c.validate('interfaces', shown({ ...good, link_type: 'cellular' }), { include_addresses: true }), false);
+  assert.equal(c.validate('interfaces', shown({ ...good, ssid: 'Home' }), { include_addresses: true }), false);
+  const hidden = { ...interfaceResult(false), active: { ...good } };
+  assert.equal(c.validate('interfaces', hidden, { include_addresses: false }), false, 'router and DNS servers need the opt-in');
+  assert.equal(c.validate('interfaces', { ...hidden, active: { ...good, router: null, dns_servers: [] } }, { include_addresses: false }), true);
+});
+
+test('network page renders untrusted host and record text as text, never markup', () => {
+  assert.doesNotMatch(networkPage, /innerHTML|insertAdjacentHTML|outerHTML/);
+  assert.match(networkPage, /node\.textContent = value/);
 });

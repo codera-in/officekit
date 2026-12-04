@@ -120,8 +120,9 @@ test('Media Toolkit recognises an expired artifact when the shared fetch throws 
 });
 
 test('existing image tools route to the shared workbench while PDF compression keeps its PDF workspace', () => {
-  for (const [id, operation] of [['image_converter','image-convert'],['image_resize','image-resize'],['image_exif_strip','image-strip-metadata']]) {
-    assert.match(html, new RegExp(`${id}: \\{ tab: 'converter', converterMode: 'media_toolkit', mediaKind: '[a-z]+', mediaOperation: '${operation}' \\}`));
+  // UI item 20: the image entries open Resize, convert & compress with only their step; Media Toolkit keeps its own page.
+  for (const [id, step] of [['image_converter','convert'],['image_resize','resize'],['image_exif_strip','strip']]) {
+    assert.match(html, new RegExp(`${id}: \\{ tab: 'image-batch', slice: 'image', sliceView: 'batch:${step}' \\}`));
   }
   assert.match(html, /pdf_compress: \{ tab: 'pdf', pdfTool: 'compress' \}/);
   assert.match(html, /id="media-toolkit-operation"/);

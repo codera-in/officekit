@@ -1,11 +1,18 @@
-"""Files slice catalogue entries (F02, F05, F09, F10, S05, F11 symlink inspector; F06 create mode; F07 and F12 search IDs).
+"""Files slice catalogue entries.
 
-``zip_extract`` (F07) and ``archive_inspector`` (F12) are search IDs only: each opens the
-core Archive tools (``archive_manager``) in browse-and-extract mode, so they add no new
-engine. Development-only: none of these IDs appear in ``release-profile.json``.
+Six tools are listed for the Files category (UI item 19): Rename files (``batch_rename``), ZIP & archives
+(``archive_manager``), Compare (``folder_compare``), File inspector (``file_inspector``), Find files (``find_files``)
+and Split & join (``file_split_join``). The four of those that were already catalogued live in ``engine_comms``.
+
+Every other ID below is a search entry only: the app hides it from browsing and opens the merged tool in the matching
+mode or chip, so old names, keywords, favourites and recents keep working. They add no engine. Development-only: none of
+these IDs appear in ``release-profile.json``. In the private beta the app treats ``file_inspector`` as allowed when the
+released ``file_hash`` or ``file_type`` tool is, because it replaces them.
 """
 
 TOOLS = [
+    {"id": "file_inspector", "name": "File inspector", "category": "File Utilities", "tab": "workspace", "desc": "Real type, size, dates, permissions and checksums for a file, with a check-against field", "icon": "fa-circle-info"},
+    {"id": "find_files", "name": "Find files", "category": "File Utilities", "tab": "workspace", "desc": "In one folder: files not opened for a while, empty files and folders, broken links, wrong extensions. Review only", "icon": "fa-magnifying-glass"},
     {"id": "zip_create", "name": "Create ZIP", "category": "File Utilities", "tab": "workspace", "desc": "Pack selected files and folders into a new ZIP. Originals stay unchanged", "icon": "fa-file-zipper"},
     {"id": "zip_extract", "name": "Extract ZIP", "category": "File Utilities", "tab": "workspace", "desc": "Extract selected entries from a ZIP or supported archive into a new folder. The archive is not changed", "icon": "fa-file-zipper"},
     {"id": "archive_inspector", "name": "Archive inspector", "category": "File Utilities", "tab": "workspace", "desc": "Browse the contents and sizes of a supported archive without extracting it", "icon": "fa-file-zipper"},
@@ -19,6 +26,13 @@ TOOLS = [
 ]
 
 KEYWORDS = {
+    "file_inspector": ["inspect file", "file info", "file information", "file properties", "file size", "file details", "file type", "detect file type",
+                       "real file type", "extension mismatch", "checksum", "file checksum", "sha256", "sha-256", "sha512", "sha-512", "md5", "file hash",
+                       "file digest", "verify checksum", "compare checksum", "permissions", "file dates", "symlink", "symbolic link",
+                       "photo details", "exif", "photo metadata", "camera info", "gps in photo", "dominant colors", "dominant colours", "photo colors"],
+    "find_files": ["find files", "old files", "files not opened", "files older than", "recent files", "empty files", "zero byte files", "find empty files",
+                   "empty folders", "find empty folders", "empty directories", "broken links", "dangling links", "symlinks", "wrong extension", "files by date",
+                   "modified between", "date range files"],
     "zip_create": ["new zip", "pack zip", "zip selected files"],
     "zip_extract": ["unpack zip", "zip extraction", "extract files from zip"],
     "archive_inspector": ["inspect archive", "archive contents", "list archive contents"],

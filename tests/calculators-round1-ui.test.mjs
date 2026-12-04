@@ -16,7 +16,7 @@ const calcSection = html.slice(calcStart, html.indexOf('</section>', calcStart))
 const calcForms = calcSection.split(/(?=<div id="calc-form-)/).slice(1);
 // A button counts toward the Button Limit unless it is an in-text link or the inline Copy link.
 const countsAsButton = tag => !/\bclass="[^"]*\blink\b/.test(tag) && !/data-inline-action/.test(tag);
-const resultActionsTemplate = html.match(/actions\.innerHTML = '([^']*data-export-calculation[^']*)';/)?.[1];
+const resultActionsTemplate = html.match(/: '(<button[^']*data-save-calculation[^']*data-export-calculation[^']*)';/)?.[1];
 
 test('every calculator form keeps at most three buttons: before a result, after a result and after an input change', () => {
   assert.equal(calcForms.length, 24);
@@ -60,8 +60,9 @@ test('warning text does not use a raw Tailwind colour', () => {
   assert.doesNotMatch(sliceSource, /text-amber-700/);
 });
 
-test('the unit converter Swap is an in-text link, so it adds no body button after a result', () => {
-  assert.match(html, /<button type="button" id="unit-swap" class="link"/);
+test('the unit converter has no Swap, Convert or body button: one field lists every unit', () => {
+  assert.doesNotMatch(html, /id="unit-swap"/);
+  assert.match(html, /<button type="button" id="unit-run" data-calc-run class="btn btn-primary hidden">/);
 });
 
 test('innerHTML and outerHTML writes are caught by the source guard, including compound assignment', () => {

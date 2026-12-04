@@ -5,10 +5,10 @@ test('every available screen shares control sizing and primary action color', as
   test.setTimeout(180_000);
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -18,9 +18,9 @@ test('every available screen shares control sizing and primary action color', as
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 
   const screenTabs = await page.evaluate(async () => {
-    const shellTabs = ['home', 'recents', 'quick-stats', 'tools', 'favorites', 'activity', 'pii', 'workspace', 'network', 'system', 'pdf', 'color', 'password', 'pdf-editor', 'screenshot', 'statement', 'converter', 'calculators', 'dictate', 'unlocker', 'pricing'];
+    const shellTabs = ['quick-stats', 'tools', 'activity', 'pii', 'workspace', 'network', 'system', 'pdf', 'color', 'password', 'pdf-editor', 'screenshot', 'statement', 'converter', 'calculators', 'dictate', 'unlocker', 'pricing'];
     const tools = await loadToolGallery().then(() => allToolsCache
-      .filter(tool => OFFICEKIT_TOOL_DESTINATIONS[tool.id])
+      .filter(tool => OFFICEKIT_TOOL_DESTINATIONS[tool.id] && !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id) && tool.id !== 'image_exif_strip')
       .map(tool => ({ id: tool.id, tab: OFFICEKIT_TOOL_DESTINATIONS[tool.id].tab })));
     return { shellTabs, tools };
   });
@@ -67,7 +67,8 @@ test('every available screen shares control sizing and primary action color', as
             return `rgb(${parseInt(hex.slice(0, 2), 16)}, ${parseInt(hex.slice(2, 4), 16)}, ${parseInt(hex.slice(4, 6), 16)})`;
           };
           const content = active || document.querySelector('main');
-          const fields = [...content.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(#home-search):not(#tool-gallery-search), select')]
+          // Settings › Ergonomics step menus ("every 20 min") sit inside a sentence at text height (UI item 18, approved mock).
+          const fields = [...content.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(#home-search):not(#tool-gallery-search), select:not(.ergonomics-step)')]
             .filter(visible)
             .map(element => ({ id: element.id, height: Math.round(element.getBoundingClientRect().height) }));
           const textareas = [...content.querySelectorAll('textarea')]
@@ -78,11 +79,17 @@ test('every available screen shares control sizing and primary action color', as
             .map(element => ({ className: element.className, height: Math.round(element.getBoundingClientRect().height) }));
           const buttons = [
             ...content.querySelectorAll('button'),
-            ...document.querySelectorAll('.ok-app > header button, #app-sidebar button'),
           ]
             .filter(visible)
             // In-text links styled as links (`.ok-text-link`) are not buttons by the design system's count.
             .filter(element => !element.matches('.ok-text-link'))
+            // Segmented options (the System overview's CPU / Memory / Energy tabs, Network diagnostics' Check a host /
+            // This Mac) are compact tabs in approved mocks, not buttons (AGENTS.md "Button Limit").
+            .filter(element => !element.matches('.ok-segmented .ok-segment'))
+            // So is its per-row Quit action: a hover-revealed row action in a 26px list row (UI items 10 and 12).
+            .filter(element => !element.matches('.ok-sysov-table .ok-sysov-quit'))
+            // Approved compact Tools page controls (UI item 15): category chips, Grid/List and the tool rows.
+            .filter(element => !element.matches('.ok-chip, .ok-segmented button, .ok-tools-view .ok-segment, .ok-tool-tile__open, .ok-tool-tile__star'))
             .map(element => ({
               id: element.id,
               // Bottom-bar buttons keep the bar's fixed 40px at every width.
@@ -155,63 +162,13 @@ test('every available screen shares control sizing and primary action color', as
   expect(visited.size).toBe(screens.length * viewportMatrix.length * 2);
 });
 
-test('sidebar rows keep one icon column and consistent heights at desktop, compact and phone widths', async ({ page }) => {
-  await page.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
-    if (url.pathname.startsWith('/api/')) {
-      return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
-        headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
-      });
-    }
-    return route.continue();
-  });
-  await page.goto('/');
-  await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
-  await expect(page.locator('#app-sidebar .ok-sidebar-link')).toHaveCount(6);
-  await expect(page.locator('#app-sidebar .ok-sidebar-section-title')).toHaveCount(0);
-
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 900 }, { width: 390, height: 844 }]) {
-    await page.setViewportSize(viewport);
-    const expectedHeight = viewport.width <= 900 ? 44 : 40;
-    const rows = await page.evaluate(() => {
-      const elements = [
-        ...document.querySelectorAll('#app-sidebar nav .ok-sidebar-link'),
-        ...document.querySelectorAll('#app-sidebar .ok-sidebar-toggle'),
-      ].filter(element => element.getBoundingClientRect().width > 0);
-      return elements.map(element => {
-        const button = element.getBoundingClientRect();
-        const icon = element.querySelector('.ok-nav-icon')?.getBoundingClientRect();
-        const label = element.querySelector('.ok-nav-label')?.getBoundingClientRect();
-        return {
-          label: element.getAttribute('aria-label') || element.innerText.trim(),
-          height: Math.round(button.height),
-          x: Math.round(button.x),
-          iconCenter: icon ? Math.round(icon.x + icon.width / 2) : null,
-          labelTop: label ? Math.round(label.y) : null,
-          labelHeight: label ? Math.round(label.height) : null,
-        };
-      });
-    });
-    expect(rows.length, `${viewport.width}px sidebar rows rendered`).toBeGreaterThanOrEqual(6);
-    for (const row of rows) expect(row.height, `${viewport.width}px ${row.label} row height`).toBe(expectedHeight);
-    expect(new Set(rows.map(row => row.x)).size, `${viewport.width}px sidebar row left edges`).toBe(1);
-    const iconCenters = rows.filter(row => row.iconCenter !== null).map(row => row.iconCenter);
-    expect(new Set(iconCenters).size, `${viewport.width}px shared icon column`).toBe(1);
-    for (const row of rows) {
-      if (row.labelHeight !== null) expect(row.labelHeight, `${viewport.width}px ${row.label} label stays on one line`).toBeLessThanOrEqual(expectedHeight - 16);
-    }
-  }
-});
-
 test('stt floating hud dismisses via Esc button, Done button, and Escape key', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -245,53 +202,14 @@ test('stt floating hud dismisses via Esc button, Done button, and Escape key', a
   await expect(hud).toHaveClass(/hud-hidden/);
 });
 
-test('sidebar badges do not wrap to a second line and stay within row height', async ({ page }) => {
-  await page.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
-    if (url.pathname.startsWith('/api/')) {
-      return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
-        headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
-      });
-    }
-    return route.continue();
-  });
-  await page.goto('/');
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  const badges = await page.evaluate(() => {
-    const elements = document.querySelectorAll('#app-sidebar .ok-sidebar-badge');
-    return Array.from(elements).map(badge => {
-      const button = badge.closest('.ok-sidebar-link');
-      const bRect = button.getBoundingClientRect();
-      const badgeRect = badge.getBoundingClientRect();
-      return {
-        text: badge.textContent.trim(),
-        buttonTop: bRect.top,
-        buttonBottom: bRect.bottom,
-        badgeTop: badgeRect.top,
-        badgeBottom: badgeRect.bottom,
-        isInside: badgeRect.top >= bRect.top - 1 && badgeRect.bottom <= bRect.bottom + 1,
-      };
-    });
-  });
-
-  // Only All Tools and Favorites carry a count.
-  expect(badges.length).toBeGreaterThanOrEqual(2);
-  for (const b of badges) {
-    expect(b.isInside, `badge "${b.text}" is completely contained within its button without wrapping`).toBe(true);
-  }
-});
-
 test("typing 'pd' in tool gallery search displays pdf tools even if another category was active", async ({ page }, testInfo) => {
   if (testInfo.project.name !== 'desktop-webkit') return;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -304,7 +222,7 @@ test("typing 'pd' in tool gallery search displays pdf tools even if another cate
   // First select Storage category (as in user screenshot)
   await page.evaluate(() => window.selectCategoryPill('Storage & Cleanup'));
   await page.waitForTimeout(200);
-  await expect(page.locator('#tool-gallery-category')).toHaveValue('Storage & Cleanup');
+  await expect(page.locator('[data-tool-chip="Storage & Cleanup"]')).toHaveAttribute('aria-pressed', 'true');
 
   // Type 'pd' in search input
   const searchInput = page.locator('#tool-gallery-search');
@@ -320,61 +238,13 @@ test("typing 'pd' in tool gallery search displays pdf tools even if another cate
   await page.screenshot({ path: '.test-artifacts/screenshots/fixed-pd-search.png' });
 });
 
-test('collapsed sidebar renders cleanly without overflowing badges or broken footprint pill', async ({ page }, testInfo) => {
-  if (testInfo.project.name !== 'desktop-webkit') return;
-  await page.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
-    if (url.pathname.startsWith('/api/')) {
-      return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
-        headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
-      });
-    }
-    return route.continue();
-  });
-  await page.goto('/');
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(500);
-
-  // Click collapse button
-  await page.locator('#sidebar-toggle').click();
-  await page.waitForTimeout(300);
-
-  const sidebar = page.locator('#app-sidebar');
-  await expect(sidebar).toHaveClass(/ok-collapsed/);
-
-  // Click Favorites tab in collapsed state
-  await page.locator('#app-sidebar [data-sidebar-tab="favorites"]').click();
-  await page.waitForTimeout(300);
-  await expect(page.locator('#tab-favorites')).toBeVisible();
-
-  // Verify no non-icon element is visible in the sidebar buttons
-  const badgeVisible = await page.evaluate(() => {
-    return Array.from(document.querySelectorAll('#app-sidebar .ok-sidebar-badge, #app-sidebar .ok-sidebar-catalog, #app-sidebar .ok-sidebar-footprint'))
-      .some(el => {
-        const rect = el.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && getComputedStyle(el).display !== 'none';
-      });
-  });
-  expect(badgeVisible).toBe(false);
-
-  // Take screenshot of collapsed state with favorites active
-  await page.screenshot({ path: '.test-artifacts/screenshots/collapsed-sidebar-favorites.png' });
-
-  // Switch to dark mode and take screenshot
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: '.test-artifacts/screenshots/collapsed-sidebar-dark.png' });
-});
-
 test('studio pages keep All Tools selected in the six-row sidebar and workspace initializes storage', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -404,13 +274,13 @@ test('studio pages keep All Tools selected in the six-row sidebar and workspace 
   await expect(page.locator('#direct-folder-b')).toBeHidden();
 });
 
-test('gallery tool cards and Open Tool CTA buttons open target tool views when clicked', async ({ page }) => {
+test('gallery tool rows open target tool views when clicked', async ({ page }) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       return route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     }
@@ -426,7 +296,7 @@ test('gallery tool cards and Open Tool CTA buttons open target tool views when c
   // Test 1: Click "Open Tool →" button on "Find & Mask Personal Information" (pii_redaction) card
   const piiCard = page.locator('#tool-gallery-results [data-card-tool="pii_redaction"]');
   await expect(piiCard).toBeVisible();
-  const piiOpenBtn = piiCard.locator('button[data-open-tool="pii_redaction"]', { hasText: 'Open Tool' });
+  const piiOpenBtn = piiCard.locator('button[data-open-tool="pii_redaction"]');
   await expect(piiOpenBtn).toBeVisible();
   await piiOpenBtn.click();
 

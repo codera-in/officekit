@@ -2,6 +2,10 @@
 (function (global) {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';
+  // Curved-arrow history icons, 20 px, drawn in the current text colour (UI item 7).
+  const HISTORY_SVG = paths => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+  const UNDO_SVG = HISTORY_SVG('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>');
+  const REDO_SVG = HISTORY_SVG('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>');
   const limit = (value, min, max) => Math.min(max, Math.max(min, Number(value) || min));
   function pointInPage(clientX, clientY, rect, geometry) {
     const u = limit((clientX - rect.left) / rect.width, 0, 1);
@@ -108,9 +112,9 @@
     const compactTool=select('Tool',[...TOOLS.annotate.filter(([key])=>key!=='shapes'),...SHAPES,...TOOLS.edit,...TOOLS.sign].map(([key,label])=>[key,label]),compactControls);
     compactTool.onchange=()=>setTool(compactTool.value);
     const historyGroup=node('div',undefined,'ok-pdf-history');toolbar.append(historyGroup);
-    const historyButton=(label,icon,title,action)=>{const b=button('',action,historyGroup);const glyph=node('i',undefined,`fa-solid ${icon}`);glyph.setAttribute('aria-hidden','true');b.append(glyph);b.setAttribute('aria-label',label);b.title=title;return b;};
-    ui.undo=historyButton('Undo','fa-rotate-left','Undo (⌘Z)',()=>history(-1));
-    ui.redo=historyButton('Redo','fa-rotate-right','Redo (⇧⌘Z)',()=>history(1));
+    const historyButton=(label,icon,title,action)=>{const b=button('',action,historyGroup);b.insertAdjacentHTML('beforeend',icon==='undo'?UNDO_SVG:REDO_SVG);b.classList.add('ok-history-button');b.setAttribute('aria-label',label);b.title=title;return b;};
+    ui.undo=historyButton('Undo','undo','Undo (⌘Z)',()=>history(-1));
+    ui.redo=historyButton('Redo','redo','Redo (⇧⌘Z)',()=>history(1));
 
     // Work area: page list, the page, and the settings panel. With no PDF open it holds the drop zone.
     const layoutNode=node('div',undefined,'ok-pdf-layout');root.append(layoutNode);ui.layout=layoutNode;
@@ -282,7 +286,7 @@
     async function cancel(){if(!state.job)return;await json(`/api/pdf-workspace-jobs/${encodeURIComponent(state.job)}/cancellations`,{});status('Cancellation requested.');}
     // Cancel works while another action holds the editor busy, so it bypasses run().
     ui.cancel.onclick=()=>cancel().catch(error=>status(error.message,true));
-    async function download(ref){const response=await request(`/api/pdf-workspace-artifacts/${encodeURIComponent(ref)}`,undefined,'GET');const blob=await response.blob();if(options.saveArtifact){const saved=await options.saveArtifact(blob,'edited.pdf');status(!saved?'Save cancelled.':'PDF saved.');return;}const url=URL.createObjectURL(blob);state.urls.add(url);const link=node('a');link.href=url;link.download='edited.pdf';root.append(link);link.click();link.remove();status('Download started.');}
+    async function download(ref){const response=await request(`/api/pdf-workspace-artifacts/${encodeURIComponent(ref)}`,undefined,'GET');const blob=await response.blob();if(options.saveArtifact){const saved=await options.saveArtifact(blob,'edited.pdf');if(!saved){status('Save cancelled.');return;}if(globalThis.OfficeKitResultState)globalThis.OfficeKitResultState.flashSaved(ui.status);else status('Saved ✓');return;}const url=URL.createObjectURL(blob);state.urls.add(url);const link=node('a');link.href=url;link.download='edited.pdf';root.append(link);link.click();link.remove();status('Download started.');}
     async function exportPdf(){if(state.artifact){await download(state.artifact);return;}status('Preparing PDF…');const job=await poll(await json(`${base()}/exports`,{revision:state.revision}));if(!job.result_ref)throw Error('No completed PDF was returned.');state.artifact=job.result_ref;state.signedVerification=null;await download(job.result_ref);}
     function signPanel(){state.provider=null;ui.inspector.append(node('h2','Sign with certificate'));const kind=select('Certificate source',[['pkcs12','Certificate file (.p12 / .pfx)'],['pkcs11','USB DSC token']],ui.inspector);const certificateFile=input('Certificate file','file',undefined,ui.inspector);certificateFile.accept='.p12,.pfx';let certificateSelection=null;const chosen=node('p','','ok-pdf-muted');const certificateButton=link('Choose certificate…',async()=>{certificateSelection=await options.chooseCertificate();if(certificateSelection){chosen.textContent=`${certificateSelection.name||'Certificate selected'} · `;chosen.append(certificateButton);certificateButton.textContent='Choose another…';}},chosen);ui.inspector.append(chosen);chosen.hidden=!options.chooseCertificate;certificateFile.parentElement.hidden=!!options.chooseCertificate;const secret=input('Certificate password / token PIN','password','',ui.inspector);secret.autocomplete='off';secret.maxLength=1024;const certs=select('Certificate',[['','Read certificates first']],ui.inspector);const detail=node('p',undefined,'ok-pdf-muted');ui.inspector.append(detail);
       kind.onchange=()=>{certificateFile.parentElement.hidden=kind.value==='pkcs11'||!!options.chooseCertificate;chosen.hidden=kind.value==='pkcs11'||!options.chooseCertificate;state.provider=null;secret.value='';detail.textContent=kind.value==='pkcs11'?'Select installed compatible token middleware through the native picker. Your private key stays on the token.':'';update();};

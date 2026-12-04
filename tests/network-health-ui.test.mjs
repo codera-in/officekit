@@ -133,35 +133,31 @@ test('opening the Network drawer starts the check unless one finished in the las
   assert.match(js, /networkCheckAuto: !officekitNetworkCheckBusy && Date\.now\(\) - officekitNetworkCheckedAt > OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS/);
   assert.match(js, /officekitNetworkCheckedAt = Date\.now\(\)/);
   assert.match(swift, /model\.networkCheckAuto, !model\.networkCheckBusy[\s\S]*?networkCheckCallback\?\(\)/);
-  assert.match(swift, /"Run again"/);
 });
 
-test('the Network footer lines up Run again and Network settings, with the speed test as a plain link below', () => {
-  assert.match(swift, /let pair = NSView\(\)[\s\S]*?for button in \[primary, settings\][\s\S]*?primary\.widthAnchor\.constraint\(equalTo: settings\.widthAnchor\)\.isActive = true/);
-  assert.match(swift, /speedTest\.isBordered = false/);
-  assert.match(swift, /if let speedTestLink, activeQuitRow == nil \{ footerButtons\.append\(speedTestLink\) \}/);
-  assert.match(swift, /settings\.setAccessibilityLabel\(settingsTitle\)/);
+test('Run again and Network settings are footer links: Check again, Settings, then Activity Monitor on the right', () => {
+  const footer = extract(swift, /private func footerView\(_ model: MenuDrawerModel\) -> NSView \{[\s\S]*?\n    \}\n/, 'footer builder');
+  assert.match(footer, /menuDrawerFooterLinks\(networkCheck: model\.networkCheckAction, networkBusy: model\.networkCheckBusy,/);
+  assert.match(footer, /if link == \.activityMonitor, links\.count > 1 \{ views\.append\(DrawerSpacer\(\)\) \}/);
+  const link = extract(swift, /private func linkButton\([\s\S]*?\n    \}\n/, 'link builder');
+  assert.match(link, /case \.checkNetwork:\s*action = #selector\(runNetworkCheck\(_:\)\)/);
+  assert.match(link, /case \.settings\(let pane\):\s*action = #selector\(openSettingsPane\(_:\)\)\s*identifier = pane\s*accessibility = menuDrawerSettingsPanes\[pane\]\?\.title/);
+  assert.match(link, /button\.isEnabled = !\(link == \.checkNetwork\("Checking…"\)\)/, 'a running check cannot be started twice');
 });
 
 test('diagnostics live in the native Mac popover, not the app header', () => {
   assert.doesNotMatch(html, /officekit-network-popover|officekit-network-trigger/);
   assert.match(js, /action === 'network-check'/);
   assert.match(js, /networkHealth: officekitMenuNetworkHealth, networkCheck: true/);
-  assert.match(swift, /Cloudflare Speed Test/);
   assert.match(swift, /openNetworkCheck|runNetworkCheck/);
-  assert.match(swift, /lineChart: model\.id == "net"/);
-  const networkButton = extract(swift, /let primary = PointerButton\([\s\S]*?\n            \)/, 'network primary button wiring');
-  assert.match(networkButton, /target: self/);
-  assert.match(networkButton, /action: model\.networkCheckAction \? #selector\(runNetworkCheck\(_:\)\)/);
+  assert.match(swift, /if model\.networkCheckAction \{\s*networkHealthViews\(model\)\.forEach/);
+  const linkButton = extract(swift, /let button = PointerButton\(title: menuDrawerLinkTitle\(link\), target: self, action: action\)/, 'network link wiring');
+  assert.ok(linkButton);
   const networkAction = extract(swift, /@objc private func runNetworkCheck\(_ sender: NSButton\) \{[\s\S]*?\n    \}/, 'native check action');
   assert.match(networkAction, /networkCheckCallback\?\(\)/);
   const swiftCallbackSetter = extract(swift, /@_cdecl\("officekit_drawers_set_network_check_callback"\)[\s\S]*?\n\}/, 'native callback setter');
   assert.match(swiftCallbackSetter, /MenuDrawerController\.shared\.networkCheckCallback = callback/);
-  assert.match(swift, /primary\.refusesFirstResponder = !model\.networkCheckAction/);
-  assert.match(swift, /primary\.focusRingType = model\.networkCheckAction \? \.default : \.none/);
-  assert.match(swift, /speedTest\.refusesFirstResponder = false/);
-  assert.match(swift, /setAccessibilityLabel\("Open Cloudflare Speed Test in your browser"\)/);
-  assert.match(swift, /settings\.refusesFirstResponder = false/);
+  assert.match(swift, /button\.refusesFirstResponder = false\s*button\.focusRingType = \.default/, 'footer links take keyboard focus');
   assert.match(rust, /fn drawer_network_check_event\(\)[\s\S]*?json!\(\{"action":"network-check"\}\)/);
   assert.match(rust, /fn officekit_drawers_set_network_check_callback\(callback: extern "C" fn\(\)\)/);
   assert.match(swift, /@_cdecl\("officekit_drawers_set_network_check_callback"\)/);

@@ -20,7 +20,9 @@ test('PDF Password Remover suppresses bug reporting for a rejected password in s
     assert.equal(context.wrongPassword, false, `${label} keeps a correctable password error local`);
     assert.equal(context.serverFailure, true, `${label} still reports unexpected unlock failures`);
     assert.equal(context.protectFailure, true, `${label} does not change protector failures`);
-    assert.match(html, /setPdfWorkbenchStatus\(message, true, pdfFailureShouldReport\(activePdfTool, message\)\)/);
+    assert.match(html, /setPdfWorkbenchStatus\(message, true, pdfFailureShouldReport\(tool, message\)\)/);
+    // A wrong password never reaches the error path: it is shown inline under the field (approved result states).
+    assert.match(html, /if \(tool === 'unlock' && message\.startsWith\('Incorrect password\.'\)\) showPdfUnlockWrongPassword\(\);/);
     assert.match(html, /if \(isError && !reportBug\) status\.setAttribute\('data-officekit-no-bug-report', ''\)/);
   }
 });

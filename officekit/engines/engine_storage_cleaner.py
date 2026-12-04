@@ -25,13 +25,205 @@ from typing import Literal
 from types import SimpleNamespace
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+import hashlib
+from collections import defaultdict
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator
 from officekit.engines.engine_file_selections import checked_path, identity, open_parent, exclusive_rename
 from officekit.engines.engine_trash_ledger import TrashLedger
 
 
 LOCAL_DISK_FILESYSTEMS = {'apfs', 'hfs', 'msdos', 'exfat', 'ntfs', 'ufsd', 'udf'}
 MACOS_DATA_VOLUME = '/System/Volumes/Data'
+
+# File candidates from the traversal, plus duplicate copies, similar photos and tool caches.
+MAX_FILE_CANDIDATES = 2000
+DUPLICATE_MIN_BYTES = 1024 * 1024
+DUPLICATE_POOL_LIMIT = 50_000
+DUPLICATE_SET_LIMIT = 300
+DUPLICATE_SET_MEMBERS = 10
+DUPLICATE_HEAD_BYTES = 64 * 1024
+SIMILAR_FILE_LIMIT = 300
+SIMILAR_SET_LIMIT = 100
+SIMILAR_MIN_SECONDS = 20
+# Share of the scan time spent walking folders when duplicates and photos are also checked.
+TRAVERSAL_SHARE = 0.7
+MAX_CANDIDATES = MAX_FILE_CANDIDATES + DUPLICATE_SET_LIMIT * DUPLICATE_SET_MEMBERS + 500 + 6
+STATE_VERSION = 1
+STATE_MAX_BYTES = 64 * 1024 * 1024
+IMAGE_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.tif', '.tiff', '.bmp', '.gif'})
+# Package folders that hold app or library data. Their contents are never offered as duplicates or similar photos.
+BUNDLE_SUFFIXES = ('.app', '.photoslibrary', '.photolibrary', '.aplibrary', '.migratedphotolibrary', '.musiclibrary',
+                   '.tvlibrary', '.fcpbundle', '.logicx', '.band', '.framework', '.bundle', '.xcodeproj', '.xcworkspace',
+                   '.imovielibrary', '.lrdata', '.lrcat-data')
+PERSONAL_FOLDERS = ('Desktop', 'Documents', 'Downloads', 'Pictures', 'Movies', 'Music')
+PHOTO_FOLDERS = ('Pictures', 'Desktop', 'Downloads')
+# Home-relative cache folders, in match order: (prefix, group, unit). A None unit means the next path part.
+GROUP_RULES = (
+    ('Library/Developer/Xcode/DerivedData/', 'xcode', None),
+    ('.npm/', 'package-caches', 'npm'),
+    ('.cache/pip/', 'package-caches', 'pip'), ('Library/Caches/pip/', 'package-caches', 'pip'),
+    ('.cache/uv/', 'package-caches', 'uv'), ('Library/Caches/uv/', 'package-caches', 'uv'),
+    ('.cache/yarn/', 'package-caches', 'Yarn'), ('.yarn/cache/', 'package-caches', 'Yarn'),
+    ('Library/Caches/Yarn/', 'package-caches', 'Yarn'),
+    ('.local/share/pnpm/', 'package-caches', 'pnpm'), ('Library/Caches/pnpm/', 'package-caches', 'pnpm'),
+    ('.gradle/', 'package-caches', 'Gradle'), ('.m2/', 'package-caches', 'Maven'), ('.cargo/', 'package-caches', 'Cargo'),
+    ('Library/Caches/Homebrew/', 'package-caches', 'Homebrew'), ('Library/Caches/CocoaPods/', 'package-caches', 'CocoaPods'),
+    ('Library/Caches/', 'app-caches', None),
+)
+GENERATED_FOLDERS = ('node_modules', '.next', '.nuxt', 'target', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache')
+
+
+def candidate_group(path, home, reason, method, category):
+    """The results group a cleanup candidate belongs to, and its unit (the row it is reviewed under)."""
+    if method == 'tool':
+        return 'package-caches', 'tool'
+    if category in {'downloads', 'duplicates', 'similar'}:
+        return category, os.path.basename(path)
+    relative = path[len(home) + 1:] if path.startswith(home + os.sep) else path.lstrip(os.sep)
+    if reason.endswith(('cache/history file', 'cache/session file')):
+        return 'assistant', reason.split(' ', 1)[0]
+    if reason == 'Generated project file':
+        parts = Path(relative).parts
+        for index, part in enumerate(parts[:-1]):
+            if part in GENERATED_FOLDERS:
+                return 'build', parts[index - 1] if index else part
+        return 'build', parts[0] if parts else 'project'
+    for prefix, group, unit in GROUP_RULES:
+        if relative.startswith(prefix):
+            if unit is None:
+                rest = Path(relative[len(prefix):]).parts
+                unit = rest[0] if len(rest) > 1 else prefix.rstrip('/').rsplit('/', 1)[-1]
+            return group, unit
+    parts = Path(relative).parts
+    return 'app-caches', (parts[1] if len(parts) > 2 and parts[0].startswith('.') else parts[0] if parts else 'cache')
+
+
+def personal_file(path, root, skip_library=True):
+    """True for a file the person made or saved under root: not hidden, not app data, not inside a library or bundle."""
+    if not path.startswith(root.rstrip(os.sep) + os.sep):
+        return False
+    parts = Path(path[len(root.rstrip(os.sep)) + 1:]).parts
+    if not parts or parts[-1].startswith('.'):
+        return False
+    if skip_library and parts[0] == 'Library':
+        return False
+    return not any(part.startswith('.') or part.lower().endswith(BUNDLE_SUFFIXES) or part in GENERATED_FOLDERS
+                   for part in parts[:-1])
+
+
+def _file_digest(path, expected, limit, deadline, clock):
+    """SHA-256 of a regular file (or its first `limit` bytes), or None if it changed, failed or time ran out."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    except OSError:
+        return None
+    try:
+        value = os.fstat(descriptor)
+        if not stat.S_ISREG(value.st_mode) or identity(value)[:4] != identity(expected)[:4]:
+            return None
+        digest = hashlib.sha256()
+        remaining = value.st_size if limit is None else min(limit, value.st_size)
+        while remaining > 0:
+            if clock() >= deadline:
+                return None
+            chunk = os.read(descriptor, min(1024 * 1024, remaining))
+            if not chunk:
+                return None
+            digest.update(chunk)
+            remaining -= len(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+
+
+def find_duplicate_sets(files, deadline, clock=time.monotonic, max_sets=DUPLICATE_SET_LIMIT):
+    """Exact copies, confirmed by a full-content SHA-256 after a size and first-64 KB pass.
+
+    `files` is a list of (path, stat). Largest sizes are checked first; anything not reached before
+    the deadline is left for the next check. Returns [(digest, [(path, stat), ...]), ...]."""
+    by_size = defaultdict(list)
+    for path, value in files:
+        by_size[value.st_size].append((path, value))
+    sets = []
+    for size in sorted(by_size, reverse=True):
+        group = by_size[size]
+        if len(group) < 2:
+            continue
+        if clock() >= deadline:
+            break
+        heads = defaultdict(list)
+        for path, value in group:
+            digest = _file_digest(path, value, DUPLICATE_HEAD_BYTES, deadline, clock)
+            if digest is not None:
+                heads[digest].append((path, value))
+        for head, same_head in heads.items():
+            if len(same_head) < 2:
+                continue
+            full = defaultdict(list)
+            for path, value in same_head:
+                digest = head if size <= DUPLICATE_HEAD_BYTES else _file_digest(path, value, None, deadline, clock)
+                if digest is not None:
+                    full[digest].append((path, value))
+            for digest, members in full.items():
+                if len(members) >= 2:
+                    sets.append((digest, sorted(members, key=lambda item: item[0])[:DUPLICATE_SET_MEMBERS]))
+                    if len(sets) >= max_sets:
+                        return sets
+    return sets
+
+
+def keep_oldest(members):
+    """The copy kept by default: the oldest (creation date, then modification date, then path)."""
+    return min(members, key=lambda item: (getattr(item[1], 'st_birthtime', None) or item[1].st_mtime, item[1].st_mtime, item[0]))
+
+
+def image_sharpness(path):
+    """Edge variance of a small greyscale copy: higher is sharper. 0 when the image cannot be read."""
+    try:
+        from PIL import Image, ImageFilter, ImageOps, ImageStat
+        with Image.open(path) as source:
+            if source.width * source.height > 80_000_000:
+                return 0.0
+            source.draft('L', (512, 512))
+            image = ImageOps.exif_transpose(source).convert('L')
+            image.thumbnail((512, 512))
+            return float(ImageStat.Stat(image.filter(ImageFilter.FIND_EDGES)).var[0])
+    except Exception:
+        return 0.0
+
+
+def find_similar_sets(files, root, threshold=8):
+    """Groups of visually similar photos (bursts and near-copies) among the most recent images under root."""
+    from officekit.engines.engine_similar_images import SimilarImageDependencyError, SimilarImageEngine
+    recent = sorted(files, key=lambda item: -item[1].st_mtime)[:SIMILAR_FILE_LIMIT]
+    by_name = {}
+    for path, value in recent:
+        by_name[os.path.relpath(path, root)] = (path, value)
+    try:
+        report = SimilarImageEngine.scan_files([(name, item[0]) for name, item in by_name.items()], threshold=threshold)
+    except (SimilarImageDependencyError, ValueError):
+        return []
+    groups = []
+    for group in report.get('groups', [])[:SIMILAR_SET_LIMIT]:
+        members = [by_name[name] for name in group.get('files', []) if name in by_name]
+        if len(members) >= 2:
+            groups.append(members[:12])
+    return groups
+
+
+def _set_thread_qos(background):
+    """macOS background QoS for an automatic check; user-initiated for one the person started."""
+    if sys.platform != 'darwin':
+        return
+    try:
+        function = ctypes.CDLL(None).pthread_set_qos_class_self_np
+        function.argtypes = [ctypes.c_uint, ctypes.c_int]
+        function(0x09 if background else 0x19, 0)
+    except (OSError, AttributeError):
+        pass
 
 
 def apfs_container_of(mount):
@@ -67,15 +259,56 @@ def darwin_scan_roots(partitions, container_of):
     return roots
 
 
+def _absolute_folder(value):
+    """A normalised absolute folder path, or ValueError. Only the native shell sends these."""
+    if '\x00' in value or not os.path.isabs(value) or os.path.normpath(value) != value or value == os.sep:
+        raise ValueError('Folder must be a normalised absolute path')
+    return value
+
+
 class ScanRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     olderThanDays: StrictInt = Field(default=90, ge=1, le=3650)
+    # Scope, skipped folders and the one-folder check come from the native shell's own settings
+    # and folder picker; the web layer never supplies a path.
+    scope: Literal['system', 'home'] = 'system'
+    skipFolders: list[StrictStr] = Field(default_factory=list, max_length=32)
+    folder: StrictStr | None = Field(default=None, min_length=2, max_length=4096)
+    background: StrictBool = False
+
+    @field_validator('skipFolders')
+    @classmethod
+    def _skip_folders(cls, value):
+        if any(len(item) > 4096 for item in value):
+            raise ValueError('Folder path is too long')
+        return [_absolute_folder(item) for item in value]
+
+    @field_validator('folder')
+    @classmethod
+    def _folder(cls, value):
+        return None if value is None else _absolute_folder(value)
 
 
 class PlanRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     scanId: StrictStr = Field(min_length=1, max_length=64)
     candidateIds: list[StrictStr] = Field(min_length=1, max_length=200)
+
+
+class RevealRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    candidateId: StrictStr = Field(min_length=1, max_length=64)
+
+
+class LastCopyError(ValueError):
+    """A cleanup would remove every copy in a duplicate or similar-photo set."""
+
+
+StorageGroup = Literal['xcode', 'app-caches', 'package-caches', 'assistant', 'build',
+                       'downloads', 'duplicates', 'similar']
+# Safe groups rebuild themselves and are pre-selected; the rest are the person's own files.
+SAFE_GROUPS = frozenset({'xcode', 'app-caches', 'package-caches', 'assistant', 'build'})
+YOUR_FILES_GROUPS = frozenset({'downloads', 'duplicates', 'similar'})
 
 
 class StorageCandidate(BaseModel):
@@ -90,6 +323,12 @@ class StorageCandidate(BaseModel):
     eligible: bool
     reason: str
     impact: str
+    group: StorageGroup
+    safe: bool
+    unit: str = Field(max_length=256)
+    setId: str | None = Field(default=None, max_length=64)
+    keep: bool = False
+    best: bool = False
 
 
 class StorageCategory(BaseModel):
@@ -158,11 +397,11 @@ class StorageLargestEntry(BaseModel):
 
 
 class StorageReport(BaseModel):
-    scope: Literal['system']
+    scope: Literal['system', 'home', 'folder']
     volumes: list[StorageVolume] = Field(max_length=256)
     categories: list[StorageCategory] = Field(max_length=7)
     logicalBytes: int = Field(ge=0)
-    candidates: list[StorageCandidate] = Field(max_length=2006)
+    candidates: list[StorageCandidate] = Field(max_length=MAX_CANDIDATES)
     coverage: list[StorageCoverage] = Field(max_length=256)
     complete: bool
     entriesScanned: int = Field(ge=0)
@@ -171,6 +410,12 @@ class StorageReport(BaseModel):
     limitations: list[str]
     largestFiles: list[StorageLargestEntry] = Field(default_factory=list, max_length=100)
     largestFolders: list[StorageLargestEntry] = Field(default_factory=list, max_length=100)
+
+
+class StorageGroupTally(BaseModel):
+    id: StorageGroup
+    count: int = Field(ge=0)
+    sizeBytes: int = Field(ge=0)
 
 
 class StorageStatus(BaseModel):
@@ -182,6 +427,24 @@ class StorageStatus(BaseModel):
     candidateBytes: int = Field(default=0, ge=0)
     report: StorageReport | None
     error: str | None
+    startedAt: float = Field(allow_inf_nan=False)
+    checkedAt: float | None = Field(default=None, allow_inf_nan=False)
+    groups: list[StorageGroupTally] = Field(default_factory=list, max_length=8)
+
+
+class StorageSummary(BaseModel):
+    """Amounts only (never names or paths): what the menu-bar check needs to decide on a notification."""
+    id: str
+    state: Literal['queued', 'running', 'ready', 'cancelled', 'failed']
+    checkedAt: float | None = Field(allow_inf_nan=False)
+    capacityBytes: int = Field(ge=0)
+    freeBytes: int = Field(ge=0)
+    safeBytes: int = Field(ge=0)
+    yourFilesBytes: int = Field(ge=0)
+
+
+class StorageReveal(BaseModel):
+    path: str
 
 
 class StoragePlan(BaseModel):
@@ -247,7 +510,11 @@ ASSISTANT_FOLDERS = {
 
 class StorageCleaner:
     def __init__(self, native_token=None, roots=None, home=None, platform=None, clock=time.time,
-                 max_entries=250000, max_seconds=120, executor=None, ledger=None):
+                 max_entries=250000, max_seconds=120, executor=None, ledger=None, state_path=None):
+        # The last check is kept only when a state path is given (the app's own instance), so the page
+        # can open on it later. It holds amounts and the candidate paths, stays on this Mac and is
+        # replaced by the next check.
+        self.state_path = state_path
         self.native_token = native_token if native_token is not None else os.environ.get('OFFICEKIT_NATIVE_GRANT_TOKEN', '')
         self.home = os.path.abspath(home or str(Path.home()))
         # The Trash ledger lives beside the user's data, under the same home as the Trash it describes.
@@ -290,14 +557,21 @@ class StorageCleaner:
 
     def submit(self, request, credential):
         self.authorize(credential)
+        if request.folder is not None:
+            checked_path(request.folder)
+            if not os.path.isdir(request.folder):
+                raise FileNotFoundError('Folder is unavailable')
         with self.lock:
             now = self.clock()
             self.jobs = {key: job for key, job in self.jobs.items() if now - job['created'] < 1800}
-            if len(self.jobs) >= 8 or any(job['state'] in {'queued', 'running'} for job in self.jobs.values()):
+            if any(job['state'] in {'queued', 'running'} for job in self.jobs.values()):
                 raise RuntimeError('Storage scan queue is full')
+            while len(self.jobs) >= 8:
+                self.jobs.pop(min(self.jobs, key=lambda name: self.jobs[name]['created']))
             key = str(uuid.uuid4())
-            job = {'id': key, 'state': 'queued', 'progress': 0, 'created': now,
-                   'entriesScanned': 0, 'candidateCount': 0, 'candidateBytes': 0,
+            job = {'id': key, 'state': 'queued', 'progress': 0, 'created': now, 'startedAt': now, 'checkedAt': None,
+                   'entriesScanned': 0, 'candidateCount': 0, 'candidateBytes': 0, 'groups': {},
+                   'folder': request.folder is not None,
                    'cancel': threading.Event(), 'candidates': {}, 'report': None, 'error': None}
             self.jobs[key] = job
             job['future'] = self.executor.submit(self._run, job, request)
@@ -315,8 +589,165 @@ class StorageCleaner:
     def status(self, key):
         with self.lock:
             job = self._job(key)
-            return {name: job[name] for name in ('id', 'state', 'progress', 'entriesScanned',
-                                                  'candidateCount', 'candidateBytes', 'report', 'error')}
+            result = {name: job[name] for name in ('id', 'state', 'progress', 'entriesScanned', 'candidateCount',
+                                                    'candidateBytes', 'report', 'error', 'startedAt', 'checkedAt')}
+            result['groups'] = [{'id': group, 'count': count, 'sizeBytes': size}
+                                for group, (count, size) in sorted(job['groups'].items())]
+            return result
+
+    def latest(self):
+        """The check in progress, else the newest finished check (from memory or the saved last result)."""
+        with self.lock:
+            now = self.clock()
+            live = [job for job in self.jobs.values() if now - job['created'] < 1800 and not job['folder']]
+            running = [job for job in live if job['state'] in {'queued', 'running'}]
+            if running:
+                return self.status(max(running, key=lambda job: job['created'])['id'])
+            ready = [job for job in live if job['state'] == 'ready']
+            if ready:
+                return self.status(max(ready, key=lambda job: job['checkedAt'] or 0)['id'])
+            key = self._restore()
+            if key is None:
+                raise FileNotFoundError('No storage check has finished yet')
+            return self.status(key)
+
+    def summary(self, key):
+        """Amounts for the menu-bar check: free space, what can be freed safely, and the person's own files."""
+        status = self.status(key)
+        report = status['report'] if status['state'] == 'ready' else None
+        volume = report['volumes'][0] if report and report['volumes'] else None
+        candidates = [item for item in (report['candidates'] if report else []) if item['eligible']]
+        return {'id': status['id'], 'state': status['state'], 'checkedAt': status['checkedAt'],
+                'capacityBytes': volume['capacityBytes'] if volume else 0,
+                'freeBytes': volume['availableBytes'] if volume else 0,
+                'safeBytes': sum(item['sizeBytes'] for item in candidates if item['safe']),
+                'yourFilesBytes': sum(item['sizeBytes'] for item in candidates
+                                      if item['group'] in YOUR_FILES_GROUPS and not item['keep'])}
+
+    def reveal(self, key, candidate_id, credential):
+        """The location of one scanned item, for Show in Finder. Only items this scan found can be revealed."""
+        self.authorize(credential)
+        with self.lock:
+            entry = self._job(key)['candidates'].get(candidate_id)
+        if entry is None or entry[0]['method'] == 'tool' or not os.path.isabs(entry[0]['path']):
+            raise FileNotFoundError('Scanned item is unavailable')
+        return {'path': entry[0]['path']}
+
+    def thumbnail(self, key, candidate_id):
+        """A small JPEG of one similar photo from this scan, read only if the file is unchanged."""
+        with self.lock:
+            entry = self._job(key)['candidates'].get(candidate_id)
+        if entry is None or entry[0]['group'] != 'similar' or not isinstance(entry[1], tuple):
+            raise FileNotFoundError('Photo is unavailable')
+        path = entry[0]['path']
+        if identity(os.stat(path, follow_symlinks=False)) != entry[1]:
+            raise FileNotFoundError('Photo changed')
+        from io import BytesIO
+        from PIL import Image, ImageOps
+        try:
+            with Image.open(path) as source:
+                if source.width * source.height > 80_000_000:
+                    raise ValueError('Photo is too large to preview')
+                source.draft('RGB', (360, 360))
+                image = ImageOps.exif_transpose(source).convert('RGB')
+                image.thumbnail((360, 360))
+                output = BytesIO()
+                image.save(output, 'JPEG', quality=80)
+                return output.getvalue()
+        except (OSError, Image.DecompressionBombError) as error:
+            raise ValueError('Photo could not be previewed') from error
+
+    def _persist(self, job):
+        """Save a finished whole-Mac check so the page can open on it. Best effort: a failure keeps the old file."""
+        if self.state_path is None or job['folder']:
+            return
+        private = {key: ({'tool': signature['id']} if candidate['method'] == 'tool' else {'identity': list(signature)})
+                   for key, (candidate, signature) in job['candidates'].items()}
+        payload = {'version': STATE_VERSION, 'checkedAt': job['checkedAt'], 'report': job['report'], 'private': private}
+        folder = os.path.dirname(self.state_path)
+        temporary = None
+        try:
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            descriptor, temporary = tempfile.mkstemp(dir=folder, prefix='.storage-last-check-')
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as output:
+                os.fchmod(output.fileno(), 0o600)
+                json.dump(payload, output, separators=(',', ':'))
+            os.replace(temporary, self.state_path)
+            temporary = None
+        except (OSError, TypeError, ValueError):
+            pass
+        finally:
+            if temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+
+    def _restore(self):
+        """Load the saved last check as a new reviewable job. Items that changed or went away are left out."""
+        if self.state_path is None:
+            return None
+        try:
+            with open(self.state_path, 'rb') as source:
+                data = source.read(STATE_MAX_BYTES + 1)
+            if len(data) > STATE_MAX_BYTES:
+                return None
+            payload = json.loads(data)
+            if not isinstance(payload, dict) or payload.get('version') != STATE_VERSION or not isinstance(payload.get('private'), dict):
+                return None
+            checked = payload.get('checkedAt')
+            if isinstance(checked, bool) or not isinstance(checked, (int, float)):
+                return None
+            report = StorageReport.model_validate(payload['report']).model_dump()
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        private = payload['private']
+        candidates, mapping = [], {}
+        for candidate in report['candidates']:
+            marker = private.get(candidate['id'])
+            if not isinstance(marker, dict):
+                continue
+            if candidate['method'] == 'tool':
+                if not isinstance(marker.get('tool'), str):
+                    continue
+                signature = {'restoredTool': marker['tool']}
+            else:
+                saved = marker.get('identity')
+                try:
+                    current = identity(os.stat(candidate['path'], follow_symlinks=False))
+                except (OSError, TypeError, ValueError):
+                    continue
+                if not isinstance(saved, list) or list(current) != saved:
+                    continue
+                if candidate['eligible'] and not candidate['path'].startswith(self.home + os.sep):
+                    continue
+                signature = current
+            candidates.append(candidate)
+            mapping[candidate['id']] = (candidate, signature)
+        # A set with one copy left is no longer a set.
+        members = defaultdict(list)
+        for candidate in candidates:
+            if candidate['setId']:
+                members[candidate['setId']].append(candidate['id'])
+        lonely = {key for ids in members.values() if len(ids) < 2 for key in ids}
+        candidates = [item for item in candidates if item['id'] not in lonely]
+        report['candidates'] = candidates
+        key = str(uuid.uuid4())
+        future = concurrent.futures.Future()
+        future.set_result(None)
+        groups = {}
+        for item in candidates:
+            count, size = groups.get(item['group'], (0, 0))
+            groups[item['group']] = (count + 1, size + item['sizeBytes'])
+        self.jobs[key] = {'id': key, 'state': 'ready', 'progress': 100, 'created': self.clock(), 'startedAt': float(checked),
+                          'checkedAt': float(checked), 'entriesScanned': report['entriesScanned'],
+                          'candidateCount': len(candidates), 'candidateBytes': sum(item['sizeBytes'] for item in candidates),
+                          'groups': groups, 'folder': False, 'cancel': threading.Event(), 'future': future,
+                          'candidates': {item['id']: mapping[item['id']] for item in candidates},
+                          'report': report, 'error': None}
+        while len(self.jobs) > 8:
+            self.jobs.pop(min(self.jobs, key=lambda name: self.jobs[name]['created']))
+        return key
 
     def cancel(self, key):
         with self.lock:
@@ -376,13 +807,35 @@ class StorageCleaner:
 
     def _run(self, job, request):
         job['state'] = 'running'
+        _set_thread_qos(request.background)
         try:
-            job['report'] = self._scan(job, request)
-            job['state'] = 'cancelled' if job['cancel'].is_set() else 'ready'
-            job['progress'] = 100
+            report = self._scan(job, request)
+            with self.lock:
+                job['report'] = report
+                job['state'] = 'cancelled' if job['cancel'].is_set() else 'ready'
+                job['progress'] = 100
+                if job['state'] == 'ready':
+                    job['checkedAt'] = self.clock()
+            if job['state'] == 'ready':
+                self._persist(job)
         except Exception:
             job['state'] = 'failed'
             job['error'] = 'Storage scan could not complete. No files were changed.'
+
+    def _scan_roots(self, request):
+        if request.folder is not None:
+            return [os.path.realpath(request.folder)]
+        if request.scope == 'home':
+            return [self.home]
+        return self._roots()
+
+    def _add_candidate(self, job, candidates, candidate, signature):
+        candidates.append(candidate)
+        job['candidates'][candidate['id']] = (candidate, signature)
+        job['candidateCount'] = len(candidates)
+        job['candidateBytes'] += candidate['sizeBytes']
+        count, size = job['groups'].get(candidate['group'], (0, 0))
+        job['groups'][candidate['group']] = (count + 1, size + candidate['sizeBytes'])
 
     def _scan(self, job, request):
         started = time.monotonic()
@@ -393,7 +846,15 @@ class StorageCleaner:
         truncated = False
         largest_files = []
         folders = {}
-        roots = self._roots()
+        roots = self._scan_roots(request)
+        folder_scope = request.folder is not None
+        scope_root = roots[0] if folder_scope else self.home
+        skipped = {os.path.realpath(path) for path in request.skipFolders} | set(request.skipFolders)
+        extras = scope_root is not None
+        # Duplicates and similar photos share the scan's time limit; the folder walk leaves them a share.
+        walk_seconds = self.max_seconds * (TRAVERSAL_SHARE if extras else 1)
+        duplicate_pool, photo_pool = [], []
+        photo_roots = [scope_root] if folder_scope else [os.path.join(self.home, name) for name in PHOTO_FOLDERS]
         for root in roots:
             try:
                 usage = shutil.disk_usage(root)
@@ -403,12 +864,14 @@ class StorageCleaner:
                 continue
             local = {name: 0 for name in CATEGORIES}
             allocated = {name: 0 for name in CATEGORIES}
-            priority = [path for path in self._cache_roots() + [os.path.join(self.home, 'Downloads')]
-                        if os.path.isdir(path) and os.stat(path).st_dev == root_device]
+            priority = [] if folder_scope else [
+                path for path in self._cache_roots() + [os.path.join(self.home, name) for name in PERSONAL_FOLDERS]
+                if os.path.isdir(path) and os.stat(path).st_dev == root_device
+                and not any(path == skip or path.startswith(skip + os.sep) for skip in skipped)]
             stack = [(root, False)] + [(path, False) for path in priority]
             inaccessible = 0
             while stack:
-                if job['cancel'].is_set() or entries >= self.max_entries or time.monotonic() - started >= self.max_seconds:
+                if job['cancel'].is_set() or entries >= self.max_entries or time.monotonic() - started >= walk_seconds:
                     truncated = True
                     break
                 folder, parent_project = stack.pop()
@@ -434,6 +897,8 @@ class StorageCleaner:
                                 in_downloads = self._display_path(child.path).startswith(os.path.join(self.home, 'Downloads') + os.sep)
                                 if in_downloads and child.name in {'node_modules', 'vendor'}:
                                     continue
+                                if child.path in skipped or self._display_path(child.path) in skipped:
+                                    continue
                                 if child.name not in PROTECTED and child.path not in roots and child.name not in {'proc', 'sys', 'dev'}:
                                     stack.append((child.path, project))
                                 continue
@@ -451,8 +916,17 @@ class StorageCleaner:
                             downloads = self._display_path(child.path).startswith(os.path.join(self.home, 'Downloads') + os.sep)
                             old = value.st_mtime < self.clock() - request.olderThanDays * 86400
                             generated = self._generated(child.path)
-                            if category == 'caches' or (downloads and old) or generated:
-                                if len(candidates) < 2000:
+                            offered = category == 'caches' or (downloads and old) or generated
+                            if not offered and extras and value.st_nlink == 1:
+                                display = self._display_path(child.path)
+                                if (value.st_size >= DUPLICATE_MIN_BYTES and len(duplicate_pool) < DUPLICATE_POOL_LIMIT
+                                        and personal_file(display, scope_root, skip_library=not folder_scope)):
+                                    duplicate_pool.append((child.path, value))
+                                if (Path(child.name).suffix.lower() in IMAGE_EXTENSIONS and len(photo_pool) < DUPLICATE_POOL_LIMIT
+                                        and any(personal_file(display, photo_root, skip_library=False) for photo_root in photo_roots)):
+                                    photo_pool.append((child.path, value))
+                            if offered:
+                                if len(candidates) < MAX_FILE_CANDIDATES:
                                     parts = Path(child.path).parts
                                     claude = any(part in {'.claude', 'claude-cli-nodejs', 'com.anthropic.claudefordesktop', 'com.anthropic.claudefordesktop.ShipIt'} or part.startswith('.claude') for part in parts)
                                     codex = any(part in {'.codex', 'com.openai.codex', 'Codex'} or part.startswith('.codex') for part in parts)
@@ -469,10 +943,7 @@ class StorageCleaner:
                                     else:
                                         reason = 'Cache file'
                                     candidate = self._candidate(child.path, value, 'downloads' if downloads else category, reason)
-                                    candidates.append(candidate)
-                                    job['candidates'][candidate['id']] = (candidate, identity(value))
-                                    job['candidateCount'] = len(candidates)
-                                    job['candidateBytes'] += candidate['sizeBytes']
+                                    self._add_candidate(job, candidates, candidate, identity(value))
                         except OSError:
                             inaccessible += 1
                 except OSError:
@@ -498,16 +969,19 @@ class StorageCleaner:
             coverage.append({'path': root, 'state': 'partial',
                              'reason': 'Scan limit, skipped protected locations or inaccessible files; logical category estimates only.',
                              'inaccessibleCount': inaccessible})
-        tools = self._tools() if not job['cancel'].is_set() and time.monotonic() - started < self.max_seconds else []
+        deadline = started + self.max_seconds
+        if not job['cancel'].is_set():
+            self._extras(job, candidates, duplicate_pool, photo_pool, scope_root, deadline)
+        tools = self._tools() if not folder_scope and not job['cancel'].is_set() and time.monotonic() < deadline else []
         for tool in tools:
             if tool['cleanupSupported']:
                 candidate = {'id': str(uuid.uuid4()), 'name': tool['id'] + ' tool-managed cache', 'path': tool['cachePath'],
                              'category': 'developer', 'sizeBytes': 0, 'modifiedAt': self.clock(), 'createdAt': None,
                              'method': 'tool', 'eligible': True, 'reason': 'Tool-managed permanent cache cleanup; size not measured.',
-                             'impact': tool['impact']}
-                candidates.append(candidate)
-                job['candidates'][candidate['id']] = (candidate, tool)
-        return {'scope': 'system', 'volumes': volumes, 'categories': [{'id': key, 'sizeBytes': size} for key, size in counts.items()],
+                             'impact': tool['impact'], 'group': 'package-caches', 'safe': True, 'unit': tool['id'],
+                             'setId': None, 'keep': False, 'best': False}
+                self._add_candidate(job, candidates, candidate, tool)
+        return {'scope': 'folder' if folder_scope else request.scope, 'volumes': volumes, 'categories': [{'id': key, 'sizeBytes': size} for key, size in counts.items()],
                 'logicalBytes': sum(counts.values()), 'candidates': candidates, 'coverage': coverage,
                 'complete': not truncated and all(item['state'] == 'complete' for item in coverage),
                 'entriesScanned': entries, 'tools': [StorageTool.model_validate(tool).model_dump() for tool in tools],
@@ -518,8 +992,33 @@ class StorageCleaner:
                                 'Protected credentials, virtual environments, Trash and other mounted volumes are not traversed.',
                                 'Only current-user regular files are eligible; active data and files modified within 7 days are protected.',
                                 'At most 2,000 file cleanup candidates are shown per scan; rerun after cleanup to discover additional items.',
+                                'Duplicate files are confirmed by a full-content hash; one copy of each set is always kept. Photos libraries, app bundles and .git are skipped.',
+                                'Similar photos are checked in Pictures, Desktop and Downloads only and are never selected for you.',
                                 'Largest folders aggregate scanned descendants only (up to 10,000 folders and 64 ancestor levels); sizes and counts are partial estimates.',
                                 'Tool cleanup is permanent and global for the reviewed cache; Docker volumes are never deleted.']}
+
+    def _extras(self, job, candidates, duplicate_pool, photo_pool, scope_root, deadline):
+        """Fold duplicate files and similar photos into the results as "Your files" groups (never pre-selected)."""
+        in_sets = set()
+        for digest, members in find_duplicate_sets(duplicate_pool, deadline):
+            keeper = keep_oldest(members)
+            for path, value in members:
+                candidate = self._candidate(path, value, 'duplicates', 'Duplicate file')
+                candidate.update(setId=digest[:32], keep=path == keeper[0], unit=os.path.basename(keeper[0]))
+                self._add_candidate(job, candidates, candidate, identity(value))
+                in_sets.add(path)
+        photos = [item for item in photo_pool if item[0] not in in_sets]
+        if job['cancel'].is_set() or len(photos) < 2 or time.monotonic() > deadline - SIMILAR_MIN_SECONDS:
+            return
+        root = scope_root if os.path.isdir(scope_root) else self.home
+        for members in find_similar_sets(photos, root):
+            scores = [image_sharpness(path) for path, value in members]
+            best = members[scores.index(max(scores))][0]
+            set_id = hashlib.sha256('\0'.join(sorted(path for path, value in members)).encode('utf-8', 'surrogateescape')).hexdigest()[:32]
+            for path, value in members:
+                candidate = self._candidate(path, value, 'similar', 'Similar photo')
+                candidate.update(setId=set_id, keep=path == best, best=path == best, unit=os.path.basename(best))
+                self._add_candidate(job, candidates, candidate, identity(value))
 
     def _largest_entry(self, path, value, partial=False):
         path = self._display_path(path)
@@ -590,13 +1089,17 @@ class StorageCleaner:
         quiet = value.st_mtime < self.clock() - 7 * 86400
         eligible = self.platform == 'darwin' and owned and home_path and quiet and value.st_nlink == 1
         impact = ('Personal download; review before moving.' if category == 'downloads'
+                  else 'Exact copy of another file; one copy of each set is always kept.' if category == 'duplicates'
+                  else 'Looks like another photo; check the set before moving it.' if category == 'similar'
                   else 'May remove cached project snapshots or conversation history; close the application before cleaning.' if reason.endswith(('cache/history file', 'cache/session file'))
                   else 'May require a rebuild or cache download; close the owning application first.')
+        group, unit = candidate_group(path, self.home, reason, 'trash', category)
         return {'id': str(uuid.uuid4()), 'name': os.path.basename(path), 'path': path, 'category': category,
                 'sizeBytes': value.st_size, 'modifiedAt': value.st_mtime,
                 'createdAt': getattr(value, 'st_birthtime', None), 'method': 'trash' if eligible else 'unsupported',
                 'eligible': eligible, 'reason': reason,
-                'impact': impact}
+                'impact': impact, 'group': group, 'safe': group in SAFE_GROUPS, 'unit': unit[:256],
+                'setId': None, 'keep': False, 'best': False}
 
     def _command(self, argv, pass_fds=()):
         environment = {key: value for key, value in os.environ.items()
@@ -756,6 +1259,27 @@ class StorageCleaner:
                 if key not in job['candidates'] or not job['candidates'][key][0]['eligible']:
                     raise ValueError('Candidate is unavailable for cleanup')
                 selected.append(job['candidates'][key])
+            # Never every copy: each duplicate or similar-photo set keeps at least one member that is not in
+            # this plan. Execution checks again that such a copy still exists before moving anything.
+            chosen = set(request.candidateIds)
+            survivors = {}
+            sets = {item.get('setId') for item, ignored in selected} - {None}
+            for candidate, signature in job['candidates'].values():
+                set_id = candidate.get('setId')
+                if set_id in sets:
+                    survivors.setdefault(set_id, [])
+                    if (candidate['id'] not in chosen and isinstance(signature, tuple)
+                            and self._unchanged(candidate['path'], signature)):
+                        survivors[set_id].append((candidate['path'], signature))
+            if any(not members for members in survivors.values()):
+                raise LastCopyError('Keep at least one copy of every file')
+            for index, (item, signature) in enumerate(selected):
+                if isinstance(signature, dict) and 'restoredTool' in signature:
+                    # A tool cache from a saved check is validated again now, never replayed from disk.
+                    current = self._tool(signature['restoredTool'])
+                    if not current.get('cleanupSupported') or current.get('cachePath') != item['path']:
+                        raise ValueError('Candidate is unavailable for cleanup')
+                    selected[index] = (item, current)
             for item, signature in selected:
                 if item['method'] == 'tool' and any(other['id'] != item['id'] and other['path'].startswith(item['path'] + os.sep)
                                                    for other, ignored in selected):
@@ -768,8 +1292,15 @@ class StorageCleaner:
             public = {'id': key, 'expiresAt': now + 300, 'items': [item for item, signature in selected],
                       'estimatedBytes': sum(item['sizeBytes'] for item, signature in selected),
                       'impact': 'Tool caches are permanently cleared. Selected files move to Trash; their disk space is not reclaimed until Trash is emptied.'}
-            self.plans[key] = {**public, 'selected': selected}
+            self.plans[key] = {**public, 'selected': selected, 'survivors': survivors}
             return public
+
+    @staticmethod
+    def _unchanged(path, expected):
+        try:
+            return identity(os.stat(path, follow_symlinks=False)) == expected
+        except OSError:
+            return False
 
     def execute(self, key, credential):
         self.authorize(credential)
@@ -796,6 +1327,12 @@ class StorageCleaner:
         for item, expected in plan['selected']:
             if progress['stop'].is_set():
                 outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0, 'message': 'Stopped before this item.'})
+                progress['done'] += 1
+                continue
+            if item.get('setId') and not any(self._unchanged(path, expected_identity)
+                                             for path, expected_identity in plan['survivors'].get(item['setId'], [])):
+                outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0,
+                                 'message': 'Kept: no other copy of this file is left.'})
                 progress['done'] += 1
                 continue
             try:
@@ -973,4 +1510,5 @@ class StorageCleaner:
             raise OSError(error, os.strerror(error))
 
 
-storage_cleaner = StorageCleaner()
+storage_cleaner = StorageCleaner(state_path=os.path.join(
+    str(Path.home()), 'Library', 'Application Support', 'OfficeKit', 'storage-last-check.json'))

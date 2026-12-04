@@ -1,44 +1,10 @@
 /* Shared shell behavior. Tool drafts and jobs remain owned by their existing adapters. */
-function officekitSetSidebarCollapsed(collapsed, explicit = false, forceAutomatic = false) {
-  const sidebar = document.getElementById('app-sidebar');
-  if (!sidebar) return;
-  if (!explicit && !forceAutomatic && window.officekitSidebarPreference !== undefined) collapsed = window.officekitSidebarPreference;
-  sidebar.classList.toggle('ok-collapsed', collapsed);
-  const button = document.getElementById('sidebar-toggle');
-  button?.setAttribute('aria-expanded', String(!collapsed));
-  button?.setAttribute('aria-label', collapsed ? 'Expand navigation' : 'Collapse navigation');
-  const label = button?.querySelector('.ok-nav-label');
-  if (label) label.textContent = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-  if (explicit) {
-    window.officekitSidebarPreference = collapsed;
-    try { localStorage.setItem('officekit.sidebar.collapsed', String(collapsed)); } catch { /* Shell remains usable. */ }
-  }
-}
-
 function officekitInitWorkspaceUX() {
-  const sidebar = document.getElementById('app-sidebar');
-  sidebar.querySelectorAll('button:not(#sidebar-toggle)').forEach(button => {
-    const name = button.textContent.trim();
-    if (!button.getAttribute('aria-label')) button.setAttribute('aria-label', name);
-    button.title = name;
-    for (const node of [...button.childNodes]) {
-      if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-        const span = document.createElement('span'); span.className = 'ok-nav-label'; span.textContent = node.textContent; node.replaceWith(span);
-      }
-    }
-  });
-  try {
-    const value = localStorage.getItem('officekit.sidebar.collapsed');
-    if (value === 'true' || value === 'false') window.officekitSidebarPreference = value === 'true';
-  } catch { /* Defaults are not a storage prerequisite. */ }
-  officekitSetSidebarCollapsed(window.matchMedia('(max-width:760px)').matches, false);
-  document.getElementById('sidebar-toggle').addEventListener('click', () => officekitSetSidebarCollapsed(!sidebar.classList.contains('ok-collapsed'), true));
+  // Navigation is the top bar (assets/officekit-chrome.js); Alt+R and Alt+F open Tools at Recent and Favorites.
   document.addEventListener('keydown', event => {
     if (event.isComposing) return;
     const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]');
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b' && !editing) {
-      event.preventDefault(); document.getElementById('sidebar-toggle').click();
-    } else if (event.altKey && !event.metaKey && !event.ctrlKey && !editing && ['r','f'].includes(event.key.toLowerCase())) {
+    if (event.altKey && !event.metaKey && !event.ctrlKey && !editing && ['r','f'].includes(event.key.toLowerCase())) {
       event.preventDefault(); switchTab(event.key.toLowerCase() === 'r' ? 'recents' : 'favorites');
     }
   });
@@ -102,7 +68,8 @@ async function officekitBindQuickAccess() {
     else if (action === 'drawer-open') { if (event.payload?.tool === 'storage') { switchTab('workspace'); officekitOpenDirectFileTool('storage'); } }
     else if (action === 'network-check') void officekitRunMenuNetworkHealthCheck();
     else if (action === 'report-desktops') officekitReportDesktopsUnavailable(event.payload?.osVersion);
-    else if (action === 'open') switchTab('home');
+    else if (action === 'open') switchTab('tools');
+    else if (action === 'settings') switchTab('settings');
     else if(action==='quit'){
       const active=window.officekitTrayRecording || typeof meetingRecordingActive!=='undefined'&&meetingRecordingActive || typeof officekitDirectFilesState!=='undefined'&&officekitDirectFilesState.busy;
       if(!active||window.confirm('Quit OfficeKit and stop active recording or file operations?'))await tauriInvoke()('officekit_quit');
@@ -131,6 +98,8 @@ function officekitReportDesktopsUnavailable(osVersion) {
 }
 
 let officekitDrawerNames = new Map();
+/** How often the menu-bar drawers refresh, in seconds: every 2 s while a stats page is open, otherwise every 5 s. */
+let officekitDrawerCadenceSeconds = 5;
 let officekitMenuQuitFeedback = null;
 let officekitMenuQuitBusy = false;
 
@@ -328,21 +297,29 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   const gpuApplications = Array.isArray(applications) ? applications : applications?.gpu || [];
   const whole = value => typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
   const precise = value => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
-  const row = (application, value) => {
+  // `bar` (0 to 100) is the small usage bar on a compact drawer row; `count` is the grey process count after the name.
+  const row = (application, value, bar) => {
     const names = Array.isArray(application.process_names) ? application.process_names : [];
     const fullDetail = groupApplications && application.process_count > 1
       ? `${application.process_count} processes · ${names.join(', ')}${names.length < application.process_count ? ', …' : ''}`
       : '';
     const detail = Array.from(fullDetail).slice(0, 120).join('');
-    return { pid: application.pid, name: application.name || application.process_name || 'Process', detail, value, killable: application.is_killable === true };
+    const compact = {
+      ...(groupApplications && Number.isInteger(application.process_count) && application.process_count > 1 ? { count: application.process_count } : {}),
+      ...(typeof bar === 'number' && Number.isFinite(bar) ? { bar: Math.max(0, Math.min(100, bar)) } : {}),
+    };
+    return { pid: application.pid, name: application.name || application.process_name || 'Process', detail, value, killable: application.is_killable === true, ...compact };
   };
   const byCpu = [...cpuApplications].sort((a, b) => b.cpu_percent - a.cpu_percent).slice(0, 8);
   const byMemory = [...memoryApplications].sort((a, b) => b.memory_bytes - a.memory_bytes).slice(0, 8);
+  const topMemory = Math.max(1, ...byMemory.map(application => application.memory_bytes || 0));
   const gpuAttributionAvailable = groupApplications && gpuApplications.some(application => typeof application.gpu_percent === 'number' && Number.isFinite(application.gpu_percent));
   const byGpu = gpuAttributionAvailable
     ? [...gpuApplications].filter(application => typeof application.gpu_percent === 'number' && Number.isFinite(application.gpu_percent)).sort((a, b) => b.gpu_percent - a.gpu_percent).slice(0, 8)
     : [];
   const time = new Date(data.captured_at).toLocaleTimeString();
+  const shortTime = new Date(data.captured_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
   const compactRate = value => officekitFormatRate(value, true);
   const fullRate = value => officekitFormatRate(value, false);
   const gigabytes = bytes => `${(bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB`;
@@ -495,32 +472,71 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     ...(battery.condition ? [{ label: 'Condition', value: battery.condition }] : []),
   ] : [];
 
+  // Compact menu-bar drawers (UI item 10): the headline number in the header, up to three small labelled meters,
+  // and short facts. The native drawer formats bytes and rates itself, so raw numbers go where units matter.
+  // These fields are extra; the in-app cards keep reading the rings, details and subtitle above.
+  const cpuMeters = [];
+  if (cpu && finite(cpu.user_percent) && finite(cpu.system_percent)) {
+    cpuMeters.push({ label: 'User / System', value: `${Math.round(cpu.user_percent)}% / ${Math.round(cpu.system_percent)}%`, percent: Math.min(100, cpu.user_percent + cpu.system_percent), tone: 'blue' });
+  }
+  if (cpuTemperature !== null) cpuMeters.push({ label: 'Temperature', value: `${Math.round(cpuTemperature)} °C`, percent: Math.min(100, cpuTemperature), tone: 'orange' });
+  if (Array.isArray(data.load_average) && finite(data.load_average[0]) && coreLoads.length) {
+    cpuMeters.push({ label: 'Load (1 min)', value: data.load_average[0].toFixed(1), percent: Math.min(100, data.load_average[0] / coreLoads.length * 100), tone: 'teal' });
+  }
+  const memoryMeters = [];
+  if (pressureLook) memoryMeters.push({ label: 'Pressure', pressure: data.memory_pressure });
+  if (finite(data.memory_percent)) memoryMeters.push({ label: 'Used', value: whole(data.memory_percent), percent: Math.min(100, data.memory_percent), tone: 'blue' });
+  if (swap && finite(swap.used_bytes)) memoryMeters.push({ label: 'Swap', value: officekitFormatSize(swap.used_bytes), percent: finite(swap.percent) ? swap.percent : 0, tone: 'orange' });
+  const gpuMeters = gpu ? [['Device', gpu.utilization_percent, 'blue'], ['Renderer', gpu.renderer_percent, 'teal'], ['Tiler', gpu.tiler_percent, 'orange']]
+    .filter(([, value]) => finite(value)).map(([label, value, tone]) => ({ label, value: whole(value), percent: Math.min(100, value), tone })) : [];
+  const gpuAside = [gpu?.model, gpu?.core_count ? `${gpu.core_count} cores` : null].filter(Boolean).join(' · ').slice(0, 60);
+  const networkHealthConnection = officekitMenuNetworkHealth?.connection;
+  const connection = networkHealthConnection && !['Checking…', 'Unavailable'].includes(networkHealthConnection) ? networkHealthConnection : network?.interface;
+  const networkNote = [connection, network?.local_address].filter(Boolean).join(' · ').slice(0, 120);
+  const networkFacts = network && finite(network.received_total_bytes) && finite(network.sent_total_bytes)
+    ? [{ label: 'Since start-up', value: `↓ ${officekitFormatSize(network.received_total_bytes)} · ↑ ${officekitFormatSize(network.sent_total_bytes)}` }] : [];
+  const rateOrZero = value => (finite(value) && value >= 0 ? value : 0);
+
   return {
     drawers: [
       { id: 'cpu', bar: `CPU ${whole(data.cpu_percent)}`, heading: 'CPU', big: '', sub: `Updated ${time}`,
+        head: { text: whole(data.cpu_percent), aside: shortTime }, meters: cpuMeters,
         rings: cpuRings, cores: cpuCores,
         historyTitle: 'Usage history', history: series('cpu'), details: cpuDetails,
-        rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byCpu.map(p => row(p, `${p.cpu_percent.toFixed(0)}%`)) },
+        rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byCpu.map(p => row(p, `${p.cpu_percent.toFixed(0)}%`, p.cpu_percent)) },
+      // The GPU drawer has no per-app row when macOS does not attribute GPU time: rows that only say "Unavailable" are hidden.
       ...(gpu ? [{ id: 'gpu', bar: `GPU ${whole(gpu.utilization_percent)}`, heading: 'GPU', big: '', sub: `Updated ${time}`,
+        head: { text: whole(gpu.utilization_percent), ...(gpuAside ? { aside: gpuAside } : {}) }, meters: gpuMeters,
+        facts: watts(power?.gpu) ? [{ label: 'Power', value: watts(power.gpu) }] : [],
         rings: gpuRings, historyTitle: 'Usage history', history: series('gpu'),
-        details: [...gpuDetails, ...(!gpuAttributionAvailable ? [{ label: 'Per-app activity', value: 'Unavailable' }] : [])],
-        ...(gpuAttributionAvailable ? { rowsTitle: 'Top applications by GPU', rows: byGpu.map(p => row(p, `${p.gpu_percent.toFixed(0)}%`)) } : {}) }] : []),
-      ...(sensorDetails.length ? [{ id: 'sensors', bar: sensorsBar, heading: 'Sensors', big: '', sub: `Updated ${time}`, details: sensorDetails }] : []),
+        details: gpuDetails,
+        ...(gpuAttributionAvailable ? { rowsTitle: 'Top applications by GPU', rows: byGpu.map(p => row(p, `${p.gpu_percent.toFixed(0)}%`, p.gpu_percent)) } : {}) }] : []),
+      ...(sensorDetails.length ? [{ id: 'sensors', bar: sensorsBar, heading: 'Sensors', big: '', sub: `Updated ${time}`,
+        head: { text: sensorsBar, aside: shortTime }, details: sensorDetails }] : []),
       { id: 'ram', bar: `RAM ${whole(data.memory_percent)}`, heading: 'Memory', big: '',
         sub: memory ? `${(memory.used_bytes / OFFICEKIT_GIGABYTE).toFixed(1)} of ${(memory.total_bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB used · Updated ${time}` : precise(data.memory_percent),
+        head: memory && finite(memory.used_bytes) && finite(memory.total_bytes) ? { usedBytes: memory.used_bytes, totalBytes: memory.total_bytes, aside: shortTime } : { text: whole(data.memory_percent), aside: shortTime },
+        meters: memoryMeters,
         rings: memoryRings, historyTitle: 'Usage history', history: series('memory'), details: memoryDetails,
-        rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byMemory.map(p => row(p, p.memory_mb >= 1024 ? `${(p.memory_mb / 1024).toFixed(1)} GB` : `${p.memory_mb.toFixed(0)} MB`)) },
+        rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byMemory.map(p => row(p, p.memory_mb >= 1024 ? `${(p.memory_mb / 1024).toFixed(1)} GB` : `${p.memory_mb.toFixed(0)} MB`, (p.memory_bytes || 0) / topMemory * 100)) },
       { id: 'ssd', bar: `SSD ${precise(data.storage_percent)}`, heading: 'Disk', big: '', sub: `${String(data.volume_label || 'Storage').slice(0, 60)}${diskUsed === null ? '' : ` · ${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)} used`}`,
+        head: { text: whole(data.storage_percent), aside: String(data.volume_label || 'Storage').slice(0, 60) },
+        meters: diskUsed === null ? [] : [{ label: 'Used', value: `${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)}`, percent: diskUsed, tone: 'blue' }],
         rings: diskRings, historyTitle: 'Activity history', history: series('disk'), details: diskDetails, storage: true },
       // No Quit buttons here: network use is not tied to one killable process.
       { id: 'net', bar: `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
+        head: { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
+        ...(networkNote ? { note: networkNote } : {}), facts: networkFacts,
         rings: [rateRing(data.download_bytes_per_second, 'Down', 'blue'), rateRing(data.upload_bytes_per_second, 'Up', 'orange')],
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
         networkCheckAuto: !officekitNetworkCheckBusy && Date.now() - officekitNetworkCheckedAt > OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS },
       ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: battery.state === 'unknown' ? 'Power state unavailable' : battery.state,
+        head: { text: whole(battery.percent), ...(battery.state === 'unknown' ? {} : { aside: String(battery.state).slice(0, 40) }) },
+        ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
         rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
       ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
+        head: { aside: 'Connected devices' },
         details: devices.slice(0, 8).map(device => ({ label: device.name, value: `${device.percent}%`, tone: device.percent <= 20 ? 'red' : device.percent <= 40 ? 'orange' : 'teal' })) }] : []),
     ],
   };
@@ -545,6 +561,8 @@ async function officekitUpdateDrawers(data) {
   built.drawers = built.drawers.filter(drawer => {
     return officekitMenuStats[OFFICEKIT_DRAWER_STAT[drawer.id]] === true;
   });
+  const cpuDrawer = built.drawers.find(drawer => drawer.id === 'cpu');
+  if (cpuDrawer) cpuDrawer.foot = `Updates every ${officekitDrawerCadenceSeconds} s`;
   if (officekitMenuQuitFeedback) {
     const destinations = built.drawers.filter(drawer => drawer.rows?.some(row => row.pid === officekitMenuQuitFeedback.pid));
     if (destinations.length) destinations.forEach(drawer => { drawer.quitFeedback = officekitMenuQuitFeedback; });
@@ -653,8 +671,7 @@ async function officekitRefreshQuickStats() {
   const panel = document.getElementById('tab-quick-stats');
   const enabled = officekitMenuStatsAny();
   if (!panel) { clearTimeout(officekitStatsTimer); return; }
-  const systemPanel = document.getElementById('tab-system');
-  const onScreen = !panel.classList.contains('hidden') || (!!systemPanel && !systemPanel.classList.contains('hidden'));
+  const onScreen = !panel.classList.contains('hidden');
   const needsFullStats = onScreen || enabled;
   const showing = needsFullStats;
   officekitStatsRequest = true;
@@ -682,6 +699,7 @@ async function officekitRefreshQuickStats() {
     if (enabled && typeof window.__TAURI__?.core?.invoke === 'function') {
       // The network rates live in their own drawer item, so the OfficeKit icon carries no text.
       await tauriInvoke()('tray_stats_update', { text: '' });
+      officekitDrawerCadenceSeconds = onScreen ? 2 : 5;
       await officekitUpdateDrawers(data);
     }
     if (!panel.classList.contains('hidden')) {
@@ -696,21 +714,18 @@ async function officekitRefreshQuickStats() {
   }
 }
 
-/** Fills the in-app cards (System Stats page and System page) from one snapshot; does nothing when neither page is open. */
+/** Fills the System Stats page's cards from one snapshot; does nothing when the page is closed. System overview reads its own. */
 async function officekitShowStatCards(data) {
   const statsPage = document.getElementById('tab-quick-stats');
-  const systemPage = document.getElementById('tab-system');
   const statsOpen = !!statsPage && !statsPage.classList.contains('hidden');
-  const systemOpen = !!systemPage && !systemPage.classList.contains('hidden');
-  if (!statsOpen && !systemOpen) return;
+  if (!statsOpen) return;
   let processes = [];
   try {
     const response = await fetch(officekitApiUrl('/api/system/processes?limit=100&sort_by=cpu'));
     if (response.ok) processes = (await response.json()).processes || [];
   } catch { /* the cards still show the headline numbers */ }
   const drawers = officekitBuildDrawers(data, processes).drawers;
-  if (statsOpen) officekitRenderStatCards('quick-stat-cards', drawers);
-  if (systemOpen) officekitRenderStatCards('system-stat-cards', drawers, ['cpu', 'ram']);
+  officekitRenderStatCards('quick-stat-cards', drawers);
 }
 
 let officekitProcessData = [];
@@ -858,13 +873,14 @@ function officekitPublishComputedResult(container,data,title,toolId,inputs={}){
   const actions=officekitMountResultActions(container,{toolId,title,text,formats:[{id:'txt',label:'Text report (.txt)',extension:'txt',mime:'text/plain;charset=utf-8',serialize:()=>text},{id:'json',label:'JSON data (.json)',extension:'json',mime:'application/json',serialize:()=>JSON.stringify(snapshot,null,2)}]});
   container.append(actions.element);
 }
-function officekitPublishTextResult(container,text,title,toolId,extension='txt',fileName=toolId){
-  const capability={toolId,title,text,fileName,copyLabel:'Copy text',formats:[{id:extension,label:`${extension.toUpperCase()} file`,extension,mime:'text/plain;charset=utf-8',serialize:()=>text}]};
+function officekitPublishTextResult(container,text,title,toolId,extension='txt',fileName=toolId,options={}){
+  const capability={toolId,title,text,fileName,copyLabel:'Copy text',downloadLabel:options.downloadLabel,reveal:Boolean(options.reveal),formats:[{id:extension,label:`${extension.toUpperCase()} file`,extension,mime:'text/plain;charset=utf-8',serialize:()=>text}]};
   officekitRegisterResultCapability(toolId,capability);const actions=officekitMountResultActions(container,capability);container.append(actions.element);
 }
-function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=false,toolId=fileName){
+// options: { noCopy, downloadLabel, reveal } for the shared done state (assets/officekit-result-state.js).
+function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=false,toolId=fileName,options={}){
   const text=`${title}\nOutput: ${fileName}\nSize: ${blob.size.toLocaleString()} bytes`;
-  const actions=officekitMountResultActions(container,{toolId,title,text,copyLabel:copyImage?'Copy image':'Copy summary',copy:copyImage?async()=>{await officekitWriteScreenshotClipboardImage(blob);return{state:'copied'};}:undefined,download:()=>officekitDownloadResultBlob(blob,fileName)});container.append(actions.element);
+  const actions=officekitMountResultActions(container,{toolId,title,text,copyLabel:copyImage?'Copy image':'Copy summary',copy:copyImage?async()=>{await officekitWriteScreenshotClipboardImage(blob);return{state:'copied'};}:undefined,download:()=>officekitDownloadResultBlob(blob,fileName),noCopy:Boolean(options.noCopy)&&!copyImage,downloadLabel:options.downloadLabel,reveal:Boolean(options.reveal)});container.append(actions.element);
 }
 
 let officekitScreenshotRenderSequence=0;

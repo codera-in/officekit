@@ -1140,10 +1140,12 @@
       });
     });
 
-    document.querySelectorAll('[data-clipboard-transform]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        applyTransform(btn.dataset.clipboardTransform);
-      });
+    // One Transform menu instead of ten buttons (button limit, 2026-12-04); it resets after each use.
+    const transformSelect = document.getElementById('clipboard-transform-select');
+    transformSelect?.addEventListener('change', () => {
+      const value = transformSelect.value;
+      transformSelect.value = '';
+      if (value) applyTransform(value);
     });
 
     document.getElementById('snippet-form')?.addEventListener('submit', saveSnippetFromForm);
@@ -1208,6 +1210,86 @@
       if (item) openDynamicTemplateModal(item);
     },
   };
+
+  // Settings › Clipboard & snippets: the three newest clips (a click copies one again) and the snippet list
+  // (Edit opens the snippet editor). The full lists are the studio view behind "Show all clips".
+  const SETTINGS_RECENT_LIMIT = 3;
+  const SETTINGS_SNIPPET_LIMIT = 6;
+
+  function kindLabel(type) {
+    return { link: 'Link', image: 'Image', code: 'Code' }[type] || 'Text';
+  }
+
+  async function renderSettingsLists() {
+    const recent = document.getElementById('clipboard-recent-list');
+    const snippets = document.getElementById('clipboard-snippet-list');
+    if (!recent && !snippets) return;
+    let clips = [];
+    let total = 0;
+    let snippetRows = [];
+    try {
+      const res = await apiFetch(`/api/clipboard/history?limit=${SETTINGS_RECENT_LIMIT}`);
+      if (res.ok) { const data = await res.json(); clips = Array.isArray(data.clips) ? data.clips : []; total = Number(data.total) || clips.length; }
+    } catch (_) { clips = []; }
+    try {
+      const res = await apiFetch('/api/clipboard/snippets');
+      if (res.ok) { const data = await res.json(); snippetRows = Array.isArray(data.snippets) ? data.snippets : []; }
+    } catch (_) { snippetRows = []; }
+    if (recent) {
+      recent.innerHTML = clips.length ? clips.map(clip => `<li data-settings-row="clip"><span class="ok-settings-list__kind">${kindLabel(clip.content_type)}</span><button type="button" class="ok-settings-list__main" data-settings-copy-clip="${escapeHtml(String(clip.id))}" title="Copy again">${escapeHtml(String(clip.text_content || '').slice(0, 160))}</button><span class="ok-settings-list__meta">${escapeHtml(formatRelativeTime(clip.created_at))}</span></li>`).join('')
+        : '<li class="ok-settings-list__empty">Nothing copied yet. Copy something in any app and it shows here.</li>';
+      const all = document.getElementById('clipboard-recent-all');
+      if (all) all.textContent = total > clips.length ? `Show all ${total} clips` : 'Show all clips';
+      recent.onclick = event => {
+        const button = event.target.closest('[data-settings-copy-clip]');
+        const clip = button && clips.find(item => String(item.id) === button.dataset.settingsCopyClip);
+        if (clip && typeof clip.text_content === 'string') copyToClipboard(clip.text_content);
+      };
+    }
+    if (snippets) {
+      const shown = snippetRows.slice(0, SETTINGS_SNIPPET_LIMIT);
+      snippets.innerHTML = shown.length ? shown.map(snippet => `<li data-settings-row="snippet"><span class="ok-settings-list__kind">${escapeHtml(snippet.trigger_key || '')}</span><span class="ok-settings-list__main">${escapeHtml(String(snippet.name || snippet.content || '').slice(0, 120))}</span><button type="button" class="ok-text-link" data-settings-edit-snippet="${escapeHtml(String(snippet.id))}">Edit</button></li>`).join('')
+        + (snippetRows.length > shown.length ? `<li class="ok-settings-list__empty">and ${snippetRows.length - shown.length} more in the snippet editor</li>` : '')
+        : '<li class="ok-settings-list__empty">No snippets yet. Add one, then type its ;keyword in any app.</li>';
+      snippets.onclick = event => {
+        const button = event.target.closest('[data-settings-edit-snippet]');
+        const snippet = button && snippetRows.find(item => String(item.id) === button.dataset.settingsEditSnippet);
+        if (snippet) openSnippetModal(snippet);
+      };
+    }
+  }
+
+  // The full clip list and snippet editor (the former studio page), opened from Settings.
+  function openStudio(mode) {
+    if (typeof global.switchTab !== 'function' || global.switchTab('clipboard') === false) return;
+    global.officekitClipboard.switchMode(mode === 'snippets' ? 'snippets' : 'clips');
+  }
+
+  function bindSettingsLinks() {
+    const pane = document.querySelector('[data-settings-pane="clipboard"]');
+    if (!pane || pane.dataset.clipboardBound) return;
+    pane.dataset.clipboardBound = '1';
+    pane.addEventListener('click', event => {
+      const studio = event.target.closest('[data-settings-open-studio]');
+      if (studio) { event.preventDefault(); openStudio(studio.dataset.settingsOpenStudio); return; }
+      if (event.target.closest('[data-settings-new-snippet]')) { event.preventDefault(); openSnippetModal(); return; }
+      if (event.target.closest('[data-settings-import-snippets]')) { event.preventDefault(); triggerImportSnippets(); }
+    });
+  }
+
+  function onSettingsShown() {
+    const pane = document.querySelector('[data-settings-pane="clipboard"]');
+    const settings = document.getElementById('tab-settings');
+    if (!pane || pane.hidden || !settings || settings.classList.contains('hidden')) return;
+    bindSettingsLinks();
+    renderSettingsLists();
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('officekit:tab-shown', onSettingsShown);
+    document.addEventListener('officekit:settings-category', onSettingsShown);
+  }
+  global.officekitClipboard.renderSettingsLists = renderSettingsLists;
+  global.officekitClipboard.openStudio = openStudio;
 
   global.officekitMountClipboard = mountClipboard;
   global.officekitOpenQuickPalette = openQuickPalette;

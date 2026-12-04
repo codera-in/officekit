@@ -1,5 +1,12 @@
 # Version history
 
+| 2026-12-04 | API-CONTRACT.md | 1.109.0 → 1.110.0 | PDF and image result states: `POST /api/pdf/password-checks` for Unlock PDF and native `result_reveal` (Show in Finder after a save). |
+| 2026-12-04 | DESIGN_SYSTEM.md | 1.9.41 → 1.9.42 | Developer tools instant and compact: four live side-by-side developer views, one Network diagnostics page (host field and This Mac on open, one Copy button), and the Developer & network gallery group. |
+| 2026-12-04 | docs/TESTING.md | 1.12.430 → 1.12.431 | Network diagnostics as one page (Enter runs DNS then ping, This Mac on open) and the live developer views test plan. |
+| 2026-12-04 | API-CONTRACT.md | 1.108.0 → 1.109.0 | Network diagnostics "This Mac": `POST /api/network/interfaces` adds nullable `active` (default-route interface, link type, and with the address opt-in its router and DNS servers), read locally; `POST /api/network/ping` `latency_ms` adds `stddev` (jitter). |
+| 2026-12-04 | API-CONTRACT.md | 1.107.0 → 1.108.0 | Storage analyser (UI/UX item 9): last-check, summary, reveal and thumbnail routes; scan scope, skip folders, folder and background; grouped candidates with duplicate and similar-photo sets; last-copy 409; native automatic-check commands. |
+| 2026-12-04 | API-CONTRACT.md | 1.106.0 → 1.107.0 | Instant converters: `POST /api/units/conversions` (one field, every related unit) and the licence-exempt native `color_sample_screen` (macOS colour sampler). |
+| 2026-12-04 | API-CONTRACT.md | 1.105.1 → 1.106.0 | System overview: `GET /api/system/info` adds nullable `model_name`; `GET /api/system/processes` accepts `sort_by=energy` (CPU % plus GPU %). |
 | 2026-12-03 | docs/lld/license-checkin.md | — → 1.0.0 | Client side of the weekly licence check-in: rules, receipt fields, the flow and each answer, lock states, UI and a file-by-file map. |
 | 2026-12-03 | API-CONTRACT.md | 1.104.0 → 1.105.0 | Licence check-in: `license_status` adds `last_checked_epoch`, `offline_until_epoch`, `offline_capable` and `check_overdue`; lock state `removed`; `license_check_now` and `open_license_reset_page` (both licence-exempt). |
 | 2026-12-03 | DESIGN_SYSTEM.md | 1.9.39 → 1.9.40 | Licence check-in notices: Last checked row, Works offline only when checks fall behind, amber strip in the last seven days (no button), Check now on Expired, and the Removed notice with its reset link. |
@@ -2393,3 +2400,9 @@
 | 2026-12-03 | docs/ARCHITECTURE.md | 1.2.5 → 1.2.6 | Licensing ADR: weekly check-in and 60-day offline window replace the "optional check about every 30 days" (DEVOPS-3). |
 | 2026-12-03 | docs/FIRST-MAC-RELEASE.md | 1.0.213 → 1.0.214 | Release gate 6: the reset page must answer 200 and the legacy check-in deadline must be at least 60 days after release (DEVOPS-1, ARCH-1). |
 | 2026-12-03 | docs/PITFALLS.md | 1.0.16 → 1.1.0 | Local, git-ignored log re-created in this checkout with the licence check-in review round 1 pitfalls P-280 to P-285. |
+| 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.214 → 1.0.215 | UI item 19: `file_inspector` and `find_files` added to the pending file tools. |
+| 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.154 → 1.199.155 | UI item 19: catalogue counts after the merge (115 entries, 53 pending-tool slice entries). |
+| 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.215 → 1.0.216 | UI item 20: `image_batch` added to the beta image tools, `image_collage_sheet` to the pending image tools. |
+| 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.155 → 1.199.156 | UI item 20: catalogue counts after the merge (117 entries, 55 pending-tool slice entries). |
+| 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.216 → 1.0.217 | UI item 21: `developer_utilities` and `network_diagnostics` added to the pending developer tools. |
+| 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.156 → 1.199.157 | UI item 21: catalogue counts after the merge (119 entries, 57 pending-tool slice entries). |

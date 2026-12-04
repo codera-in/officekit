@@ -262,6 +262,7 @@ FREE_CALCULATOR_ROUTES = {
 FREE_CONVERTER_ROUTES = {
     ("GET", "/api/units/catalog"),
     ("POST", "/api/units/convert"),
+    ("POST", "/api/units/conversions"),
     ("POST", "/api/colors/convert"),
 }
 FREE_DEVELOPER_ROUTES = {
@@ -279,7 +280,7 @@ FREE_DEVELOPER_ROUTES = {
 }
 
 # Owner decision 2026-10-22: Clipboard & Snippets Studio is a paid tool even though the catalog files
-# it under "Developer & Data"; every /api/clipboard route is gated.
+# it under "Developer & network"; every /api/clipboard route is gated.
 CLIPBOARD_ROUTES = {
     ("POST", "/api/clipboard/clear"),
     ("POST", "/api/clipboard/clips"),
@@ -311,7 +312,7 @@ SHARED_WITH_PAID_ROUTES = {
 # Free categories (catalog names) and, per tool in them, the backend routes the tool calls. A tool
 # in a free category must have every route in FREE_ROUTES, or be listed in PAID_DESPITE_FREE_CATEGORY
 # with every route gated. A new tool in a free category fails the coverage test until it is added.
-FREE_CATEGORIES = {"Calculators", "Unit Converters", "Developer & Data"}
+FREE_CATEGORIES = {"Calculators", "Unit Converters", "Developer & network"}
 TOOL_ROUTES = {
     "loan_emi": {("POST", "/api/calculator/loan-emi")},
     "compound_interest": {("POST", "/api/calculator/compound-interest")},
@@ -327,7 +328,7 @@ TOOL_ROUTES = {
         ("POST", "/api/calculator/discount"),
     },
     "math_eval": {("POST", "/api/math/eval")},
-    "units_convert": {("GET", "/api/units/catalog"), ("POST", "/api/units/convert")},
+    "units_convert": {("GET", "/api/units/catalog"), ("POST", "/api/units/convert"), ("POST", "/api/units/conversions")},
     "color_converter": {("POST", "/api/colors/convert")},
     "data_converter": {("POST", "/api/convert/data"), ("POST", "/api/convert/data/sheets")},
     "devtools_format": {("POST", "/api/devtools/process")},
@@ -360,11 +361,29 @@ TOOL_ROUTES = {
     },
     "uuid_generator": {("POST", "/api/developer/uuids")},
     "qr_generator": {("POST", "/api/developer/qr-codes")},
+    # UI item 21: one Developer utilities entry that covers the formatters, Timestamp, Text and UUID.
+    "developer_utilities": {
+        ("POST", "/api/devtools/process"),
+        ("POST", "/api/developer/timestamp-conversions"),
+        ("GET", "/api/developer/time-zones"),
+        ("POST", "/api/developer/text-case-conversions"),
+        ("POST", "/api/developer/text-analyses"),
+        ("POST", "/api/developer/uuids"),
+    },
+    # Network diagnostics: the single catalogue entry for the three network_* names, still paid.
+    "network_diagnostics": {("POST", "/api/network/dns"), ("POST", "/api/network/ping"), ("POST", "/api/network/interfaces")},
     # Global Launcher: a native desktop page, paid by tool id like the clipboard studio; it calls no
     # sidecar route of its own.
     "global_launcher": set(),
+    # Network diagnostics joined the free category's catalogue group as "Developer & network"
+    # (2026-12-04) but stays paid: the category merge is a navigation change, not a licence change.
+    "network_dns": {("POST", "/api/network/dns"), ("POST", "/api/network/ping")},
+    "network_ping": {("POST", "/api/network/dns"), ("POST", "/api/network/ping")},
+    "network_interfaces": {("POST", "/api/network/interfaces")},
 }
-PAID_DESPITE_FREE_CATEGORY = {"clipboard_manager", "global_launcher"}
+PAID_DESPITE_FREE_CATEGORY = {"clipboard_manager", "global_launcher", "network_dns", "network_ping", "network_interfaces", "network_diagnostics"}
+# QR code moved to Images (UI item 21) but stays free, like the other developer routes it shares.
+FREE_OUTSIDE_FREE_CATEGORY = {"qr_generator"}
 
 
 # Catalog metadata (names and categories only) that every locked screen needs to render.
@@ -380,7 +399,7 @@ def test_free_list_is_exactly_the_documented_set():
 def test_every_free_category_tool_is_tied_to_its_backend_routes():
     from officekit.engines.engine_comms import TOOL_REGISTRY
 
-    in_free_categories = {tool["id"] for tool in TOOL_REGISTRY if tool["category"] in FREE_CATEGORIES}
+    in_free_categories = {tool["id"] for tool in TOOL_REGISTRY if tool["category"] in FREE_CATEGORIES} | FREE_OUTSIDE_FREE_CATEGORY
     assert in_free_categories == set(TOOL_ROUTES), "add the tool's routes to TOOL_ROUTES"
     for tool_id, routes in TOOL_ROUTES.items():
         if tool_id in PAID_DESPITE_FREE_CATEGORY:

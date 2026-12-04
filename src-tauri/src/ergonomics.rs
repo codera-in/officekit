@@ -9,7 +9,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -965,47 +965,92 @@ fn show_without_activation<R: TauriRuntime>(
 ) -> Result<(), String> {
     // Tauri show() maps to makeKeyAndOrderFront on macOS. orderFrontRegardless
     // displays the reminder without changing the user's active application.
+    //
+    // The window must stay the NSWindow tao created. Switching its class to NSPanel at runtime
+    // (object_setClass) made AppKit raise an NSException about 20 minutes after launch, which
+    // unwound into Rust and aborted the app (2026-12-04; see the regression tests below). Every AppKit call on
+    // this path runs inside an Objective-C exception guard, so an exception skips the reminder
+    // instead of ending the process.
     let window = window.clone();
     app.run_on_main_thread(move || {
+        remember_frontmost_app();
         if let Ok(pointer) = window.ns_window() {
-            unsafe {
-                let ns_window = &*(pointer as *const objc2_app_kit::NSWindow);
-                make_non_activating(ns_window);
+            let address = pointer as usize;
+            let shown = guard_appkit(move || unsafe {
+                let ns_window = &*(address as *const objc2_app_kit::NSWindow);
                 ns_window.orderFrontRegardless();
+            });
+            if let Err(reason) = shown {
+                eprintln!("OfficeKit reminder companion was not shown: {reason}");
             }
         }
     })
     .map_err(|_| "Cannot display reminder companion".into())
 }
-/// A click on an ordinary window activates its app, and macOS then raises every OfficeKit window,
-/// so pressing Done on a reminder brought the main window over the app the user was in (owner
-/// report 2026-12-01). A non-activating panel takes the click without activating OfficeKit.
-/// Tao builds an NSWindow, so its class is switched to NSPanel once, and only when NSPanel needs no
-/// more instance memory than the window has; otherwise the reminder keeps its old behaviour. An
-/// action that should show the main window (Open Calendar, Record) still shows it explicitly.
+/// The app the user was in when a reminder appeared. Pressing a reminder button activates
+/// OfficeKit, which raises its main window (owner report 2026-12-01); after the press the user's
+/// app is brought back, so the main window stays where it was.
+static PREVIOUS_FRONT_PID: AtomicI32 = AtomicI32::new(0);
 #[cfg(all(target_os = "macos", not(test)))]
-unsafe fn make_non_activating(window: &objc2_app_kit::NSWindow) {
-    use objc2::runtime::{AnyObject, NSObjectProtocol};
-    use objc2::ClassType;
-    use objc2_app_kit::{NSPanel, NSWindowStyleMask};
-    let panel = NSPanel::class();
-    if !window.isKindOfClass(panel) {
-        let current = (*(window as *const objc2_app_kit::NSWindow as *const AnyObject)).class();
-        if !panel_fits(panel.instance_size(), current.instance_size()) {
-            return;
-        }
-        objc2::ffi::object_setClass(
-            window as *const objc2_app_kit::NSWindow as *mut AnyObject,
-            panel,
-        );
+pub(crate) fn remember_frontmost_app() {
+    let pid = guard_appkit(|| {
+        let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        let own = objc2_app_kit::NSRunningApplication::currentApplication().processIdentifier();
+        workspace
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+            .filter(|pid| *pid != own)
+            .unwrap_or(0)
+    })
+    .unwrap_or(0);
+    // Keep the app from the first reminder of a run; OfficeKit itself is never recorded.
+    if pid > 0 {
+        PREVIOUS_FRONT_PID.store(pid, Ordering::SeqCst);
     }
-    window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
-    // A panel hides when its app is inactive by default; OfficeKit is inactive while a reminder shows.
-    window.setHidesOnDeactivate(false);
 }
-/// Switching an object's class is safe only when the new class needs no more instance memory.
-fn panel_fits(panel_size: usize, window_size: usize) -> bool {
-    panel_size > 0 && panel_size <= window_size
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn remember_frontmost_app() {}
+/// Brings back the app recorded when the reminder appeared, if it is still running.
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {
+    let pid = PREVIOUS_FRONT_PID.swap(0, Ordering::SeqCst);
+    if pid <= 0 {
+        return;
+    }
+    let _ = app.run_on_main_thread(move || {
+        let result = guard_appkit(move || {
+            if let Some(previous) =
+                objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            {
+                previous
+                    .activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty());
+            }
+        });
+        if let Err(reason) = result {
+            eprintln!("OfficeKit could not return to the previous app: {reason}");
+        }
+    });
+}
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn return_to_previous_app<R: TauriRuntime>(_app: &AppHandle<R>) {}
+/// Runs AppKit work so that an Objective-C exception becomes an error instead of unwinding into
+/// Rust, where it aborts the process.
+#[cfg(target_os = "macos")]
+fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    objc2::exception::catch(std::panic::AssertUnwindSafe(work)).map_err(|exception| {
+        exception
+            .map(|e| format!("AppKit exception: {e:?}"))
+            .unwrap_or_else(|| "AppKit exception".to_string())
+    })
+}
+#[cfg(not(target_os = "macos"))]
+fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    Ok(work())
+}
+/// Actions that leave the user in OfficeKit on purpose: Record and Coach show OfficeKit's
+/// recorder, so the previous app is not brought back for them.
+fn returns_to_previous_app(original_action: &str) -> bool {
+    !matches!(original_action, "record" | "coach")
 }
 #[cfg(any(not(target_os = "macos"), test))]
 fn show_without_activation<R: TauriRuntime>(
@@ -1393,6 +1438,7 @@ pub async fn ergonomics_reminder_action<R: TauriRuntime>(
         .delivery
         .lock()
         .map_err(|_| "Reminder scheduler unavailable")?;
+    let return_afterwards = returns_to_previous_app(&action);
     // Record and Open Calendar do their one job here, then the reminder is finished like Done.
     let action = match action.as_str() {
         "coach" => {
@@ -1431,6 +1477,9 @@ pub async fn ergonomics_reminder_action<R: TauriRuntime>(
     let s = current(&state)?;
     view(&app, &s)?;
     publish(&app, &s);
+    if return_afterwards {
+        return_to_previous_app(&app);
+    }
     Ok(s)
 }
 /// Coach me is only for the current call, or for a started meeting that is offering a recording;
@@ -1702,17 +1751,55 @@ mod tests {
         Core::new(settings, 0)
     }
     #[test]
-    fn the_reminder_becomes_a_panel_only_when_the_panel_fits_the_window_memory() {
-        assert!(panel_fits(616, 616));
-        assert!(panel_fits(600, 616));
+    fn the_reminder_window_class_is_never_switched_at_runtime() {
+        // object_setClass on tao's NSWindow made AppKit throw an NSException that aborted the
+        // app (2026-12-04). The show path must only order the window front.
+        let source = include_str!("ergonomics.rs");
+        let call = ["object_", "setClass("].concat();
+        let panel_type = ["NSPanel", "::class()"].concat();
         assert!(
-            !panel_fits(624, 616),
-            "a larger class would read past the window"
+            !source.contains(&call),
+            "the reminder must not swap its window class"
         );
         assert!(
-            !panel_fits(0, 616),
-            "an unknown class size is never trusted"
+            !source.contains(&panel_type),
+            "the reminder must stay tao's NSWindow"
         );
+        assert!(source.contains("orderFrontRegardless"));
+    }
+    #[test]
+    fn appkit_work_on_the_reminder_path_reports_an_exception_instead_of_aborting() {
+        assert_eq!(guard_appkit(|| 7), Ok(7));
+        #[cfg(target_os = "macos")]
+        {
+            use objc2_foundation::{NSException, NSString};
+            let result = guard_appkit(|| {
+                let name = NSString::from_str("NSInternalInconsistencyException");
+                let reason = NSString::from_str("test exception");
+                NSException::new(&name, Some(&reason), None)
+                    .expect("exception")
+                    .raise();
+            });
+            assert!(result.is_err(), "a raised NSException becomes an error");
+        }
+    }
+    #[test]
+    fn only_record_and_coach_keep_the_user_in_officekit_after_a_reminder() {
+        for action in [
+            "done",
+            "snooze",
+            "skip",
+            "dismiss",
+            "open-calendar",
+            "pause",
+        ] {
+            assert!(
+                returns_to_previous_app(action),
+                "{action} returns to the user's app"
+            );
+        }
+        assert!(!returns_to_previous_app("record"));
+        assert!(!returns_to_previous_app("coach"));
     }
     #[test]
     fn closing_a_fading_in_reminder_moves_it_to_its_normal_interval() {

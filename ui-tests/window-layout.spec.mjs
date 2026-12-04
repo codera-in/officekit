@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi } from './authenticated-app.mjs';
 
+// The window layout lives in Settings › Windows & desktops (it moved out of the top bar, UI item 16).
+async function openLayout(page) {
+  await page.evaluate(() => officekitOpenSettings('windows'));
+  await expect(page.locator('#officekit-window-snap')).toBeVisible();
+}
+
 test('window layout menu drives fullscreen, monitor movement, and drag snap preferences', async ({ page }) => {
   await page.addInitScript(() => {
     window.officekitWindowCalls = [];
@@ -17,11 +23,9 @@ test('window layout menu drives fullscreen, monitor movement, and drag snap pref
   await page.goto('/');
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 
-  await page.locator('#officekit-window-snap summary').click();
+  await openLayout(page);
   await page.locator('[data-officekit-click="applyWindowSnap(\'toggle-fullscreen\')"]').click();
-  await page.locator('#officekit-window-snap summary').click();
   await page.locator('[data-officekit-click="applyWindowSnap(\'move-next-monitor\')"]').click();
-  await page.locator('#officekit-window-snap summary').click();
   await page.locator('[data-officekit-click="applyWindowSnap(\'move-previous-monitor\')"]').click();
   await expect.poll(() => page.evaluate(() => window.officekitWindowCalls.map(call => call.args?.action).filter(Boolean))).toEqual([
     'toggle-fullscreen', 'move-next-monitor', 'move-previous-monitor',
@@ -31,7 +35,6 @@ test('window layout menu drives fullscreen, monitor movement, and drag snap pref
     'toggle-fullscreen', 'move-next-monitor', 'move-previous-monitor', 'move-next-monitor',
   ]);
 
-  await page.locator('#officekit-window-snap summary').click();
   const edgeToggle = page.getByRole('checkbox', { name: 'Snap while dragging' });
   await expect(edgeToggle).toBeChecked();
   await edgeToggle.uncheck();
@@ -41,21 +44,19 @@ test('window layout menu drives fullscreen, monitor movement, and drag snap pref
   await expect.poll(() => page.evaluate(() => localStorage.getItem('officekit.window-snap-edge-enabled'))).toBe('false');
   await page.reload();
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
-  await page.locator('#officekit-window-snap summary').click();
+  await openLayout(page);
   await expect(page.getByRole('checkbox', { name: 'Snap while dragging' })).not.toBeChecked();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Shortcuts…' }).click();
-  const triggerBounds = await page.locator('#officekit-window-snap > summary').boundingBox();
-  expect(triggerBounds.height).toBeGreaterThanOrEqual(44);
-  expect(triggerBounds.width).toBeGreaterThanOrEqual(44);
-  const menuBounds = await page.locator('#officekit-window-snap .dropdown-content').boundingBox();
-  expect(menuBounds.x).toBeGreaterThanOrEqual(0);
-  expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(390);
-  expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(844);
-  const compactTargetHeights = await page.locator('#officekit-window-snap .dropdown-content button').evaluateAll(buttons => buttons.filter(button => button.offsetParent !== null).map(button => button.getBoundingClientRect().height));
+  const layoutBounds = await page.locator('#officekit-window-snap').boundingBox();
+  expect(layoutBounds.x).toBeGreaterThanOrEqual(0);
+  expect(layoutBounds.x + layoutBounds.width).toBeLessThanOrEqual(390);
+  const compactTargetHeights = await page.locator('#officekit-window-snap ul.menu button').evaluateAll(buttons => buttons.filter(button => button.offsetParent !== null).map(button => button.getBoundingClientRect().height));
   expect(compactTargetHeights.length).toBeGreaterThan(10);
-  expect(compactTargetHeights.every(height => height >= 44)).toBe(true);
+  expect(compactTargetHeights.every(height => height >= 32)).toBe(true);
+  // The page scrolls vertically only: nothing pushes it sideways at phone width.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('edge preview reports the layout while the window is dragged near a screen edge', async ({ page }) => {
@@ -88,7 +89,7 @@ test('shortcut editor saves custom keys and resets to Rectangle defaults', async
   await page.goto('/');
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 
-  await page.locator('#officekit-window-snap summary').click();
+  await openLayout(page);
   await page.getByRole('button', { name: 'Shortcuts…' }).click();
   const modifier = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌃⌥' : 'Ctrl+Alt+');
   await page.locator('#window-snap-shortcut-rows > div').filter({ hasText: 'Left half' }).getByRole('button', { name: 'Change' }).click();

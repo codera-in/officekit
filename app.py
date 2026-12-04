@@ -94,8 +94,9 @@ from officekit.engines.engine_media_preset_zones import MediaPresetZoneStore
 from officekit.engines.engine_media_operation_defaults import MediaOperationDefaultsStore
 from officekit.engines.engine_media_pipeline_triggers import MediaPipelineTriggerStore
 from officekit.engines.engine_storage_cleaner import (
-    storage_cleaner, ScanRequest, PlanRequest, EmptyRequest,
+    storage_cleaner, ScanRequest, PlanRequest, EmptyRequest, RevealRequest, LastCopyError,
     StorageStatus, StoragePlan, StorageExecution, StorageCancellation, StorageExecutionProgress, StorageExecutionStop,
+    StorageSummary, StorageReveal,
 )
 from officekit.engines.engine_workspace_exports import WorkspaceExportLimitError, render_folder_comparison_csv
 from officekit.engines.engine_similar_images import SimilarImageDependencyError, SimilarImageEngine
@@ -184,6 +185,7 @@ app.add_middleware(
         "/api/convert/data": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/convert/data/sheets": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf/unlock": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
+        "/api/pdf/password-checks": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf-documents": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf-signing-providers": 2 * 1024 * 1024 + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf-signing-providers/native": 16 * 1024,
@@ -225,7 +227,8 @@ app.add_middleware(
         "/api/media-preset-zones": 16 * 1024,
         "/api/media-preset-zones/*": 16 * 1024,
         "/api/media-jobs/*/cancellations": 1024,
-        "/api/storage-scans": 1024,
+        "/api/storage-scans": 160 * 1024,
+        "/api/storage-scans/*/reveals": 1024,
         "/api/storage-cleanup-plans": 32 * 1024,
         "/api/storage-cleanup-plans/*/execution": 1024,
         "/api/trash-restore-grants": 8 * 1024,
@@ -1649,6 +1652,16 @@ async def api_unlock_pdf(file: UploadFile = File(...), password: str = Form("", 
         }
     )
 
+@app.post("/api/pdf/password-checks")
+async def api_pdf_password_check(file: UploadFile = File(...)):
+    """Tells Unlock PDF whether the chosen file needs a password, so no one types one that is not needed."""
+    content = await read_api_upload(file)
+    try:
+        return PdfSecurityEngine.password_state(content)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="The PDF could not be read. Choose another PDF.")
+
+
 @app.post("/api/pdf/protect")
 async def api_protect_pdf(
     file: UploadFile = File(...),
@@ -2076,6 +2089,7 @@ class SystemInfoResponse(BaseModel):
     os_name: Literal["macOS"]
     os_version: StrictStr = PydanticField(min_length=1, max_length=16)
     architecture: StrictStr = PydanticField(min_length=1, max_length=32)
+    model_name: Optional[StrictStr] = PydanticField(default=None, min_length=1, max_length=64)
     logical_cpu_count: StrictInt = PydanticField(ge=1, le=1024)
     physical_cpu_count: Optional[StrictInt] = PydanticField(default=None, ge=1, le=1024)
     memory_total_bytes: StrictInt = PydanticField(gt=0, le=2**70)
@@ -2302,7 +2316,7 @@ class ProcessTerminateResponse(BaseModel):
 @app.get("/api/system/processes", response_model=ProcessListResponse)
 def get_system_processes(
     limit: int = Query(default=30, ge=1, le=100),
-    sort_by: Literal["cpu", "memory", "gpu"] = Query(default="cpu"),
+    sort_by: Literal["cpu", "memory", "gpu", "energy"] = Query(default="cpu"),
 ):
     """Return a bounded snapshot of active processes sorted by resource consumption."""
     try:
@@ -2346,6 +2360,7 @@ class NetworkLatencyResponse(BaseModel):
     min: float
     avg: float
     max: float
+    stddev: Optional[float] = PydanticField(default=None, ge=0, allow_inf_nan=False)
 
 
 class NetworkPingResponse(BaseModel):
@@ -2441,12 +2456,21 @@ class NetworkInterfaceEntry(BaseModel):
     addresses: List[NetworkInterfaceAddress] = PydanticField(max_length=32)
 
 
+class NetworkActiveConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    interface: StrictStr = PydanticField(min_length=1, max_length=128)
+    link_type: Literal["wifi", "wired", "unknown"]
+    router: Optional[StrictStr] = PydanticField(default=None, max_length=45)
+    dns_servers: List[StrictStr] = PydanticField(max_length=8)
+
+
 class NetworkInterfacesResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     include_addresses: StrictBool
     privacy_notice: StrictStr = PydanticField(max_length=160)
     interfaces: List[NetworkInterfaceEntry] = PydanticField(max_length=64)
     truncated: StrictBool
+    active: Optional[NetworkActiveConnection] = None
 
 
 class NetworkHealthRequest(BaseModel):
@@ -2587,6 +2611,47 @@ def api_convert_units(req: UnitsConvertRequest) -> UnitsConvertResponse:
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+UnitCategoryId = Literal[
+    "length", "area", "volume", "mass", "speed", "time",
+    "energy", "power", "pressure", "force", "frequency", "angle",
+    "digital_storage", "temperature", "typography",
+]
+
+
+class UnitConversionsRequest(BaseModel):
+    """One typed value with its unit, such as "5 km" or "72°F"."""
+    model_config = ConfigDict(extra="forbid")
+    query: StrictStr = PydanticField(min_length=1, max_length=64)
+
+
+class UnitConversionRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit: StrictStr = PydanticField(min_length=1, max_length=50)
+    label: StrictStr = PydanticField(min_length=1, max_length=80)
+    symbol: StrictStr = PydanticField(min_length=1, max_length=50)
+    value: float = PydanticField(allow_inf_nan=False)
+
+
+class UnitConversionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: float = PydanticField(ge=-1e100, le=1e100, allow_inf_nan=False)
+    category: UnitCategoryId
+    category_label: StrictStr = PydanticField(min_length=1, max_length=80)
+    unit: StrictStr = PydanticField(min_length=1, max_length=50)
+    unit_label: StrictStr = PydanticField(min_length=1, max_length=80)
+    symbol: StrictStr = PydanticField(min_length=1, max_length=50)
+    results: List[UnitConversionRow] = PydanticField(min_length=1, max_length=64)
+
+
+@app.post("/api/units/conversions", response_model=UnitConversionsResponse)
+def api_unit_conversions(req: UnitConversionsRequest) -> UnitConversionsResponse:
+    """Detect the unit in "5 km" and convert to every related unit at once."""
+    try:
+        return UnitConversionsResponse.model_validate(UnitConverterEngine.convert_all(req.query))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
 
 
 class ColorConvertRequest(BaseModel):
@@ -2990,10 +3055,49 @@ def create_storage_scan(body: ScanRequest, request: Request):
         raise direct_file_error(error) from None
 
 
+@app.get('/api/storage-scans/latest', response_model=StorageStatus)
+def get_latest_storage_scan():
+    """The check in progress, or the last finished one, so the page opens on a result. 404 before the first check."""
+    try:
+        return storage_cleaner.latest()
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
 @app.get('/api/storage-scans/{scan_id}', response_model=StorageStatus)
 def get_storage_scan(scan_id: str):
     try:
         return storage_cleaner.status(scan_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
+@app.get('/api/storage-scans/{scan_id}/summary', response_model=StorageSummary)
+def get_storage_scan_summary(scan_id: str):
+    """Amounts only, for the menu-bar check's notification rules. Never names or paths."""
+    try:
+        return storage_cleaner.summary(scan_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
+@app.post('/api/storage-scans/{scan_id}/reveals', response_model=StorageReveal)
+def reveal_storage_candidate(scan_id: str, body: RevealRequest, request: Request):
+    """Native shell only: the location of an item this scan found, for Show in Finder."""
+    try:
+        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get('X-OfficeKit-Native-Grant', ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
+@app.get('/api/storage-scans/{scan_id}/thumbnails/{candidate_id}')
+def get_storage_photo_thumbnail(scan_id: str, candidate_id: str):
+    """A small JPEG preview of one similar photo this scan found."""
+    try:
+        return Response(storage_cleaner.thumbnail(scan_id, candidate_id), media_type='image/jpeg',
+                        headers={'Cache-Control': 'private, max-age=300'})
+    except ImportError:
+        raise HTTPException(status_code=503, detail='Photo previews are unavailable.') from None
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3012,6 +3116,8 @@ def create_storage_cleanup_plan(body: PlanRequest):
         result = storage_cleaner.plan(body)
         return JSONResponse(StoragePlan.model_validate(result).model_dump(), status_code=201,
                             headers={'Location': f"/api/storage-cleanup-plans/{result['id']}"})
+    except LastCopyError:
+        raise HTTPException(status_code=409, detail='Keep at least one copy of every file.') from None
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 

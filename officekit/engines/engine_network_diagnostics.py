@@ -30,7 +30,7 @@ class NetworkDiagnostics:
     LATENCY_STATS = re.compile(
         r"(?m)^(?:round-trip|rtt) min/avg/max/(?:stddev|mdev) = "
         r"([0-9]+(?:\.[0-9]+)?)/([0-9]+(?:\.[0-9]+)?)/([0-9]+(?:\.[0-9]+)?)/"
-        r"[0-9]+(?:\.[0-9]+)? ms\s*$"
+        r"([0-9]+(?:\.[0-9]+)?) ms\s*$"
     )
     PERMISSION_MARKERS = (
         "operation not permitted",
@@ -125,9 +125,10 @@ class NetworkDiagnostics:
         latency_match = cls.LATENCY_STATS.search(completed.stdout or "")
         latency = None
         if packets_received > 0 and latency_match is not None:
-            minimum, average, maximum = (float(latency_match.group(index)) for index in range(1, 4))
-            if all(math.isfinite(value) for value in (minimum, average, maximum)) and minimum <= average <= maximum:
-                latency = {"min": minimum, "avg": average, "max": maximum}
+            minimum, average, maximum, deviation = (float(latency_match.group(index)) for index in range(1, 5))
+            if all(math.isfinite(value) for value in (minimum, average, maximum, deviation)) and minimum <= average <= maximum:
+                # Jitter is ping's own standard deviation of the round-trip times.
+                latency = {"min": minimum, "avg": average, "max": maximum, "stddev": deviation}
 
         return cls._result(
             target,

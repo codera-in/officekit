@@ -14,7 +14,7 @@ const assert = {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sliceSource = fs.readFileSync(path.join(repoRoot, 'assets', 'officekit-slice-developer.js'), 'utf8');
 const catalogueSource = fs.readFileSync(path.join(repoRoot, 'officekit', 'tool_catalog', 'developer.py'), 'utf8');
-const NEW_TOOL_IDS = ['json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'qr_generator', 'text_metrics', 'text_case'];
+const NEW_TOOL_IDS = ['developer_utilities', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'qr_generator', 'text_metrics', 'text_case'];
 
 // ---- minimal DOM -------------------------------------------------------------
 
@@ -200,31 +200,6 @@ test('every new catalogue ID routes to a registered developer destination with t
   assert.equal(Object.keys(registrations[0].destinations).length, NEW_TOOL_IDS.length);
 });
 
-test('Compare, UUID and QR destinations open their own panels in the developer tab', () => {
-  const { registrations, slice, doc } = loadSlice();
-  const destinations = registrations[0].destinations;
-  slice.openView(destinations.json_compare.sliceView);
-  assert.equal(doc.getElementById('developer-compare-panel').hidden, false);
-  assert.equal(doc.getElementById('developer-uuid-panel'), null);
-  assert.equal(doc.getElementById('developer-compare-mode').querySelectorAll('[data-compare-mode]').length, 2);
-  assert.equal(doc.getElementById('developer-compare-json-details').hidden, false);
-  assert.equal(doc.getElementById('developer-compare-text-details').hidden, true);
-
-  slice.openView(destinations.text_diff.sliceView);
-  assert.equal(doc.getElementById('developer-compare-text-details').hidden, false);
-  assert.equal(doc.getElementById('developer-compare-layout').hidden, false);
-
-  slice.openView(destinations.uuid_generator.sliceView);
-  assert.equal(doc.getElementById('developer-uuid-panel').hidden, false);
-  assert.equal(doc.getElementById('developer-compare-panel').hidden, true);
-
-  slice.openView(destinations.qr_generator.sliceView);
-  assert.equal(doc.getElementById('developer-qr-panel').hidden, false);
-  assert.equal(doc.getElementById('developer-uuid-panel').hidden, true);
-
-  slice.openView('unknown-view');
-  assert.equal(doc.getElementById('developer-qr-panel').hidden, false, 'unknown views are ignored');
-});
 
 test('developer select operations are routed to the slice only for its three operations', () => {
   const { slice } = loadSlice();
@@ -642,389 +617,25 @@ test('case conversion sends the selected style and locale', async () => {
   assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { text: 'istanbul', style: 'upper', locale: 'tr' });
 });
 
-test('JSON compare renders each change with textContent and reports the counts', async () => {
-  const body = {
-    equal: false,
-    changes: [{ path: '/a', kind: 'changed', before: '1', after: '2' }],
-    truncated: false,
-    counts: { added: 0, removed: 0, changed: 1, type_changed: 0 },
-  };
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse(body)] });
-  slice.openView('compare-json');
-  doc.getElementById('developer-compare-original').value = '{"a":1}';
-  doc.getElementById('developer-compare-changed').value = '{"a":2}';
-  doc.getElementById('developer-compare-run').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/json-diffs');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { original: '{"a":1}', changed: '{"a":2}', array_order: 'ordered', numeric: 'value' });
-  const paths = collectElements(doc.getElementById('developer-compare-results')).filter(node => node.localName === 'td').map(textOf);
-  assert.deepEqual(paths, ['/a', 'changed', '1 → 2']);
-  assert.equal(doc.getElementById('developer-compare-status').textContent, 'Compared locally. 1 difference.');
-});
 
-test('malformed JSON Compare input stays editable, shows linked guidance and recovers without a bug report', async () => {
-  const equalResult = { equal: true, changes: [], truncated: false, counts: { added: 0, removed: 0, changed: 0, type_changed: 0 } };
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse(equalResult)] });
-  slice.openView('compare-json');
-  const original = doc.getElementById('developer-compare-original');
-  const guidance = doc.getElementById('developer-compare-original-guidance');
-  original.value = '{';
-  doc.getElementById('developer-compare-changed').value = '{}';
-  doc.getElementById('developer-compare-run').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ctx.fetchCalls.length, 0);
-  assert.equal(original.getAttribute('aria-invalid'), 'true');
-  assert.equal(original.getAttribute('aria-describedby'), 'developer-compare-original-guidance');
-  assert.match(guidance.textContent, /incomplete or invalid/);
-  assert.equal(guidance.hidden, false);
-  assert.equal(guidance.getAttribute('data-officekit-no-bug-report'), 'true');
-  assert.equal(doc.getElementById('developer-compare-status').textContent, 'Correct the highlighted JSON before comparing.');
-  assert.equal(doc.getElementById('developer-compare-status').dataset.officekitNoBugReport, 'true');
-  assert.equal(doc.getElementById('developer-compare-results').children.length, 0);
-  assert.equal(doc.getElementById('developer-compare-copy').hidden, true);
-  assert.equal(doc.getElementById('developer-compare-download').hidden, true);
-  assertWithinButtonLimit(visibleButtons(doc.getElementById('developer-compare-panel')), 'JSON Compare local validation');
-  original.value = '{"a":1}';
-  original.input();
-  assert.equal(original.getAttribute('aria-invalid'), null);
-  assert.equal(guidance.hidden, true);
-  assert.equal(doc.getElementById('developer-compare-status').textContent, '');
-  doc.getElementById('developer-compare-run').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(doc.getElementById('developer-compare-status').textContent, 'Compared locally. No differences.');
-  assert.equal(doc.getElementById('developer-compare-copy').hidden, false);
-  assert.equal(doc.getElementById('developer-compare-download').hidden, false);
-});
 
-test('a server JSON refusal shows the fixed message without echoing parser details', async () => {
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ detail: 'ZZ-ECHO-MARKER' }, 422)] });
-  slice.openView('compare-json');
-  doc.getElementById('developer-compare-original').value = '{"a":1}';
-  doc.getElementById('developer-compare-changed').value = '{}';
-  doc.getElementById('developer-compare-run').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ctx.fetchCalls.length, 1, 'valid syntax reaches the local service');
-  assert.equal(doc.getElementById('developer-compare-status').textContent, slice.MESSAGES.json);
-  assert.equal(doc.getElementById('developer-compare-status').className.includes('ok-dev-error'), true);
-  assert.equal(textOf(doc.getElementById('developer-compare-results')), slice.MESSAGES.json);
-});
 
-test('JSON result is a Path, Change and Original → Changed table with a summary, and options sit in one Details', () => {
-  const body = {
-    equal: false,
-    changes: [{ path: '/active', kind: 'type_changed', before: 'true', after: '1' }, { path: '/note', kind: 'removed', before: 'null', after: null }],
-    truncated: false,
-    counts: { added: 0, removed: 1, changed: 0, type_changed: 1 },
-  };
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse(body)] });
-  slice.openView('compare-json');
-  doc.getElementById('developer-compare-original').value = '{}';
-  doc.getElementById('developer-compare-changed').value = '{}';
-  doc.getElementById('developer-compare-run').click();
-  return settle().then(() => {
-    assert.equal(ctx.fetchCalls.length, 1);
-    assert.equal(ctx.fetchCalls[0].url, '/api/developer/json-diffs');
-    assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { original: '{}', changed: '{}', array_order: 'ordered', numeric: 'value' });
-    const results = doc.getElementById('developer-compare-results');
-    const headers = collectElements(results).filter(node => node.localName === 'th').map(textOf);
-    assert.deepEqual(headers, ['Path', 'Change', 'Original → Changed']);
-    assert.equal(textOf(collectElements(results).find(node => node.localName === 'span')), 'type changed');
-    assert.match(textOf(results), /2 differences · keys reordered \(ignored\)/);
-    assert.equal(textOf(collectElements(results).filter(node => node.localName === 'td').at(-1)), 'null → (missing)');
-    assert.equal(doc.getElementById('developer-compare-json-details').getAttribute('open'), '');
-    assert.equal(doc.getElementById('developer-compare-text-details').getAttribute('open'), null);
-    assert.equal(doc.getElementById('developer-compare-text-details').hidden, true);
-  });
-});
 
-test('Swap exchanges the two inputs and Copy and Download follow the mode', async () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('compare-json');
-  doc.getElementById('developer-compare-original').value = 'left';
-  doc.getElementById('developer-compare-changed').value = 'right';
-  doc.getElementById('developer-compare-swap').click();
-  assert.equal(doc.getElementById('developer-compare-original').value, 'right');
-  assert.equal(doc.getElementById('developer-compare-changed').value, 'left');
-  assert.equal(doc.getElementById('developer-compare-copy').textContent, 'Copy differences');
-  assert.equal(doc.getElementById('developer-compare-download').textContent, 'Download JSON');
-  assert.equal(doc.getElementById('developer-compare-format').hidden, true);
-  doc.querySelectorAll('[data-compare-mode]').find(node => node.dataset.compareMode === 'text').click();
-  assert.equal(doc.getElementById('developer-compare-copy').textContent, 'Copy patch');
-  assert.equal(doc.getElementById('developer-compare-format').hidden, false);
-  assert.equal(doc.getElementById('developer-compare-text-details').hidden, false);
-  assert.equal(doc.getElementById('developer-compare-text-details').getAttribute('open'), null, 'text options are closed by default');
-  assert.equal(doc.getElementById('developer-compare-json-details').hidden, true);
-});
 
-test('changing a Text Diff option retains the old comparison but pauses Copy and Download', async () => {
-  const body = {
-    equal: false,
-    rows: [{ op: 'change', left_no: 1, right_no: 1, left: 'old', right: 'new' }],
-    patch: '--- original\n+++ changed\n-old\n+new\n',
-    stats: { inserted: 0, deleted: 0, changed: 1 },
-  };
-  const recoveredBody = {
-    ...body,
-    rows: [{ op: 'change', left_no: 1, right_no: 1, left: 'old', right: 'cosmos' }],
-    patch: '--- original\n+++ changed\n-old\n+cosmos\n',
-  };
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse(body), jsonResponse(recoveredBody)] });
-  slice.openView('compare-text');
-  doc.getElementById('developer-compare-original').value = 'old';
-  doc.getElementById('developer-compare-changed').value = 'new';
-  doc.getElementById('developer-compare-run').click();
-  await settle();
 
-  const results = doc.getElementById('developer-compare-results');
-  const copy = doc.getElementById('developer-compare-copy');
-  const download = doc.getElementById('developer-compare-download');
-  assert.equal(copy.disabled, false);
-  assert.equal(download.disabled, false);
-  assert.match(textOf(results), /old/);
-  assert.match(textOf(results), /new/);
 
-  const changed = doc.getElementById('developer-compare-changed');
-  changed.value = 'cosmos';
-  changed.input();
-  assert.match(textOf(results), /Inputs changed — compare again to update\./);
-  assert.equal(copy.disabled, true);
-  assert.equal(download.disabled, true);
-  assert.equal(doc.getElementById('developer-compare-status').textContent, 'Inputs changed. Compare again to update the result.');
-  doc.getElementById('developer-compare-run').click();
-  await settle();
-  assert.equal(copy.disabled, false);
-  assert.equal(download.disabled, false);
-  assert.match(textOf(results), /cosmos/);
 
-  const whitespace = doc.getElementById('developer-compare-whitespace');
-  whitespace.value = 'ignore_all';
-  whitespace.change();
-  assert.match(textOf(results), /Inputs changed — compare again to update\./);
-  assert.match(textOf(results), /old/);
-  assert.match(textOf(results), /cosmos/);
-  assert.equal(copy.disabled, true);
-  assert.equal(download.disabled, true);
-  assert.equal(doc.getElementById('developer-compare-status').textContent, 'Inputs changed. Compare again to update the result.');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), {
-    original: 'old', changed: 'new', whitespace: 'exact', line_endings: 'normalize', unicode_nfc: false,
-  });
-});
 
-test('UUID generation lists each identifier as text and enables the export actions', async () => {
-  const uuids = ['0190b7a0-0000-7000-8000-000000000001', '0190b7a0-0000-7000-8000-000000000002'];
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ uuids, version: 7, count: 2 })] });
-  slice.openView('uuid');
-  doc.getElementById('developer-uuid-version').value = '7';
-  doc.getElementById('developer-uuid-count').value = '2';
-  doc.getElementById('developer-uuid-generate').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/uuids');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { version: 7, count: 2, case: 'lower', style: 'canonical' });
-  const items = collectElements(doc.getElementById('developer-uuid-list')).filter(node => node.localName === 'li');
-  assert.deepEqual(items.map(textOf), uuids);
-  assert.equal(doc.getElementById('developer-uuid-copy').disabled, false);
-  assert.equal(doc.getElementById('developer-uuid-download').disabled, false);
-  assert.match(doc.getElementById('developer-uuid-status').textContent, /Generated 2 UUIDs/);
-});
 
-test('UUID v5 fixes How many at 1 and disables the field until another version is chosen', () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('uuid');
-  const version = doc.getElementById('developer-uuid-version');
-  const count = doc.getElementById('developer-uuid-count');
-  version.value = '5';
-  version.change();
-  assert.equal(count.value, '1');
-  assert.equal(count.disabled, true);
-  version.value = '7';
-  version.change();
-  assert.equal(count.disabled, false);
-});
 
-test('leaving UUID v5 restores the How many count that was set before it (UX-19)', () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('uuid');
-  const version = doc.getElementById('developer-uuid-version');
-  const count = doc.getElementById('developer-uuid-count');
-  count.value = '7';
-  version.value = '5';
-  version.change();
-  assert.equal(count.value, '1');
-  assert.equal(count.disabled, true);
-  version.value = '4';
-  version.change();
-  assert.equal(count.disabled, false);
-  assert.equal(count.value, '7', 'the count the user chose before v5 comes back');
-});
 
-test('the Custom UUID namespace slot keeps its space with visibility, not hidden, so nothing moves (UX-12)', () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('uuid');
-  const wrap = doc.getElementById('developer-uuid-custom-wrap');
-  const namespace = doc.getElementById('developer-uuid-namespace');
-  const version = doc.getElementById('developer-uuid-version');
-  assert.equal(wrap.hidden, false, 'the slot is never display:none');
-  assert.equal(String(wrap.className).includes('ok-dev-invisible'), true, 'v7 keeps the slot reserved');
-  version.value = '5';
-  version.change();
-  assert.equal(wrap.hidden, false);
-  assert.equal(String(wrap.className).includes('ok-dev-invisible'), true, 'v5 with a preset namespace keeps the slot reserved');
-  namespace.value = 'custom';
-  namespace.change();
-  assert.equal(String(wrap.className).includes('ok-dev-invisible'), false, 'Custom UUID shows the field in the reserved slot');
-});
 
-test('UUID out-of-range input is rejected locally with the batch message', async () => {
-  const { slice, doc, ctx } = loadSlice();
-  slice.openView('uuid');
-  doc.getElementById('developer-uuid-count').value = '1001';
-  doc.getElementById('developer-uuid-generate').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(doc.getElementById('developer-uuid-status').textContent, slice.MESSAGES.uuid);
-  assert.equal(ctx.fetchCalls.length, 0);
-});
 
-test('QR generation previews PNG as a data URL and enables download', async () => {
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ format: 'png', data: 'iVBORw0KGgo=', qr_version: 1, modules: 21, payload_bytes: 19, size_px: 512 })] });
-  slice.openView('qr');
-  doc.getElementById('developer-qr-payload').value = 'https://example.com';
-  doc.getElementById('developer-qr-ecc').value = 'M';
-  doc.getElementById('developer-qr-size').value = '512';
-  doc.getElementById('developer-qr-format').value = 'png';
-  doc.getElementById('developer-qr-generate').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/qr-codes');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { payload: 'https://example.com', error_correction: 'M', size_px: 512, format: 'png' });
-  const image = collectElements(doc.getElementById('developer-qr-preview')).find(node => node.localName === 'img');
-  assert.ok(image);
-  assert.equal(image.getAttribute('src'), 'data:image/png;base64,iVBORw0KGgo=');
-  assert.equal(doc.getElementById('developer-qr-download').disabled, false);
-});
 
-test('UUID keeps the approved hint, defaults to v7, and tucks Letters and Format into a closed Details', () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('uuid');
-  assert.equal(doc.getElementById('developer-uuid-version').value, '7', 'v7 is the default version');
-  assert.match(doc.getElementById('developer-uuid-hint').textContent, /v7 sorts by creation time and includes it, so do not use v7 where the creation time should stay private/);
-  const details = doc.getElementById('developer-uuid-details');
-  assert.equal(details.getAttribute('open'), null, 'Letters and Format stay closed');
-  assert.ok(doc.getElementById('developer-uuid-letters') && doc.getElementById('developer-uuid-style'));
-  assert.equal(doc.getElementById('developer-uuid-clear').className, 'ok-text-link');
-});
 
-test('UUID v5 fields keep their slot when hidden, so Generate and the dock do not move (UX-12)', () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('uuid');
-  const v5 = doc.getElementById('developer-uuid-v5');
-  assert.equal(v5.hidden, false, 'the slot is not display:none');
-  assert.equal(String(v5.className).includes('ok-dev-invisible'), true, 'v7 keeps the v5 slot reserved');
-  doc.getElementById('developer-uuid-version').value = '5';
-  doc.getElementById('developer-uuid-version').change();
-  assert.equal(String(v5.className).includes('ok-dev-invisible'), false);
-});
 
-test('UUID Clear empties the list and leaves the version and count as they are', async () => {
-  const uuids = ['a-1', 'a-2'];
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ uuids, version: 7, count: 2 })] });
-  slice.openView('uuid');
-  doc.getElementById('developer-uuid-count').value = '2';
-  doc.getElementById('developer-uuid-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/uuids');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { version: 7, count: 2, case: 'lower', style: 'canonical' });
-  doc.getElementById('developer-uuid-clear').click();
-  assert.equal(ctx.fetchCalls.length, 1, 'Clear makes no request');
-  assert.equal(collectElements(doc.getElementById('developer-uuid-list')).filter(node => node.localName === 'li').length, 0);
-  assert.equal(doc.getElementById('developer-uuid-download').disabled, true);
-  assert.equal(doc.getElementById('developer-uuid-count').value, '2');
-});
 
-test('UUID download uses the chosen format and is attached to the document only while it is clicked', async () => {
-  const saved = [];
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ uuids: ['x', 'y'], version: 7, count: 2 })] });
-  ctx.URL.createObjectURL = () => 'blob:csv';
-  slice.openView('uuid');
-  doc.getElementById('developer-uuid-count').value = '2';
-  doc.getElementById('developer-uuid-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/uuids');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { version: 7, count: 2, case: 'lower', style: 'canonical' });
-  doc.getElementById('developer-uuid-format').value = 'csv';
-  doc.getElementById('developer-uuid-download').click();
-  const anchor = doc.all.filter(node => node.localName === 'a').at(-1);
-  assert.equal(anchor.download, 'officekit-uuids.csv');
-  assert.equal(anchor.attachedAtClick, true, 'the anchor is in the document when click() runs (CR-9)');
-  assert.equal(anchor.parentNode, null, 'the anchor is removed afterwards');
-  saved.push(anchor.href);
-  assert.deepEqual(saved, ['blob:csv']);
-});
 
-test('QR Create QR code, Copy image and Download follow the approved wording, and the server size is shown', async () => {
-  const writes = [];
-  const clipboard = { writeText: async () => {}, write: async items => { writes.push(items); } };
-  const { slice, doc, ctx } = loadSlice({ clipboard, fetchResponses: [jsonResponse({ format: 'png', data: 'iVBORw0KGgo=', size_px: 300 })] });
-  slice.openView('qr');
-  assert.equal(doc.getElementById('developer-qr-generate').textContent, 'Create QR code');
-  assert.equal(doc.getElementById('developer-qr-copy').textContent, 'Copy image');
-  assert.equal(doc.getElementById('developer-qr-copy').disabled, true);
-  doc.getElementById('developer-qr-payload').value = 'https://example.com';
-  doc.getElementById('developer-qr-size').value = '512';
-  doc.getElementById('developer-qr-ecc').value = 'M';
-  doc.getElementById('developer-qr-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/qr-codes');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { payload: 'https://example.com', error_correction: 'M', size_px: 512, format: 'png' });
-  const image = collectElements(doc.getElementById('developer-qr-preview')).find(node => node.localName === 'img');
-  assert.equal(image.getAttribute('width'), '300', 'the preview uses the size the server returned, not the size requested (CR-6)');
-  assert.equal(doc.getElementById('developer-qr-copy').disabled, false);
-  doc.getElementById('developer-qr-copy').click();
-  await settle();
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0][0].items['image/png'].type, 'image/png');
-});
-
-test('QR capacity meter reports the bytes used against the chosen error-correction limit', () => {
-  const { slice, doc } = loadSlice();
-  slice.openView('qr');
-  doc.getElementById('developer-qr-payload').value = 'é'.repeat(10);
-  doc.getElementById('developer-qr-ecc').value = 'H';
-  doc.getElementById('developer-qr-payload').listeners.input?.forEach(handler => handler({ target: doc.getElementById('developer-qr-payload') }));
-  for (const handler of doc.getElementById('developer-qr-ecc').listeners.change || []) handler({});
-  assert.equal(doc.getElementById('developer-qr-capacity-text').textContent, '20 of 1,273 bytes at High error correction.');
-  assert.equal(doc.getElementById('developer-qr-meter').value, '20');
-});
-
-test('copy denial raises an error toast through the global toast', async () => {
-  const toasts = [];
-  const { slice, doc } = loadSlice({ toasts, clipboard: { writeText: async () => { throw new Error('denied'); } } });
-  slice.openView('uuid');
-  doc.getElementById('developer-uuid-copy').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(toasts.at(-1), { message: slice.MESSAGES.copyDenied, state: 'error' });
-  assert.equal(doc.getElementById('developer-uuid-status').textContent, slice.MESSAGES.copyDenied);
-});
-
-test('copy success writes the list and raises a success toast', async () => {
-  const toasts = [];
-  const written = [];
-  const { slice, doc } = loadSlice({ toasts, clipboard: { writeText: async text => { written.push(text); } }, fetchResponses: [jsonResponse({ uuids: ['x', 'y'], version: 4, count: 2 })] });
-  slice.openView('uuid');
-  doc.getElementById('developer-uuid-count').value = '2';
-  doc.getElementById('developer-uuid-version').value = '4';
-  doc.getElementById('developer-uuid-generate').click();
-  await new Promise(resolve => setImmediate(resolve));
-  doc.getElementById('developer-uuid-copy').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(written, ['x\ny']);
-  assert.deepEqual(toasts.at(-1), { message: slice.MESSAGES.copied, state: 'success' });
-});
 
 // ---- escaping (P-011) --------------------------------------------------------
 
@@ -1059,18 +670,6 @@ test('the slice module never builds markup from strings', () => {
   }
 });
 
-test('an SVG QR preview is an img with a Blob URL and is never inlined', () => {
-  const { slice, doc } = loadSlice({ fetchResponses: [jsonResponse({ format: 'svg', data: MARKUP, qr_version: 1, modules: 21, payload_bytes: 4, size_px: 512 })] });
-  slice.openView('qr');
-  doc.getElementById('developer-qr-payload').value = 'https://example.com';
-  doc.getElementById('developer-qr-generate').click();
-  return new Promise(resolve => setImmediate(resolve)).then(() => {
-    const image = collectElements(doc.getElementById('developer-qr-preview')).find(node => node.localName === 'img');
-    assert.ok(image, 'SVG preview is an img, never inlined');
-    assert.equal(image.getAttribute('src'), 'blob:test');
-    assert.equal(collectElements(doc.getElementById('developer-qr-preview')).some(node => node.localName === 'svg'), false);
-  });
-});
 
 // ---- button limit (AGENTS.md "Button Limit") ---------------------------------
 // At most three visible buttons per screen. Tabs and segmented toggles (ok-segment), in-text links
@@ -1189,70 +788,8 @@ test('timestamp DST fold states (ambiguous warning and gap error) stay within th
   }
 });
 
-test('Compare JSON stays within three buttons with and without a result', async () => {
-  const body = { equal: false, changes: [{ path: '/a', kind: 'changed', before: '1', after: '2' }], truncated: false, counts: { added: 0, removed: 0, changed: 1, type_changed: 0 } };
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse(body)] });
-  slice.openView('compare-json');
-  const panel = doc.getElementById('developer-compare-panel');
-  assertWithinButtonLimit(visibleButtons(panel), 'Compare JSON, no result');
-  assert.equal(ctx.fetchCalls.length, 0, 'no request before Compare');
-  doc.getElementById('developer-compare-original').value = '{"a":1}';
-  doc.getElementById('developer-compare-changed').value = '{"a":2}';
-  doc.getElementById('developer-compare-run').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/json-diffs');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { original: '{"a":1}', changed: '{"a":2}', array_order: 'ordered', numeric: 'value' });
-  assertWithinButtonLimit(visibleButtons(panel), 'Compare JSON, with result');
-});
 
-test('Compare text stays within three buttons with and without a result, in both layouts', async () => {
-  const body = { equal: false, rows: [{ op: 'change', left_no: 1, right_no: 1, left: 'a', right: 'b' }], patch: '--- a\n+++ b\n', stats: { inserted: 0, deleted: 0, changed: 1 }, hunks: 1 };
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse(body)] });
-  slice.openView('compare-text');
-  const panel = doc.getElementById('developer-compare-panel');
-  assertWithinButtonLimit(visibleButtons(panel), 'Compare text, no result');
-  assert.equal(ctx.fetchCalls.length, 0, 'no request before Compare');
-  doc.getElementById('developer-compare-original').value = 'a';
-  doc.getElementById('developer-compare-changed').value = 'b';
-  doc.getElementById('developer-compare-run').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/text-diffs');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { original: 'a', changed: 'b', whitespace: 'exact', line_endings: 'normalize', unicode_nfc: false });
-  assertWithinButtonLimit(visibleButtons(panel), 'Compare text, side by side, with result');
-  doc.querySelectorAll('[data-compare-layout]').find(node => node.dataset.compareLayout === 'unified').click();
-  assertWithinButtonLimit(visibleButtons(panel), 'Compare text, unified, with result');
-  assert.equal(ctx.fetchCalls.length, 1, 'switching the layout makes no request');
-});
 
-test('UUID stays within three buttons for v4 and v7 with and without a result, and for v5', async () => {
-  const uuids = Array.from({ length: 25 }, (_, index) => `0190b7a0-0000-7000-8000-${String(index).padStart(12, '0')}`);
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ uuids, version: 7, count: 25 }), jsonResponse({ uuids: ['cfbff0d1-9375-5685-968c-48ce8b15ae17'], version: 5, count: 1 })] });
-  slice.openView('uuid');
-  const panel = doc.getElementById('developer-uuid-panel');
-  assertWithinButtonLimit(visibleButtons(panel), 'UUID v7, no result');
-  doc.getElementById('developer-uuid-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/uuids');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { version: 7, count: 25, case: 'lower', style: 'canonical' });
-  assertWithinButtonLimit(visibleButtons(panel), 'UUID v7, with result');
-  doc.getElementById('developer-uuid-version').value = '4';
-  doc.getElementById('developer-uuid-version').change();
-  assertWithinButtonLimit(visibleButtons(panel), 'UUID v4, after switching');
-  assert.equal(ctx.fetchCalls.length, 1, 'switching the version makes no request');
-  doc.getElementById('developer-uuid-version').value = '5';
-  doc.getElementById('developer-uuid-version').change();
-  assertWithinButtonLimit(visibleButtons(panel), 'UUID v5, no result');
-  doc.getElementById('developer-uuid-name').value = 'example';
-  doc.getElementById('developer-uuid-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 2);
-  assert.equal(ctx.fetchCalls[1].url, '/api/developer/uuids');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[1].init.body), { version: 5, count: 1, namespace: 'dns', name: 'example', case: 'lower', style: 'canonical' });
-  assertWithinButtonLimit(visibleButtons(panel), 'UUID v5, with result');
-});
 
 // ---- tokens, compact layout and touch targets (UX-5, UX-9, UX-10) -------------
 
@@ -1301,28 +838,6 @@ test('buttons, toggles and in-text links reach 44px at 900px and below', () => {
   }
 });
 
-test('QR stays within three buttons for PNG and SVG with and without a result', async () => {
-  const { slice, doc, ctx } = loadSlice({ fetchResponses: [jsonResponse({ format: 'png', data: 'iVBORw0KGgo=', size_px: 512 }), jsonResponse({ format: 'svg', data: '<svg/>', size_px: 512 })] });
-  slice.openView('qr');
-  const panel = doc.getElementById('developer-qr-panel');
-  assertWithinButtonLimit(visibleButtons(panel), 'QR PNG, no result');
-  doc.getElementById('developer-qr-payload').value = 'https://example.com';
-  doc.getElementById('developer-qr-ecc').value = 'M';
-  doc.getElementById('developer-qr-size').value = '512';
-  doc.getElementById('developer-qr-format').value = 'png';
-  doc.getElementById('developer-qr-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 1);
-  assert.equal(ctx.fetchCalls[0].url, '/api/developer/qr-codes');
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[0].init.body), { payload: 'https://example.com', error_correction: 'M', size_px: 512, format: 'png' });
-  assertWithinButtonLimit(visibleButtons(panel), 'QR PNG, with result');
-  doc.getElementById('developer-qr-format').value = 'svg';
-  doc.getElementById('developer-qr-generate').click();
-  await settle();
-  assert.equal(ctx.fetchCalls.length, 2);
-  assert.deepEqual(JSON.parse(ctx.fetchCalls[1].init.body), { payload: 'https://example.com', error_correction: 'M', size_px: 512, format: 'svg' });
-  assertWithinButtonLimit(visibleButtons(panel), 'QR SVG, with result');
-});
 test('disabled shared-dock actions have a visible disabled treatment', () => {
   assert.match(shellCss, /\.ok-app\s+\[data-officekit-docked\]:disabled\s*\{\s*cursor:\s*not-allowed;\s*opacity:\s*\.48;\s*\}/);
 });

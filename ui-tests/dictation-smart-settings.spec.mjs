@@ -3,15 +3,15 @@ import { expect, test } from '@playwright/test';
 async function openDictation(page) {
   await page.context().route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (!url.pathname.startsWith('/api/')) return route.continue();
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
   await page.goto('/');
-  await page.evaluate(() => switchTab('dictate'));
+  await page.evaluate(() => officekitOpenSettings('dictation'));
 }
 
 test('smart dictation defaults, persistence and context consent', async ({ page }) => {
@@ -34,7 +34,7 @@ test('smart dictation defaults, persistence and context consent', async ({ page 
   await expect(cleanup).not.toBeChecked();
 
   await page.reload();
-  await page.evaluate(() => switchTab('dictate'));
+  await page.evaluate(() => officekitOpenSettings('dictation'));
   await expect(page.locator('#dictation-field-text')).toBeChecked();
   await expect(page.locator('#dictation-smart-cleanup')).not.toBeChecked();
   await expect(page.locator('#dictation-app-context')).toBeChecked();
@@ -59,7 +59,7 @@ test('Fix grammar is off by default, persists, and travels with each dictation',
   expect(await page.evaluate(() => window.__cleanups.map(args => args.fixGrammar))).toEqual([false, true]);
   await page.reload();
   await expect.poll(() => page.evaluate(() => officekitReleaseProfile !== null)).toBe(true);
-  await page.evaluate(() => switchTab('dictate'));
+  await page.evaluate(() => officekitOpenSettings('dictation'));
   await expect(page.locator('#dictation-fix-grammar')).toBeChecked();
 });
 

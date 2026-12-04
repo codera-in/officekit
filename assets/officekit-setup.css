@@ -58,3 +58,64 @@
 .ok-setup-models { max-height: min(260px, 38vh); padding: 3px; margin: -3px; }
 .ok-setup-row input[type="radio"] { flex: none; align-self: center; margin: 0; }
 .ok-setup-actions { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 10px 20px 20px; background: inherit; z-index: 1; }
+
+/* Settings: a category list and one pane at a time (owner, 2026-12-04). At compact widths the list becomes a
+   horizontal strip above the pane. */
+.ok-settings { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; align-items: start; }
+.ok-settings-nav { position: sticky; top: 0; display: grid; gap: 2px; padding-top: 4px; }
+.ok-settings-nav ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
+.ok-settings-nav__group { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #475569; }
+.ok-settings-nav__link { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 6px 10px; border-radius: 9px; font-size: 13px; color: inherit; text-decoration: none; }
+.ok-settings-nav__link i { width: 16px; text-align: center; opacity: .75; }
+.ok-settings-nav__link:hover { background: rgba(128, 144, 160, .14); }
+.ok-settings-nav__link[aria-current="page"] { background: var(--ok-accent-wash, rgba(79, 140, 255, .14)); color: var(--ok-accent, #1d5f99); font-weight: 650; }
+.ok-settings-nav__label { flex: 1; min-width: 0; }
+.ok-settings-nav__badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; color: #7a5200; background: rgba(154, 106, 0, .18); }
+.ok-settings-nav__dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: rgba(128, 144, 160, .55); }
+.ok-settings-nav__dot.on { background: #22a463; }
+.ok-settings-body { min-width: 0; display: grid; gap: 16px; }
+.ok-settings-pane { display: grid; gap: 16px; }
+.ok-settings-pane[hidden] { display: none; }
+.ok-settings-card { border-radius: 16px; border: 1px solid rgba(148, 163, 184, .45); background: var(--color-base-100, #fff); padding: 18px 20px; }
+.ok-settings-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ok-settings-list li { display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 7px 12px; background: rgba(128, 144, 160, .12); font-size: 13px; }
+.ok-settings-list .ok-settings-list__main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; }
+.ok-settings-list .ok-settings-list__kind { flex: none; font-size: 11px; font-weight: 700; color: #475569; min-width: 34px; }
+.ok-settings-list .ok-settings-list__meta { flex: none; font-size: 11px; color: #475569; }
+.ok-settings-list .ok-settings-list__empty { background: none; color: #475569; }
+.ok-settings-links { margin: 0; font-size: 13px; color: #475569; }
+.ok-settings-links .ok-text-link { font-size: 13px; }
+.ok-settings-highlight { outline: 2px solid var(--ok-accent, #4f8cff); outline-offset: 2px; background: var(--ok-accent-wash, rgba(79, 140, 255, .16)) !important; transition: background .3s; }
+:root[data-theme="dark"] .ok-settings-nav__group, :root[data-theme="dark"] .ok-settings-list .ok-settings-list__kind,
+:root[data-theme="dark"] .ok-settings-list .ok-settings-list__meta, :root[data-theme="dark"] .ok-settings-links,
+:root[data-theme="dark"] .ok-settings-list .ok-settings-list__empty { color: #aab6c5; }
+:root[data-theme="dark"] .ok-settings-card { border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); }
+:root[data-theme="dark"] .ok-settings-nav__badge { color: #f2c36b; background: rgba(242, 195, 107, .18); }
+@media (max-width: 1180px) {
+  .ok-settings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ok-settings-nav { position: static; display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+  .ok-settings-nav ul { display: flex; margin: 0; gap: 4px; }
+  .ok-settings-nav__group { display: none; }
+  .ok-settings-nav__link { white-space: nowrap; }
+}
+/* Settings › General › Theme: a compact segmented control. */
+.ok-gs-row .ok-segmented .ok-segment { min-height: 30px; padding: 4px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+/* Search results for Mac features and settings (⌘K and the catalogue), 2026-12-04. */
+.ok-search-group { display: grid; gap: 2px; padding-bottom: 6px; }
+.ok-search-group__title { padding: 6px 8px 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
+.ok-search-group__more { justify-self: start; margin: 2px 8px 0; font-size: 12px; }
+.ok-search-row { display: flex; min-height: 44px; align-items: center; gap: 10px; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+.ok-search-row:hover, .ok-search-row:focus-visible { border-color: rgba(148, 163, 184, .45); background: rgba(148, 163, 184, .14); outline: none; }
+.ok-search-row:focus-visible { box-shadow: 0 0 0 2px var(--ok-accent, #4f8cff); }
+.ok-search-row__icon { display: flex; width: 32px; height: 32px; flex: none; align-items: center; justify-content: center; border: 1px solid rgba(148, 163, 184, .45); border-radius: 8px; color: var(--ok-accent, #1d5f99); font-size: 12px; }
+.ok-search-row__copy { display: grid; min-width: 0; flex: 1; }
+.ok-search-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; color: #1e293b; }
+.ok-search-row__badge { margin-left: 4px; border-radius: 4px; padding: 1px 5px; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #1d5f99; background: rgba(79, 140, 255, .14); }
+.ok-search-row__help { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #64748b; }
+.ok-search-row__state { flex: none; font-size: 11px; font-weight: 650; color: #475569; }
+.ok-gallery-settings { margin-bottom: 8px; border: 1px solid rgba(148, 163, 184, .45); border-radius: 16px; padding: 8px; background: var(--color-base-100, #fff); }
+:root[data-theme="dark"] .ok-search-row__title { color: #e2e8f0; }
+:root[data-theme="dark"] .ok-search-group__title, :root[data-theme="dark"] .ok-search-row__help, :root[data-theme="dark"] .ok-search-row__state { color: #aab6c5; }
+:root[data-theme="dark"] .ok-search-row__icon, :root[data-theme="dark"] .ok-gallery-settings { border-color: rgba(255, 255, 255, .1); }
+:root[data-theme="dark"] .ok-gallery-settings { background: rgba(255, 255, 255, .04); }
+:root[data-theme="dark"] .ok-search-row__badge { color: #9cc3ff; background: rgba(79, 140, 255, .2); }

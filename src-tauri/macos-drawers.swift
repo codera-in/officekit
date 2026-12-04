@@ -5,6 +5,11 @@ import AppKit
 // values; this file only draws them. Process quit confirmation stays in this drawer, and confirmed
 // actions go to the shell. Activity Monitor opens through a fixed system command; the Storage
 // analyser asks the shell to open its tool.
+//
+// Compact layout (UI item 10, approved 2026-12-04): 300 pt wide and at most about 420 pt tall (taller content
+// scrolls inside); the header carries the headline number; one row of up to three small labelled meters; a 34 pt
+// history strip where history matters; 26 pt list rows with Quit only on the hovered or selected row; footer links
+// instead of buttons; rows that only say "Unavailable" are hidden. The pure rules live in macos-drawers-logic.swift.
 
 /// Opens one of the fixed System Settings panes in `menuDrawerSettingsPanes`; unknown keys do nothing.
 func openMenuDrawerSettingsPane(_ key: String) {
@@ -12,7 +17,8 @@ func openMenuDrawerSettingsPane(_ key: String) {
     NSWorkspace.shared.open(url)
 }
 
-private let drawerContentWidth: CGFloat = 292
+private let drawerContentWidth = CGFloat(menuDrawerContentWidthValue)
+private let drawerInset = CGFloat(menuDrawerInset)
 
 /// The colour for a tone the logic layer accepted, or nil when the drawer did not ask for one.
 private func drawerColor(_ tone: String?) -> NSColor? {
@@ -23,6 +29,8 @@ private func drawerColor(_ tone: String?) -> NSColor? {
     case "grey": return .systemGray
     case "teal": return .systemTeal
     case "violet": return .systemIndigo
+    case "green": return .systemGreen
+    case "yellow": return .systemYellow
     default: return nil
     }
 }
@@ -33,109 +41,98 @@ private protocol DrawerAdoptable: NSView {
     func adopt(_ other: NSView) -> Bool
 }
 
-/// A ring gauge with its caption in the centre.
-private final class DrawerRingView: NSView, DrawerAdoptable {
-    private var percent: Double
-    private var caption: String
-    private var color: NSColor
-    private var title: String?
-    private let diameter: CGFloat
-    private let titleHeight: CGFloat = 14
+/// Flexible empty space in a row; always equivalent to the next one.
+private final class DrawerSpacer: NSView, DrawerAdoptable {
+    init() {
+        super.init(frame: .zero)
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
 
-    /// `large` is the middle ring of a set of three, drawn bigger like the headline gauge.
-    init(_ ring: MenuDrawerRing, large: Bool = false, size: CGFloat? = nil) {
-        percent = ring.percent
-        caption = ring.label
-        title = ring.title
-        color = drawerColor(ring.tone) ?? .systemBlue
-        diameter = size ?? (large ? 80 : 64)
-        let height = diameter + (ring.title == nil ? 0 : titleHeight)
-        super.init(frame: NSRect(x: 0, y: 0, width: diameter, height: height))
+    required init?(coder: NSCoder) { nil }
+
+    func adopt(_ other: NSView) -> Bool { other is DrawerSpacer }
+}
+
+/// One small labelled meter: caption, value with units, and a 4 pt track filled to its percentage.
+private final class DrawerMeterView: NSView, DrawerAdoptable {
+    private var meter: MenuDrawerMeter
+
+    init(_ meter: MenuDrawerMeter) {
+        self.meter = meter
+        super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: diameter).isActive = true
-        heightAnchor.constraint(equalToConstant: height).isActive = true
+        heightAnchor.constraint(equalToConstant: 36).isActive = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel("\(meter.label) \(meter.value)")
     }
 
     required init?(coder: NSCoder) { nil }
 
     func adopt(_ other: NSView) -> Bool {
-        guard let next = other as? DrawerRingView, next.diameter == diameter, (next.title == nil) == (title == nil) else { return false }
-        if next.percent != percent || next.caption != caption || next.title != title || next.color != color {
-            percent = next.percent
-            caption = next.caption
-            title = next.title
-            color = next.color
+        guard let next = other as? DrawerMeterView else { return false }
+        if next.meter != meter {
+            meter = next.meter
+            setAccessibilityLabel("\(meter.label) \(meter.value)")
             needsDisplay = true
         }
         return true
     }
 
+    override var isFlipped: Bool { true }
+
     override func draw(_ dirtyRect: NSRect) {
-        let lift = title == nil ? 0 : titleHeight
-        let ringBounds = NSRect(x: 0, y: lift, width: diameter, height: diameter)
-        if let title {
-            let small: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9, weight: .medium),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-            let text = title.uppercased()
-            let size = text.size(withAttributes: small)
-            text.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: 0), withAttributes: small)
-        }
-        let rect = ringBounds.insetBy(dx: 4, dy: 4)
-        let center = NSPoint(x: rect.midX, y: rect.midY)
-        let track = NSBezierPath(ovalIn: rect)
-        track.lineWidth = 6
-        NSColor.quaternaryLabelColor.setStroke()
-        track.stroke()
-        if percent > 0 {
-            let arc = NSBezierPath()
-            arc.appendArc(withCenter: center, radius: rect.width / 2, startAngle: 90,
-                          endAngle: 90 - 360 * CGFloat(percent / 100), clockwise: true)
-            arc.lineWidth = 6
-            arc.lineCapStyle = .round
-            color.setStroke()
-            arc.stroke()
-        }
-        let attributes: [NSAttributedString.Key: Any] = [
+        let caption: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.secondaryLabelColor]
+        let tint = drawerColor(meter.tone) ?? .systemBlue
+        let value: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
-            .foregroundColor: NSColor.labelColor,
+            .foregroundColor: meter.tintsValue ? tint : NSColor.labelColor,
         ]
-        let size = caption.size(withAttributes: attributes)
-        caption.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attributes)
+        meter.label.draw(with: NSRect(x: 0, y: 0, width: bounds.width, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: caption)
+        meter.value.draw(with: NSRect(x: 0, y: 13, width: bounds.width, height: 17), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: value)
+        let track = NSRect(x: 0, y: 31, width: bounds.width, height: 4)
+        NSColor.quaternaryLabelColor.setFill()
+        NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+        let fill = NSRect(x: 0, y: 31, width: bounds.width * CGFloat(meter.percent / 100), height: 4)
+        if fill.width > 0 {
+            tint.setFill()
+            NSBezierPath(roundedRect: fill, xRadius: 2, yRadius: 2).fill()
+        }
     }
 }
 
-/// Usage history graph; network uses a full-width line while other drawers use recent activity bars.
+/// The 34 pt usage history strip: one bar per sample, newest on the right.
 private final class DrawerHistoryView: NSView, DrawerAdoptable {
     private var fractions: [Double]
-    private let lineChart: Bool
     /// How far, in bar slots, the bars still have to slide left after a new sample arrived (1 → 0).
     private var slide: CGFloat = 0
     private var slideTimer: Timer?
 
-    init(values: [Double], lineChart: Bool = false) {
+    init(values: [Double]) {
         fractions = menuDrawerHistoryFractions(values)
-        self.lineChart = lineChart
         super.init(frame: .zero)
         // Layer-backed, so a new frame replaces the old one whole instead of clearing and redrawing in view.
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 62).isActive = true
+        heightAnchor.constraint(equalToConstant: CGFloat(menuDrawerStripHeight)).isActive = true
         widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("Usage history")
     }
 
     required init?(coder: NSCoder) { nil }
 
     func adopt(_ other: NSView) -> Bool {
-        guard let next = other as? DrawerHistoryView, next.lineChart == lineChart else { return false }
+        guard let next = other as? DrawerHistoryView else { return false }
         guard next.fractions != fractions else { return true }
         // One new sample: the bars slide left by a slot and the new one enters on the right, nothing else moves.
         let grown = fractions.count >= menuDrawerMaxHistory ? Array(fractions.dropFirst()) : fractions
-        let slides = !lineChart && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let slides = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             && next.fractions.count == grown.count + 1 && Array(next.fractions.dropLast()) == grown
         fractions = next.fractions
         if slides { startSlide() } else { needsDisplay = true }
@@ -158,34 +155,18 @@ private final class DrawerHistoryView: NSView, DrawerAdoptable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if lineChart {
-            guard !fractions.isEmpty else { return }
-            let path = NSBezierPath()
-            path.lineWidth = 1.75
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            for (index, fraction) in fractions.enumerated() {
-                let x = fractions.count < 2 ? bounds.midX : bounds.minX + bounds.width * CGFloat(index) / CGFloat(fractions.count - 1)
-                let y = bounds.minY + 2 + max(0, bounds.height - 4) * CGFloat(fraction)
-                if index == 0 { path.move(to: NSPoint(x: x, y: y)) }
-                else { path.line(to: NSPoint(x: x, y: y)) }
-            }
-            NSColor.systemBlue.setStroke()
-            path.stroke()
-            return
-        }
-        let background = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
-        NSColor.quaternaryLabelColor.withAlphaComponent(0.35).setFill()
-        background.fill()
+        // Every frame starts from a cleared strip, so no earlier frame or backdrop bleeds through.
+        NSColor.clear.setFill()
+        bounds.fill(using: .copy)
         let slot = bounds.width / CGFloat(menuDrawerMaxHistory)
         let start = fractions.count
         NSGraphicsContext.current?.saveGraphicsState()
-        background.addClip()
+        NSBezierPath(rect: bounds).addClip()
+        NSColor.systemBlue.withAlphaComponent(0.75).setFill()
         for (index, fraction) in fractions.enumerated() {
             let x = bounds.maxX - CGFloat(start - index) * slot + slide * slot
-            let height = max(1, (bounds.height - 4) * CGFloat(fraction))
-            NSColor.secondaryLabelColor.withAlphaComponent(0.85).setFill()
-            NSRect(x: x + 0.5, y: bounds.minY + 2, width: max(1, slot - 1), height: height).fill()
+            let height = max(1, bounds.height * CGFloat(fraction))
+            NSRect(x: x + 0.25, y: bounds.minY, width: max(0.75, slot - 0.5), height: height).fill()
         }
         NSGraphicsContext.current?.restoreGraphicsState()
     }
@@ -239,7 +220,7 @@ private final class DrawerSegmentBar: NSView, DrawerAdoptable {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 10).isActive = true
+        heightAnchor.constraint(equalToConstant: 8).isActive = true
     }
 
     required init?(coder: NSCoder) { nil }
@@ -252,7 +233,7 @@ private final class DrawerSegmentBar: NSView, DrawerAdoptable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let track = NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5)
+        let track = NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4)
         NSColor.quaternaryLabelColor.setFill()
         track.fill()
         NSGraphicsContext.current?.saveGraphicsState()
@@ -266,6 +247,159 @@ private final class DrawerSegmentBar: NSView, DrawerAdoptable {
             x += width
         }
         NSGraphicsContext.current?.restoreGraphicsState()
+    }
+}
+
+/// The small usage bar on a list row (46 × 4 pt).
+private final class DrawerRowBar: NSView {
+    var fraction: CGFloat = 0 { didSet { if fraction != oldValue { needsDisplay = true } } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let track = NSRect(x: 0, y: bounds.midY - 2, width: bounds.width, height: 4)
+        NSColor.quaternaryLabelColor.setFill()
+        NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+        guard fraction > 0 else { return }
+        NSColor.systemBlue.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: track.minY, width: bounds.width * fraction, height: 4), xRadius: 2, yRadius: 2).fill()
+    }
+}
+
+/// One 26 pt application row: name, grey process count, small bar and value. Quit replaces the bar only while the
+/// row is under the pointer or selected from the keyboard.
+private final class DrawerRowView: NSView, DrawerAdoptable {
+    let pid: Int
+    private var row: MenuDrawerRow
+    private let name = NSTextField(labelWithString: "")
+    private let value = NSTextField(labelWithString: "")
+    private let bar = DrawerRowBar()
+    private let quit: PointerButton
+    private var hovered = false
+    var onHover: ((Int, Bool) -> Void)?
+    var selected = false { didSet { if selected != oldValue { refreshState() } } }
+    var quitEnabled = true { didSet { quit.isEnabled = quitEnabled } }
+
+    init(_ row: MenuDrawerRow, target: AnyObject, action: Selector) {
+        pid = row.pid
+        self.row = row
+        quit = PointerButton(title: "Quit", target: target, action: action)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        heightAnchor.constraint(equalToConstant: CGFloat(menuDrawerRowHeight)).isActive = true
+        widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
+
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        value.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        value.textColor = .secondaryLabelColor
+        value.alignment = .right
+        quit.tag = row.pid
+        quit.identifier = NSUserInterfaceItemIdentifier("drawer-quit-\(row.pid)")
+        quit.isBordered = false
+        quit.wantsLayer = true
+        quit.layer?.cornerRadius = 5
+        quit.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.85).cgColor
+        quit.attributedTitle = NSAttributedString(string: "Quit", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
+        quit.refusesFirstResponder = false
+        quit.focusRingType = .default
+
+        for view in [name, value, bar, quit] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            name.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            name.centerYAnchor.constraint(equalTo: centerYAnchor),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: bar.leadingAnchor, constant: -8),
+            value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            value.centerYAnchor.constraint(equalTo: centerYAnchor),
+            value.widthAnchor.constraint(equalToConstant: 56),
+            bar.trailingAnchor.constraint(equalTo: value.leadingAnchor, constant: -8),
+            bar.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bar.widthAnchor.constraint(equalToConstant: 46),
+            bar.heightAnchor.constraint(equalToConstant: 8),
+            quit.trailingAnchor.constraint(equalTo: value.leadingAnchor, constant: -8),
+            quit.centerYAnchor.constraint(equalTo: centerYAnchor),
+            quit.widthAnchor.constraint(equalToConstant: 42),
+            quit.heightAnchor.constraint(equalToConstant: 18),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.row)
+        apply(row)
+        refreshState()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func apply(_ next: MenuDrawerRow) {
+        row = next
+        let text = NSMutableAttributedString(string: next.name, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor])
+        if let count = menuDrawerProcessCount(next.count) {
+            text.append(NSAttributedString(string: "  \(count)", attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.tertiaryLabelColor]))
+        }
+        if name.attributedStringValue != text { name.attributedStringValue = text }
+        if value.stringValue != next.value { value.stringValue = next.value }
+        bar.fraction = CGFloat(menuDrawerRowFraction(next.bar))
+        name.toolTip = next.detail
+        quit.setAccessibilityLabel("Quit \(next.name)")
+        let processes = menuDrawerProcessCount(next.count).map { ", \($0) processes" } ?? ""
+        setAccessibilityLabel("\(next.name)\(processes), \(next.value)")
+        setAccessibilityCustomActions(next.killable ? [NSAccessibilityCustomAction(name: "Quit \(next.name)") { [weak self] in
+            guard let self else { return false }
+            self.quit.performClick(nil)
+            return true
+        }] : [])
+    }
+
+    private func refreshState() {
+        let showsQuit = menuDrawerQuitShown(killable: row.killable, hovered: hovered, selected: selected)
+        quit.isHidden = !showsQuit
+        bar.isHidden = showsQuit
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = (hovered || selected) ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : NSColor.clear.cgColor
+    }
+
+    func adopt(_ other: NSView) -> Bool {
+        guard let next = other as? DrawerRowView, next.pid == pid, next.row.killable == row.killable else { return false }
+        if next.row != row { apply(next.row) }
+        quitEnabled = next.quitEnabled
+        refreshState()
+        return true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        refreshState()
+        onHover?(pid, true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        refreshState()
+        onHover?(pid, false)
+    }
+}
+
+/// The drawer's root: it takes keyboard focus so the arrows, Return, ⌘Q and Esc reach the drawer.
+private final class DrawerRootStack: NSStackView {
+    var onKey: ((NSEvent) -> Bool)?
+    override var acceptsFirstResponder: Bool { true }
+    override var isFlipped: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) != true { super.keyDown(with: event) }
+    }
+
+    /// ⌘Q on a selected row asks to quit that app instead of reaching the app menu.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.contains(.command), event.keyCode == 12, onKey?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
     }
 }
 
@@ -294,6 +428,13 @@ private final class DrawerHostController: NSViewController {
         host.addSubview(child)
     }
 
+    /// The drawer's stack, whether it is shown directly or inside the scroll view of a tall drawer.
+    static func stack(of drawer: NSView) -> NSStackView? {
+        (drawer as? NSStackView) ?? ((drawer as? NSScrollView)?.documentView as? NSStackView)
+    }
+
+    var root: DrawerRootStack? { Self.stack(of: content) as? DrawerRootStack }
+
     private var timer: Timer?
     private var leaving: NSView?
     private(set) var isAnimating = false
@@ -301,9 +442,17 @@ private final class DrawerHostController: NSViewController {
     /// A routine data refresh: the shown views take the new values in place and only what no longer matches
     /// (a different application row, say) is swapped, so nothing blinks. False when the layout itself changed.
     func update(with next: NSView, in popover: NSPopover?) -> Bool {
-        guard !isAnimating, let shown = content as? NSStackView, let fresh = next as? NSStackView,
+        guard !isAnimating, (content is NSScrollView) == (next is NSScrollView),
+              let shown = Self.stack(of: content), let fresh = Self.stack(of: next),
               Self.merge(shown, fresh) else { return false }
         let size = shown.fittingSize
+        if let scroll = content as? NSScrollView {
+            // A tall drawer keeps its height and scrolls; the list inside takes its new length.
+            guard menuDrawerScrolls(Double(size.height)) else { return false }
+            scroll.documentView?.setFrameSize(size)
+            return true
+        }
+        guard !menuDrawerScrolls(Double(size.height)) else { return false }
         if abs(size.height - shown.frame.height) > 0.5 || abs(size.width - shown.frame.width) > 0.5 {
             fit(shown, to: size, in: popover)
         }
@@ -350,7 +499,11 @@ private final class DrawerHostController: NSViewController {
             was.isHidden = now.isHidden
             return true
         }
-        if let was = was as? NSStackView, let now = now as? NSStackView { return merge(was, now) }
+        if was is NSBox, now is NSBox { return true }
+        if let was = was as? NSStackView, let now = now as? NSStackView {
+            if was.accessibilityLabel() != now.accessibilityLabel() { was.setAccessibilityLabel(now.accessibilityLabel()) }
+            return merge(was, now)
+        }
         return false
     }
 
@@ -368,7 +521,7 @@ private final class DrawerHostController: NSViewController {
         leaving?.removeFromSuperview()
         leaving = nil
         content.alphaValue = 1
-        (content as? NSStackView)?.arrangedSubviews.forEach { $0.alphaValue = 1 }
+        Self.stack(of: content)?.arrangedSubviews.forEach { $0.alphaValue = 1 }
         isAnimating = false
     }
 
@@ -381,6 +534,7 @@ private final class DrawerHostController: NSViewController {
         let end = next.frame.size
         guard animated, let popover else {
             previous.removeFromSuperview()
+            view.setFrameSize(end)
             popover?.contentSize = end
             place(next, in: view)
             return
@@ -420,104 +574,34 @@ private final class DrawerFocusableStackView: NSStackView {
     override var acceptsFirstResponder: Bool { true }
 }
 
-/// A small coloured square used as the key for a line.
-private final class DrawerDotView: NSView {
+/// A small coloured dot used as the key for a line or the network status.
+private final class DrawerDotView: NSView, DrawerAdoptable {
     private var color: NSColor
+    private let size: CGFloat
 
-    init(_ color: NSColor) {
+    init(_ color: NSColor, size: CGFloat = 8) {
         self.color = color
+        self.size = size
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 10).isActive = true
-        heightAnchor.constraint(equalToConstant: 10).isActive = true
+        widthAnchor.constraint(equalToConstant: size).isActive = true
+        heightAnchor.constraint(equalToConstant: size).isActive = true
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func setColor(_ next: NSColor) {
-        color = next
-        needsDisplay = true
+    func adopt(_ other: NSView) -> Bool {
+        guard let next = other as? DrawerDotView, next.size == size else { return false }
+        if next.color != color {
+            color = next.color
+            needsDisplay = true
+        }
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         color.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill()
-    }
-}
-
-/// The network check result: a tinted, rounded banner across the full width, with the headline and the time it
-/// was checked on one line and the explanation under it. Left-aligned like the rows around it.
-private final class DrawerBannerView: NSStackView, DrawerAdoptable {
-    private var tint: NSColor
-    private var dot: DrawerDotView
-    private let headline: NSTextField
-    private let time: NSTextField
-    private let detail: NSTextField
-
-    init(tint: NSColor, headline headlineText: String, time timeText: String, detail detailText: String) {
-        self.tint = tint
-        dot = DrawerDotView(tint)
-        headline = NSTextField(wrappingLabelWithString: headlineText)
-        time = NSTextField(labelWithString: timeText)
-        detail = NSTextField(wrappingLabelWithString: detailText)
-        super.init(frame: .zero)
-        orientation = .vertical
-        alignment = .leading
-        spacing = 3
-        edgeInsets = NSEdgeInsets(top: 9, left: 11, bottom: 9, right: 11)
-        headline.font = .systemFont(ofSize: 12, weight: .semibold)
-        headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        headline.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        time.font = .systemFont(ofSize: 10)
-        time.textColor = .tertiaryLabelColor
-        time.alignment = .right
-        time.setContentHuggingPriority(.required, for: .horizontal)
-        detail.font = .systemFont(ofSize: 11)
-        detail.textColor = .secondaryLabelColor
-        detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let top = NSStackView(views: [dot, headline, time])
-        top.orientation = .horizontal
-        top.alignment = .firstBaseline
-        top.spacing = 7
-        top.distribution = .fill
-        applyTint()
-        addArrangedSubview(top)
-        addArrangedSubview(detail)
-        // Inside the insets the banner is as wide as the rows; the text wraps within it.
-        widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-        top.widthAnchor.constraint(equalToConstant: drawerContentWidth - 22).isActive = true
-        detail.widthAnchor.constraint(equalToConstant: drawerContentWidth - 22).isActive = true
-        headline.preferredMaxLayoutWidth = drawerContentWidth - 22 - 17 - 56
-        detail.preferredMaxLayoutWidth = drawerContentWidth - 22
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    private func applyTint() {
-        headline.textColor = tint
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-        tint.withAlphaComponent(0.12).setFill()
-        shape.fill()
-        tint.withAlphaComponent(0.35).setStroke()
-        shape.lineWidth = 1
-        shape.stroke()
-    }
-
-    func adopt(_ other: NSView) -> Bool {
-        guard let next = other as? DrawerBannerView else { return false }
-        if headline.stringValue != next.headline.stringValue { headline.stringValue = next.headline.stringValue }
-        if time.stringValue != next.time.stringValue { time.stringValue = next.time.stringValue }
-        if detail.stringValue != next.detail.stringValue { detail.stringValue = next.detail.stringValue }
-        if tint != next.tint {
-            tint = next.tint
-            dot.setColor(next.tint)
-            applyTint()
-        }
-        return true
+        NSBezierPath(ovalIn: bounds).fill()
     }
 }
 
@@ -534,12 +618,15 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     private var popover: NSPopover?
     private var openID: String?
     private var activityProcess: Process?
-    /// CPU and RAM drawers currently on their History and details tab; the rest show Applications.
+    /// CPU and RAM drawers currently on their second tab (Cores, Breakdown); the rest show Apps.
     private var statsHistoryTab = Set<String>()
     private var pendingQuitPid: Int32?
     private var quitInProgress = false
     private var quitError: String?
     private var lastQuitAnnouncement: String?
+    /// The row chosen with the arrow keys, and the row under the pointer; Return or ⌘Q acts on the selected one first.
+    private var selectedPid: Int?
+    private var hoveredPid: Int?
 
     func update(_ newModels: [MenuDrawerModel]) {
         order = newModels.map(\.id)
@@ -592,10 +679,16 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = DrawerHostController(content: makeViewController(model).view)
+        let host = DrawerHostController(content: makeViewController(model).view)
+        popover.contentViewController = host
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         self.popover = popover
         openID = id
+        // The drawer takes keyboard focus so the arrows, Return, ⌘Q and Esc work at once.
+        DispatchQueue.main.async { [weak host] in
+            guard let root = host?.root, let window = root.window else { return }
+            window.makeFirstResponder(root)
+        }
         // Opening the Network drawer starts the check itself when the last result is old; the web layer decides that.
         if model.networkCheckAction, model.networkCheckAuto, !model.networkCheckBusy {
             networkCheckCallback?()
@@ -619,6 +712,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
 
     private func resetDrawerState() {
         statsHistoryTab.removeAll()
+        selectedPid = nil
+        hoveredPid = nil
         clearPendingQuit()
     }
 
@@ -637,6 +732,11 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         return nil
     }
 
+    private func rowViews(in view: NSView) -> [DrawerRowView] {
+        if let row = view as? DrawerRowView { return [row] }
+        return view.subviews.flatMap { rowViews(in: $0) }
+    }
+
     private func refreshOpenPopover(focusIdentifier: String? = nil, animated: Bool = false) {
         guard let openID, let model = models[openID], popover?.isShown == true else { return }
         // A press in progress would be lost if the buttons under the pointer were rebuilt; the next update applies it.
@@ -646,6 +746,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         if !animated, focusIdentifier == nil, host.isAnimating { return }
         let oldWindow = host.view.window
         let oldFocus = (oldWindow?.firstResponder as? NSView)?.identifier?.rawValue
+        let rootHadFocus = oldWindow?.firstResponder is DrawerRootStack
         let content = makeViewController(model).view
         // A routine data refresh updates the shown views in place; only a changed layout, a tab switch or a
         // quit prompt swaps the content.
@@ -664,6 +765,11 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
                       (target as? NSControl)?.isEnabled ?? true else { return }
                 window.makeFirstResponder(target)
             }
+        } else if rootHadFocus || pendingQuitPid == nil {
+            DispatchQueue.main.async { [weak host] in
+                guard let root = host?.root, let window = root.window else { return }
+                window.makeFirstResponder(root)
+            }
         }
         if pendingQuitPid != nil {
             let announcement = quitError ?? (quitInProgress ? "Closing the selected application." : "Quit confirmation. Unsaved work may be lost.")
@@ -678,85 +784,83 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         }
     }
 
-    private func sectionLabel(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text.uppercased())
-        label.font = .systemFont(ofSize: 10, weight: .semibold)
-        label.textColor = .secondaryLabelColor
-        return label
+    // MARK: Building the drawer
+
+    private func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor, digits: Bool = false) -> NSTextField {
+        let field = NSTextField(labelWithString: text)
+        field.font = digits ? .monospacedDigitSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
+        field.textColor = color
+        field.lineBreakMode = .byTruncatingTail
+        return field
     }
 
-    private func centred(_ views: [NSView], spread: Bool = false) -> NSStackView {
-        let row = NSStackView()
+    private func sectionLabel(_ text: String) -> NSTextField {
+        let field = label(text.uppercased(), size: 10, weight: .semibold, color: .secondaryLabelColor)
+        return field
+    }
+
+    private func horizontal(_ views: [NSView], spacing: CGFloat = 8, alignment: NSLayoutConstraint.Attribute = .centerY) -> NSStackView {
+        let row = NSStackView(views: views)
         row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = spread ? 0 : 16
-        if spread {
-            row.distribution = .equalSpacing
-            row.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-        } else {
-            let leading = NSView()
-            let trailing = NSView()
-            for spacer in [leading, trailing] { spacer.setContentHuggingPriority(.defaultLow, for: .horizontal) }
-            row.addArrangedSubview(leading)
-            views.forEach { row.addArrangedSubview($0) }
-            row.addArrangedSubview(trailing)
-        }
-        if spread { views.forEach { row.addArrangedSubview($0) } }
+        row.alignment = alignment
+        row.spacing = spacing
+        row.distribution = .fill
+        row.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
         return row
     }
 
-    private func networkHealthView(_ health: MenuDrawerHealth?) -> NSView {
-        let card = NSStackView()
-        card.orientation = .vertical
-        card.alignment = .leading
-        card.spacing = 4
-        card.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-
-        // The result is one tinted banner on the same left and right edges as the rows below it.
-        card.addArrangedSubview(DrawerBannerView(
-            tint: drawerColor(health?.tone) ?? .secondaryLabelColor,
-            headline: health?.headline ?? "Run a check to compare your router and internet",
-            time: health?.checked ?? "",
-            detail: health?.detail ?? "No diagnostic probes run until you ask."
-        ))
-        if let health {
-            card.addArrangedSubview(lineView(MenuDrawerLine(label: "Connection", value: health.connection, tone: nil)))
-            card.addArrangedSubview(lineView(MenuDrawerLine(label: "Router", value: health.router, tone: health.routerTone)))
-            card.addArrangedSubview(lineView(MenuDrawerLine(label: "Internet", value: health.internet, tone: health.internetTone)))
+    /// The header: name, the headline value (with its unit or the upload speed), and the aside on the right.
+    /// VoiceOver reads it as one element, value first after the name.
+    private func headerView(_ model: MenuDrawerModel) -> NSStackView {
+        let head = model.head ?? (model.big.isEmpty ? nil : MenuDrawerHead(value: model.big))
+        var views: [NSView] = [label(model.heading, size: 13, weight: .semibold)]
+        if let head, !head.value.isEmpty {
+            let large: CGFloat = head.second == nil ? 20 : 16
+            views.append(label(head.value, size: large, weight: .bold, digits: true))
+            if let unit = head.unit { views.append(label(unit, size: 12, weight: .medium, color: .secondaryLabelColor)) }
+            if let second = head.second { views.append(label(second, size: large, weight: .bold, color: .systemOrange, digits: true)) }
         }
-        return card
+        views.append(DrawerSpacer())
+        if let aside = head?.aside {
+            let field = label(aside, size: 11, color: .secondaryLabelColor)
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            views.append(field)
+        }
+        let header = horizontal(views, alignment: .firstBaseline)
+        header.identifier = NSUserInterfaceItemIdentifier("drawer-header")
+        header.setAccessibilityElement(true)
+        header.setAccessibilityRole(.staticText)
+        header.setAccessibilityLabel(menuDrawerHeaderAnnouncement(heading: model.heading, head: head))
+        return header
     }
 
-    private func lineView(_ line: MenuDrawerLine) -> NSStackView {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
-        if let color = drawerColor(line.tone) {
-            row.addArrangedSubview(DrawerDotView(color))
-        }
-        let name = NSTextField(labelWithString: line.label)
-        name.font = .systemFont(ofSize: 12)
-        name.lineBreakMode = .byTruncatingTail
+    private func metersView(_ meters: [MenuDrawerMeter]) -> NSStackView {
+        let row = horizontal(meters.map { DrawerMeterView($0) }, spacing: 10)
+        row.distribution = .fillEqually
+        return row
+    }
+
+    /// A label and value line. Detail lines keep their colour key as a dot; fact lines tint the value instead.
+    private func lineView(_ line: MenuDrawerLine, dot: Bool) -> NSStackView {
+        var views: [NSView] = []
+        let tint = drawerColor(line.tone)
+        if dot, let tint { views.append(DrawerDotView(tint)) }
+        let name = label(line.label, size: 11.5, color: .secondaryLabelColor)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let value = NSTextField(labelWithString: line.value)
-        value.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        value.textColor = drawerColor(line.tone) ?? .secondaryLabelColor
+        let value = label(line.value, size: 11.5, color: dot ? .labelColor : (tint ?? .labelColor), digits: true)
         value.alignment = .right
         value.setContentHuggingPriority(.required, for: .horizontal)
-        row.distribution = .fill
-        row.addArrangedSubview(name)
-        row.addArrangedSubview(value)
-        // A fixed row width keeps the label on the left edge and the value on the right edge.
-        row.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
+        views.append(contentsOf: [name, value])
+        let row = horizontal(views, spacing: 6)
+        row.heightAnchor.constraint(equalToConstant: 17).isActive = true
         return row
     }
 
     private func detailView(_ detail: MenuDrawerDetail) -> NSView {
         switch detail {
         case .line(let line):
-            return lineView(line)
+            return lineView(line, dot: true)
         case .heading(let text):
             return sectionLabel(text)
         case .bar(let segments):
@@ -764,25 +868,40 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         }
     }
 
-    private func appendUsageHistoryAndDetails(_ model: MenuDrawerModel, to stack: NSStackView) {
-        if let history = model.historyTitle ?? (model.history.isEmpty ? nil : "Usage history") {
-            stack.addArrangedSubview(sectionLabel(history))
-            stack.addArrangedSubview(DrawerHistoryView(values: model.history, lineChart: model.id == "net"))
+    /// Network health in one line (dot, verdict, check time), the explanation only when something is wrong,
+    /// then the router and internet latencies.
+    private func networkHealthViews(_ model: MenuDrawerModel) -> [NSView] {
+        let health = model.networkHealth
+        let tint = drawerColor(health?.tone) ?? .systemGray
+        let verdict = label(health?.headline ?? "Not checked yet", size: 11.5, weight: .semibold)
+        verdict.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var line: [NSView] = [DrawerDotView(tint, size: 7), verdict, DrawerSpacer()]
+        if let checked = health?.checked, !checked.isEmpty {
+            line.append(label("checked \(checked)", size: 11, color: .secondaryLabelColor))
         }
-        if !model.cores.isEmpty {
-            stack.addArrangedSubview(sectionLabel("Cores"))
-            stack.addArrangedSubview(DrawerCoresView(model.cores))
+        var views: [NSView] = [horizontal(line, spacing: 6)]
+        if let health, health.tone == "orange" || health.tone == "red" {
+            let detail = NSTextField(wrappingLabelWithString: health.detail)
+            detail.font = .systemFont(ofSize: 11)
+            detail.textColor = .secondaryLabelColor
+            detail.preferredMaxLayoutWidth = drawerContentWidth
+            detail.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
+            views.append(detail)
         }
-        if !model.details.isEmpty {
-            stack.addArrangedSubview(sectionLabel("Details"))
-            model.details.forEach { stack.addArrangedSubview(detailView($0)) }
+        if let health {
+            let latencies = [
+                MenuDrawerLine(label: "Router", value: health.router, tone: health.routerTone),
+                MenuDrawerLine(label: "Internet", value: health.internet, tone: health.internetTone),
+            ]
+            views.append(contentsOf: menuDrawerVisibleLines(latencies).map { lineView($0, dot: false) })
         }
+        return views
     }
 
-    /// Two tabs under the gauges: the top applications, or the usage history and details.
-    private func statsTabs(for model: MenuDrawerModel) -> NSSegmentedControl {
+    /// Two tabs above the list: Apps, and Cores (CPU) or Breakdown (Memory).
+    private func statsTabs(for model: MenuDrawerModel, second: String) -> NSSegmentedControl {
         let tabs = NSSegmentedControl(
-            labels: ["Applications", "History and details"], trackingMode: .selectOne,
+            labels: ["Apps", second], trackingMode: .selectOne,
             target: self, action: #selector(selectStatsTab(_:))
         )
         tabs.identifier = NSUserInterfaceItemIdentifier("drawer-tabs-\(model.id)")
@@ -792,208 +911,205 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         tabs.refusesFirstResponder = false
         tabs.focusRingType = .default
         tabs.setAccessibilityLabel("\(model.heading) view")
+        tabs.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
         return tabs
     }
 
+    private func rowView(_ row: MenuDrawerRow) -> DrawerRowView {
+        let view = DrawerRowView(row, target: self, action: #selector(quitRow(_:)))
+        view.selected = selectedPid == row.pid
+        view.quitEnabled = pendingQuitPid != Int32(row.pid)
+        view.onHover = { [weak self] pid, inside in
+            guard let self else { return }
+            if inside { self.hoveredPid = pid } else if self.hoveredPid == pid { self.hoveredPid = nil }
+        }
+        return view
+    }
+
+    private func footerView(_ model: MenuDrawerModel) -> NSView {
+        let links = menuDrawerFooterLinks(networkCheck: model.networkCheckAction, networkBusy: model.networkCheckBusy,
+                                          hasHealth: model.networkHealth != nil, settingsPane: model.settingsPane, storage: model.storageAction)
+        var views: [NSView] = []
+        for link in links {
+            // Activity Monitor sits on the right when other links lead the footer (Network, Disk).
+            if link == .activityMonitor, links.count > 1 { views.append(DrawerSpacer()) }
+            views.append(linkButton(link, model: model))
+        }
+        if let note = model.footNote {
+            if links.count == 1 { views.append(DrawerSpacer()) }
+            views.append(label(note, size: 11, color: .tertiaryLabelColor))
+        }
+        let row = horizontal(views, spacing: 12)
+        row.identifier = NSUserInterfaceItemIdentifier("drawer-footer")
+        return row
+    }
+
+    private func linkButton(_ link: MenuDrawerLink, model: MenuDrawerModel) -> NSButton {
+        let action: Selector
+        var identifier: String
+        var accessibility = menuDrawerLinkTitle(link).replacingOccurrences(of: " ↗", with: "")
+        switch link {
+        case .checkNetwork:
+            action = #selector(runNetworkCheck(_:))
+            identifier = "drawer-link-check"
+            accessibility = model.networkCheckBusy ? "Network check running" : "Check the network again"
+        case .settings(let pane):
+            action = #selector(openSettingsPane(_:))
+            identifier = pane
+            accessibility = menuDrawerSettingsPanes[pane]?.title ?? "Open settings"
+        case .storage:
+            action = #selector(openStorage(_:))
+            identifier = "drawer-link-storage"
+            accessibility = "Open Storage analyser"
+        case .activityMonitor:
+            action = #selector(openActivityMonitor(_:))
+            identifier = "drawer-activity-monitor"
+            accessibility = "Open Activity Monitor"
+        }
+        let button = PointerButton(title: menuDrawerLinkTitle(link), target: self, action: action)
+        button.identifier = NSUserInterfaceItemIdentifier(identifier)
+        button.isBordered = false
+        button.font = .systemFont(ofSize: 11, weight: .medium)
+        button.contentTintColor = .linkColor
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.refusesFirstResponder = false
+        button.focusRingType = .default
+        button.isEnabled = !(link == .checkNetwork("Checking…"))
+        button.setAccessibilityLabel(accessibility)
+        return button
+    }
+
+    private func separator() -> NSBox {
+        let line = NSBox()
+        line.boxType = .separator
+        line.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
+        return line
+    }
+
     private func makeViewController(_ model: MenuDrawerModel) -> NSViewController {
-        let stack = NSStackView()
+        let stack = DrawerRootStack()
         stack.orientation = .vertical
-        stack.alignment = .width
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: drawerInset, bottom: 10, right: drawerInset)
+        stack.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         let activeQuitRow = pendingQuitPid.flatMap { pid in model.rows.first(where: { $0.pid == Int(pid) }) }
 
-        let heading = NSTextField(labelWithString: model.heading)
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        var headerViews: [NSView] = [heading]
-        if activeQuitRow == nil {
-            let link = PointerButton(title: "Activity Monitor ↗", target: self, action: #selector(openActivityMonitor(_:)))
-            link.identifier = NSUserInterfaceItemIdentifier("drawer-activity-monitor")
-            link.bezelStyle = .inline
-            link.font = .systemFont(ofSize: 11)
-            link.refusesFirstResponder = true
-            link.focusRingType = .none
-            headerViews.append(link)
-        }
-        let header = NSStackView(views: headerViews)
-        header.orientation = .horizontal
-        header.alignment = .centerY
-        header.spacing = 8
-        stack.addArrangedSubview(header)
-
-        let big = NSTextField(labelWithString: model.big)
-        big.font = .systemFont(ofSize: 28, weight: .bold)
-        let sub = NSTextField(labelWithString: model.subtitle)
-        sub.font = .systemFont(ofSize: 12)
-        sub.textColor = .secondaryLabelColor
-        // A drawer led by gauges leaves the big number out; the rings carry it.
-        if !model.big.isEmpty { stack.addArrangedSubview(big) }
-        stack.addArrangedSubview(sub)
-
-        if !model.rings.isEmpty {
-            let threeUp = model.rings.count == 3
-            let network = model.id == "net"
-            stack.addArrangedSubview(centred(model.rings.enumerated().map { DrawerRingView($1, large: threeUp && $0 == 1, size: network ? 68 : nil) }, spread: network))
-        }
-        model.summary.forEach { stack.addArrangedSubview(lineView($0)) }
-        let collapsibleStats = model.id == "cpu" || model.id == "ram"
-        var showHistoryTab = false
-        if collapsibleStats {
-            if !model.history.isEmpty || !model.cores.isEmpty || !model.details.isEmpty {
-                stack.addArrangedSubview(statsTabs(for: model))
-                showHistoryTab = statsHistoryTab.contains(model.id)
-                if showHistoryTab {
-                    appendUsageHistoryAndDetails(model, to: stack)
-                }
-            }
-        } else {
-            appendUsageHistoryAndDetails(model, to: stack)
-        }
-        // The Cloudflare link is a plain text link under the footer buttons, not a boxed button.
-        var speedTestLink: NSButton?
-        if model.id == "net" {
-            stack.addArrangedSubview(networkHealthView(model.networkHealth))
-            let speedTest = PointerButton(title: "Cloudflare Speed Test ↗", target: self, action: #selector(openCloudflareSpeedTest(_:)))
-            speedTest.isBordered = false
-            speedTest.font = .systemFont(ofSize: 11)
-            // Centred under the two buttons, across the full row width.
-            speedTest.alignment = .center
-            speedTest.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-            speedTest.contentTintColor = .linkColor
-            speedTest.setAccessibilityLabel("Open Cloudflare Speed Test in your browser")
-            speedTest.refusesFirstResponder = false
-            speedTest.focusRingType = .default
-            speedTestLink = speedTest
-        }
-        if !showHistoryTab, !model.rows.isEmpty, let title = model.rowsTitle {
-            stack.addArrangedSubview(sectionLabel(title))
-        }
-
-        for row in (showHistoryTab ? [] : model.rows) {
-            let line = NSStackView()
-            line.orientation = .horizontal
-            line.spacing = 8
-            let name = NSTextField(labelWithString: row.name)
-            name.font = .systemFont(ofSize: 12)
-            name.lineBreakMode = .byTruncatingTail
-            name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            let nameContent: NSView
-            if let detail = row.detail {
-                let caption = NSTextField(labelWithString: detail)
-                caption.font = .systemFont(ofSize: 10)
-                caption.textColor = .secondaryLabelColor
-                caption.lineBreakMode = .byTruncatingTail
-                caption.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-                caption.setContentHuggingPriority(.defaultLow, for: .horizontal)
-                let textStack = NSStackView(views: [name, caption])
-                textStack.orientation = .vertical
-                textStack.alignment = .leading
-                textStack.spacing = 2
-                nameContent = textStack
-            } else {
-                nameContent = name
-            }
-            let value = NSTextField(labelWithString: row.value)
-            value.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            value.textColor = .secondaryLabelColor
-            value.alignment = .right
-            value.widthAnchor.constraint(equalToConstant: 64).isActive = true
-            line.distribution = .fill
-            line.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-            line.addArrangedSubview(nameContent)
-            line.addArrangedSubview(value)
-            // Every row reserves the same Quit column so values line up whether or not a row can be quit.
-            let isPendingQuit = pendingQuitPid == Int32(row.pid)
-            let quit = PointerButton(title: "Quit", target: self, action: #selector(quitRow(_:)))
-            quit.bezelStyle = .inline
-            quit.tag = row.pid
-            quit.identifier = NSUserInterfaceItemIdentifier("drawer-quit-\(row.pid)")
-            quit.isHidden = !row.killable
-            quit.isEnabled = !isPendingQuit
-            quit.refusesFirstResponder = false
-            quit.focusRingType = .default
-            quit.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            line.addArrangedSubview(quit)
+        stack.addArrangedSubview(headerView(model))
+        // Without a compact header the old subtitle is the line under it.
+        if let note = model.note ?? (model.head == nil && !model.subtitle.isEmpty ? model.subtitle : nil) {
+            let line = label(note, size: 11, color: .secondaryLabelColor)
+            line.widthAnchor.constraint(lessThanOrEqualToConstant: drawerContentWidth).isActive = true
             stack.addArrangedSubview(line)
+        }
+        // A drawer with a compact header sends its own meters (none when nothing new would show); an older one's rings
+        // are drawn as meters instead.
+        let meters = model.meters.isEmpty && model.head == nil ? menuDrawerMeters(fromRings: model.rings) : model.meters
+        if !meters.isEmpty { stack.addArrangedSubview(metersView(meters)) }
+        if menuDrawerShowsStrip(id: model.id, historyCount: model.history.count) {
+            stack.addArrangedSubview(DrawerHistoryView(values: model.history))
+        }
+        if model.networkCheckAction {
+            networkHealthViews(model).forEach { stack.addArrangedSubview($0) }
+        }
+
+        var showsRows = true
+        if let second = menuDrawerSecondTab(model.id) {
+            stack.addArrangedSubview(statsTabs(for: model, second: second))
+            if statsHistoryTab.contains(model.id) {
+                showsRows = false
+                if !model.cores.isEmpty { stack.addArrangedSubview(DrawerCoresView(model.cores)) }
+                menuDrawerVisibleDetails(model.details).forEach { stack.addArrangedSubview(detailView($0)) }
+            }
+        } else if !model.facts.isEmpty {
+            menuDrawerVisibleLines(model.facts).forEach { stack.addArrangedSubview(lineView($0, dot: false)) }
+        } else {
+            menuDrawerVisibleDetails(model.details).forEach { stack.addArrangedSubview(detailView($0)) }
+        }
+        if showsRows, !model.rows.isEmpty {
+            if menuDrawerSecondTab(model.id) == nil, let title = model.rowsTitle {
+                stack.addArrangedSubview(sectionLabel(title))
+            }
+            let list = NSStackView(views: model.rows.map(rowView))
+            list.orientation = .vertical
+            list.alignment = .leading
+            list.spacing = 0
+            list.identifier = NSUserInterfaceItemIdentifier("drawer-list")
+            stack.addArrangedSubview(list)
         }
 
         if let activeQuitRow {
             stack.addArrangedSubview(processQuitPrompt(for: activeQuitRow))
-        }
-
-        // Footer: full-width buttons stacked, so a second button never runs past the card edge.
-        var footerButtons: [NSView] = []
-        let pane = model.settingsPane
-        // Activity Monitor already has its link in the header, so a drawer with neither a settings pane nor a
-        // network check has no primary button here.
-        if model.networkCheckAction || pane != nil {
-            let primary = PointerButton(
-                title: model.networkCheckAction ? (model.networkCheckBusy ? "Checking…" : model.networkHealth == nil ? "Run network check" : "Run again") : pane.flatMap { menuDrawerSettingsPanes[$0]?.title } ?? "Open settings",
-                target: self,
-                action: model.networkCheckAction ? #selector(runNetworkCheck(_:)) : #selector(openSettingsPane(_:))
-            )
-            primary.isEnabled = !model.networkCheckBusy && activeQuitRow == nil
-            primary.identifier = NSUserInterfaceItemIdentifier("drawer-primary-\(model.id)")
-            primary.identifier = pane.map { NSUserInterfaceItemIdentifier($0) }
-            primary.bezelStyle = .rounded
-            primary.bezelColor = .controlAccentColor
-            primary.refusesFirstResponder = !model.networkCheckAction
-            primary.focusRingType = model.networkCheckAction ? .default : .none
-            footerButtons.append(primary)
-            if activeQuitRow == nil, model.networkCheckAction, let pane, let settingsTitle = menuDrawerSettingsPanes[pane]?.title {
-                // "Open Network settings" is shortened so the two buttons fit side by side at equal width.
-                let settings = PointerButton(title: settingsTitle.replacingOccurrences(of: "Open ", with: ""), target: self, action: #selector(openSettingsPane(_:)))
-                settings.identifier = NSUserInterfaceItemIdentifier(pane)
-                settings.setAccessibilityLabel(settingsTitle)
-                settings.bezelStyle = .rounded
-                settings.refusesFirstResponder = false
-                settings.focusRingType = .default
-                // Pinned edge to edge with explicit constraints: a nested fill-equally stack kept its own narrower
-                // width and sat against the right edge instead of lining up with the rows.
-                let pair = NSView()
-                pair.translatesAutoresizingMaskIntoConstraints = false
-                for button in [primary, settings] {
-                    button.translatesAutoresizingMaskIntoConstraints = false
-                    pair.addSubview(button)
-                    button.topAnchor.constraint(equalTo: pair.topAnchor).isActive = true
-                    button.bottomAnchor.constraint(equalTo: pair.bottomAnchor).isActive = true
-                }
-                primary.leadingAnchor.constraint(equalTo: pair.leadingAnchor).isActive = true
-                settings.trailingAnchor.constraint(equalTo: pair.trailingAnchor).isActive = true
-                settings.leadingAnchor.constraint(equalTo: primary.trailingAnchor, constant: 8).isActive = true
-                primary.widthAnchor.constraint(equalTo: settings.widthAnchor).isActive = true
-                pair.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-                footerButtons = [pair]
-            }
-        }
-        if activeQuitRow == nil, model.storageAction {
-            let storage = PointerButton(title: "Open Storage analyser", target: self, action: #selector(openStorage(_:)))
-            storage.bezelStyle = .rounded
-            storage.refusesFirstResponder = true
-            footerButtons.append(storage)
-        }
-        if let speedTestLink, activeQuitRow == nil { footerButtons.append(speedTestLink) }
-        if activeQuitRow == nil, !footerButtons.isEmpty {
-            let footer = NSStackView(views: footerButtons)
-            footer.orientation = .vertical
-            footer.alignment = .width
-            footer.spacing = 6
-            // As wide as the rows above, so the buttons and the link line up with them instead of hugging the right edge.
-            footer.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
-            stack.addArrangedSubview(footer)
+        } else {
+            stack.addArrangedSubview(separator())
+            stack.addArrangedSubview(footerView(model))
         }
 
         let controller = NSViewController()
-        controller.view = stack
-        stack.widthAnchor.constraint(equalToConstant: drawerContentWidth + 28).isActive = true
-        stack.setFrameSize(stack.fittingSize)
+        stack.widthAnchor.constraint(equalToConstant: CGFloat(menuDrawerWidth)).isActive = true
+        let size = stack.fittingSize
+        stack.setFrameSize(size)
+        // Past about 420 pt the drawer keeps its height and the content scrolls inside it.
+        if menuDrawerScrolls(Double(size.height)) {
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: size.width, height: CGFloat(menuDrawerFittedHeight(Double(size.height)))))
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.borderType = .noBorder
+            scroll.documentView = stack
+            controller.view = scroll
+        } else {
+            controller.view = stack
+        }
         return controller
     }
 
+    // MARK: Keyboard
+
+    /// Arrows move through the list, Return or ⌘Q asks to quit the selected app (or the one under the pointer), Esc closes.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let key = menuDrawerKey(keyCode: event.keyCode, command: event.modifierFlags.contains(.command))
+        switch key {
+        case .close:
+            closePopover()
+            return true
+        case .up, .down:
+            guard pendingQuitPid == nil, let openID, let model = models[openID], !statsHistoryTab.contains(openID) else { return false }
+            let pids = model.rows.map(\.pid)
+            let index = selectedPid.flatMap { pids.firstIndex(of: $0) }
+            guard let next = menuDrawerMoveSelection(index, count: pids.count, down: key == .down) else { return false }
+            selectedPid = pids[next]
+            applySelection()
+            return true
+        case .quit:
+            guard pendingQuitPid == nil, let openID, let model = models[openID], !statsHistoryTab.contains(openID),
+                  let pid = selectedPid ?? hoveredPid,
+                  let row = model.rows.first(where: { $0.pid == pid }), row.killable, pid >= 2 else { return false }
+            beginQuit(Int32(pid))
+            return true
+        case .none:
+            return false
+        }
+    }
+
+    private func applySelection() {
+        guard let host = popover?.contentViewController as? DrawerHostController else { return }
+        for row in rowViews(in: host.view) {
+            row.selected = row.pid == selectedPid
+            if row.selected {
+                row.scrollToVisible(row.bounds)
+                NSAccessibility.post(element: row, notification: .focusedUIElementChanged)
+            }
+        }
+    }
+
+    // MARK: Quitting an app
+
     @objc private func quitRow(_ sender: NSButton) {
-        let pid = Int32(sender.tag)
+        beginQuit(Int32(sender.tag))
+    }
+
+    private func beginQuit(_ pid: Int32) {
         guard pid >= 2 else { return }
         pendingQuitPid = pid
         quitInProgress = false
@@ -1040,12 +1156,14 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             cancel.tag = row.pid
             cancel.identifier = NSUserInterfaceItemIdentifier("drawer-quit-cancel")
             cancel.bezelStyle = .rounded
+            cancel.keyEquivalent = "\u{1b}"
             cancel.refusesFirstResponder = false
             cancel.focusRingType = .default
             let confirm = PointerButton(title: quitError == nil ? "Quit \(row.name)" : "Try again", target: self, action: #selector(confirmQuit(_:)))
             confirm.tag = row.pid
             confirm.bezelStyle = .rounded
             confirm.bezelColor = .controlAccentColor
+            confirm.keyEquivalent = "\r"
             confirm.refusesFirstResponder = false
             confirm.focusRingType = .default
             confirm.setAccessibilityLabel(quitError == nil ? "Confirm quit \(row.name)" : "Retry quitting \(row.name)")
@@ -1081,8 +1199,11 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
               models[id] != nil else { return }
         if sender.selectedSegment == 1 { statsHistoryTab.insert(id) }
         else { statsHistoryTab.remove(id) }
+        selectedPid = nil
         refreshOpenPopover(animated: true)
     }
+
+    // MARK: Footer links
 
     /// Opens Activity Monitor with the fixed system command: no shell, no interpolated text, nothing logged.
     @objc private func openActivityMonitor(_ sender: NSButton) {
@@ -1095,7 +1216,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         try? process.run()
     }
 
-    /// Opens one of the fixed System Settings panes named by the button's identifier; unknown names do nothing.
+    /// Opens one of the fixed System Settings panes named by the link's identifier; unknown names do nothing.
     @objc private func openSettingsPane(_ sender: NSButton) {
         closePopover()
         guard let key = sender.identifier?.rawValue else { return }
@@ -1109,11 +1230,6 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
 
     @objc private func runNetworkCheck(_ sender: NSButton) {
         networkCheckCallback?()
-    }
-
-    /// Opens the fixed Cloudflare speed test URL; no URL is accepted from the WebView payload.
-    @objc private func openCloudflareSpeedTest(_ sender: NSButton) {
-        NSWorkspace.shared.open(URL(string: "https://speed.cloudflare.com/")!)
     }
 }
 

@@ -68,7 +68,14 @@ test('mixed batch retains per-type settings and retries only the failed file', a
   await expect(page.locator('[data-option-key="quality"]')).toHaveValue('65');
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-results').getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
-  await closeErrorDialog(page, 'Job partial.');
+  // A partial job is still a result: the green card counts what worked, the failed file keeps its reason and a fix link,
+  // and no error dialog hides the success (approved result states).
+  await expect(page.locator('#media-toolkit-result .ok-result-done__headline')).toHaveText('1 of 2 files compressed');
+  await expect(page.locator('#media-toolkit-result .ok-result-row[data-ok="false"]')).toContainText('voice.wav');
+  await expect(page.locator('#media-toolkit-result .ok-result-row[data-ok="false"]')).toContainText('Try this file again');
+  await expect(page.locator('#media-toolkit-status')).toHaveText('✓ 1 of 2 files compressed · 1 failed');
+  await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#media-toolkit-save')).toHaveText('Download file');
   expect(submissions[0].items.map(item => item.operations[0])).toEqual([
     { operationId: 'image-optimize', options: { quality: 65, preserveMetadata: false } },
     { operationId: 'audio-optimize', options: { targetFormat: 'flac', bitrateKbps: 128 } },
@@ -78,12 +85,11 @@ test('mixed batch retains per-type settings and retries only the failed file', a
   expect(submissions[1].items).toHaveLength(1);
   expect(submissions[1].items[0].source.fileId).toBe(audioId);
   await expect(page.locator('#media-toolkit-results').getByRole('button', { name: 'Save', exact: true })).toHaveCount(2);
-  // Done: the bar offers Start over, Save all and the action again, never more than three buttons.
+  // Done: the action leaves the bar; Download N files is the one button and "Do another" is a link in the card.
   const bar = await page.evaluate(() => [...document.querySelectorAll('#media-toolkit-action-dock button')].filter(button => button.getClientRects().length).map(button => button.textContent.trim()));
-  expect(bar).toHaveLength(3);
-  expect(bar[0]).toBe('Start over');
-  expect(bar[1]).toBe('Save all');
-  expect(bar[2]).toMatch(/again$/);
+  expect(bar).toEqual(['Download 2 files']);
+  await expect(page.locator('#media-toolkit-result .ok-result-done__headline')).toHaveText('2 files compressed');
+  await expect(page.locator('#media-toolkit-result .ok-result-again__link')).toHaveText('Prepare more files');
 });
 
 test('logo is explicitly staged once and unchecked batch items are omitted', async ({ page }) => {

@@ -268,6 +268,26 @@ struct MacOSDesktopsLogicTests {
         let malformed = parseManagedDisplaySpaces([display("Main", [["uuid": "not-a-uuid", "type": 0]])], activeSpaceID: nil)
         require(malformed == nil, "A malformed, non-empty uuid still marks the list unreadable")
 
+        // Go to a full-screen app (owner report 2026-12-04: a full-screen Chrome could not be reached).
+        let fullDisplays = parsed?.displays ?? []
+        require(desktopsFullscreenOwner(uuid: uuidFull, in: fullDisplays) == 555, "A full-screen space resolves to its owner")
+        require(desktopsFullscreenOwner(uuid: uuidFull.lowercased(), in: fullDisplays) == 555, "The UUID matches in either case")
+        require(desktopsFullscreenOwner(uuid: uuidA, in: fullDisplays) == nil, "A user desktop has no full-screen owner")
+        require(desktopsFullscreenOwner(uuid: "00000000-0000-4000-8000-000000000000", in: fullDisplays) == nil, "A space that closed is not found")
+        var raised: [Int] = []
+        require(desktopsFullscreenGoToOutcome(trusted: false, owner: 555, raiseWindow: { raised.append($0); return true }) == 2, "Without Accessibility nothing is raised")
+        require(raised.isEmpty, "No window is touched without Accessibility")
+        require(desktopsFullscreenGoToOutcome(trusted: true, owner: nil, raiseWindow: { _ in true }) == 6, "An unknown space reports not found")
+        require(desktopsFullscreenGoToOutcome(trusted: true, owner: 555, raiseWindow: { _ in false }) == 6, "A missing window reports not found")
+        require(desktopsFullscreenGoToOutcome(trusted: true, owner: 555, raiseWindow: { raised.append($0); return true }) == 0 && raised == [555], "The owner's window is raised")
+        require(desktopsFullscreenWindowIndex([false, nil, true, true]) == 2, "The first full-screen window is raised")
+        require(desktopsFullscreenWindowIndex([false, nil]) == nil, "No full-screen window means not found")
+
+        // Header counts with the right plural.
+        require(desktopsCountSubtitle(userCount: 1, fullscreenCount: 1) == "1 desktop · 1 full-screen app", "Singular desktop and app")
+        require(desktopsCountSubtitle(userCount: 3, fullscreenCount: 0) == "3 desktops", "No app part without full-screen apps")
+        require(desktopsCountSubtitle(userCount: 2, fullscreenCount: 2) == "2 desktops · 2 full-screen apps", "Plural desktops and apps")
+
         print("macOS desktops logic tests passed: \(passed)")
     }
 

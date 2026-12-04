@@ -3,6 +3,8 @@ import { expectGalleryMatchesCatalog } from './gallery-count.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 let externalRequests;
 let pageErrors;
@@ -13,13 +15,13 @@ test.beforeEach(async ({ context, page }) => {
   page.on('pageerror', error => pageErrors.push(error.message));
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== OK_UI) {
       externalRequests.push(url.href);
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       const request = route.request();
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${OK_API}${url.pathname}${url.search}`,
         headers: {
           ...request.headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -108,12 +110,14 @@ test('image converter creates a real WebP download from a selected local image',
   await page.evaluate(() => window.OfficeKitToolActions?.refresh());
 
   await page.locator('#convert-btn').click();
-  await expect(page.locator('#converter-status')).toHaveText('Conversion ready. Copy or download the output; your original file is unchanged.');
+  // Done (approved result states): a green card, the run button leaves the bar and Download image is the one button.
+  await expect(page.locator('#converter-status')).toHaveText('✓ Converted');
+  await expect(page.locator('#tab-converter .ok-result-done__headline')).toHaveText('1 image converted to WEBP');
   await expect(page.locator('#convert-btn')).toBeHidden();
   const downloadReady = page.waitForEvent('download');
   await expect(page.locator('#converter-action-controls .officekit-result-actions')).toHaveCSS('position', 'static');
-  await expect(page.locator('#converter-action-controls .officekit-result-actions').getByRole('button', { name: 'Copy summary', exact: true })).toBeVisible();
-  await page.locator('#converter-action-controls .officekit-result-actions').getByRole('button', { name: 'Download' }).click();
+  await expect(page.locator('#converter-action-controls .officekit-result-actions button:visible')).toHaveText(['Download image']);
+  await page.locator('#converter-action-controls .officekit-result-actions').getByRole('button', { name: 'Download image' }).click();
   const download = await downloadReady;
   expect(download.suggestedFilename()).toBe('dandelion.webp');
   const output = await fs.readFile(await download.path());
@@ -127,7 +131,8 @@ test('image converter creates a real WebP download from a selected local image',
   await expect(page.locator('#convert-btn')).toBeVisible();
   await expect(page.locator('#convert-btn')).toBeEnabled();
   await page.locator('#convert-btn').click();
-  await expect(page.locator('#converter-status')).toHaveText('Conversion ready. Copy or download the output; your original file is unchanged.');
+  await expect(page.locator('#converter-status')).toHaveText('✓ Converted');
+  await expect(page.locator('#tab-converter .ok-result-done__headline')).toHaveText('1 image converted to PNG');
   await expect(page.locator('#convert-btn')).toBeHidden();
   const pngDownloadReady = page.waitForEvent('download');
   await page.locator('#converter-action-controls .officekit-result-actions').getByRole('button', { name: 'Download' }).click();
@@ -164,7 +169,7 @@ test('image converter rasterizes a local SVG and converts it to the selected PNG
     await expect(page.locator('#format-options button[aria-pressed="true"]')).toHaveText(label);
     await expect(page.locator('#convert-btn')).toHaveText(`Convert to ${label}`);
     await page.locator('#convert-btn').click();
-    await expect(page.locator('#converter-status')).toHaveText('Conversion ready. Copy or download the output; your original file is unchanged.');
+    await expect(page.locator('#converter-status')).toHaveText('✓ Converted');
     const downloadReady = page.waitForEvent('download');
     await page.locator('#converter-action-controls .officekit-result-actions').getByRole('button', { name: 'Download' }).click();
     const download = await downloadReady;
@@ -259,7 +264,9 @@ test('image resize sends a selected batch and downloads its ZIP while retaining 
     await page.locator('#image-resize-width').fill('640');
     await page.locator('#image-resize-height').fill('640');
     await page.locator('#image-resize-run').click();
-    await expect(page.locator('#image-resize-status')).toHaveText('2 images resized. Download the ZIP before clearing.');
+    await expect(page.locator('#image-resize-status')).toHaveText('✓ Resized');
+    await expect(page.locator('#image-resize-panel .ok-result-done__headline')).toHaveText('2 images resized');
+    await expect(page.locator('#image-resize-panel .ok-result-done')).toContainText('Your originals are unchanged.');
     await expect(page.locator('#image-resize-run')).toBeHidden();
     await expect(page.locator('#image-resize-action-dock .officekit-result-actions')).toBeVisible();
 
@@ -272,7 +279,13 @@ test('image resize sends a selected batch and downloads its ZIP while retaining 
     expect(output.subarray(-22, -18)).toEqual(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     expect(await fs.readFile(sourcePath)).toEqual(source);
 
-    await page.locator('#image-resize-clear').click();
+    // The done card sits in the page, not in the fixed-height bar, so the bar stays one row and inside the window.
+    const bar = await page.locator('#image-resize-action-dock').boundingBox();
+    expect(bar.height).toBeLessThanOrEqual(64);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(page.viewportSize().height);
+    await expect(page.locator('#image-resize-action-dock .ok-result')).toHaveCount(0);
+    await page.locator('#image-resize-panel .ok-result-again__link').click();
+    await expect(page.locator('#image-resize-panel .ok-result')).toBeHidden();
     await expect(page.locator('#image-resize-status')).toContainText('Your originals remain unchanged.');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
@@ -285,7 +298,7 @@ test('image resize explains a server batch-work limit and lets the user retry', 
   const secondPath = path.join(root, 'dandelion-copy.jpg');
   await fs.copyFile(sourcePath, secondPath);
   const message = 'The image batch requires too much processing; select fewer or smaller images.';
-  await page.route('http://127.0.0.1:19874/api/images/resize', route => route.fulfill({
+  await page.route(`${OK_UI}/api/images/resize`, route => route.fulfill({
     status: 413,
     contentType: 'application/json',
     body: JSON.stringify({ detail: message }),
@@ -318,7 +331,9 @@ test('single image resize reads output dimensions from the real API and download
   await page.locator('#image-resize-width').fill('640');
   await page.locator('#image-resize-height').fill('640');
   await page.locator('#image-resize-run').click();
-  await expect(page.locator('#image-resize-status')).toContainText(/dandelion_resized\.jpg · \d+ × \d+ pixels/);
+  await expect(page.locator('#image-resize-panel .ok-result-done__headline')).toHaveText('1 image resized');
+  await expect(page.locator('#image-resize-panel .ok-result-done__detail')).toContainText(/\d+ × \d+ pixels/);
+  await expect(page.locator('#image-resize-panel .ok-result-file__name')).toHaveText('dandelion_resized.jpg');
   await expect(page.locator('#image-resize-run')).toBeHidden();
 
   const downloadReady = page.waitForEvent('download');
@@ -346,8 +361,10 @@ test('EXIF cleanup returns a verified image copy and clears transient state', as
     await (await chooser).setFiles(sourcePath);
     await expect(page.locator('#image-metadata-selected')).toContainText('dandelion.jpg');
     await page.locator('#image-metadata-run').click();
-    await expect(page.locator('#image-metadata-status')).toContainText('Clean copy ready: dandelion_metadata_removed.jpg');
-    await expect(page.locator('#image-metadata-status')).toContainText('Original file remains unchanged.');
+    await expect(page.locator('#image-metadata-status')).toHaveText('✓ Metadata removed');
+    await expect(page.locator('#image-metadata-panel .ok-result-file__name')).toHaveText('dandelion_metadata_removed.jpg');
+    await expect(page.locator('#image-metadata-panel .ok-result-done')).toContainText('Your original is unchanged.');
+    await expect(page.locator('#image-metadata-run')).toBeHidden();
 
     const downloadReady = page.waitForEvent('download');
     await page.locator('#image-metadata-status').locator('xpath=..').locator('.officekit-result-actions').getByRole('button', { name: 'Download' }).click();
@@ -359,7 +376,8 @@ test('EXIF cleanup returns a verified image copy and clears transient state', as
     expect(jpegHasExifApp1(output)).toBe(false);
     expect(await fs.readFile(sourcePath)).toEqual(source);
 
-    await page.locator('#image-metadata-clear').click();
+    await page.locator('#image-metadata-panel .ok-result-again__link').click();
+    await expect(page.locator('#image-metadata-panel .ok-result')).toBeHidden();
     await expect(page.locator('#image-metadata-status')).toHaveText('No account or network connection required. Image content is not saved in History.');
     await expect(page.locator('#image-metadata-download')).toBeHidden();
   } finally {

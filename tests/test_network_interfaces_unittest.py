@@ -9,11 +9,72 @@ from app import app
 from officekit.engines.engine_network_interfaces import NetworkInterfaceError, NetworkInterfaceService
 
 
-def make_service(addresses, stats=None):
+def make_service(addresses, stats=None, route=None, resolvers=None):
     return NetworkInterfaceService(
         address_provider=lambda: addresses,
         stats_provider=lambda: stats or {},
+        route_provider=lambda: route,
+        resolver_provider=lambda: resolvers or [],
     )
+
+
+def test_active_connection_names_the_default_route_interface_and_hides_router_without_opt_in(address_fixture):
+    result = make_service(address_fixture, route=("192.168.1.1", "en0", "wifi"), resolvers=["192.168.1.1"]).list_interfaces()
+
+    assert result["active"] == {"interface": "en0", "link_type": "wifi", "router": None, "dns_servers": []}
+
+
+def test_active_connection_with_addresses_lists_router_and_unique_bounded_dns_servers(address_fixture):
+    resolvers = ["192.168.1.1", "1.1.1.1", "192.168.1.1", "fe80::1%en0", "not-an-ip", 7, "x" * 80] + [f"10.0.0.{n}" for n in range(1, 12)]
+    result = make_service(address_fixture, route=("192.168.1.1", "en0", "wired"), resolvers=resolvers).list_interfaces(include_addresses=True)
+
+    active = result["active"]
+    assert active["interface"] == "en0" and active["link_type"] == "wired" and active["router"] == "192.168.1.1"
+    assert active["dns_servers"][:3] == ["192.168.1.1", "1.1.1.1", "fe80::1"]
+    assert len(active["dns_servers"]) == 8
+
+
+@pytest.mark.parametrize("route", [None, ("192.168.1.1", "en9", "wifi"), ("192.168.1.1", "en0", "satellite"), ("a", "b"), "en0"])
+def test_active_connection_is_none_for_missing_unknown_or_malformed_routes(address_fixture, route):
+    assert make_service(address_fixture, route=route).list_interfaces(include_addresses=True)["active"] is None
+
+
+def test_active_connection_route_failure_or_bad_router_never_fails_the_report(address_fixture):
+    def broken():
+        raise OSError("route detail")
+
+    service = NetworkInterfaceService(address_provider=lambda: address_fixture, stats_provider=dict, route_provider=broken, resolver_provider=broken)
+    assert service.list_interfaces(include_addresses=True)["active"] is None
+    odd = make_service(address_fixture, route=("not-an-ip", "en0", "unknown")).list_interfaces(include_addresses=True)
+    assert odd["active"] == {"interface": "en0", "link_type": "unknown", "router": None, "dns_servers": []}
+    failing_resolver = NetworkInterfaceService(
+        address_provider=lambda: address_fixture, stats_provider=dict,
+        route_provider=lambda: ("10.0.0.1", "en0", "wifi"), resolver_provider=broken,
+    )
+    assert failing_resolver.list_interfaces(include_addresses=True)["active"]["dns_servers"] == []
+
+
+def test_resolver_file_reader_returns_nameserver_lines(tmp_path, monkeypatch):
+    from officekit.engines import engine_network_interfaces as module
+
+    conf = tmp_path / "resolv.conf"
+    conf.write_text("# comment\nnameserver 192.168.1.1\nsearch lan\nnameserver 2606:4700::1111\n", encoding="utf-8")
+    monkeypatch.setattr(module, "RESOLV_CONF", str(conf))
+    assert module._system_dns_servers() == ["192.168.1.1", "2606:4700::1111"]
+    monkeypatch.setattr(module, "RESOLV_CONF", str(tmp_path / "missing"))
+    assert module._system_dns_servers() == []
+
+
+def test_api_returns_the_active_connection():
+    with patch("app.network_interface_service.list_interfaces", return_value={
+        "include_addresses": True, "privacy_notice": "Contains local IP addresses. Copy or export only the addresses you select.",
+        "interfaces": [], "truncated": False,
+        "active": {"interface": "en0", "link_type": "wifi", "router": "192.168.1.1", "dns_servers": ["1.1.1.1"]},
+    }):
+        response = TestClient(app).post("/api/network/interfaces", json={"include_addresses": True})
+
+    assert response.status_code == 200
+    assert response.json()["active"]["router"] == "192.168.1.1"
 
 
 @pytest.fixture

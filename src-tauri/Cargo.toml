@@ -34,9 +34,10 @@ tauri = { version = "2.1", features = ["test"] }
 rsa = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "=0.6.4"
-objc2-app-kit = { version = "=0.3.2", features = ["NSPasteboard", "NSWorkspace"] }
-objc2-foundation = { version = "=0.3.2", features = ["NSString"] }
+# "exception" lets AppKit calls made from Rust catch an NSException instead of aborting.
+objc2 = { version = "=0.6.4", features = ["exception"] }
+objc2-app-kit = { version = "=0.3.2", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
+objc2-foundation = { version = "=0.3.2", features = ["NSString", "NSException", "NSDictionary", "NSObjCRuntime"] }
 fluidaudio-rs = { path = "vendor/fluidaudio-rs", default-features = false, features = ["asr"] }
 security-framework = "3.7"
 libc = "=0.2.190"

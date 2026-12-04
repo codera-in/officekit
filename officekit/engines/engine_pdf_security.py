@@ -57,6 +57,23 @@ class PdfSecurityEngine:
             return b"", False, PDF_PROCESSING_ERROR
 
     @staticmethod
+    def password_state(pdf_bytes: bytes) -> dict:
+        """Reports whether a PDF needs a password to open, without trying any password but the empty one.
+
+        Returns {"encrypted": bool, "password_required": bool}. Raises ValueError when the bytes are not a
+        readable PDF. Nothing is decrypted or written.
+        """
+        if not isinstance(pdf_bytes, bytes) or not pdf_bytes:
+            raise ValueError("PDF input must be non-empty bytes")
+        try:
+            with pikepdf.open(io.BytesIO(pdf_bytes), password="") as pdf:
+                return {"encrypted": bool(pdf.is_encrypted), "password_required": False}
+        except pikepdf.PasswordError:
+            return {"encrypted": True, "password_required": True}
+        except Exception as error:
+            raise ValueError("The PDF could not be read.") from error
+
+    @staticmethod
     def protect_pdf(pdf_bytes: bytes, user_password: str, owner_password: Optional[str] = None) -> Tuple[bytes, bool, str]:
         """Adds AES-256 password encryption to any PDF file."""
         if not is_valid_pdf_password(user_password, require_non_empty=True):

@@ -11,23 +11,43 @@ const drawers = fs.readFileSync(path.join(root, 'src-tauri/macos-drawers.swift')
 const native = fs.readFileSync(path.join(root, 'src-tauri/src/workspace_native.rs'), 'utf8');
 const refresh = workspace.match(/async function officekitRefreshMenuDrawersAfterQuit\(\)[\s\S]*?\n}/)?.[0];
 
-test('CPU and RAM have an Applications tab and a History and details tab', () => {
-  assert.match(drawers, /let collapsibleStats = model\.id == "cpu" \|\| model\.id == "ram"/);
-  assert.match(drawers, /labels: \["Applications", "History and details"\], trackingMode: \.selectOne/);
-  assert.match(drawers, /showHistoryTab = statsHistoryTab\.contains\(model\.id\)\s*if showHistoryTab \{\s*appendUsageHistoryAndDetails\(model, to: stack\)/);
-  assert.ok(drawers.indexOf('if collapsibleStats {') < drawers.indexOf('for row in (showHistoryTab ? [] : model.rows)'));
+test('CPU has Apps and Cores tabs and Memory has Apps and Breakdown; the list sits under the tabs (UI item 10)', () => {
+  assert.match(drawers, /if let second = menuDrawerSecondTab\(model\.id\) \{\s*stack\.addArrangedSubview\(statsTabs\(for: model, second: second\)\)/);
+  assert.match(drawers, /labels: \["Apps", second\], trackingMode: \.selectOne/);
+  assert.match(drawers, /if statsHistoryTab\.contains\(model\.id\) \{\s*showsRows = false/);
+  assert.ok(drawers.indexOf('statsTabs(for: model, second: second)') < drawers.indexOf('if showsRows, !model.rows.isEmpty'));
   assert.match(drawers, /private func selectStatsTab\(_ sender: NSSegmentedControl\)[\s\S]*?refreshOpenPopover\(animated: true\)/);
+  assert.doesNotMatch(drawers, /DrawerRingView/, 'no big rings');
+  assert.match(drawers, /private func headerView\(_ model: MenuDrawerModel\) -> NSStackView \{[\s\S]*?header\.setAccessibilityLabel\(menuDrawerHeaderAnnouncement\(heading: model\.heading, head: head\)\)/, 'VoiceOver reads the header value first');
+  assert.ok(drawers.indexOf('stack.addArrangedSubview(headerView(model))') < drawers.indexOf('metersView(meters)'), 'the header comes first');
+});
+
+test('list rows are 26 pt with Quit only on the hovered or selected row, and the keyboard drives the list', () => {
+  const row = drawers.match(/private final class DrawerRowView: NSView, DrawerAdoptable \{[\s\S]*?\n\}\n/)?.[0] || '';
+  assert.match(row, /heightAnchor\.constraint\(equalToConstant: CGFloat\(menuDrawerRowHeight\)\)/);
+  assert.match(row, /let showsQuit = menuDrawerQuitShown\(killable: row\.killable, hovered: hovered, selected: selected\)\s*quit\.isHidden = !showsQuit\s*bar\.isHidden = showsQuit/);
+  assert.match(row, /override func mouseEntered[\s\S]*?hovered = true/);
+  assert.match(row, /override func mouseExited[\s\S]*?hovered = false/);
+  assert.match(row, /menuDrawerProcessCount\(next\.count\)/, 'the grey process count follows the name');
+  assert.match(row, /setAccessibilityCustomActions\(next\.killable \? \[NSAccessibilityCustomAction\(name: "Quit/, 'VoiceOver can quit a row without hovering');
+  const keys = drawers.match(/private func handleKey\(_ event: NSEvent\) -> Bool \{[\s\S]*?\n    \}\n/)?.[0] || '';
+  assert.match(keys, /menuDrawerKey\(keyCode: event\.keyCode, command: event\.modifierFlags\.contains\(\.command\)\)/);
+  assert.match(keys, /case \.close:\s*closePopover\(\)/);
+  assert.match(keys, /menuDrawerMoveSelection\(index, count: pids\.count, down: key == \.down\)/);
+  assert.match(keys, /case \.quit:[\s\S]*?row\.killable, pid >= 2[\s\S]*?beginQuit\(Int32\(pid\)\)/, 'Return or Command-Q asks first, through the same confirmation');
+  assert.match(drawers, /override func performKeyEquivalent\(with event: NSEvent\) -> Bool \{\s*if event\.modifierFlags\.contains\(\.command\), event\.keyCode == 12, onKey\?\(event\) == true \{ return true \}/, 'Command-Q on a row never reaches the app menu');
+});
+
+test('drawer views refresh in place and the quit confirmation still asks first', () => {
   assert.match(drawers, /NSWorkspace\.shared\.accessibilityDisplayShouldReduceMotion/);
-  assert.match(drawers, /popover\.contentViewController = DrawerHostController\(content:/, 'one host controller keeps the popover in place');
+  assert.match(drawers, /let host = DrawerHostController\(content: makeViewController\(model\)\.view\)\s*popover\.contentViewController = host/, 'one host controller keeps the popover in place');
   assert.match(drawers, /let eased = 1 - pow\(1 - progress, 4\)[\s\S]*?popover\?\.contentSize = NSSize/, 'the height is stepped every frame on an ease-out curve');
   assert.match(drawers, /hasPrefix\("drawer-tabs-"\)[\s\S]*?newBody\.forEach \{ \$0\.alphaValue = 0 \}/, 'only the body under the tab bar fades; the header, rings and tabs never blink');
   assert.match(drawers, /if !animated, focusIdentifier == nil, pendingQuitPid == nil, host\.update\(with: content, in: popover\) \{\s*return/, 'routine refreshes update the shown views in place');
-  for (const view of ['DrawerRingView', 'DrawerHistoryView', 'DrawerCoresView', 'DrawerSegmentBar']) {
+  for (const view of ['DrawerMeterView', 'DrawerHistoryView', 'DrawerCoresView', 'DrawerSegmentBar', 'DrawerRowView']) {
     assert.match(drawers, new RegExp(`private final class ${view}: NSView, DrawerAdoptable`), `${view} takes new values in place`);
   }
-  assert.match(drawers, /if model\.networkCheckAction \|\| pane != nil \{[\s\S]*?let primary = PointerButton\(/, 'the bottom primary button exists only for a network check or a settings pane');
-  assert.doesNotMatch(drawers, /"Open Activity Monitor"/, 'Activity Monitor has its header link; no duplicate button at the bottom');
-  assert.match(drawers, /if activeQuitRow == nil, !footerButtons\.isEmpty \{/, 'a drawer with no footer buttons has no empty footer');
+  assert.match(drawers, /if let activeQuitRow \{\s*stack\.addArrangedSubview\(processQuitPrompt\(for: activeQuitRow\)\)\s*\} else \{\s*stack\.addArrangedSubview\(separator\(\)\)\s*stack\.addArrangedSubview\(footerView\(model\)\)/, 'the footer links give way to the quit confirmation');
   assert.equal(drawers.match(/layerContentsRedrawPolicy = \.onSetNeedsDisplay/g)?.length, 4, 'every drawn view is layer-backed so a refresh never flashes');
   assert.match(drawers, /next\.fractions\.count == grown\.count \+ 1 && Array\(next\.fractions\.dropLast\(\)\) == grown/, 'a new sample slides the bars instead of repainting the chart');
   assert.match(drawers, /was\.tag == now\.tag, was\.action == now\.action, was\.target === now\.target/, 'a Quit button is only kept for the same process');
@@ -37,7 +57,8 @@ test('CPU and RAM have an Applications tab and a History and details tab', () =>
   assert.match(drawers, /private func closePopover\(\)[\s\S]*?resetDrawerState\(\)/);
   assert.match(drawers, /func popoverDidClose\([\s\S]*?resetDrawerState\(\)/);
   assert.match(drawers, /func popoverDidClose\([\s\S]*?closed !== current \{ return \}[\s\S]*?resetDrawerState\(\)/, 'a late close of the old drawer must not clear the newly opened one');
-  assert.match(drawers, /private func quitRow\(_ sender: NSButton\)[\s\S]*?pendingQuitPid = pid[\s\S]*?refreshOpenPopover\(focusIdentifier: "drawer-quit-cancel"\)/);
+  assert.match(drawers, /private func quitRow\(_ sender: NSButton\) \{\s*beginQuit\(Int32\(sender\.tag\)\)/);
+  assert.match(drawers, /private func beginQuit\(_ pid: Int32\) \{\s*guard pid >= 2 else \{ return \}\s*pendingQuitPid = pid[\s\S]*?refreshOpenPopover\(focusIdentifier: "drawer-quit-cancel"\)/);
   assert.doesNotMatch(drawers.match(/@objc private func quitRow\(_ sender: NSButton\)[\s\S]*?\n    }/)?.[0] || '', /closePopover\(/);
   assert.match(drawers, /quit\.refusesFirstResponder = false[\s\S]*?quit\.focusRingType = \.default/);
   assert.match(drawers, /window\.makeFirstResponder\(target\)/);

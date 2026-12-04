@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 
 async function selectPdfNavTool(page, tool) {
@@ -25,11 +27,11 @@ async function selectPdfNavTool(page, tool) {
 test.beforeEach(async ({ context, page }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== OK_UI) {
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${OK_API}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -55,7 +57,7 @@ async function closeErrorDialog(page, text) {
 }
 
 async function inspectPdfPageCounts(page, name, bytes) {
-  const response = await page.request.post('http://127.0.0.1:19873/api/pdf/page-counts', {
+  const response = await page.request.post(`${OK_API}/api/pdf/page-counts`, {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     multipart: { files: { name, mimeType: 'application/pdf', buffer: bytes } },
   });
@@ -64,7 +66,7 @@ async function inspectPdfPageCounts(page, name, bytes) {
 }
 
 async function clickPdfOutputDownload(page) {
-  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions button').nth(1).click();
+  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions .officekit-result-download').click();
 }
 
 function readStoredZipEntries(bytes) {
@@ -171,7 +173,7 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
   await expect(confirmation).not.toHaveAttribute('aria-invalid', 'true');
   await expect(run).toBeEnabled();
   await run.click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
     await expect(page.locator('#officekit-tool-actions')).toHaveCSS('height', '64px');
   await expect.poll(async () => {
@@ -195,14 +197,20 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
 
   await selectPdfNavTool(page, 'unlock');
   await page.locator('#pdf-workbench-file-input').setInputFiles({ name: 'source_protected.pdf', mimeType: 'application/pdf', buffer: encrypted });
-  await page.getByLabel('Known PDF password', { exact: true }).fill('😀'.repeat(32));
-  await expect(page.locator('#pdf-unlock-password-count')).toContainText('128 entered · 128 normalized / 127 bytes');
+  // The file is checked when it's chosen: this one needs a password, so the field is offered.
+  await expect(page.locator('#pdf-workbench-files')).toContainText('password protected');
+  await page.getByLabel('Password for this PDF', { exact: true }).fill('😀'.repeat(32));
+  // The byte limit is only shown once it is exceeded.
+  await expect(page.locator('#pdf-unlock-password-count')).toHaveText('That password is too long for a PDF (127 bytes at most).');
   await expect(page.locator('#pdf-workbench-run')).toBeDisabled();
 
-  await page.getByLabel('Known PDF password', { exact: true }).fill('incorrect password');
+  await page.getByLabel('Password for this PDF', { exact: true }).fill('incorrect password');
+  await expect(page.locator('#pdf-unlock-password-count')).toHaveText('');
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Incorrect password');
-  await closeErrorDialog(page, 'Incorrect password');
+  // A wrong password is an inline error under the field, with no popup and nothing saved.
+  await expect(page.locator('#pdf-unlock-error')).toHaveText('That password didn’t open this PDF. Check caps lock and try again.');
+  await expect(page.locator('#pdf-workbench-status')).toHaveText('Nothing was saved');
+  await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
   await expect(page.locator('#pdf-workbench-download')).toBeHidden();
   await expect(page.getByRole('button', { name: /Report bug for:/ })).toHaveCount(0);
   await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
@@ -212,9 +220,11 @@ test('PDF password flow uses the real API, produces an encrypted copy, and verif
   await expect(page.locator('#pdf-workbench-run')).toBeEnabled();
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/pdf_unlock-wrong-password-${testInfo.project.name}.png`), fullPage: true });
 
-  await page.getByLabel('Known PDF password', { exact: true }).fill('correct horse battery');
-  await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await page.getByLabel('Password for this PDF', { exact: true }).fill('correct horse battery');
+  await page.getByLabel('Password for this PDF', { exact: true }).press('Enter');
+  await expect(page.locator('#pdf-result .ok-result-done')).toContainText('PDF unlocked');
+  await expect(page.locator('#pdf-workbench-run')).toBeHidden();
+  await expect(page.locator('#pdf-known-password')).toHaveValue('');
   await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
     await expect(page.locator('#officekit-tool-actions')).toHaveCSS('height', '64px');
   await expect.poll(async () => {
@@ -254,7 +264,7 @@ test('PDF merge creates a real combined download from the selected files and pre
   await expect(page.locator('#pdf-workbench-run')).toBeEnabled();
 
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#pdf-workbench-preview-text')).toContainText('KiB');
   await expect(page.locator('#pdf-workbench-preview-text')).not.toContainText('0.00 MiB');
   await expect.poll(async () => {
@@ -262,9 +272,9 @@ test('PDF merge creates a real combined download from the selected files and pre
     const mergeDock = await page.locator('#officekit-tool-actions').boundingBox();
     return mergedPreview && mergeDock && mergedPreview.y + mergedPreview.height <= mergeDock.y;
   }).toBe(true);
-  const mergeCopy = page.locator('#pdf-workbench-preview .officekit-result-actions button').first();
-  await mergeCopy.click();
-  await expect(page.locator('#pdf-workbench-preview .officekit-result-action-status')).toContainText('Copied to clipboard');
+  // A file result has nothing useful to paste: Download PDF is the bar's only button (approved result states).
+  await expect(page.locator('#pdf-workbench-preview .officekit-result-actions button')).toHaveText(['Download PDF']);
+  await expect(page.locator('#pdf-result')).toContainText('2 PDFs merged into 1');
   await expect.poll(async () => {
     const mergedPreview = await page.locator('#pdf-workbench-preview').boundingBox();
     const mergeDock = await page.locator('#officekit-tool-actions').boundingBox();
@@ -296,7 +306,7 @@ test('PDF compression downloads a readable copy and reports the measured size ch
   await expect(page.locator('#pdf-compression-preset')).toHaveValue('fast');
 
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#pdf-workbench-preview-text')).toContainText('source unchanged');
   await expect.poll(async () => {
     const preview = await page.locator('#pdf-workbench-preview').boundingBox();
@@ -331,7 +341,7 @@ test('PDF metadata removal downloads a readable copy without the source title', 
   });
   await expect(page.locator('#pdf-workbench-run')).toBeEnabled();
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#pdf-workbench-preview-text')).toContainText('metadata');
 
   const downloadReady = page.waitForEvent('download');
@@ -360,7 +370,7 @@ test('PDF pages-to-images reads the real page-count header and downloads ordered
   await expect(page.locator('#pdf-workbench-run')).toBeEnabled();
 
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#pdf-workbench-preview-text')).toContainText('1 pages');
   const downloadReady = page.waitForEvent('download');
   await clickPdfOutputDownload(page);
@@ -389,7 +399,7 @@ test('PDF pages-to-JPEG passes selected DPI and quality into a readable ZIP down
   await page.locator('#pdf-image-dpi').selectOption('300');
   await page.locator('#pdf-image-quality').fill('82');
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#pdf-workbench-preview-text')).toContainText('1 pages');
 
   expect(requests).toHaveLength(1);
@@ -417,7 +427,7 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
     { name: 'second-page.pdf', mimeType: 'application/pdf', buffer: original },
   ]);
   await page.locator('#pdf-workbench-run').click();
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   const mergedDownloadReady = page.waitForEvent('download');
   await clickPdfOutputDownload(page);
   const mergedDownload = await mergedDownloadReady;
@@ -464,10 +474,11 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
   const splitResponse = page.waitForResponse(response => response.url().includes('/api/pdf/split/groups'));
   await page.locator('#pdf-workbench-run').click();
   await splitResponse;
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#pdf-split-group-add')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Copy summary' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download' }).last()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy summary' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download ZIP' })).toBeVisible();
+  await expect(page.locator('#pdf-result')).toContainText('2 PDFs created');
   await expect(page.locator('#pdf-workbench-preview-text')).toContainText('KiB');
   await expect.poll(async () => {
     const splitPreview = await page.locator('#pdf-workbench-preview').boundingBox();
@@ -494,6 +505,9 @@ test('PDF grouped split downloads a ZIP with the named page groups and valid PDF
     });
   }
   expect(await fs.readFile(sourcePath)).toEqual(original);
-  await page.locator('#pdf-split-group-ranges-2').fill('3');
-  await expect(page.locator('#pdf-split-group-add')).toBeVisible();
+  // Done replaces the form with the green card; "Do another" brings the form back for a new split.
+  await expect(page.locator('#pdf-split-group-ranges-2')).toBeHidden();
+  await page.locator('#pdf-result .ok-result-again__link').click();
+  await expect(page.locator('#pdf-result')).toBeHidden();
+  await expect(page.locator('#pdf-workbench-dropzone')).toBeVisible();
 });

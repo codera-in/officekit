@@ -1,15 +1,17 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 async function clickPdfOutputDownload(page) {
-  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions button').nth(1).click();
+  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions .officekit-result-download').click();
 }
 
 test.beforeEach(async ({ context, page }) => {
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     await route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `${OK_API}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, origin: 'tauri://localhost' },
     });
   });
@@ -34,7 +36,7 @@ test('search opens PDF merge and downloads a new PDF from selected files', async
   const response = await responsePromise;
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toContain('application/pdf');
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await clickPdfOutputDownload(page);
   const download = await downloadPromise;
@@ -75,7 +77,7 @@ test('search opens grouped PDF split and downloads validated named copies in a Z
   const response = await responsePromise;
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toContain('application/zip');
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await clickPdfOutputDownload(page);
   const download = await downloadPromise;

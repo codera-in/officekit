@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const bundled = fs.readFileSync(path.join(root, 'dist-ui/index.html'), 'utf8');
+// Hold-a-key dictation setup lives in Settings › Dictation; the audio tools page is #tab-dictate (approved 2026-12-04).
+const dictationPane = source.slice(source.indexOf('data-settings-pane="dictation"'), source.indexOf('data-settings-pane="windows"'));
+const audioScreen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
 
 function dictionaryFactory() {
   const functionSource = source.match(/function createOfficeKitDictationDictionary\([\s\S]*?\n        }/)?.[0];
@@ -73,11 +76,14 @@ test('voice transcription and meeting notes are separate routes with a shared lo
   assert.match(registry, /"id": "meeting_notes", "name": "Meeting Notes"/);
   assert.match(source, /voice_transcription: \{ tab: 'dictate', audioView: 'voice'/);
   assert.match(source, /meeting_notes: \{ tab: 'dictate', audioView: 'meeting'/);
-  assert.match(source, /data-audio-view="voice"/);
-  assert.match(source, /data-audio-view="meeting"/);
+  assert.match(source, /speech_coach: \{ tab: 'dictate', audioView: 'coach'/);
+  assert.match(registry, /"id": "speech_coach", "name": "Speech Coach"/);
+  assert.match(audioScreen, /data-audio-tool-view="voice"/);
+  assert.match(audioScreen, /id="audio-panel-tabs"[^>]*role="tablist"/);
+  assert.match(audioScreen, /Audio is never uploaded/);
+  assert.match(audioScreen, /id="dictation-audio-file-button"[^>]*class="ok-text-link">Choose file…/);
+  assert.match(audioScreen, /WAV, MP3 or M4A · up to 64 MB and five minutes/);
   assert.match(source, /dictation_transcribe_audio_file/);
-  assert.match(source, /aria-label="Audio tools"/);
-  assert.match(source, /shared on-device model/);
   const rust = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
   assert.match(rust, /fn dictation_transcribe_audio_file/);
   assert.match(rust, /blocking_pick_file()/);
@@ -88,42 +94,42 @@ test('voice transcription and meeting notes are separate routes with a shared lo
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
-test('meeting notes has one generate action and gives focused guidance when the transcript is empty', async () => {
-  const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
-  assert.doesNotMatch(screen, /id="dictation-mode-insights"|Insights &amp; notes/);
-  assert.equal((screen.match(/data-officekit-click="processMeetingNotes\(\)"/g) || []).length, 1);
-  assert.match(screen, /id="meeting-notes-generate"[^>]*>Generate meeting notes/);
+test('meeting notes are made when a recording stops, so there is no Generate button, and an empty transcript sends nothing', async () => {
+  assert.doesNotMatch(audioScreen, /id="dictation-mode-insights"|Insights &amp; notes/);
+  assert.doesNotMatch(audioScreen, /data-officekit-click="processMeetingNotes\(\)"|id="meeting-notes-generate"|Generate meeting notes/);
+  assert.doesNotMatch(audioScreen, /\bAI\b/, 'the notes are not called AI');
+  assert.match(audioScreen, /id="meeting-notes-remake"[^>]*>Make the notes again/);
 
   const functionSource = source.match(/async function processMeetingNotes\(\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(functionSource, 'meeting notes generation handler exists');
   const elements = new Map([
-    ['dictate-transcript', { value: '', focused: false, focus() { this.focused = true; } }],
+    ['dictate-transcript', { value: '' }],
     ['dictation-transcript-status', { textContent: '' }],
   ]);
   const context = {
     meetingNotesRequestSequence: 0,
     meetingNotesInFlight: false,
+    officekitOutcome: { show: (node, outcome) => { node.textContent = outcome.text; } },
     document: { getElementById: id => elements.get(id) },
   };
   const processMeetingNotes = vm.runInNewContext(`(${functionSource})`, context);
   await processMeetingNotes();
-  assert.equal(elements.get('dictation-transcript-status').textContent, 'Add or record a transcript before generating meeting notes.');
-  assert.equal(elements.get('dictate-transcript').focused, true);
+  assert.equal(elements.get('dictation-transcript-status').textContent, 'There is no transcript to make notes from yet.');
   assert.equal(context.meetingNotesRequestSequence, 0, 'empty input does not send or start a request');
 });
 
-test('meeting notes use standard shared-dock buttons with one primary download action', () => {
-  const actions = source.match(/<div id="meeting-notes-actions"([\s\S]*?)<\/div>/)?.[0];
-  assert.ok(actions, 'meeting notes result actions exist');
-  assert.match(actions, /role="group" aria-label="Meeting note actions"/);
-  assert.match(actions, /id="meeting-notes-copy"[^>]*class="btn btn-outline/);
-  assert.match(actions, /id="meeting-notes-save"[^>]*class="btn btn-outline/);
-  assert.match(actions, /id="meeting-notes-download"[^>]*class="btn btn-primary/);
-  assert.ok(actions.indexOf('id="meeting-notes-copy"') < actions.indexOf('id="meeting-notes-download"'));
-  assert.ok(actions.indexOf('id="meeting-notes-download"') < actions.indexOf('id="meeting-notes-save"'));
-  assert.doesNotMatch(actions, /ok-text-link/);
-  assert.equal((actions.match(/class="btn btn-primary/g) || []).length, 1);
-  assert.equal((actions.match(/<button\b/g) || []).length, 3);
+test('a result docks Copy and Download only, and Save, Clear and Optimize audio copy are gone', () => {
+  const dock = audioScreen.match(/<div class="ok-action-dock" data-audio-dock="result">[\s\S]*?<\/div>/)?.[0];
+  assert.ok(dock, 'the result action dock exists');
+  assert.equal((dock.match(/<button\b/g) || []).length, 2);
+  assert.match(dock, /id="audio-result-copy" class="btn btn-primary"[^>]*>Copy</);
+  assert.match(dock, /id="audio-result-download" class="btn btn-outline"[^>]*>Download \.txt</);
+  for (const gone of ['meeting-notes-save', 'meeting-notes-generate', 'dictation-clear', 'dictation-audio-media-button', 'meeting-notes-copy', 'meeting-notes-download']) {
+    assert.doesNotMatch(audioScreen, new RegExp(`id="${gone}"`), `${gone} is gone`);
+  }
+  assert.doesNotMatch(audioScreen, /Save to History|Clear transcript and notes|Optimize audio copy/);
+  // Edit, Start a new recording and Delete are text links in the meta line.
+  for (const id of ['audio-result-edit', 'audio-result-new', 'audio-result-delete']) assert.match(audioScreen, new RegExp(`id="${id}" class="ok-text-link`));
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
@@ -180,8 +186,10 @@ test('global appearance preference supports System, Light, and Dark before first
   assert.match(source, /root\.dataset\.themePreference = preference/);
   assert.match(source, /prefers-color-scheme: dark/);
   assert.match(source, /officekit\.theme/);
-  assert.match(source, /id="officekit-theme-toggle"[^>]*aria-label="Switch to dark mode"/);
-  assert.match(source, /id="officekit-theme-system"[^>]*>Follow macOS appearance</);
+  // Appearance is chosen in the ? menu (Light, Dark, Auto) and in Settings › General.
+  assert.match(source, /role="group" aria-label="Appearance"/);
+  assert.match(source, /data-theme-choice="system" aria-pressed="true">Auto</);
+  assert.match(source, /window\.officekitApplyThemePreference = preference =>/);
   assert.match(source, /officekit-download-dialog/);
   const css = fs.readFileSync(path.join(root, 'assets/officekit.input.css'), 'utf8');
   assert.match(css, /:root\[data-theme="dark"\] \.ok-app/);
@@ -240,16 +248,19 @@ test('transcript retention is opt-in, persists supported periods, and removes ex
   assert.equal(source.includes('officekit.dictation.history.retention.v1'), true);
 });
 
-test('transcript history screen exposes opt-in retention controls and labeled per-entry actions', () => {
-  const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
-  assert.match(screen, /id="dictation-history-auto-clear"/);
-  assert.match(screen, /id="dictation-history-retention-days"/);
-  assert.match(screen, /option value="7"/);
-  assert.match(screen, /option value="30"/);
-  assert.match(screen, /option value="90"/);
-  assert.match(screen, /Clear all history/);
+test('transcript history keeps opt-in retention in Settings and a Clear all link that asks first', () => {
+  assert.match(dictationPane, /id="dictation-history-auto-clear"/);
+  assert.match(dictationPane, /id="dictation-history-retention-days"/);
+  assert.match(dictationPane, /option value="7"/);
+  assert.match(dictationPane, /option value="30"/);
+  assert.match(dictationPane, /option value="90"/);
+  assert.doesNotMatch(audioScreen, /id="dictation-history-auto-clear"/);
+  assert.match(audioScreen, /id="dictation-history-clear"[^>]*class="ok-text-link ok-audio-danger">Clear all</);
+  assert.match(audioScreen, /data-audio-settings="#dictation-history-auto-clear">Change in Settings/);
+  assert.match(source, /window\.confirm\('Clear every transcript in History from this Mac\? Saved meeting notes are kept\.'\)/);
   assert.match(source, /Auto-clears in/);
   assert.match(source, /setInterval\(\(\) => renderDictationHistory\(\), 60 \* 60 \* 1000\)/);
+  assert.match(source, /'btn btn-ghost btn-square ok-row-action dictation-history-icon-action'/, 'row icons are row actions');
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
@@ -380,10 +391,10 @@ test('dictation screen exposes actual live words and local recent transcript his
   const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
   assert.match(screen, /id="dictation-live-transcript"[^>]*aria-live="polite"/);
   assert.match(screen, /id="dictation-history-list"/);
-  assert.match(screen, /Saved only on this Mac/);
+  assert.match(screen, /id="dictation-history-count">0 transcripts · stored on this Mac/);
   assert.match(source, /setDictationLiveTranscript\(payload\.text\)/);
   assert.match(source, /setDictationLiveTranscript\(meetingTranscriptDraft\)/);
-  assert.match(source, /saveDictationHistory\(completedTranscript, 'meeting'\)/);
+  assert.match(source, /saveDictationHistory\(completedTranscript, 'meeting', undefined, owner === 'voice' \? \{ tool: 'voice' \} : undefined\)/);
   assert.match(source, /saveDictationHistory\(result\.text, 'push-to-talk', dictationStepsRecord\(payload, result\)\)/);
   const native = fs.readFileSync(path.join(root, 'src-tauri/macos-dictation.swift'), 'utf8');
   const rust = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
@@ -396,7 +407,8 @@ test('dictation screen exposes actual live words and local recent transcript his
 });
 
 test('dictation offers a persisted modifier-key choice and sends it to the native monitor', () => {
-  const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
+  const screen = dictationPane;
+  assert.doesNotMatch(audioScreen, /id="dictation-hotkey-choice"/, 'the key choice moved to Settings › Dictation');
   assert.match(screen, /id="dictation-hotkey-choice"/);
   for (const key of ['fn', 'left_option', 'right_option', 'left_control', 'right_control', 'left_command', 'right_command', 'left_shift', 'right_shift']) {
     assert.match(screen, new RegExp(`value="${key}"`));
@@ -405,7 +417,7 @@ test('dictation offers a persisted modifier-key choice and sends it to the nativ
   assert.match(source, /dictation_hotkey_configure/);
   assert.match(source, /async function configureDictationHotkey\(/);
   assert.match(source, /storedHotkey\) \? storedHotkey : 'left_option'/);
-  assert.match(source, /Enable Left Option shortcut/);
+  assert.match(source, /Enable \$\{hotkeyLabel\} shortcut/);
   assert.match(screen, /value="left_option" selected/);
   const native = fs.readFileSync(path.join(root, 'src-tauri/macos-dictation.swift'), 'utf8');
   assert.match(native, /officekitDictationStartHotkeyMonitor\([\s\S]*_ keyID: Int32,[\s\S]*_ keyCode: Int32,[\s\S]*_ modifierMask: Int32/);
@@ -444,9 +456,7 @@ test('macOS microphone permission requests TCC without requiring a discovered au
 });
 
 test('dictation records a custom hold-to-talk key chord and validates it natively', () => {
-  const start = source.indexOf('<section id="tab-dictate"');
-  const end = source.indexOf('<section id="tab-unlocker"', start);
-  const screen = source.slice(start, end);
+  const screen = dictationPane;
   const mock = fs.readFileSync(path.join(root, 'design/mocks/dictation-custom-ptt-key.html'), 'utf8');
   assert.match(screen, /option value="custom">Custom key combination/);
   assert.match(screen, /id="dictation-hotkey-record"/);
@@ -486,40 +496,33 @@ test('dictation capture UI and native command accept the same physical key codes
 });
 
 test('dictation screen exposes model, permissions, shortcut, personal dictionary and notes review', () => {
-  const start = source.indexOf('<section id="tab-dictate"');
-  const end = source.indexOf('<section id="tab-unlocker"', start);
-  const screen = start >= 0 && end > start ? source.slice(start, end) : '';
-  assert.ok(screen, 'dictation screen exists');
+  assert.ok(audioScreen, 'audio tools screen exists');
   assert.match(source, /id="app-feedback-toast"[^>]*role="status"/);
   assert.match(source, /id="app-feedback-icon"/);
   assert.match(source, /function showAppFeedbackToast\(message, state = 'working'\)/);
   assert.match(source, /success: \{ icon: 'fa-solid fa-circle-check text-emerald-400'/);
   assert.match(source, /error: \{ icon: 'fa-solid fa-circle-exclamation text-rose-400'/);
-  for (const id of [
-    'dictation-model-status',
-    'dictation-model-download',
-    'dictation-microphone-status',
-    'dictation-microphone-request',
-    'dictation-accessibility-status',
-    'dictation-accessibility-request',
-    'dictation-hotkey-status',
-    'dictation-hotkey-choice',
-    'dictation-hotkey-toggle',
-    'dictation-events-recovery',
-    'dictation-events-retry',
-    'dictation-dictionary-source',
-    'dictation-dictionary-replacement',
-    'dictate-transcript',
-    'dictation-clear',
-    'notes-result',
-  ]) assert.match(screen, new RegExp(`id="${id}"`));
-  assert.match(screen, /aria-live="polite"/);
-  assert.match(screen, /open speech model for on-device dictation/i);
-  assert.match(screen, /audio is never uploaded/i);
-  assert.match(screen, /25 European languages/);
-  assert.match(screen, /CC BY 4\.0/);
+  // The setup checklist on the page: model, microphone, this Mac's audio and Accessibility, each with a row action.
+  for (const id of ['dictation-model-status', 'dictation-model-download', 'dictation-microphone-status', 'dictation-microphone-request',
+    'dictation-accessibility-status', 'dictation-accessibility-request', 'meeting-system-audio-perm-btn', 'dictate-transcript', 'notes-result']) {
+    assert.match(audioScreen, new RegExp(`id="${id}"`), id);
+  }
+  for (const id of ['dictation-model-download', 'dictation-microphone-request', 'dictation-accessibility-request', 'meeting-system-audio-perm-btn']) {
+    assert.match(audioScreen, new RegExp(`id="${id}" data-inline-action[^>]*class="btn btn-sm ok-row-action"`), `${id} is a row action`);
+  }
+  // Settings › Dictation: key, language, model details, events recovery and the personal dictionary.
+  for (const id of ['dictation-hotkey-choice', 'dictation-events-recovery', 'dictation-events-retry', 'dictation-dictionary-source',
+    'dictation-dictionary-replacement', 'dictation-model-license', 'dictation-model-library', 'speech-coach-enabled']) {
+    assert.match(dictationPane, new RegExp(`id="${id}"`), id);
+  }
+  for (const id of ['dictation-hotkey-toggle', 'dictation-hotkey-status', 'recording-status', 'dictation-clear', 'dictation-model-trigger']) {
+    assert.doesNotMatch(source, new RegExp(`id="${id}"`), `${id} is gone`);
+  }
+  assert.match(audioScreen, /aria-live="polite"/);
+  assert.match(audioScreen, /audio is never uploaded/i);
+  assert.match(dictationPane, /25 European languages/);
+  assert.match(dictationPane, /CC BY 4\.0/);
   assert.match(source, /Apache 2\.0/);
-  assert.match(screen, /paste/i);
   assert.match(source, /connectNativeDictationEvents\(/);
   assert.match(source, /retryNativeDictationEvents\(/);
   assert.doesNotMatch(source, /Could not listen for Fn shortcut events\. Restart OfficeKit/);
@@ -542,42 +545,14 @@ test('dictation explains model language coverage, storage, tradeoffs and licensi
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
-test('speech model list is opaque, one row per model with aligned scores and download status', () => {
-  const listStart = source.indexOf('id="dictation-model-options"');
-  assert.ok(listStart > 0, 'model list exists');
-  const listEnd = source.indexOf('Ratings are reference scores', listStart);
-  const list = source.slice(listStart, listEnd);
-  assert.match(source.slice(listStart, listStart + 400), /style="background-color:#ffffff"/, 'list panel is opaque');
-  for (const id of [
-    'parakeet_v3', 'parakeet_v2', 'qwen3_asr', 'whisper_tiny', 'whisper_base', 'whisper_small',
-    'whisper_medium', 'whisper_large_v3', 'whisper_large_v3_turbo', 'whisper_large_v3_turbo_q5',
-  ]) {
-    assert.equal(list.split(`data-dictation-model-option="${id}"`).length - 1, 1, `${id} appears once`);
-    assert.ok(list.includes(`data-dictation-status="${id}"`), `${id} has a status cell`);
-  }
-  assert.equal((list.match(/grid-template-columns:58px 74px/g) || []).length, 10, 'every row aligns speed and accuracy');
-  assert.match(list, /data-dictation-rating="speed"[^>]*>9\.9<\/b>/, 'Parakeet v3 speed is visible in its row');
-  assert.match(list, /data-dictation-rating="accuracy"[^>]*>9\.4<\/b>/, 'Parakeet v3 accuracy is visible in its row');
-  assert.match(list, /<span>Speed —<\/span>/, 'a missing score shows a dash');
-  assert.doesNotMatch(list, /btn-ghost/, 'rows are not styled as ghost buttons over the panel');
-  assert.match(source, /function officekitRenderDictationOptionStatus\(\)/);
-  // Defined once, called after the inventory renders and when the picker syncs.
-  assert.equal((source.match(/officekitRenderDictationOptionStatus\(\)/g) || []).length, 3, 'definition plus two call sites');
-  for (const text of ['✓ Ready', '✓ Downloaded', 'Not downloaded']) assert.ok(source.includes(text), `status text ${text}`);
-  // Regression: a null inventory threw inside the picker sync and left the model select disabled.
-  const renderStatus = source.match(/function officekitRenderDictationOptionStatus\(\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(renderStatus, 'status renderer exists');
-  const makeStatus = modelId => ({ dataset: { dictationStatus: modelId }, textContent: '', classList: { toggle() {} } });
-  const cells = [makeStatus('parakeet_v3'), makeStatus('whisper_medium')];
-  const statusContext = {
-    dictationModelInventory: null, dictationModelInventoryLoaded: true,
-    document: { getElementById: id => (id === 'dictation-model-options' ? { querySelectorAll: () => cells } : { value: 'parakeet_v3' }) },
-  };
-  vm.runInNewContext(`${renderStatus}; officekitRenderDictationOptionStatus();`, statusContext);
-  assert.deepEqual(cells.map(cell => cell.textContent), ['Not downloaded', 'Not downloaded'], 'null inventory does not throw');
-  statusContext.dictationModelInventory = [{ model_id: 'parakeet_v3', state: 'installed' }, { model_id: 'whisper_medium', state: 'installed' }];
-  vm.runInNewContext(`${renderStatus}; officekitRenderDictationOptionStatus();`, statusContext);
-  assert.deepEqual(cells.map(cell => cell.textContent), ['✓ Ready', '✓ Downloaded'], 'selected installed model is Ready, others Downloaded');
+test('the speech model is chosen in Settings › Dictation and the rated pop-up list is gone', () => {
+  assert.doesNotMatch(source, /id="dictation-model-options"|id="dictation-model-trigger"|aria-haspopup="listbox"/);
+  assert.doesNotMatch(source, /officekitSyncDictationModelPicker|officekitRenderDictationOptionStatus/);
+  const general = fs.readFileSync(path.join(root, 'assets/officekit-general-settings.js'), 'utf8');
+  assert.match(general, /data-gs-model/);
+  // The hidden select keeps the stored choice and the downloaded-models list keeps Delete as a row action.
+  assert.match(dictationPane, /<select id="dictation-model-choice" hidden aria-hidden="true" tabindex="-1"/);
+  assert.match(source, /remove\.className = 'btn btn-sm ok-row-action text-rose-700';/);
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
@@ -845,7 +820,7 @@ test('the Parakeet credit line names the creator, the conversion, the licence an
 });
 
 test('dictation lets users choose supported open local speech models and routes selection natively', () => {
-  const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
+  const screen = dictationPane;
   assert.match(screen, /id="dictation-model-choice"/);
   assert.match(screen, /value="parakeet_v3"[^>]*>Parakeet v3 · Multilingual/);
   assert.match(screen, /value="parakeet_v2"[^>]*>Parakeet v2 · English/);
@@ -873,52 +848,15 @@ test('dictation lets users choose supported open local speech models and routes 
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
-test('speech model list shows honest speed and accuracy fields and language/output choices', () => {
-  const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
-  const modelPicker = screen.slice(screen.indexOf('id="dictation-model-options"'), screen.indexOf('id="dictation-spoken-language"'));
-  const referenceRatings = {
-    parakeet_v3: [9.9, 9.4], parakeet_v2: [9.9, 9.4], whisper_base: [8.5, 7.2],
-    whisper_large_v3: [3, 9.5], whisper_large_v3_turbo: [7.5, 9.4],
-    whisper_tiny: [9.5, 6], whisper_large_v3_turbo_q5: [7.5, 9.4],
-  };
-  const modelIds = ['parakeet_v3', 'parakeet_v2', 'qwen3_asr', 'whisper_tiny', 'whisper_base', 'whisper_small', 'whisper_medium', 'whisper_large_v3', 'whisper_large_v3_turbo', 'whisper_large_v3_turbo_q5'];
-  for (const modelId of modelIds) {
-    const option = modelPicker.match(new RegExp(`data-dictation-model-option="${modelId}"[\\s\\S]*?<\\/button>`))?.[0];
-    assert.ok(option, `${modelId} is available in the expanded picker`);
-    if (referenceRatings[modelId]) {
-      const [speed, accuracy] = referenceRatings[modelId];
-      assert.match(option, new RegExp(`data-speed="${speed}" data-accuracy="${accuracy}"`));
-      assert.match(option, new RegExp(`data-dictation-rating="speed"[\\s\\S]*?>${speed.toFixed(1)}</b>`));
-      assert.match(option, new RegExp(`data-dictation-rating="accuracy"[\\s\\S]*?>${accuracy.toFixed(1)}</b>`));
-    } else {
-      assert.match(option, /Speed —/);
-      assert.match(option, /Accuracy —/);
-    }
-  }
-  assert.match(modelPicker, /Ratings are reference scores for comparison, not measured on this Mac/);
-  assert.doesNotMatch(source, new RegExp(['voice', 'ink'].join(''), 'i'), 'no third-party product names in the open-source UI');
-  const tagsOf = modelId => [...modelPicker
-    .match(new RegExp(`data-dictation-model-option="${modelId}"[\\s\\S]*?<\\/button>`))[0]
-    .matchAll(/data-dictation-tag>([^<]+)</g)].map(match => match[1]);
-  assert.deepEqual(tagsOf('parakeet_v3'), ['Multilingual', '494 MB']);
-  assert.deepEqual(tagsOf('parakeet_v2'), ['English', '474 MB']);
-  assert.deepEqual(tagsOf('whisper_medium'), ['Multilingual', '1.54 GB', 'Translates to English']);
-  assert.deepEqual(tagsOf('whisper_large_v3'), ['Multilingual', '3.10 GB', 'Translates to English']);
-  assert.ok(!tagsOf('whisper_large_v3_turbo').includes('Translates to English'), 'Turbo does not translate');
-  assert.deepEqual(tagsOf('whisper_tiny'), ['Multilingual', '78 MB']);
-  assert.deepEqual(tagsOf('whisper_large_v3_turbo_q5'), ['Multilingual', 'Fast', '574 MB']);
-  assert.ok(!tagsOf('whisper_large_v3_turbo_q5').includes('Translates to English'), 'quantized Turbo does not translate');
-  assert.match(modelPicker, /data-dictation-model-option="whisper_large_v3_turbo_q5"[\s\S]*?<\/button>\s*<\/div>/, 'the quantized Turbo row is last and closes the list');
-  assert.doesNotMatch(modelPicker, />Streaming</, 'no Streaming tag: live preview is identical for every model');
-  assert.match(modelPicker, /role="option"/);
-  assert.match(source, /officekitSyncDictationModelPicker[\s\S]*?item\.setAttribute\('aria-label'/);
-  assert.match(screen, /aria-haspopup="listbox"/);
-  assert.match(screen, /id="dictation-output-language"/);
-  assert.match(screen, /value="source">Transcribe only/);
-  assert.match(screen, /value="en">English/);
+test('Settings › Dictation offers the spoken language and the transcript output choices', () => {
+  assert.match(dictationPane, /id="dictation-spoken-language"/);
+  assert.match(dictationPane, /id="dictation-output-language"/);
+  assert.match(dictationPane, /value="source">Transcribe only/);
+  assert.match(dictationPane, /value="en">English/);
   assert.match(source, /async function selectDictationOutputLanguage\(/);
   assert.match(source, /English translation requires Whisper Medium or Large v3/);
-  assert.match(source, /Speed rating unavailable\. Accuracy rating unavailable/);
+  assert.match(source, /document\.getElementById\('dictation-output-language'\)\?\.addEventListener\('change'/);
+  assert.doesNotMatch(source, new RegExp(['voice', 'ink'].join(''), 'i'), 'no third-party product names in the open-source UI');
   assert.equal(source, bundled, 'Tauri bundle matches the tested UI');
 });
 
@@ -1132,11 +1070,9 @@ test('dictation operation errors use the global toast instead of a setup-card al
 });
 
 test('meeting-recording failures remain visible beside the recorder after the global toast closes', () => {
-  const screen = source.slice(source.indexOf('<section id="tab-dictate"'), source.indexOf('<section id="tab-unlocker"'));
-  assert.match(screen, /id="meeting-record-error"[^>]*role="alert"/);
+  assert.match(audioScreen, /id="meeting-record-error"[^>]*role="alert"/);
   const functionSource = source.match(/async function toggleMeetingRecording\(\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(functionSource, 'meeting recorder action exists');
-  const statusBadge = { className: '', textContent: 'Recorder idle' };
   const localError = {
     textContent: '',
     hidden: true,
@@ -1145,40 +1081,38 @@ test('meeting-recording failures remain visible beside the recorder after the gl
       remove: () => { localError.hidden = false; },
     },
   };
-  const button = { disabled: false };
+  const button = { disabled: false, dataset: {} };
   const messages = [];
+  const renders = [];
   const context = {
     meetingRecordingActive: false,
-    syncMeetingNotesActionState() {},
+    window: { officekitAudioToolView: 'meeting', OfficeKitAudio: { render: () => renders.push('render') } },
     document: {
       getElementById(id) {
-        return ({
-          'meeting-record-toggle': button,
-          'meeting-record-btn-text': null,
-          'meeting-record-icon': null,
-          'meeting-record-status': statusBadge,
-          'meeting-record-error': localError,
-          'meeting-audio-source': { value: 'microphone' },
-        })[id] ?? null;
+        return ({ 'meeting-record-toggle': button, 'meeting-record-error': localError })[id] ?? null;
       },
+      querySelector: () => ({ value: 'microphone' }),
     },
     tauriInvoke: () => async () => { throw new Error('Allow microphone access before recording a meeting'); },
     setDictationStatus: (message, isError) => messages.push({ message, isError }),
   };
   const toggle = vm.runInNewContext(`(${functionSource})`, context);
   return toggle().then(() => {
-    assert.equal(statusBadge.textContent, 'Recording failed');
     assert.equal(localError.textContent, 'Allow microphone access before recording a meeting');
     assert.equal(localError.hidden, false);
     assert.deepEqual(messages, [{ message: localError.textContent, isError: true }]);
     assert.equal(button.disabled, false);
+    assert.equal(button.dataset.busy, undefined);
+    assert.equal(context.meetingRecordingActive, false);
+    assert.deepEqual(renders, ['render']);
   });
 });
 
 test('whole meeting recording UI, audio source toggling, and event listeners exist', () => {
   assert.ok(source.includes('id="meeting-record-toggle"'), 'Meeting record toggle button exists');
-  assert.ok(source.includes('id="meeting-audio-source"'), 'Meeting audio source select exists');
-  assert.ok(source.includes('id="meeting-system-audio-note"'), 'Meeting system audio banner exists');
+  assert.match(audioScreen, /<input type="radio" name="meeting-audio-source" value="dual" checked>/, 'mic + this Mac’s audio is the default');
+  assert.match(audioScreen, /<input type="radio" name="meeting-audio-source" value="microphone">/, 'mic only is an option');
+  assert.ok(source.includes('id="meeting-system-audio-note"'), 'Meeting system audio setup row exists');
   assert.ok(source.includes('toggleMeetingRecording()'), 'toggleMeetingRecording handler registered');
   assert.ok(source.includes('requestMeetingSystemAudioPermission()'), 'requestMeetingSystemAudioPermission handler registered');
   assert.ok(source.includes('dictation-meeting-chunk'), 'Listens for dictation-meeting-chunk Tauri event');
@@ -1205,96 +1139,30 @@ test('meeting translation accumulates separately and survives untranslated segme
   assert.equal(elements.get('dictation-translation-result').classList.add instanceof Function, true);
 });
 
-test('audio tool tabs can switch between voice transcription and meeting notes via delegation', () => {
+test('audio tools switch through the audio module, and every inline handler is delegated', () => {
   const actionsMatch = source.match(/const OFFICEKIT_DELEGATED_ACTIONS = new Set\(\[([\s\S]*?)\]\);/);
   assert.ok(actionsMatch, 'OFFICEKIT_DELEGATED_ACTIONS exists');
   const delegatedActions = new Set(Array.from(actionsMatch[1].matchAll(/'([^']+)'/g), m => m[1]));
-
-  assert.ok(delegatedActions.has('setAudioToolView'), 'setAudioToolView is in delegated actions');
-  assert.ok(delegatedActions.has('selectDictationLanguage'), 'selectDictationLanguage is in delegated actions');
-  assert.ok(delegatedActions.has('transcribeDictationAudioFile'), 'transcribeDictationAudioFile is in delegated actions');
-  assert.ok(delegatedActions.has('copyDictationTranslation'), 'copyDictationTranslation is in delegated actions');
-  assert.ok(delegatedActions.has('downloadDictationTranslation'), 'downloadDictationTranslation is in delegated actions');
-  assert.ok(delegatedActions.has('dismissAppFeedbackToast'), 'dismissAppFeedbackToast is in delegated actions');
-
-  // Verify all data-officekit-* attributes in the HTML are covered by OFFICEKIT_DELEGATED_ACTIONS
+  for (const name of ['setAudioToolView', 'selectDictationLanguage', 'transcribeDictationAudioFile', 'copyDictationTranslation', 'downloadDictationTranslation', 'dismissAppFeedbackToast']) {
+    assert.ok(delegatedActions.has(name), `${name} is in delegated actions`);
+  }
+  assert.ok(!delegatedActions.has('setVoiceToolPanel'), 'the old Voice panel switch is gone');
   const callMatches = Array.from(source.matchAll(/data-officekit-[a-z]+="([A-Za-z0-9_$]+)\(/g), m => m[1]);
   for (const callName of callMatches) {
     assert.ok(delegatedActions.has(callName), `delegated action '${callName}' must be in OFFICEKIT_DELEGATED_ACTIONS`);
   }
-
-  // Test setAudioToolView behavior
   const setAudioToolViewSource = source.match(/function setAudioToolView\(view\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(setAudioToolViewSource, 'setAudioToolView function exists');
-
-  const elements = new Map();
-  function getEl(id) {
-    if (!elements.has(id)) {
-      elements.set(id, {
-        id,
-        textContent: '',
-        placeholder: '',
-        hidden: false,
-        nextElementSibling: { textContent: '' },
-        dataset: {},
-        attributes: {},
-        classList: {
-          classes: new Set(),
-          toggle(cls, state) {
-            if (state) this.classes.add(cls);
-            else this.classes.delete(cls);
-          },
-          has(cls) { return this.classes.has(cls); }
-        },
-        setAttribute(name, val) { this.attributes[name] = String(val); },
-        getAttribute(name) { return this.attributes[name]; }
-      });
-    }
-    return elements.get(id);
-  }
-
-  const voiceBtn = getEl('voice-btn');
-  voiceBtn.dataset.audioToolTab = 'voice';
-  const meetingBtn = getEl('meeting-btn');
-  meetingBtn.dataset.audioToolTab = 'meeting';
-
-  const voiceCard = getEl('voice-card');
-  voiceCard.dataset.audioView = 'voice';
-  const meetingCard = getEl('meeting-card');
-  meetingCard.dataset.audioView = 'meeting';
-
-  const context = {
-    document: {
-      getElementById: id => getEl(id),
-      querySelectorAll: selector => {
-        if (selector === '[data-audio-view]') return [voiceCard, meetingCard];
-        if (selector === '[data-audio-tool-tab]') return [voiceBtn, meetingBtn];
-        return [];
-      }
-    },
-    window: { officekitAudioToolView: '', OfficeKitToolActions: { schedule() {} } },
-    syncMeetingNotesActionState() {}
-  };
-
+  const views = [];
+  const context = { window: { OfficeKitAudio: { setView: view => { views.push(view); return view === 'coach' ? 'coach' : view; } }, OfficeKitToolActions: { schedule() {} } } };
   const setAudioToolView = vm.runInNewContext(`(${setAudioToolViewSource})`, context);
-
-  // Switch to meeting view
-  setAudioToolView('meeting');
-  assert.equal(getEl('audio-tool-title').textContent, 'Meeting Notes');
+  assert.equal(setAudioToolView('meeting'), 'meeting');
   assert.equal(context.window.officekitAudioToolView, 'meeting');
-  assert.equal(meetingBtn.attributes['aria-selected'], 'true');
-  assert.equal(voiceBtn.attributes['aria-selected'], 'false');
-  assert.equal(voiceCard.hidden, true);
-  assert.equal(meetingCard.hidden, false);
-
-  // Switch back to voice transcription view
-  setAudioToolView('voice');
-  assert.equal(getEl('audio-tool-title').textContent, 'Voice Transcription');
-  assert.equal(context.window.officekitAudioToolView, 'voice');
-  assert.equal(voiceBtn.attributes['aria-selected'], 'true');
-  assert.equal(meetingBtn.attributes['aria-selected'], 'false');
-  assert.equal(voiceCard.hidden, false);
-  assert.equal(meetingCard.hidden, true);
+  assert.equal(setAudioToolView('coach'), 'coach');
+  assert.deepEqual(views, ['meeting', 'coach']);
+  // Without the module (an old cached page) the view still resolves safely.
+  const bare = { window: {} };
+  assert.equal(vm.runInNewContext(`(${setAudioToolViewSource})`, bare)('nonsense'), 'voice');
 });
 
 function vocabularyHelpers(context) {
@@ -1574,7 +1442,8 @@ test('smart dictation card exposes accessible switches and wires cleanup and con
   assert.match(source, /'dictation_set_context_options', \{ appContext, fieldText \}/);
   assert.match(source, /'dictation_set_streaming_commit', \{ enabled: fasterResults \}/);
   assert.match(source, /initDictationSmartPreferences\(\);/);
-  assert.match(source, /aria-live="polite" class="mt-2 text-sm text-slate-600"><\/p>\s*<\/section>\s*<section data-audio-view="voice"[^>]*aria-labelledby="dictionary-heading"/);
+  assert.match(dictationPane, /id="dictation-smart-card" class="ok-gs-card ok-settings-card"/);
+  assert.match(dictationPane, /aria-live="polite" class="mt-2 text-sm text-slate-600"><\/p>\s*<\/section>\s*<section id="dictation-dictionary-section" class="ok-gs-card ok-settings-card"[^>]*aria-labelledby="dictionary-heading"/);
   const rust = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
   assert.match(rust, /dictation_set_context_options,\n/);
   assert.match(rust, /dictation_set_streaming_commit,\n/);
@@ -1757,7 +1626,8 @@ test('removed words are found by comparing the raw and smart text, ignoring case
 test('the transcript history exposes a steps view with a back link, Escape and exactly two actions', () => {
   assert.match(source, /id="dictation-history-detail"/);
   assert.match(source, /id="dictation-history-main"/);
-  assert.match(source, /event\.key === 'Escape'\) hideDictationHistoryDetail\(\)/);
+  // Esc closes the steps view and claims the key, so the tool layout's "Esc goes back to Tools" does not also fire.
+  assert.match(source, /event\.key !== 'Escape'\) return;[\s\S]{0,260}event\.preventDefault\(\); hideDictationHistoryDetail\(\)/);
   const detail = source.match(/function showDictationHistoryDetail\(id\) \{[\s\S]*?\n        }/)[0];
   assert.equal((detail.match(/copyButton\('/g) || []).length, 2, 'Copy raw and Copy final');
   assert.match(detail, /make\('a', 'dictation-history-back'/, 'Back is a link, not a button');

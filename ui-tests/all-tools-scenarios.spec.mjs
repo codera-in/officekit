@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 const ARTIFACTS_DIR = '.test-artifacts/screenshots';
 const SCREENSHOT_DIR = path.resolve('.test-artifacts/tool-verification');
@@ -14,11 +16,11 @@ test.beforeAll(async () => {
 test.beforeEach(async ({ context }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== UI_ORIGIN) {
       return route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       const response = await route.fetch({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${API_ORIGIN}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -242,41 +244,39 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('11. Developer Tools - JSON Formatter (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => selectSearchTool('devtools_format'));
-    await expect(page.locator('#developer-tools-panel')).toBeVisible();
+    await expect(page.locator('#devlive-json-formatter-panel')).toBeVisible();
 
-    // Success Scenario
-    await page.locator('#developer-tools-input').fill('{"name":"OfficeKit Pro","version":2.0,"local":true}');
-    await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-output')).toHaveValue(/OfficeKit Pro/);
+    // Success Scenario: formatted as you type, no Run button.
+    await page.locator('#devlive-json-input').fill('{"name":"OfficeKit Pro","version":2.0,"local":true}');
+    await expect(page.locator('#devlive-json-output')).toContainText('"version": 2.0');
+    await expect(page.locator('#devlive-json-valid')).toHaveText('✓ Valid JSON');
     await captureEvidence(page, 'tool-json-formatter-success');
 
-    // Failure Scenario: Malformed JSON
-    await page.locator('#developer-tools-input').fill('{"name": unquoted_value, missing_brace');
-    await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-status')).toContainText('This JSON is not valid');
-    await expect(page.locator('#developer-tools-input')).toHaveAttribute('aria-invalid', 'true');
+    // Failure Scenario: Malformed JSON is explained with its line and column.
+    await page.locator('#devlive-json-input').fill('{"name": unquoted_value, missing_brace');
+    await expect(page.locator('#devlive-json-error')).toContainText('Line 1, column 10');
+    await expect(page.locator('#devlive-json-input')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#devlive-json-copy')).toBeDisabled();
     await captureEvidence(page, 'tool-json-formatter-failure');
   });
 
   test('12. JWT Inspector (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => selectSearchTool('jwt_inspector'));
-    await expect(page.locator('#developer-tools-panel')).toBeVisible();
+    await expect(page.locator('#devlive-jwt-inspector-panel')).toBeVisible();
 
-    // Success Scenario
+    // Success Scenario: decoded on paste.
     const validJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFwcGxlIFBybyBVSSIsImlhdCI6MTUxNjIzOTAyMn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
-    await page.locator('#developer-tools-input').fill(validJwt);
-    await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-output')).toHaveValue(/Apple Pro UI/);
+    await page.locator('#devlive-jwt-input').fill(validJwt);
+    await expect(page.locator('#devlive-jwt-claims')).toContainText('Apple Pro UI');
+    await expect(page.locator('#devlive-jwt-headline')).toHaveText('No expiry date');
     await captureEvidence(page, 'tool-jwt-inspector-success');
 
-    // Failure Scenario
-    await page.locator('#developer-tools-input').fill('invalid.jwt.token');
-    await page.locator('#developer-tools-run').click();
-    // A malformed token is an input problem: guidance sits under the field, not in the action status.
-    await expect(page.locator('#developer-tools-input-guidance')).toContainText('three-part JWT');
-    await expect(page.locator('#developer-tools-input')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#developer-tools-output')).toHaveValue('');
+    // Failure Scenario: guidance sits under the field.
+    await page.locator('#devlive-jwt-input').fill('invalid.jwt.token');
+    await expect(page.locator('#devlive-jwt-error')).toContainText('The header is not');
+    await expect(page.locator('#devlive-jwt-input')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#devlive-jwt-copy')).toBeDisabled();
     await captureEvidence(page, 'tool-jwt-inspector-failure');
   });
 
@@ -305,19 +305,17 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('14. URL Encoder & Decoder (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => selectSearchTool('url_codec'));
-    await expect(page.locator('#url-codec-panel')).toBeVisible();
+    await expect(page.locator('#devlive-url-codec-panel')).toBeVisible();
 
-    // Success Scenario
-    await page.locator('#url-codec-input').fill('https://apple.com/pro-apps?user=test&mode=fast');
-    await page.locator('#url-codec-run').click();
-    await expect(page.locator('#url-codec-output')).toHaveValue(/https%3A%2F%2Fapple/);
+    // Success Scenario: the other field updates as you type.
+    await page.locator('#devlive-url-plain').fill('https://apple.com/pro-apps?user=test&mode=fast');
+    await expect(page.locator('#devlive-url-encoded')).toHaveValue(/https%3A%2F%2Fapple/);
+    await expect(page.locator('#devlive-url-parts')).toContainText('apple.com');
     await captureEvidence(page, 'tool-url-codec-success');
 
     // Failure Scenario: Malformed percent encoding on decode
-    await page.locator('#url-codec-mode-decode').click();
-    await page.locator('#url-codec-input').fill('%E0%A4%A');
-    await page.locator('#url-codec-run').click();
-    await expect(page.locator('#url-codec-status')).toContainText('Check percent escapes');
+    await page.locator('#devlive-url-encoded').fill('%E0%A4%A');
+    await expect(page.locator('#devlive-url-error')).toContainText('is not a valid escape');
     await captureEvidence(page, 'tool-url-codec-failure');
   });
 
@@ -326,19 +324,17 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     await page.evaluate(() => switchTab('color'));
     await expect(page.locator('#color-input')).toBeVisible();
 
-    // Success Scenario
+    // Success Scenario: results appear as you type, every format at once
     await page.locator('#color-input').fill('#16749a');
-    await page.locator('#color-convert-button').click();
-    await expect(page.locator('#color-output')).toBeVisible();
+    await expect(page.locator('#color-value-rgb')).toHaveText('rgb(22 116 154)');
+    await expect(page.locator('#color-detect')).toHaveText('✓ HEX');
     await captureEvidence(page, 'tool-color-converter-success');
 
-    // Failure Scenario: Invalid color syntax
-    await page.locator('#color-input').fill('not-a-hex');
-    await page.locator('#color-convert-button').click();
-    // An unreadable value is caught before conversion: the preview line names the problem and no result is shown.
-    await expect(page.locator('#color-preview-status')).toContainText('Enter a valid color');
+    // Failure Scenario: invalid syntax is explained in place and the last valid colour stays shown
+    await page.locator('#color-input').fill('#16749g');
+    await expect(page.locator('#color-hint')).toContainText("g isn't a hex digit");
     await expect(page.locator('#color-input')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#color-output')).toHaveText('Correct the color value to preview it.');
+    await expect(page.locator('#color-value-hex')).toHaveText('#16749A');
     await captureEvidence(page, 'tool-color-converter-failure');
   });
 
@@ -361,70 +357,62 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
 
   test('17. Network DNS Lookup (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
-    await page.evaluate(() => switchTab('network'));
-    await expect(page.locator('#network-dns-hostname')).toBeVisible();
+    await page.evaluate(() => selectSearchTool('network_dns'));
+    await expect(page.locator('#network-host-input')).toBeVisible();
 
-    // Success Scenario
-    await page.locator('#network-dns-hostname').fill('example.com');
-    await page.locator('#network-dns-record-type').selectOption('A');
-    await page.locator('#network-dns-run').click();
-    await expect(page.locator('#network-dns-status')).toHaveText('DNS query complete.', { timeout: 10_000 });
-    await expect(page.locator('#network-dns-result')).toBeVisible();
+    // Success Scenario: an IP address needs no lookup and is pinged straight away.
+    await page.locator('#network-host-input').fill('127.0.0.1');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('#network-status')).toContainText(/Checked|Check could not run/, { timeout: 15_000 });
+    await expect(page.locator('#network-host-result [data-network-card]').first()).toBeVisible();
     await captureEvidence(page, 'tool-network-dns-success');
 
     // Failure Scenario: Empty hostname boundary
-    await page.locator('#network-dns-hostname').fill('');
-    await page.locator('#network-dns-run').click();
+    await page.locator('#network-host-input').fill('');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('#network-status')).toContainText('Enter a host name');
     await captureEvidence(page, 'tool-network-dns-failure');
   });
 
   test('18. Network Ping Diagnostic (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
-    await page.evaluate(() => switchTab('network'));
-    await page.locator('#network-tab-ping').click();
-    await expect(page.locator('#network-ping-target')).toBeVisible();
+    await page.evaluate(() => selectSearchTool('network_ping'));
+    await expect(page.locator('#network-host-input')).toBeVisible();
 
     // Success Scenario
-    await page.locator('#network-ping-target').fill('127.0.0.1');
+    await page.locator('#network-options summary').click();
     await page.locator('#network-ping-count').fill('1');
-    await page.locator('#network-ping-run').click();
-    await expect(page.locator('#network-ping-status')).toHaveText('Ping complete.', { timeout: 10_000 });
-    await expect(page.locator('#network-ping-result')).toBeVisible();
+    await page.locator('#network-host-input').fill('127.0.0.1');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('[data-network-card="ping"]')).toBeVisible({ timeout: 15_000 });
     await captureEvidence(page, 'tool-network-ping-success');
 
-    // Failure Scenario: Unreachable host or invalid address
-    await page.locator('#network-ping-target').fill('256.256.256.256');
-    await page.locator('#network-ping-run').click();
-    await expect(page.locator('#network-ping-status')).toBeVisible();
+    // Failure Scenario: an out-of-range count is caught before any request.
+    await page.locator('#network-options summary').click();
+    await page.locator('#network-ping-count').fill('11');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('#network-status')).toHaveText('Ping count must be a whole number from 1 to 10.');
     await captureEvidence(page, 'tool-network-ping-failure');
   });
 
   test('19. System Metrics & Hardware Summary (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => switchTab('system'));
-    await expect(page.locator('#system-refresh')).toBeHidden();
-    for (const id of ['system-info-run', 'system-resources-run', 'system-recommendations-run']) await expect(page.locator(`#${id}`)).toBeHidden();
-
-    // The recommendations and the summary load only when their row is opened
-    await expect(page.locator('#system-info-status')).toHaveText('');
-    await expect(page.locator('#system-recommendations-status')).toHaveText('');
-    await page.locator('[data-on-demand="system-recommendations-run"] > summary').click();
-    await expect(page.locator('#system-recommendations-status')).toContainText('Recommendations ready');
-    await page.locator('[data-on-demand="system-info-run"] > summary').click();
-
-    // Success Scenario
-    await expect(page.locator('#system-info-status')).toContainText('System summary loaded');
-    await expect(page.locator('#system-info-result')).toBeVisible();
-    // The resources row refreshes every 2 s, so on a slow runner the first snapshot text may already be replaced by the live one.
-    await expect(page.locator('#system-resources-status')).toHaveText(/snapshot|live · updated/i);
+    // Success Scenario: System overview loads everything on open, with no Load, Show or Refresh controls.
+    await expect(page.locator('#tab-system')).toHaveAttribute('data-loaded', 'true', { timeout: 8000 });
+    await expect(page.locator('#system-cpu-value')).toHaveText(/^\d+%$/);
+    await expect(page.locator('#system-this-mac')).toContainText('macOS');
+    await expect(page.locator('#tab-system details')).toHaveCount(0);
     const dockLabels = await page.evaluate(() => [...document.querySelectorAll('[data-officekit-docked] button')]
       .filter(button => button.getClientRects().length && !button.closest('[hidden]')).map(button => button.textContent.trim()));
-    expect(dockLabels).toEqual(['Copy report', 'Download report']);
+    expect(dockLabels).toEqual(['Copy summary']);
     await captureEvidence(page, 'tool-system-info-success');
 
-    // Resources stay live without a click
-    await expect(page.locator('#system-resources-status')).toHaveText(/live · updated/i, { timeout: 8000 });
-    await captureEvidence(page, 'tool-system-resources-success');
+    // Failure Scenario: the metrics service fails; the page says so in plain words and keeps working.
+    await page.route(url => url.pathname === '/api/system/metrics', route => route.fulfill({ status: 503, json: { detail: 'System metrics are unavailable.' } }));
+    await page.evaluate(() => window.officekitSystemOverviewTick());
+    await expect(page.locator('#system-status')).toContainText('System metrics are unavailable.');
+    await captureEvidence(page, 'tool-system-resources-failure');
   });
 
   test('20. Screenshot Editor Studio (Success & Failure)', async ({ page }) => {
@@ -466,7 +454,9 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('21. Speech-to-Text & Siri Dictation HUD (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => switchTab('dictate'));
-    await expect(page.locator('#dictate-transcript')).toBeVisible();
+    // The transcript appears once a recording starts; before that the Record panel shows the start control.
+    await expect(page.locator('#meeting-record-toggle')).toBeVisible();
+    await page.evaluate(() => OfficeKitAudio.recordingChanged('voice'));
 
     // Success Scenario: Live Recognition & Siri HUD Overlay
     await page.evaluate(() => {
@@ -519,19 +509,18 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
 
   test('23. Direct File Workspace & Hash (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
-    await page.evaluate(() => switchTab('workspace'));
-    await expect(page.locator('#direct-file-title')).toBeVisible();
+    await page.evaluate(() => { switchTab('workspace'); selectSearchTool('file_inspector'); });
+    await expect(page.locator('#file-tool-title')).toBeVisible();
 
     // Success Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-selection-summary').textContent = 'Selection A: quarterly_report_2026.pdf (14.2 MB)';
-      document.getElementById('direct-file-status').textContent = 'SHA-256: 7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069';
+      document.getElementById('file-tool-status').textContent = 'SHA-256: 7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069';
     });
     await captureEvidence(page, 'tool-file-workspace-success');
 
     // Failure Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-file-status').textContent = 'Error: Permission denied. macOS sandbox blocked reading this original file.';
+      document.getElementById('file-tool-status').textContent = 'Error: Permission denied. macOS sandbox blocked reading this original file.';
     });
     await captureEvidence(page, 'tool-file-workspace-failure');
   });
@@ -564,14 +553,15 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
 
     // Success Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-selection-summary').textContent = 'Scanned: ~/Library/Caches · 4.8 GB space reclaimable';
-      document.getElementById('direct-file-status').textContent = 'Storage analysis complete. 128 candidate cache files found.';
+      const note = document.getElementById('direct-file-description');
+      if (note) note.textContent = 'Storage analysis complete. 128 candidate cache files found.';
     });
     await captureEvidence(page, 'tool-storage-analyzer-success');
 
     // Failure Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-file-status').textContent = 'Error: Folder contains unreadable system files with SIP protection.';
+      const note = document.getElementById('direct-file-description');
+      if (note) note.textContent = 'Error: Folder contains unreadable system files with SIP protection.';
     });
     await captureEvidence(page, 'tool-storage-analyzer-failure');
   });

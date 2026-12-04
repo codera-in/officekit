@@ -29,8 +29,9 @@ test('developer utilities mock covers local processing and secret handling', () 
 
 test('developer tool IDs search into the dedicated workbench', () => {
   for (const id of ['devtools_format', 'jwt_inspector', 'crypto_hashes']) assert.match(registry, new RegExp(`"id": "${id}"`));
-  assert.match(html, /devtools_format: \{ tab: 'converter', converterMode: 'developer_tools'/);
-  assert.match(html, /jwt_inspector: \{ tab: 'converter', converterMode: 'developer_tools'/);
+  // JSON & YAML and the JWT inspector moved to their own live views (item 11); hashes stay in the workbench.
+  assert.match(html, /devtools_format: \{ tab: 'converter', converterMode: 'json_formatter'/);
+  assert.match(html, /jwt_inspector: \{ tab: 'converter', converterMode: 'jwt_inspector'/);
   assert.match(html, /crypto_hashes: \{ tab: 'converter', converterMode: 'developer_tools'/);
   for (const id of ['developer-tools-panel', 'developer-tools-operation', 'developer-tools-input', 'developer-tools-secret', 'developer-tools-run', 'developer-tools-output', 'developer-tools-clear', 'developer-tools-status']) assert.match(html, new RegExp(`id="${id}"`));
 });
@@ -60,7 +61,7 @@ test('converter intro and cross-link visibility follows the selected mode', () =
     selectedGenericFile: null,
   };
   vm.runInNewContext(`${converterModeFunction}\nthis.setConverterMode = setConverterMode;`, context);
-  for (const mode of ['developer_tools', 'url_codec', 'image_metadata', 'image_resize', 'media_toolkit']) {
+  for (const mode of ['developer_tools', 'url_codec', 'json_formatter', 'jwt_inspector', 'data_convert', 'image_metadata', 'image_resize', 'media_toolkit']) {
     context.setConverterMode(mode);
     assert.equal(get('converter-general-intro').classList.contains('hidden'), true, `${mode} hides the generic converter intro`);
     assert.equal(get('open-media-toolkit').classList.contains('hidden'), true, `${mode} hides the unrelated Media Toolkit link`);

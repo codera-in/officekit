@@ -86,7 +86,7 @@ test('locked app: banner, badge, hidden update controls, chips and the guarded e
   await expect(page.locator('#inapp-announcement-banner')).toBeVisible();
   await expect(page.locator('#inapp-announcement-banner')).not.toContainText('Air-Gapped');
   await expect(notice.getByRole('button')).toHaveCount(0);
-  await expect(page.locator('#update-check-button')).toBeHidden();
+  await expect(page.locator('#officekit-help-update')).toBeHidden();
   await expect(page.locator('#update-badge-dot')).toBeHidden();
 
   await openToolsTab(page);
@@ -134,7 +134,8 @@ test('locked app: banner, badge, hidden update controls, chips and the guarded e
   await expect(page.locator('#license-modal')).toBeVisible();
   await expect(page.locator('#license-activation-status')).toHaveText('');
   await page.keyboard.press('Escape');
-  await page.getByTitle('Help & Bug Report').click();
+  await page.locator('#officekit-help-button').click();
+  await page.getByRole('menuitem', { name: 'Report a problem…' }).click();
   await expect(page.locator('#support-modal')).toBeVisible();
 
   expect(problems).toEqual([]);
@@ -176,7 +177,7 @@ for (const state of ['expired', 'revoked', 'removed']) {
     for (const sentence of REMOVED_SENTENCES) await expect(page.locator('#license-lock-notice')).not.toContainText(sentence);
     // Button Limit: the notice adds no button of its own.
     await expect(page.locator('#license-lock-notice').getByRole('button')).toHaveCount(0);
-    await expect(page.locator('#update-check-button')).toBeHidden();
+    await expect(page.locator('#officekit-help-update')).toBeHidden();
     await openToolsTab(page);
     await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveCount(1);
     expect(await page.evaluate(() => selectSearchTool('loan_emi'))).toBe(true);
@@ -207,7 +208,7 @@ test('locked app: Open Media Toolkit in the free converter opens the activation 
   await expect(open).toBeVisible();
   await page.keyboard.press('Escape');
   await page.evaluate(() => { setConverterMode('url_codec'); });
-  await expect(page.locator('#url-codec-panel')).toBeVisible();
+  await expect(page.locator('#devlive-url-codec-panel')).toBeVisible();
   await expect(page.locator('#license-modal')).toBeHidden();
   expect(problems).toEqual([]);
 });
@@ -228,24 +229,6 @@ test('locked app: the App Tour keeps every step and never opens the activation m
   await expect(page.locator('#tab-dictate')).toBeHidden();
   await expect(page.locator('#tab-workspace')).toBeHidden();
   await expect(page.locator('#tab-clipboard')).toBeHidden();
-  expect(problems).toEqual([]);
-});
-
-test('locked app: the Jump Right Back In cards are the same height locked, free or checking', async ({ page }) => {
-  const problems = await openLockedApp(page, 'checking');
-  const heights = async () => page.evaluate(() => [...document.querySelectorAll('[data-license-tool]')].map(button => Math.round(button.getBoundingClientRect().height)));
-  const checking = await heights();
-  expect(new Set(checking).size).toBe(1);
-  await setNativeLicenseState(page, 'locked');
-  await expect(page.locator('[data-license-tool="screenshot_editor"] [data-license-chip]')).toHaveText('Locked');
-  const locked = await heights();
-  expect(locked).toEqual(checking);
-  const sameRow = await page.evaluate(() => {
-    const chip = document.querySelector('[data-license-tool="screenshot_editor"] [data-license-chip]').getBoundingClientRect();
-    const name = document.querySelector('[data-license-tool="screenshot_editor"] .truncate').getBoundingClientRect();
-    return Math.abs((chip.top + chip.bottom) / 2 - (name.top + name.bottom) / 2) < 6;
-  });
-  expect(sameRow, 'the chip sits on the title row').toBe(true);
   expect(problems).toEqual([]);
 });
 
@@ -286,7 +269,8 @@ test('checking: a tap on a locked tool waits for the result, then proceeds or op
 test('active app: the chip says Activated and opens the license details, not the activation form', async ({ page }) => {
   await openLockedApp(page, 'active');
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
-  await page.locator('#license-badge-btn').click();
+  await page.locator('#officekit-help-button').click();
+  await page.locator('#officekit-help-licence').click();
   await expect(page.locator('#license-details-modal')).toBeVisible();
   await expect(page.locator('#license-modal')).toBeHidden();
   await expect(page.locator('#license-details-devices')).toHaveText('1 of 3 used');
@@ -315,7 +299,8 @@ test('active app in its last week: the amber strip has both dates and no button,
   await expect(notice.getByRole('button')).toHaveCount(0);
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
 
-  await page.locator('#license-badge-btn').click();
+  await page.locator('#officekit-help-button').click();
+  await page.locator('#officekit-help-licence').click();
   await expect(page.locator('#license-details-offline-row')).toBeVisible();
   await expect(page.locator('#license-details-offline')).toHaveText(`Until ${dates.pause}`);
   await page.locator('#license-details-close').click();
@@ -337,7 +322,8 @@ test('active app: the strip clears once a check succeeds again, with no reload (
 
 test('active app: Deactivate this Mac asks for the email and key, tells the service, then locks', async ({ page }) => {
   const problems = await openLockedApp(page, 'active');
-  await page.locator('#license-badge-btn').click();
+  await page.locator('#officekit-help-button').click();
+  await page.locator('#officekit-help-licence').click();
   await page.locator('#license-deactivate-link').click();
   const confirm = page.locator('#license-deactivate-modal');
   await expect(confirm).toBeVisible();
@@ -373,7 +359,8 @@ test('active app: Deactivate this Mac asks for the email and key, tells the serv
 test('active app: a deactivation that fails changes nothing and offers Try again', async ({ page }) => {
   await openLockedApp(page, 'active');
   await page.evaluate(() => { window.__officekitDeactivateError = 'The licensing service is unavailable. Try again when you are online.'; });
-  await page.locator('#license-badge-btn').click();
+  await page.locator('#officekit-help-button').click();
+  await page.locator('#officekit-help-licence').click();
   await page.locator('#license-deactivate-link').click();
   await page.locator('#license-deactivate-email').fill('buyer@example.com');
   await page.locator('#license-deactivate-key').fill('OK1.reference.secret');
@@ -398,9 +385,9 @@ test('active app: a deactivation that fails changes nothing and offers Try again
 test('active app: no banner, update check and Activated badge are unchanged and nothing is locked', async ({ page }) => {
   const problems = await openLockedApp(page, 'active');
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
+  await expect(page.locator('#license-badge-btn')).toBeHidden();
   await expect(page.locator('#license-lock-notice')).toBeEmpty();
   await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
-  await expect(page.locator('#update-check-button')).toBeVisible();
   await openToolsTab(page);
   await expect(page.locator('[data-license-chip]')).toHaveCount(0);
   await expect(page.locator('[data-sidebar-tab="settings"]')).not.toHaveAttribute('aria-label', /locked/);
@@ -411,12 +398,11 @@ test('active app: no banner, update check and Activated badge are unchanged and 
 
 test('locking and unlocking move the update controls and the banner both ways', async ({ page }) => {
   await openLockedApp(page, 'active');
-  await expect(page.locator('#update-check-button')).toBeVisible();
   await setNativeLicenseState(page, 'revoked');
-  await expect(page.locator('#update-check-button')).toBeHidden();
+  await expect(page.locator('#license-badge-btn')).toBeVisible();
   await expect(page.locator('#license-lock-notice')).toContainText(COPY.revoked.title);
   await setNativeLicenseState(page, 'active');
-  await expect(page.locator('#update-check-button')).toBeVisible();
+  await expect(page.locator('#license-badge-btn')).toBeHidden();
   await expect(page.locator('#license-lock-notice')).toBeEmpty();
   await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
   await expect(page.locator('#license-status-text')).toHaveText('Activated');
@@ -467,10 +453,9 @@ test.describe('phone width', () => {
     await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveText('Locked');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    for (const locator of [page.locator('#license-badge-btn'), card(page, 'pdf_merge').locator('[data-open-tool]')]) {
-      const box = await locator.boundingBox();
-      expect(box.height).toBeGreaterThanOrEqual(44);
-    }
+    // The Activate pill lives in the 40 px top bar, so it is a compact 24 px control; the tool row keeps 44 px.
+    expect((await page.locator('#license-badge-btn').boundingBox()).height).toBeGreaterThanOrEqual(24);
+    expect((await card(page, 'pdf_merge').locator('[data-open-tool]').boundingBox()).height).toBeGreaterThanOrEqual(44);
     expect(problems).toEqual([]);
   });
 });

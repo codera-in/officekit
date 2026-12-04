@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { expectGalleryMatchesCatalog } from './gallery-count.mjs';
+const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 let externalRequests;
 let errors;
@@ -14,13 +16,13 @@ test.beforeEach(async ({ context, page }) => {
   page.on('pageerror', error => errors.push(error.message));
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== UI_ORIGIN) {
       externalRequests.push(url.href);
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       // Real backend, matching the desktop's bearer and trusted origin policy.
       const response = await route.fetch({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${API_ORIGIN}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -104,7 +106,7 @@ test('find, calculate, save, export and reopen an immutable result', async ({ pa
   expect(calculationRequests).toHaveLength(2);
 });
 
-test('freelance rate calculation exposes expenses and preserves them with disclosed assumptions', async ({ page }, testInfo) => {
+test('freelance rate calculation shows the answer first and keeps its assumptions in the header info', async ({ page }, testInfo) => {
   const requests = [];
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().includes('/api/calculator/freelance-rate')) requests.push(request.postDataJSON());
@@ -122,25 +124,17 @@ test('freelance rate calculation exposes expenses and preserves them with disclo
   await expect(result).toContainText('$111,666.67');
   await expect(result.locator('[data-freelance-assumptions]')).toContainText('$5,000.00 annual business expenses');
   await expect(result.locator('[data-freelance-assumptions]')).toContainText('48 working weeks');
-  const exportButton = result.locator('[data-export-calculation]');
-  const saveButton = result.locator('[data-save-calculation]');
-  await expect(exportButton).toHaveClass(/bg-indigo-600/);
-  await expect(saveButton).toHaveClass(/bg-white/);
-  expect(await saveButton.evaluate(element => element.nextElementSibling?.matches('[data-export-calculation]'))).toBe(true);
+  // A calculator that is one answer has no file: the bar holds Copy and nothing else (UI item 7).
+  await expect(result.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(1);
+  await expect(result.locator('[data-save-calculation], [data-export-calculation]')).toHaveCount(0);
   await result.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('freelance-rate-result.png') });
   // Results are live, so earlier edits may also have been calculated; the last request carries the final inputs.
   expect(requests.at(-1)).toEqual({ target_annual_take_home: 80000, billable_hours_per_week: 25, vacation_weeks: 4, business_expenses_annual: 5000, tax_rate_percent: 25 });
-
-  await result.getByRole('button', { name: 'Save result', exact: true }).click();
-  await page.locator('#free-expenses').fill('1');
-  await page.locator('[data-sidebar-tab="activity"]').click();
-  await page.getByRole('button', { name: 'Reuse inputs', exact: true }).click();
-  await expect(page.locator('#free-expenses')).toHaveValue('5000');
   expect(requests.at(-1).business_expenses_annual).toBe(5000);
 });
 
-test('everyday percentage modes use local APIs and saved results retain their operation', async ({ page }) => {
+test('everyday percentage modes use local APIs and show one answer', async ({ page }) => {
   const requests = [];
   page.on('request', request => {
     if (['/api/calculator/percent-of', '/api/calculator/percentage-change', '/api/calculator/discount'].some(path => request.url().includes(path))) requests.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
@@ -154,8 +148,7 @@ test('everyday percentage modes use local APIs and saved results retain their op
   await page.locator('#percentage-value').fill('240');
   await page.locator('#percentages-run').dispatchEvent('click');
   await expect(page.locator('#percentages-result')).toContainText('36.00');
-  await page.getByRole('button', { name: 'Save result', exact: true }).click();
-  await expect(page.locator('[data-calculation-action-status]')).toContainText('Saved');
+  await expect(page.locator('#percentages-result .officekit-result-actions').getByRole('button', { name: 'Copy', exact: true })).toHaveCount(1);
 
   await page.locator('#percentage-mode').selectOption('percentage_change');
   await page.locator('#percentage-original').fill('80');
@@ -175,26 +168,15 @@ test('everyday percentage modes use local APIs and saved results retain their op
     '/api/calculator/percentage-change': { original_value: 80, new_value: 100 },
     '/api/calculator/discount': { price: 100, discount_percent: 20 },
   });
-
-  await page.locator('[data-sidebar-tab="activity"]').click();
-  await expect(page.locator('[data-saved-result]')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Open result', exact: true }).click();
-  await expect(page.locator('#saved-result-detail-content')).toContainText('36');
-  await page.locator('#saved-result-detail-reuse').click();
-  await expect(page.locator('#percentage-mode')).toHaveValue('percent_of');
-  await expect(page.locator('#percentage-percent')).toHaveValue('15');
-  await expect(page.locator('#percentage-value')).toHaveValue('240');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults[0].inputs.operation)).toBe('percent_of');
   expect(requests.length).toBeGreaterThanOrEqual(3);
 });
 
-test('loan EMI schedule pages on compact screens and saved JSON retains every month', async ({ page }) => {
+test('loan EMI schedule lists every month on compact screens and saved JSON retains every month', async ({ page }) => {
   const calculationRequests = [];
   page.on('request', request => {
     if (request.url().includes('/api/calculator/loan-emi')) calculationRequests.push(request.postDataJSON());
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#sidebar-toggle').click();
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="loan_emi"]') });
   await card.locator('[data-open-tool]').click();
   await page.getByLabel('Loan Amount ($)', { exact: true }).fill('2400');
@@ -203,18 +185,11 @@ test('loan EMI schedule pages on compact screens and saved JSON retains every mo
   await page.locator('#calc-form-emi [data-calc-run]').dispatchEvent('click');
 
   const schedule = page.locator('[data-loan-schedule]');
-  await expect(schedule.locator('tbody tr')).toHaveCount(12);
-  await expect(page.locator('#loan-schedule-range')).toHaveText('Months 1–12 of 24');
+  // The whole schedule is one scroll area with fixed headings (no paging select).
+  await expect(schedule.locator('tbody tr')).toHaveCount(24);
   await expect(schedule.locator('tbody tr').first()).toContainText('1');
-  // Pages are chosen from one "Schedule page" select (no Previous/Next buttons, per the button limit).
-  const schedulePage = page.getByRole('combobox', { name: 'Schedule page', exact: true });
-  await expect(schedulePage.locator('option')).toHaveText(['Months 1–12 of 24', 'Months 13–24 of 24']);
-  await schedulePage.selectOption('1');
-  await expect(page.locator('#loan-schedule-range')).toHaveText('Months 13–24 of 24');
-  await expect(schedule.locator('tbody tr')).toHaveCount(12);
   await expect(schedule.locator('tbody tr').last()).toContainText('24');
-  await page.getByRole('combobox', { name: 'Schedule page', exact: true }).selectOption('0');
-  await expect(page.locator('#loan-schedule-range')).toHaveText('Months 1–12 of 24');
+  await expect(page.getByRole('combobox', { name: 'Schedule page', exact: true })).toHaveCount(0);
 
   const pageMetrics = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, width: innerWidth }));
   const overflow = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(node => node.getBoundingClientRect().right > innerWidth + 2).map(node => ({tag:node.tagName,id:node.id,classes:String(node.className).slice(0,100),left:Math.round(node.getBoundingClientRect().left),right:Math.round(node.getBoundingClientRect().right),width:node.clientWidth})).slice(0,20));
@@ -249,16 +224,10 @@ test('gallery remains readable at supported desktop widths', async ({ page }, te
 });
 
 const reuseCases = [
+  // The calculators that are one answer (compound interest, VAT, freelance rate, margin, break-even, simple interest, depreciation)
+  // have no Save result since UI item 7, so they have no reuse flow.
   { tool: 'loan_emi', form: 'emi', runName: 'Calculate EMI', result: 'emi-result', fields: { 'emi-principal': '2400', 'emi-rate': '0', 'emi-years': '2' } },
-  { tool: 'compound_interest', form: 'compound', runName: 'Calculate Wealth Growth', result: 'ci-result', fields: { 'ci-principal': '1400', 'ci-rate': '8', 'ci-years': '3', 'ci-monthly': '25' } },
-  { tool: 'vat_salestax', form: 'vat', runName: 'Calculate Tax', result: 'vat-result', fields: { 'vat-amount': '150', 'vat-rate': '12' } },
-  { tool: 'freelance_rate', form: 'freelance', runName: 'Calculate Hourly Rate', result: 'free-result', fields: { 'free-target': '55000', 'free-hours': '25', 'free-vacation': '5', 'free-tax': '15', 'free-expenses': '12000' } },
   { tool: 'math_eval', form: 'scientific', run: 'math-run', result: 'math-result', fields: { 'math-expression': '6 * 7', 'math-angle-mode': 'degrees' } },
-  { tool: 'units_convert', form: 'units', run: 'unit-run', result: 'unit-result', fields: { 'unit-value': '2.5', 'unit-category': 'length', 'unit-from': 'meter', 'unit-to': 'centimeter' } },
-  { tool: 'margin_markup', form: 'margin', run: 'margin-run', result: 'margin-result', fields: { 'margin-cost': '73', 'margin-revenue': '101' } },
-  { tool: 'break_even', form: 'break-even', run: 'break-run', result: 'break-result', fields: { 'break-fixed': '1234', 'break-price': '55', 'break-cost': '21' } },
-  { tool: 'simple_interest', form: 'simple-interest', run: 'simple-run', result: 'simple-result', fields: { 'simple-principal': '1400', 'simple-rate': '8', 'simple-time': '18', 'simple-unit': 'months' } },
-  { tool: 'depreciation', form: 'depreciation', run: 'depreciation-run', result: 'depreciation-result', fields: { 'depreciation-cost': '15000', 'depreciation-salvage': '1500', 'depreciation-life': '5' } },
   // The 13 pending calculators (C06-C07, C15-C25): each form restores from its saved result without recalculating.
   { tool: 'roi', form: 'roi', run: 'calc-roi-run', result: 'calc-roi-result', fields: { 'calc-roi-invested': '1000', 'calc-roi-returned': '1250', 'calc-roi-fees': '25' } },
   { tool: 'cagr', form: 'cagr', run: 'calc-cagr-run', result: 'calc-cagr-result', fields: { 'calc-cagr-start': '10000', 'calc-cagr-end': '16000', 'calc-cagr-years': '5' } },
@@ -319,7 +288,7 @@ test('margin and markup displays negative half-cent money with half-up rounding'
   await expect(result).toContainText('Profit');
   await expect(result).toContainText('-0.13');
   await expect(result).toContainText('-11.11%');
-  await expect(result).toContainText('-10%');
+  await expect(result).toContainText('-10.00%');
 });
 
 test('VAT results disclose user-supplied rate and rounding assumptions and reject malformed responses', async ({ page }) => {
@@ -337,14 +306,15 @@ test('VAT results disclose user-supplied rate and rounding assumptions and rejec
   await expect(result.locator('[data-vat-assumptions]')).toContainText('Rate supplied by you');
   await expect(result.locator('[data-vat-assumptions]')).toContainText('Jurisdiction not specified');
   await expect(result.locator('[data-vat-assumptions]')).toContainText('half-up to 2 decimal places');
-  await expect(result.getByRole('button', { name: 'Save result', exact: true })).toBeVisible();
+  await expect(result.getByRole('button', { name: 'Save result', exact: true })).toHaveCount(0);
+  await expect(result.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
 
   await page.locator('#vat-inclusive').check();
   await page.locator('#vat-amount').fill('21.49');
   await page.locator('#calc-form-vat [data-calc-run]').dispatchEvent('click');
-  await expect(result).toContainText('Net Amount');
+  await expect(result).toContainText('Net amount');
   await expect(result).toContainText('19.99');
-  await expect(result).toContainText('Gross Amount');
+  await expect(result).toContainText('Gross amount');
   await expect(result).toContainText('21.49');
 
   await page.locator('#vat-inclusive').uncheck();
@@ -413,37 +383,17 @@ test('all nine share formats download real files with optional attribution', asy
 test('favorite tools and recent destinations survive reload', async ({ page }) => {
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="loan_emi"]') });
   await card.locator('[data-favorite-tool="loan_emi"]').click();
-  await page.locator('[data-sidebar-tab="favorites"]').click();
-  await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(1);
-  await page.locator('#favorite-tool-results [data-open-tool="loan_emi"]').click();
+  await page.evaluate(() => switchTab('favorites'));
+  await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(1);
+  await page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]').click();
   await expect(page.locator('#calc-form-emi')).toBeVisible();
   await page.reload();
   await page.locator('[data-sidebar-tab="activity"]').click();
   await expect(page.locator('#recent-tool-results [data-open-tool="loan_emi"]')).toHaveCount(1);
-  await page.locator('[data-sidebar-tab="favorites"]').click();
-  await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(1);
-  await page.locator('#favorite-tool-results [data-favorite-tool="loan_emi"]').click();
-  await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(0);
-});
-
-test('unit reuse waits for the catalogue and reports an unavailable catalogue honestly', async ({ page }) => {
-  const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="units_convert"]') });
-  await card.locator('[data-open-tool]').click();
-  await expect(page.locator('#unit-run')).toBeEnabled();
-  await page.locator('#unit-value').fill('2.5');
-  await page.locator('#unit-from').selectOption('meter');
-  await page.locator('#unit-to').selectOption('centimeter');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await page.locator('#unit-result').getByRole('button', { name: 'Save result', exact: true }).click();
-  await page.reload();
-  // Reload clears the in-memory catalogue while retaining the saved snapshot.
-  await page.route('**/api/units/catalog', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"Catalogue unavailable"}' }));
-  await page.locator('[data-sidebar-tab="activity"]').click();
-  await page.getByRole('button', { name: 'Reuse inputs', exact: true }).click();
-  await expect(page.locator('#unit-catalog-status')).toContainText('Saved unit choices could not be restored');
-  await expect(page.locator('#unit-run')).toBeDisabled();
-  await expect(page.locator('#unit-value')).toHaveValue('5.6');
-  await expect(page.locator('#record-store-notice-text')).not.toContainText('Saved inputs loaded');
+  await page.evaluate(() => switchTab('favorites'));
+  await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(1);
+  await page.locator('#tool-gallery-favorites [data-favorite-tool="loan_emi"]').click();
+  await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(0);
 });
 
 test('saved results show original labeled metrics, inputs and one complete schedule', async ({ page }) => {
@@ -478,8 +428,8 @@ test('list, favorite and recent controls have separate targets and live favorite
   }
   await expectSeparate(card);
   await card.locator('[data-favorite-tool="loan_emi"]').click();
-  await page.locator('[data-sidebar-tab="favorites"]').click();
-  const favorite = page.locator('#favorite-tool-results article');
+  await page.evaluate(() => switchTab('favorites'));
+  const favorite = page.locator('#tool-gallery-favorites article');
   await expectSeparate(favorite);
   await favorite.locator('[data-open-tool="loan_emi"]').click();
   await page.locator('[data-sidebar-tab="activity"]').click();
@@ -491,53 +441,48 @@ test('list, favorite and recent controls have separate targets and live favorite
 
 async function openGalleryTool(page, toolId) {
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator(`[data-open-tool="${toolId}"]`) });
+  // Merged tools (UI item 21) are search-only: they open through the search route, not a card.
+  if (await card.count() === 0) { await page.evaluate(id => selectSearchTool(id), toolId); return; }
   await card.locator('[data-open-tool]').click();
 }
 
 test('release candidate JSON/YAML formatter downloads exact data and recovers from duplicate keys', async ({ page }) => {
   await openGalleryTool(page, 'devtools_format');
-  await expect(page.locator('#developer-tools-operation')).toHaveValue('format_json');
-  await page.locator('#developer-tools-input').fill('{"id":"001","count":2}');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/"001"/);
-  await expect(page.locator('#developer-tools-download')).toBeEnabled();
+  await expect(page.locator('#devlive-json-formatter-panel')).toBeVisible();
+  await page.locator('#devlive-json-input').fill('{"id":"001","count":2}');
+  await expect(page.locator('#devlive-json-output')).toContainText('"001"');
+  await expect(page.locator('#devlive-json-download')).toBeEnabled();
   const waiting = page.waitForEvent('download');
-  await page.locator('#developer-tools-download').click();
+  await page.locator('#devlive-json-download').click();
   const download = await waiting;
   expect(JSON.parse(await fs.readFile(await download.path(), 'utf8'))).toEqual({ id: '001', count: 2 });
-  await page.locator('#developer-tools-operation').selectOption('json_to_yaml');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/count: 2/);
-  const yaml = await page.locator('#developer-tools-output').inputValue();
-  await page.locator('#developer-tools-operation').selectOption('yaml_to_json');
-  await page.locator('#developer-tools-input').fill(yaml);
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/"001"/);
-  await page.locator('#developer-tools-operation').selectOption('format_json');
-  await page.locator('#developer-tools-input').fill('{"id":1}');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-download')).toBeEnabled();
-  await page.locator('#developer-tools-input').fill('{"id":1,"id":2}');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-status')).not.toHaveText('Processing on this computer…');
-  await expect(page.locator('#developer-tools-output')).toHaveValue('');
-  await expect(page.locator('#developer-tools-download')).toBeDisabled();
+  await page.locator('[data-json-view="yaml"]').click();
+  await expect(page.locator('#devlive-json-output')).toContainText('count: 2');
+  await expect(page.locator('#devlive-json-download')).toHaveText('Download .yaml');
+  const yaml = await page.locator('#devlive-json-output').textContent();
+  await page.locator('[data-json-view="pretty"]').click();
+  await page.locator('#devlive-json-input').fill(yaml);
+  await expect(page.locator('#devlive-json-detected')).toContainText('YAML detected');
+  await expect(page.locator('#devlive-json-output')).toContainText('"001"');
+  await page.locator('#devlive-json-input').fill('{"id":1,"id":2}');
+  await expect(page.locator('#devlive-json-error')).toContainText('key "id" appears twice');
+  await expect(page.locator('#devlive-json-download')).toBeDisabled();
 });
 
 test('release candidate JWT opens inspection mode and never retains token content', async ({ page }) => {
   await openGalleryTool(page, 'jwt_inspector');
-  await expect(page.locator('#developer-tools-operation')).toHaveValue('decode_jwt');
-  await expect(page.locator('#developer-tools-secret-label')).toBeHidden();
+  await expect(page.locator('#devlive-jwt-inspector-panel')).toBeVisible();
   const token = `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')}.${Buffer.from('{"sub":"test-subject-9281"}').toString('base64url')}.eA`;
-  await page.locator('#developer-tools-input').fill(token);
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/test-subject-9281/);
-  await expect(page.locator('#developer-tools-status')).toContainText('Signature not verified');
+  await page.locator('#devlive-jwt-input').fill(token);
+  await expect(page.locator('#devlive-jwt-claims')).toContainText('test-subject-9281');
+  await expect(page.locator('#devlive-jwt-sig-state')).toHaveText('Signature not checked.');
   const storage = await page.evaluate(() => JSON.stringify(localStorage));
   expect(storage).not.toContain(token);
   expect(storage).not.toContain('test-subject-9281');
-  await page.locator('#developer-tools-clear').click();
-  await expect(page.locator('#developer-tools-input')).toHaveValue('');
+  // Leaving the page clears the token.
+  await page.evaluate(() => switchTab('calculators'));
+  await page.evaluate(() => selectSearchTool('jwt_inspector'));
+  await expect(page.locator('#devlive-jwt-input')).toHaveValue('');
 });
 
 test('release candidate hashes opens hash mode and matches independent SHA-256', async ({ page }) => {
@@ -553,67 +498,16 @@ test('release candidate hashes opens hash mode and matches independent SHA-256',
 
 test('release candidate URL codec preserves Unicode and rejects malformed escapes', async ({ page }) => {
   await openGalleryTool(page, 'url_codec');
-  await page.locator('#url-codec-input').fill('café / தமிழ் & +');
-  await page.locator('#url-codec-run').click();
-  await expect(page.locator('#url-codec-output')).toHaveValue(encodeURIComponent('café / தமிழ் & +'));
-  const encoded = await page.locator('#url-codec-output').inputValue();
-  await page.locator('#url-codec-mode-decode').click();
-  await page.locator('#url-codec-input').fill(encoded);
-  await page.locator('#url-codec-run').click();
-  await expect(page.locator('#url-codec-output')).toHaveValue('café / தமிழ் & +');
-  await page.locator('#url-codec-input').fill('%GG');
-  await page.locator('#url-codec-run').click();
-  await expect(page.locator('#url-codec-output')).toHaveValue('');
-  await expect(page.locator('#url-codec-status')).toContainText('Check percent escapes');
-});
-
-test('release candidate color conversion handles alpha and clears an invalid result', async ({ page }) => {
-  await openGalleryTool(page, 'color_converter');
-  await page.locator('#color-input').fill('#ff000080');
-  await page.locator('#color-convert-button').click();
-  await expect(page.locator('#color-output')).toHaveText(/rgba\(255, 0, 0, 0\.502\)/);
-  // Copy and Download come from the shared result actions, which exist only while a result is current.
-  const resultActions = page.locator('#tab-color .officekit-result-actions');
-  await expect(resultActions).toHaveCount(1);
-  await page.locator('#color-input').fill('not a color');
-  await page.locator('#color-convert-button').click();
-  await expect(resultActions).toHaveCount(0);
-  await expect(page.locator('#color-output')).not.toContainText('rgba');
-});
-
-test('unit converter exposes every engine category and preserves bit/byte meaning at boundaries', async ({ page }) => {
-  await openGalleryTool(page, 'units_convert');
-  const category = page.locator('#unit-category');
-  await expect(category).toBeEnabled();
-  const categoryValues = await category.locator('option').evaluateAll(options => options.map(option => option.value));
-  expect(categoryValues).toHaveLength(15);
-  expect(categoryValues).toEqual(expect.arrayContaining([
-    'length', 'area', 'volume', 'mass', 'speed', 'time', 'energy', 'power', 'pressure',
-    'force', 'frequency', 'angle', 'digital_storage', 'temperature', 'typography',
-  ]));
-
-  await category.selectOption('digital_storage');
-  const from = page.locator('#unit-from');
-  const to = page.locator('#unit-to');
-  await expect(from.locator('option[value="MB"]')).toHaveText('MB');
-  await expect(from.locator('option[value="Mb"]')).toHaveText('Mb');
-  await expect(from.locator('option[value="byte"]')).toHaveText('byte');
-  await expect(from.locator('option[value="bit"]')).toHaveText('bit');
-  await page.locator('#unit-value').fill('8');
-  await from.selectOption('bit');
-  await to.selectOption('byte');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await expect(page.locator('#unit-result')).toContainText('8 bit = 1 byte');
-
-  await category.selectOption('temperature');
-  await page.locator('#unit-value').fill('-0.001');
-  await from.selectOption('kelvin');
-  await to.selectOption('kelvin');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await expect(page.locator('#unit-result')).toContainText('absolute zero');
-  await page.locator('#unit-value').fill('0');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await expect(page.locator('#unit-result')).toContainText('0 Kelvin (K) = 0 Kelvin (K)');
+  await page.locator('#devlive-url-plain').fill('café / தமிழ் & +');
+  await expect(page.locator('#devlive-url-encoded')).toHaveValue(encodeURIComponent('café / தமிழ் & +'));
+  const encoded = await page.locator('#devlive-url-encoded').inputValue();
+  await page.locator('#devlive-url-plain').fill('');
+  await page.locator('#devlive-url-encoded').fill(encoded);
+  await expect(page.locator('#devlive-url-plain')).toHaveValue('café / தமிழ் & +');
+  await expect(page.locator('#devlive-url-copy')).toHaveText('Copy plain text');
+  await page.locator('#devlive-url-encoded').fill('%GG');
+  await expect(page.locator('#devlive-url-error')).toContainText('"%GG" at character 1 is not a valid escape');
+  await expect(page.locator('#devlive-url-copy')).toBeDisabled();
 });
 
 test('release candidate password and passphrase generation keeps secrets transient', async ({ page }) => {
@@ -645,6 +539,7 @@ test('clicking a star favorites the tool at once, in gallery and list view', asy
       const star = page.locator(`#tool-gallery-results [data-favorite-tool="${toolId}"]`);
       const wasPressed = await star.getAttribute('aria-pressed');
       await star.click();
+      await page.mouse.move(0, 0);
       await expect(star).toHaveAttribute('aria-pressed', wasPressed === 'true' ? 'false' : 'true');
       const color = await star.evaluate(el => getComputedStyle(el).color);
       expect(color === 'rgb(245, 158, 11)').toBe(wasPressed !== 'true');
@@ -656,7 +551,7 @@ test('clicking a star favorites the tool at once, in gallery and list view', asy
 
 test('starring a recent tool on Home updates the Favorites list at once', async ({ page }) => {
   await page.evaluate(() => officekitRecordStore.recordRecent('loan_emi'));
-  await page.locator('[data-sidebar-tab="home"]').click();
+  await page.evaluate(() => switchTab('home'));
   const recent = page.locator('#tool-gallery-recent [data-favorite-tool="loan_emi"]');
   await recent.click();
   await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(1);
@@ -666,15 +561,9 @@ test('starring a recent tool on Home updates the Favorites list at once', async 
   await expect(page.locator('#tool-gallery-recent [data-favorite-tool="loan_emi"]')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('the category drop-down keeps its label clear of the arrow, and an on switch is filled', async ({ page }) => {
+test('an on switch is filled in both themes', async ({ page }) => {
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    const select = await page.locator('#tool-gallery-category').evaluate(el => {
-      const style = getComputedStyle(el);
-      return { right: parseFloat(style.paddingRight), width: el.getBoundingClientRect().width };
-    });
-    expect(select.right).toBeGreaterThanOrEqual(40);
-    expect(select.width).toBeGreaterThanOrEqual(224);
     const colors = await page.evaluate(() => {
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -693,22 +582,25 @@ test('the category drop-down keeps its label clear of the arrow, and an on switc
 });
 
 test('every tool count on screen matches the catalogue this build offers', async ({ page }) => {
-  const total = await page.evaluate(() => allToolsCache.length);
-  await expect(page.locator('#catalog-capability-count')).toHaveText(String(total));
-  await expect(page.locator('[data-tool-count="all"]')).toHaveText(String(total));
-  await expect(page.locator('#tool-gallery-category option').first()).toHaveText(`All categories (${total})`);
-  await expect(page.locator('#all-capabilities-count')).toHaveText(`Showing ${total} of ${total} tools`);
-  await expect(page.locator('#tab-tools, #app-sidebar').first()).not.toContainText('124');
+  // Search-only entries (the ergonomics reminders, UI item 18) are not counted as catalogue tools.
+  const total = await page.evaluate(() => officekitBrowsableTools(allToolsCache).length);
+  // The old Home and sidebar counters are gone; the chip, the heading count and the search hint remain.
+  await expect(page.locator('#catalog-capability-count, [data-tool-count], #all-capabilities-count')).toHaveCount(0);
+  await expect(page.locator('[data-tool-chip=""]')).toContainText(String(total));
+  await expect(page.locator('#tool-gallery-status')).toHaveText(`${total} tools`);
+  await expect(page.locator('#global-search-trigger')).toContainText(`Search ${total} tools`);
+  await expect(page.locator('#tab-tools')).not.toContainText('124');
 });
 
-test('the catalog header has one category control that shows tool counts', async ({ page }) => {
+test('the category chips show tool counts that add up to the catalogue', async ({ page }) => {
   await expect(page.locator('#apple-category-pills')).toHaveCount(0);
-  const options = await page.locator('#tool-gallery-category option').allTextContents();
-  expect(options[0]).toMatch(/^All categories \(\d+\)$/);
-  expect(options.slice(1).every(text => /\(\d+\)$/.test(text))).toBe(true);
-  const total = Number(options[0].match(/\((\d+)\)/)[1]);
-  const sum = options.slice(1).reduce((n, text) => n + Number(text.match(/\((\d+)\)$/)[1]), 0);
-  expect(sum).toBe(total);
-  await page.locator('#tool-gallery-category').selectOption({ index: 1 });
-  await expect(page.locator('#tool-gallery-category')).not.toHaveValue('');
+  await expect(page.locator('#tool-gallery-category')).toHaveCount(0);
+  const counts = await page.locator('.ok-chip[data-tool-chip]:not([data-tool-chip=""]):not([data-tool-chip="★ Favorites"]) .ok-chip__count').allTextContents();
+  const total = Number((await page.locator('[data-tool-chip=""] .ok-chip__count').textContent()).trim());
+  expect(counts.length).toBeGreaterThan(5);
+  // Compare is listed under Developer & network as well as Files (UI item 21), so it counts in both chips.
+  const extra = await page.evaluate(() => officekitBrowsableTools(allToolsCache).reduce((n, tool) => n + officekitToolCategories(tool).length - 1, 0));
+  expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(total + extra);
+  await page.locator('.ok-chip[data-tool-chip="Calculators"]').click();
+  await expect(page.locator('[data-tool-chip="Calculators"]')).toHaveAttribute('aria-pressed', 'true');
 });

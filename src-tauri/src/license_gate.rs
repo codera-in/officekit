@@ -872,6 +872,14 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Shared by free (Developer, Converters) and paid tools: kept Exempt.
     ("result_copy_text", Exempt),
     ("result_save", Exempt),
+    // Show in Finder after result_save; it reveals only the file result_save just wrote.
+    ("result_reveal", Exempt),
+    // Color converter "Pick from screen": a free Converters tool (approved mock 2026-12-04).
+    ("color_sample_screen", Exempt),
+    // Screenshot editor Remove background (Apple Vision, on this Mac): part of the paid Screenshot editor.
+    ("remove_background_status", Paid),
+    ("remove_background_analyze", Paid),
+    ("remove_background_apply", Paid),
     // Settings (agents panel).
     ("agent_helper_status", Paid),
     ("agent_settings_read", Paid),
@@ -914,6 +922,9 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("quick_controls_set_tool", Paid),
     ("quick_controls_set_hud_position", Paid),
     ("quick_controls_disable_all", Paid),
+    ("quick_controls_pause_all", Paid),
+    ("quick_controls_resume_all", Paid),
+    ("quick_controls_open_settings", Paid),
     ("speech_coach_status", Paid),
     ("speech_coach_configure", Paid),
     ("speech_coach_set_enabled", Paid),
@@ -942,6 +953,14 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("storage_scan_start", Paid),
     ("storage_cleanup_apply", Paid),
     ("storage_permissions_open", Paid),
+    ("storage_scan_folder", Paid),
+    ("storage_reveal", Paid),
+    ("storage_settings_get", Paid),
+    ("storage_settings_set", Paid),
+    ("storage_skip_folder_add", Paid),
+    ("storage_auto_status", Paid),
+    ("storage_auto_badge_clear", Paid),
+    ("storage_trash_empty", Paid),
     // Desktop: window snap, tray, drawers, global shortcuts, launcher apps.
     ("window_snap", Paid),
     ("window_snap_set_edge_enabled", Paid),
@@ -2765,6 +2784,7 @@ mod tests {
             "open_license_reset_page",
             "launcher_recent_tools",
             "officekit_quit",
+            "color_sample_screen",
         ] {
             assert_eq!(class_of(command), Some(Exempt), "{command}");
         }
@@ -2779,6 +2799,9 @@ mod tests {
             "capture_bar_settings_save",
             "capture_bar_screenshot_folder",
             "capture_bar_owns_clipboard",
+            "remove_background_status",
+            "remove_background_analyze",
+            "remove_background_apply",
         ] {
             assert_eq!(class_of(command), Some(Paid), "{command}");
         }

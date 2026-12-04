@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test';
 
-async function openDictation(page) {
+async function openDictation(page, where = 'history') {
   await page.context().route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (!url.pathname.startsWith('/api/')) return route.continue();
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
   await page.goto('/');
-  await page.evaluate(() => switchTab('dictate'));
+  // The dictionary is in Settings › Dictation; transcripts and their steps are in Voice Transcription › History.
+  await (where === 'settings' ? page.evaluate(() => officekitOpenSettings('dictation')) : page.evaluate(() => { switchTab('dictate'); setAudioToolView('voice'); OfficeKitAudio.setPanel('history'); }));
 }
 
 const nativeResult = {
@@ -46,7 +47,7 @@ async function dictateWithSteps(page) {
 }
 
 test('plain words are added without a source, split on commas, and shown as Word next to Replace', async ({ page }) => {
-  await openDictation(page);
+  await openDictation(page, 'settings');
   const word = page.locator('#dictation-dictionary-replacement');
   const source = page.locator('#dictation-dictionary-source');
   await expect(source).not.toHaveAttribute('required', '');
@@ -165,7 +166,7 @@ test('steps survive a reload and are removed with the transcript', async ({ page
   await openDictation(page);
   await dictateWithSteps(page);
   await page.reload();
-  await page.evaluate(() => switchTab('dictate'));
+  await page.evaluate(() => { switchTab('dictate'); setAudioToolView('voice'); OfficeKitAudio.setPanel('history'); });
   const row = page.locator('#dictation-history-list li').first();
   await row.getByRole('link', { name: /Show how the transcript/ }).click();
   await expect(page.locator('#dictation-history-detail')).toContainText('Dictionary: “easy D P” → easydp');

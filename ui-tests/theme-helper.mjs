@@ -1,13 +1,9 @@
-/** Drives the header theme icon button: 'light' or 'dark' toggles to it, 'system' uses the context menu. */
+/** Drives the Appearance choice in the ? menu: 'light', 'dark' or 'system' (shown as Auto). */
 export async function setTheme(page, theme) {
-  if (theme === 'system') {
-    await page.locator('#officekit-theme-toggle').click({ button: 'right' });
-    await page.locator('#officekit-theme-system').click();
-    return;
-  }
-  const html = page.locator('html');
-  if ((await html.getAttribute('data-theme')) !== theme) {
-    await page.locator('#officekit-theme-toggle').click();
-  }
+  const choice = page.locator(`#officekit-help-menu [data-theme-choice="${theme}"]`);
+  if (!(await page.locator('#officekit-help-menu').isVisible())) await page.locator('#officekit-help-button').click();
+  await choice.click();
+  await page.keyboard.press('Escape');
+  if (theme === 'system') return;
   await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme);
 }

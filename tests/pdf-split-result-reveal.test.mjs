@@ -11,10 +11,8 @@ test('Extract PDF Pages starts with blank page ranges that fit any source length
   assert.match(html, /\|\| pdfSplitRangeMissing \|\|/);
 });
 
-test('Extract PDF Pages reveals its completed ZIP above the dock', () => {
-  const reveal = html.match(/if \(\[([^\]]+)\]\.includes\(activePdfTool\) && pdfOutputBlob instanceof Blob\) \{\s*const preview = document\.getElementById\('pdf-workbench-preview'\);\s*preview\?\.style\.setProperty\('scroll-margin-bottom', '12px'\);\s*revealPdfWorkbenchResult\(preview, 'end', true\);/);
-  assert.ok(reveal, 'successful PDF outputs should reveal their preview above the dock');
-  assert.match(reveal[1], /'split'/, 'the completed ZIP should use the shared result reveal path');
+test('Extract PDF Pages ends on the shared done card with Download ZIP', () => {
+  assert.match(html, /case 'split': return \{ \.\.\.spec, headline: `\$\{pdfSplitGroups\.length\} PDFs created`[^\n]*downloadLabel: 'Download ZIP'/);
 });
 
 test('Extract PDF Pages keeps its completed result within the three-button limit', () => {

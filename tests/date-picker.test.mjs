@@ -34,7 +34,7 @@ test('one reusable themed picker serves calculator and dynamically created file 
   for (const id of ids) assert.match(html, new RegExp(`<input id="${id}" type="date"`));
   assert.match(html, /officekit-date-picker\.css/);
   assert.match(html, /officekit-date-picker\.js/);
-  assert.match(files, /OfficeKitDatePicker\?\.initialize\(options\)/);
+  assert.match(fs.readFileSync(path.join(root, 'assets/officekit-file-tools.js'), 'utf8'), /OfficeKitDatePicker\?\.initialize\(range\)/);
   assert.match(source, /dispatchEvent\(new global\.Event\('input'/);
   assert.match(source, /aria-haspopup', 'dialog'/);
   assert.match(source, /aria-keyshortcuts', 'Alt\+ArrowDown'/);

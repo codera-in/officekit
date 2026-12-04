@@ -64,7 +64,18 @@ async function openSettings(page, pipelines = PIPELINES) {
     });
   });
   await page.goto('/');
-  await page.evaluate(() => switchTab('settings'));
+  // Settings › Screenshots holds the capture bar. Startup can still send the window Home just after load.
+  await expect(async () => {
+    await page.evaluate(() => window.officekitOpenSettings('screenshots'));
+    await expect(page.locator('[data-settings-pane="screenshots"]')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
+// Trim copied text changes copied text, not screenshots, so it lives in Settings › Clipboard & snippets.
+const trimRow = page => page.locator('[data-settings-pane="clipboard"] #clipboard-trim-row');
+async function openTrim(page) {
+  await page.evaluate(() => window.officekitOpenSettings('clipboard'));
+  await expect(trimRow(page)).toBeVisible();
 }
 
 // The capture shortcut select sits on the Screenshot editor, which is hidden while Settings is open.
@@ -94,22 +105,24 @@ test('the Capture bar section renders its nine rows with the saved values', asyn
   await expect(section(page)).toBeVisible();
   const heading = section(page).getByRole('heading', { name: 'Capture bar' });
   await expect(heading).toBeVisible();
-  // The same heading size as the General card above it.
+  // The same heading size as the shortcut card above it.
   await expect(heading).toHaveCSS('font-size', '15px');
-  await expect(page.locator('#tab-settings #general-settings + #screenshot-capture-bar-settings')).toHaveCount(1);
+  await expect(page.locator('[data-settings-pane="screenshots"] #screenshot-shortcut-settings + #screenshot-capture-bar-settings')).toHaveCount(1);
   await expect(section(page).getByText('Each change saves as soon as you make it.')).toHaveCount(0);
-  await expect(section(page).locator('[data-cb-row]')).toHaveCount(9);
+  await expect(section(page).locator('[data-cb-row]')).toHaveCount(8);
   await expect(section(page).getByRole('checkbox', { name: 'Show the capture bar' })).toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'OfficeKit capture shortcut' })).toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' })).toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' })).not.toBeChecked();
-  await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).not.toBeChecked();
+  await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).toHaveCount(0);
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue('convert:webp');
   await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('6');
   await expect(section(page).getByRole('combobox', { name: 'Keep originals' })).toHaveValue('7');
   await expect(section(page).getByRole('button', { name: 'Bottom right' })).toHaveAttribute('aria-pressed', 'true');
   await expect(section(page).getByRole('button', { name: 'Top left' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(section(page).getByText('Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.')).toBeVisible();
+  await openTrim(page);
+  await expect(trimRow(page).getByRole('checkbox', { name: 'Trim copied text' })).not.toBeChecked();
+  await expect(trimRow(page).getByText('Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.')).toBeVisible();
 });
 
 test('the corner options sit in the shared segmented control', async ({ page }) => {
@@ -211,11 +224,22 @@ test('the clipboard switch saves only sources.clipboard', async ({ page }) => {
   expect(await saveCalls(page)).toEqual([{ update: { sources: { clipboard: true } } }]);
 });
 
-test('the trim copied text switch saves only trimCopiedText', async ({ page }) => {
+test('the trim copied text switch in Clipboard & snippets saves only trimCopiedText', async ({ page }) => {
   await mockTauri(page);
   await openSettings(page);
-  await section(page).getByRole('checkbox', { name: 'Trim copied text' }).check();
-  await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).toBeChecked();
+  await openTrim(page);
+  await trimRow(page).getByRole('checkbox', { name: 'Trim copied text' }).check();
+  await expect(trimRow(page).getByRole('checkbox', { name: 'Trim copied text' })).toBeChecked();
+  expect(await saveCalls(page)).toEqual([{ update: { trimCopiedText: true } }]);
+});
+
+test('trimming copied text works with the capture bar off', async ({ page }) => {
+  await mockTauri(page, { settings: { ...SETTINGS, enabled: false } });
+  await openSettings(page);
+  await openTrim(page);
+  const trim = trimRow(page).getByRole('checkbox', { name: 'Trim copied text' });
+  await expect(trim).toBeEnabled();
+  await trim.check();
   expect(await saveCalls(page)).toEqual([{ update: { trimCopiedText: true } }]);
 });
 
@@ -299,7 +323,7 @@ test('with the bar on every row shows, sources first, then behaviour', async ({ 
   await openSettings(page);
   await expect(section(page).locator('#cb-details')).toBeVisible();
   const shown = await section(page).locator('[data-cb-row]').evaluateAll(nodes => nodes.filter(node => node.checkVisibility()).map(node => node.dataset.cbRow));
-  expect(shown).toEqual(['enabled', 'folder', 'shortcut', 'clipboard', 'autoAction', 'closeAfterSeconds', 'keepOriginalsDays', 'corner', 'trimCopiedText']);
+  expect(shown).toEqual(['enabled', 'folder', 'shortcut', 'clipboard', 'autoAction', 'closeAfterSeconds', 'keepOriginalsDays', 'corner']);
   await expect(section(page).locator('.ok-gs-sub')).toHaveText(['Show it for', 'Behaviour']);
 });
 
@@ -332,6 +356,7 @@ test('the Screenshot editor holds no capture bar settings, only a link that open
   await expect(link).toHaveClass(/ok-text-link/);
   await link.click();
   await expect(page.locator('#tab-settings')).toBeVisible();
+  await expect(page.locator('#settings-nav [data-settings-category="screenshots"]')).toHaveAttribute('aria-current', 'page');
   await expect(section(page)).toBeVisible();
   await expect(section(page)).toBeInViewport();
 });

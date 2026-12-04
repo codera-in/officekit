@@ -194,7 +194,9 @@
     const download = document.createElement('button');
     download.className = 'btn btn-primary officekit-result-download';
     download.type = 'button';
-    download.textContent = 'Download';
+    // A done-state result names what it saves ("Download PDF", "Download 4 images").
+    const downloadLabel = typeof capability.downloadLabel === 'string' && capability.downloadLabel.length <= 60 ? capability.downloadLabel : 'Download';
+    download.textContent = downloadLabel;
     const status = document.createElement('span');
     status.className = 'officekit-result-action-status';
     status.setAttribute('role', 'status');
@@ -211,13 +213,22 @@
       try {
         const outcome = await action();
         if (disposed) return;
+        // Showing the saved file in Finder leaves the "Saved …" line as it was.
+        if (outcome?.state === 'revealed') { if (savedText) officekitOutcome.show(status, { state: 'info', text: savedText }); else officekitOutcome.clear(status); return; }
         const text = outcome?.state === 'cancelled' ? '' : outcome?.state === 'saved' ? `Saved ${outcome.name || 'result'}.` : outcome?.state === 'download-started' ? `Download started: ${outcome.name}.` : outcome?.state === 'dialog-opened' ? '' : button === copy ? 'Copied to clipboard.' : 'Download requested.';
         if (text) officekitOutcome.show(status, { state: 'success', text }); else officekitOutcome.clear(status);
+        // After a native save, Download becomes "Show in Finder" (opt-in, approved for PDF and image results).
+        if (button === download && outcome?.state === 'saved' && capability.reveal && typeof window.OfficeKitResultState?.canReveal === 'function' && window.OfficeKitResultState.canReveal()) {
+          revealing = true;
+          savedText = text;
+          download.textContent = 'Show in Finder';
+        }
       } catch (error) { if (!disposed) officekitOutcome.show(status, { state: 'error', text: error?.message || 'The action failed. Try again.' }); }
       finally { if (!disposed) button.disabled = false; }
     };
     copy.onclick = () => run(copy, 'Copying…', () => capability.copy ? capability.copy() : copyText(getText()));
-    download.onclick = () => run(download, 'Preparing download…', async () => {
+    let revealing = false, savedText = '';
+    download.onclick = () => revealing ? run(download, 'Opening Finder…', () => window.OfficeKitResultState.reveal()) : run(download, 'Preparing download…', async () => {
       if (capability.download) return capability.download();
       if (capability.snapshot && !capability.formats?.length) {
         if (typeof window.officekitOpenResultExport !== 'function') throw Error('Download is unavailable. Try again.');
@@ -231,7 +242,8 @@
       const baseName = (capability.fileName || capability.toolId || 'officekit-result').replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 150);
       return downloadBlob(blob, `${baseName}.${format.extension}`);
     });
-    row.append(copy, download, status);
+    // A file result with nothing useful to paste offers Download only (no "Copy summary").
+    if (capability.noCopy) row.append(download, status); else row.append(copy, download, status);
     // An inline row sits at the top of its panel as small header actions and stays out of the bottom bar.
     if (capability.inline) {
       row.classList.add('officekit-result-actions--inline');

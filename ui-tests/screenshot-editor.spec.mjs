@@ -107,7 +107,8 @@ test('rectangle and text annotations can be drawn and exported from the editor',
   await editor.press('Escape');
   await expect.poll(() => operationCount(page)).toBe(2);
   await page.locator('#screenshot-export-button').click();
-  await expect(page.locator('#screenshot-dock-hint')).toContainText('Metadata was removed');
+  // After a save the bar reads "Saved ✓" for 2 s (UI item 8).
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('Saved ✓');
   await expect(page.locator('#screenshot-copy-button')).toBeEnabled();
 });
 
@@ -465,7 +466,7 @@ test('screenshot editor crops, blurs, masks, undoes, redoes and exports an opaqu
   expect([...jpeg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
 
   await expect(sourceFile).toHaveValue('');
-  await expect(page.locator('#screenshot-dock-hint')).toContainText('Metadata was removed');
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('Saved ✓');
 });
 
 async function openSourceImage(page) {
@@ -486,7 +487,7 @@ function operationCount(page) {
 // and Position popovers are layers over the screen, and their own items are not separate buttons on it. The approved
 // mock counts its menu triggers ("Image menu (…)") and not their items. Their summaries still count.
 async function countedVisibleButtons(page) {
-  return page.evaluate(() => [...document.querySelectorAll('#screenshot-editor-shell button.btn, #screenshot-editor-shell summary.btn, #screenshot-source-actions button.btn, #screenshot-action-dock button.btn, #screenshot-action-dock summary.btn')]
+  return page.evaluate(() => [...document.querySelectorAll('#screenshot-filebar summary.btn, #screenshot-editor-shell button.btn, #screenshot-editor-shell summary.btn, #screenshot-source-actions button.btn, #screenshot-action-dock button.btn, #screenshot-action-dock summary.btn')]
     .filter(element => element.getClientRects().length > 0
       && !(element.closest('details') && !element.closest('summary'))
       && !/\b(?:link|screenshot-tool)\b/.test(element.className) && !element.hasAttribute('aria-pressed'))
@@ -637,13 +638,13 @@ test('? opens the shortcut sheet and Escape closes it', async ({ page }) => {
 
 test('the rail tooltips show their letters and the Pan tool is gone', async ({ page }) => {
   await openSourceImage(page);
-  await expect(page.locator('#screenshot-tool-select')).toHaveAttribute('title', /· V$/);
-  await expect(page.locator('#screenshot-tool-freehand')).toHaveAttribute('title', /· P$/);
-  await expect(page.locator('#screenshot-tool-text')).toHaveAttribute('title', /· T$/);
+  await expect(page.locator('#screenshot-tool-select')).toHaveAttribute('data-tip', /· V$/);
+  await expect(page.locator('#screenshot-tool-freehand')).toHaveAttribute('data-tip', /· P$/);
+  await expect(page.locator('#screenshot-tool-text')).toHaveAttribute('data-tip', /· T$/);
   await expect(page.locator('#screenshot-tool-pan')).toHaveCount(0);
 });
 
-test('tool rail buttons share one 32px square and one vertical axis', async ({ page }) => {
+test('tool rail buttons share one 40px square and one vertical axis', async ({ page }) => {
   await page.locator('#screenshot-file-input').setInputFiles({ name: 'alignment-test.png', mimeType: 'image/png', buffer: await makeScreenshotPng(page) });
   await expect(page.locator('#screenshot-toolbar')).toBeVisible();
   const metrics = await page.locator('#screenshot-toolbar > button, #screenshot-toolbar > details > summary').evaluateAll(nodes => nodes.map(node => {
@@ -652,8 +653,8 @@ test('tool rail buttons share one 32px square and one vertical axis', async ({ p
   }));
   expect(metrics.length).toBeGreaterThanOrEqual(12);
   for (const metric of metrics) {
-    expect(metric.width, metric.id).toBe(32);
-    expect(metric.height, metric.id).toBe(32);
+    expect(metric.width, metric.id).toBe(40);
+    expect(metric.height, metric.id).toBe(40);
   }
   const axis = metrics.map(metric => metric.centerX);
   expect(Math.max(...axis) - Math.min(...axis)).toBeLessThanOrEqual(1);
@@ -752,9 +753,11 @@ test('the shortcut picker is in Settings, not the empty state, and changing it s
   await expect(page.locator('#screenshot-select-button')).toBeVisible();
   await expect(page.locator('#tab-screenshot #screenshot-shortcut')).toHaveCount(0);
 
-  await page.evaluate(() => switchTab('settings'));
-  const picker = page.locator('#general-settings #screenshot-shortcut');
-  await expect(page.locator('#general-settings #screenshot-shortcut-row')).toBeVisible();
+  // Settings › Screenshots holds the shortcut, above the capture bar (Settings regroup, 2026-12-04).
+  await page.evaluate(() => window.officekitOpenSettings('screenshots'));
+  const pane = page.locator('[data-settings-pane="screenshots"]');
+  const picker = pane.locator('#screenshot-shortcut');
+  await expect(pane.locator('#screenshot-shortcut-row')).toBeVisible();
   await expect(picker).toHaveValue('1');
   await picker.selectOption('2');
   await expect.poll(() => page.evaluate(() => window.__shortcutCalls.at(-1))).toEqual({ choice: 2 });

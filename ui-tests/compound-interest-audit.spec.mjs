@@ -64,7 +64,7 @@ test('compound growth exposes the selected frequency, assumptions and fractional
   await page.screenshot({ path: testInfo.outputPath('compound-growth-result.png'), fullPage: true });
 });
 
-test('compound growth enforces visible API bounds and saves frequency with the exact result', async ({ page }) => {
+test('compound growth enforces visible API bounds and offers Copy only', async ({ page }) => {
   await expect(page.locator('#ci-principal')).toHaveAttribute('max', '1000000000000');
   await expect(page.locator('#ci-rate')).toHaveAttribute('min', '-100');
   await expect(page.locator('#ci-rate')).toHaveAttribute('max', '1000');
@@ -85,28 +85,7 @@ test('compound growth enforces visible API bounds and saves frequency with the e
 
   await page.locator('#ci-rate').fill('12');
   await expect.poll(() => calls.at(-1)?.annual_rate).toBe(12);
-  await page.locator('#ci-result').getByRole('button', { name: 'Save result', exact: true }).click();
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults[0]);
-  expect(saved.inputs.compound_freq).toBe(4);
-  expect(saved.result.growth_history.at(-1).year).toBe(1.1);
-  expect(saved.result.assumptions.fractional_month).toBe('interest_only');
-
-  const exportRequests = [];
-  page.on('request', request => {
-    if (request.url().includes('/api/export/result')) exportRequests.push(request.postDataJSON());
-  });
-  await page.locator('#ci-result [data-export-calculation]').click();
-  await page.locator('#result-export-format').selectOption('json');
-  const downloadReady = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download export', exact: true }).click();
-  const download = await downloadReady;
-  const report = JSON.parse(await fs.readFile(await download.path(), 'utf8'));
-  expect(exportRequests).toHaveLength(1);
-  for (const [name, value] of Object.entries(calls[0])) {
-    expect(exportRequests[0].inputs.find(item => item.name === name).value).toBe(value);
-  }
-  expect(report.inputs.find(item => item.name === 'compound_freq').value).toBe(4);
-  const history = report.tables.find(item => item.title === 'growth_history');
-  expect(history.rows.at(-1)[history.columns.indexOf('year')]).toBe(1.1);
-  expect(report.assumptions).toContain('fractional_month: interest_only');
+  // One answer, no file: Copy is the only action, so there is no Save result or Download (UI item 7).
+  await expect(page.locator('#ci-result').getByRole('button', { name: 'Copy', exact: true })).toHaveCount(1);
+  await expect(page.locator('#ci-result [data-save-calculation], #ci-result [data-export-calculation]')).toHaveCount(0);
 });

@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from './helpers/vm.mjs';
+import { fileURLToPath } from 'node:url';
+
+// Voice Transcription, Meeting Notes and Speech Coach as three tools (approved mock voice-transcription-revamp, 2026-12-04).
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const moduleSource = fs.readFileSync(path.join(root, 'assets/officekit-audio-tools.js'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const screen = html.slice(html.indexOf('<section id="tab-dictate"'), html.indexOf('<section id="tab-unlocker"'));
+
+// The module runs in its own realm, so compare plain copies.
+const deepEqual = (actual, expected, message) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected, message);
+
+function loadAudio() {
+  const window = {};
+  vm.runInNewContext(moduleSource, { window, globalThis: window });
+  return window.OfficeKitAudio;
+}
+
+const desktop = (overrides = {}) => ({
+  desktop: true, model: { state: 'ready', model: 'Parakeet v3' }, microphone: 'granted', accessibility: 'granted', screen: 'granted', source: 'dual', ...overrides,
+});
+
+test('the setup checklist shows only what each panel still needs', () => {
+  const audio = loadAudio();
+  deepEqual(audio.setupSteps('voice', 'record', { desktop: false }), [], 'nothing to set up outside the desktop app');
+  deepEqual(audio.setupSteps('coach', 'overview', desktop({ model: null })), [], 'the coach has no checklist');
+  deepEqual(audio.setupSteps('voice', 'history', desktop({ model: null })), [], 'History needs no setup');
+  const voice = audio.setupSteps('voice', 'record', desktop({ model: { state: 'not_installed' }, microphone: 'denied', accessibility: 'denied' }));
+  deepEqual(voice.map(step => [step.id, step.done, step.required]), [['model', false, true], ['microphone', false, true], ['accessibility', false, false]]);
+  const meeting = audio.setupSteps('meeting', 'record', desktop({ screen: 'denied' }));
+  deepEqual(meeting.map(step => step.id), ['model', 'microphone', 'screen'], 'Mac audio only when recording it');
+  deepEqual(audio.setupSteps('meeting', 'record', desktop({ source: 'microphone' })).map(step => step.id), ['model', 'microphone']);
+  deepEqual(audio.setupSteps('voice', 'file', desktop({ microphone: 'denied' })).map(step => step.id), ['model'], 'a file needs only the model');
+  assert.equal(audio.setupSteps('voice', 'record', desktop({ model: { state: 'installed' } }))[0].done, true, 'installed counts as ready');
+});
+
+test('the status line says what is ready, and recording replaces it', () => {
+  const audio = loadAudio();
+  const voice = audio.readyLine('voice', 'record', desktop(), { language: 'Tamil' });
+  deepEqual([...voice.parts], ['Ready', 'Parakeet v3', 'Tamil', 'Microphone']);
+  assert.equal(voice.tone, 'ok');
+  assert.equal(voice.link.label, 'Dictation settings');
+  deepEqual([...audio.readyLine('meeting', 'record', desktop()).parts], ['Ready', 'Parakeet v3', 'Microphone + Mac audio']);
+  deepEqual([...audio.readyLine('meeting', 'record', desktop(), { recording: true, source: 'dual' }).parts], ['Recording', 'Microphone + Mac audio']);
+  assert.equal(audio.readyLine('meeting', 'record', desktop(), { recording: true }).link, null, 'no Settings link while recording');
+  assert.match(audio.readyLine('voice', 'record', { desktop: false }).parts[0], /desktop app/);
+  assert.equal(audio.readyLine('coach', 'overview', desktop({ coach: { enabled: true, paused: false } })).parts[0], 'Live cues are on in every app');
+  assert.equal(audio.readyLine('coach', 'overview', desktop({ coach: { enabled: false } })).parts[0], 'Live cues are off');
+  assert.equal(audio.readyLine('coach', 'overview', desktop()).link.selector, '#speech-coach-enabled');
+});
+
+test('Related shows the two siblings from the catalogue, at most three, and respects the release', () => {
+  const audio = loadAudio();
+  const catalogue = [
+    { id: 'voice_transcription', name: 'Voice Transcription' }, { id: 'meeting_notes', name: 'Meeting Notes' }, { id: 'speech_coach', name: 'Speech Coach' },
+  ];
+  deepEqual(audio.relatedLinks('voice', catalogue).map(link => link.id), ['meeting_notes', 'speech_coach']);
+  deepEqual(audio.relatedLinks('meeting', catalogue).map(link => link.name), ['Voice Transcription', 'Speech Coach']);
+  deepEqual(audio.relatedLinks('coach', catalogue).map(link => link.id), ['voice_transcription', 'meeting_notes']);
+  deepEqual(audio.relatedLinks('voice', catalogue, id => id !== 'speech_coach').map(link => link.id), ['meeting_notes'], 'a tool not in this build is left out');
+  deepEqual(audio.relatedLinks('voice', [{ id: 'meeting_notes', name: 'Meeting Notes' }]).map(link => link.id), ['meeting_notes'], 'only tools the catalogue lists');
+  assert.equal(audio.relatedLinks('voice', null).length, 2, 'an unloaded catalogue still names the siblings');
+  for (const view of ['voice', 'meeting', 'coach']) assert.ok(audio.relatedLinks(view, catalogue).length <= 3);
+});
+
+test('History badges say what made each transcript, and old entries still read', () => {
+  const audio = loadAudio();
+  assert.equal(audio.historyKind({ source: 'push-to-talk' }), 'DICTATION');
+  assert.equal(audio.historyKind({ source: 'audio-file' }), 'FILE');
+  assert.equal(audio.historyKind({ source: 'meeting' }), 'MEETING');
+  assert.equal(audio.historyKind({ source: 'meeting', tool: 'voice' }), 'RECORDING');
+  assert.equal(audio.historyKind(null), 'DICTATION');
+});
+
+test('the history store keeps the Voice marker, and an older build can still read the entry', () => {
+  const factory = html.match(/function createOfficeKitDictationHistory\([\s\S]*?\n        }/)?.[0];
+  let raw = null;
+  const storage = { getItem: () => raw, setItem: (_key, value) => { raw = value; } };
+  let id = 0;
+  const store = vm.runInNewContext(`(${factory})`, {})(storage, () => `h-${++id}`, () => '2026-12-04T09:00:00.000Z');
+  const entries = store.add('Notes to self', 'meeting', undefined, { tool: 'voice' });
+  assert.equal(entries[0].tool, 'voice');
+  assert.equal(entries[0].id, 'h-1');
+  store.add('A meeting', 'meeting');
+  store.add('A file', 'audio-file', undefined, { tool: 'voice' });
+  const saved = JSON.parse(raw);
+  deepEqual(saved.map(entry => entry.tool ?? null), [null, null, 'voice'], 'only a voice recording carries the marker');
+  deepEqual(saved.map(entry => entry.source), ['audio-file', 'meeting', 'meeting'], 'the source stays one of the three known values');
+  // An older build validated only the known keys: the marker is extra and the source is a plain meeting.
+  const oldValidate = entry => ['push-to-talk', 'meeting', 'audio-file'].includes(entry.source) && typeof entry.text === 'string';
+  assert.ok(saved.every(oldValidate));
+  const reread = vm.runInNewContext(`(${factory})`, {})(storage, () => 'x', () => '2026-12-04T09:00:00.000Z').list();
+  assert.equal(reread[2].tool, 'voice', 'the marker survives a reload');
+});
+
+test('time, trend and session helpers stay honest about missing data', () => {
+  const audio = loadAudio();
+  assert.equal(audio.clockText(65), '01:05');
+  assert.equal(audio.clockText(3725), '1:02:05');
+  assert.equal(audio.durationText(42), '42 s');
+  assert.equal(audio.durationText(600), '10 min');
+  assert.equal(audio.trendPoints([{ recognizedWords: 100, fillerWords: 2 }]), '', 'one session draws no line');
+  const points = audio.trendPoints([{ recognizedWords: 100, fillerWords: 4 }, { recognizedWords: 100, fillerWords: 2 }, { recognizedWords: 0, fillerWords: 0 }]);
+  assert.equal(points.split(' ').length, 2, 'a session with no words is skipped');
+  assert.equal(audio.fillerChange([{ recognizedWords: 100, fillerWords: 4 }]), null);
+  assert.ok(audio.fillerChange([{ recognizedWords: 100, fillerWords: 4 }, { recognizedWords: 100, fillerWords: 2 }]) < 0, 'fewer fillers is a drop');
+  deepEqual({ ...audio.paceNote(150, { targetPaceMin: 110, targetPaceMax: 160 }) }, { text: 'In range (110–160)', tone: 'ok' });
+  assert.equal(audio.paceNote(190, {}).tone, 'warn');
+  assert.equal(audio.paceNote(null, {}).text, 'Your range: 110–160');
+  const row = audio.sessionRow({ context: 'practice', startedAt: '2026-12-04T09:00:00Z', durationSeconds: 300, paceWpm: 140, recognizedWords: 200, fillerWords: 3 });
+  assert.equal(row.kind, 'PRACTICE');
+  assert.match(row.meta, /5 min · 140 wpm · 1\.5 fillers per 100 words/);
+  assert.equal(audio.sessionRow({ context: 'unknown' }).title, 'Conversation');
+});
+
+test('views and panels fall back to the first tab of a known tool', () => {
+  const audio = loadAudio();
+  assert.equal(audio.viewFor('meeting_notes'), 'meeting');
+  assert.equal(audio.viewFor('speech_coach'), 'coach');
+  assert.equal(audio.viewFor('<script>'), 'voice');
+  assert.equal(audio.panelFor('meeting', 'saved'), 'saved');
+  assert.equal(audio.panelFor('meeting', 'history'), 'record');
+  deepEqual(audio.VIEWS.voice.panels.map(([, label]) => label), ['Record', 'Transcribe a file', 'History']);
+  deepEqual(audio.VIEWS.meeting.panels.map(([, label]) => label), ['Record', 'Import a recording', 'Saved meetings']);
+  deepEqual(audio.VIEWS.coach.panels.map(([, label]) => label), ['Overview', 'Sessions']);
+});
+
+test('each screen keeps to three counted buttons and Choose file… stays in the drop zone', () => {
+  const buttons = block => [...block.matchAll(/<button\b[^>]*>/g)].map(match => match[0])
+    .filter(tag => !/ok-text-link|ok-segment|ok-row-action|aria-pressed|role="tab"/.test(tag));
+  for (const dock of screen.matchAll(/<div class="ok-action-dock" data-audio-dock="([a-z]+)">([\s\S]*?)<\/div>/g)) {
+    assert.ok(buttons(dock[2]).length <= 3, `${dock[1]} dock has at most three buttons`);
+  }
+  assert.equal(buttons(screen).length, 4, 'record, copy, download and practice: one dock shows at a time');
+  assert.match(screen, /<div class="ok-audio-drop">[\s\S]*?id="dictation-audio-file-button"[^>]*class="ok-text-link">Choose file…/);
+  assert.doesNotMatch(screen, /Open in Finder/, 'no reveal command exists, so there is no Open in Finder');
+  assert.match(moduleSource, /'Copied (?:✓|\\u2713)'/);
+  assert.match(moduleSource, /const COPIED_MS = 1500;/);
+  assert.doesNotMatch(moduleSource, /console\.(log|info|debug)/, 'the module never logs');
+});

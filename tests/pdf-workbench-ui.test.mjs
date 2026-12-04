@@ -38,14 +38,14 @@ test('PDF workbench exposes the reviewed table extractor beside bank statement e
   for (const operation of ['merge', 'split', 'compress', 'images', 'delete-pages', 'reorder-pages', 'statement', 'tables', 'text', 'unlock', 'protect', 'metadata']) {
     assert.match(html, new RegExp(`data-pdf-tool="${operation}"`), `${operation} task is discoverable`);
   }
-  assert.match(html, /PDF to CSV\/XLS\/XLSX can export a reviewed selectable table or extract transactions from supported bank statements/);
-  assert.match(html, /Scanned PDFs and unruled layouts are outside table extraction/);
+  // The workbench-wide CSV and password footer note was removed (approved result states, 2026-12-04).
+  assert.doesNotMatch(html, /PDF to CSV\/XLS\/XLSX can export a reviewed selectable table/);
   assert.match(html, /Only selectable text tables are listed/);
   assert.match(html, /source cell text is preserved/);
   assert.match(html, /id="pdf-table-export-xls"[^>]*>Download XLS<\/button>/);
   assert.match(html, /Legacy Excel \(XLS\)/);
   assert.match(html, /pdf_table_extractor: \{ tab: 'pdf', pdfTool: 'tables' \}/);
-  assert.match(html, /password the user already knows/);
+  assert.equal((html.match(/OfficeKit never guesses passwords/g) || []).length, 1);
   assert.match(html, /data-pdf-tool="delete-pages"[\s\S]*?Delete pages/);
   assert.match(html, /data-pdf-tool="reorder-pages"[\s\S]*?Reorder pages/);
   assert.match(html, /pdf_text_extract: \{ tab: 'pdf', pdfTool: 'text' \}/);

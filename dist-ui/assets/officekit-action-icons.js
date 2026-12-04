@@ -63,7 +63,8 @@
   }
 
   function decorate(button) {
-    if (!button?.matches?.('button') || button.closest('#app-sidebar') || button.matches('[role="tab"], [data-open-tool], [data-screenshot-tool], [data-pdf-tool], .link')) return;
+    // Text links, segmented options and row actions are not buttons on screen (AGENTS.md): no icon, no .btn.
+    if (!button?.matches?.('button') || button.closest('#officekit-topbar, .ok-tool-tile, .ok-chips') || button.matches('[role="tab"], [data-open-tool], [data-screenshot-tool], [data-pdf-tool], .link, .ok-text-link, .ok-segment')) return;
     const label = button.textContent.replace(/\s+/g, ' ').trim();
     const owned = button.querySelector('[data-officekit-action-icon]');
     if (textOnly.test(label)) {

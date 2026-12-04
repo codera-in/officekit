@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
+const API_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const UI_ORIGIN = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 async function open(page) {
   await page.context().route('**/*', async route => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith('/api/')) return route.continue();
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `${API_ORIGIN}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
@@ -32,18 +34,17 @@ test('a calculator recalculates as keys are pressed, with no Calculate or Calcul
   await expect(page.locator('#calc-form-cagr [data-save-calculation]')).toBeVisible();
 });
 
-test('the System page keeps CPU and memory live without pressing Refresh', async ({ page }) => {
+test('the System overview keeps CPU and memory live without pressing Refresh', async ({ page }) => {
   await open(page);
+  let metricsRequests = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/system/metrics') metricsRequests += 1; });
   await page.evaluate(() => switchTab('system'));
-  const status = page.locator('#system-resources-status');
-  await expect(status).toContainText(/Live · updated/, { timeout: 8000 });
-  const first = await status.textContent();
-  await expect.poll(async () => status.textContent(), { timeout: 8000 }).not.toBe(first);
-  // The live cards match the menu-bar panels: rings, a history graph and the memory breakdown, with no extra buttons.
-  const cards = page.locator('#system-stat-cards');
-  await expect(cards.locator('[data-stat-card="cpu"] .ok-ring').first()).toBeVisible({ timeout: 8000 });
-  await expect(cards.locator('[data-stat-card="ram"]')).toContainText('Top processes');
-  await expect(cards.locator('button')).toHaveCount(0);
+  await expect(page.locator('#tab-system')).toHaveAttribute('data-loaded', 'true', { timeout: 8000 });
+  const first = metricsRequests;
+  await expect.poll(() => metricsRequests, { timeout: 8000 }).toBeGreaterThan(first);
+  // The newest trend bar is on the right.
+  await expect(page.locator('#system-cpu-trend i').last()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Refresh|Load|Show)/ })).toHaveCount(0);
 });
 
 test('a very large network rate is shown in a short unit', async ({ page }) => {

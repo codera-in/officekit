@@ -11,7 +11,7 @@ test('first-release audit categorizes every real catalogue entry exactly once', 
   assert.equal(new Set(rows).size, rows.length);
   assert.deepEqual([...rows].sort(), [...ids].sort());
   const priority = audit.split('## Calculator and developer candidates: 17 tools')[1].split('## Next candidates:')[0];
-  assert.equal([...priority.matchAll(/^\| `([a-z0-9_]+)` \|/gm)].length, 39);
+  assert.equal([...priority.matchAll(/^\| `([a-z0-9_]+)` \|/gm)].length, 40);
   assert.match(audit, /## PDF tools enabled for beta: 11 tools/);
   assert.match(audit, /`pdf_unlock`/);
   assert.match(audit, /`pdf_merge`/);

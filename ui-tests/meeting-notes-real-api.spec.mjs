@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 
 test('meeting notes keep unresolved decisions out of Key Decisions and show them as discussion/actions', async ({ page }) => {
-  await page.route('http://127.0.0.1:19874/api/**', route => {
+  await page.route(`http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}/api/**`, route => {
     const url = new URL(route.request().url());
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
@@ -18,8 +18,12 @@ test('meeting notes keep unresolved decisions out of Key Decisions and show them
     'Decision is required by Friday.',
     'The team reached a decision to retain the current price.',
   ].join(' ');
-  await page.locator('#dictate-transcript').fill(transcript);
-  await page.getByRole('button', { name: 'Generate meeting notes' }).click();
+  // Notes are made automatically from a finished transcript (approved 2026-12-04).
+  await page.evaluate(text => {
+    document.getElementById('dictate-transcript').value = text;
+    OfficeKitAudio.showResult({ view: 'meeting', from: 'file' });
+    processMeetingNotes();
+  }, transcript);
 
   const notes = page.locator('#notes-markdown-output');
   await expect(page.locator('#notes-result')).toBeVisible();
@@ -32,51 +36,43 @@ test('meeting notes keep unresolved decisions out of Key Decisions and show them
   expect(markdown).not.toContain('- **Decision:** The team must make a decision');
   expect(markdown).not.toContain('- **Decision:** Decision is required');
 
-  await page.getByRole('button', { name: 'Clear transcript and notes' }).click();
+  // Delete (a link that asks first) replaces Clear transcript and notes.
+  await expect(page.getByRole('button', { name: 'Clear transcript and notes' })).toHaveCount(0);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#audio-result-delete').click();
   await expect(page.locator('#dictate-transcript')).toHaveValue('');
   await expect(page.locator('#notes-result')).toBeHidden();
+  await expect(page.locator('#audio-result')).toBeHidden();
+  expect(await page.evaluate(() => officekitRecordStore.read().state.savedResults.length)).toBe(0);
 });
 
-test('clicking audio tool tabs switches between Voice Transcription and Meeting Notes', async ({ page }) => {
-  await page.route('http://127.0.0.1:19874/api/**', route => {
+test('Voice Transcription and Meeting Notes are separate tools with their own tabs', async ({ page }) => {
+  await page.route(`http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}/api/**`, route => {
     const url = new URL(route.request().url());
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
   await page.goto('/');
   await page.evaluate(() => switchTab('dictate'));
-
-  // 1. Initial view is Voice Transcription
-  const voiceTab = page.locator('button[data-audio-tool-tab="voice"]');
-  const meetingTab = page.locator('button[data-audio-tool-tab="meeting"]');
   const title = page.locator('#audio-tool-title');
-
+  const tabs = page.locator('#audio-panel-tabs [role="tab"]');
   await expect(title).toHaveText('Voice Transcription');
-  await expect(voiceTab).toHaveAttribute('aria-selected', 'true');
-  await expect(meetingTab).toHaveAttribute('aria-selected', 'false');
-  await expect(page.locator('[data-audio-view="voice"]').first()).toBeVisible();
-  await expect(page.locator('#meeting-notes-generate')).toBeHidden();
+  await expect(tabs).toHaveText(['Record', 'Transcribe a file', 'History']);
+  await expect(page.locator('#meeting-source')).toBeHidden();
 
-  // 2. Click Meeting Notes tab
-  await meetingTab.click();
+  await page.evaluate(() => setAudioToolView('meeting'));
   await expect(title).toHaveText('Meeting Notes');
-  await expect(meetingTab).toHaveAttribute('aria-selected', 'true');
-  await expect(voiceTab).toHaveAttribute('aria-selected', 'false');
-  await expect(page.locator('[data-audio-view="voice"]').first()).toBeHidden();
-  // Generate is offered only once there is a transcript; until then the notes pane says so.
-  await expect(page.locator('#meeting-notes-empty-state')).toBeVisible();
-  await expect(page.locator('#meeting-notes-generate')).toBeHidden();
-  await page.locator('#dictate-transcript').fill('Morgan will send the proposal by Friday.');
-  await expect(page.locator('#meeting-notes-generate')).toBeVisible();
+  await expect(tabs).toHaveText(['Record', 'Import a recording', 'Saved meetings']);
+  await expect(page.locator('#meeting-source')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate meeting notes' })).toHaveCount(0);
+  await tabs.filter({ hasText: 'Import a recording' }).click();
+  await expect(tabs.filter({ hasText: 'Import a recording' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#audio-file')).toBeVisible();
+  await expect(page.locator('#audio-file-meeting-hint')).toBeHidden();
 
-  // 3. Click Voice Transcription tab
-  await voiceTab.click();
+  await page.evaluate(() => setAudioToolView('voice'));
   await expect(title).toHaveText('Voice Transcription');
-  await expect(voiceTab).toHaveAttribute('aria-selected', 'true');
-  await expect(meetingTab).toHaveAttribute('aria-selected', 'false');
-  await expect(page.locator('[data-audio-view="voice"]').first()).toBeVisible();
-  await expect(page.locator('#meeting-notes-generate')).toBeHidden();
+  await expect(tabs.filter({ hasText: 'Record' })).toHaveAttribute('aria-selected', 'true');
 });
-

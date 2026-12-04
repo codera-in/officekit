@@ -65,7 +65,7 @@ class MacPingEngineTests(unittest.TestCase):
         self.assertEqual(result, {
             "target": "example.com", "status": "reachable", "packets_sent": 4,
             "packets_received": 4, "packet_loss_percent": 0.0,
-            "latency_ms": {"min": 1.0, "avg": 2.5, "max": 4.0},
+            "latency_ms": {"min": 1.0, "avg": 2.5, "max": 4.0, "stddev": 1.1},
         })
         run.assert_called_once_with(
             ["/sbin/ping", "-n", "-q", "-c", "4", "-W", "1000", "example.com"],
@@ -218,7 +218,7 @@ class PingHttpTests(unittest.TestCase):
         ping.return_value = {
             "target": "localhost", "status": "reachable", "packets_sent": 1,
             "packets_received": 1, "packet_loss_percent": 0.0,
-            "latency_ms": {"min": 0.05, "avg": 0.05, "max": 0.05},
+            "latency_ms": {"min": 0.05, "avg": 0.05, "max": 0.05, "stddev": 0.0},
         }
         response = TestClient(app).post(
             "/api/network/ping",

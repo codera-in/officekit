@@ -81,7 +81,7 @@ class ToolSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIn(tool_id, self.ids(query))
         self.assertNotIn('pdf_text_extract', self.ids('PDF OCR'))
-        for query in ('minify json', 'unlock DOCX', 'QBO', 'remove duplicate files automatically'):
+        for query in ('unlock DOCX', 'QBO', 'remove duplicate files automatically'):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(query), [])
 
@@ -93,12 +93,12 @@ class ToolSearchTests(unittest.TestCase):
         self.assertNotEqual(voice["id"], notes["id"])
 
     def test_format_aliases_find_closest_convertors(self):
-        self.assertEqual(self.ids("jpeg"), ["image_converter"])
+        self.assertEqual(self.ids("jpeg"), ["image_converter", "image_batch"])
         self.assertIn("data_converter", self.ids("xlsx to csv"))
         self.assertIn("data_converter", self.ids("spreadsheet json"))
 
     def test_image_converter_search_includes_shared_media_workbench_but_not_statement_extractor(self):
-        self.assertEqual(self.ids("image converter"), ["image_converter", "media_toolkit"])
+        self.assertEqual(self.ids("image converter"), ["image_converter", "image_batch", "media_toolkit"])
         self.assertIn("bank_statement", self.ids("image statement to csv"))
 
     def test_converter_search_covers_supported_source_and_target_formats(self):
@@ -148,7 +148,7 @@ class ToolSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIn("url_codec", self.ids(query))
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'url-codec-input' }", html)
+        self.assertIn("url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' }", html)
 
     def test_financial_utility_queries_find_their_calculator_forms(self):
         queries = {
@@ -198,7 +198,7 @@ class ToolSearchTests(unittest.TestCase):
         self.assertIn("pdf_delete_pages", self.ids("delete pages from pdf"))
         self.assertIn("pdf_reorder_pages", self.ids("reorder pdf pages"))
         self.assertNotIn("pdf_to_images", self.ids("JPEG"))
-        self.assertEqual(self.ids("jpeg"), ["image_converter"])
+        self.assertEqual(self.ids("jpeg"), ["image_converter", "image_batch"])
 
     def test_pdf_statement_export_aliases_cover_csv_excel_and_xls_extensions(self):
         for query in ("PDF to CSV", "PDF to XLS", "PDF to XLSX", "PDF to Excel"):
@@ -221,8 +221,10 @@ class ToolSearchTests(unittest.TestCase):
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        for tool_id in ("devtools_format", "jwt_inspector", "crypto_hashes"):
-            self.assertIn(f"{tool_id}: {{ tab: 'converter', converterMode: 'developer_tools'", html)
+        # JSON & YAML and the JWT inspector open their live views (item 11); hashes stay in the workbench.
+        self.assertIn("devtools_format: { tab: 'converter', converterMode: 'json_formatter'", html)
+        self.assertIn("jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector'", html)
+        self.assertIn("crypto_hashes: { tab: 'converter', converterMode: 'developer_tools'", html)
 
     def test_workspace_checksum_and_file_type_search_open_the_shared_local_workspace(self):
         for tool_id, terms in {
@@ -243,7 +245,9 @@ class ToolSearchTests(unittest.TestCase):
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("resize image")}['image_resize']
         self.assertIn("never upscaling", record["desc"])
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("image_resize: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-resize'", html)
+        # UI item 20: the old entry opens Resize, convert & compress with only its Resize step.
+        self.assertIn("image_resize: { tab: 'image-batch', slice: 'image', sliceView: 'batch:resize' }", html)
+        self.assertIn("image_batch", self.ids("resize image"))
 
     def test_file_split_join_is_searchable_and_routes_to_its_local_workspace(self):
         for query in ("split large file", "join split files", "checksum parts"):
@@ -255,7 +259,8 @@ class ToolSearchTests(unittest.TestCase):
         self.assertIn("file_split_join: { tab: 'workspace', fileTool: 'split_join' }", html)
 
     def test_screenshot_editor_is_searchable_and_routes_to_local_editor(self):
-        for query in ("paste screenshot", "blur screenshot", "redact screenshot", "crop screenshot"):
+        for query in ("paste screenshot", "blur screenshot", "redact screenshot", "crop screenshot",
+                      "remove background", "cut out", "transparent background"):
             self.assertIn("screenshot_editor", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("paste screenshot")}['screenshot_editor']
         self.assertIn("metadata-free", record["desc"].casefold())
@@ -294,18 +299,18 @@ class ToolSearchTests(unittest.TestCase):
                 self.assertIn(f"{tool_id}: {{ tab: 'network'", html)
         self.assertIn('id="tab-network"', html)
 
-    def test_system_report_and_resource_queries_find_the_manual_overview(self):
+    def test_system_report_and_resource_queries_find_the_system_overview(self):
         queries = {
-            "system_info": ("system information", "mac system report", "computer specs"),
-            "system_resources": ("cpu usage", "memory usage", "available memory"),
+            "system_info": ("system information", "system overview", "mac system report", "computer specs"),
+            "system_resources": ("cpu usage", "memory usage", "available memory", "battery health"),
         }
         for tool_id, terms in queries.items():
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("system_info: { tab: 'system', focusId: 'system-refresh' }", html)
-        self.assertIn("system_resources: { tab: 'system', focusId: 'system-refresh' }", html)
+        self.assertIn("system_info: { tab: 'system' }", html)
+        self.assertIn("system_resources: { tab: 'system' }", html)
 
     def test_burst_and_similar_photo_queries_route_to_selected_copy_workspace(self):
         for query in ("similar images", "find similar photos", "burst photos", "camera burst", "near duplicate photos"):
@@ -320,7 +325,8 @@ class ToolSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIn("folder_compare", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("compare folders")}['folder_compare']
-        self.assertIn("SHA-256", record["desc"])
+        self.assertIn("folders", record["desc"])
+        self.assertIn("structure", record["desc"])
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text()
         self.assertIn("folder_compare: { tab: 'workspace', fileTool: 'folder_compare' }", html)
 
@@ -385,6 +391,9 @@ class ToolSearchTests(unittest.TestCase):
         # static section in index.html. Require the registered extension to create it.
         for slice_script in sorted((Path(__file__).resolve().parents[1] / "assets").glob("officekit-slice-*.js")):
             section_ids.update(re.findall(r"screen\.id\s*=\s*'tab-([^']+)'", slice_script.read_text(encoding="utf-8")))
+        # Resize, convert & compress (UI item 20) mounts its own section from its core asset.
+        batch_script = Path(__file__).resolve().parents[1] / "assets" / "officekit-image-batch.js"
+        section_ids.update(re.findall(r"ROOT_ID\s*=\s*'tab-([^']+)'", batch_script.read_text(encoding="utf-8")))
         workspace_source = re.search(
             r"const WORKSPACE_TOOL_COPY = Object\.freeze\(\{([\s\S]*?)\n        \}\);",
             html,
@@ -406,7 +415,12 @@ class ToolSearchTests(unittest.TestCase):
                 if "calculator" in option_pairs:
                     self.assertRegex(html, re.escape(f'id="calc-form-{option_pairs["calculator"]}"'))
                 if "focusId" in option_pairs:
-                    self.assertRegex(html, re.escape(f'id="{option_pairs["focusId"]}"'))
+                    # The Timestamp, Text and UUID views (UI item 21) build their fields when first opened.
+                    views_script = (Path(__file__).resolve().parents[1] / "assets" / "officekit-dev-views.js").read_text(encoding="utf-8")
+                    self.assertTrue(
+                        f'id="{option_pairs["focusId"]}"' in html or f"'{option_pairs['focusId']}'" in views_script or option_pairs["focusId"] in views_script,
+                        f"{tool_id} focuses a missing field",
+                    )
 
     def test_two_character_prefix_finds_pdf_tools(self):
         pdf_ids = self.ids('pd')
@@ -424,8 +438,9 @@ class ToolSearchTests(unittest.TestCase):
 
 
 class AdvertisedDeveloperScopeTests(unittest.TestCase):
-    def test_unavailable_minify_operation_is_not_advertised_or_routed(self):
-        self.assertEqual(CommsEngine.search_tools("minify json"), [])
+    def test_minify_is_advertised_now_the_live_formatter_has_a_minify_view(self):
+        # The live JSON & YAML view (item 11) has Pretty, Minify and To YAML tabs.
+        self.assertIn("devtools_format", [tool["id"] for tool in CommsEngine.search_tools("minify json")])
         formatter = next(tool for tool in CommsEngine.search_tools("format json") if tool["id"] == "devtools_format")
         self.assertIn("Base64", formatter["desc"])
 

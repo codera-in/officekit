@@ -8,12 +8,8 @@ test('shared action titles match the catalog names for mapped tool results', () 
   const titles = [
     ["toolId:'pdf_table_extractor',title:'Extract PDF Tables'", 'pdf tables'],
     ["'Extract PDF Text','pdf_text_extract'", 'PDF text'],
-    ["'Color Converter','color_converter'", 'color conversion'],
-    ["'CPU & Memory Overview','system_resources'", 'system resources'],
-    ["'System Information','system_info'", 'system information'],
     ["'Strip EXIF & GPS Metadata'", 'EXIF and GPS metadata'],
     ["'Resize Images'", 'image resize'],
-    ["'URL Encoder & Decoder'", 'URL codec'],
     ["'Spreadsheet & Data Converter','data_converter'", 'data conversion'],
     ["'Universal Image Converter'", 'image conversion'],
     ["toolId:'password_generator',title:'Password & Passphrase Generator'", 'password generation'],
@@ -21,15 +17,16 @@ test('shared action titles match the catalog names for mapped tool results', () 
   ];
   for (const [source, label] of titles) assert.ok(html.includes(source), `missing catalog title for ${label}`);
   const workspace = readFileSync(new URL('../assets/officekit-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspace, /function officekitPublishBinaryResult\(container,blob,fileName,title,copyImage=false,toolId=fileName\)/);
-  assert.ok(html.includes("officekitPublishBinaryResult(panel,blob,outputName,'Universal Image Converter',['png','jpg','jpeg'].includes(submittedTargetFormat),'image_converter')"));
-  assert.ok(html.includes("officekitPublishBinaryResult(status.parentElement,output.blob,output.name,'Strip EXIF & GPS Metadata',output.blob.type==='image/png'||output.blob.type==='image/jpeg','image_exif_strip')"));
-  assert.ok(html.includes("officekitPublishBinaryResult(document.querySelector('#image-resize-action-dock .ok-action-dock__controls'),result.blob,result.name,'Resize Images',!result.batch&&(result.blob.type==='image/png'||result.blob.type==='image/jpeg'),'image_resize')"));
+  assert.match(workspace, /function officekitPublishBinaryResult\(container,blob,fileName,title,copyImage=false,toolId=fileName,options=\{\}\)/);
+  // Image results publish Download only (no Copy summary) and offer Show in Finder (approved result states).
+  assert.ok(html.includes("officekitPublishBinaryResult(panel,blob,outputName,'Universal Image Converter',false,'image_converter',{noCopy:true,downloadLabel:'Download image',reveal:true})"));
+  assert.ok(html.includes("officekitPublishBinaryResult(status.parentElement,output.blob,output.name,'Strip EXIF & GPS Metadata',false,'image_exif_strip',{noCopy:true,downloadLabel:'Download image',reveal:true})"));
+  assert.ok(html.includes("officekitPublishBinaryResult(document.querySelector('#image-resize-action-dock .ok-action-dock__controls'),result.blob,result.name,'Resize Images',false,'image_resize',"));
 });
 
 test('tool selection refreshes the shared action title after updating the active tool', () => {
   const start = html.indexOf('function selectSearchTool(toolId)');
-  const end = html.indexOf('\n        let voiceToolPanel', start);
+  const end = html.indexOf('\n        function setAudioToolView(view)', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const selection = html.slice(start, end);
@@ -86,14 +83,17 @@ test('shared dock action discovery inherits the publishing tool scope', () => {
   assert.match(actions, /\|copy\|paste\|save result/);
 });
 
-test('invoice workspace folder actions are docked as one three-action group', () => {
+test('invoice screens dock one action bar with its status, and keep secondary actions as links', () => {
   const actions = readFileSync(new URL('../assets/officekit-tool-actions.js', import.meta.url), 'utf8');
   const invoices = readFileSync(new URL('../assets/officekit-slice-invoices.js', import.meta.url), 'utf8');
   assert.match(actions, /\.ok-invoice-actions,\.ok-invoice-folder-actions,\.ok-trash-dock/);
-  assert.match(invoices, /const controls = element\('div', '', 'ok-invoice-folder-actions', screen\);/);
-  assert.match(invoices, /state\.library\.status === 'ready' \? 'Choose folder'/);
-  assert.match(invoices, /action\('Create backup'/);
-  assert.match(invoices, /action\('Restore backup'/);
+  assert.match(invoices, /const bar = node\('footer', 'ok-invoice-actions', '', parent\);/);
+  assert.match(invoices, /node\('span', 'ok-action-dock__status ok-inv-status', '', bar\)/);
+  // Links carry .link and data-inline-action so neither the icon decorator nor the bar counts them as buttons.
+  assert.match(invoices, /node\('button', `\$\{className\} link`, label, parent\)/);
+  assert.match(invoices, /element\.dataset\.inlineAction = 'true';/);
+  assert.match(invoices, /link\('Back up now', backupNow, actions\);/);
+  assert.match(invoices, /link\('Restore…'/);
 });
 
 test('approved Image ↔ Data URI malformed-image recovery stays editable and reports in the shared action area', () => {

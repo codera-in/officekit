@@ -467,11 +467,13 @@
   }
 
   // Feature pages mark where their banner goes: <div data-access-banner="accessibility" data-access-text="..."></div>
+  // The banner's action is an inline row action (like Allow in Settings › Permissions), so it is not one of
+  // the page's three counted buttons.
   function bannerHtml(permission, text) {
     const label = `Needs ${permission.label} access`;
     const button = accessAction(permission.id) === 'allow'
-      ? `<button type="button" class="btn btn-sm" data-banner-allow="${permission.id}">Allow</button>`
-      : `<button type="button" class="btn btn-sm" data-banner-settings="${permission.id}">Open System Settings</button>`;
+      ? `<button type="button" class="btn btn-sm ok-row-action" data-banner-allow="${permission.id}">Allow</button>`
+      : `<button type="button" class="btn btn-sm ok-row-action" data-banner-settings="${permission.id}">Open System Settings</button>`;
     return `<div class="ok-access-banner" role="status"><span class="ok-access-icon" aria-hidden="true">!</span><span class="ok-setup-copy"><strong>${label}</strong><small>${escapeText(text)}</small></span>${button}</div>`;
   }
 

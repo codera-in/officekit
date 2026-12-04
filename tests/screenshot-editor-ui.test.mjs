@@ -74,7 +74,11 @@ test('loaded editor shows Copy, Save and the image menu, never more than three c
   assert.match(cropActions, /^<div id="screenshot-crop-actions"[^>]*\bhidden\b/, 'the crop actions start hidden');
   // The Save format popup is closed until opened, so its options are not on screen and are not counted.
   const savePopup = sectionBetween('<div class="ok-save-options"', '</div>');
-  const dockOnScreen = dock.replace(cropActions, '').replace(savePopup, '');
+  // Remove background's actions are hidden the same way until subjects are being chosen.
+  const subjectActions = sectionBetween('<div id="screenshot-subject-actions"', '</div>');
+  assert.match(subjectActions, /^<div id="screenshot-subject-actions"[^>]*\bhidden\b/, 'the subject actions start hidden');
+  assert.equal(countedButtons(subjectActions), 1, 'Remove background is the one counted button while choosing subjects; Cancel is a link');
+  const dockOnScreen = dock.replace(cropActions, '').replace(subjectActions, '').replace(savePopup, '');
   assert.equal(countedButtons(dockOnScreen), 2, 'the dock shows Copy and Save (with its caret) outside a crop');
   assert.equal(countedButtons(cropActions), 1, 'Apply crop is the one counted button while cropping; Cancel is a link');
   assert.match(cropActions, /<button\b[^>]*id="screenshot-crop-cancel"[^>]*class="link/, 'Cancel is a link-styled button');
@@ -145,14 +149,15 @@ test('the editor drops the More menu, Pan, Delete selected and the annotation li
   }
 });
 
-test('the screenshot shortcut picker lives in Settings › General, not in the empty state', () => {
+test('the screenshot shortcut picker lives in Settings › Screenshots, next to the capture bar', () => {
   const tab = sectionBetween('<section id="tab-screenshot"', '\n        <div id="legacy-tool-pages"');
   assert.doesNotMatch(tab, /id="screenshot-shortcut"/, 'the empty state shows only the drop zone');
-  const general = sectionBetween('<section id="general-settings"', '</section>');
-  assert.match(general, /<div id="screenshot-shortcut-row" class="ok-gs-row">[\s\S]*?<strong>Screenshot shortcut<\/strong>[\s\S]*?<select id="screenshot-shortcut"[\s\S]*?<option value="1">⌘⇧6<\/option>[\s\S]*?<option value="2">⌃⇧S<\/option>[\s\S]*?<option value="0">Off<\/option>/, 'General holds the labelled picker with the three choices');
+  const pane = sectionBetween('data-settings-pane="screenshots"', 'data-settings-pane="dictation"');
+  assert.match(pane, /<div id="screenshot-shortcut-row" class="ok-gs-row">[\s\S]*?<strong>Take a screenshot from any app<\/strong>[\s\S]*?<select id="screenshot-shortcut"[\s\S]*?<option value="1">⌘⇧6<\/option>[\s\S]*?<option value="2">⌃⇧S<\/option>[\s\S]*?<option value="0">Off<\/option>/, 'Screenshots holds the labelled picker with the three choices');
+  assert.ok(pane.indexOf('id="screenshot-shortcut-row"') < pane.indexOf('id="screenshot-capture-bar-settings"'), 'the shortcut comes before the capture bar');
+  // The picker is static markup now: the General settings script no longer moves it when it rebuilds.
   const settings = fs.readFileSync('assets/officekit-general-settings.js', 'utf8');
-  assert.match(settings, /root\.querySelector\('#screenshot-shortcut-row'\)/, 'the General card keeps the picker element when it rebuilds');
-  assert.match(settings, /data-gs-slot="screenshot-shortcut"/);
+  assert.doesNotMatch(settings, /screenshot-shortcut-row/);
 });
 
 test('screenshot editor controls expose hover tooltips and shape menus use an opaque theme surface', () => {
@@ -164,7 +169,8 @@ test('screenshot editor controls expose hover tooltips and shape menus use an op
   for (const [, tag, attributes] of interactiveControls) {
     // A colour input is a visually hidden picker inside a labelled swatch; the swatch label carries the tooltip.
     if (tag === 'input' && /type="color"/.test(attributes)) continue;
-    assert.match(attributes, /\btitle=(?:"[^"]+"|'[^']+')/, `${tag} has a descriptive hover tooltip`);
+    // The rail's tools carry one styled name-and-shortcut tip (data-tip) in place of a native title (UI item 7).
+    assert.match(attributes, /\b(?:title|data-tip)=(?:"[^"]+"|'[^']+')/, `${tag} has a descriptive hover tooltip`);
   }
   const pickers = [...strip.matchAll(/<input[^>]*type="color"/g)].length;
   assert.equal([...strip.matchAll(/<label class="ok-swatch ok-swatch--custom" title="[^"]+">/g)].length, pickers, 'each colour picker has a titled swatch label');
@@ -404,6 +410,9 @@ test('Tauri registers only the explicit native image clipboard permissions used 
   assert.match(rust, /\.plugin\(tauri_plugin_clipboard_manager::init\(\)\)/);
   assert.deepEqual(capability.permissions, [
     'core:event:default',
+    // The slim top bar is the title bar: it drags the window and zooms it on double-click.
+    'core:window:allow-start-dragging',
+    'core:window:allow-toggle-maximize',
     'clipboard-manager:allow-read-image',
     'clipboard-manager:allow-write-image',
   ]);

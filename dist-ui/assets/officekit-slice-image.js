@@ -3,22 +3,31 @@
 // each: tests/ui-search-routing.test.mjs parses them against the live catalogue.
 window.OfficeKitExtensions.register({
   slice: 'image',
+  // Old single-step tools open Resize, convert & compress with only their step; EXIF and colours open the File
+  // inspector's Photo section (UI item 20). image_batch, image_converter, image_resize, image_compress and
+  // image_exif_strip are core tools and route to the same tab from index.html.
   destinations: {
-    image_rotate_flip: { tab: 'image-tools', sliceView: 'rotate-flip' },
-    image_exif_view: { tab: 'image-tools', sliceView: 'exif' },
-    image_dpi: { tab: 'image-tools', sliceView: 'dpi' },
-    image_grayscale: { tab: 'image-tools', sliceView: 'grayscale' },
-    image_adjust: { tab: 'image-tools', sliceView: 'adjust' },
-    image_border: { tab: 'image-tools', sliceView: 'border' },
-    image_palette: { tab: 'image-tools', sliceView: 'palette' },
+    image_rotate_flip: { tab: 'image-batch', sliceView: 'batch:rotate' },
+    image_exif_view: { tab: 'workspace', sliceView: 'photo' },
+    image_dpi: { tab: 'image-batch', sliceView: 'batch:dpi' },
+    image_grayscale: { tab: 'image-batch', sliceView: 'batch:grayscale' },
+    image_adjust: { tab: 'image-batch', sliceView: 'batch:adjust' },
+    image_border: { tab: 'image-batch', sliceView: 'batch:border' },
+    image_palette: { tab: 'workspace', sliceView: 'photo' },
     image_data_uri: { tab: 'image-tools', sliceView: 'data-uri' },
     image_icon_pack: { tab: 'image-tools', sliceView: 'icon-pack' },
-    image_collage: { tab: 'image-tools', sliceView: 'collage' },
-    image_contact_sheet: { tab: 'image-tools', sliceView: 'contact-sheet' },
+    image_collage: { tab: 'image-tools', sliceView: 'collage-sheet' },
+    image_contact_sheet: { tab: 'image-tools', sliceView: 'collage-sheet:pages' },
+    image_collage_sheet: { tab: 'image-tools', sliceView: 'collage-sheet' },
     image_compare: { tab: 'image-tools', sliceView: 'compare' },
   },
-  tabs: ['image-tools'],
-  openView: view => window.OfficeKitImageTools?.openView(view),
+  tabs: ['image-tools', 'image-batch'],
+  openView(view) {
+    const name = String(view || '');
+    if (name === 'batch' || name.startsWith('batch:')) return window.officekitImageBatch?.openView(name);
+    if (name === 'photo') return window.officekitFileTools?.open('inspect');
+    return window.OfficeKitImageTools?.openView(name);
+  },
 });
 
 (function imageToolsSlice() {
@@ -77,20 +86,13 @@ window.OfficeKitExtensions.register({
   }
 
   const VIEWS = Object.freeze([
-    { slug: 'rotate-flip', title: 'Rotate & flip', group: 'Adjust', tool: 'image_rotate_flip' },
-    { slug: 'grayscale', title: 'Grayscale', group: 'Adjust', tool: 'image_grayscale' },
-    { slug: 'adjust', title: 'Color adjustments', group: 'Adjust', tool: 'image_adjust' },
-    { slug: 'border', title: 'Borders & corners', group: 'Adjust', tool: 'image_border' },
-    { slug: 'dpi', title: 'DPI / PPI', group: 'Adjust', tool: 'image_dpi' },
-    { slug: 'exif', title: 'EXIF viewer', group: 'Inspect', tool: 'image_exif_view' },
-    { slug: 'palette', title: 'Dominant colors', group: 'Inspect', tool: 'image_palette' },
+    { slug: 'collage-sheet', title: 'Collage & contact sheet', group: 'Combine', tool: 'image_collage_sheet' },
+    { slug: 'icon-pack', title: 'App & web icons', group: 'Export', tool: 'image_icon_pack' },
+    // Until Compare (item 21) and Developer utilities › Base64 take these over, they keep a page of their own.
     { slug: 'compare', title: 'Compare images', group: 'Inspect', tool: 'image_compare' },
-    { slug: 'collage', title: 'Collage', group: 'Combine', tool: 'image_collage' },
-    { slug: 'contact-sheet', title: 'Contact sheet', group: 'Combine', tool: 'image_contact_sheet' },
     { slug: 'data-uri', title: 'Image ↔ data URI', group: 'Export', tool: 'image_data_uri' },
-    { slug: 'icon-pack', title: 'Icon pack', group: 'Export', tool: 'image_icon_pack' },
   ]);
-  const GROUPS = Object.freeze(['Adjust', 'Inspect', 'Combine', 'Export']);
+  const GROUPS = Object.freeze(['Combine', 'Export', 'Inspect']);
 
   function viewForSlug(slug) {
     return VIEWS.find(view => view.slug === slug) || null;
@@ -420,7 +422,7 @@ window.OfficeKitExtensions.register({
   const state = {
     section: null, slug: null, files: {}, urls: {}, objectUrls: new Set(), previewUrl: null, preview: null,
     comparison: null, compareMode: 'side', overlayOpacity: 50, threshold: 8, alignment: 'none',
-    orderedPreviewUrl: null, palette: null, metadata: null, includeLocation: false, dataUri: null, statusRevision: 0,
+    sheetMode: 'image', orderedPreviewUrl: null, palette: null, metadata: null, includeLocation: false, dataUri: null, statusRevision: 0,
   };
 
   function apiUrl(path) {
@@ -479,7 +481,7 @@ window.OfficeKitExtensions.register({
     section.innerHTML = html`
       <div class="image-tools__layout">
         <nav class="image-tools__rail" aria-label="Image tools">${rail}
-          <p class="image-tools__foot">Convert, resize or compress: <button type="button" class="link" data-open-tool="media_toolkit">Media Toolkit</button></p>
+          <p class="image-tools__foot">Smaller, another format or a border: <button type="button" class="link" data-open-tool="image_batch">Resize, convert &amp; compress</button></p>
         </nav>
         <div class="image-tools__menu">
           <label for="image-tools-menu">Tool</label>
@@ -591,228 +593,21 @@ window.OfficeKitExtensions.register({
       <input type="file" hidden accept="${ACCEPT}" data-slot="${slot}"></div>`;
   }
 
-  function downloadNote() {
-    return html`<p class="muted image-tools__note">Metadata such as camera and location is kept. <button type="button" class="link" data-open-tool="image_exif_strip">Use Remove metadata to strip it.</button></p>`;
-  }
-
-  // Output format lives in the action dock, as the approved mock shows it ("Same format").
-  function formatSelect() {
-    return html`<label class="image-tools__field">Format
-      <select data-param="format">${['same', 'png', 'jpeg', 'webp'].map(option => html`<option value="${option}">${option === 'same' ? 'Same as source' : option.toUpperCase()}</option>`)}</select></label>`;
-  }
-
-  function qualityField() {
-    return html`<label class="image-tools__field">Quality (JPEG and WebP)
-      <input type="number" min="1" max="100" value="90" data-param="quality" aria-describedby="image-quality-hint">
-      <span class="image-tools__field-hint" id="image-quality-hint">Choose a whole number from 1 to 100. Used for JPEG and WebP copies.</span>
-      <span class="image-tools__field-error" data-role="quality-error" hidden></span></label>`;
-  }
-
-  function qualityApplies(file, format) {
-    if (format === 'jpeg' || format === 'webp') return true;
-    if (format === 'png') return false;
-    const source = `${file?.type || ''} ${file?.name || ''}`.toLowerCase();
-    return /image\/(?:jpeg|webp)/.test(source) || /\.(?:jpe?g|webp)(?:\s|$)/.test(source);
-  }
-
-  function updateQualityValidation(root) {
-    const input = root.querySelector('[data-param="quality"]');
-    if (!input) return true;
-    const wasInvalid = input.getAttribute('aria-invalid') === 'true';
-    const format = root.querySelector('[data-param="format"]')?.value || 'same';
-    let message = '';
-    const applies = qualityApplies(state.files.file, format);
-    if (applies) {
-      try { integerInRange(input.value, 1, 100, 'Quality'); }
-      catch { message = 'Use a whole number from 1 to 100.'; }
-    }
-    const error = root.querySelector('[data-role="quality-error"]');
-    const hint = root.querySelector('#image-quality-hint');
-    const save = root.querySelector('[data-action="save"]');
-    input.disabled = !applies;
-    input.setAttribute('aria-invalid', String(Boolean(message)));
-    input.setAttribute('aria-describedby', message ? 'image-quality-hint image-quality-error' : 'image-quality-hint');
-    if (error) {
-      error.id = 'image-quality-error';
-      error.textContent = message;
-      error.hidden = !message;
-    }
-    if (hint) hint.textContent = !applies
-      ? 'Only used for JPEG or WebP copies.'
-      : 'Choose a whole number from 1 to 100. Used for JPEG and WebP copies.';
-    if (save) save.disabled = Boolean(message);
-    if (message) setStatus(message, { error: true });
-    else if (wasInvalid) setStatus(applies ? 'Quality is valid. You can save the copy.' : '');
-    return !message;
-  }
-
-  function previewPair(caption) {
-    return html`<div class="image-tools__split">
-      <figure><img alt="Original image" src="${urlFor('file')}"><figcaption>Original</figcaption></figure>
-      <figure><div class="image-tools__preview-frame"><p class="image-tools__preview-state" data-role="preview-state" role="status">Preparing preview…</p><img alt="Image preview" data-role="preview" src="" hidden></div><figcaption data-role="preview-caption">${caption}</figcaption></figure></div>`;
-  }
-
-  function schedulePreview(root, buildOperations) {
-    if (state.preview) state.preview.abort();
-    const file = state.files.file;
-    if (!file) return;
-    const statusRevision = state.statusRevision;
-    const controller = new AbortController();
-    state.preview = controller;
-    clearTimeout(schedulePreview.timer);
-    schedulePreview.timer = setTimeout(async () => {
-      const img = root.querySelector('[data-role="preview"]');
-      const caption = root.querySelector('[data-role="preview-caption"]');
-      const previewState = root.querySelector('[data-role="preview-state"]');
-      try {
-        const operations = buildOperations(collectParams(root));
-        if (operations.length === 0) {
-          if (caption) caption.textContent = 'Preview · identity (no change)';
-          if (img) { img.src = urlFor('file'); img.hidden = false; }
-          if (previewState) previewState.hidden = true;
-          setStatus('No change yet.');
-          return;
-        }
-        const form = buildRenditionForm({ file, operations, format: 'png', previewMaxEdge: LIMITS.previewMaxEdge });
-        const response = await postForm('/api/image-renditions', form, controller.signal);
-        const blob = await response.blob();
-        if (controller.signal.aborted || state.preview !== controller) return;
-        const nextPreviewUrl = URL.createObjectURL(blob);
-        try {
-          if (typeof createImageBitmap === 'function') {
-            const decodedPreview = await createImageBitmap(blob);
-            decodedPreview.close();
-          } else {
-            const decodedPreview = new Image();
-            decodedPreview.src = nextPreviewUrl;
-            await decodedPreview.decode();
-          }
-        }
-        catch (error) { URL.revokeObjectURL(nextPreviewUrl); throw error; }
-        if (controller.signal.aborted || state.preview !== controller) {
-          URL.revokeObjectURL(nextPreviewUrl);
-          return;
-        }
-        if (state.previewUrl) {
-          URL.revokeObjectURL(state.previewUrl);
-          state.objectUrls.delete(state.previewUrl);
-        }
-        state.previewUrl = nextPreviewUrl;
-        state.objectUrls.add(state.previewUrl);
-        if (img) img.src = state.previewUrl;
-        if (img) img.hidden = false;
-        if (previewState) previewState.hidden = true;
-        if (caption) caption.textContent = 'Preview · 1024 px · same engine as export';
-        if (state.statusRevision === statusRevision) setStatus('Preview updated.');
-      } catch (error) {
-        if (error.name === 'AbortError' || controller.signal.aborted || state.preview !== controller) return;
-        if (previewState && (!img || img.hidden)) {
-          previewState.textContent = 'Preview unavailable. Your original is unchanged.';
-          previewState.classList.add('is-error');
-        }
-        if (state.statusRevision === statusRevision) setStatus(error.message || 'The preview could not be made.');
-      }
-    }, 250);
-  }
-
-  async function exportRendition(root, buildOperations, suffix) {
-    const file = state.files.file;
-    if (!file) { setStatus('Choose an image first.'); return; }
-    if (!updateQualityValidation(root)) return;
-    try {
-      const params = collectParams(root);
-      const operations = buildOperations(params);
-      if (operations.length === 0) { setStatus('Change a value before saving.'); return; }
-      const format = params.format || 'same';
-      const quality = qualityApplies(file, format) ? params.quality || undefined : undefined;
-      const form = buildRenditionForm({ file, operations, format, quality });
-      setStatus('Saving…');
-      const response = await postForm('/api/image-renditions', form);
-      const outcome = await downloadResponse(response, baseNameOf(file), suffix);
-      setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'Saved. Your original is unchanged.');
-    } catch (error) {
-      setStatus(error.message || 'The image could not be saved.');
-    }
-  }
-
-  // Shared bind for the single-image rendition views.
-  async function copyImage(root, buildOperations) {
-    const file = state.files.file;
-    if (!file) return;
-    try {
-      const operations = buildOperations(collectParams(root));
-      if (operations.length === 0) { setStatus('Change a value before copying.'); return; }
-      setStatus('Copying…');
-      const response = await postForm('/api/image-renditions', buildRenditionForm({ file, operations, format: 'png' }));
-      const blob = await response.blob();
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
-      setStatus('Image copied. Your original is unchanged.');
-    } catch (error) {
-      setStatus(error instanceof ImageToolError ? error.message : 'The image could not be copied in this window.');
-    }
-  }
-
-  // Shared bind for the single-image rendition views.
-  function renditionView({ content, buildOperations, suffix, previewable, saveLabel = 'Save copy', copyButton = false, afterBind, reset = false }) {
-    return {
-      markup() {
-        if (!state.files.file) return emptyState('file', content.empty);
-        const buttons = [{ action: 'save', label: saveLabel, primary: true }];
-        if (copyButton) buttons.push({ action: 'copy-image', label: 'Copy image' });
-        return html`${fileBar()}${previewable ? previewPair(content.caption) : ''}${content.controls}${downloadNote()}
-          ${dock(content.status, buttons, previewable ? formatSelect() : '')}`;
-      },
-      bind(root) {
-        updateQualityValidation(root);
-        root.querySelectorAll('[data-param]').forEach(input => {
-          input.addEventListener('input', () => {
-            const output = root.querySelector(`[data-output="${input.dataset.param}"]`);
-            if (output) output.textContent = input.value > 0 ? `+${input.value}` : input.value;
-            if (input.dataset.param === 'quality') updateQualityValidation(root);
-            else if (previewable) schedulePreview(root, buildOperations);
-          });
-          input.addEventListener('change', () => {
-            if (input.dataset.param === 'quality' || input.dataset.param === 'format') updateQualityValidation(root);
-            else if (previewable) schedulePreview(root, buildOperations);
-          });
-        });
-        root.addEventListener('click', event => {
-          const chip = event.target.closest('[data-turn]');
-          if (chip) {
-            const turn = root.querySelector('input[data-param="turn"]');
-            turn.value = chip.dataset.turn;
-            root.querySelectorAll('[data-turn]').forEach(item => item.setAttribute('aria-selected', String(item === chip)));
-            turn.dispatchEvent(new Event('change'));
-            return;
-          }
-          const button = event.target.closest('[data-action]');
-          if (!button || button.disabled) return;
-          if (button.dataset.action === 'save') exportRendition(root, buildOperations, suffix);
-          if (button.dataset.action === 'copy-image') copyImage(root, buildOperations);
-          if (button.dataset.action === 'reset' && reset) {
-            root.querySelectorAll('input[type=range][data-param]').forEach(input => { input.value = 0; input.dispatchEvent(new Event('input')); });
-            if (previewable) schedulePreview(root, buildOperations);
-          }
-        });
-        if (state.files.file && previewable) schedulePreview(root, buildOperations);
-        if (afterBind) afterBind(root);
-      },
-    };
-  }
-
   // kind: 'collage' or 'contact-sheet'. The dock is the view's persistent action area (P-172): it sticks to the bottom.
   function orderedMarkup({ kind, controls }) {
     const files = state.files.files || [];
     const isSheet = kind === 'contact-sheet';
-    const items = files.map((file, index) => html`<li data-index="${index}">
+    const items = files.map((file, index) => html`<li data-index="${index}" draggable="true">
       <span class="image-tools__n">${index + 1}</span><span>${file.name}</span>
-      <span class="image-tools__moves"><button type="button" data-move="-1" aria-label="Move up">↑</button>
-      <button type="button" data-move="1" aria-label="Move down">↓</button><button type="button" data-remove aria-label="Remove">×</button></span></li>`);
-    const buttons = [
-      { action: 'preview', label: isSheet ? 'Preview page 1' : 'Preview' },
-      { action: 'save', label: isSheet ? 'Save PDF' : 'Save collage', primary: true },
-    ];
+      <span class="image-tools__moves"><button type="button" class="ok-row-action" data-move="-1" aria-label="Move up">↑</button>
+      <button type="button" class="ok-row-action" data-move="1" aria-label="Move down">↓</button><button type="button" class="ok-row-action" data-remove aria-label="Remove">×</button></span></li>`);
+    // The preview builds itself as the settings change, so the one button is Save.
+    const buttons = [{ action: 'save', label: isSheet ? 'Save PDF' : 'Save collage', primary: true }];
+    const modes = html`<div class="ok-segmented image-tools__modes" role="group" aria-label="Output">
+      <button type="button" class="ok-segment" data-sheet-mode="image" aria-pressed="${String(!isSheet)}">One image</button>
+      <button type="button" class="ok-segment" data-sheet-mode="pages" aria-pressed="${String(isSheet)}">Pages (PDF)</button></div>`;
     return html`<div class="image-tools__ordered">
+      ${modes}
       <div class="image-tools__row"><strong>${files.length} image${files.length === 1 ? '' : 's'}</strong>
         <label class="image-tools__add">Add images<input type="file" multiple hidden accept="${ACCEPT}" data-slot="files"></label></div>
       <ol class="image-tools__order" data-role="order">${items}</ol>
@@ -830,10 +625,9 @@ window.OfficeKitExtensions.register({
       const files = state.files.files || [];
       const size = root.querySelector('[data-role="canvas-size"]');
       const save = root.querySelector('[data-action="save"]');
-      const preview = root.querySelector('[data-action="preview"]');
       const setEnabled = enabled => {
         if (save) save.disabled = !enabled;
-        if (preview) preview.disabled = !enabled;
+        root.dataset.previewable = String(enabled);
       };
       try {
         if (isSheet) {
@@ -850,7 +644,25 @@ window.OfficeKitExtensions.register({
         size.textContent = error.message;
         setEnabled(false);
       }
+      // Live preview: rebuild shortly after the last change.
+      clearTimeout(bindOrdered.timer);
+      if (root.dataset.previewable === 'true') bindOrdered.timer = setTimeout(() => previewOrdered(root, kind), 350);
     };
+    // Drag the rows to reorder the images.
+    let dragFrom = -1;
+    root.addEventListener('dragstart', event => { const row = event.target.closest?.('li[data-index]'); if (row) { dragFrom = Number(row.dataset.index); event.dataTransfer?.setData('text/plain', String(dragFrom)); } });
+    root.addEventListener('dragover', event => { if (dragFrom >= 0 && event.target.closest?.('li[data-index]')) event.preventDefault(); });
+    root.addEventListener('drop', event => {
+      const row = event.target.closest?.('li[data-index]');
+      if (dragFrom < 0 || !row) return;
+      event.preventDefault();
+      const files = state.files.files || [];
+      const to = Number(row.dataset.index);
+      if (to !== dragFrom && files[dragFrom]) files.splice(to, 0, files.splice(dragFrom, 1)[0]);
+      dragFrom = -1;
+      renderView(state.slug);
+    });
+    root.addEventListener('dragend', () => { dragFrom = -1; });
     root.addEventListener('input', refresh);
     root.addEventListener('change', event => {
       if (event.target.dataset.slot !== 'files') { refresh(); return; }
@@ -861,6 +673,12 @@ window.OfficeKitExtensions.register({
     });
     root.addEventListener('click', event => {
       const files = state.files.files || [];
+      const modeButton = event.target.closest('[data-sheet-mode]');
+      if (modeButton) {
+        state.sheetMode = modeButton.dataset.sheetMode;
+        renderView(state.slug);
+        return;
+      }
       const move = event.target.closest('[data-move]');
       const remove = event.target.closest('[data-remove]');
       if (move) {
@@ -878,8 +696,6 @@ window.OfficeKitExtensions.register({
       }
       const save = event.target.closest('[data-action="save"]');
       if (save && !save.disabled) saveOrdered(root, kind);
-      const preview = event.target.closest('[data-action="preview"]');
-      if (preview && !preview.disabled) previewOrdered(root, kind);
     });
     refresh();
   }
@@ -929,70 +745,6 @@ window.OfficeKitExtensions.register({
       setStatus('Saved. Your originals are unchanged.');
     } catch (error) {
       setStatus(error.message || 'The file could not be built.');
-    }
-  }
-
-  function renderMetadata(report, includeLocation) {
-    const rows = report.groups.map(entry => {
-      const text = entry.status === 'present' ? entry.value
-        : entry.status === 'missing' ? 'Missing'
-          : entry.status === 'unsupported' ? 'Unsupported' : 'Could not be read';
-      return html`<tr><th>${entry.label}</th><td>${text}</td></tr>`;
-    });
-    let location = html`<span class="muted">Missing</span>`;
-    if (report.location.present && report.location.withheld && !includeLocation) {
-      location = html`<span class="image-tools__hidden">Present, hidden</span> · <button type="button" class="link" data-action="show-location">Show location</button>`;
-    } else if (report.location.present && includeLocation) {
-      const altitude = report.location.altitude_m !== null ? ` · altitude ${report.location.altitude_m} m` : '';
-      location = html`${report.location.latitude}, ${report.location.longitude}${altitude} · <button type="button" class="link" data-action="hide-location">Hide</button>`;
-    }
-    return html`<div class="image-tools__table"><table><tbody><tr><th>Location</th><td>${location}</td></tr>${rows}</tbody></table></div>
-      <p class="muted">${report.format} · ${report.width} × ${report.height} px · ${report.frames} frame${report.frames === 1 ? '' : 's'}</p>
-      ${dock(includeLocation ? 'Location will be included in Copy.' : 'Copy excludes location while it is hidden.', [{ action: 'copy', label: 'Copy details', primary: true }])}
-      <p class="muted">Remove location and other metadata with <button type="button" class="link" data-open-tool="image_exif_strip">Remove metadata</button>.</p>`;
-  }
-
-  async function loadMetadata(root, includeLocation) {
-    const target = root.querySelector('[data-role="exif"]');
-    state.metadata = null;
-    state.includeLocation = includeLocation;
-    target.innerHTML = dock('Reading image metadata…', []);
-    try {
-      const response = await postForm('/api/image-metadata-reports', buildMetadataForm(state.files.file, includeLocation));
-      const report = parseMetadataReport(await response.json());
-      state.metadata = report;
-      state.includeLocation = includeLocation;
-      target.innerHTML = renderMetadata(report, includeLocation);
-    } catch (error) {
-      target.innerHTML = dock(error.message, [], '', 'alert', 'ok-image-error');
-      if ([400, 413, 415, 422].includes(Number(error?.status))) {
-        target.querySelector('[role="alert"]')?.setAttribute('data-officekit-no-bug-report', '');
-      }
-    }
-  }
-
-  function renderPalette(palette) {
-    return html`<div class="image-tools__swatches">${palette.colors.map(color => html`<div class="image-tools__swatch">
-      <i style="background:${color.hex}"></i><span>${color.hex}<br>${(color.share * 100).toFixed(1)}%</span>
-      <button type="button" class="link" data-open-tab="color">Convert</button></div>`)}</div>
-      <p class="muted">Sampled ${palette.sampled_pixels} pixels · ${palette.excluded_transparent_pixels} transparent pixels excluded.</p>
-      ${dock('Copy the palette as CSV.', [{ action: 'copy-csv', label: 'Copy CSV', primary: true }])}`;
-  }
-
-  async function loadPalette(root) {
-    const target = root.querySelector('[data-role="palette"]');
-    const params = collectParams(root);
-    state.palette = null;
-    target.innerHTML = dock('Sampling colours…', []);
-    try {
-      const response = await postForm('/api/image-palettes', buildPaletteForm(state.files.file, params.count, params.alpha_threshold));
-      state.palette = parsePalette(await response.json());
-      target.innerHTML = renderPalette(state.palette);
-    } catch (error) {
-      target.innerHTML = dock(error.message, [], '', 'alert', 'ok-image-error');
-      // A 422 from palette sampling is input feedback (for example, an all-transparent
-      // image), so keep the alert accessible without offering bug reporting.
-      if (error.status === 422) target.querySelector('[role="alert"]')?.setAttribute('data-officekit-no-bug-report', '');
     }
   }
 
@@ -1197,171 +949,6 @@ window.OfficeKitExtensions.register({
   }
 
   const RENDERERS = {
-    'rotate-flip': renditionView({
-      previewable: true,
-      suffix: '-rotated',
-      buildOperations: params => renditionOperations('rotate-flip', params),
-      content: {
-        empty: 'Rotate, flip or turn a photo. Orientation is applied first.',
-        caption: 'Preview · same engine as export',
-        status: '',
-        controls: html`<div class="image-tools__controls"><div class="image-tools__turns" role="tablist" aria-label="Turn clockwise">
-          ${[['0', 'None'], ['90', '90° CW'], ['180', '180°'], ['270', '270° CW']].map(([value, label]) => html`<button type="button" role="tab" data-turn="${value}" aria-selected="${value === '0'}">${label}</button>`)}</div>
-          <input type="hidden" value="0" data-param="turn">
-          <label class="image-tools__check"><input type="checkbox" data-param="flip_h"> Flip horizontal</label>
-          <label class="image-tools__check"><input type="checkbox" data-param="flip_v"> Flip vertical</label>${qualityField()}</div>`,
-      },
-    }),
-    grayscale: renditionView({
-      previewable: true,
-      suffix: '-grayscale',
-      buildOperations: () => renditionOperations('grayscale'),
-      content: {
-        empty: 'Convert a photo to black and white. Transparency is kept.',
-        caption: 'Preview · same engine as export',
-        status: '',
-        controls: html`<div class="image-tools__controls">${qualityField()}</div>`,
-      },
-    }),
-    adjust: renditionView({
-      previewable: true,
-      reset: true,
-      copyButton: true,
-      suffix: '-adjusted',
-      buildOperations: params => renditionOperations('adjust', params),
-      content: {
-        empty: 'Adjust brightness, contrast and saturation with a live preview.',
-        caption: 'Preview · identity (no change)',
-        status: '',
-        controls: html`<div class="image-tools__controls">${['brightness', 'contrast', 'saturation'].map(name => html`<label class="image-tools__field">${name[0].toUpperCase() + name.slice(1)} <output data-output="${name}">0</output>
-          <input type="range" min="-100" max="100" value="0" data-param="${name}"></label>`)}
-          <p class="muted"><button type="button" class="link" data-action="reset">Reset to original</button> · Values from −100 to 100. 0 means no change.</p>${qualityField()}</div>`,
-      },
-    }),
-    border: renditionView({
-      previewable: true,
-      suffix: '-border',
-      buildOperations: params => renditionOperations('border', params),
-      content: {
-        empty: 'Add a border and rounded corners to one image.',
-        caption: 'Preview · same engine as export',
-        status: '',
-        controls: html`<div class="image-tools__controls"><label class="image-tools__field">Width (px)<input type="number" min="0" max="2000" value="24" data-param="width"></label>
-          <label class="image-tools__field">Corner radius (px)<input type="number" min="0" max="5000" value="0" data-param="corner_radius"></label>
-          <label class="image-tools__field">Fill colour<input type="color" value="#ffffff" data-param="fill"></label>
-          <label class="image-tools__field">Fill opacity (%)<input type="number" min="0" max="100" value="100" data-param="fill_opacity"></label>${qualityField()}</div>`,
-      },
-    }),
-    dpi: renditionView({
-      previewable: false,
-      suffix: '-dpi',
-      buildOperations: params => renditionOperations('dpi', params),
-      content: {
-        empty: 'Set the print density of an image without resampling it.',
-        caption: '',
-        status: '',
-        controls: html`<p class="muted" data-role="print-size">Reading image size…</p>
-          <div class="image-tools__controls"><label class="image-tools__field">Horizontal density<input type="number" min="1" max="2400" value="300" data-param="x"></label>
-          <label class="image-tools__field">Vertical density<input type="number" min="1" max="2400" value="300" data-param="y"></label>
-          <label class="image-tools__field">Unit<select data-param="unit"><option value="inch">per inch</option><option value="cm">per cm</option></select></label></div>`,
-      },
-      afterBind(root) {
-        const file = state.files.file;
-        if (!file) return;
-        const fields = ['x', 'y'].map(key => root.querySelector(`[data-param="${key}"]`));
-        const printSizeLabel = root.querySelector('[data-role="print-size"]');
-        const save = root.querySelector('[data-action="save"]');
-        const validate = () => {
-          let firstInvalid = '';
-          fields.forEach((field, index) => {
-            if (!field) return;
-            const valid = /^\d+$/.test(field.value) && Number(field.value) >= 1 && Number(field.value) <= 2400;
-            const key = index === 0 ? 'horizontal' : 'vertical';
-            const errorId = `image-dpi-${key}-error`;
-            let error = root.querySelector(`#${errorId}`);
-            if (!valid && !error) {
-              error = document.createElement('span');
-              error.id = errorId;
-              error.className = 'image-tools__field-error';
-              error.textContent = 'Use a whole number from 1 to 2,400.';
-              field.insertAdjacentElement('afterend', error);
-            } else if (valid && error) error.remove();
-            field.setAttribute('aria-invalid', String(!valid));
-            if (valid) field.removeAttribute('aria-describedby');
-            else {
-              field.setAttribute('aria-describedby', errorId);
-              if (!firstInvalid) firstInvalid = key;
-            }
-          });
-          const valid = !firstInvalid;
-          if (save) save.disabled = !valid;
-          if (!valid) {
-            if (printSizeLabel) printSizeLabel.textContent = 'Print size preview is unavailable until the density values are corrected.';
-            setStatus(`Correct the ${firstInvalid} density to continue.`, { error: true });
-          } else if (state.section?.querySelector('.ok-action-dock__status')?.textContent.startsWith('Correct the ')) {
-            setStatus('');
-          }
-          return valid;
-        };
-        root.addEventListener('input', validate);
-        root.addEventListener('change', validate);
-        validate();
-        postForm('/api/image-metadata-reports', buildMetadataForm(file, false))
-          .then(response => response.json())
-          .then(parseMetadataReport)
-          .then(report => {
-            const update = () => {
-              if (!validate()) return;
-              const params = collectParams(root);
-              const label = root.querySelector('[data-role="print-size"]');
-              const unit = params.unit === 'cm' ? 'per cm' : 'per inch';
-              const x = Number(params.x) || 0;
-              const y = Number(params.y) || 0;
-              if (label) label.textContent = `Print size at ${x || '…'} ${unit} × ${y || '…'} ${unit}: ${printSize(report.width, x, params.unit)} × ${printSize(report.height, y, params.unit)}`;
-            };
-            root.addEventListener('input', update);
-            root.addEventListener('change', update);
-            update();
-          })
-          .catch(error => { if (validate()) setStatus(error.message); });
-      },
-    }),
-    exif: {
-      markup() {
-        if (!state.files.file) return emptyState('file', 'Read date, camera and exposure details. Location stays hidden unless you show it.');
-        return html`${fileBar()}<div data-role="exif" class="image-tools__exif">Reading metadata…</div>`;
-      },
-      bind(root) {
-        root.addEventListener('click', event => {
-          const button = event.target.closest('[data-action]');
-          if (!button) return;
-          if (button.dataset.action === 'show-location') loadMetadata(root, true);
-          if (button.dataset.action === 'hide-location') loadMetadata(root, false);
-          if (button.dataset.action === 'copy' && state.metadata) {
-            window.officekitCopyResultText(metadataText(state.metadata, { includeLocation: state.includeLocation }))
-              .then(() => setStatus('Details copied.'), error => setStatus(error.message));
-          }
-        });
-        if (state.files.file) loadMetadata(root, false);
-      },
-    },
-    palette: {
-      markup() {
-        if (!state.files.file) return emptyState('file', 'List the dominant colours. Transparent pixels are excluded.');
-        return html`${fileBar()}<div data-role="palette" class="image-tools__palette">Sampling colours…</div>
-          <div class="image-tools__controls"><label class="image-tools__field">Colours (1–12)<input type="number" min="1" max="12" value="6" data-param="count"></label>
-          <label class="image-tools__field">Alpha threshold (1–255)<input type="number" min="1" max="255" value="128" data-param="alpha_threshold"></label></div>`;
-      },
-      bind(root) {
-        root.querySelectorAll('[data-param]').forEach(input => input.addEventListener('change', () => loadPalette(root)));
-        root.addEventListener('click', event => {
-          const button = event.target.closest('[data-action="copy-csv"]');
-          if (!button || !state.palette) return;
-          window.officekitCopyResultText(paletteCsv(state.palette)).then(() => setStatus('CSV copied.'), error => setStatus(error.message));
-        });
-        if (state.files.file) loadPalette(root);
-      },
-    },
     compare: {
       markup() {
         // A missing image gets a picker; a chosen one gets an in-text "Change" link.
@@ -1423,12 +1010,25 @@ window.OfficeKitExtensions.register({
         if (state.files.a && state.files.b) runComparison(root, state.alignment);
       },
     },
-    collage: {
+    // One tool, two outputs: a single image (collage) or A4/Letter pages (contact sheet), with a live preview and drag to reorder.
+    'collage-sheet': {
       markup() {
+        if (state.sheetMode === 'pages') {
+          return orderedMarkup({
+            kind: 'contact-sheet',
+            controls: html`<div class="image-tools__controls">
+              <label class="image-tools__field">Page<select data-param="page"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
+              <label class="image-tools__field">Orientation<select data-param="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+              <label class="image-tools__field">Columns<input type="number" min="1" max="10" value="4" data-param="columns"></label>
+              <label class="image-tools__field">Rows<input type="number" min="1" max="20" value="6" data-param="rows"></label>
+              <label class="image-tools__check"><input type="checkbox" checked data-param="show_names"> File names under each image</label>
+              <label class="image-tools__field">Output<select data-param="format"><option value="pdf">PDF</option><option value="png-zip">PNG pages in ZIP</option></select></label></div>`,
+          });
+        }
         return orderedMarkup({
           kind: 'collage',
           controls: html`<div class="image-tools__controls">
-            <label class="image-tools__field">Columns<input type="number" min="1" max="10" value="2" data-param="columns"></label>
+            <label class="image-tools__field">Columns<input type="number" min="1" max="10" value="3" data-param="columns"></label>
             <label class="image-tools__field">Cell width (px)<input type="number" min="16" max="4000" value="1200" data-param="cell_width"></label>
             <label class="image-tools__field">Cell height (px)<input type="number" min="16" max="4000" value="800" data-param="cell_height"></label>
             <label class="image-tools__field">Gap (px)<input type="number" min="0" max="200" value="20" data-param="gap"></label>
@@ -1438,22 +1038,7 @@ window.OfficeKitExtensions.register({
             <label class="image-tools__field">Format<select data-param="format"><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label></div>`,
         });
       },
-      bind(root) { bindOrdered(root, 'collage'); },
-    },
-    'contact-sheet': {
-      markup() {
-        return orderedMarkup({
-          kind: 'contact-sheet',
-          controls: html`<div class="image-tools__controls">
-            <label class="image-tools__field">Page<select data-param="page"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
-            <label class="image-tools__field">Orientation<select data-param="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
-            <label class="image-tools__field">Columns<input type="number" min="1" max="10" value="4" data-param="columns"></label>
-            <label class="image-tools__field">Rows<input type="number" min="1" max="20" value="6" data-param="rows"></label>
-            <label class="image-tools__check"><input type="checkbox" checked data-param="show_names"> Show filenames</label>
-            <label class="image-tools__field">Output<select data-param="format"><option value="pdf">PDF</option><option value="png-zip">PNG pages in ZIP</option></select></label></div>`,
-        });
-      },
-      bind(root) { bindOrdered(root, 'contact-sheet'); },
+      bind(root) { bindOrdered(root, state.sheetMode === 'pages' ? 'contact-sheet' : 'collage'); },
     },
     'data-uri': {
       markup() {
@@ -1519,11 +1104,14 @@ window.OfficeKitExtensions.register({
     renderer.bind(body);
   }
 
+  // "collage-sheet:pages" opens the Collage & contact sheet on its PDF pages output.
   function openView(view) {
-    if (!VIEWS.some(item => item.slug === view)) return;
+    const [slug, option] = String(view).split(':');
+    if (!VIEWS.some(item => item.slug === slug)) return;
+    if (slug === 'collage-sheet') state.sheetMode = option === 'pages' ? 'pages' : 'image';
     const section = ensureSection();
     section.classList.remove('hidden');
-    renderView(view);
+    renderView(slug);
   }
 
   window.addEventListener('hashchange', () => {

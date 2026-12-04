@@ -1,257 +1,310 @@
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs/promises';
+import fs from 'node:fs';
 
-const file={id:'file-1',name:'installer.dmg',path:'/Users/demo/Downloads/installer.dmg',category:'downloads',sizeBytes:4000,modifiedAt:100,createdAt:null,method:'trash',eligible:true,reason:'Not changed in 90 days.',impact:'Review this personal download.'};
-const tool={...file,id:'tool-1',name:'Docker build cache',path:'unix:///var/run/docker.sock',category:'developer',method:'tool',sizeBytes:0,reason:'Size not measured.',impact:'Permanent cleanup of unused local build cache older than 7 days. Volumes are excluded.'};
-const report={scope:'system',volumes:[{path:'Macintosh HD',capacityBytes:100000,usedBytes:70000,availableBytes:30000,logicalBytes:4000,categories:[{id:'applications',sizeBytes:20000},{id:'developer',sizeBytes:10000},{id:'caches',sizeBytes:4000},{id:'unclassified',sizeBytes:36000},{id:'available',sizeBytes:30000}],logicalCategories:[{id:'documents',sizeBytes:4000}],unclassifiedUsedBytes:36000,categoryBasis:'allocated-estimate'}],categories:[{id:'documents',sizeBytes:4000}],logicalBytes:4000,candidates:[file,tool,{...file,id:'protected-1',name:'Protected cache',eligible:false,method:'unsupported'}],coverage:[{path:'/',state:'partial',reason:'Protected locations excluded.',inaccessibleCount:2}],complete:false,entriesScanned:50,tools:[{id:'docker',available:true,cleanupSupported:true,reason:'Local context validated.',cachePath:tool.path,impact:tool.impact}],mutationSupported:true,limitations:['Network disks are excluded.']};
-report.largestFiles=[{path:'/Users/demo/Videos/holiday.mov',name:'holiday.mov',sizeBytes:4000,fileCount:1,modifiedAt:100,createdAt:null,partial:false}];
-report.largestFolders=[{path:'/Users/demo/Videos',name:'Videos',sizeBytes:4000,fileCount:1,modifiedAt:100,createdAt:null,partial:true}];
-report.tools[0].usage=[{id:'images',label:'Images',totalCount:3,activeCount:1,sizeBytes:8000,reclaimableBytes:4000},{id:'containers',label:'Containers',totalCount:1,activeCount:1,sizeBytes:1000,reclaimableBytes:0},{id:'volumes',label:'Local Volumes',totalCount:2,activeCount:1,sizeBytes:20000,reclaimableBytes:null},{id:'build-cache',label:'Build Cache',totalCount:null,activeCount:null,sizeBytes:5000,reclaimableBytes:4000}];
+// UI/UX item 9 (approved mock design/mocks/storage-auto-check.html): the storage analyser opens on the last result,
+// safe groups are pre-selected, "Your files" never are, one button follows the selection, and Settings › Storage
+// holds the automatic-check options. Native commands and the storage routes are stubbed; everything else is the real API.
+const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const SHOTS = process.env.OFFICEKIT_STORAGE_SHOTS || '';
+const GB = 1e9, now = Math.floor(Date.now() / 1000), day = 86400;
+const base = { modifiedAt: now - 200 * day, createdAt: null, method: 'trash', eligible: true, reason: 'Rebuilt automatically when needed.', impact: 'Moves to Trash.', setId: null, keep: false, best: false };
+const safe = (id, group, unit, sizeBytes, extra = {}) => ({ ...base, id, name: unit, path: `/Users/demo/Library/${group}/${unit}`, category: group === 'app-caches' ? 'caches' : 'developer', group, safe: true, unit, sizeBytes, ...extra });
+const personal = (id, group, path, sizeBytes, extra = {}) => ({ ...base, id, name: path.split('/').pop(), path, category: group, group, safe: false, unit: path.split('/').pop(), sizeBytes, reason: 'Your file.', impact: 'Review before removing.', ...extra });
+const candidates = [
+  safe('x1', 'xcode', 'OfficeKit-abc', 9.1 * GB),
+  safe('x2', 'xcode', 'Paystub-def', 5.1 * GB),
+  safe('x3', 'xcode', 'Widget-ghi', 0.4 * GB, { eligible: false, modifiedAt: now - 2 * day, reason: 'Used in the last 7 days.' }),
+  safe('a1', 'app-caches', 'Google Chrome', 4.2 * GB), safe('a2', 'app-caches', 'Slack', 3.1 * GB), safe('a3', 'app-caches', 'Spotify', 2.5 * GB),
+  safe('p1', 'package-caches', 'Homebrew', 2.6 * GB), safe('p2', 'package-caches', 'pip', 1.5 * GB),
+  { ...safe('p3', 'package-caches', 'npm', 0), method: 'tool', path: '/Users/demo/.npm', reason: 'Size not measured.', impact: 'npm clears its own cache; this cannot be put back.' },
+  safe('c1', 'assistant', 'Cursor', 2.1 * GB), safe('c2', 'assistant', 'Gemini', 1.4 * GB),
+  personal('o1', 'downloads', '/Users/demo/Downloads/Xcode_15.xip', 7.4 * GB), personal('o2', 'downloads', '/Users/demo/Downloads/holiday-raw.zip', 4.0 * GB),
+  personal('d1', 'duplicates', '/Users/demo/Movies/Trip.mov', 2.1 * GB, { setId: 'aa11', keep: true, createdAt: now - 400 * day, unit: 'Trip.mov' }),
+  personal('d2', 'duplicates', '/Users/demo/Desktop/Trip.mov', 2.1 * GB, { setId: 'aa11', createdAt: now - 300 * day, unit: 'Trip.mov' }),
+  personal('d3', 'duplicates', '/Users/demo/Downloads/Trip.mov', 2.1 * GB, { setId: 'aa11', createdAt: now - 100 * day, unit: 'Trip.mov' }),
+  personal('s1', 'similar', '/Users/demo/Pictures/IMG_2041.jpg', 4.2e6, { setId: 'bb22', keep: true, best: true, unit: 'IMG_2041.jpg' }),
+  personal('s2', 'similar', '/Users/demo/Pictures/IMG_2042.jpg', 4.1e6, { setId: 'bb22', unit: 'IMG_2041.jpg' }),
+  personal('s3', 'similar', '/Users/demo/Pictures/IMG_2043.jpg', 4.0e6, { setId: 'bb22', unit: 'IMG_2041.jpg' }),
+];
+for (const item of candidates) item.sizeBytes = Math.round(item.sizeBytes);
+const used = [['applications', 108], ['documents', 69], ['media', 89], ['developer', 79], ['caches', 44], ['system', 40], ['other', 22]].map(([id, size]) => ({ id, sizeBytes: size * GB }));
+const volume = { path: '/System/Volumes/Data', capacityBytes: 494 * GB, usedBytes: 451 * GB, availableBytes: 43 * GB, logicalBytes: 451 * GB, categories: [...used, { id: 'unclassified', sizeBytes: 0 }, { id: 'available', sizeBytes: 43 * GB }], logicalCategories: used, unclassifiedUsedBytes: 0, categoryBasis: 'allocated-estimate' };
+const report = { scope: 'system', volumes: [volume], categories: used, logicalBytes: 451 * GB, candidates, coverage: [{ path: '/', state: 'complete', reason: '', inaccessibleCount: null }], complete: true, entriesScanned: 812345, tools: [], mutationSupported: true, limitations: [], largestFiles: [], largestFolders: [] };
+const groups = ids => ids.map(id => ({ id, count: candidates.filter(item => item.group === id).length, sizeBytes: candidates.filter(item => item.group === id && !item.keep).reduce((sum, item) => sum + item.sizeBytes, 0) }));
+const ready = { id: 'scan-1', state: 'ready', progress: 100, entriesScanned: 812345, candidateCount: candidates.length, candidateBytes: 0, report, error: null, startedAt: now - 7300, checkedAt: now - 7200, groups: groups(['xcode', 'app-caches', 'package-caches', 'assistant', 'downloads', 'duplicates', 'similar']) };
+const running = { ...ready, id: 'scan-2', state: 'running', progress: 0, entriesScanned: 120000, report: null, startedAt: now - 83, checkedAt: null, groups: groups(['xcode', 'app-caches']) };
+const colours = ['#7cc0ef', '#f472b6', '#a78bfa'];
+const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${colours[index % 3]}"/><circle cx="${60 + index * 12}" cy="60" r="30" fill="#fff8"/></svg>`;
 
-// The app-wide access banners re-read macOS permission status on every tab change (officekit-setup.js refreshBanners).
-// Those reads are read-only and not storage work, so they are left out; permission requests are kept and would fail the checks.
-const PERMISSION_STATUS_READS=new Set(['dictation_microphone_permission','dictation_accessibility_permission','dictation_screen_recording_permission','calendar_permission_status']);
-const storageCalls=page=>page.evaluate(reads=>window.storageInvocations.filter(call=>!reads.includes(call.command)),[...PERMISSION_STATUS_READS]);
-
-test.beforeEach(async({context,page})=>{
-  await context.route('**/api/**',async route=>{
-    const url=new URL(route.request().url());
-    if(url.pathname==='/api/storage-cleanup-plans'){
-      const body=route.request().postDataJSON();expect(body.scanId).toBe('scan-1');expect(Object.keys(body).sort()).toEqual(['candidateIds','scanId']);
-      const items=report.candidates.filter(item=>body.candidateIds.includes(item.id));
-      await route.fulfill({json:{id:'plan-1',expiresAt:Date.now()/1000+300,items,estimatedBytes:items.reduce((sum,item)=>sum+item.sizeBytes,0),impact:'Files move to Trash; selected tool cleanup is permanent.'}});return;
+async function setup(page, { latest = 'ready' } = {}) {
+  const state = { latest, polls: 0, plans: new Map(), planBodies: [] };
+  await page.context().route('**/api/**', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.pathname === '/api/storage-scans/latest') {
+      if (state.latest === 'none') return route.fulfill({ status: 404, json: { detail: 'No storage check yet.' } });
+      return route.fulfill({ json: ready });
     }
-    const response=await route.fetch({url:`http://127.0.0.1:19873${url.pathname}${url.search}`,headers:{...route.request().headers(),authorization:`Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,origin:'tauri://localhost'}});await route.fulfill({response});
+    if (url.pathname === '/api/storage-scans/scan-2') {
+      if (request.method() === 'DELETE') { state.cancelled = true; return route.fulfill({ status: 204, body: '' }); }
+      state.polls += 1;
+      if (state.cancelled) return route.fulfill({ json: { ...running, state: 'cancelled' } });
+      return route.fulfill({ json: state.finish ? { ...ready, id: 'scan-2', checkedAt: now } : running });
+    }
+    const thumb = url.pathname.match(/^\/api\/storage-scans\/scan-1\/thumbnails\/(s\d)$/);
+    if (thumb) return route.fulfill({ contentType: 'image/svg+xml', body: svg(Number(thumb[1].slice(1))) });
+    if (url.pathname === '/api/storage-cleanup-plans') {
+      const body = request.postDataJSON();
+      expect(Object.keys(body).sort()).toEqual(['candidateIds', 'scanId']);
+      state.planBodies.push(body);
+      const items = candidates.filter(item => body.candidateIds.includes(item.id));
+      const id = `plan-${state.planBodies.length}`; state.plans.set(id, items);
+      return route.fulfill({ json: { id, expiresAt: Date.now() / 1000 + 300, items, estimatedBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0), impact: 'Moves to Trash.' } });
+    }
+    const response = await route.fetch({ url: `${API}${url.pathname}${url.search}`, headers: { ...request.headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, origin: 'tauri://localhost' } });
+    return route.fulfill({ response });
   });
+  await page.exposeFunction('__storageApply', planId => {
+    const items = state.plans.get(planId) || [];
+    return { id: planId, items: items.map(item => ({ id: item.id, status: item.method === 'tool' ? 'cleaned' : 'moved', sizeBytes: item.sizeBytes, message: '' })), movedBytes: 0, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 0, reclaimedBytes: 0 };
+  });
+  await page.exposeFunction('__storageFinish', () => { state.finish = true; });
   await page.goto('/');
-  await page.evaluate(report=>{
-    window.storageInvocations=[];
-    window.__TAURI__={core:{invoke:async(command,args)=>{
-      window.storageInvocations.push({command,args});
-      if(command==='storage_scan_start')return {id:'scan-1',state:'ready',progress:100,entriesScanned:report.entriesScanned,candidateCount:report.candidates.length,candidateBytes:report.candidates.reduce((sum,item)=>sum+item.sizeBytes,0),report,error:null};
-      if(command==='storage_permissions_open')return {state:'opened'};
-      if(command==='storage_cleanup_apply')return {id:'plan-1',items:[{id:'file-1',status:'moved',sizeBytes:4000,message:'Moved to Trash.'},{id:'tool-1',status:'cleaned',sizeBytes:0,message:'Tool completed; size not measured.'}],movedBytes:4000,measuredFreeSpaceChangeBytes:0,trashOccupancyIncreaseBytes:4000,reclaimedBytes:0};
-      throw Error('Unexpected native command.');
-    }}};
-    switchTab('workspace');officekitOpenDirectFileTool('storage');
-  },report);
-});
-
-test('system storage shows proportional categories, individual review and partial outcomes',async({page},testInfo)=>{
-  await expect(page.locator('#storage-scope')).toHaveValue('system');
-  await expect(page.locator('#direct-selections')).toBeHidden();
-  await page.getByRole('button',{name:'Analyse storage',exact:true}).click();
-  await expect(page.locator('#storage-status')).toContainText('Partial analysis');
-  await expect(page.locator('#storage-volumes [role="img"]').first()).toHaveAttribute('aria-label',/Applications 20 KB.*Developer data 10 KB.*Available 30 KB/);
-  await expect(page.locator('#storage-volumes .ok-storage-segment').first()).toHaveCSS('flex-grow','20000');
-  await expect(page.locator('#storage-review')).toBeDisabled();
-  await page.getByText('Largest files · 1 shown',{exact:true}).click();await expect(page.locator('#storage-candidates table').first()).toContainText('holiday.mov');await expect(page.locator('#storage-candidates table').first().locator('input')).toHaveCount(0);
-  await page.getByText('Largest folders · 1 shown',{exact:true}).click();await expect(page.locator('#storage-candidates table').nth(1)).toContainText('Partial scanned descendants');
-  await page.getByText('Largest files · 1 shown',{exact:true}).click();await page.getByText('Largest folders · 1 shown',{exact:true}).click();
-  await page.screenshot({path:testInfo.outputPath('storage-overview.png'),fullPage:true});
-  const nonOverlapping=await page.evaluate(()=>document.getElementById('storage-footer').getBoundingClientRect().top>=document.getElementById('storage-candidates').getBoundingClientRect().bottom);expect(nonOverlapping).toBe(true);
-  await page.locator('#storage-candidates summary').filter({hasText:'Old downloads'}).click();
-  await page.locator('#storage-item-file-1').check();
-  await expect(page.locator('#storage-item-protected-1')).toBeDisabled();
-  await page.locator('#storage-candidates summary').filter({hasText:'Developer data'}).click();
-  await page.locator('#storage-item-tool-1').check();
-  await page.locator('#storage-review').click();
-  await expect(page.getByRole('dialog',{name:'Review selected cleanup'})).toBeVisible();
-  await expect(page.locator('#storage-confirm-items')).toContainText('Permanent cleanup — cannot be undone');
-  await page.screenshot({path:testInfo.outputPath('storage-review.png'),fullPage:true});
-  await page.locator('#storage-confirm-apply').click();
-  await expect(page.locator('#storage-outcomes')).toContainText('Moved to Trash');
-  await expect(page.locator('#storage-outcomes')).toContainText('Cleaned permanently');
-  await expect(page.locator('#app-feedback-toast')).toBeVisible();
-  await expect(page.locator('#app-feedback-toast')).toContainText('Cleanup finished');
-  await expect(page.locator('#storage-review')).toBeDisabled();
-  expect(await storageCalls(page)).toEqual([{command:'storage_scan_start',args:{olderThanDays:90}},{command:'storage_cleanup_apply',args:{planId:'plan-1'}}]);
-  await page.screenshot({path:testInfo.outputPath('storage-result.png'),fullPage:true});
-});
-
-test('summary tiles, explorer and recommendations drive the same selection as the full list',async({page})=>{
-  await page.getByRole('button',{name:'Analyse storage',exact:true}).click();
-  await expect(page.locator('#storage-overview')).toBeVisible();
-  await expect(page.locator('#storage-tile-safe')).toContainText('Safe to remove');
-  await expect(page.locator('#storage-tile-review')).toContainText('Needs review');
-  await expect(page.locator('#storage-tile-review')).toContainText('1 item ·');
-  await expect(page.locator('#storage-tile-unscanned')).toContainText('Not scanned');
-  await expect(page.locator('#storage-tile-free .ok-storage-tile-value small')).toHaveCount(0);
-  const downloads=page.locator('#storage-tile-downloads');
-  await expect(downloads).toHaveClass(/is-review/);
-  await downloads.click();
-  await expect(page.locator('#storage-group-downloads')).toHaveJSProperty('open',true);
-  // A downloads item is never part of Select safe; it is chosen only by hand.
-  await page.locator('#storage-select-safe').click();
-  await expect(page.locator('#storage-rec-file-1')).not.toBeChecked();
-  await page.locator('#storage-rec-file-1').check();
-  await expect(page.locator('#storage-item-file-1')).toBeChecked();
-  await expect(page.locator('#storage-review')).toBeEnabled();
-  await expect(page.locator('#storage-tile-free .ok-storage-tile-value small')).toContainText('+');
-  await page.locator('#storage-explorer-cleanup').click();
-  await expect(page.locator('#storage-explorer-cleanup')).toHaveAttribute('aria-pressed','true');
-  await expect(page.locator('#storage-explorer-map .ok-storage-t').first()).toBeVisible();
-  await page.locator('#storage-item-file-1').uncheck();
-  await expect(page.locator('#storage-rec-file-1')).not.toBeChecked();
-});
-test('overview remains readable in dark theme at narrow width',async({page},testInfo)=>{
-  await page.evaluate(()=>document.documentElement.dataset.theme='dark');
-  await page.locator('#storage-run').click();await expect(page.locator('#storage-volumes')).toContainText('Macintosh HD');
-  await page.screenshot({path:testInfo.outputPath('storage-dark-overview.png'),fullPage:true});
-  await page.setViewportSize({width:390,height:844});
-  const overflow=await page.locator('#storage-system').evaluate(node=>node.scrollWidth>node.clientWidth);expect(overflow).toBe(false);
-  await page.screenshot({path:testInfo.outputPath('storage-dark-narrow.png'),fullPage:true});
-});
-
-test('folder analysis remains available and other file tools restore their controls',async({page})=>{
-  await page.locator('#storage-run').click();await expect(page.locator('#storage-volumes')).toContainText('Macintosh HD');
-  await page.locator('#storage-scope').selectOption('folder');await expect(page.locator('#direct-selections')).toBeVisible();await expect(page.locator('#storage-run')).toBeHidden();
-  for(const id of ['storage-volumes','storage-candidates','storage-footer','storage-coverage','storage-status'])await expect(page.locator(`#${id}`)).toBeHidden();
-  await page.locator('#storage-scope').selectOption('system');await expect(page.locator('#storage-volumes')).toBeVisible();await expect(page.locator('#storage-candidates')).toBeVisible();await expect(page.locator('#storage-footer')).toBeVisible();await expect(page.locator('#storage-outcomes')).toBeHidden();
-  await page.evaluate(()=>officekitOpenDirectFileTool('file_hash'));await expect(page.locator('#storage-system')).toBeHidden();await expect(page.locator('#direct-selections')).toBeVisible();await expect(page.getByRole('group', { name: 'Algorithm' })).toBeVisible();
-});
-
-test('cancelled scans show a terminal cancellation state and never enable cleanup',async({page})=>{
-  let cancelled=false;
-  await page.route('**/api/storage-scans/scan-cancel',async route=>{
-    if(route.request().method()==='DELETE'){cancelled=true;await route.fulfill({json:{id:'scan-cancel',cancellationRequested:true}});}
-    else await route.fulfill({json:{id:'scan-cancel',state:cancelled?'cancelled':'running',progress:0,entriesScanned:42,candidateCount:1,candidateBytes:2048,report:cancelled?report:null,error:null}});
-  });
-  await page.evaluate(()=>{window.__TAURI__.core.invoke=async()=>({id:'scan-cancel',state:'queued',progress:0,entriesScanned:0,candidateCount:0,candidateBytes:0,report:null,error:null});});
-  await page.locator('#storage-run').click();await expect(page.locator('#storage-cancel')).toBeVisible();await page.locator('#storage-cancel').click();
-  await expect(page.locator('#storage-status')).toContainText('Scan cancelled');await expect(page.locator('#storage-run')).toBeEnabled();await expect(page.locator('#storage-footer')).toBeVisible();await expect(page.locator('#storage-review')).toBeDisabled();
-  await page.locator('#storage-candidates summary').filter({hasText:'Old downloads'}).click();await expect(page.locator('#storage-item-file-1')).toBeDisabled();
-});
-
-test('shared report actions copy and download the complete inspection report',async({page})=>{
-  await page.locator('#storage-run').click();await expect(page.locator('#storage-status')).toContainText('Partial analysis');
-  await page.evaluate(()=>{window.officekitCopyResultText=async text=>{window.storageCopiedReport=text;};window.__TAURI__.core.invoke=async(command,args)=>{if(command!=='result_save')throw Error('Unexpected command');window.storageSavedReport=args;return {state:'saved',name:args.suggestedName};};});
-  await page.locator('#storage-candidates').getByRole('button',{name:'Copy report',exact:true}).click();
-  expect(await page.evaluate(()=>JSON.parse(window.storageCopiedReport).largestFiles[0].path)).toBe(report.largestFiles[0].path);
-  await page.locator('#storage-candidates').getByRole('button',{name:'Download',exact:true}).click();await expect(page.locator('#storage-candidates .officekit-result-action-status')).toContainText('Saved');
-  const saved=await page.evaluate(()=>window.storageSavedReport);expect(saved.suggestedName).toBe('storage-report.json');
-  const exported=JSON.parse(Buffer.from(saved.base64Data,'base64').toString('utf8'));expect(exported.largestFolders).toEqual(report.largestFolders);expect(exported.coverage).toEqual(report.coverage);
-  await page.evaluate(()=>{delete window.__TAURI__;});const pending=page.waitForEvent('download');await page.locator('#storage-candidates').getByRole('button',{name:'Download',exact:true}).click();const download=await pending;
-  expect(download.suggestedFilename()).toBe('storage-report.json');expect(JSON.parse(await fs.readFile(await download.path(),'utf8')).largestFiles).toEqual(report.largestFiles);
-});
-
-test('Docker logical usage is separate and permissions open settings without granting access or scanning',async({page})=>{
-  await page.locator('#storage-run').click();await expect(page.locator('#storage-status')).toContainText('Partial analysis');
-  await page.getByText('Docker and programming caches',{exact:true}).click();await expect(page.locator('#storage-docker-usage')).toContainText('Local Volumes');await expect(page.locator('#storage-docker-usage')).toContainText('Unavailable');await expect(page.locator('#storage-docker-usage input, #storage-docker-usage button')).toHaveCount(0);await expect(page.locator('#storage-volumes')).not.toContainText('Local Volumes');
-  await page.getByText('Scan coverage and permissions',{exact:true}).click();await page.getByRole('button',{name:'Review access permissions…',exact:true}).click();await expect(page.locator('#storage-access-status')).toContainText('Full Disk Access settings opened');
-  expect(await storageCalls(page)).toEqual([{command:'storage_scan_start',args:{olderThanDays:90}},{command:'storage_permissions_open',args:undefined}]);
-});
-
-test('cleanup shows in-flight progress feedback inside dialog and via toast',async({page})=>{
-  await page.locator('#storage-run').click();
-  await page.locator('#storage-candidates summary').filter({hasText:'Old downloads'}).click();
-  await page.locator('#storage-item-file-1').check();
-  await page.locator('#storage-review').click();
-  await expect(page.getByRole('dialog',{name:'Review selected cleanup'})).toBeVisible();
-
-  await page.evaluate(()=>{
-    window.__TAURI__.core.invoke=async(command,args)=>{
-      if(command==='storage_cleanup_apply'){
-        await new Promise(r=>setTimeout(r,500));
-        return {id:'plan-1',items:[{id:'file-1',status:'moved',sizeBytes:4000,message:'Moved to Trash.'}],movedBytes:4000,measuredFreeSpaceChangeBytes:0,trashOccupancyIncreaseBytes:4000,reclaimedBytes:0};
-      }
-      throw Error('Unexpected command');
+  await page.evaluate(running => {
+    window.storageCalls = [];
+    let settings = { version: 1, autoCheck: true, frequencyDays: 7, freePercent: 10, safeGb: 10, scope: 'system', olderThanDays: 90, skipFolders: ['/Users/demo/VMs', '/Volumes/Archive'] };
+    const replies = {
+      storage_auto_badge_clear: () => null, storage_settings_get: () => settings, storage_reveal: () => null,
+      storage_settings_set: ({ settings: next }) => (settings = next),
+      storage_skip_folder_add: () => (settings = { ...settings, skipFolders: [...settings.skipFolders, '/Users/demo/Parallels'] }),
+      storage_scan_start: () => running, storage_scan_folder: () => null, storage_trash_empty: () => ({ state: 'emptied' }),
+      storage_cleanup_apply: ({ planId }) => window.__storageApply(planId),
     };
-  });
+    window.__TAURI__ = { core: { invoke: async (command, args) => {
+      if (!replies[command]) return null;
+      window.storageCalls.push({ command, args: args ?? null });
+      return replies[command](args);
+    } } };
+  }, running);
+  return state;
+}
+async function openStorage(page, group = null) {
+  await page.evaluate(group => { switchTab('workspace'); if (group) officekitStorageOpenGroup(group); else officekitOpenDirectFileTool('storage'); }, group);
+}
+// AGENTS.md "Button Limit": counted buttons are .btn buttons; links, row actions and tabs are not counted.
+async function countedButtons(page) {
+  const names = await page.locator('#tab-workspace button.btn:visible, #tab-settings button.btn:visible').evaluateAll(buttons => buttons
+    .filter(button => !button.matches('.link,.ok-text-link,[role="tab"]') && !button.closest('dialog:not([open])'))
+    .map(button => button.textContent.replace(/\s+/g, ' ').trim()));
+  expect(names.length, names.join(', ')).toBeLessThanOrEqual(3);
+  return names;
+}
+async function shot(page, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+}
 
-  await page.locator('#storage-confirm-apply').click();
-  // While cleaning, the dialog shows progress and one Stop button instead of Back and Confirm (2 buttons at most).
-  await expect(page.locator('#storage-confirm-apply')).toBeHidden();
-  await expect(page.locator('#storage-confirm-back')).toBeHidden();
-  await expect(page.locator('#storage-confirm-stop')).toBeVisible();
-  await expect(page.locator('#storage-confirm-status progress')).toBeVisible();
-  await expect(page.locator('#storage-confirm-status')).toContainText('0 / 1 items');
-
-  await expect(page.locator('#storage-outcomes')).toBeVisible();
-  await expect(page.locator('#app-feedback-toast')).toContainText('Cleanup finished');
+test('opens on the last result with the disk bar, the headline and safe groups pre-selected', async ({ page }) => {
+  await setup(page);
+  await openStorage(page);
+  await expect(page.locator('#storage-meta')).toContainText('Checked 2 h ago ·');
+  await expect(page.locator('#storage-check-now')).toHaveText('Check now');
+  await expect(page.locator('#storage-disk')).toContainText('Macintosh HD');
+  await expect(page.locator('#storage-disk')).toContainText('451 GB of 494 GB used');
+  await expect(page.locator('#storage-disk')).toContainText('43 GB free');
+  await expect(page.locator('#storage-disk [role="img"]')).toHaveAttribute('aria-label', /Apps 108 GB; Documents 69 GB; .*; 43 GB free/);
+  await expect(page.locator('#storage-disk .ok-storage-stack i.is-clean')).toHaveCount(2);
+  await expect(page.locator('#storage-headline')).toContainText('can be freed safely, and');
+  await expect(page.locator('#storage-headline')).toContainText('more in your files once you’ve checked them.');
+  for (const id of ['xcode', 'app-caches', 'assistant']) await expect(page.locator(`#storage-select-${id}`)).toBeChecked();
+  // Homebrew and pip move to the Trash and are ticked; npm clears its own cache for good, so it is not.
+  await expect(page.locator('#storage-select-package-caches')).toHaveJSProperty('indeterminate', true);
+  for (const id of ['downloads', 'duplicates', 'similar']) await expect(page.locator(`#storage-select-${id}`)).not.toBeChecked();
+  await expect(page.locator('#storage-groups-safe')).toContainText('Xcode build data');
+  await expect(page.locator('#storage-groups-safe')).toContainText('Google Chrome, Slack, Spotify');
+  await expect(page.locator('#storage-groups-yours')).toContainText('Duplicate files');
+  await expect(page.locator('#storage-groups-yours')).toContainText('one copy of each is always kept');
+  await expect(page.locator('#storage-primary')).toHaveText(/^Move 3\d\.\d GB to Trash$/);
+  expect(await countedButtons(page)).toEqual([await page.locator('#storage-primary').textContent()]);
+  await expect(page.locator('#storage-choose-folder')).toHaveText('Choose a folder…');
+  await expect(page.locator('#storage-choose-folder')).not.toHaveClass(/\bbtn\b(?!-)/);
+  const calls = await page.evaluate(() => window.storageCalls.map(call => call.command));
+  expect(calls).toContain('storage_auto_badge_clear');
+  expect(calls).not.toContain('storage_scan_start');
+  await shot(page, 'storage-results');
 });
 
-test('summary tiles are actions, the bar stays within 3 buttons and large groups draw 25 rows at a time',async({page})=>{
-  await page.evaluate(()=>{
-    const many=Array.from({length:60},(_,index)=>({id:`bulk-${index}`,name:`bulk-${index}.zip`,path:`/Users/demo/Downloads/bulk-${index}.zip`,category:'downloads',sizeBytes:1000+index,modifiedAt:100,createdAt:null,method:'trash',eligible:true,reason:'Not changed in 90 days.',impact:'Review this personal download.'}));
-    const original=window.__TAURI__.core.invoke;
-    window.__TAURI__.core.invoke=async(command,args)=>{const result=await original(command,args);if(command==='storage_scan_start'){result.report={...result.report,candidates:[...result.report.candidates,...many]};result.candidateCount=result.report.candidates.length;}return result;};
-  });
-  await page.locator('#storage-run').click();
-  for(const id of ['free','safe','review','unscanned']){const tile=page.locator(`#storage-tile-${id}`);await expect(tile).toBeVisible();expect(await tile.evaluate(node=>node.tagName)).toBe('BUTTON');}
-  await page.locator('#storage-tile-review').click();
-  await expect(page.locator('#storage-group-downloads')).toHaveJSProperty('open',true);
-  await expect(page.locator('#storage-group-downloads .ok-storage-candidate')).toHaveCount(25);
-  await page.locator('#storage-group-downloads .ok-storage-more').click();
-  await expect(page.locator('#storage-group-downloads .ok-storage-candidate')).toHaveCount(50);
-  // Selecting a group selects every item, drawn or not.
-  await page.locator('#storage-btn-select-all-downloads').click();
-  await expect(page.locator('#storage-selected')).toContainText('items');
-  // Bottom bar: at most 3 visible buttons, one rescan, no duplicate in the page body.
-  const barButtons=await page.locator('#storage-footer button:visible, #storage-run:visible').count();
-  expect(barButtons).toBeLessThanOrEqual(3);
-  await expect(page.locator('#storage-outcomes button.btn:visible, #storage-candidates > .alert button:visible')).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Analyse storage again'})).toHaveCount(0);
+test('Review expands a group in place; recent items start unticked and the button follows the selection', async ({ page }) => {
+  await setup(page);
+  await openStorage(page);
+  const before = await page.locator('#storage-primary').textContent();
+  await page.locator('#storage-review-xcode').click();
+  await expect(page.locator('#storage-review-xcode')).toHaveText('Hide');
+  const rows = page.locator('#storage-groups-safe .ok-storage-row.is-sub');
+  await expect(rows.filter({ hasText: 'OfficeKit-abc' }).locator('input')).toBeChecked();
+  await expect(rows.filter({ hasText: 'Widget-ghi' }).locator('input')).not.toBeChecked();
+  await expect(rows.filter({ hasText: 'Widget-ghi' }).locator('input')).toBeDisabled();
+  await expect(rows.filter({ hasText: 'Widget-ghi' })).toContainText('Used in the last 7 days');
+  await expect(rows.filter({ hasText: 'OfficeKit-abc' }).getByRole('button', { name: 'Show in Finder' })).toBeVisible();
+  await rows.filter({ hasText: 'OfficeKit-abc' }).getByRole('button', { name: 'Show in Finder' }).click();
+  await expect.poll(() => page.evaluate(() => window.storageCalls.find(call => call.command === 'storage_reveal')?.args)).toEqual({ scanId: 'scan-1', candidateId: 'x1' });
+  await rows.filter({ hasText: 'OfficeKit-abc' }).locator('input').uncheck();
+  await expect(page.locator('#storage-select-xcode')).toHaveJSProperty('indeterminate', true);
+  await expect(page.locator('#storage-primary')).not.toHaveText(before);
+  await page.locator('#storage-review-package-caches').click();
+  await expect(page.locator('#storage-groups-safe')).toContainText('npm clears its own cache; this can’t be put back');
+  await countedButtons(page);
+  // The one button stays in the bar, at the bottom edge of the window (there is no footer), while the long result scrolls.
+  const primary = page.locator('#storage-primary');
+  const top = await primary.boundingBox();
+  await page.locator('#app-main').evaluate(main => { main.scrollTop = main.scrollHeight; });
+  const scrolled = await primary.boundingBox();
+  expect(scrolled.y).toBe(top.y);
+  expect(scrolled.y + scrolled.height).toBeLessThanOrEqual(page.viewportSize().height);
+  await page.locator('#app-main').evaluate(main => { main.scrollTop = 0; });
+  await shot(page, 'storage-review');
 });
 
-test('subsection provides select all and deselect all controls',async({page})=>{
-  await page.locator('#storage-run').click();
-  await page.locator('#storage-candidates summary').filter({hasText:'Old downloads'}).click();
-  await expect(page.locator('#storage-group-toolbar-downloads')).toBeVisible();
-  await expect(page.locator('#storage-group-status-downloads')).toContainText('0 / 1 selected');
+test('duplicates keep one copy of every set and similar photos are never pre-selected', async ({ page }) => {
+  await setup(page);
+  await openStorage(page, 'duplicates');
+  await expect(page.locator('#storage-review-duplicates')).toHaveText('Hide');
+  const yours = page.locator('#storage-groups-yours');
+  await expect(yours.locator('.ok-storage-tag', { hasText: 'KEEP' })).toHaveCount(1);
+  await expect(yours.locator('.ok-storage-row.is-sub2').filter({ hasText: '~/Movies/' })).toContainText('KEEP');
+  await page.locator('#storage-select-duplicates').check();
+  await expect(page.locator('#storage-item-d2')).toBeChecked();
+  await expect(page.locator('#storage-item-d3')).toBeChecked();
+  await expect(page.locator('#storage-item-d1')).toHaveCount(0);
+  await page.locator('#storage-keep-rule').selectOption('newest');
+  await expect(yours.locator('.ok-storage-row.is-sub2').filter({ hasText: '~/Downloads/' })).toContainText('KEEP');
+  await expect(page.locator('#storage-item-d3')).toHaveCount(0);
+  await expect(page.locator('#storage-item-d1')).not.toBeChecked();
+  await countedButtons(page);
+  await shot(page, 'storage-duplicates');
 
-  // Test select all via button
-  await page.locator('#storage-btn-select-all-downloads').click();
-  await expect(page.locator('#storage-item-file-1')).toBeChecked();
-  await expect(page.locator('#storage-select-group-downloads')).toBeChecked();
-  await expect(page.locator('#storage-group-status-downloads')).toContainText('1 / 1 selected');
-  await expect(page.locator('#storage-selected')).toContainText('1 items');
-
-  // Test deselect all via button
-  await page.locator('#storage-btn-deselect-all-downloads').click();
-  await expect(page.locator('#storage-item-file-1')).not.toBeChecked();
-  await expect(page.locator('#storage-select-group-downloads')).not.toBeChecked();
-  await expect(page.locator('#storage-group-status-downloads')).toContainText('0 / 1 selected');
-  await expect(page.locator('#storage-selected')).toContainText('0 items');
-
-  // Test select all via group checkbox
-  await page.locator('#storage-select-group-downloads').check();
-  await expect(page.locator('#storage-item-file-1')).toBeChecked();
-  await expect(page.locator('#storage-group-status-downloads')).toContainText('1 / 1 selected');
-  await page.screenshot({path:'.test-artifacts/screenshots/storage-subsection-select-all.png',fullPage:true});
+  await expect(page.locator('#storage-select-similar')).not.toBeChecked();
+  await page.locator('#storage-review-similar').click();
+  const set = page.locator('#storage-similar-set');
+  await expect(set.locator('.ok-storage-photo')).toHaveCount(3);
+  await expect(set.locator('.ok-storage-photo.is-best')).toContainText('BEST');
+  await expect(set.locator('.ok-storage-photo.is-best')).toHaveAttribute('aria-pressed', 'false');
+  await expect(set.locator('.ok-storage-photo.is-selected')).toHaveCount(2);
+  await expect(set.locator('img').first()).toHaveJSProperty('complete', true);
+  await set.locator('.ok-storage-photo.is-selected').first().click();
+  await expect(set.locator('.ok-storage-photo.is-selected')).toHaveCount(1);
+  await countedButtons(page);
+  await shot(page, 'storage-similar');
 });
 
-test('remaining candidates remain selectable after a cleanup batch completes',async({page})=>{
-  await page.locator('#storage-run').click();
-  // Open Developer data and select tool-1
-  await page.locator('#storage-candidates summary').filter({hasText:'Developer data'}).click();
-  await page.locator('#storage-item-tool-1').check();
-  await page.locator('#storage-review').click();
-  await expect(page.getByRole('dialog',{name:'Review selected cleanup'})).toBeVisible();
+test('moving the selection shows the done card, Empty Trash asks first, and Restore is a link', async ({ page }) => {
+  const state = await setup(page);
+  await openStorage(page);
+  await page.locator('#storage-primary').click();
+  await expect(page.locator('#storage-done')).toContainText(/3\d\.\d GB moved to Trash/);
+  expect(state.planBodies).toHaveLength(1);
+  expect(state.planBodies[0].candidateIds.sort()).toEqual(['a1', 'a2', 'a3', 'c1', 'c2', 'p1', 'p2', 'x1', 'x2']);
+  await expect(page.locator('#storage-done')).toContainText('Free space now: 43 GB →');
+  await expect(page.locator('#storage-restore')).toHaveText('Put items back (Restore from Trash)');
+  await expect(page.locator('#storage-primary')).toHaveText('Empty Trash…');
+  expect(await countedButtons(page)).toEqual(['Empty Trash…']);
+  await shot(page, 'storage-done');
+  await page.locator('#storage-primary').click();
+  const dialog = page.getByRole('dialog', { name: 'Empty the Trash?' });
+  await expect(dialog).toContainText('This can’t be undone.');
+  await expect(dialog.locator('button.btn')).toHaveText(['Cancel', 'Empty Trash']);
+  await dialog.getByRole('button', { name: 'Empty Trash', exact: true }).click();
+  await expect(page.locator('#storage-done')).toContainText('Trash emptied');
+  await expect(page.locator('#storage-primary')).toBeHidden();
+  const commands = await page.evaluate(() => window.storageCalls.map(call => call.command));
+  expect(commands.filter(command => command === 'storage_trash_empty')).toHaveLength(1);
+});
 
-  // Apply cleanup for tool-1 only
-  await page.evaluate(()=>{
-    window.__TAURI__.core.invoke=async(command,args)=>{
-      if(command==='storage_cleanup_apply'){
-        return {id:'plan-1',items:[{id:'tool-1',status:'cleaned',sizeBytes:0,message:'Tool completed'}],movedBytes:0,measuredFreeSpaceChangeBytes:0,trashOccupancyIncreaseBytes:0,reclaimedBytes:0};
-      }
-      throw Error('Unexpected command');
-    };
-  });
-  await page.locator('#storage-confirm-apply').click();
-  await expect(page.locator('#storage-outcomes')).toContainText('Cleaned permanently');
+test('a permanent tool-cache clear is confirmed and said on its row', async ({ page }) => {
+  await setup(page);
+  await openStorage(page);
+  await page.locator('#storage-review-package-caches').click();
+  await page.locator('#storage-groups-safe .ok-storage-row.is-sub').filter({ hasText: 'npm cache' }).locator('input').check();
+  await page.locator('#storage-primary').click();
+  const dialog = page.getByRole('dialog', { name: 'Some caches are cleared for good' });
+  await expect(dialog).toContainText('npm clears its own cache');
+  await dialog.getByRole('button', { name: 'Move to Trash', exact: true }).click();
+  await expect(page.locator('#storage-body')).toContainText('Package tools clear their own caches; this can’t be put back');
+});
 
-  // Verify tool-1 is marked cleaned and disabled
-  await expect(page.locator('#storage-item-tool-1')).toBeDisabled();
+test('with no earlier result the check starts on open, streams results, and Stop is a link', async ({ page }) => {
+  const state = await setup(page, { latest: 'none' });
+  await openStorage(page);
+  await expect(page.locator('#storage-meta')).toContainText('Checking… ·');
+  await expect(page.locator('#storage-check-now')).toHaveText('Stop');
+  await expect(page.locator('#storage-body')).toContainText('so far · usually about 2 min');
+  await expect(page.locator('#storage-body')).toContainText('Xcode build data');
+  await expect(page.locator('#storage-primary')).toBeHidden();
+  expect(await countedButtons(page)).toEqual([]);
+  await shot(page, 'storage-checking');
+  // Leaving the page does not stop the check; the result is shown when it is done.
+  await page.evaluate(() => switchTab('home'));
+  await page.evaluate(() => window.__storageFinish());
+  await openStorage(page);
+  await expect(page.locator('#storage-headline')).toContainText('can be freed safely', { timeout: 10000 });
+  expect(state.polls).toBeGreaterThan(1);
+  const commands = await page.evaluate(() => window.storageCalls.map(call => call.command));
+  expect(commands.filter(command => command === 'storage_scan_start')).toHaveLength(1);
+});
 
-  // Verify Old downloads candidates REMAIN selectable!
-  await page.locator('#storage-candidates summary').filter({hasText:'Old downloads'}).click();
-  await expect(page.locator('#storage-item-file-1')).toBeEnabled();
-  await page.locator('#storage-item-file-1').check();
-  await expect(page.locator('#storage-item-file-1')).toBeChecked();
-  await expect(page.locator('#storage-review')).toBeEnabled();
+test('Stop cancels a running check without changing anything', async ({ page }) => {
+  const state = await setup(page, { latest: 'none' });
+  await openStorage(page);
+  await expect(page.locator('#storage-check-now')).toHaveText('Stop');
+  await page.locator('#storage-check-now').click();
+  await expect(page.locator('#storage-body')).toContainText('Check stopped. Nothing was changed.');
+  expect(state.cancelled).toBe(true);
+});
 
-  // Verify footer reanalyse button is present and enabled
-  await expect(page.locator('#storage-footer-reanalyse')).toBeVisible();
-  await expect(page.locator('#storage-footer-reanalyse')).toBeEnabled();
+test('old duplicate and similar-image links open the storage results on their group', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => selectSearchTool('dup_finder'));
+  await expect(page.locator('#storage-system')).toBeVisible();
+  await expect(page.locator('#storage-review-duplicates')).toHaveText('Hide');
+  await page.evaluate(() => selectSearchTool('similar_images'));
+  await expect(page.locator('#storage-similar-set')).toBeVisible();
+  const names = await page.evaluate(() => fetch(officekitApiUrl('/api/tools')).then(response => response.json()).then(tools => tools.filter(tool => ['dup_finder', 'similar_images'].includes(tool.id)).map(tool => tool.name)).catch(() => null));
+  if (names) expect(names.sort()).toEqual(['Find duplicate files', 'Find similar photos']);
+});
+
+test('Settings › Storage saves each change and lists folders to skip with links only', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => { window.officekitOpenSettings('storage'); return window.officekitStorageSettings.load(); });
+  await expect(page.locator('#settings-nav [data-settings-category="storage"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-settings-pane="storage"]')).toBeVisible();
+  const section = page.locator('#storage-settings');
+  await expect(section.locator('#storage-auto-check')).toBeChecked();
+  await expect(section.locator('#storage-frequency')).toHaveValue('7');
+  await expect(section.locator('#storage-free-percent')).toHaveValue('10');
+  await expect(section.locator('#storage-safe-gb')).toHaveValue('10');
+  await expect(section.locator('#storage-scope')).toHaveValue('system');
+  await expect(section.locator('#storage-older-than')).toHaveValue('90');
+  await expect(section.locator('#storage-skip-row')).toContainText('2 folders');
+  await expect(section.locator('button.btn:not(.link):not(.ok-text-link)')).toHaveCount(0);
+  await section.locator('#storage-frequency').selectOption('30');
+  await expect(section.locator('#storage-settings-status')).toHaveText('Saved.');
+  await section.locator('#storage-auto-check').uncheck();
+  await expect(section.locator('#storage-frequency')).toBeDisabled();
+  await section.locator('#storage-auto-check').check();
+  await section.locator('#storage-skip-edit').click();
+  await expect(section.locator('#storage-skip-list')).toContainText('/Volumes/Archive');
+  await section.locator('#storage-skip-add').click();
+  await expect(section.locator('#storage-skip-list')).toContainText('/Users/demo/Parallels');
+  await section.locator('#storage-skip-list li', { hasText: '/Volumes/Archive' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(section.locator('#storage-skip-list')).not.toContainText('/Volumes/Archive');
+  const saved = await page.evaluate(() => window.storageCalls.filter(call => call.command === 'storage_settings_set').map(call => call.args.settings));
+  expect(saved.at(-1)).toMatchObject({ autoCheck: true, frequencyDays: 30, skipFolders: ['/Users/demo/VMs', '/Users/demo/Parallels'] });
+  await section.scrollIntoViewIfNeeded();
+  if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/storage-settings.png` }); }
+});
+
+test('there is no sidebar badge any more: the app has no sidebar (UI item 16)', async ({ page }) => {
+  await setup(page);
+  await expect(page.locator('#app-sidebar, #sidebar-storage')).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.officekitStorageBadge)).toBe('undefined');
 });

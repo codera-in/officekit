@@ -24,13 +24,13 @@ const destinationRecords = [
 function loadSelector() {
   assert.ok(destinations, 'exact stable-ID destination map exists');
   assert.ok(selector, 'search selection handler exists');
-  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], ergonomicsKinds: [], invoiceViews: [], closes: 0 };
+  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], settingsRows: [], invoiceViews: [], closes: 0 };
   const context = {
     Object,
     officekitReleaseProfile: { profile: 'development', tool_ids: [] }, // Unit tests exercise routed tools after startup verification.
     officekitReleaseAllowsTool: () => true, // Full development profile; beta is tested separately.
     officekitIsPrivateBeta: () => false,
-    window: { __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, OfficeKitErgonomics: { open: kind => calls.ergonomicsKinds.push(kind) }, OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
+    window: { __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, officekitOpenSettings: (category, row) => calls.settingsRows.push([category, row]), OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
     OFFICEKIT_TOOL_DESTINATIONS: undefined,
     closeGlobalSearchModal: () => { calls.closes += 1; },
     switchTab: (tab) => calls.tabs.push(tab),
@@ -112,22 +112,28 @@ test('scientific and unit converter searches open their exact calculator panels'
   }
 });
 
-test('URL encode and decode searches open the local URI-component workbench', () => {
-  assert.match(html, /url_codec: \{ tab: 'converter', converterMode: 'url_codec', focusId: 'url-codec-input' \}/);
+test('URL encode and decode searches open the live two-field URL view', () => {
+  assert.match(html, /url_codec: \{ tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' \}/);
   assert.match(html, /setConverterMode\(destination\.converterMode\)/);
 });
 
-test('each developer catalogue destination selects its actual operation', () => {
-  for (const [id, operation] of [['devtools_format', 'format_json'], ['jwt_inspector', 'decode_jwt'], ['crypto_hashes', 'hashes']]) {
+test('each developer catalogue destination opens its live view or its actual operation', () => {
+  for (const [id, mode, focusId] of [['devtools_format', 'json_formatter', 'devlive-json-input'], ['jwt_inspector', 'jwt_inspector', 'devlive-jwt-input'], ['url_codec', 'url_codec', 'devlive-url-plain'], ['data_converter', 'data_convert', 'devlive-data-input']]) {
     const { context, calls } = loadSelector();
     assert.equal(context.selectSearchTool(id), true);
-    assert.deepEqual(calls.developerOperations, [operation]);
-    assert.equal(calls.developerUpdates, 1);
+    assert.deepEqual(calls.tabs, ['converter']);
+    assert.deepEqual(calls.converterModes, [mode]);
+    assert.deepEqual(calls.developerOperations, [], `${id} no longer picks a Developer utilities operation`);
+    assert.equal(calls.focused.at(-1), focusId);
   }
+  const { context, calls } = loadSelector();
+  assert.equal(context.selectSearchTool('crypto_hashes'), true);
+  assert.deepEqual(calls.developerOperations, ['hashes']);
+  assert.equal(calls.developerUpdates, 1);
 });
 
 test('voice transcription and meeting notes searches open their separate audio views', () => {
-  for (const [toolId, view] of [['voice_transcription', 'voice'], ['meeting_notes', 'meeting'], ['speech_coach', 'voice']]) {
+  for (const [toolId, view] of [['voice_transcription', 'voice'], ['meeting_notes', 'meeting'], ['speech_coach', 'coach']]) {
     const { context, calls } = loadSelector();
     assert.equal(context.selectSearchTool(toolId), true);
     assert.deepEqual(calls.tabs, ['dictate']);
@@ -142,30 +148,27 @@ test('business calculator searches open their exact calculator forms', () => {
   }
 });
 
-test('converter search selects the relevant accepted file formats and focuses file selection', () => {
+test('spreadsheet and data search opens the live data converter, not the generic file picker', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('data_converter'), true);
   assert.deepEqual(calls.tabs, ['converter']);
-  assert.deepEqual(calls.focused, ['generic-file-select-button']);
-  assert.match(calls.accepted, /\.csv/);
-  assert.match(calls.accepted, /\.xlsx/);
-  assert.doesNotMatch(calls.accepted, /\.jpg/);
+  assert.deepEqual(calls.converterModes, ['data_convert']);
+  assert.deepEqual(calls.focused, ['devlive-data-input']);
+  assert.equal(calls.accepted, null);
 });
 
-test('image metadata search opens the shared media cleanup operation', () => {
+test('image metadata search opens Resize, convert & compress with only its step (UI item 20)', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('image_exif_strip'), true);
-  assert.deepEqual(calls.tabs, ['converter']);
-  assert.deepEqual(calls.converterModes, ['media_toolkit']);
-  assert.deepEqual(calls.mediaOperations, ['image-strip-metadata']);
+  assert.deepEqual(calls.tabs, ['image-batch']);
+  assert.deepEqual(calls.converterModes, []);
 });
 
-test('image resize search opens the shared media resize operation', () => {
+test('image resize search opens Resize, convert & compress with only its step (UI item 20)', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('image_resize'), true);
-  assert.deepEqual(calls.tabs, ['converter']);
-  assert.deepEqual(calls.converterModes, ['media_toolkit']);
-  assert.deepEqual(calls.mediaOperations, ['image-resize']);
+  assert.deepEqual(calls.tabs, ['image-batch']);
+  assert.deepEqual(calls.converterModes, []);
 });
 
 test('private beta keeps existing image and PDF destinations on their currently released routes', () => {
@@ -223,7 +226,7 @@ test('every tool in the searchable registry opens its mapped screen and operatio
     if (options.converterMode) assert.deepEqual(calls.converterModes, [options.converterMode], toolId);
     if (options.pdfTool) assert.deepEqual(calls.pdfTools, [{ tool: options.pdfTool, focus: false }], toolId);
     if (options.fileTool) assert.deepEqual(calls.fileTools, [options.fileTool], toolId);
-    if (options.ergonomicsKind) assert.deepEqual(calls.ergonomicsKinds, [options.ergonomicsKind], toolId);
+    if (options.settingsRow) assert.deepEqual(calls.settingsRows, [[options.settingsCategory, options.settingsRow]], toolId);
     if (options.focusId) assert.deepEqual(calls.focused, [options.focusId], toolId);
   }
 });
@@ -261,7 +264,7 @@ test('PDF to CSV and XLSX search results offer statement extraction and general 
 });
 
 test('global search renders every PDF-to destination returned by the shared catalogue', () => {
-  const renderResults = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   assert.ok(renderResults, 'the shared search-result renderer exists');
   const container = {
     className: '',
@@ -399,8 +402,8 @@ test('reopening title-bar search reapplies the query already in its input', asyn
 
 test('global search exposes retry after catalog failures and recovers with normal result styling', async () => {
   const openModal = html.match(/async function openGlobalSearchModal\(\) \{[\s\S]*?\n        \}/)?.[0];
-  const unavailable = html.match(/function renderSearchUnavailable\(retrySearch = \(\) => openGlobalSearchModal\(\)\) \{[\s\S]*?\n        \}/)?.[0];
-  const renderResults = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const unavailable = html.match(/function renderSearchUnavailable\(retrySearch = \(\) => openGlobalSearchModal\(\)[^)]*\) \{[\s\S]*?\n        \}/)?.[0];
+  const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   const filterSource = html.match(/async function filterGlobalTools\(\) \{[\s\S]*?\n        \}(?=\n\n        function renderSearchUnavailable)/)?.[0];
   assert.ok(openModal, 'global search modal loader exists');
   assert.ok(unavailable, 'the shared unavailable state exists');
@@ -459,12 +462,12 @@ test('global search exposes retry after catalog failures and recovers with norma
   assert.match(container.className, /max-h-96 overflow-y-auto/);
 });
 
-test('network diagnostic searches open the shared workbench and focus the exact task', () => {
+test('network diagnostic searches open the one Network diagnostics page and focus the exact task', () => {
   const { context, calls } = loadSelector();
   for (const [id, focusId] of [
-    ['network_dns', 'network-dns-hostname'],
-    ['network_ping', 'network-ping-target'],
-    ['network_interfaces', 'network-interfaces-run'],
+    ['network_dns', 'network-host-input'],
+    ['network_ping', 'network-host-input'],
+    ['network_interfaces', 'network-tab-mac'],
   ]) {
     assert.equal(context.selectSearchTool(id), true);
     assert.equal(calls.tabs.at(-1), 'network');
@@ -472,15 +475,11 @@ test('network diagnostic searches open the shared workbench and focus the exact 
   }
 });
 
-test('system summary and resource searches open their exact manual actions', () => {
+test('System Information and CPU & Memory Overview searches both open the System overview', () => {
   const { context, calls } = loadSelector();
-  for (const [id, focusId] of [
-    ['system_info', 'system-refresh'],
-    ['system_resources', 'system-refresh'],
-  ]) {
+  for (const id of ['system_info', 'system_resources']) {
     assert.equal(context.selectSearchTool(id), true);
     assert.equal(calls.tabs.at(-1), 'system');
-    assert.equal(calls.focused.at(-1), focusId);
   }
 });
 
@@ -510,7 +509,7 @@ test('title-bar Quick Search and query input have direct listeners independent o
 });
 
 test('zero-result Quick Search opens a prefilled local feature request draft', () => {
-  const renderResults = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   const openSupport = html.match(/function openSupportModal\(\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(renderResults);
   assert.ok(openSupport);

@@ -1,0 +1,38 @@
+/* Resize, convert & compress (UI item 20). Built on the shared ok-devlive page shell and the ok-ft drop zone. */
+.ok-ib { display: flex; flex-direction: column; min-height: 100%; }
+.ok-ib-body { flex: 1; }
+.ok-ib-layout { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) minmax(260px, 330px); gap: 14px; align-items: start; }
+.ok-ib-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 330px); gap: 14px; align-items: start; }
+.ok-ib-side { display: grid; gap: 8px; min-width: 0; }
+.ok-ib-list { max-height: 52vh; }
+.ok-ib-count { margin: 0; color: var(--ok-muted); font-size: 13px; font-weight: 600; }
+.ok-ib-more { margin: 0; color: var(--ok-muted); font-size: 13px; }
+.ok-ib-center { display: grid; gap: 8px; min-width: 0; }
+.ok-ib-name { margin: 0; color: var(--ok-muted); font-size: 14px; overflow-wrap: anywhere; }
+.ok-ib-name strong { color: var(--ok-text); }
+.ok-ib-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.ok-ib-figure { position: relative; display: grid; place-items: center; min-height: 220px; margin: 0; padding: 6px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface-glass); }
+.ok-ib-figure img { display: block; max-width: 100%; max-height: 48vh; border-radius: 6px; object-fit: contain; }
+.ok-ib-figure figcaption { position: absolute; left: 10px; bottom: 10px; padding: 2px 8px; border-radius: 6px; background: var(--ok-surface-raised); color: var(--ok-text); font-size: 12px; font-weight: 600; }
+.ok-ib-steps { display: grid; gap: 8px; min-width: 0; }
+.ok-ib-steps-title { margin: 0; color: var(--ok-muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.ok-ib-step { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface-raised); }
+.ok-ib-step-head { display: flex; align-items: center; gap: 8px; }
+.ok-ib-step-head .ok-row-action { margin-left: auto; visibility: visible; }
+.ok-ib-step-icon { color: var(--ok-accent); }
+.ok-ib-step-body { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 12px; color: var(--ok-muted); font-size: 13px; }
+.ok-ib-field { display: grid; gap: 3px; color: var(--ok-muted); font-size: 12px; }
+.ok-ib-field select, .ok-ib-field input, .ok-ib-add select { min-height: 32px; padding: 3px 8px; border: 1px solid var(--ok-control-line); border-radius: 8px; background: var(--ok-surface-raised); color: var(--ok-text); font: inherit; font-size: 13px; }
+.ok-ib-field input[type="number"] { width: 84px; }
+.ok-ib-field input[type="color"] { width: 48px; padding: 2px; }
+.ok-ib-note { align-self: center; }
+.ok-ib-add { display: block; padding: 8px; border: 1px dashed var(--ok-line); border-radius: 10px; }
+.ok-ib-add select { width: 100%; border-style: dashed; color: var(--ok-accent); }
+#image-batch-status[data-tone="bad"] { color: var(--ok-error); }
+.ok-ft-swatches { display: inline-flex; gap: 6px; vertical-align: middle; }
+.ok-ft-swatches i { display: inline-block; width: 28px; height: 18px; border: 1px solid var(--ok-line); border-radius: 5px; }
+@media (max-width: 1180px) {
+  .ok-ib-layout, .ok-ib-start { grid-template-columns: minmax(0, 1fr); }
+  .ok-ib-list { max-height: 160px; }
+  .ok-ib-pair { grid-template-columns: minmax(0, 1fr); }
+}

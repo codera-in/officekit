@@ -5,160 +5,160 @@ import test from 'node:test';
 import vm from './helpers/vm.mjs';
 import { fileURLToPath } from 'node:url';
 
+// Item 12 (approved mock system-overview, 2026-12-04): one System overview that loads on open.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'assets/officekit-system-overview.js'), 'utf8');
 const registry = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
-const mock = fs.readFileSync(path.join(root, 'design/mocks/system-overview-workbench.html'), 'utf8');
+const buildAssets = fs.readFileSync(path.join(root, 'scripts/build-ui-assets.mjs'), 'utf8');
 
-function extract(source, pattern, name) {
-  const match = source.match(pattern);
-  assert.ok(match?.[0], `${name} is present`);
-  return match[0];
+function loadModel() {
+  const context = { Math, Number, String, Array, Object, JSON, Error, Promise, RegExp };
+  vm.runInNewContext(source, context);
+  return context.OfficeKitSystemOverview;
 }
 
-const exact = extract(html, /function officekitSystemExactKeys\([\s\S]*?\n        \}/, 'exact system response key validator');
-const finite = extract(html, /function officekitNetworkFinite\([\s\S]*?\n        \}/, 'finite numeric validator');
-const apiUrl = extract(html, /function officekitApiUrl\(path, currentLocation = window\.location\) \{[\s\S]*?\n        \}/, 'API URL helper');
-const infoValidator = extract(html, /function officekitValidateSystemInfo\([\s\S]*?\n        \}/, 'redacted system report validator');
-const resourceValidator = extract(html, /function officekitValidateSystemResources\([\s\S]*?\n        \}/, 'resource metrics validator');
-const formatGb = extract(html, /function officekitFormatGb\([\s\S]*?\n        \}/, 'gigabyte formatter');
-const recommender = extract(html, /function officekitSystemRecommendations\([\s\S]*?\n        \}/, 'system recommendation rules');
-const loader = extract(html, /async function officekitLoadSystemData\([\s\S]*?\n        \}/, 'system API client');
-const binder = extract(html, /function officekitBindSystemWorkbench\([\s\S]*?\n        \}/, 'system workbench actions');
-
+const GIB = 1024 ** 3;
+// Values built inside the vm context come from another realm; compare their plain JSON shape.
+const plain = value => JSON.parse(JSON.stringify(value));
 const info = {
-  os_name: 'macOS', os_version: '15.5', architecture: 'arm64', logical_cpu_count: 8, physical_cpu_count: 4,
-  memory_total_bytes: 16 * 1024 ** 3, memory_total_gb: 16,
-  privacy_notice: 'Contains macOS version, architecture, CPU core counts and memory capacity only. Device identifiers and host/account names are excluded.',
-  report_text: 'Operating system: macOS 15.5\nArchitecture: arm64\nCPU cores: 4 physical, 8 logical\nMemory: 16 GB',
+  os_name: 'macOS', os_version: '15.5', architecture: 'arm64', model_name: 'MacBook Pro (16-inch, 2021)',
+  logical_cpu_count: 10, physical_cpu_count: 10, memory_total_bytes: 32 * GIB, memory_total_gb: 32,
 };
-const resources = {
-  cpu_count: 8, cpu_percent: 12.5, cpu_sample_interval_seconds: 0.1, total_ram_gb: 16, available_ram_gb: 6,
-  memory_total_bytes: 16 * 1024 ** 3, memory_available_bytes: 6 * 1024 ** 3, memory_used_estimate_bytes: 10 * 1024 ** 3,
-  memory_percent: 62.5, optimal_workers: 6, cached: false, sample_age_ms: 0,
+const metrics = {
+  cpu_percent: 31.4, memory_percent: 85, load_average: [35.31, 20, 10], uptime_seconds: 3 * 86400 + 4 * 3600 + 59,
+  memory: { total_bytes: 32 * GIB, used_bytes: Math.round(27.3 * GIB) }, memory_pressure: 'normal',
+  swap: { used_bytes: Math.round(1.4 * GIB), total_bytes: 2 * GIB, percent: 70 },
+  disk: { used_bytes: 451e9, total_bytes: 494e9 },
+  cpu_topology: { model: 'Apple M1 Max', performance_cores: 8, efficiency_cores: 2 }, gpu: { core_count: 24 },
+  battery: { percent: 84.4, power_source: 'ac', state: 'charged', cycle_count: 312, health_percent: 92 },
 };
 
-function load(fetch = async () => ({ ok: true, json: async () => ({}) })) {
-  const read = async response => {
-    if (response.ok) return response.json();
-    const body = await response.json();
-    throw new Error(typeof body.detail === 'string' ? body.detail : `OfficeKit request failed (${response.status})`);
-  };
-  const context = { Object, Number, Array, Math, JSON, Error, URL, window: { location: { protocol: 'tauri:', hostname: 'localhost' } }, fetch };
-  vm.runInNewContext(`${apiUrl}\n${finite}\n${exact}\nconst officekitReadApiResponse = ${read.toString()};\n${infoValidator}\n${resourceValidator}\n${loader}\nglobalThis.validateInfo = officekitValidateSystemInfo; globalThis.validateResources = officekitValidateSystemResources; globalThis.load = officekitLoadSystemData;`, context);
-  return context;
-}
-
-test('system overview mock is responsive, local-only and distinguishes both tasks', () => {
-  for (const phrase of ['API only', 'System overview', 'Refresh metrics', 'Redacted system report', 'does not monitor continuously', 'identifiers are excluded']) assert.match(mock, new RegExp(phrase, 'i'));
-  assert.match(mock, /@media\(max-width:620px\)/);
-  assert.doesNotMatch(mock, /fetch\s*\(|XMLHttpRequest|https?:\/\//);
+test('the four tiles read like the mock: CPU, "N of M GB" memory, free disk and battery', () => {
+  const model = loadModel();
+  const tiles = model.buildTiles(metrics, 38.4);
+  assert.equal(tiles.cpu.value, '31%');
+  assert.equal(tiles.cpu.detail, '38 °C · load 35.3');
+  assert.equal(tiles.memory.value, '27.3');
+  assert.equal(tiles.memory.unit, 'of 32 GB');
+  assert.equal(tiles.memory.detail, 'Normal pressure · swap 1.4 GB');
+  assert.equal(tiles.memory.tone, 'ok');
+  assert.equal(tiles.disk.value, '43');
+  assert.equal(tiles.disk.unit, 'GB free');
+  assert.equal(tiles.disk.detail, '91% full');
+  assert.equal(tiles.disk.tone, 'warn');
+  assert.equal(tiles.battery.value, '84%');
+  assert.equal(tiles.battery.detail, 'On power · health 92% · 312 cycles');
+  // No temperature sensor: the detail shows load only.
+  assert.equal(model.buildTiles(metrics, null).cpu.detail, 'load 35.3');
+  assert.equal(model.buildTiles({ ...metrics, memory_pressure: 'critical' }).memory.tone, 'bad');
 });
 
-test('system tools are searchable and route to their dedicated actions', () => {
-  const destinations = extract(html, /const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{[\s\S]*?\n        \}\);/, 'stable destinations');
-  for (const [id, route] of [
-    ['system_info', "system_info: { tab: 'system', focusId: 'system-refresh' }"],
-    ['system_resources', "system_resources: { tab: 'system', focusId: 'system-refresh' }"],
-  ]) {
-    assert.ok(registry.includes(`"id": "${id}"`));
-    assert.ok(destinations.includes(route));
-  }
-  assert.match(html, /id="tab-system"/);
-  assert.match(html, /id="system-info-run"/);
-  assert.match(html, /id="system-resources-run"/);
-  assert.match(html, /id="system-recommendations-run"/);
-  assert.match(html, /role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"><\/p>\s*<div id="system-recommendations-result"/);
+test('the battery tile is hidden without a battery', () => {
+  const model = loadModel();
+  assert.equal(model.buildTiles({ ...metrics, battery: null }).battery, null);
+  assert.equal(model.buildTiles({ ...metrics, battery: { percent: null, state: 'unknown' } }).battery, null);
+  assert.equal(model.buildTiles({ ...metrics, battery: { percent: 10, state: 'discharging', power_source: 'battery' } }).battery.tone, 'warn');
+  assert.equal(model.buildTiles({ ...metrics, battery: { percent: 50, state: 'charging', power_source: 'ac' } }).battery.detail, 'Charging');
 });
 
-test('system API client uses exact local GET routes and validates full payloads', async () => {
-  const calls = [];
-  const c = load(async url => {
-    calls.push(url);
-    return { ok: true, json: async () => url.endsWith('/info') ? info : resources };
+test('suggestion rules: disk over 90% links to Storage, an app over a quarter of memory is named, ticks come last', () => {
+  const model = loadModel();
+  const chrome = { name: 'Google Chrome', memory_bytes: Math.round(8.3 * GIB), process_count: 91 };
+  const items = model.buildSuggestions({ info, metrics, topMemoryApp: chrome });
+  assert.deepEqual(plain(items.map(item => [item.id, item.tone])), [
+    ['disk', 'warn'], ['app-memory', 'warn'], ['dictation', 'ok'], ['compatibility', 'ok'],
+  ]);
+  assert.equal(items[0].title, 'Disk is 91% full');
+  assert.deepEqual(plain({ ...items[0].link }), { label: 'Review in Storage', tool: 'storage_analyzer' });
+  assert.equal(items[1].title, 'Google Chrome is using 8.3 GB of memory');
+  assert.match(items[1].detail, /^91 processes\. /);
+  assert.equal(items[2].detail, 'Apple M1 Max runs every speech model offline.');
+  assert.equal(items[3].detail, 'macOS 15.5 · Apple silicon');
+
+  // Exactly at the thresholds nothing is flagged.
+  const calm = model.buildSuggestions({
+    info,
+    metrics: { ...metrics, disk: { used_bytes: 90, total_bytes: 100 } },
+    topMemoryApp: { name: 'Mail', memory_bytes: 8 * GIB, process_count: 1 },
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(await c.load('info'))), info);
-  assert.deepEqual(JSON.parse(JSON.stringify(await c.load('resources'))), resources);
-  assert.deepEqual(calls, ['http://127.0.0.1:8000/api/system/info', 'http://127.0.0.1:8000/api/system/resources']);
-  await assert.rejects(c.load('unknown'), /supported system report/);
-  const malformed = load(async () => ({ ok: true, json: async () => ({ ...info, hostname: 'private-host' }) }));
-  await assert.rejects(malformed.load('info'), /incomplete or inconsistent/);
-  const unsupported = load(async () => ({ ok: false, status: 501, json: async () => ({ detail: 'System information is not supported on this platform.' }) }));
-  await assert.rejects(unsupported.load('info'), /not supported on this platform/);
+  assert.deepEqual(plain(calm.map(item => item.tone)), ['ok', 'ok', 'ok', 'ok']);
+  assert.equal(calm[0].title, 'Disk has room');
+  assert.equal(calm[1].title, 'No app is using more than a quarter of memory');
+  assert.equal(model.DISK_FULL_PERCENT, 90);
+  assert.equal(model.APP_MEMORY_SHARE, 0.25);
+
+  const older = model.buildSuggestions({ info: { ...info, os_version: '14.4' }, metrics: {} });
+  assert.deepEqual(plain(older.map(item => [item.id, item.tone])), [['dictation', 'warn'], ['compatibility', 'ok']]);
+  const intel = model.buildSuggestions({ info: { ...info, os_version: '13.6', architecture: 'x86_64' }, metrics: {} });
+  assert.equal(intel.find(item => item.id === 'compatibility').tone, 'warn');
+  assert.match(intel.find(item => item.id === 'compatibility').detail, /macOS 14 or later on Apple silicon/);
 });
 
-test('system validators reject identifiers, inconsistent report text, impossible CPU and memory data', () => {
-  const c = load();
-  assert.equal(c.validateInfo(info), true);
-  assert.equal(c.validateInfo({ ...info, hostname: 'private-host' }), false);
-  assert.equal(c.validateInfo({ ...info, report_text: `${info.report_text}\nSerial: secret` }), false);
-  assert.equal(c.validateInfo({ ...info, physical_cpu_count: 9 }), false);
-  assert.equal(c.validateInfo({ ...info, memory_total_gb: 15 }), false);
-  assert.equal(c.validateResources(resources), true);
-  assert.equal(c.validateResources({ ...resources, memory_used_estimate_bytes: 1 }), false);
-  assert.equal(c.validateResources({ ...resources, memory_percent: 100 }), false);
-  assert.equal(c.validateResources({ ...resources, cpu_percent: 101 }), false);
-  assert.equal(c.validateResources({ ...resources, optimal_workers: 33 }), false);
-  assert.equal(c.validateResources({ ...resources, extra: 'device id' }), false);
+test('This Mac lists model, chip, memory, storage, macOS and uptime, and nothing that identifies the owner', () => {
+  const model = loadModel();
+  const rows = model.thisMacRows(info, metrics);
+  assert.deepEqual(plain(rows.map(row => [...row])), [
+    ['Model', 'MacBook Pro (16-inch, 2021)'],
+    ['Chip', 'Apple M1 Max · 10 CPU · 24 GPU cores'],
+    ['Memory', '32 GB'],
+    ['Storage', '494 GB · 43 GB free'],
+    ['macOS', '15.5'],
+    ['Up for', '3 days 4 h'],
+  ]);
+  assert.deepEqual(plain(model.thisMacRows({ ...info, model_name: null }, {}).map(row => row[0])), ['Chip', 'Memory', 'macOS']);
+  assert.equal(model.formatUptime(59 * 60), '59 min');
+  assert.equal(model.formatUptime(86400), '1 day 0 h');
+  assert.equal(model.formatDisk(1.25e12), '1.3 TB');
+  assert.equal(model.formatMemory(982 * 1024 ** 2), '982 MB');
 });
 
-test('system recommendations distinguish app compatibility, dictation requirements and performance limits', () => {
-  const context = { Math };
-  vm.runInNewContext(`${formatGb}\n${recommender}\nglobalThis.recommend = officekitSystemRecommendations;`, context);
-  const current = context.recommend(info, resources);
-  assert.equal(current.compatible, true);
-  assert.match(current.dictation, /Qwen3/);
-  assert.match(current.performance, /not a benchmark/i);
-  assert.match(current.limit, /cannot predict its speed/i);
-  const older = context.recommend({ ...info, os_version: '14.4', architecture: 'arm64' }, resources);
-  assert.equal(older.compatible, true);
-  assert.match(older.dictation, /Qwen3 needs macOS 15 or later/);
-  const unsupported = context.recommend({ ...info, os_version: '13.6', architecture: 'x86_64' }, resources);
-  assert.equal(unsupported.compatible, false);
-  assert.match(unsupported.compatibility, /requires macOS 14 or later and Apple silicon/);
-  assert.match(unsupported.dictation, /require Apple silicon/);
+test('Copy summary holds This Mac and the four tile values only', () => {
+  const model = loadModel();
+  const text = model.summaryText(model.thisMacRows(info, metrics), model.buildTiles(metrics, null));
+  assert.equal(text, [
+    'This Mac',
+    'Model: MacBook Pro (16-inch, 2021)',
+    'Chip: Apple M1 Max · 10 CPU · 24 GPU cores',
+    'Memory: 32 GB',
+    'Storage: 494 GB · 43 GB free',
+    'macOS: 15.5',
+    'Up for: 3 days 4 h',
+    '',
+    'CPU: 31% · load 35.3',
+    'Memory: 27.3 of 32 GB · Normal pressure · swap 1.4 GB',
+    'Disk: 43 GB free · 91% full',
+    'Battery: 84% · On power · health 92% · 312 cycles',
+  ].join('\n'));
+  assert.doesNotMatch(model.summaryText(model.thisMacRows(info, metrics), model.buildTiles({ ...metrics, battery: null })), /Battery/);
 });
 
-test('System screen loads only on click, renders reconciled values and gives safe clipboard feedback', async () => {
-  const elements = new Map();
-  const document = { querySelectorAll() { return []; }, getElementById(id) {
-    if (!elements.has(id)) elements.set(id, { listeners: {}, addEventListener(name, listener) { this.listeners[name] = listener; }, setAttribute(name, value) { this[name] = value; } });
-    return elements.get(id);
-  } };
-  let calls = 0;
-  const copied = [];
-  const context = { Error, document, navigator: { clipboard: { writeText: async value => { copied.push(value); } } }, officekitSystemRecommendations: (systemInfo, systemResources) => ({ compatible: true, compatibilityTitle: 'Compatible', compatibility: 'ok', tools: 'ok', dictation: 'ok', performance: 'not a benchmark', limit: 'local' }), officekitLoadSystemData: async kind => { calls += 1; return kind === 'info' ? info : resources; } };
-  vm.runInNewContext(`${formatGb}\n${binder}\nofficekitBindSystemWorkbench();`, context);
-  assert.equal(calls, 0);
-  assert.equal(typeof elements.get('system-resources-run').listeners.click, 'function');
-  assert.equal(typeof elements.get('system-info-run').listeners.click, 'function');
-  assert.equal(typeof elements.get('system-info-copy').listeners.click, 'function');
-  assert.equal(typeof elements.get('system-recommendations-run').listeners.click, 'function');
-  await elements.get('system-recommendations-run').listeners.click({ currentTarget: elements.get('system-recommendations-run') });
-  assert.equal(calls, 2);
-  assert.equal(elements.get('system-recommendations-result').hidden, false);
-  assert.equal(elements.get('system-recommendations-performance').textContent, 'not a benchmark');
-  context.officekitLoadSystemData = async () => { throw new Error('System information is not supported on this platform.'); };
-  await elements.get('system-recommendations-run').listeners.click({ currentTarget: elements.get('system-recommendations-run') });
-  assert.match(elements.get('system-recommendations-status').textContent, /not supported on this platform/);
-  assert.equal(elements.get('system-recommendations-result').hidden, true);
-  assert.equal(elements.get('system-recommendations-run').disabled, false);
-  context.officekitLoadSystemData = async kind => { calls += 1; return kind === 'info' ? info : resources; };
-  await elements.get('system-info-run').listeners.click({ currentTarget: elements.get('system-info-run') });
-  assert.equal(calls, 3);
-  assert.equal(elements.get('system-info-report').textContent, info.report_text);
-  assert.equal(elements.get('system-info-result').hidden, false);
-  await elements.get('system-info-copy').listeners.click();
-  assert.deepEqual(copied, [info.report_text]);
-  await elements.get('system-resources-run').listeners.click({ currentTarget: elements.get('system-resources-run') });
-  assert.equal(calls, 4);
-  assert.equal(elements.get('system-cpu-value').textContent, '12.5%');
-  assert.equal(elements.get('system-memory-bar').value, 62.5);
-  assert.equal(elements.get('system-memory-bar')['aria-valuenow'], '62.5');
-  assert.equal(elements.get('system-workers-value').textContent, '6 concurrent jobs · heuristic');
-  assert.equal(elements.get('system-memory-value').textContent, '10 of 16 GB');
-  assert.match(html, /officekitFormatGb\(result\.total_ram_gb - result\.available_ram_gb\)/);
-  context.navigator.clipboard.writeText = async () => { throw new Error('clipboard denied'); };
-  await elements.get('system-info-copy').listeners.click();
-  assert.match(elements.get('system-info-copy-status').textContent, /select the report text and copy it manually/i);
+test('suggested concurrent jobs moves into the info tip', () => {
+  const model = loadModel();
+  assert.match(model.aboutText({ optimal_workers: 6 }), /Suggested concurrent jobs: 6/);
+  assert.doesNotMatch(model.aboutText(null), /concurrent/);
+});
+
+test('the page loads on open with one counted button and no Show, Load or Refresh controls', () => {
+  const start = html.indexOf('<section id="tab-system"');
+  const page = html.slice(start, html.indexOf('</section>\n\n', start));
+  assert.ok(start > 0);
+  const counted = [...page.matchAll(/<button\b([^>]*)>([^<]*)/g)]
+    .filter(([, attributes]) => !/class="[^"]*\b(?:ok-text-link|ok-segment|ok-row-action)\b/.test(attributes) && !/role="tab"/.test(attributes))
+    .map(([, , label]) => label.trim());
+  assert.deepEqual(counted, ['Copy summary']);
+  assert.doesNotMatch(page, /<details|Load summary|Refresh|Redacted system summary|data-on-demand/);
+  for (const label of ["What's using your Mac", 'For this Mac', 'This Mac', 'Free up space', 'CPU', 'Memory', 'Energy']) assert.ok(page.includes(label.replace("'", "'")), label);
+  assert.match(source, /addEventListener\('officekit:tab-shown', onShown\)/);
+  assert.match(source, /document\.hidden/);
+  assert.match(html, /<script src="\.\/assets\/officekit-system-overview\.js"><\/script>/);
+  assert.match(buildAssets, /officekit-system-overview\.js', 'officekit-system-overview\.css'/);
+});
+
+test('System Information and CPU & Memory Overview stay in the catalogue and both open the System overview', () => {
+  const destinations = html.match(/const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{[\s\S]*?\n        \}\);/)[0];
+  for (const id of ['system_info', 'system_resources']) {
+    assert.ok(registry.includes(`"id": "${id}"`), id);
+    assert.ok(destinations.includes(`${id}: { tab: 'system' }`), id);
+  }
 });

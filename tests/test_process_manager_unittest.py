@@ -121,6 +121,38 @@ def test_gpu_process_times_are_sampled_and_sorted_as_percentages():
     assert result["applications"][1]["gpu_percent"] == 10.0
 
 
+def test_energy_sort_adds_gpu_activity_to_cpu_and_treats_unknown_gpu_as_zero():
+    current_time = [10.0]
+    readings = iter([{501: 0, 502: 0}, {501: 1_000_000_000, 502: 0}])
+    processes = [
+        make_mock_process(501, "Renderer", cpu_percent=10.0, rss=10 * 1024 * 1024),
+        make_mock_process(502, "Compiler", cpu_percent=40.0, rss=20 * 1024 * 1024),
+        make_mock_process(503, "Idle", cpu_percent=1.0, rss=900 * 1024 * 1024),
+    ]
+    service = ProcessManagerService(
+        process_iter_provider=lambda attrs: processes,
+        gpu_usage_provider=lambda: next(readings),
+        monotonic_clock=lambda: current_time[0],
+    )
+
+    service.list_processes()
+    current_time[0] = 12.0
+    result = service.list_processes(sort_by="energy")
+
+    # Renderer: 10% CPU + 50% GPU beats Compiler's 40% CPU; Idle's large memory does not count.
+    assert [item["name"] for item in result["applications"]] == ["Renderer", "Compiler", "Idle"]
+    assert [item["name"] for item in result["processes"]] == ["Renderer", "Compiler", "Idle"]
+    assert ProcessManagerService.energy_score({"cpu_percent": 3.0, "gpu_percent": None}) == 3.0
+    assert ProcessManagerService.energy_score({"cpu_percent": 3.0, "gpu_percent": 2.5}) == 5.5
+
+
+def test_unknown_sort_key_is_rejected():
+    service = ProcessManagerService(process_iter_provider=lambda attrs: [], gpu_usage_provider=lambda: None)
+
+    with pytest.raises(ValueError, match="'energy'"):
+        service.list_processes(sort_by="disk")
+
+
 def test_gpu_unavailable_and_counter_reset_remain_unavailable():
     current_time = [10.0]
     readings = iter([{301: 2_000}, {301: 1_000}, None])

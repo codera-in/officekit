@@ -2,14 +2,16 @@ import { test, expect } from '@playwright/test';
 import { selectPdfNavTool } from './pdf-nav.mjs';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 test.beforeEach(async ({ context, page }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== OK_UI) {
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${OK_API}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -24,7 +26,7 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 async function getPageCount(page, name, bytes) {
-  const response = await page.request.post('http://127.0.0.1:19873/api/pdf/page-counts', {
+  const response = await page.request.post(`${OK_API}/api/pdf/page-counts`, {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     multipart: { files: { name, mimeType: 'application/pdf', buffer: bytes } },
   });
@@ -55,7 +57,7 @@ test('delete pages selects thumbnails, keeps one page, exports a new PDF and pre
   await page.locator('#pdf-workbench-run').click();
   const request = await requestReady;
   expect(request.postData()).toContain('name="page_ranges"\r\n\r\n2');
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect(page.locator('#officekit-tool-action-summary')).toBeHidden();
     await expect(page.locator('#officekit-tool-actions')).toHaveCSS('height', '64px');
   await expect.poll(() => page.evaluate(() => {
@@ -66,7 +68,7 @@ test('delete pages selects thumbnails, keeps one page, exports a new PDF and pre
   expect(requests).toHaveLength(1);
 
   const downloadReady = page.waitForEvent('download');
-  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions button').nth(1).click();
+  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions .officekit-result-download').click();
   const download = await downloadReady;
   expect(download.suggestedFilename()).toBe('pdf-page-management-source_pages-removed.pdf');
   const output = await fs.readFile(await download.path());
@@ -96,7 +98,7 @@ test('reorder controls submit a complete keyboard-operable order and download a 
   await page.locator('#pdf-workbench-run').click();
   const request = await requestReady;
   expect(request.postData()).toContain('name="page_order"\r\n\r\n1,3,2');
-  await expect(page.locator('#pdf-workbench-status')).toContainText('Output is ready');
+  await expect(page.locator('#pdf-result .ok-result-done')).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const preview = document.getElementById('pdf-workbench-preview');
     const dock = document.getElementById('officekit-tool-actions');
@@ -105,7 +107,7 @@ test('reorder controls submit a complete keyboard-operable order and download a 
   expect(requests).toHaveLength(1);
 
   const downloadReady = page.waitForEvent('download');
-  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions button').nth(1).click();
+  await page.locator('#pdf-workbench-preview-text').locator('xpath=..').locator('.officekit-result-actions .officekit-result-download').click();
   const download = await downloadReady;
   expect(download.suggestedFilename()).toBe('pdf-page-management-source_reordered.pdf');
   const output = await fs.readFile(await download.path());

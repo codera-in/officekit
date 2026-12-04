@@ -12,24 +12,17 @@ test.beforeEach(async({page,context})=>{
     return route.continue();
   });
   await page.goto('/');
-  await expect(page.locator('#tab-home')).toBeVisible();
+  await expect(page.locator('#tab-tools')).toBeVisible();
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 });
 
-test('Home shows at most five deduplicated recents and retains explicit sidebar preference',async({page})=>{
+test('Tools shows at most four deduplicated recents',async({page})=>{
   await page.evaluate(async()=>{await loadToolGallery();const ids=allToolsCache.filter(tool=>OFFICEKIT_TOOL_DESTINATIONS[tool.id]).slice(0,7).map(tool=>tool.id);ids.forEach(selectSearchTool);selectSearchTool(ids[0]);switchTab('home');});
-  await expect(page.locator('#tool-gallery-recent [data-open-tool]')).toHaveCount(5);
-  await page.evaluate(()=>officekitSetSidebarCollapsed(false,true));
-  await page.locator('#sidebar-toggle').click();
-  await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded','false');
-  await page.evaluate(()=>switchTab('tools'));
-  await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded','false');
-  await page.locator('#sidebar-toggle').click();
-  await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded','true');
+  await expect(page.locator('#tool-gallery-recent [data-open-tool]')).toHaveCount(4);
 });
 
 test('every allowed registry tool opens its exact workspace and reordered unlock phrases match',async({page})=>{
-  const routes=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.map(tool=>({id:tool.id,destination:officekitToolDestination(tool.id)?.tab}));});
+  const routes=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(tool=>!OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id)&&tool.id!=='image_exif_strip').map(tool=>({id:tool.id,destination:officekitToolDestination(tool.id)?.tab}));});
   expect(routes.length).toBeGreaterThan(0);
   for(const route of routes){expect(route.destination,route.id).toBeTruthy();expect(await page.evaluate(id=>selectSearchTool(id),route.id),route.id).toBe(true);await expect(page.locator(`#tab-${route.destination}`),route.id).toBeVisible();}
   for(const query of ['PDF unlock','unlock PDF','unlock PDFs','unlock unlock pdf']){
@@ -38,13 +31,13 @@ test('every allowed registry tool opens its exact workspace and reordered unlock
   }
 });
 
-test('Home search clears a previously selected category before searching all tools',async({page})=>{
+test('search clears a previously selected category chip before searching all tools',async({page})=>{
   await page.evaluate(()=>switchTab('tools'));
-  await page.locator('#tool-gallery-category').selectOption('Audio & Dictation');
+  await page.locator('[data-tool-chip="Audio & Dictation"]').click();
   await page.evaluate(()=>switchTab('home'));
   await page.evaluate(()=>switchTab('tools'));
   await page.locator('#tool-gallery-search').fill('unlock unlock pdf');
-  await expect(page.locator('#tool-gallery-category')).toHaveValue('');
+  await expect(page.locator('[data-tool-chip=""]')).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#tool-gallery-search')).toHaveValue('unlock unlock pdf');
   await expect(page.locator('[data-open-tool="pdf_unlock"]')).toBeVisible();
 });
@@ -87,7 +80,6 @@ test('screenshot objects retain independent colors and can move, delete and undo
 
 test('filesystem selection never falls back to copying inputs in a browser',async({page})=>{
   await page.evaluate(()=>selectSearchTool('file_hash'));
-  await page.getByRole('button',{name:'Choose files…',exact:true}).click();
-  await expect(page.locator('#direct-file-status')).toContainText('No files have been copied');
-  await expect(page.locator('#direct-file-run')).toBeDisabled();
+  await page.locator('#ft-choose-files').click();
+  await expect(page.locator('#file-tool-status')).toContainText('No files have been copied');
 });

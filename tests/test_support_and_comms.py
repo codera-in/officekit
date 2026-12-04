@@ -21,7 +21,7 @@ def test_tool_registry_search_api():
     assert any("compress" in t["name"].lower() or "compress" in t["category"].lower() for t in results)
 
     jpeg_results = client.get("/api/tools/search?q=jpeg").json()["tools"]
-    assert [tool["id"] for tool in jpeg_results] == ["image_converter"]
+    assert [tool["id"] for tool in jpeg_results] == ["image_converter", "image_batch"]
     assert {tool["id"] for tool in client.get("/api/tools/search?q=pdf%20to").json()["tools"]} >= {
         "bank_statement", "pdf_unlock", "pdf_protect", "pdf_merge", "pdf_split",
         "pdf_compress", "pdf_metadata_strip",

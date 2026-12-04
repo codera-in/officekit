@@ -55,7 +55,7 @@ async function openApp(page) {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
@@ -66,7 +66,7 @@ async function openSetup(page) {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
@@ -248,10 +248,12 @@ test('a speech shortcut chosen in setup before the model is ready shows as on in
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await dialog.getByRole('button', { name: 'Skip for now' }).click();
   await expect(page.locator('#officekit-setup')).toHaveCount(0);
-  await page.evaluate(() => switchTab('settings'));
-  const row = page.locator('#general-settings input[data-gs-tool="dictation"]');
+  // The speech shortcut lives in Settings › Dictation since the Settings regroup (2026-12-04).
+  await page.evaluate(() => window.officekitOpenSettings('dictation'));
+  const pane = page.locator('[data-settings-pane="dictation"]');
+  const row = pane.locator('input[data-gs-tool="dictation"]');
   await expect(row).toBeChecked();
-  await expect(page.locator('#general-settings')).toContainText('Turns on when the speech model is ready');
+  await expect(pane).toContainText('Turns on when the speech model is ready');
   // Setup, run again, shows the same.
   await page.evaluate(() => window.officekitSetup.open());
   const again = page.getByRole('dialog');
@@ -279,26 +281,26 @@ test('setup run again starts from what is on now, with the real shortcut keys', 
   await expect(dialog.locator('.ok-setup-row', { has: page.locator('input[data-tool="desktop"]') }).locator('.ok-setup-key')).toContainText('⌘Space');
 });
 
-test('a page whose access is missing shows one banner with the exact feature affected', async ({ page }) => {
+// The audio tools show missing access in their setup checklist instead of a banner (approved 2026-12-04).
+test('an audio tool whose microphone access is missing lists it in the setup checklist with one row action', async ({ page }) => {
   await mockNative(page, { microphone: 'undetermined', screen: 'granted' });
   await openApp(page);
-  await page.evaluate(() => switchTab('dictate'));
-  const banner = page.locator('[data-access-banner="microphone"]');
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText('Needs Microphone access');
-  await expect(banner).toContainText('Speech to text and Speech Coach cannot hear you');
-  await expect(banner.getByRole('button')).toHaveCount(1);
-  await banner.getByRole('button', { name: 'Allow' }).click();
-  await expect(banner).toBeHidden();
-  await expect(page.locator('[data-access-banner="screen"]')).toBeHidden();
+  await page.evaluate(() => { switchTab('dictate'); setAudioToolView('voice'); });
+  const row = page.locator('#audio-setup [data-audio-step="microphone"]');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Allow the microphone');
+  await expect(row.getByRole('button')).toHaveCount(1);
+  await expect(page.locator('#tab-dictate [data-access-banner]')).toHaveCount(0);
+  await row.getByRole('button', { name: 'Allow microphone' }).click();
+  await expect(row.getByRole('button')).toHaveText('Access enabled');
 });
 
-test('after a refusal the banner opens System Settings instead of asking again', async ({ page }) => {
+test('after a refusal the setup row opens System Settings instead of asking again', async ({ page }) => {
   await mockNative(page, { microphone: 'denied' });
   await openApp(page);
-  await page.evaluate(() => switchTab('dictate'));
-  const banner = page.locator('[data-access-banner="microphone"]');
-  await banner.getByRole('button', { name: 'Open System Settings' }).click();
+  await page.evaluate(() => { switchTab('dictate'); setAudioToolView('voice'); });
+  const row = page.locator('#audio-setup [data-audio-step="microphone"]');
+  await row.getByRole('button', { name: 'Open Microphone Settings' }).click();
   expect(await page.evaluate(() => window.__setupCalls)).toContainEqual({ command: 'dictation_open_permission_settings', args: { kind: 'microphone' } });
 });
 

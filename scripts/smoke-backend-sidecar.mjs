@@ -731,7 +731,11 @@ export function isNetworkInterfacesResponse(status, payload, expectedIncludeAddr
   return status === 200 && payload?.include_addresses === expectedIncludeAddresses &&
     payload?.privacy_notice === expectedNotice &&
     Array.isArray(payload.interfaces) && payload.interfaces.length <= 64 &&
-    typeof payload.truncated === 'boolean' && payload.interfaces.every(interfaceInfo =>
+    typeof payload.truncated === 'boolean' &&
+    (payload.active == null || (typeof payload.active.interface === 'string' && ['wifi', 'wired', 'unknown'].includes(payload.active.link_type) &&
+      Array.isArray(payload.active.dns_servers) && payload.active.dns_servers.length <= 8 &&
+      (expectedIncludeAddresses || (payload.active.router === null && payload.active.dns_servers.length === 0)))) &&
+    payload.interfaces.every(interfaceInfo =>
       typeof interfaceInfo?.name === 'string' && interfaceInfo.name.length > 0 &&
       (interfaceInfo.is_up === null || typeof interfaceInfo.is_up === 'boolean') &&
       Number.isSafeInteger(interfaceInfo.address_count) && interfaceInfo.address_count >= 0 &&
@@ -764,10 +768,11 @@ export function isSystemResourceResponse(status, payload) {
 
 export function isRedactedSystemInfoResponse(status, payload) {
   const keys = [
-    'architecture', 'logical_cpu_count', 'memory_total_bytes', 'memory_total_gb',
+    'architecture', 'logical_cpu_count', 'memory_total_bytes', 'memory_total_gb', 'model_name',
     'os_name', 'os_version', 'physical_cpu_count', 'privacy_notice', 'report_text',
   ];
   return status === 200 && payload?.os_name === 'macOS' &&
+    (payload.model_name === null || (typeof payload.model_name === 'string' && /^[A-Za-z0-9][A-Za-z0-9 (),.-]{0,63}$/.test(payload.model_name))) &&
     typeof payload.os_version === 'string' && /^\d{1,3}(?:\.\d{1,3}){0,2}$/.test(payload.os_version) &&
     typeof payload.architecture === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(payload.architecture) &&
     Number.isSafeInteger(payload.logical_cpu_count) && payload.logical_cpu_count > 0 &&

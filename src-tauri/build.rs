@@ -25,6 +25,7 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
     println!("cargo:rerun-if-changed=macos-window.swift");
     println!("cargo:rerun-if-changed=macos-drawers.swift");
+    println!("cargo:rerun-if-changed=macos-drawers-logic.swift");
     println!("cargo:rerun-if-changed=macos-sensors.swift");
     println!("cargo:rerun-if-changed=macos-hardware.swift");
     println!("cargo:rerun-if-changed=macos-headphone-motion.swift");
@@ -36,6 +37,10 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-desktops-logic.swift");
     println!("cargo:rerun-if-changed=macos-desktops.swift");
     println!("cargo:rerun-if-changed=macos-desktops-layout.swift");
+    println!("cargo:rerun-if-changed=macos-color-sampler.swift");
+    println!("cargo:rerun-if-changed=macos-storage-notify.swift");
+    println!("cargo:rerun-if-changed=macos-remove-background.swift");
+    println!("cargo:rerun-if-changed=macos-remove-background-logic.swift");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         compile_macos_dictation_bridge();
         // FluidAudio links Swift Concurrency dynamically. Resolve it from the
@@ -146,6 +151,7 @@ fn compile_macos_dictation_bridge() {
             "macos-global.swift",
             "macos-global-logic.swift",
             "macos-window.swift",
+            "macos-drawers-logic.swift",
             "macos-drawers.swift",
             "macos-sensors.swift",
             "macos-hardware.swift",
@@ -158,6 +164,10 @@ fn compile_macos_dictation_bridge() {
             "macos-desktops-logic.swift",
             "macos-desktops-layout.swift",
             "macos-desktops.swift",
+            "macos-color-sampler.swift",
+            "macos-storage-notify.swift",
+            "macos-remove-background-logic.swift",
+            "macos-remove-background.swift",
             "-o",
         ])
         .arg(&object)
@@ -182,4 +192,7 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=EventKit");
     println!("cargo:rustc-link-lib=framework=Quartz");
     println!("cargo:rustc-link-lib=framework=ApplicationServices");
+    println!("cargo:rustc-link-lib=framework=UserNotifications");
+    println!("cargo:rustc-link-lib=framework=Vision");
+    println!("cargo:rustc-link-lib=framework=CoreImage");
 }

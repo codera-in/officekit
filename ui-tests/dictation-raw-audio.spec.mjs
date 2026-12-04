@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test';
 
-async function openDictation(page) {
+async function openDictation(page, where = 'settings') {
   await page.context().route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') return route.abort();
+    if (url.origin !== `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`) return route.abort();
     if (!url.pathname.startsWith('/api/')) return route.continue();
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
   await page.goto('/');
-  await page.evaluate(() => switchTab('dictate'));
+  // The switch is in Settings › Dictation; transcripts and their steps are in Voice Transcription › History.
+  await (where === 'history' ? page.evaluate(() => { switchTab('dictate'); setAudioToolView('voice'); OfficeKitAudio.setPanel('history'); }) : page.evaluate(() => officekitOpenSettings('dictation')));
 }
 
 test('keeping raw audio is off by default, turns on with a status line, and can be cleared', async ({ page }) => {
@@ -96,7 +97,7 @@ async function openStepsFor(page, rawAudioExpiresAt) {
 }
 
 test('an opened transcript says when its raw audio is deleted, and says nothing for one that was not kept', async ({ page }) => {
-  await openDictation(page);
+  await openDictation(page, 'history');
   const detail = await openStepsFor(page, Math.floor(Date.now() / 1000) + 3600);
   await expect(detail).toContainText('Recorded 39.5 s · speech found 37.5 s');
   await expect(detail).toContainText('Raw audio kept until');
@@ -104,13 +105,13 @@ test('an opened transcript says when its raw audio is deleted, and says nothing 
 });
 
 test('a transcript saved without raw audio, or with an expired copy, shows no raw audio line', async ({ page }) => {
-  await openDictation(page);
+  await openDictation(page, 'history');
   let detail = await openStepsFor(page, undefined);
   await expect(detail).toContainText('Recorded 39.5 s');
   await expect(detail).not.toContainText('Raw audio kept until');
   await page.evaluate(() => { localStorage.clear(); });
   await page.reload();
-  await page.evaluate(() => switchTab('dictate'));
+  await page.evaluate(() => { switchTab('dictate'); setAudioToolView('voice'); OfficeKitAudio.setPanel('history'); });
   detail = await openStepsFor(page, Math.floor(Date.now() / 1000) - 60);
   await expect(detail).toContainText('Recorded 39.5 s');
   await expect(detail).not.toContainText('Raw audio kept until');

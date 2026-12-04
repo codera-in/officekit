@@ -1,10 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "officekit-main",
-  "description": "Core Tauri APIs for OfficeKit's primary desktop window, including local event listeners.",
+  "description": "Core Tauri APIs for OfficeKit's primary desktop window, including local event listeners and dragging the window by the top bar.",
   "windows": ["main"],
   "permissions": [
     "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
     "clipboard-manager:allow-read-image",
     "clipboard-manager:allow-write-image"
   ]

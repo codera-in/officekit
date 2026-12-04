@@ -99,7 +99,7 @@ test('one Apply edit sends an image rotation and crop together; Esc brings Downl
   await expect(primary).toHaveText('Download PDF');
   await page.getByLabel('Rotate image').selectOption('90');
   await expect(primary).toHaveText('Apply edit');
-  await page.locator('svg').focus();await page.keyboard.press('Escape');
+  await page.locator('svg[role="application"]').focus();await page.keyboard.press('Escape');
   await expect(primary).toHaveText('Download PDF');
   await page.locator('[data-pdf-selection]').selectOption('img');
   await page.getByLabel('Rotate image').selectOption('90');
@@ -202,7 +202,7 @@ test('styled movement, certificate placement and reviewed OCR retain their visib
   });
   await expect(page.getByRole('status')).toContainText('PDF ready');
   await page.locator('[data-pdf-selection]').selectOption('ink');
-  await page.locator('svg').focus();await page.keyboard.press('ArrowRight');
+  await page.locator('svg[role="application"]').focus();await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status')).toContainText('Changes applied');
   const move=await page.evaluate(()=>window.pdfCalls.find(c=>c.path.endsWith('/revisions')).body.operations[0]);
   expect(move).toMatchObject({color:'#123456',outer_color:'#abcdef',stroke_width:5,outer_width:3,font:'Courier',font_size:24,points:[[21,30],[71,70]]});

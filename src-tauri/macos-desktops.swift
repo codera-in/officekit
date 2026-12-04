@@ -152,6 +152,9 @@ struct DesktopsModel: Decodable {
 
         /// The user desktops on this display ("Desktop N" of M).
         var userCount: Int { spaces.filter { $0.kind == .user }.count }
+        var fullscreenCount: Int { spaces.filter { $0.kind == .fullscreen }.count }
+        /// "1 desktop · 1 full-screen app".
+        var countSubtitle: String { desktopsCountSubtitle(userCount: userCount, fullscreenCount: fullscreenCount) }
     }
 
     struct Space: Decodable {
@@ -778,7 +781,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         if !model.available {
             subtitle = "Not available"
         } else if model.displays.count == 1 {
-            subtitle = "\(model.displays[0].userCount) desktops"
+            subtitle = model.displays[0].countSubtitle
         } else {
             subtitle = "\(model.displays.count) displays"
         }
@@ -802,7 +805,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             }
             for display in model.displays {
                 if model.displays.count > 1 {
-                    stack.addArrangedSubview(label("\(display.name) · \(display.userCount) desktops", size: 11, color: .secondaryLabelColor))
+                    stack.addArrangedSubview(label("\(display.name) · \(display.countSubtitle)", size: 11, color: .secondaryLabelColor))
                 }
                 for space in display.spaces {
                     let row = editingUUID == space.uuid
@@ -818,7 +821,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         stack.addArrangedSubview(bannerRow(model))
         if model.available {
             stack.addArrangedSubview(separator())
-            stack.addArrangedSubview(hint("Names and colours stay on this Mac. Double-click a name to rename it."))
+            // Wraps instead of cutting off "rename it." at the drawer's width.
+            let footer = wrapped("Names and colours stay on this Mac. Double-click a name to rename it.", color: .secondaryLabelColor)
+            footer.font = .systemFont(ofSize: 10)
+            stack.addArrangedSubview(footer)
         }
         return wrapDrawer(stack)
     }
@@ -869,7 +875,17 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             ])
             nameView = name
         } else {
-            nameView = label(space.name, size: 12)
+            // A full-screen app: clicking its name goes there too, when Go to can run.
+            let canGoFull = !space.current && model.accessibility
+            let uuid = space.uuid
+            let name = DesktopNameButton(title: space.name, handler: canGoFull ? { [weak self] in self?.goToFullscreen(uuid) } : nil)
+            name.isBordered = false
+            name.alignment = .left
+            name.font = .systemFont(ofSize: 12, weight: space.current ? .semibold : .regular)
+            (name.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
+            name.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            name.setAccessibilityLabel("Full-screen app: \(space.name)")
+            nameView = name
         }
         let nameButton = nameView as? NSButton
         let nameStack = NSStackView(views: [nameView])
@@ -886,13 +902,14 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         if numbered {
             trailing.append(clickForwarding(label("⌃\(number)", size: 11, color: .secondaryLabelColor), to: nameButton))
         }
-        if space.kind == .fullscreen {
-            trailing.append(label("—", size: 12, color: .tertiaryLabelColor))
-        } else if space.current {
+        if space.current {
             trailing.append(label("✓ Here", size: 11, weight: .semibold))
+        } else if space.kind == .fullscreen {
+            let uuid = space.uuid
+            trailing.append(goToButton(name: space.name, enabled: model.accessibility) { [weak self] in self?.goToFullscreen(uuid) })
         } else if numbered {
             if state == .on {
-                trailing.append(goToButton(number: number, name: space.name, enabled: model.accessibility))
+                trailing.append(goToButton(name: space.name, enabled: model.accessibility) { [weak self] in self?.goTo(number) })
             } else {
                 trailing.append(label(state == .changed ? "Shortcut changed" : "Shortcut off", size: 11, color: .secondaryLabelColor))
             }
@@ -920,8 +937,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     /// Go to for a desktop. Without Accessibility access it is greyed out and says why.
-    private func goToButton(number: Int, name: String, enabled: Bool) -> NSView {
-        let button = ClosureButton(title: "Go to", handler: { [weak self] in self?.goTo(number) })
+    private func goToButton(name: String, enabled: Bool, action: @escaping () -> Void) -> NSView {
+        let button = ClosureButton(title: "Go to", handler: action)
         button.isBordered = false
         button.font = .systemFont(ofSize: 11, weight: .medium)
         button.contentTintColor = enabled ? .controlAccentColor : .tertiaryLabelColor
@@ -942,6 +959,21 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             // A refused switch can mean the shortcut was turned off since the last read. The settings are read
             // again, so the notice shows what is missing now.
             refreshFromLauncher()
+            rebuildDrawer()
+        }
+    }
+
+    /// Goes to a full-screen app by raising its full-screen window. If the window is gone (the app left
+    /// full screen or quit), the drawer stays open, says so in red and reads the list again.
+    private func goToFullscreen(_ uuid: String) {
+        guard model?.available == true else { return }
+        guard licensedCallback?() == 0 else { return }
+        if desktopsGoToFullscreen(uuid) == 0 {
+            closePopover()
+        } else {
+            // The list is read first: a new model clears drawerError, so the line is set after it.
+            refreshFromLauncher()
+            drawerError = "Couldn't find that app's full-screen window. The list has been refreshed."
             rebuildDrawer()
         }
     }
@@ -1244,6 +1276,37 @@ private func desktopsPressControlDigit(_ index: Int) -> Int32 {
     return 0
 }
 
+/// Goes to full-screen space `uuid`: reads the space list again to find its owner, then raises that app's
+/// full-screen window through Accessibility and activates the app; macOS switches to the window's space.
+/// Returns the code `desktopsFullscreenGoToOutcome` gives. Main thread only (AppKit and the space list).
+private func desktopsGoToFullscreen(_ uuid: String) -> Int32 {
+    let displays = DesktopsReader.snapshot()?.displays ?? []
+    return desktopsFullscreenGoToOutcome(
+        trusted: AXIsProcessTrusted(),
+        owner: desktopsFullscreenOwner(uuid: uuid, in: displays),
+        raiseWindow: desktopsRaiseFullscreenWindow
+    )
+}
+
+private func desktopsRaiseFullscreenWindow(_ owner: Int) -> Bool {
+    guard let pid = desktopsOwnerPID(owner), let app = NSRunningApplication(processIdentifier: pid) else { return false }
+    let element = AXUIElementCreateApplication(pid)
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+          let windows = value as? [AXUIElement] else { return false }
+    let flags: [Bool?] = windows.map { window in
+        var full: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &full) == .success else { return nil }
+        return (full as? Bool) ?? (full as? NSNumber)?.boolValue
+    }
+    guard let index = desktopsFullscreenWindowIndex(flags) else { return false }
+    let window = windows[index]
+    AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+    guard AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success else { return false }
+    app.activate(options: [])
+    return true
+}
+
 // MARK: - Exports called from Rust
 
 @_cdecl("officekit_desktops_set_report_callback")
@@ -1314,4 +1377,15 @@ public func officekitDesktopsUpdate(_ bytes: UnsafePointer<UInt8>?, _ length: UI
 @_cdecl("officekit_desktops_go_to")
 public func officekitDesktopsGoTo(_ index: Int32) -> Int32 {
     desktopsPressControlDigit(Int(index))
+}
+
+/// Goes to the full-screen app that owns space `uuid` (UTF-8, at most 64 bytes). Returns 0 when its
+/// window was raised, 2 without Accessibility access, 1 for an invalid UUID and 6 when the space or
+/// its full-screen window is not found.
+@_cdecl("officekit_desktops_go_to_fullscreen")
+public func officekitDesktopsGoToFullscreen(_ bytes: UnsafePointer<UInt8>?, _ length: UInt64) -> Int32 {
+    guard let bytes, length > 0, length <= 64,
+          let uuid = String(bytes: UnsafeBufferPointer(start: bytes, count: Int(length)), encoding: .utf8),
+          desktopsIsUUID(uuid) else { return 1 }
+    return onMainSync { desktopsGoToFullscreen(uuid) }
 }

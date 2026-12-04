@@ -32,7 +32,8 @@ async function openFeedback(page, { fail = false, reports = [] } = {}) {
     });
   });
   await page.goto('/');
-  await page.locator('button[title="Help & Bug Report"]').click();
+  await page.locator('#officekit-help-button').click();
+  await page.getByRole('menuitem', { name: 'Report a problem…' }).click();
   return page.locator('#support-modal');
 }
 

@@ -65,7 +65,7 @@
   function continueInBackground(id) {
     const record = records.get(String(id)); if (!record || !running(record)) return;
     update(id, { background: true });
-    if (typeof global.switchTab === 'function') global.switchTab('home');
+    if (typeof global.switchTab === 'function') global.switchTab('tools');
   }
   function open(id) {
     const record = records.get(String(id)); if (!record) return;

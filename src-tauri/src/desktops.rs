@@ -234,6 +234,7 @@ pub enum GoToRefusal {
     ShortcutOff,
     ShortcutChanged,
     OutOfRange,
+    /// The full-screen app's window could not be found (it may have left full screen).
     Fullscreen,
 }
 
@@ -248,6 +249,7 @@ impl GoToRefusal {
             3 => Err(Self::OutOfRange),
             4 => Err(Self::ShortcutOff),
             5 => Err(Self::ShortcutChanged),
+            6 => Err(Self::Fullscreen),
             _ => Err(Self::Unavailable),
         }
     }
@@ -278,7 +280,7 @@ impl GoToRefusal {
             ),
             Self::Fullscreen => (
                 "desktop-unavailable",
-                "Full-screen apps cannot be reached with Go to.",
+                "OfficeKit could not find that app's full-screen window. It may have left full screen.",
                 None,
             ),
             Self::Unavailable => (
@@ -541,9 +543,16 @@ fn user_space<'a>(snapshot: Option<&'a SpaceSnapshot>, uuid: &str) -> Result<&'a
     }
 }
 
-/// Decides whether a switch can run and returns the desktop number to switch to (1 to 9).
-/// Each refusal is a reason the launcher and drawer show.
-pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, GoToRefusal> {
+/// Where Go to takes the user: a numbered desktop (pressing ⌃N), or a full-screen app's space, which has
+/// no number. Native code raises that app's full-screen window and macOS switches to its space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoToTarget {
+    Desktop(u8),
+    Fullscreen,
+}
+
+/// Decides whether a switch can run and how. Each refusal is a reason the launcher and drawer show.
+pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<GoToTarget, GoToRefusal> {
     let snapshot = snapshot
         .filter(|snapshot| snapshot.flags.available)
         .ok_or(GoToRefusal::Unavailable)?;
@@ -552,7 +561,8 @@ pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, Go
     }
     let space = find_space(Some(snapshot), uuid).ok_or(GoToRefusal::Unavailable)?;
     if space.kind == SpaceKind::Fullscreen {
-        return Err(GoToRefusal::Fullscreen);
+        // Raising the window needs Accessibility only (checked above); there is no shortcut to check.
+        return Ok(GoToTarget::Fullscreen);
     }
     // ⌃N follows macOS's numbering across displays, so the check and the key use the global number.
     if !(1..=SHORTCUT_COUNT as u32).contains(&space.global_index) {
@@ -560,7 +570,7 @@ pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, Go
     }
     let number = space.global_index as u8;
     match snapshot.shortcuts[usize::from(number) - 1] {
-        ShortcutState::On => Ok(number),
+        ShortcutState::On => Ok(GoToTarget::Desktop(number)),
         ShortcutState::Off => Err(GoToRefusal::ShortcutOff),
         ShortcutState::Changed => Err(GoToRefusal::ShortcutChanged),
     }
@@ -572,13 +582,14 @@ pub fn plan_go_to(snapshot: Option<&SpaceSnapshot>, uuid: &str) -> Result<u8, Go
 pub struct LauncherRow {
     pub uuid: String,
     pub name: String,
-    /// The desktop's number on its own display, shown as "Desktop N".
+    /// The desktop's number on its own display, shown as "Desktop N". Zero for a full-screen app.
     pub index: u32,
+    pub fullscreen: bool,
     pub reason: Option<GoToRefusal>,
 }
 
-/// The launcher's Go to rows: user desktops that are not current on their display. Nothing is listed
-/// unless Desktops is on and the space list is available.
+/// The launcher's Go to rows: desktops and full-screen apps that are not current on their display.
+/// Nothing is listed unless Desktops is on and the space list is available.
 pub fn launcher_rows(state: &DesktopsState, snapshot: Option<&SpaceSnapshot>) -> Vec<LauncherRow> {
     let Some(snapshot) = snapshot.filter(|snapshot| state.enabled && snapshot.flags.available)
     else {
@@ -588,11 +599,12 @@ pub fn launcher_rows(state: &DesktopsState, snapshot: Option<&SpaceSnapshot>) ->
         .displays
         .iter()
         .flat_map(|display| display.spaces.iter())
-        .filter(|space| space.kind == SpaceKind::User && !space.current)
+        .filter(|space| !space.current)
         .map(|space| LauncherRow {
             uuid: space.uuid.clone(),
             name: desktop_status(space, state).name,
             index: space.index,
+            fullscreen: space.kind == SpaceKind::Fullscreen,
             reason: plan_go_to(Some(snapshot), &space.uuid).err(),
         })
         .collect()
@@ -676,8 +688,10 @@ fn go_to_space(runtime: &DesktopsRuntime, uuid: &str) -> Result<(), GoToRefusal>
     // The list is read again first, so a shortcut turned on since the last read is seen.
     native::refresh();
     let snapshot = read_snapshot(runtime);
-    let number = plan_go_to(snapshot.as_ref(), uuid)?;
-    native::go_to(number)
+    match plan_go_to(snapshot.as_ref(), uuid)? {
+        GoToTarget::Desktop(number) => native::go_to(number),
+        GoToTarget::Fullscreen => native::go_to_fullscreen(uuid),
+    }
 }
 
 /// Go to from the launcher. Does not read desktops state unless the runtime is managed.
@@ -828,10 +842,18 @@ mod native {
         Err(GoToRefusal::Unavailable)
     }
 
+    pub fn go_to_fullscreen(_uuid: &str) -> Result<(), GoToRefusal> {
+        #[cfg(test)]
+        GO_TO_FULLSCREEN_CALLS.with(|calls| calls.borrow_mut().push(_uuid.to_string()));
+        Err(GoToRefusal::Unavailable)
+    }
+
     #[cfg(test)]
     thread_local! {
         /// Every desktop number native code was asked to switch to on this thread.
         pub static GO_TO_CALLS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// Every full-screen space native code was asked to go to on this thread.
+        pub static GO_TO_FULLSCREEN_CALLS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
         /// How many times native code was asked to read the desktops again on this thread.
         pub static REFRESH_CALLS: std::cell::RefCell<u32> = const { std::cell::RefCell::new(0) };
         /// How many times native code was started on this thread.
@@ -951,6 +973,7 @@ mod native {
         fn officekit_desktops_refresh();
         fn officekit_desktops_update(model: *const u8, length: u64) -> i32;
         fn officekit_desktops_go_to(index: i32) -> i32;
+        fn officekit_desktops_go_to_fullscreen(uuid: *const u8, length: u64) -> i32;
     }
 
     /// The bytes a callback carries. None when the length is over the cap or the pointer is null for a
@@ -1072,6 +1095,13 @@ mod native {
     /// Asks Swift to go to desktop `index` (its global number). The code is mapped by `GoToRefusal::from_code`.
     pub fn go_to(index: u8) -> Result<(), GoToRefusal> {
         let code = unsafe { officekit_desktops_go_to(i32::from(index)) };
+        GoToRefusal::from_code(code)
+    }
+
+    /// Asks Swift to raise the full-screen window of the app that owns space `uuid`; macOS then
+    /// switches to that space. Swift reads the space list again to find the owner.
+    pub fn go_to_fullscreen(uuid: &str) -> Result<(), GoToRefusal> {
+        let code = unsafe { officekit_desktops_go_to_fullscreen(uuid.as_ptr(), uuid.len() as u64) };
         GoToRefusal::from_code(code)
     }
 }
@@ -2372,6 +2402,29 @@ mod tests {
     }
 
     #[test]
+    fn a_launcher_go_to_a_full_screen_app_raises_its_window_instead_of_pressing_a_key() {
+        let app = tauri::test::mock_app();
+        app.manage(enabled_runtime());
+        let handle = app.handle();
+        accept_snapshot(
+            handle,
+            snapshot_with(vec![
+                user(UUID_A, 1, true),
+                fullscreen(UUID_FULL, 2, Some("Chrome")),
+            ]),
+        )
+        .unwrap();
+        native::GO_TO_CALLS.with(|calls| calls.borrow_mut().clear());
+        native::GO_TO_FULLSCREEN_CALLS.with(|calls| calls.borrow_mut().clear());
+        let _ = launcher_go_to(handle, UUID_FULL);
+        assert!(native::GO_TO_CALLS.with(|calls| calls.borrow().is_empty()));
+        assert_eq!(
+            native::GO_TO_FULLSCREEN_CALLS.with(|calls| calls.borrow().clone()),
+            vec![UUID_FULL.to_string()]
+        );
+    }
+
+    #[test]
     fn a_disable_saved_while_native_code_starts_leaves_it_stopped() {
         let app = tauri::test::mock_app();
         app.manage(DesktopsRuntime::unlocked());
@@ -2428,8 +2481,9 @@ mod tests {
     fn go_to_reports_each_refusal_reason_from_the_snapshot() {
         use GoToRefusal::*;
         let on = snapshot_with(vec![user(UUID_A, 1, true), user(UUID_B, 9, false)]);
-        assert_eq!(plan_go_to(Some(&on), UUID_A), Ok(1));
-        assert_eq!(plan_go_to(Some(&on), UUID_B), Ok(9));
+        use GoToTarget::Desktop;
+        assert_eq!(plan_go_to(Some(&on), UUID_A), Ok(Desktop(1)));
+        assert_eq!(plan_go_to(Some(&on), UUID_B), Ok(Desktop(9)));
         assert_eq!(plan_go_to(Some(&on), UUID_FULL), Err(Unavailable));
         assert_eq!(plan_go_to(None, UUID_A), Err(Unavailable));
 
@@ -2444,7 +2498,7 @@ mod tests {
         let mut shortcut_off = on.clone();
         shortcut_off.shortcuts[0] = ShortcutState::Off;
         assert_eq!(plan_go_to(Some(&shortcut_off), UUID_A), Err(ShortcutOff));
-        assert_eq!(plan_go_to(Some(&shortcut_off), UUID_B), Ok(9));
+        assert_eq!(plan_go_to(Some(&shortcut_off), UUID_B), Ok(Desktop(9)));
 
         let mut changed = on.clone();
         changed.shortcuts[8] = ShortcutState::Changed;
@@ -2455,8 +2509,16 @@ mod tests {
         let zero = snapshot_with(vec![user(UUID_A, 0, false)]);
         assert_eq!(plan_go_to(Some(&zero), UUID_A), Err(OutOfRange));
 
-        let full = snapshot_with(vec![fullscreen(UUID_FULL, 2, Some("Keynote"))]);
-        assert_eq!(plan_go_to(Some(&full), UUID_FULL), Err(Fullscreen));
+        // A full-screen app has no ⌃N: Go to raises its window instead, which needs Accessibility only.
+        let mut full = snapshot_with(vec![fullscreen(UUID_FULL, 2, Some("Keynote"))]);
+        full.shortcuts = [ShortcutState::Off; SHORTCUT_COUNT];
+        assert_eq!(
+            plan_go_to(Some(&full), UUID_FULL),
+            Ok(GoToTarget::Fullscreen)
+        );
+        full.flags.accessibility = false;
+        assert_eq!(plan_go_to(Some(&full), UUID_FULL), Err(Accessibility));
+        assert_eq!(GoToRefusal::from_code(6), Err(Fullscreen));
     }
 
     #[test]
@@ -2484,7 +2546,10 @@ mod tests {
             },
             spaces: vec![user_numbered(UUID_FULL, 1, 3, false)],
         });
-        assert_eq!(plan_go_to(Some(&snapshot), UUID_FULL), Ok(3));
+        assert_eq!(
+            plan_go_to(Some(&snapshot), UUID_FULL),
+            Ok(GoToTarget::Desktop(3))
+        );
         // Desktop 2 of the first display is ⌃2 when Spaces are shared.
         let beyond = snapshot_with(vec![user_numbered(UUID_A, 2, 10, false)]);
         assert_eq!(
@@ -2492,7 +2557,10 @@ mod tests {
             Err(GoToRefusal::OutOfRange)
         );
         let within = snapshot_with(vec![user_numbered(UUID_A, 10, 9, false)]);
-        assert_eq!(plan_go_to(Some(&within), UUID_A), Ok(9));
+        assert_eq!(
+            plan_go_to(Some(&within), UUID_A),
+            Ok(GoToTarget::Desktop(9))
+        );
     }
 
     #[test]
@@ -2966,6 +3034,7 @@ mod tests {
                 uuid: UUID_B.into(),
                 name: "Design".into(),
                 index: 2,
+                fullscreen: false,
                 reason: None,
             }]
         );
@@ -2982,17 +3051,24 @@ mod tests {
     }
 
     #[test]
-    fn launcher_rows_leave_out_the_current_desktop_and_full_screen_spaces() {
+    fn launcher_rows_leave_out_the_current_desktop_and_list_full_screen_apps() {
         let snapshot = snapshot_with(vec![
             user(UUID_A, 1, true),
             fullscreen(UUID_FULL, 2, Some("Keynote")),
             user(UUID_B, 3, false),
         ]);
-        let uuids: Vec<String> = launcher_rows(&enabled_state(), Some(&snapshot))
-            .into_iter()
-            .map(|row| row.uuid)
-            .collect();
-        assert_eq!(uuids, vec![UUID_B.to_string()]);
+        let rows: Vec<(String, String, bool, Option<GoToRefusal>)> =
+            launcher_rows(&enabled_state(), Some(&snapshot))
+                .into_iter()
+                .map(|row| (row.uuid, row.name, row.fullscreen, row.reason))
+                .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (UUID_FULL.to_string(), "Keynote".to_string(), true, None),
+                (UUID_B.to_string(), "Desktop 3".to_string(), false, None),
+            ]
+        );
     }
 
     #[test]

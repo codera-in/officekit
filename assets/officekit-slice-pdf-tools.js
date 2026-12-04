@@ -990,18 +990,23 @@ window.OfficeKitExtensions.register({
     shell.busy(true);
     shell.clearOutput();
     clearMessage();
-    shell.status('Processing the selected PDF locally…');
+    shell.status(typeof shell.workingLabel === 'function' ? shell.workingLabel(tool) : 'Processing the selected PDF locally…');
+    let done = null;
     try {
       const result = await run(tool, shell.files, shell.fetch, shell.url);
       if (result.kind === 'json') {
         renderJsonReport(result.report, document.getElementById('pdf-slice-report'), contextFor(shell));
         shell.report(result.report);
         shell.phase('result');
-        shell.status(reportStatus(result.report));
+        const line = reportStatus(result.report);
+        shell.status(line);
+        done = { report: result.report, line };
       } else {
         shell.setOutput(result.blob, result.name);
         shell.phase('result');
-        shell.status(doneLine(tool, result, { pageRanges: state(tool).pageRanges }));
+        const line = doneLine(tool, result, { pageRanges: state(tool).pageRanges });
+        shell.status(line);
+        done = { blob: result.blob, name: result.name, result, line };
       }
     } catch (error) {
       showError(tool, error, contextFor(shell));
@@ -1010,6 +1015,8 @@ window.OfficeKitExtensions.register({
     } finally {
       shell.busy(false);
       shell.refresh();
+      // The shared done card (assets/officekit-result-state.js) replaces the options once the copy exists.
+      if (done && typeof shell.done === 'function') shell.done(tool, done);
     }
   }
 

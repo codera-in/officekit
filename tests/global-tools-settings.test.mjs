@@ -40,8 +40,10 @@ test('the clipboard and snippets block shows at most three buttons (Resume, clip
   assert.doesNotMatch(block, /id="global-desktop-edit-save"/);
 });
 
-test('the global launcher page shows at most three buttons (launcher shortcut, change key, reset)', () => {
-  const block = sectionHtml('tab-global-launcher');
+test('Settings › Launcher shows at most three buttons (launcher shortcut, change key, reset)', () => {
+  const start = html.indexOf('data-settings-pane="launcher"');
+  assert.notEqual(start, -1, 'Settings has a Launcher category');
+  const block = html.slice(start, html.indexOf('data-settings-pane=', start + 1));
   assert.equal(buttonsIn(block), 3);
   assert.ok(buttonsIn(block) <= BUTTON_LIMIT);
   assert.match(block, /id="global-launcher-filter-name"/);
@@ -63,12 +65,17 @@ test('the desktop script only reads element ids that the markup defines', () => 
   assert.deepEqual(missing, []);
 });
 
-test('the launcher page is a sidebar tool with its own tab, and the clipboard tab keeps its route', () => {
-  assert.match(registry, /"id": "global_launcher", "name": "Global Launcher"[^\n]*"tab": "global-launcher"/);
-  assert.match(html, /global_launcher: \{ tab: 'global-launcher' \}/);
-  assert.match(html, /'clipboard', 'global-launcher', 'password'/);
-  assert.match(html, /\(tab === 'global-launcher' && officekitReleaseAllowsTool\('global_launcher'\)\)/);
+test('the launcher and clipboard are Settings categories; old routes open them', () => {
+  // Owner 2026-12-04: Mac features live in Settings. The launcher page is gone; its catalogue entry,
+  // old links and recents open Settings › Launcher. The full clip list stays as a view under Settings.
+  assert.doesNotMatch(html, /id="tab-global-launcher"/);
+  assert.match(html, /global_launcher: \{ tab: 'settings', settingsCategory: 'launcher' \}/);
+  assert.match(html, /clipboard_manager: \{ tab: 'settings', settingsCategory: 'clipboard' \}/);
+  assert.match(html, /data-settings-pane="launcher"[\s\S]*id="global-launcher-card"/);
+  assert.match(html, /data-settings-pane="clipboard"[\s\S]*id="global-desktop-card"/);
   assert.match(html, /id="tab-clipboard"/);
+  const settings = readFileSync(path.join(root, 'assets/officekit-settings.js'), 'utf8');
+  assert.match(settings, /REDIRECTS = Object\.freeze\(\{ 'global-launcher': 'launcher', ergonomics: 'ergonomics' \}\)/);
 });
 
 test('the API contract documents the pause and panel settings and their choices', () => {

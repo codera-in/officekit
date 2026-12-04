@@ -14,22 +14,25 @@ async function authorizeApi(page) {
 test('native select controls use daisyUI styles and retain normal selection behavior', async ({ page }) => {
   await authorizeApi(page);
   await page.goto('/');
-  await page.evaluate(() => selectSearchTool('dup_finder'));
-  const select = page.locator('#direct-duplicate-mode');
+  // The ZIP tool's mode is a segmented control now (UI item 19); the Media Toolkit's kind is a plain select to check.
+  await page.evaluate(() => selectSearchTool('media_toolkit'));
+  const select = page.locator('#media-toolkit-kind');
   await expect(select).toBeVisible();
   await expect(select).toHaveClass(/\bselect\b/);
-  await select.selectOption('folders');
-  await expect(select).toHaveValue('folders');
-  await select.selectOption('files');
-  await expect(select).toHaveValue('files');
+  const values = await select.locator('option:not([disabled])').evaluateAll(options => options.map(option => option.value));
+  expect(values.length).toBeGreaterThan(1);
+  await select.selectOption(values[1]);
+  await expect(select).toHaveValue(values[1]);
+  await select.selectOption(values[0]);
+  await expect(select).toHaveValue(values[0]);
 });
 
 test('native select styling follows the active dark theme', async ({ page }) => {
   await authorizeApi(page);
   await page.goto('/');
   await setTheme(page, 'dark');
-  await page.evaluate(() => selectSearchTool('dup_finder'));
-  const select = page.locator('#direct-duplicate-mode');
+  await page.evaluate(() => selectSearchTool('media_toolkit'));
+  const select = page.locator('#media-toolkit-kind');
   await expect(select).toBeVisible();
   await expect(select).toHaveClass(/\bselect\b/);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

@@ -576,6 +576,13 @@
       if (typeof toolId !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(toolId) || typeof selectSearchTool !== 'function') return;
       if (selectSearchTool(toolId) === false) toast('That tool is not available in this build.', 'error');
     });
+    // A setting picked in the launcher opens Settings at its row (shared settings list, 2026-12-04).
+    window.__TAURI__?.event?.listen?.('launcher-open-setting', event => {
+      const settingId = event.payload?.settingId;
+      if (typeof settingId !== 'string' || !/^[a-z0-9.-]{1,80}$/.test(settingId)) return;
+      const entry = window.officekitSettingsSearch?.find(settingId);
+      if (!entry || !window.officekitSettingsSearch.open(entry)) toast('That setting is not available in this build.', 'error');
+    });
     window.__TAURI__?.event?.listen?.('global-desktop-notice', event => toast(event.payload?.message || 'OfficeKit could not finish that.', 'error'));
     load();
   }
