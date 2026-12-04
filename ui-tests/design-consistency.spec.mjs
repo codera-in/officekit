@@ -67,7 +67,8 @@ test('every available screen shares control sizing and primary action color', as
             return `rgb(${parseInt(hex.slice(0, 2), 16)}, ${parseInt(hex.slice(2, 4), 16)}, ${parseInt(hex.slice(4, 6), 16)})`;
           };
           const content = active || document.querySelector('main');
-          const fields = [...content.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(#home-search):not(#tool-gallery-search), select')]
+          // Settings › Ergonomics step menus ("every 20 min") sit inside a sentence at text height (UI item 18, approved mock).
+          const fields = [...content.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(#home-search):not(#tool-gallery-search), select:not(.ergonomics-step)')]
             .filter(visible)
             .map(element => ({ id: element.id, height: Math.round(element.getBoundingClientRect().height) }));
           const textareas = [...content.querySelectorAll('textarea')]
