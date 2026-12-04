@@ -1,0 +1,23 @@
+/* OfficeKit menu for every <select> (assets/officekit-select.js). Solid in both themes: the opaque surface token, a 1 px
+   border and a shadow, so nothing behind the menu shows through. */
+.ok-select-menu{position:fixed;z-index:2147483000;display:flex;flex-direction:column;box-sizing:border-box;min-width:8rem;max-width:calc(100vw - 16px);padding:4px;overflow:hidden;border:1px solid var(--ok-control-line,#718694);border-radius:10px;background-color:var(--ok-surface-opaque,#ffffff);color:var(--ok-text,#20303c);box-shadow:0 12px 28px rgb(15 23 42 / 18%);font-size:.8125rem;line-height:1.35;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:1}
+:root[data-theme="dark"] .ok-select-menu{box-shadow:0 12px 28px rgb(0 0 0 / 50%)}
+.ok-select-menu__list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;background-color:var(--ok-surface-opaque,#ffffff)}
+.ok-select-menu__filter{flex:none;box-sizing:border-box;width:auto;min-height:2rem;margin:2px 2px 6px;padding:4px 8px;border:1px solid var(--ok-control-line,#718694);border-radius:6px;background-color:var(--ok-surface-opaque,#ffffff);color:inherit;font:inherit}
+.ok-select-menu__filter:focus{outline:2px solid var(--ok-focus,var(--ok-accent));outline-offset:0}
+.ok-select-menu__option{display:flex;align-items:center;gap:8px;min-height:1.9rem;padding:5px 10px 5px 8px;border-radius:6px;cursor:default;white-space:nowrap;user-select:none;-webkit-user-select:none}
+.ok-select-menu__check{flex:none;width:12px;color:var(--ok-accent,#16749a);font-weight:700;text-align:center}
+.ok-select-menu__label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ok-select-menu__option[aria-selected="true"]{font-weight:600}
+.ok-select-menu__option--active{background-color:var(--ok-accent-wash,#e2f0f7)}
+.ok-select-menu__option[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+.ok-select-menu__group{padding:6px 8px 2px;color:var(--ok-muted,#607382);font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.ok-select-menu__group:not(:first-child),[role="group"]+[role="group"] .ok-select-menu__group{margin-top:4px;border-top:1px solid var(--ok-line);padding-top:8px}
+.ok-select-menu__empty{padding:8px 10px;color:var(--ok-muted,#607382)}
+select.ok-select--open{border-color:var(--ok-accent,#16749a);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok-accent,#16749a) 25%,transparent)}
+/* Every other drop-down menu (daisyUI .dropdown-content) is solid too. */
+.ok-app .dropdown-content{background-color:var(--ok-surface-opaque,#ffffff)!important;-webkit-backdrop-filter:none;backdrop-filter:none}
+/* The speech-model picker draws its own listbox; give it the same solid surface in both themes. */
+.ok-app #dictation-model-options,.ok-app #dictation-model-options [role="option"]{background-color:var(--ok-surface-opaque,#ffffff)!important;color:var(--ok-text)}
+.ok-app #dictation-model-options [role="option"]:is(:hover,:focus,[aria-selected="true"]){background-color:var(--ok-accent-wash,#e2f0f7)!important}
+@media (prefers-reduced-motion:no-preference){.ok-select-menu{animation:ok-select-pop .1s ease-out}@keyframes ok-select-pop{from{transform:translateY(-2px)}to{transform:none}}}

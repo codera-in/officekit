@@ -85,7 +85,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-global-desktop.js'), path.join(stage, 'officekit-global-desktop.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-outcome.js'), path.join(stage, 'officekit-outcome.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-section-nav.js'), path.join(stage, 'officekit-section-nav.js')),
-      ...['officekit-date-picker.js', 'officekit-date-picker.css'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
+      ...['officekit-date-picker.js', 'officekit-date-picker.css', 'officekit-select.js', 'officekit-select.css'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['calculators', 'developer', 'files', 'image', 'pdf-tools', 'invoices'].flatMap(slice => ['js', 'css'].map(extension => copyFile(path.join(resolvedRoot, 'assets', `officekit-slice-${slice}.${extension}`), path.join(stage, `officekit-slice-${slice}.${extension}`)))),
       ...['coach-workspace.html', 'coach-workspace.js', 'coach-workspace.css'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['officekit-ergonomics.js', 'ergonomics-companion.html', 'ergonomics-companion.js', 'ergonomics.css'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),

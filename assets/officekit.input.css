@@ -929,7 +929,9 @@
 :root[data-theme="dark"] .ok-app :is(.bg-emerald-600, .bg-green-600):not(button) { background-color: var(--ok-success) !important; color: var(--ok-on-accent) !important; }
 :root[data-theme="dark"] .ok-app :is(.bg-rose-600, .bg-red-600) { background-color: var(--ok-error) !important; color: var(--ok-on-accent) !important; }
 :root[data-theme="dark"] .ok-app :is(.from-slate-900, .to-indigo-950) { --tw-gradient-from: var(--ok-surface-raised) var(--tw-gradient-from-position); --tw-gradient-to: var(--ok-surface) var(--tw-gradient-to-position); }
-:root[data-theme="dark"] .ok-app :is(dialog, [role="dialog"], [role="listbox"], [role="menu"]) { color: var(--ok-text); background-color: var(--ok-surface); border-color: var(--ok-line); }
+:root[data-theme="dark"] .ok-app :is(dialog, [role="dialog"]) { color: var(--ok-text); background-color: var(--ok-surface); border-color: var(--ok-line); }
+/* Drop-down lists and menus are solid, never see-through (owner, 2026-12-04: "remove the transparency for all dropdowns"). */
+:root[data-theme="dark"] .ok-app :is([role="listbox"], [role="menu"]) { color: var(--ok-text); background-color: var(--ok-surface-opaque); border-color: var(--ok-line); }
 :root[data-theme="dark"] .ok-app .officekit-export-paper,
 :root[data-theme="dark"] .ok-app [data-export-paper],
 :root[data-theme="dark"] .ok-app #screenshot-canvas { color-scheme: light; }
