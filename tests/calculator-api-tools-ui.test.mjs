@@ -29,12 +29,12 @@ test('calculator tools mock covers scientific and unit workflows on desktop and 
 test('calculator workspace exposes searchable scientific and unit screens', () => {
   for (const id of [
     'calc-screen-title', 'calc-form-scientific', 'calc-form-units',
-    'math-expression', 'math-angle-mode', 'math-run', 'math-result', 'unit-category',
-    'unit-value', 'unit-from', 'unit-to', 'unit-run', 'unit-swap', 'unit-result',
+    'math-expression', 'math-angle-mode', 'math-run', 'math-result',
+    'unit-query', 'unit-detect', 'unit-hint', 'unit-run', 'unit-result', 'unit-status',
   ]) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /math_eval: \{ tab: 'calculators', calculator: 'scientific'/);
   assert.match(html, /units_convert: \{ tab: 'calculators', calculator: 'units'/);
-  assert.match(html, /api\/units\/catalog/);
+  assert.match(html, /api\/units\/conversions/);
 });
 
 test('scientific calculator posts strict expression and angle mode and validates its result', async () => {
@@ -125,25 +125,49 @@ test('unit converter maps a client validation response to a correctable input er
   );
 });
 
-test('unit converter connects absolute-zero feedback to its value field and clears it on edits', () => {
-  const run = html.match(/async function runUnitCalculator\(\) \{[\s\S]*?\n        \}/)?.[0];
-  const validation = html.match(/function clearUnitTemperatureValidation\(\) \{[\s\S]*?\n        \}/)?.[0];
-  const show = html.match(/function showUnitTemperatureValidation\(unit, container\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(run && validation && show);
-  assert.match(run, /error\?\.inputError && \/absolute zero\/i[\s\S]*?showUnitTemperatureValidation/);
-  assert.match(show, /aria-invalid', 'true'/);
-  assert.match(show, /aria-describedby', message\.id/);
-  assert.match(show, /setAttribute\('data-officekit-no-bug-report'/);
-  assert.match(show, /Enter 0 K or higher\./);
-  assert.match(validation, /removeAttribute\('aria-invalid'\)/);
-  assert.match(validation, /removeAttribute\('data-officekit-no-bug-report'\)/);
-  assert.match(html, /id="unit-value-validation" role="alert"/);
+test('unit converter reads one field, checks the typed response and explains bad input in place', async () => {
+  const calls = [];
+  const payload = {
+    value: 5, category: 'length', category_label: 'Length', unit: 'kilometer', unit_label: 'kilometer', symbol: 'km',
+    results: [{ unit: 'mile', label: 'mile', symbol: 'mi', value: 3.1068559611866697 }],
+  };
+  const context = loadClients(async (url, options) => { calls.push({ url, options }); return jsonResponse(payload); });
+  const result = await context.officekitConvertUnitQuery('5 km');
+  assert.equal(calls[0].url, 'http://127.0.0.1:8000/api/units/conversions');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { query: '5 km' });
+  assert.equal(result.results[0].symbol, 'mi');
+  for (const query of ['', '   ', 'x'.repeat(65)]) {
+    await assert.rejects(context.officekitConvertUnitQuery(query), error => error.inputError === true && /number and a unit/.test(error.message));
+  }
+  assert.equal(calls.length, 1);
+  for (const broken of [
+    { ...payload, results: [] },
+    { ...payload, category: 'colour' },
+    { ...payload, results: [{ ...payload.results[0], value: Infinity }] },
+    { ...payload, extra: true },
+  ]) {
+    const bad = loadClients(async () => jsonResponse(broken));
+    await assert.rejects(bad.officekitConvertUnitQuery('5 km'), /valid unit conversion/i);
+  }
+  const refused = loadClients(async () => ({ ok: false, status: 422, json: async () => ({ detail: '"furlongs" isn\'t a unit this converter knows.' }) }));
+  await assert.rejects(refused.officekitConvertUnitQuery('5 furlongs'), error => error.inputError === true && /furlongs/.test(error.message));
 });
 
-test('unit converter rounds only its visible value and preserves the raw result snapshot', () => {
+test('unit converter lists every related unit with a Copy row action and keeps the last list on bad input', () => {
   const run = html.match(/async function runUnitCalculator\(\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(run);
-  assert.match(run, /toLocaleString\(undefined, \{ maximumSignificantDigits: 7, useGrouping: false \}\)/);
-  assert.match(run, /officekitRenderCalculationActions\(container, \{ toolId: 'units_convert',[\s\S]*?result \}\)/);
-  assert.doesNotMatch(run, /result\.result\s*=|result\.result\s*=/);
+  assert.match(run, /officekitConvertUnitQuery\(input\.value\)/);
+  assert.match(run, /copy\.className = 'ok-text-link link ok-row-action'/);
+  assert.match(run, /copy\.dataset\.unitCopy = `\$\{value\.textContent\} \$\{item\.symbol\}`/);
+  assert.match(run, /input\.setAttribute\('aria-invalid', 'true'\)/);
+  assert.match(run, /hint\.dataset\.tone = 'error'/);
+  assert.match(run, /list\.dataset\.stale = 'true'/);
+  assert.doesNotMatch(run, /officekitRenderCalculationActions/);
+  assert.match(html, /function officekitFormatUnitValue\(value\) \{\s*return String\(Number\(Number\(value\)\.toPrecision\(10\)\)\);/);
+  const form = html.slice(html.indexOf('<div id="calc-form-units"'), html.indexOf('<div id="calc-form-margin"'));
+  assert.match(form, /id="unit-query" type="text"[^>]*value="5 km"/);
+  assert.match(form, /id="unit-run" data-calc-run class="btn btn-primary hidden"/);
+  assert.doesNotMatch(form, /<select|unit-swap|unit-from|unit-to/);
+  // Older saved results (value plus unit id) restore into the one field.
+  assert.match(html, /'units_convert': \{ key: 'units', apply: inputs => \{ document\.getElementById\('unit-query'\)\.value = typeof inputs\.query === 'string' \? inputs\.query : `\$\{inputs\.value\} \$\{inputs\.from_unit\}`; \} \}/);
 });

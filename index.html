@@ -1763,20 +1763,26 @@
           <p class="max-w-4xl text-xs leading-5 text-slate-500">PDF to CSV/XLS/XLSX can export a reviewed selectable table or extract transactions from supported bank statements with balance checks. Scanned PDFs and unruled layouts are outside table extraction; headers and cell types are not guessed. Unlocking requires a password the user already knows; OfficeKit does not crack passwords.</p>
         </section>
 
-        <section id="tab-color" class="hidden space-y-6" aria-labelledby="color-heading">
-          <div><p class="text-xs font-semibold uppercase tracking-wide text-indigo-700">Unit converters · local</p><h1 id="color-heading" class="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">Color converter</h1><p class="mt-1 max-w-2xl text-sm text-slate-500">Convert HEX, RGB, HSL and HSV values, including transparency.</p></div>
-          <div class="grid max-w-4xl gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
-            <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="color-form-heading">
-              <h2 id="color-form-heading" class="text-base font-bold text-slate-900">Enter a color</h2>
-              <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-end"><label class="text-sm font-semibold text-slate-700" for="color-source-format">Input format<select id="color-source-format" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal select "><option value="hex">HEX</option><option value="rgb">RGB</option><option value="hsl">HSL</option><option value="hsv">HSV</option></select></label><span class="hidden pb-2 text-slate-400 sm:block" aria-hidden="true">→</span><label class="text-sm font-semibold text-slate-700" for="color-target-format">Convert to<select id="color-target-format" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal select "><option value="rgb">RGB</option><option value="hex">HEX</option><option value="hsl">HSL</option><option value="hsv">HSV</option></select></label></div>
-              <div class="mt-4 grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-end"><label for="color-picker" class="block text-sm font-semibold text-slate-700">Pick a color<input id="color-picker" type="color" value="#1f6feb" aria-label="Pick a color" class="mt-1 block h-10 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-1 input "><span class="mt-1 block text-xs font-normal text-slate-500">Picker uses opaque HEX.</span></label><label for="color-input" class="block text-sm font-semibold text-slate-700">Color value<input id="color-input" type="text" maxlength="128" autocomplete="off" spellcheck="false" value="#1f6feb80" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-normal input "><span class="mt-1 block text-xs font-normal leading-5 text-slate-500">HEX accepts #RGB, #RGBA, #RRGGBB or #RRGGBBAA. Other formats use rgb(), hsl() or hsv() syntax.</span></label></div>
-              <p id="color-preview-status" class="mt-2 text-xs text-slate-500" aria-live="polite">Preview updates as you edit. Alpha transparency appears over a checkerboard.</p>
-              <div class="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4"><div class="flex items-center gap-4"><div id="color-swatch" class="h-20 w-20 shrink-0 rounded-xl border border-slate-300 bg-white shadow-sm" role="img" aria-label="Color preview: #1f6feb80" style="background-image: conic-gradient(#dce4ef 25%, transparent 0 50%, #dce4ef 0 75%, transparent 0); background-size: 18px 18px; background-color: #1f6feb80"></div><div class="min-w-0 flex-1"><label for="color-output" class="text-xs font-semibold text-slate-600">Converted value</label><output id="color-output" class="mt-1 block min-h-10 min-w-0 break-all rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-700" aria-live="polite">Convert to see the result.</output></div></div></div>
-              <p id="color-status" role="status" aria-live="polite" class="mt-4 min-h-5 text-sm text-slate-600"></p>
-            </section>
-            <aside class="h-fit rounded-2xl border border-slate-200 bg-white p-5"><h2 class="text-sm font-bold text-slate-900">Supported values</h2><ul class="mt-3 space-y-2 text-sm text-slate-600"><li>HEX: #RGB / #RGBA / #RRGGBB / #RRGGBBAA</li><li>RGB: integer channels from 0 to 255</li><li>HSL and HSV: hue plus percentages</li><li>Optional alpha from 0 to 1</li></ul><p class="mt-4 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">Converts gamma-encoded sRGB values. Named colors, CMYK and color-profile conversion are not supported.</p><p class="mt-3 text-xs text-slate-500">The converter runs locally. Copy happens only when you press Copy.</p></aside>
+        <section id="tab-color" class="hidden ok-color" aria-labelledby="color-heading">
+          <div class="ok-color-head"><h1 id="color-heading">Color converter</h1><details class="ok-color-about"><summary aria-label="About the Color converter" title="Format rules">i</summary><div class="ok-color-pop" role="note"><p>Accepts HEX (#RGB, #RGBA, #RRGGBB, #RRGGBBAA), rgb(), hsl() and hsv(), with optional opacity from 0 to 1 or as a percentage. The format is detected as you type.</p><p>sRGB only: named colours, CMYK and colour profiles aren't converted. Runs on this Mac; recent colours are kept on this Mac only.</p><button type="button" id="color-clear-recent" class="ok-text-link link">Clear recent</button></div></details></div>
+          <div class="ok-color-body">
+            <div class="ok-color-side">
+              <div id="color-swatch" class="ok-color-swatch" role="img" aria-label="Colour preview: #1F6FEB80"><i id="color-swatch-fill" style="background: rgb(31 111 235 / 0.5)"></i><span id="color-swatch-label">50% opaque</span></div>
+              <div class="ok-color-tools"><button type="button" id="color-pick-screen" class="ok-row-action ok-color-tool" hidden>◉ Pick from screen</button><button type="button" id="color-open-panel" class="ok-row-action ok-color-tool">Colours…</button><input type="color" id="color-panel-input" class="ok-color-panel-input" value="#1f6feb" tabindex="-1" aria-hidden="true"></div>
+              <label class="ok-color-lbl" for="color-opacity"><span>Opacity</span><span id="color-opacity-value">50%</span></label>
+              <input type="range" id="color-opacity" class="ok-color-slider" min="0" max="100" step="1" value="50">
+              <div class="ok-color-lbl"><span>Recent</span></div>
+              <div id="color-recent" class="ok-color-recent" aria-label="Recent colours"></div><p id="color-recent-empty" class="ok-color-recent-empty">Colours you copy or pick appear here.</p>
+            </div>
+            <div class="ok-color-main">
+              <div class="ok-color-input-wrap"><input id="color-input" type="text" maxlength="128" autocomplete="off" spellcheck="false" value="#1f6feb80" aria-label="Colour value" aria-describedby="color-hint"><span id="color-detect" class="ok-color-detect" aria-live="polite">✓ HEX with alpha</span></div>
+              <p id="color-hint" class="ok-color-hint" aria-live="polite">Paste or type any format: HEX, rgb(), hsl() or hsv().</p>
+              <div id="color-formats" class="ok-color-formats" role="list" aria-label="Every format"></div>
+              <div class="ok-color-contrast"><div id="color-contrast-text" class="ok-color-c">Text on this colour<span data-contrast-badge></span></div><div id="color-contrast-white" class="ok-color-c">This colour on white<span data-contrast-badge></span></div></div>
+              <p class="ok-color-hint">Contrast is for the solid colour (opacity ignored).</p>
+            </div>
           </div>
-          <footer id="color-action-dock" class="ok-action-dock mt-5" aria-label="Color converter actions"><div class="ok-action-dock__controls"><button id="color-convert-button" type="button" data-officekit-click="officekitRunColorConversion()" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white btn btn-primary">Convert color</button><button id="color-clear-button" type="button" data-officekit-click="officekitClearColor()" class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-outline">Clear</button></div></footer>
+          <footer id="color-action-dock" class="ok-action-dock" aria-label="Color converter actions"><p id="color-status" role="status" aria-live="polite" class="ok-action-dock__status">Click a format to make it the one Copy uses</p><div class="ok-action-dock__controls"><button id="color-copy-button" type="button" class="btn btn-primary">Copy HEX</button></div></footer>
         </section>
 
         <section id="tab-password" class="hidden space-y-6" aria-labelledby="password-heading">
@@ -2720,23 +2726,14 @@
                     <p class="text-xs leading-5 text-slate-500">Supports bounded arithmetic, constants and approved functions. Calculations run on this device; unsupported expressions show an input error.</p>
                 </div>
 
-                <div id="calc-form-units" data-calc-form class="hidden space-y-3">
+                <div id="calc-form-units" data-calc-form class="hidden space-y-3 ok-units">
                     <h3 class="sr-only">Unit converter</h3>
-                    <label for="unit-category" class="block text-sm font-semibold text-slate-700">Category</label>
-                    <select id="unit-category" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm select " disabled><option value="">Loading unit choices…</option></select>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
-                        <label for="unit-value" class="block text-sm font-semibold text-slate-700">Value<input id="unit-value" type="number" step="any" value="5.6" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm input "></label>
-                        <button type="button" id="unit-swap" class="link" aria-label="Swap source and destination units">Swap</button>
-                        <span class="hidden sm:block"></span>
-                    </div>
-                    <p id="unit-value-validation" role="alert" class="ok-calc-error hidden mt-1 text-sm"></p>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <label for="unit-from" class="block text-sm font-semibold text-slate-700">From<select id="unit-from" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm select " disabled></select></label>
-                        <label for="unit-to" class="block text-sm font-semibold text-slate-700">To<select id="unit-to" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm select " disabled></select></label>
-                    </div>
-                    <button type="button" id="unit-run" data-calc-run class="w-full rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-white hover:bg-indigo-700 btn btn-primary" disabled>Convert</button>
-                    <div id="unit-result" role="status" aria-live="polite" class="hidden rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-sm text-slate-800"></div>
-                    <p id="unit-catalog-status" role="status" aria-live="polite" class="min-h-5 text-xs text-slate-500">Unit definitions are loaded from the local conversion engine.</p>
+                    <label for="unit-query" class="block text-sm font-semibold text-slate-700">Value and unit</label>
+                    <div class="ok-units-input"><input id="unit-query" type="text" maxlength="64" autocomplete="off" spellcheck="false" value="5 km" aria-describedby="unit-hint"><span id="unit-detect" class="ok-units-detect" aria-live="polite"></span></div>
+                    <p id="unit-hint" class="ok-units-hint">Type a number and a unit: 5 km, 72°F, 3.5 GB, 60 mph.</p>
+                    <button type="button" id="unit-run" data-calc-run class="btn btn-primary hidden">Convert</button>
+                    <div id="unit-result" class="ok-units-list hidden" role="list" aria-label="Every related unit"></div>
+                    <p id="unit-status" role="status" aria-live="polite" class="min-h-5 text-xs text-slate-500">Copy any row. Converts on this Mac.</p>
                 </div>
 
                 <div id="calc-form-margin" data-calc-form class="hidden space-y-4">
@@ -7041,166 +7038,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let zipWorkspaceId = null;
         let zipArchiveName = null;
         let zipArtifactId = null;
-        let officekitConvertedColor = '';
-
-        async function officekitConvertColor({ value, sourceFormat, targetFormat }, fetchImpl = fetch) {
-            const formats = ['hex', 'rgb', 'hsl', 'hsv'];
-            if (typeof value !== 'string' || value.length < 1 || value.length > 128) throw new Error('Enter a color value between 1 and 128 characters.');
-            if (!formats.includes(sourceFormat) || !formats.includes(targetFormat)) throw new Error('Choose a supported color format.');
-            const response = await fetchImpl(officekitApiUrl('/api/colors/convert'), {
-                method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ value, source_format: sourceFormat, target_format: targetFormat })
-            });
-            const payload = await officekitReadApiResponse(response);
-            const keys = Object.keys(payload || {}).sort().join(',');
-            const output = typeof payload?.value === 'string' ? payload.value : '';
-            const patterns = {
-                hex: /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i,
-                rgb: /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0(?:\.\d+)?|1(?:\.0+)?))?\s*\)$/i,
-                hsl: /^hsla?\(\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*(?:\d+(?:\.\d*)?|\.\d+)%\s*,\s*(?:\d+(?:\.\d*)?|\.\d+)%\s*(?:,\s*(?:0(?:\.\d+)?|1(?:\.0+)?))?\)$/i,
-                hsv: /^hsva?\(\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*,\s*(?:\d+(?:\.\d*)?|\.\d+)%\s*,\s*(?:\d+(?:\.\d*)?|\.\d+)%\s*(?:,\s*(?:0(?:\.\d+)?|1(?:\.0+)?))?\)$/i
-            };
-            if (keys !== 'source_format,target_format,value' || payload.source_format !== sourceFormat || payload.target_format !== targetFormat || output.length < 1 || output.length > 128 || !patterns[targetFormat].test(output)) throw new Error('The API did not return a valid color response.');
-            return { value: output, sourceFormat, targetFormat };
-        }
-
-        function officekitColorPreviewCss(value, sourceFormat) {
-            if (typeof value !== 'string' || value.length < 1 || value.length > 128) return '';
-            if (sourceFormat === 'hex') return /^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(value) ? value : '';
-            if (sourceFormat === 'hsv') {
-                const match = value.match(/^hsva?\(\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*((?:\d+(?:\.\d*)?|\.\d+))%\s*,\s*((?:\d+(?:\.\d*)?|\.\d+))%\s*(?:,\s*((?:0(?:\.\d+)?|1(?:\.0+)?))\s*)?\)$/i);
-                if (!match) return '';
-                const hue = Number(match[1]);
-                const saturation = Number(match[2]);
-                const brightness = Number(match[3]);
-                const alpha = match[4] === undefined ? 1 : Number(match[4]);
-                if (![hue, saturation, brightness, alpha].every(Number.isFinite) || hue < 0 || hue > 360 || saturation < 0 || saturation > 100 || brightness < 0 || brightness > 100 || alpha < 0 || alpha > 1) return '';
-                const chroma = brightness / 100 * saturation / 100;
-                const x = chroma * (1 - Math.abs((hue / 60) % 2 - 1));
-                const offset = brightness / 100 - chroma;
-                const segment = Math.floor(hue / 60) % 6;
-                const channels = segment === 0 ? [chroma, x, 0] : segment === 1 ? [x, chroma, 0] : segment === 2 ? [0, chroma, x] : segment === 3 ? [0, x, chroma] : segment === 4 ? [x, 0, chroma] : [chroma, 0, x];
-                const [red, green, blue] = channels.map(channel => Math.round((channel + offset) * 255));
-                return alpha === 1 ? `rgb(${red}, ${green}, ${blue})` : `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-            }
-            return ['rgb', 'hsl'].includes(sourceFormat) && CSS.supports('color', value) ? value : '';
-        }
-
-        function officekitUpdateColorPreview() {
-            const input = document.getElementById('color-input');
-            const picker = document.getElementById('color-picker');
-            const format = document.getElementById('color-source-format').value;
-            const swatch = document.getElementById('color-swatch');
-            const previewStatus = document.getElementById('color-preview-status');
-            const cssColor = officekitColorPreviewCss(input.value.trim(), format);
-            swatch.style.backgroundColor = cssColor;
-            swatch.setAttribute('aria-label', cssColor ? `Color preview: ${input.value.trim()}` : 'Color preview unavailable for this value');
-            const inputError = !cssColor;
-            const form = input.closest('[aria-labelledby="color-form-heading"]');
-            if (inputError) {
-                input.setAttribute('aria-invalid', 'true');
-                input.setAttribute('aria-describedby', 'color-preview-status');
-                form?.setAttribute('data-officekit-no-bug-report', '');
-                previewStatus.setAttribute('role', 'alert');
-                officekitOutcome.show(previewStatus, { state: 'error', text: 'Enter a valid color to preview it.' });
-            } else {
-                input.removeAttribute('aria-invalid');
-                input.removeAttribute('aria-describedby');
-                form?.removeAttribute('data-officekit-no-bug-report');
-                previewStatus.setAttribute('role', 'status');
-                officekitOutcome.show(previewStatus, { state: 'info', text: `Preview: ${input.value.trim()}${format === 'hex' && /^#[\da-f]{4}$|^#[\da-f]{8}$/i.test(input.value.trim()) ? ' · transparency shown over checkerboard' : ''}` });
-            }
-            const hex = input.value.trim().match(/^#([\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i);
-            if (format === 'hex' && hex) {
-                const digits = hex[1].length <= 4 ? [...hex[1]].map(digit => digit + digit).join('') : hex[1];
-                picker.value = `#${digits.slice(0, 6)}`;
-            }
-        }
-
-        function officekitBindColorPicker() {
-            const input = document.getElementById('color-input');
-            const picker = document.getElementById('color-picker');
-            input?.addEventListener('input', officekitColorDraftChanged);
-            document.getElementById('color-source-format')?.addEventListener('change', officekitColorDraftChanged);
-            picker?.addEventListener('input', () => {
-                document.getElementById('color-source-format').value = 'hex';
-                input.value = picker.value;
-                officekitColorDraftChanged();
-            });
-            officekitUpdateColorPreview();
-        }
-
-        function officekitClearColorResultActions() {
-            window.officekitUnregisterResultCapability?.('color_converter');
-            document.querySelector('#tab-color .officekit-result-actions')?.remove();
-            document.getElementById('color-convert-button').hidden = false;
-            document.getElementById('color-clear-button').hidden = false;
-            const controls = document.querySelector('#color-action-dock .ok-action-dock__controls');
-            if (controls) controls.replaceChildren(document.getElementById('color-convert-button'), document.getElementById('color-clear-button'));
-            window.OfficeKitToolActions?.schedule?.();
-        }
-
-        function officekitColorDraftChanged() {
-            officekitClearColorResultActions();
-            officekitConvertedColor = '';
-            document.getElementById('color-output').textContent = 'Convert to see the result.';
-            officekitOutcome.show(document.getElementById('color-status'), { state: 'info', text: '' });
-            officekitUpdateColorPreview();
-        }
-
-        async function officekitRunColorConversion() {
-            officekitClearColorResultActions();
-            const input = document.getElementById('color-input');
-            const output = document.getElementById('color-output');
-            const status = document.getElementById('color-status');
-            const button = document.getElementById('color-convert-button');
-            const swatch = document.getElementById('color-swatch');
-            officekitConvertedColor = '';
-            if (!officekitColorPreviewCss(input.value.trim(), document.getElementById('color-source-format').value)) {
-                output.textContent = 'Correct the color value to preview it.';
-                button.disabled = false;
-                officekitUpdateColorPreview();
-                officekitOutcome.show(status, { state: 'info', text: 'Your input stays here; correct it and convert again.' });
-                return;
-            }
-            output.textContent = 'Converting…';
-            officekitOutcome.show(status, { state: 'info', text: '' });
-            button.disabled = true;
-            try {
-                input.closest('[aria-labelledby="color-form-heading"]')?.removeAttribute('data-officekit-no-bug-report');
-                const result = await officekitConvertColor({ value: input.value, sourceFormat: document.getElementById('color-source-format').value, targetFormat: document.getElementById('color-target-format').value });
-                officekitConvertedColor = result.value;
-                officekitPublishComputedResult(document.getElementById('color-status').parentElement,result,'Color Converter','color_converter',{value:input.value,from:document.getElementById('color-source-format').value,to:document.getElementById('color-target-format').value});
-                const dockControls = document.querySelector('#color-action-dock .ok-action-dock__controls');
-                const resultActions = document.querySelector('#tab-color .officekit-result-actions');
-                if (dockControls && resultActions) dockControls.replaceChildren(document.getElementById('color-clear-button'), resultActions, button);
-                output.textContent = result.value;
-                officekitUpdateColorPreview();
-                officekitOutcome.show(status, { state: 'info', text: 'Converted locally. Alpha is preserved.' });
-                document.querySelectorAll('#color-preview-status .officekit-bug-report-cta, #color-status .officekit-bug-report-cta').forEach(button => button.remove());
-                button.hidden = true;
-            } catch (error) {
-                output.textContent = 'No result';
-                officekitUpdateColorPreview();
-                if (error?.inputError) input.closest('[aria-labelledby="color-form-heading"]')?.setAttribute('data-officekit-no-bug-report', '');
-                officekitOutcome.show(status, { state: 'error', text: error?.message || 'Color conversion failed. Check the value and try again.' });
-            } finally {
-                button.disabled = false;
-            }
-        }
-
-        function officekitClearColor() {
-            officekitClearColorResultActions();
-            officekitConvertedColor = '';
-            document.getElementById('color-input').value = '';
-            document.getElementById('color-output').textContent = 'Convert to see the result.';
-            officekitOutcome.show(document.getElementById('color-status'), { state: 'info', text: '' });
-            document.getElementById('color-source-format').value = 'hex';
-            document.getElementById('color-picker').value = '#000000';
-            officekitUpdateColorPreview();
-        }
-
-        officekitBindColorPicker();
 
         function createOfficekitPasswordClient({ fetchImpl = window.fetch.bind(window), readResponse = officekitReadApiResponse, apiUrl = officekitApiUrl } = {}) {
             const validBits = value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 2048;
@@ -7385,8 +7222,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
-            'officekitClearColor', 'openDictationPermissionSettings', 'openToolCategory',
-            'officekitRunColorConversion', 'openGlobalSearchModal', 'openCheckoutPage', 'openLicenseModal', 'openLicenseResetPage', 'openPdfTool',
+            'openDictationPermissionSettings', 'openToolCategory',
+            'openGlobalSearchModal', 'openCheckoutPage', 'openLicenseModal', 'openLicenseResetPage', 'openPdfTool',
             'openSupportModal', 'prepareDictationModel', 'processMeetingNotes', 'requestDictationAccessibility', 'selectCategoryPill', 'selectDictationLanguage', 'selectDictationModel', 'selectSearchTool',
             'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'reportCrashBug', 'reportToastBug', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
             'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'startAppTour', 'openFirstRunSetup', 'submitLicenseActivation', 'submitSupportTicket',
@@ -13127,6 +12964,28 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
             return result;
         }
+        async function officekitConvertUnitQuery(query, fetchImpl = fetch) {
+            if (typeof query !== 'string' || !query.trim() || query.length > 64) {
+                const error = new Error('Type a number and a unit, like 5 km or 72°F.');
+                error.inputError = true;
+                throw error;
+            }
+            const response = await fetchImpl(officekitApiUrl('/api/units/conversions'), {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }),
+            });
+            const result = await officekitReadTypedJson(response, 'This value could not be converted. Check the unit and try again.', { inputError: true });
+            const text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+            const validRow = row => officekitExactKeys(row, ['unit', 'label', 'symbol', 'value']) && text(row.unit, 50) && text(row.label, 80) &&
+                text(row.symbol, 50) && typeof row.value === 'number' && Number.isFinite(row.value);
+            if (!officekitExactKeys(result, ['value', 'category', 'category_label', 'unit', 'unit_label', 'symbol', 'results']) ||
+                typeof result.value !== 'number' || !Number.isFinite(result.value) || !OFFICEKIT_UNIT_CATEGORIES.has(result.category) ||
+                !text(result.category_label, 80) || !text(result.unit, 50) || !text(result.unit_label, 80) || !text(result.symbol, 50) ||
+                !Array.isArray(result.results) || result.results.length < 1 || result.results.length > 64 || !result.results.every(validRow)) {
+                throw new Error('OfficeKit did not return a valid unit conversion. Try again.');
+            }
+            return result;
+        }
+
         async function officekitCalculateFinancialUtility(toolId, inputs, fetchImpl = fetch) {
             const specs = {
                 margin_markup: { url: '/api/calculator/margin-markup', keys: ['cost', 'revenue'], limits: { cost: [0, 1e12], revenue: [0, 1e12] } },
@@ -13268,7 +13127,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('calc-screen-title').textContent = title;
             document.getElementById('calc-card-title').textContent = title;
             document.getElementById('calc-screen-subtitle').textContent = subtitle;
-            if (calc === 'units') loadCalculatorUnitCatalog();
             globalThis.OfficeKitCalculatorShown?.(calc);
         }
 
@@ -13419,70 +13277,74 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return data;
         }
 
-        let calculatorUnitCatalog = null;
-        let calculatorUnitCatalogPromise = null;
-        function calculatorUnitLabel(categoryId, unitId) {
-            return calculatorUnitCatalog?.find(category => category.id === categoryId)?.units.find(unit => unit.id === unitId)?.label || unitId;
+        // Unit Converter in one field (approved 2026-12-04): "5 km" or "72°F" lists every related unit at once.
+        function officekitFormatUnitValue(value) {
+            return String(Number(Number(value).toPrecision(10)));
         }
 
-        function populateCalculatorUnitOptions(preferredFrom = null, preferredTo = null) {
-            const categoryId = document.getElementById('unit-category').value;
-            const category = calculatorUnitCatalog?.find(item => item.id === categoryId);
-            const from = document.getElementById('unit-from');
-            const to = document.getElementById('unit-to');
-            from.replaceChildren();
-            to.replaceChildren();
-            if (!category) {
-                from.disabled = true;
-                to.disabled = true;
-                document.getElementById('unit-run').disabled = true;
+        const OFFICEKIT_UNIT_HINT = 'Type a number and a unit: 5 km, 72°F, 3.5 GB, 60 mph.';
+        let officekitUnitRun = 0;
+        async function runUnitCalculator() {
+            const input = document.getElementById('unit-query');
+            const list = document.getElementById('unit-result');
+            const detect = document.getElementById('unit-detect');
+            const hint = document.getElementById('unit-hint');
+            const run = ++officekitUnitRun;
+            try {
+                const result = await officekitConvertUnitQuery(input.value);
+                if (run !== officekitUnitRun) return;
+                input.removeAttribute('aria-invalid');
+                document.getElementById('calc-form-units')?.removeAttribute('data-officekit-no-bug-report');
+                detect.textContent = `✓ ${result.category_label} · ${result.unit_label}`;
+                hint.textContent = OFFICEKIT_UNIT_HINT;
+                delete hint.dataset.tone;
+                list.replaceChildren(...result.results.map(item => {
+                    const row = document.createElement('div');
+                    row.className = 'ok-units-row';
+                    row.setAttribute('role', 'listitem');
+                    row.dataset.unit = item.unit;
+                    const value = document.createElement('span');
+                    value.className = 'ok-units-v';
+                    value.textContent = officekitFormatUnitValue(item.value);
+                    const symbol = document.createElement('span');
+                    symbol.className = 'ok-units-s';
+                    symbol.textContent = item.symbol;
+                    const label = document.createElement('span');
+                    label.className = 'ok-units-l';
+                    label.textContent = item.label.toLowerCase() === item.symbol.toLowerCase() ? '' : item.label;
+                    const copy = document.createElement('button');
+                    copy.type = 'button';
+                    copy.className = 'ok-text-link link ok-row-action';
+                    copy.dataset.unitCopy = `${value.textContent} ${item.symbol}`;
+                    copy.setAttribute('aria-label', `Copy ${value.textContent} ${item.symbol}`);
+                    copy.textContent = 'Copy';
+                    row.append(value, symbol, label, copy);
+                    return row;
+                }));
+                list.setAttribute('role', 'list');
+                list.classList.remove('hidden');
+            } catch (error) {
+                if (run !== officekitUnitRun) return;
+                input.setAttribute('aria-invalid', 'true');
+                if (error?.inputError) document.getElementById('calc-form-units')?.setAttribute('data-officekit-no-bug-report', '');
+                detect.textContent = '';
+                hint.textContent = error?.message || 'This value could not be converted. Check the unit and try again.';
+                hint.dataset.tone = 'error';
+                // The last good list stays on screen, dimmed, so a half-typed unit never blanks the page.
+                list.dataset.stale = 'true';
                 return;
             }
-            for (const unit of category.units) {
-                for (const select of [from, to]) {
-                    const option = document.createElement('option');
-                    option.value = unit.id;
-                    option.textContent = unit.label;
-                    select.appendChild(option);
-                }
-            }
-            const contains = id => category.units.some(unit => unit.id === id);
-            const defaultFrom = categoryId === 'length' && contains('kilometer') ? 'kilometer' : category.units[0].id;
-            const defaultTo = categoryId === 'length' && contains('mile') ? 'mile' : category.units[1].id;
-            from.value = contains(preferredFrom) ? preferredFrom : defaultFrom;
-            to.value = contains(preferredTo) ? preferredTo : defaultTo;
-            from.disabled = false;
-            to.disabled = false;
-            document.getElementById('unit-run').disabled = false;
+            delete list.dataset.stale;
         }
 
-        async function loadCalculatorUnitCatalog() {
-            const status = document.getElementById('unit-catalog-status');
-            if (calculatorUnitCatalog) return calculatorUnitCatalog;
-            if (!calculatorUnitCatalogPromise) {
-                calculatorUnitCatalogPromise = officekitLoadUnitCatalog().then(categories => {
-                    calculatorUnitCatalog = categories;
-                    const select = document.getElementById('unit-category');
-                    select.replaceChildren();
-                    for (const category of categories) {
-                        const option = document.createElement('option');
-                        option.value = category.id;
-                        option.textContent = category.label;
-                        select.appendChild(option);
-                    }
-                    select.disabled = false;
-                    select.value = 'length';
-                    populateCalculatorUnitOptions('kilometer', 'mile');
-                    officekitOutcome.show(status, { state: 'info', text: `${categories.length} categories · unit choices supplied by the local conversion engine.` });
-                    return categories;
-                }).catch(error => {
-                    calculatorUnitCatalogPromise = null;
-                    officekitOutcome.show(status, { state: 'error', text: error?.message || 'Unit choices could not be loaded. Try again.' });
-                    status.className = 'min-h-5 text-xs text-rose-700';
-                    return null;
-                });
+        async function officekitCopyUnitRow(text) {
+            const status = document.getElementById('unit-status');
+            try {
+                await officekitCopyResultText(text);
+                officekitOutcome.show(status, { state: 'success', text: `Copied ${text}` });
+            } catch {
+                officekitOutcome.show(status, { state: 'error', text: 'Could not copy. Try again.' });
             }
-            return calculatorUnitCatalogPromise;
         }
 
         function officekitAppendCalculatorCopy(container, value) {
@@ -13553,85 +13415,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     message: 'Your expression could not be evaluated. Correct it and try again.',
                 } : {});
             }
-        }
-
-        async function runUnitCalculator() {
-            const category = document.getElementById('unit-category').value;
-            const inputValue = document.getElementById('unit-value').value;
-            const request = {
-                value: inputValue === '' ? NaN : Number(inputValue),
-                category,
-                from_unit: document.getElementById('unit-from').value,
-                to_unit: document.getElementById('unit-to').value,
-            };
-            const container = document.getElementById('unit-result');
-            container.replaceChildren();
-            container.removeAttribute('data-unit-validation');
-            try {
-                const result = await officekitConvertUnit(request);
-                document.getElementById('calc-form-units')?.removeAttribute('data-officekit-no-bug-report');
-                clearUnitTemperatureValidation();
-                container.classList.remove('hidden');
-                const fromLabel = calculatorUnitLabel(category, result.from_unit);
-                const toLabel = calculatorUnitLabel(category, result.to_unit);
-                const displayValueText = Number(result.result).toLocaleString(undefined, { maximumSignificantDigits: 7, useGrouping: false });
-                const line = document.createElement('p');
-                line.className = 'break-all text-lg font-semibold';
-                line.textContent = `${request.value} ${fromLabel} = ${displayValueText} ${toLabel}`;
-                container.appendChild(line);
-                officekitRenderCalculationActions(container, { toolId: 'units_convert', title: `${fromLabel} to ${toLabel}`, inputs: request, result });
-            } catch (error) {
-                if (error?.inputError && /absolute zero/i.test(error.message || '') && category === 'temperature') {
-                    showUnitTemperatureValidation(request.from_unit, container);
-                    return;
-                }
-                officekitShowCalculatorError(container, error, { hideActions: error?.inputError === true });
-            }
-        }
-
-        function clearUnitTemperatureValidation() {
-            const input = document.getElementById('unit-value');
-            const message = document.getElementById('unit-value-validation');
-            input?.removeAttribute('aria-invalid');
-            input?.removeAttribute('aria-describedby');
-            if (message) { message.textContent = ''; message.classList.add('hidden'); }
-            const result = document.getElementById('unit-result');
-            if (result?.hasAttribute('data-unit-validation')) {
-                result.replaceChildren();
-                result.classList.add('hidden');
-                result.removeAttribute('data-unit-validation');
-            }
-            document.getElementById('calc-form-units')?.removeAttribute('data-officekit-no-bug-report');
-        }
-
-        function showUnitTemperatureValidation(unit, container) {
-            const limits = {
-                kelvin: 'Enter 0 K or higher.',
-                celsius: 'Enter −273.15 °C or higher.',
-                fahrenheit: 'Enter −459.67 °F or higher.',
-            };
-            const input = document.getElementById('unit-value');
-            const message = document.getElementById('unit-value-validation');
-            const form = document.getElementById('calc-form-units');
-            const unitMessage = limits[unit];
-            if (!unitMessage || !input || !message || !form) {
-                officekitShowCalculatorError(container, new Error('Temperature cannot be below absolute zero.'), { hideActions: true });
-                return;
-            }
-            form.setAttribute('data-officekit-no-bug-report', '');
-            input.setAttribute('aria-invalid', 'true');
-            input.setAttribute('aria-describedby', message.id);
-            input.focus();
-            message.textContent = unitMessage;
-            message.classList.remove('hidden');
-            container.classList.remove('hidden');
-            container.setAttribute('role', 'status');
-            container.setAttribute('data-unit-validation', '');
-            const guidance = document.createElement('p');
-            guidance.className = 'ok-calc-error';
-            guidance.setAttribute('role', 'status');
-            guidance.textContent = 'Temperature cannot be below absolute zero. Change the value to continue. Your unit choices are kept.';
-            container.replaceChildren(guidance);
         }
 
         function officekitFinancialSummary(container, rows) {
@@ -13884,8 +13667,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         document.getElementById('math-run').addEventListener('click', runScientificCalculator);
         document.getElementById('unit-run').addEventListener('click', runUnitCalculator);
-        document.getElementById('unit-value').addEventListener('input', clearUnitTemperatureValidation);
-        for (const id of ['unit-category', 'unit-from', 'unit-to']) document.getElementById(id).addEventListener('change', clearUnitTemperatureValidation);
+        document.getElementById('unit-result').addEventListener('click', event => {
+            const copy = event.target instanceof Element ? event.target.closest('[data-unit-copy]') : null;
+            if (copy) officekitCopyUnitRow(copy.dataset.unitCopy);
+        });
         document.getElementById('vat-amount').addEventListener('input', clearVatValidation);
         document.getElementById('vat-rate').addEventListener('input', clearVatValidation);
         document.getElementById('margin-run').addEventListener('click', () => runFinancialUtility('margin_markup'));
@@ -13902,14 +13687,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             for (const name of ['percent_of', 'percentage_change', 'discount']) clearFinancialUtilityResult(name);
         });
         document.getElementById('percentages-run').addEventListener('click', () => runFinancialUtility(document.getElementById('percentage-mode').value));
-        document.getElementById('unit-category').addEventListener('change', () => populateCalculatorUnitOptions());
-        document.getElementById('unit-swap').addEventListener('click', () => {
-            const from = document.getElementById('unit-from');
-            const to = document.getElementById('unit-to');
-            const source = from.value;
-            from.value = to.value;
-            to.value = source;
-        });
 
         /* CURRENCY DISPLAY START */
         function officekitFormatUsd(value, locale = undefined) {
@@ -14526,7 +14303,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 'calculator.vat-sales-tax': { key: 'vat', fields: { amount: 'vat-amount', tax_rate_percent: 'vat-rate', is_inclusive: 'vat-inclusive' } },
                 'calculator.freelance-rate': { key: 'freelance', fields: { target_annual_take_home: 'free-target', billable_hours_per_week: 'free-hours', vacation_weeks: 'free-vacation', business_expenses_annual: 'free-expenses', tax_rate_percent: 'free-tax' } },
                 'math_eval': { key: 'scientific', fields: { expression: 'math-expression', angle_mode: 'math-angle-mode' } },
-                'units_convert': { key: 'units', fields: { value: 'unit-value' } },
+                // Older saves hold a value and a unit id; the one field reads them as "5.6 kilometer".
+                'units_convert': { key: 'units', apply: inputs => { document.getElementById('unit-query').value = typeof inputs.query === 'string' ? inputs.query : `${inputs.value} ${inputs.from_unit}`; } },
                 'margin_markup': { key: 'margin', fields: { cost: 'margin-cost', revenue: 'margin-revenue' } },
                 'break_even': { key: 'break-even', fields: { fixed_costs: 'break-fixed', price_per_unit: 'break-price', cost_per_unit: 'break-cost' } },
                 'simple_interest': { key: 'simple-interest', fields: { principal: 'simple-principal', annual_rate_percent: 'simple-rate', time_value: 'simple-time', time_unit: 'simple-unit' } },
@@ -14535,16 +14313,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!calculator || !snapshot.inputs || typeof snapshot.inputs !== 'object') return;
             switchTab('calculators');
             switchCalc(calculator.key);
-            if (calculator.key === 'units') {
-                const categories = await loadCalculatorUnitCatalog();
-                const category = categories?.find(item => item.id === snapshot.inputs.category);
-                if (!category || ![snapshot.inputs.from_unit, snapshot.inputs.to_unit].every(id => category.units.some(unit => unit.id === id))) {
-                    officekitOutcome.show(document.getElementById('unit-catalog-status'), { state: 'error', text: 'Saved unit choices could not be restored. Load the unit catalogue and choose supported units.' });
-                    return;
-                }
-                document.getElementById('unit-category').value = category.id;
-                populateCalculatorUnitOptions(snapshot.inputs.from_unit, snapshot.inputs.to_unit);
-            }
             if (calculator.apply) calculator.apply(snapshot.inputs);
             else for (const [name, id] of Object.entries(calculator.fields)) {
                 if (!Object.hasOwn(snapshot.inputs, name)) continue;
@@ -16809,7 +16577,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 category = category || 'Developer Tools';
                 toolId = toolId || 'color_converter';
                 toolName = toolName || 'Color Converter';
-                const col = document.getElementById('color-input-hex')?.value;
+                const col = document.getElementById('color-input')?.value;
                 if (col) metadata['Color input'] = col;
             } else if (tab === 'network') {
                 category = category || 'Network';
@@ -17823,7 +17591,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-results.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
 <link rel="stylesheet" href="./assets/officekit-system-overview.css">
+<link rel="stylesheet" href="./assets/officekit-color.css">
 <script src="./assets/officekit-system-overview.js"></script>
+<script src="./assets/officekit-color.js"></script>
 <script src="./assets/officekit-files.js"></script>
 <script src="./assets/officekit-media-preview.js"></script>
 <script src="./assets/officekit-media.js"></script>

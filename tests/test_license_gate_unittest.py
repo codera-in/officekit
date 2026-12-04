@@ -262,6 +262,7 @@ FREE_CALCULATOR_ROUTES = {
 FREE_CONVERTER_ROUTES = {
     ("GET", "/api/units/catalog"),
     ("POST", "/api/units/convert"),
+    ("POST", "/api/units/conversions"),
     ("POST", "/api/colors/convert"),
 }
 FREE_DEVELOPER_ROUTES = {
@@ -327,7 +328,7 @@ TOOL_ROUTES = {
         ("POST", "/api/calculator/discount"),
     },
     "math_eval": {("POST", "/api/math/eval")},
-    "units_convert": {("GET", "/api/units/catalog"), ("POST", "/api/units/convert")},
+    "units_convert": {("GET", "/api/units/catalog"), ("POST", "/api/units/convert"), ("POST", "/api/units/conversions")},
     "color_converter": {("POST", "/api/colors/convert")},
     "data_converter": {("POST", "/api/convert/data"), ("POST", "/api/convert/data/sheets")},
     "devtools_format": {("POST", "/api/devtools/process")},

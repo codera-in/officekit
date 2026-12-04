@@ -872,6 +872,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Shared by free (Developer, Converters) and paid tools: kept Exempt.
     ("result_copy_text", Exempt),
     ("result_save", Exempt),
+    // Color converter "Pick from screen": a free Converters tool (approved mock 2026-12-04).
+    ("color_sample_screen", Exempt),
     // Settings (agents panel).
     ("agent_helper_status", Paid),
     ("agent_settings_read", Paid),
@@ -2768,6 +2770,7 @@ mod tests {
             "open_license_reset_page",
             "launcher_recent_tools",
             "officekit_quit",
+            "color_sample_screen",
         ] {
             assert_eq!(class_of(command), Some(Exempt), "{command}");
         }

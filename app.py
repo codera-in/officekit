@@ -2590,6 +2590,47 @@ def api_convert_units(req: UnitsConvertRequest) -> UnitsConvertResponse:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+UnitCategoryId = Literal[
+    "length", "area", "volume", "mass", "speed", "time",
+    "energy", "power", "pressure", "force", "frequency", "angle",
+    "digital_storage", "temperature", "typography",
+]
+
+
+class UnitConversionsRequest(BaseModel):
+    """One typed value with its unit, such as "5 km" or "72°F"."""
+    model_config = ConfigDict(extra="forbid")
+    query: StrictStr = PydanticField(min_length=1, max_length=64)
+
+
+class UnitConversionRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit: StrictStr = PydanticField(min_length=1, max_length=50)
+    label: StrictStr = PydanticField(min_length=1, max_length=80)
+    symbol: StrictStr = PydanticField(min_length=1, max_length=50)
+    value: float = PydanticField(allow_inf_nan=False)
+
+
+class UnitConversionsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    value: float = PydanticField(ge=-1e100, le=1e100, allow_inf_nan=False)
+    category: UnitCategoryId
+    category_label: StrictStr = PydanticField(min_length=1, max_length=80)
+    unit: StrictStr = PydanticField(min_length=1, max_length=50)
+    unit_label: StrictStr = PydanticField(min_length=1, max_length=80)
+    symbol: StrictStr = PydanticField(min_length=1, max_length=50)
+    results: List[UnitConversionRow] = PydanticField(min_length=1, max_length=64)
+
+
+@app.post("/api/units/conversions", response_model=UnitConversionsResponse)
+def api_unit_conversions(req: UnitConversionsRequest) -> UnitConversionsResponse:
+    """Detect the unit in "5 km" and convert to every related unit at once."""
+    try:
+        return UnitConversionsResponse.model_validate(UnitConverterEngine.convert_all(req.query))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+
 class ColorConvertRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str = PydanticField(min_length=1, max_length=128, strict=True)

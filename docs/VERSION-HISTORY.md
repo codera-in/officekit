@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-04 | API-CONTRACT.md | 1.106.0 → 1.107.0 | Instant converters: `POST /api/units/conversions` (one field, every related unit) and the licence-exempt native `color_sample_screen` (macOS colour sampler). |
 | 2026-12-04 | API-CONTRACT.md | 1.105.1 → 1.106.0 | System overview: `GET /api/system/info` adds nullable `model_name`; `GET /api/system/processes` accepts `sort_by=energy` (CPU % plus GPU %). |
 | 2026-12-03 | docs/lld/license-checkin.md | — → 1.0.0 | Client side of the weekly licence check-in: rules, receipt fields, the flow and each answer, lock states, UI and a file-by-file map. |
 | 2026-12-03 | API-CONTRACT.md | 1.104.0 → 1.105.0 | Licence check-in: `license_status` adds `last_checked_epoch`, `offline_until_epoch`, `offline_capable` and `check_overdue`; lock state `removed`; `license_check_now` and `open_license_reset_page` (both licence-exempt). |

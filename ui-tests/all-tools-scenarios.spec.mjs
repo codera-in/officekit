@@ -328,19 +328,17 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
     await page.evaluate(() => switchTab('color'));
     await expect(page.locator('#color-input')).toBeVisible();
 
-    // Success Scenario
+    // Success Scenario: results appear as you type, every format at once
     await page.locator('#color-input').fill('#16749a');
-    await page.locator('#color-convert-button').click();
-    await expect(page.locator('#color-output')).toBeVisible();
+    await expect(page.locator('#color-value-rgb')).toHaveText('rgb(22 116 154)');
+    await expect(page.locator('#color-detect')).toHaveText('✓ HEX');
     await captureEvidence(page, 'tool-color-converter-success');
 
-    // Failure Scenario: Invalid color syntax
-    await page.locator('#color-input').fill('not-a-hex');
-    await page.locator('#color-convert-button').click();
-    // An unreadable value is caught before conversion: the preview line names the problem and no result is shown.
-    await expect(page.locator('#color-preview-status')).toContainText('Enter a valid color');
+    // Failure Scenario: invalid syntax is explained in place and the last valid colour stays shown
+    await page.locator('#color-input').fill('#16749g');
+    await expect(page.locator('#color-hint')).toContainText("g isn't a hex digit");
     await expect(page.locator('#color-input')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#color-output')).toHaveText('Correct the color value to preview it.');
+    await expect(page.locator('#color-value-hex')).toHaveText('#16749A');
     await captureEvidence(page, 'tool-color-converter-failure');
   });
 

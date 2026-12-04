@@ -60,8 +60,9 @@ test('warning text does not use a raw Tailwind colour', () => {
   assert.doesNotMatch(sliceSource, /text-amber-700/);
 });
 
-test('the unit converter Swap is an in-text link, so it adds no body button after a result', () => {
-  assert.match(html, /<button type="button" id="unit-swap" class="link"/);
+test('the unit converter has no Swap, Convert or body button: one field lists every unit', () => {
+  assert.doesNotMatch(html, /id="unit-swap"/);
+  assert.match(html, /<button type="button" id="unit-run" data-calc-run class="btn btn-primary hidden">/);
 });
 
 test('innerHTML and outerHTML writes are caught by the source guard, including compound assignment', () => {

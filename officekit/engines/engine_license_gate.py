@@ -101,6 +101,7 @@ FREE_ROUTES = frozenset({
     # Converters: Unit Converter (units catalog and convert), Color Converter.
     ("GET", "/api/units/catalog"),
     ("POST", "/api/units/convert"),
+    ("POST", "/api/units/conversions"),
     ("POST", "/api/colors/convert"),
     # Developer & Data: JSON & YAML Formatter, URL Encoder & Decoder and Offline JWT Inspector
     # (all via devtools/process); Spreadsheet & Data Converter (the data half of the converter tab).

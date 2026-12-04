@@ -7,6 +7,7 @@ Supports:
 """
 
 import math
+import re
 from typing import Dict, Any
 from officekit.engines.engine_math import MathEvaluator
 
@@ -483,6 +484,152 @@ class UnitConverterEngine:
         if not math.isfinite(target_val) or abs(target_val) > cls.MAX_ABSOLUTE_VALUE:
             raise ValueError("Conversion result exceeds the supported range")
         return target_val
+
+    # ── One-field converter (approved mock color-converter, Unit Converter rule, 2026-12-04) ──
+    # "5 km", "72°F", "3.5 GB": read the number and the unit, detect the category, list every unit.
+    MAX_QUERY_LENGTH = 64
+    # When a symbol exists in more than one category, the earlier category wins.
+    DETECTION_ORDER = (
+        "temperature", "length", "mass", "volume", "area", "speed", "time", "digital_storage",
+        "energy", "power", "pressure", "force", "frequency", "angle", "typography",
+    )
+    _QUERY = re.compile(
+        r"^\s*([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(.*?)\s*$"
+    )
+    _TEMPERATURE_WORDS = {
+        "c": "celsius", "°c": "celsius", "℃": "celsius", "degc": "celsius", "celsius": "celsius",
+        "centigrade": "celsius", "f": "fahrenheit", "°f": "fahrenheit", "℉": "fahrenheit",
+        "degf": "fahrenheit", "fahrenheit": "fahrenheit", "k": "kelvin", "kelvin": "kelvin",
+        "kelvins": "kelvin",
+    }
+    _TEMPERATURE_SYMBOLS = {"celsius": "°C", "fahrenheit": "°F", "kelvin": "K"}
+    _IRREGULAR = {"feet": "foot", "square_feet": "square_foot", "sq_feet": "square_foot"}
+
+    @classmethod
+    def _canonical_units(cls, category: str) -> list[dict[str, Any]]:
+        """The catalog's units for one category, each with its factor and shortest symbol."""
+        if category == "temperature":
+            return [
+                {"id": unit, "label": label, "symbol": cls._TEMPERATURE_SYMBOLS[unit], "factor": None}
+                for unit, label in (("celsius", "Celsius"), ("fahrenheit", "Fahrenheit"), ("kelvin", "Kelvin"))
+            ]
+        tree = cls.CONVERSION_TREES[category]["units"]
+        units = []
+        for option in next(item for item in cls.catalog()["categories"] if item["id"] == category)["units"]:
+            factor = tree[option["id"]]
+            aliases = [name for name, value in tree.items() if value == factor]
+            plain = [name for name in aliases if "_" not in name]
+            symbol = cls._symbol_text(min(plain or aliases, key=len))
+            units.append({"id": option["id"], "label": option["label"].replace("_", " "), "symbol": symbol, "factor": factor})
+        return units
+
+    @staticmethod
+    def _symbol_text(key: str) -> str:
+        """ft_per_s → ft/s, cup_us → cup US, gal_imperial → gal imp."""
+        text = key.replace("_per_", "/")
+        text = re.sub(r"_us$", " US", text)
+        text = re.sub(r"_imperial$", " imp", text)
+        return text.replace("_", " ")
+
+    @classmethod
+    def _unit_candidates(cls, text: str) -> list[str]:
+        spaced = re.sub(r"\s+", " ", text.strip().rstrip("."))
+        joined = spaced.replace(" ", "_")
+        lower = joined.lower().replace("metre", "meter")
+        candidates = [spaced, joined, lower, cls._IRREGULAR.get(lower, lower)]
+        if lower.endswith("es"):
+            candidates.append(lower[:-2])
+        if lower.endswith("s"):
+            candidates.append(lower[:-1])
+        for prefix in ("square_", "sq_"):
+            if lower.startswith(prefix) and lower.endswith("s"):
+                candidates.append(lower[:-1])
+        return list(dict.fromkeys(candidate for candidate in candidates if candidate))
+
+    @classmethod
+    def detect_unit(cls, text: str) -> tuple[str, str]:
+        """Return (category, unit key) for a typed unit, or raise ValueError in plain words."""
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Add a unit after the number, like 5 km or 72°F.")
+        squeezed = re.sub(r"\s+", "", text.strip().lower()).replace("degrees", "deg").replace("degree", "deg")
+        if squeezed in cls._TEMPERATURE_WORDS:
+            return "temperature", cls._TEMPERATURE_WORDS[squeezed]
+        candidates = cls._unit_candidates(text)
+        for candidate in candidates:
+            for category in cls.DETECTION_ORDER:
+                if category == "temperature":
+                    continue
+                tree = cls.CONVERSION_TREES[category]["units"]
+                if candidate in tree:
+                    return category, candidate
+                if category not in cls.CASE_SENSITIVE_UNIT_CATEGORIES and candidate.lower() in tree:
+                    return category, candidate.lower()
+        # Case-sensitive symbols typed in the wrong case: accept only when the meaning is unambiguous.
+        folded = {candidate.casefold() for candidate in candidates}
+        matches = {}
+        for category in cls.DETECTION_ORDER:
+            if category not in cls.CASE_SENSITIVE_UNIT_CATEGORIES:
+                continue
+            for key, factor in cls.CONVERSION_TREES[category]["units"].items():
+                if key.casefold() in folded:
+                    matches.setdefault((category, factor), key)
+        if len(matches) == 1:
+            return next(iter(matches.items()))[0][0], next(iter(matches.values()))
+        # "gb" or "mb" in lower case: storage sizes are almost always bytes, so bytes win over bits.
+        if matches and {category for category, _ in matches} == {"digital_storage"}:
+            (category, _), key = max(matches.items(), key=lambda item: item[0][1])
+            return category, key
+        shown = text.strip()[:24]
+        if len(matches) > 1:
+            options = " or ".join(sorted({key for key in matches.values()}))
+            raise ValueError(f"{shown} could mean {options}. Type it with the right capitals.")
+        raise ValueError(f"\"{shown}\" isn't a unit this converter knows.")
+
+    @classmethod
+    def convert_all(cls, query: str) -> dict[str, Any]:
+        """Read "<number> <unit>" and convert it to every other unit in the detected category."""
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("Type a number and a unit, like 5 km or 72°F.")
+        if len(query) > cls.MAX_QUERY_LENGTH:
+            raise ValueError(f"Keep it under {cls.MAX_QUERY_LENGTH} characters, like 5 km.")
+        match = cls._QUERY.match(query)
+        if not match:
+            raise ValueError("Start with a number, like 5 km or 72°F.")
+        value = float(match.group(1).replace(",", ""))
+        category, unit = cls.detect_unit(match.group(2))
+        units = cls._canonical_units(category)
+        if category == "temperature":
+            source = next(item for item in units if item["id"] == unit)
+        else:
+            factor = cls.CONVERSION_TREES[category]["units"][unit]
+            source = next(item for item in units if item["factor"] == factor)
+        try:
+            cls.convert(value, category, unit, unit)
+        except ValueError as error:
+            if "absolute zero" not in str(error):
+                raise
+            lowest = {"kelvin": "0 K", "celsius": "−273.15 °C", "fahrenheit": "−459.67 °F"}[unit]
+            raise ValueError(f"That's below absolute zero. The lowest is {lowest}.") from None
+        results = []
+        for item in units:
+            if item["id"] == source["id"]:
+                continue
+            results.append({
+                "unit": item["id"],
+                "label": item["label"],
+                "symbol": item["symbol"],
+                "value": cls.convert(value, category, unit, item["id"]),
+            })
+        category_label = category.replace("_", " ").capitalize()
+        return {
+            "value": value,
+            "category": category,
+            "category_label": category_label,
+            "unit": source["id"],
+            "unit_label": source["label"],
+            "symbol": source["symbol"],
+            "results": results,
+        }
 
     @staticmethod
     def _convert_temperature(val: float, u_from: str, u_to: str) -> float:

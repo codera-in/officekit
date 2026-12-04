@@ -256,7 +256,6 @@ const reuseCases = [
   { tool: 'vat_salestax', form: 'vat', runName: 'Calculate Tax', result: 'vat-result', fields: { 'vat-amount': '150', 'vat-rate': '12' } },
   { tool: 'freelance_rate', form: 'freelance', runName: 'Calculate Hourly Rate', result: 'free-result', fields: { 'free-target': '55000', 'free-hours': '25', 'free-vacation': '5', 'free-tax': '15', 'free-expenses': '12000' } },
   { tool: 'math_eval', form: 'scientific', run: 'math-run', result: 'math-result', fields: { 'math-expression': '6 * 7', 'math-angle-mode': 'degrees' } },
-  { tool: 'units_convert', form: 'units', run: 'unit-run', result: 'unit-result', fields: { 'unit-value': '2.5', 'unit-category': 'length', 'unit-from': 'meter', 'unit-to': 'centimeter' } },
   { tool: 'margin_markup', form: 'margin', run: 'margin-run', result: 'margin-result', fields: { 'margin-cost': '73', 'margin-revenue': '101' } },
   { tool: 'break_even', form: 'break-even', run: 'break-run', result: 'break-result', fields: { 'break-fixed': '1234', 'break-price': '55', 'break-cost': '21' } },
   { tool: 'simple_interest', form: 'simple-interest', run: 'simple-run', result: 'simple-result', fields: { 'simple-principal': '1400', 'simple-rate': '8', 'simple-time': '18', 'simple-unit': 'months' } },
@@ -428,26 +427,6 @@ test('favorite tools and recent destinations survive reload', async ({ page }) =
   await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(0);
 });
 
-test('unit reuse waits for the catalogue and reports an unavailable catalogue honestly', async ({ page }) => {
-  const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="units_convert"]') });
-  await card.locator('[data-open-tool]').click();
-  await expect(page.locator('#unit-run')).toBeEnabled();
-  await page.locator('#unit-value').fill('2.5');
-  await page.locator('#unit-from').selectOption('meter');
-  await page.locator('#unit-to').selectOption('centimeter');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await page.locator('#unit-result').getByRole('button', { name: 'Save result', exact: true }).click();
-  await page.reload();
-  // Reload clears the in-memory catalogue while retaining the saved snapshot.
-  await page.route('**/api/units/catalog', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"Catalogue unavailable"}' }));
-  await page.locator('[data-sidebar-tab="activity"]').click();
-  await page.getByRole('button', { name: 'Reuse inputs', exact: true }).click();
-  await expect(page.locator('#unit-catalog-status')).toContainText('Saved unit choices could not be restored');
-  await expect(page.locator('#unit-run')).toBeDisabled();
-  await expect(page.locator('#unit-value')).toHaveValue('5.6');
-  await expect(page.locator('#record-store-notice-text')).not.toContainText('Saved inputs loaded');
-});
-
 test('saved results show original labeled metrics, inputs and one complete schedule', async ({ page }) => {
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="loan_emi"]') });
   await card.locator('[data-open-tool]').click();
@@ -567,55 +546,6 @@ test('release candidate URL codec preserves Unicode and rejects malformed escape
   await page.locator('#url-codec-run').click();
   await expect(page.locator('#url-codec-output')).toHaveValue('');
   await expect(page.locator('#url-codec-status')).toContainText('Check percent escapes');
-});
-
-test('release candidate color conversion handles alpha and clears an invalid result', async ({ page }) => {
-  await openGalleryTool(page, 'color_converter');
-  await page.locator('#color-input').fill('#ff000080');
-  await page.locator('#color-convert-button').click();
-  await expect(page.locator('#color-output')).toHaveText(/rgba\(255, 0, 0, 0\.502\)/);
-  // Copy and Download come from the shared result actions, which exist only while a result is current.
-  const resultActions = page.locator('#tab-color .officekit-result-actions');
-  await expect(resultActions).toHaveCount(1);
-  await page.locator('#color-input').fill('not a color');
-  await page.locator('#color-convert-button').click();
-  await expect(resultActions).toHaveCount(0);
-  await expect(page.locator('#color-output')).not.toContainText('rgba');
-});
-
-test('unit converter exposes every engine category and preserves bit/byte meaning at boundaries', async ({ page }) => {
-  await openGalleryTool(page, 'units_convert');
-  const category = page.locator('#unit-category');
-  await expect(category).toBeEnabled();
-  const categoryValues = await category.locator('option').evaluateAll(options => options.map(option => option.value));
-  expect(categoryValues).toHaveLength(15);
-  expect(categoryValues).toEqual(expect.arrayContaining([
-    'length', 'area', 'volume', 'mass', 'speed', 'time', 'energy', 'power', 'pressure',
-    'force', 'frequency', 'angle', 'digital_storage', 'temperature', 'typography',
-  ]));
-
-  await category.selectOption('digital_storage');
-  const from = page.locator('#unit-from');
-  const to = page.locator('#unit-to');
-  await expect(from.locator('option[value="MB"]')).toHaveText('MB');
-  await expect(from.locator('option[value="Mb"]')).toHaveText('Mb');
-  await expect(from.locator('option[value="byte"]')).toHaveText('byte');
-  await expect(from.locator('option[value="bit"]')).toHaveText('bit');
-  await page.locator('#unit-value').fill('8');
-  await from.selectOption('bit');
-  await to.selectOption('byte');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await expect(page.locator('#unit-result')).toContainText('8 bit = 1 byte');
-
-  await category.selectOption('temperature');
-  await page.locator('#unit-value').fill('-0.001');
-  await from.selectOption('kelvin');
-  await to.selectOption('kelvin');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await expect(page.locator('#unit-result')).toContainText('absolute zero');
-  await page.locator('#unit-value').fill('0');
-  await page.locator('#unit-run').dispatchEvent('click');
-  await expect(page.locator('#unit-result')).toContainText('0 Kelvin (K) = 0 Kelvin (K)');
 });
 
 test('release candidate password and passphrase generation keeps secrets transient', async ({ page }) => {

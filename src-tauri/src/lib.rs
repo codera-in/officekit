@@ -301,6 +301,7 @@ mod capture_bar;
 mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
+mod color_sampler;
 mod crash_restart;
 mod desktops;
 mod dictation;
@@ -6393,6 +6394,7 @@ pub fn run() {
                 menu_stats::menu_stats_status,
                 menu_stats::menu_stats_adopt_legacy,
                 system_sensors::system_sensor_metrics,
+                color_sampler::color_sample_screen,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
                 app_settings::app_settings_save,
@@ -6545,6 +6547,7 @@ pub fn run() {
                 menu_stats::menu_stats_status,
                 menu_stats::menu_stats_adopt_legacy,
                 system_sensors::system_sensor_metrics,
+                color_sampler::color_sample_screen,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
                 app_settings::app_settings_save,
