@@ -39,6 +39,8 @@ After approval, remove temporary Superset preview files and mock HTML from the w
 
 No page may show more than 3 buttons at once, counting the bottom action bar and any buttons in the page body (tabs, segmented toggles, list-row actions and in-text links are not counted). Run `node scripts/check-mock-buttons.mjs <mock.html>` on every mock before asking for approval. Prefer one primary action, with at most one Copy and one Download for the result; load data on open instead of adding a Load or Refresh button per section. Hide or remove the rest rather than shrinking them. Every UI mock must show the button count, and UI tests must assert it for new or changed screens. Screens that exceed this today (for example Network diagnostics after a lookup and a ping) are to be brought under it as they are touched.
 
+Exception: the PDF editor and the Screenshot editor are full editors and may show more than 3 buttons (Back, Undo, Redo, Fit and their tool controls). Owner decision, 2026-12-04. The limit still applies to every other screen.
+
 ## File and Folder Selection
 
 "Choose files…" and "Choose folder…" belong in the work area (the drop zone), never in the bottom action bar. The bar holds the action on the chosen input (run, copy, download). Owner rule, 2026-11-05; tools that still put them in the bar are fixed when touched.
