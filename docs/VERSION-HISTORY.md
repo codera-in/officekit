@@ -2402,3 +2402,5 @@
 | 2026-12-03 | docs/PITFALLS.md | 1.0.16 → 1.1.0 | Local, git-ignored log re-created in this checkout with the licence check-in review round 1 pitfalls P-280 to P-285. |
 | 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.214 → 1.0.215 | UI item 19: `file_inspector` and `find_files` added to the pending file tools. |
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.154 → 1.199.155 | UI item 19: catalogue counts after the merge (115 entries, 53 pending-tool slice entries). |
+| 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.215 → 1.0.216 | UI item 20: `image_batch` added to the beta image tools, `image_collage_sheet` to the pending image tools. |
+| 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.155 → 1.199.156 | UI item 20: catalogue counts after the merge (117 entries, 55 pending-tool slice entries). |

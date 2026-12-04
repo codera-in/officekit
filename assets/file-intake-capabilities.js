@@ -40,6 +40,7 @@
   add([['bank_statement', 'Extract statement data', 'Extract transactions to a spreadsheet with balance checks.']], ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'csv', 'tsv'], 'Statements', 'upload');
   add([['pdf_merge', 'Merge PDFs', 'Combine the selected PDFs in the chosen order.']], pdf, 'PDF', 'upload', 2, 30);
   add([['image_converter', 'Convert SVG image', 'Convert SVG to a supported image format or PDF.']], ['svg'], 'Images', 'upload');
+  add([['image_batch', 'Resize, convert & compress', 'Make photos smaller, change their format or add steps, and save copies in a new folder.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff', 'bmp', 'gif', 'heic', 'heif'], 'Images', 'native', 1, 500);
   add([['screenshot_editor', 'Annotate image', 'Crop, blur, highlight, or mask an image.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'], 'Images', 'upload');
   add([
     ['data_converter', 'Convert spreadsheet or data', 'Convert CSV, TSV, Excel, JSON, or YAML.'],
@@ -212,7 +213,7 @@
       state.handoff = true; state.handoffTab = null;
       const opened = selectSearchTool(tool.id);
       if (!opened) throw new Error('This tool is not available in the current release.');
-      if (tool.id === 'image_converter' && state.activeFiles.every((file) => fileExt(file.name) === 'svg')) setConverterMode('convert');
+      if (tool.id === 'image_converter' && state.activeFiles.every((file) => fileExt(file.name) === 'svg')) { switchTab('converter'); setConverterMode('convert'); }
       const activeIds = state.activeFiles.map((file) => file.id);
       const completeIds = batch.files.map((file) => file.id);
       let toolSelection = batch.selection;

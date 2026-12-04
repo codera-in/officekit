@@ -62,10 +62,10 @@ test('a failed write is reported for reorder, and clearRecents forgets history o
 
 test('favorites use stable tool IDs and toggle without duplicate records', () => {
   const { store } = makeStore();
-  const added = store.toggleFavorite('image_converter');
+  const added = store.toggleFavorite('loan_emi');
   assert.equal(added.ok, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(added.favorites)), ['image_converter']);
-  const removed = store.toggleFavorite('image_converter');
+  assert.deepEqual(JSON.parse(JSON.stringify(added.favorites)), ['loan_emi']);
+  const removed = store.toggleFavorite('loan_emi');
   assert.equal(removed.ok, true);
   assert.deepEqual(JSON.parse(JSON.stringify(removed.favorites)), []);
   assert.equal(store.toggleFavorite('../image_converter').code, 'invalid-tool-id');

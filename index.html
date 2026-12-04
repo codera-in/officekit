@@ -44,6 +44,10 @@
                 file_hash: 'file_inspector', file_type: 'file_inspector', file_info: 'file_inspector',
                 file_age_finder: 'find_files', empty_file_finder: 'find_files', empty_folder_finder: 'find_files', symlink_inspector: 'find_files',
                 file_compare: 'folder_compare', zip_create: 'archive_manager', zip_extract: 'archive_manager', archive_inspector: 'archive_manager',
+                // Image tools (UI item 20).
+                image_converter: 'image_batch', image_resize: 'image_batch', image_compress: 'image_batch', image_rotate_flip: 'image_batch', image_grayscale: 'image_batch',
+                image_adjust: 'image_batch', image_border: 'image_batch', image_dpi: 'image_batch', image_exif_view: 'file_inspector', image_palette: 'file_inspector',
+                image_collage: 'image_collage_sheet', image_contact_sheet: 'image_collage_sheet',
             });
             const mergedToolId = id => (Object.hasOwn(MERGED_TOOL_IDS, id) ? MERGED_TOOL_IDS[id] : id);
             function migrateToolIds(state) {
@@ -2000,7 +2004,7 @@
 
         <section id="tab-screenshot" class="screenshot-editor hidden" aria-labelledby="screenshot-heading">
           <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
-          <header><h1 id="screenshot-heading" class="text-2xl font-bold tracking-tight text-[var(--ok-text)]">Screenshot editor</h1><p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched, and everything stays on this device.</p></header>
+          <header><h1 id="screenshot-heading" class="text-2xl font-bold tracking-tight text-[var(--ok-text)]">Image editor</h1><p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched, and everything stays on this device.</p></header>
 
           <div id="screenshot-source-actions" class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--ok-line)] bg-[var(--ok-surface)] p-8 text-center">
             <i class="fa-solid fa-arrow-up-from-bracket text-3xl text-[var(--ok-accent)]" aria-hidden="true"></i>
@@ -3624,8 +3628,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 manualButton.disabled = !imageOutput;
                 manualButton.setAttribute('aria-disabled', String(!imageOutput));
                 document.getElementById('pii-manual-edit-note').textContent = imageOutput
-                    ? 'Opens this image in Screenshot Editor. Add a mask, blur, text, highlight, circle, or rectangle, then export a separate edited copy.'
-                    : 'Screenshot Editor accepts images. To annotate this file manually, open the output page in a viewer and capture it as an image first.';
+                    ? 'Opens this image in Image editor. Add a mask, blur, text, highlight, circle, or rectangle, then export a separate edited copy.'
+                    : 'Image editor accepts images. To annotate this file manually, open the output page in a viewer and capture it as an image first.';
                 const actionsContainer = document.getElementById('pii-output-actions');
                 manualButton.remove();
                 actionsContainer.replaceChildren();
@@ -3647,14 +3651,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function officekitPiiOpenManualEditor() {
             if (!piiOutputBlob || !piiOutputName || !piiOutputBlob.type.startsWith('image/')) return;
             try {
-                if (switchTab('screenshot') === false) throw new Error('Screenshot Editor is unavailable in this OfficeKit edition.');
+                if (switchTab('screenshot') === false) throw new Error('Image editor is unavailable in this OfficeKit edition.');
                 const loaded = await officekitLoadScreenshot(new File([piiOutputBlob], piiOutputName, { type: piiOutputBlob.type }));
-                if (loaded === false) throw new Error('This image could not be opened in Screenshot Editor.');
+                if (loaded === false) throw new Error('This image could not be opened in Image editor.');
                 officekitScreenshotStatus('Editing the masked copy. Export creates another separate image; the original and masked copy stay unchanged.');
             } catch (error) {
                 switchTab('pii');
                 document.getElementById('pii-action-dock').hidden = false;
-                officekitPiiStatus(error?.message || 'The image could not be opened in Screenshot Editor.', true);
+                officekitPiiStatus(error?.message || 'The image could not be opened in Image editor.', true);
             }
         }
 
@@ -14181,7 +14185,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // per tool and passes `toolChecked` to switchTab; a direct switchTab('converter') is treated as paid.
         const OFFICEKIT_PAID_TAB_NAMES = Object.freeze({
             settings: 'Settings', workspace: 'Storage Reclaim', pii: 'PII Redaction', pdf: 'PDF & Documents', 'pdf-editor': 'PDF Editor',
-            screenshot: 'Screenshot Editor', password: 'Password Generator', network: 'Network Diagnostics', system: 'System Info',
+            screenshot: 'Image editor', password: 'Password Generator', network: 'Network Diagnostics', system: 'System Info',
             'quick-stats': 'Progress & Tasks', statement: 'Bank Statement Extractor', unlocker: 'PDF & Documents', dictate: 'Speech-to-Text', converter: 'Converter',
             clipboard: 'Clipboard & Snippets Studio', 'global-launcher': 'Global Launcher',
         });
@@ -15003,10 +15007,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             pdf_reorder_pages: { tab: 'pdf', pdfTool: 'reorder-pages' },
             pdf_editor: { tab: 'pdf-editor' },
             media_toolkit: { tab: 'converter', converterMode: 'media_toolkit' },
-            image_converter: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-convert' },
+            // Resize, convert & compress (UI item 20): the old image names open that tool with only their step.
+            image_batch: { tab: 'image-batch', slice: 'image', sliceView: 'batch' },
+            image_converter: { tab: 'image-batch', slice: 'image', sliceView: 'batch:convert' },
             data_converter: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input' },
-            image_resize: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-resize' },
-            image_exif_strip: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-strip-metadata' },
+            image_resize: { tab: 'image-batch', slice: 'image', sliceView: 'batch:resize' },
+            image_exif_strip: { tab: 'image-batch', slice: 'image', sliceView: 'batch:strip' },
             url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' },
             devtools_format: { tab: 'converter', converterMode: 'json_formatter', focusId: 'devlive-json-input' },
             jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector', focusId: 'devlive-jwt-input' },
@@ -15035,7 +15041,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             file_hash: { tab: 'workspace', fileTool: 'file_hash' },
             file_type: { tab: 'workspace', fileTool: 'file_type' },
             archive_manager: { tab: 'workspace', fileTool: 'archive' },
-            image_compress: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-optimize' },
+            image_compress: { tab: 'image-batch', slice: 'image', sliceView: 'batch:compress' },
             pii_redaction: { tab: 'pii' },
             screenshot_editor: { tab: 'screenshot' },
             password_generator: { tab: 'password' },
@@ -15058,7 +15064,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         });
         // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
         // The ten old file tools that became File inspector, Find files, Compare and ZIP & archives (UI item 19) are search entries too.
-        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector']);
+        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri']);
         const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
 
         function renderSearchResults(tools, local = { features: [], settings: [] }, options = {}) {
@@ -16367,7 +16373,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             } else if (tab === 'screenshot') {
                 category = category || 'Images';
                 toolId = toolId || 'screenshot_editor';
-                toolName = toolName || 'Screenshot Editor';
+                toolName = toolName || 'Image editor';
             } else if (tab === 'password') {
                 category = category || 'Privacy & Security';
                 toolId = toolId || 'password_generator';
@@ -16797,7 +16803,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return officekitReleaseProfileState === 'ready' && officekitReleaseProfile !== null &&
                 (officekitReleaseProfile.profile === 'development' || officekitReleaseProfile.tool_ids.includes(id)
                     // The File inspector replaces the two released checksum and file type tools, so it ships with them.
-                    || (id === 'file_inspector' && ['file_hash', 'file_type'].some(old => officekitReleaseProfile.tool_ids.includes(old))));
+                    || (id === 'file_inspector' && ['file_hash', 'file_type'].some(old => officekitReleaseProfile.tool_ids.includes(old)))
+                    // Resize, convert & compress replaces the released image converter and resize tools, so it ships with them.
+                    || (id === 'image_batch' && ['image_converter', 'image_resize'].some(old => officekitReleaseProfile.tool_ids.includes(old))));
         }
         function officekitReleaseAllowsTab(tab) {
             if (officekitReleaseProfileState !== 'ready' || officekitReleaseProfile === null) return false;
@@ -16813,6 +16821,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 || (tab === 'pdf-editor' && officekitReleaseProfile.tool_ids.includes('pdf_editor'))
                 || (tab === 'workspace' && workspaceTools.some(id => officekitReleaseProfile.tool_ids.includes(id)))
                 || (tab === 'pii' && officekitReleaseProfile.tool_ids.includes('pii_redaction'))
+                || (tab === 'image-batch' && officekitReleaseAllowsTool('image_batch'))
                 || (tab === 'dictate' && ['voice_transcription', 'meeting_notes', 'dictate_stt'].some(id => officekitReleaseProfile.tool_ids.includes(id)))
                 || (tab === 'clipboard' && officekitReleaseAllowsTool('clipboard_manager'))
                 || (tab === 'global-launcher' && officekitReleaseAllowsTool('global_launcher'))
@@ -17356,6 +17365,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-system-overview.js"></script>
 <script src="./assets/officekit-color.js"></script>
 <script src="./assets/officekit-file-tools.js"></script>
+<link rel="stylesheet" href="./assets/officekit-image-batch.css">
+<script src="./assets/officekit-image-batch.js"></script>
 <script src="./assets/officekit-files.js"></script>
 <script src="./assets/officekit-media-preview.js"></script>
 <script src="./assets/officekit-media.js"></script>

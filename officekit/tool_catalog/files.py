@@ -28,7 +28,8 @@ TOOLS = [
 KEYWORDS = {
     "file_inspector": ["inspect file", "file info", "file information", "file properties", "file size", "file details", "file type", "detect file type",
                        "real file type", "extension mismatch", "checksum", "file checksum", "sha256", "sha-256", "sha512", "sha-512", "md5", "file hash",
-                       "file digest", "verify checksum", "compare checksum", "permissions", "file dates", "symlink", "symbolic link"],
+                       "file digest", "verify checksum", "compare checksum", "permissions", "file dates", "symlink", "symbolic link",
+                       "photo details", "exif", "photo metadata", "camera info", "gps in photo", "dominant colors", "dominant colours", "photo colors"],
     "find_files": ["find files", "old files", "files not opened", "files older than", "recent files", "empty files", "zero byte files", "find empty files",
                    "empty folders", "find empty folders", "empty directories", "broken links", "dangling links", "symlinks", "wrong extension", "files by date",
                    "modified between", "date range files"],

@@ -85,6 +85,12 @@
 .image-tools__ordered-preview { display: block; width: 100%; max-height: 50vh; object-fit: contain; margin-top: 10px; border-radius: 10px; border: 1px solid var(--ok-line, rgb(106 130 150 / 22%)); }
 /* P-172: the dock is the persistent action area. The long list scrolls inside its own box, and the dock sticks to the bottom. */
 .image-tools__order { max-height: 40vh; overflow-y: auto; }
+/* Collage & contact sheet (UI item 20): the output toggle and the compact row actions. */
+.image-tools__modes { display: inline-flex; gap: 4px; margin-bottom: 10px; padding: 3px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--ok-surface-glass); }
+.image-tools__modes .ok-segment { min-height: 0; padding: 4px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--ok-text); font-size: 13px; }
+.image-tools__modes .ok-segment[aria-pressed="true"] { background: var(--ok-accent-wash); color: var(--ok-accent); font-weight: 650; }
+.image-tools__moves .ok-row-action { min-height: 28px; min-width: 28px; padding: 2px 6px; border: 0; background: transparent; box-shadow: none; visibility: visible; }
+.image-tools__order li[draggable="true"] { cursor: grab; }
 .image-tools__ordered > .ok-action-dock { position: sticky; bottom: 0; z-index: 2; background: var(--ok-surface, #fff); padding-bottom: 8px; }
 .image-tools__split img { aspect-ratio: 4 / 3; object-fit: contain; }
 @media (max-width: 900px) {

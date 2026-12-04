@@ -154,6 +154,10 @@ def validate_operations(operations: Sequence[RenditionOp]) -> None:
                 raise _invalid_operation()
         elif op.kind == "grayscale":
             continue
+        elif op.kind == "resize":
+            # `width` is the longest edge to fit within. Images are never enlarged.
+            if type(op.width) is not int or not 16 <= op.width <= MAX_SIDE:
+                raise _invalid_operation()
         elif op.kind == "adjust":
             for value in (op.brightness, op.contrast, op.saturation):
                 if type(value) is not int or not -100 <= value <= 100:
@@ -407,6 +411,9 @@ def _render_pixels(loaded: _Frames, operations: Sequence[RenditionOp], preview_m
                 output = frame.transpose(CLOCKWISE_TRANSPOSE[op.degrees_cw])
             elif op.kind == "flip":
                 output = frame.transpose(FLIP_TRANSPOSE[op.axis])
+            elif op.kind == "resize":
+                longest = max(frame.size)
+                output = _resized(frame, min(1.0, op.width / longest)) if longest else frame
             elif op.kind == "grayscale":
                 output = frame.convert("LA" if frame.mode in {"RGBA", "LA"} else "L")
                 output.info.pop("icc_profile", None)
@@ -421,7 +428,7 @@ def _render_pixels(loaded: _Frames, operations: Sequence[RenditionOp], preview_m
     return frames, border_fill
 
 
-def _encode_frames(loaded: _Frames, frames, target: str, quality, density, border_fill, warnings) -> bytes:
+def _encode_frames(loaded: _Frames, frames, target: str, quality, density, border_fill, warnings, strip_metadata: bool = False) -> bytes:
     output = _BoundedImageBuffer(FileConverterEngine.MAX_RESIZE_OUTPUT_BYTES)
     prepared = []
     for frame in frames:
@@ -449,7 +456,7 @@ def _encode_frames(loaded: _Frames, frames, target: str, quality, density, borde
             save_kwargs["dpi"] = dpi
     elif loaded.info.get("dpi") and target in {"JPEG", "PNG", "TIFF", "BMP"}:
         save_kwargs["dpi"] = loaded.info["dpi"]
-    if target in {"JPEG", "PNG", "WEBP", "TIFF"} and loaded.exif_raw:
+    if target in {"JPEG", "PNG", "WEBP", "TIFF"} and loaded.exif_raw and not strip_metadata:
         exif = _exif_from_bytes(loaded.exif_raw)
         if EXIF_ORIENTATION in exif:
             del exif[EXIF_ORIENTATION]
@@ -744,6 +751,7 @@ class ImageToolsEngine:
         quality: int | None = None,
         preview_max_edge: int | None = None,
         work_budget: SimilarImagePixelBudget | None = None,
+        strip_metadata: bool = False,
     ) -> Rendition:
         """Apply the operation list to every frame and encode one rendition."""
         validate_operations(operations)
@@ -768,7 +776,7 @@ class ImageToolsEngine:
             draft_size = (preview_max_edge, preview_max_edge) if preview_max_edge is not None else None
             loaded = _load_frames(source, draft_size=draft_size)
 
-            if not any(not _is_noop(op) for op in pixel_ops) and density_op is not None and target == "JPEG" and loaded.image_format == "JPEG":
+            if not any(not _is_noop(op) for op in pixel_ops) and density_op is not None and target == "JPEG" and loaded.image_format == "JPEG" and not strip_metadata:
                 exif = _exif_from_bytes(loaded.exif_raw)
                 encoded = _rewrite_jpeg_density(
                     content, density_op.x, density_op.y, 1 if density_op.unit == "inch" else 2, exif,
@@ -785,7 +793,7 @@ class ImageToolsEngine:
             frames, border_fill = _render_pixels(loaded, pixel_ops, preview_max_edge, budget)
             warnings = list(loaded.warnings)
             density = _density_tuple(density_op) if density_op is not None else None
-            encoded = _encode_frames(loaded, frames, target, quality, density, border_fill, warnings)
+            encoded = _encode_frames(loaded, frames, target, quality, density, border_fill, warnings, strip_metadata)
             width, height = frames[0].size
             return Rendition(
                 encoded, OUTPUT_EXTENSIONS[target], MEDIA_TYPES[target], width, height, density, tuple(warnings),

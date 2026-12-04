@@ -1786,7 +1786,12 @@ pub async fn file_output_choose(
     if !matches!(kind.as_str(), "file" | "directory")
         || !matches!(
             job_kind.as_str(),
-            "split" | "join" | "archive-create" | "archive-extract" | "trash-restore"
+            "split"
+                | "join"
+                | "archive-create"
+                | "archive-extract"
+                | "trash-restore"
+                | "image-batch"
         )
     {
         return Err("Choose a supported output destination".into());

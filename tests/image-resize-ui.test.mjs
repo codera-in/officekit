@@ -37,7 +37,8 @@ test('image resize mock describes the dimensions, preservation and download beha
 
 test('resize workbench is searchable and clearly describes limits and preservation behavior', () => {
   for (const id of ['image-resize-panel','image-resize-input','image-resize-width','image-resize-height','image-resize-run','image-resize-download','image-resize-clear','image-resize-status']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /image_resize: \{ tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-resize'/);
+  // UI item 20: the search entry opens Resize, convert & compress with only its Resize step.
+  assert.match(html, /image_resize: \{ tab: 'image-batch', slice: 'image', sliceView: 'batch:resize' \}/);
   assert.match(html, /setConverterMode\(destination\.converterMode\)/);
   assert.match(html, /never enlarges smaller images/i);
   assert.match(html, /animated GIF\/WebP frames and TIFF pages stay intact/i);

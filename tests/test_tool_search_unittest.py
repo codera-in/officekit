@@ -93,12 +93,12 @@ class ToolSearchTests(unittest.TestCase):
         self.assertNotEqual(voice["id"], notes["id"])
 
     def test_format_aliases_find_closest_convertors(self):
-        self.assertEqual(self.ids("jpeg"), ["image_converter"])
+        self.assertEqual(self.ids("jpeg"), ["image_converter", "image_batch"])
         self.assertIn("data_converter", self.ids("xlsx to csv"))
         self.assertIn("data_converter", self.ids("spreadsheet json"))
 
     def test_image_converter_search_includes_shared_media_workbench_but_not_statement_extractor(self):
-        self.assertEqual(self.ids("image converter"), ["image_converter", "media_toolkit"])
+        self.assertEqual(self.ids("image converter"), ["image_converter", "image_batch", "media_toolkit"])
         self.assertIn("bank_statement", self.ids("image statement to csv"))
 
     def test_converter_search_covers_supported_source_and_target_formats(self):
@@ -198,7 +198,7 @@ class ToolSearchTests(unittest.TestCase):
         self.assertIn("pdf_delete_pages", self.ids("delete pages from pdf"))
         self.assertIn("pdf_reorder_pages", self.ids("reorder pdf pages"))
         self.assertNotIn("pdf_to_images", self.ids("JPEG"))
-        self.assertEqual(self.ids("jpeg"), ["image_converter"])
+        self.assertEqual(self.ids("jpeg"), ["image_converter", "image_batch"])
 
     def test_pdf_statement_export_aliases_cover_csv_excel_and_xls_extensions(self):
         for query in ("PDF to CSV", "PDF to XLS", "PDF to XLSX", "PDF to Excel"):
@@ -245,7 +245,9 @@ class ToolSearchTests(unittest.TestCase):
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("resize image")}['image_resize']
         self.assertIn("never upscaling", record["desc"])
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("image_resize: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-resize'", html)
+        # UI item 20: the old entry opens Resize, convert & compress with only its Resize step.
+        self.assertIn("image_resize: { tab: 'image-batch', slice: 'image', sliceView: 'batch:resize' }", html)
+        self.assertIn("image_batch", self.ids("resize image"))
 
     def test_file_split_join_is_searchable_and_routes_to_its_local_workspace(self):
         for query in ("split large file", "join split files", "checksum parts"):
@@ -388,6 +390,9 @@ class ToolSearchTests(unittest.TestCase):
         # static section in index.html. Require the registered extension to create it.
         for slice_script in sorted((Path(__file__).resolve().parents[1] / "assets").glob("officekit-slice-*.js")):
             section_ids.update(re.findall(r"screen\.id\s*=\s*'tab-([^']+)'", slice_script.read_text(encoding="utf-8")))
+        # Resize, convert & compress (UI item 20) mounts its own section from its core asset.
+        batch_script = Path(__file__).resolve().parents[1] / "assets" / "officekit-image-batch.js"
+        section_ids.update(re.findall(r"ROOT_ID\s*=\s*'tab-([^']+)'", batch_script.read_text(encoding="utf-8")))
         workspace_source = re.search(
             r"const WORKSPACE_TOOL_COPY = Object\.freeze\(\{([\s\S]*?)\n        \}\);",
             html,

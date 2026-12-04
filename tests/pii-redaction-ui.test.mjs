@@ -199,7 +199,7 @@ test('manual editor handoff opens the created image copy and explains non-image 
   assert.match(handoff, /switchTab\('screenshot'\)/);
   assert.match(handoff, /new File\(\[piiOutputBlob\], piiOutputName, \{ type: piiOutputBlob\.type \}\)/);
   assert.match(handoff, /officekitLoadScreenshot/);
-  assert.match(html, /Screenshot Editor accepts images/);
+  assert.match(html, /Image editor accepts images/);
   assert.match(html, /id="pii-output-panel"/);
 });
 

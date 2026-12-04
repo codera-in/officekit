@@ -28,6 +28,7 @@ from .engine_file_tools import FindFilesOptions, date_taken_name, find_files, in
 from .engine_file_type import FileTypeDetector
 from .engine_similar_images import SimilarImageEngine
 from . import engine_archive_manager
+from . import engine_image_batch as image_batch
 
 CHUNK_BYTES = 1024 * 1024
 MAX_OUTPUT_BYTES = 32 * 1024 ** 3
@@ -143,8 +144,12 @@ OPTION_MODELS['duplicate-trash'] = DuplicateTrashOptions
 OPTION_MODELS['duplicates'] = DuplicateOptions
 OPTION_MODELS.update({'file-info': SubfolderOptions, 'file-age': FileAgeOptions, 'empty-files': SubfolderOptions, 'compare-files': EmptyOptions, 'empty-folders': EmptyOptions, 'symlinks': SubfolderOptions})
 OPTION_MODELS.update({'file-inspect': SubfolderOptions, 'find-files': FindFilesOptions, 'rename-undo': ApplyOptions})
+# Resize, convert & compress (UI item 20): a preview of one photo, a size estimate and the batch itself.
+OPTION_MODELS.update({'photo-details': image_batch.PhotoDetailsOptions, 'image-preview': image_batch.ImagePreviewOptions, 'image-estimate': image_batch.ImageStepsOptions, 'image-batch': image_batch.ImageStepsOptions})
 MUTATING_KINDS = {'rename-apply', 'rename-undo', 'duplicate-trash'}
 OUTPUT_KINDS = {'split', 'join', 'archive-create', 'archive-extract'}
+# The image batch writes a new folder. With no grant it goes next to the originals; with one it goes where the person chose.
+OPTIONAL_OUTPUT_KINDS = {'image-batch'}
 OUTPUT_INSIDE_SELECTION = 'The output file is inside the selected folder. Choose another place to save it.'
 TWO_SELECTION_KINDS = frozenset({'compare-folders', 'compare-files'})
 
@@ -162,7 +167,7 @@ class ReleaseScopeError(PermissionError):
 
 
 class FileJobRequest(StrictModel):
-    kind: Literal['hash', 'file-type', 'storage', 'duplicates', 'duplicate-trash', 'compare-folders', 'similar-images', 'rename-preview', 'rename-apply', 'split', 'join', 'archive-create', 'archive-extract', 'file-info', 'compare-files', 'file-age', 'empty-files', 'empty-folders', 'symlinks', 'file-inspect', 'find-files', 'rename-undo']
+    kind: Literal['hash', 'file-type', 'storage', 'duplicates', 'duplicate-trash', 'compare-folders', 'similar-images', 'rename-preview', 'rename-apply', 'split', 'join', 'archive-create', 'archive-extract', 'file-info', 'compare-files', 'file-age', 'empty-files', 'empty-folders', 'symlinks', 'file-inspect', 'find-files', 'rename-undo', 'image-preview', 'image-estimate', 'image-batch', 'photo-details']
     selection_ids: list[str] = Field(alias='selectionIds', min_length=1, max_length=2)
     options: dict = Field(default_factory=dict)
     output_grant_id: str | None = Field(default=None, alias='outputGrantId')
@@ -177,7 +182,7 @@ class FileJobRequest(StrictModel):
         if len(self.selection_ids) != (2 if self.kind in TWO_SELECTION_KINDS else 1):
             raise ValueError('Invalid number of selections for operation')
         self.options = OPTION_MODELS[self.kind].model_validate(self.options).model_dump()
-        if (self.kind in OUTPUT_KINDS) != (self.output_grant_id is not None):
+        if self.kind not in OPTIONAL_OUTPUT_KINDS and (self.kind in OUTPUT_KINDS) != (self.output_grant_id is not None):
             raise ValueError('This operation requires its own output grant')
         return self
 
@@ -408,6 +413,177 @@ class FileJobStore:
             job.expires = self.clock() + JOB_TTL
             for key in job.request.selection_ids:
                 self.selections.unpin(key)
+
+    # ------------------------------------------------------------------ Resize, convert & compress (UI item 20)
+    def _image_items(self, job):
+        """The supported images of the selection, in a stable order, and how many other files were left out."""
+        items, other = [], 0
+        for item in self._files(job):
+            if image_batch.is_supported(item.name):
+                items.append(item)
+            else:
+                other += 1
+        if not items:
+            raise ValueError('No supported images found in the selection.')
+        if len(items) > image_batch.MAX_ITEMS:
+            raise ValueError(f'Too many images ({len(items)}). Choose at most {image_batch.MAX_ITEMS}.')
+        items.sort(key=lambda item: item.name.casefold())
+        return items, other
+
+    def _image_bytes(self, item):
+        """Read one image fully within its size limit. The selection checks the file did not change while it was read."""
+        limit = image_batch.size_limit(item.name)
+        with self.selections.open_file(item) as source:
+            content = source.read(limit + 1)
+        if len(content) > limit:
+            raise ValueError('This image is larger than the supported limit.')
+        return content
+
+    def _image_preview(self, job):
+        options = job.request.options
+        key = job.request.selection_ids[0]
+        item = self.selections.find_file(key, options['file_id'])
+        if not image_batch.is_supported(item.name):
+            raise ValueError('Choose an image to preview.')
+        job.phase = 'Rendering the preview'
+        try:
+            result = image_batch.preview(item.name, self._image_bytes(item), image_batch.plan_steps(options['steps']))
+        except Exception as error:
+            raise ValueError(image_batch.public_error(error)) from None
+        return {**result, 'complete': True}
+
+    def _image_estimate(self, job):
+        items, _other = self._image_items(job)
+        plan = image_batch.plan_steps(job.request.options['steps'])
+        total = sum(item.signature[2] for item in items)
+        samples = []
+        job.phase = 'Measuring a few photos'
+        for index in image_batch.sample_indexes(len(items)):
+            self._check(job)
+            item = items[index]
+            try:
+                content = self._image_bytes(item)
+                samples.append((len(content), len(image_batch.render(item.name, content, plan).content)))
+            except Exception:
+                continue
+        if not samples:
+            raise ValueError('No photo could be read to estimate the size.')
+        return {'photo_count': len(items), 'total_bytes': total, 'estimated_bytes': image_batch.estimate_total(samples, total),
+                'sampled': len(samples), 'complete': True}
+
+    def _image_target(self, job, grant, plan):
+        """(parent folder, new folder name). A grant is where the person chose; otherwise next to the originals."""
+        if grant is not None:
+            if grant.kind != 'directory' or grant.destination_identity is not None:
+                raise ValueError('Output destination kind mismatch')
+            self._refuse_output_inside_selected_folder(job, grant)
+            return os.path.dirname(grant.path), os.path.basename(grant.path)
+        path, _root_id, directory = self.selections.get(job.request.selection_ids[0]).roots[0]
+        if directory:
+            parent, base = os.path.dirname(path), os.path.basename(path)
+        else:
+            parent = os.path.dirname(path)
+            base = os.path.basename(parent)
+        base = base or 'Images'
+        stem = f"{base} ({'smaller' if plan.shrinks else 'edited'})"
+        for number in range(1, 1000):
+            name = stem if number == 1 else f'{stem} {number}'
+            if not os.path.lexists(os.path.join(parent, name)):
+                return parent, name
+        raise FileExistsError('A folder for the new copies already exists. Choose another place.')
+
+    @staticmethod
+    def _image_output_name(source_name, extension, used):
+        stem = os.path.splitext(os.path.basename(source_name))[0]
+        stem = ''.join(character for character in stem if character.isalnum() or character in ' ._-').strip(' .')[:100] or 'image'
+        candidate, number = f'{stem}.{extension}', 2
+        while candidate.casefold() in used:
+            candidate = f'{stem} ({number}).{extension}'
+            number += 1
+        used.add(candidate.casefold())
+        return candidate
+
+    def _image_batch(self, job, grant):
+        steps = job.request.options['steps']
+        if not steps:
+            raise ValueError('Add at least one step.')
+        plan = image_batch.plan_steps(steps)
+        items, other = self._image_items(job)
+        parent, name = self._image_target(job, grant, plan)
+        job.total, job.progress, job.phase = len(items), 0, 'Saving copies'
+        if os.path.sep in name or name in {'', '.', '..'} or '\x00' in name:
+            raise ValueError('Choose a valid output folder name')
+        written, skipped, used = [], [], set()
+        total_in = total_out = 0
+        windows = os.name == 'nt'
+        with open_parent(os.path.join(parent, name)) as parent_fd:
+            if grant is not None and parent_fd is not None:
+                parent_stat = os.fstat(parent_fd)
+                if (parent_stat.st_dev, parent_stat.st_ino) != grant.parent_identity:
+                    raise FileExistsError('Output parent changed')
+            temporary = '.officekit-output-' + str(uuid.uuid4())
+            stage_fd = None
+            if windows or parent_fd is None:
+                stage_path = tempfile.mkdtemp(prefix='.officekit-output-', dir=parent)
+            else:
+                os.mkdir(temporary, 0o755, dir_fd=parent_fd)
+                stage_fd = os.open(temporary, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0), dir_fd=parent_fd)
+            published = False
+            try:
+                budget_total = 0
+                for item in items:
+                    self._check(job)
+                    job.progress += 1
+                    try:
+                        content = self._image_bytes(item)
+                        rendition = image_batch.render(item.name, content, plan)
+                    except Cancelled:
+                        raise
+                    except Exception as error:
+                        skipped.append({'name': os.path.basename(item.name), 'reason': image_batch.public_error(error)})
+                        continue
+                    budget_total += len(rendition.content)
+                    if budget_total > MAX_OUTPUT_BYTES:
+                        raise ValueError('Output exceeds 32 GiB limit')
+                    out_name = self._image_output_name(item.name, rendition.extension, used)
+                    if stage_fd is not None:
+                        descriptor = os.open(out_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644, dir_fd=stage_fd)
+                        with os.fdopen(descriptor, 'wb') as output:
+                            output.write(rendition.content)
+                            output.flush()
+                            os.fsync(output.fileno())
+                    else:
+                        with open(os.path.join(stage_path, out_name), 'xb') as output:
+                            output.write(rendition.content)
+                    total_in += len(content)
+                    total_out += len(rendition.content)
+                    written.append({'name': out_name, 'source': os.path.basename(item.name), 'in_bytes': len(content), 'out_bytes': len(rendition.content),
+                                    'width': rendition.width, 'height': rendition.height})
+                if not written:
+                    raise ValueError('None of the selected images could be processed.')
+                self._check(job)
+                if grant is not None:
+                    self.selections.validate_output(grant)
+                self._begin_mutation(job)
+                if stage_fd is not None:
+                    exclusive_rename(temporary, name, parent_fd)
+                else:
+                    os.rename(stage_path, os.path.join(parent, name))
+                published = True
+            finally:
+                if not published:
+                    if stage_fd is not None:
+                        for entry in os.listdir(stage_fd):
+                            with contextlib.suppress(OSError):
+                                os.unlink(entry, dir_fd=stage_fd)
+                        with contextlib.suppress(OSError):
+                            os.rmdir(temporary, dir_fd=parent_fd)
+                    else:
+                        shutil.rmtree(stage_path, ignore_errors=True)
+                if stage_fd is not None:
+                    os.close(stage_fd)
+        return {'saved': True, 'displayName': name, 'count': len(written), 'size_bytes': total_out, 'total_in_bytes': total_in,
+                'files': written, 'skipped': skipped, 'left_out': other, 'complete': not skipped}
 
     def _files(self, job, key=None):
         for item in self.selections.iter_files(key or job.request.selection_ids[0],
@@ -766,6 +942,18 @@ class FileJobStore:
                                         open_file=self.selections.open_file, dates=self._file_dates)
             job.reveal_items.update(reveal)
             return result
+        if kind == 'photo-details':
+            options = job.request.options
+            item = self.selections.find_file(job.request.selection_ids[0], options['file_id'])
+            if not image_batch.is_supported(item.name) or item.signature[2] > image_batch.size_limit(item.name):
+                return {'photo': None, 'complete': True}
+            return {'photo': image_batch.photo_details(item.name, self._image_bytes(item), options['include_location']), 'complete': True}
+        if kind == 'image-preview':
+            return self._image_preview(job)
+        if kind == 'image-estimate':
+            return self._image_estimate(job)
+        if kind == 'image-batch':
+            return self._image_batch(job, grant)
         if kind == 'rename-preview':
             items = list(self._files(job))
             if not items:

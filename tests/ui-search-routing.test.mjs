@@ -157,20 +157,18 @@ test('spreadsheet and data search opens the live data converter, not the generic
   assert.equal(calls.accepted, null);
 });
 
-test('image metadata search opens the shared media cleanup operation', () => {
+test('image metadata search opens Resize, convert & compress with only its step (UI item 20)', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('image_exif_strip'), true);
-  assert.deepEqual(calls.tabs, ['converter']);
-  assert.deepEqual(calls.converterModes, ['media_toolkit']);
-  assert.deepEqual(calls.mediaOperations, ['image-strip-metadata']);
+  assert.deepEqual(calls.tabs, ['image-batch']);
+  assert.deepEqual(calls.converterModes, []);
 });
 
-test('image resize search opens the shared media resize operation', () => {
+test('image resize search opens Resize, convert & compress with only its step (UI item 20)', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('image_resize'), true);
-  assert.deepEqual(calls.tabs, ['converter']);
-  assert.deepEqual(calls.converterModes, ['media_toolkit']);
-  assert.deepEqual(calls.mediaOperations, ['image-resize']);
+  assert.deepEqual(calls.tabs, ['image-batch']);
+  assert.deepEqual(calls.converterModes, []);
 });
 
 test('private beta keeps existing image and PDF destinations on their currently released routes', () => {

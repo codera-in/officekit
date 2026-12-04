@@ -185,12 +185,72 @@
   const current = token => token === state.token;
 
   // ---------------------------------------------------------------- File inspector
-  const inspect = { selection: null, rows: [], index: 0, jobId: null, check: '', view: null, ownedSelection: null };
+  const inspect = { selection: null, rows: [], index: 0, jobId: null, check: '', view: null, ownedSelection: null, photos: {}, loading: new Set() };
+  // A file that may be a photo gets a Photo section (UI item 20). The location is only read when the person presses Show.
+  const PHOTO_NAME = /\.(jpe?g|png|webp|bmp|tiff?|gif|heic|heif)$/i;
+  const exifDate = text => {
+    const match = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/.exec(text || '');
+    if (!match) return text || '';
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
+    return date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  async function photoLoad(row, includeLocation = false) {
+    const key = row.id;
+    if (!inspect.selection || inspect.loading.has(key)) return;
+    inspect.loading.add(key);
+    const token = state.token;
+    try {
+      const { report } = await runJob('photo-details', [inspect.selection.id], { file_id: key, include_location: includeLocation });
+      if (token !== state.token || !inspect.selection) return;
+      inspect.photos[key] = report.photo || null;
+    } catch (_) { inspect.photos[key] = null; }
+    finally { inspect.loading.delete(key); }
+    if (token === state.token && state.tool === 'inspect' && inspectRow()?.id === key) inspectRender();
+  }
+  function photoCard(row) {
+    if (!PHOTO_NAME.test(row.name)) return null;
+    if (!Object.hasOwn(inspect.photos, row.id)) { void photoLoad(row); return null; }
+    const photo = inspect.photos[row.id];
+    if (!photo) return null;
+    const card = el('section', 'ok-devlive-card'); card.id = 'ft-photo'; card.append(el('h2', '', 'Photo'));
+    const table = el('table', 'ok-devlive-table'); const body = el('tbody');
+    const add = (label, value, extra) => {
+      const tr = el('tr'); tr.append(el('td', 'key', label)); const cell = el('td'); cell.append(value); if (extra) cell.append(' ', extra);
+      tr.append(cell); body.append(tr); return cell;
+    };
+    if (photo.taken) add('Taken', exifDate(photo.taken));
+    if (photo.camera) add('Camera', photo.camera);
+    add('Size', `${photo.width} × ${photo.height}${photo.dpi ? ` · ${photo.dpi} DPI` : ''}`);
+    if (!photo.location.present) add('Location', 'None');
+    else if (photo.location.text) add('Location', photo.location.text, link('Hide', () => { photo.location = { present: true }; inspectRender(); }, 'ft-photo-hide'));
+    else add('Location', 'Hidden', link('Show', () => photoShow(row), 'ft-photo-show'));
+    if (photo.colors.length) {
+      const swatches = el('span', 'ok-ft-swatches');
+      for (const color of photo.colors) { const chip = el('i'); chip.style.background = color.hex; chip.title = color.hex; swatches.append(chip); }
+      add('Colours', swatches, link('Copy HEX', () => copyText(photo.colors.map(color => color.hex).join(', '), 'Colours copied to clipboard.'), 'ft-photo-copy-hex'));
+    }
+    table.append(body); card.append(table);
+    const clean = el('p', 'ok-devlive-hint', 'Remove location and camera info: ');
+    clean.append(link('Make a clean copy…', () => photoCleanCopy(), 'ft-photo-clean'));
+    card.append(clean);
+    return card;
+  }
+  async function photoShow(row) {
+    inspect.loading.delete(row.id);
+    delete inspect.photos[row.id];
+    await photoLoad(row, true);
+  }
+  function photoCleanCopy() {
+    const batch = global.officekitImageBatch;
+    if (!batch || !inspect.selection) return;
+    global.selectSearchTool('image_exif_strip');
+    void batch.useSelection(inspect.selection);
+  }
 
   async function inspectAccept(selection) {
     const token = stale();
     const previous = inspect.selection;
-    inspect.selection = selection; inspect.rows = []; inspect.index = 0; inspect.check = '';
+    inspect.selection = selection; inspect.rows = []; inspect.index = 0; inspect.check = ''; inspect.photos = {}; inspect.loading = new Set();
     if (previous && previous.id !== selection.id) dropSelection(previous.id);
     inspectRender();
     setStatus('Reading…');
@@ -306,7 +366,8 @@
     };
     checkInput.addEventListener('input', update); update();
     checkWrap.append(checkLabel, checkInput, verdict); sums.append(checkWrap);
-    detail.append(what, sums);
+    const photo = photoCard(row);
+    detail.append(...(photo ? [photo] : []), what, sums);
     const extras = [];
     if (inspect.report?.skipped_links) extras.push(`${count(inspect.report.skipped_links, 'link')} not followed.`);
     if (inspect.report?.denied_folders) extras.push(`${count(inspect.report.denied_folders, 'folder')} could not be opened (permission denied).`);

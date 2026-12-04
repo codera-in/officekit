@@ -12,15 +12,24 @@ const hook = indexHtml.match(/\/\/ officekit-extensions:start[\s\S]*?\/\/ office
 const sliceSource = fs.readFileSync(path.join(repoRoot, 'assets/officekit-slice-image.js'), 'utf8');
 const sliceStyles = fs.readFileSync(path.join(repoRoot, 'assets/officekit-slice-image.css'), 'utf8');
 
-const IMAGE_IDS = [
-  'image_rotate_flip', 'image_exif_view', 'image_dpi', 'image_grayscale', 'image_adjust', 'image_border',
-  'image_palette', 'image_data_uri', 'image_icon_pack', 'image_collage', 'image_contact_sheet', 'image_compare',
-];
-const SLUGS = {
-  image_rotate_flip: 'rotate-flip', image_exif_view: 'exif', image_dpi: 'dpi', image_grayscale: 'grayscale',
-  image_adjust: 'adjust', image_border: 'border', image_palette: 'palette', image_data_uri: 'data-uri',
-  image_icon_pack: 'icon-pack', image_collage: 'collage', image_contact_sheet: 'contact-sheet', image_compare: 'compare',
+// UI item 20: eighteen image entries became four tools. The old ids stay as search entries and open the tool that
+// replaced them, so each id routes to a tab and a view of that tool.
+const ROUTES = {
+  image_rotate_flip: { tab: 'image-batch', sliceView: 'batch:rotate' },
+  image_exif_view: { tab: 'workspace', sliceView: 'photo' },
+  image_dpi: { tab: 'image-batch', sliceView: 'batch:dpi' },
+  image_grayscale: { tab: 'image-batch', sliceView: 'batch:grayscale' },
+  image_adjust: { tab: 'image-batch', sliceView: 'batch:adjust' },
+  image_border: { tab: 'image-batch', sliceView: 'batch:border' },
+  image_palette: { tab: 'workspace', sliceView: 'photo' },
+  image_data_uri: { tab: 'image-tools', sliceView: 'data-uri' },
+  image_icon_pack: { tab: 'image-tools', sliceView: 'icon-pack' },
+  image_collage: { tab: 'image-tools', sliceView: 'collage-sheet' },
+  image_contact_sheet: { tab: 'image-tools', sliceView: 'collage-sheet:pages' },
+  image_collage_sheet: { tab: 'image-tools', sliceView: 'collage-sheet' },
+  image_compare: { tab: 'image-tools', sliceView: 'compare' },
 };
+const IMAGE_IDS = Object.keys(ROUTES);
 
 function loadSlice() {
   assert.ok(hook, 'shell extension hook exists in index.html');
@@ -44,12 +53,12 @@ test('the register call is the first statement and lists one destination per lin
   assert.deepEqual(destinations.map(match => match[1]).sort(), [...IMAGE_IDS].sort());
 });
 
-test('each of the twelve image tool IDs routes to the image-tools tab and its view', () => {
+test('each slice image tool ID routes to the tab and view of the tool that replaced it', () => {
   for (const id of IMAGE_IDS) {
     const destination = context.officekitToolDestination(id);
     assert.ok(destination, `${id} is a destination`);
-    assert.equal(destination.tab, 'image-tools');
-    assert.equal(destination.sliceView, SLUGS[id]);
+    assert.equal(destination.tab, ROUTES[id].tab);
+    assert.equal(destination.sliceView, ROUTES[id].sliceView);
     assert.equal(destination.slice, 'image');
   }
 });
@@ -57,7 +66,8 @@ test('each of the twelve image tool IDs routes to the image-tools tab and its vi
 test('the destinations match the image catalogue records one for one', () => {
   const catalogue = loadToolCatalog().tools.filter(tool => tool.tab === 'image-tools').map(tool => tool.id).sort();
   assert.deepEqual(catalogue, [...IMAGE_IDS].sort());
-  for (const id of IMAGE_IDS) assert.equal(api.viewForSlug(SLUGS[id])?.tool, id);
+  // The views that still have a page of their own belong to the tool of the same id.
+  for (const id of IMAGE_IDS.filter(item => ROUTES[item].tab === 'image-tools')) assert.equal(api.viewForSlug(ROUTES[id].sliceView.split(':')[0])?.tool, id === 'image_collage' || id === 'image_contact_sheet' ? 'image_collage_sheet' : id);
 });
 
 test('core destination IDs are not overridden and a second registration is refused', () => {
@@ -72,10 +82,10 @@ test('core destination IDs are not overridden and a second registration is refus
 
 test('view slugs are unique and the groups match the approved rail', () => {
   const slugs = api.VIEWS.map(view => view.slug);
-  assert.equal(new Set(slugs).size, 12);
-  assert.deepEqual(plain(api.GROUPS), ['Adjust', 'Inspect', 'Combine', 'Export']);
-  assert.equal(api.VIEWS.filter(view => view.group === 'Adjust').length, 5);
-  assert.equal(api.VIEWS.filter(view => view.group === 'Inspect').length, 3);
+  assert.equal(new Set(slugs).size, 4);
+  assert.deepEqual(plain(api.GROUPS), ['Combine', 'Export', 'Inspect']);
+  assert.deepEqual(plain(api.VIEWS.map(view => view.slug)), ['collage-sheet', 'icon-pack', 'compare', 'data-uri']);
+  assert.equal(api.VIEWS.filter(view => view.group === 'Inspect').length, 1);
 });
 
 // AGENTS.md "Button Limit": count what a user sees as a button. Tabs, in-text links and row actions are not counted.
@@ -122,23 +132,20 @@ test('the dock refuses a fourth button (QA-2)', () => {
 });
 
 test('approved controls from the mock are present in their views (UX-5, UX-8, UX-10, UX-2)', () => {
-  const adjust = api.viewMarkup('adjust', loaded).toString();
-  assert.match(adjust, /data-action="copy-image"/, 'Copy image is in the adjust dock');
-  const rotate = api.viewMarkup('rotate-flip', loaded).toString();
-  assert.equal((rotate.match(/data-turn="(0|90|180|270)"/g) || []).length, 4, 'four turn chips');
-  assert.match(rotate, /Flip horizontal/);
-  assert.match(rotate, /Flip vertical/);
-  assert.doesNotMatch(rotate, /<select data-param="turn"/, 'no turn select');
-  assert.match(adjust, /data-action="change-file"/, 'a single-image view can change its image');
-  assert.match(api.viewMarkup('collage', loaded).toString(), /data-action="preview"/);
-  assert.match(api.viewMarkup('contact-sheet', loaded).toString(), /Preview page 1/);
+  // The one-image adjust, rotate and EXIF views moved into Resize, convert & compress and the File inspector (item 20).
+  const sheet = api.viewMarkup('collage-sheet', loaded).toString();
+  assert.match(sheet, /data-sheet-mode="image"/);
+  assert.match(sheet, /data-sheet-mode="pages"/);
+  assert.match(sheet, /draggable="true"/, 'rows can be dragged to reorder');
+  assert.match(sheet, /data-action="save"/);
+  assert.doesNotMatch(sheet, /data-action="preview"/, 'the preview is live, with no Preview button');
   const overlay = api.comparisonMarkup({ comparable: true, changed_pixels: 0, threshold: 8, a: { w: 1, h: 1 }, b: { w: 1, h: 1 } }, { mode: 'overlay', overlayOpacity: 50, files: loaded }).toString();
   assert.match(overlay, /data-param="overlay-opacity"/);
   assert.match(api.viewMarkup('compare', loaded).toString(), /data-param="threshold"/);
 });
 
 test('the single-image views and the EXIF and icon views do not repeat Media Toolkit in an "Also here" row (UX-3)', () => {
-  for (const slug of ['exif', 'icon-pack']) assert.doesNotMatch(api.viewMarkup(slug, loaded).toString(), /Also here/);
+  for (const slug of ['icon-pack']) assert.doesNotMatch(api.viewMarkup(slug, loaded).toString(), /Also here/);
 });
 
 test('the Compare pickers are shown only for a missing image (UX-4)', () => {
@@ -152,7 +159,7 @@ test('the Compare pickers are shown only for a missing image (UX-4)', () => {
 });
 
 test('status text is empty on load and the collage and contact-sheet actions sit in the sticky dock (UX-11, UX-1)', () => {
-  assert.doesNotMatch(api.viewMarkup('rotate-flip', loaded).toString(), /Preview updates after each change/);
+  assert.doesNotMatch(api.viewMarkup('collage-sheet', loaded).toString(), /Preview updates after each change/);
   assert.match(sliceStyles, /\.image-tools__ordered > \.ok-action-dock \{[^}]*position: sticky;[^}]*bottom: 0;/);
 });
 
@@ -338,27 +345,25 @@ test('every image tool is an ordinary gallery card from the shared tool-card com
   assert.doesNotMatch(gallery, /filter|image-tools/, 'no tool is pulled out of the grid');
   for (const id of IMAGE_IDS) {
     const destination = context.officekitToolDestination(id);
-    assert.equal(destination.tab, 'image-tools', `${id} opens the image-tools tab`);
-    assert.equal(destination.sliceView, SLUGS[id], `${id} opens its own view`);
+    assert.equal(destination.tab, ROUTES[id].tab, `${id} opens the tab of the tool that replaced it`);
+    assert.equal(destination.sliceView, ROUTES[id].sliceView, `${id} opens its own view`);
   }
   // Each card opens its tool through the shared handlers.
   assert.match(indexHtml, /querySelectorAll\('\[data-open-tool\]'\)[\s\S]{0,160}selectSearchTool\(button\.dataset\.openTool\)/);
   assert.match(indexHtml, /querySelectorAll\('\[data-card-tool\]'\)[\s\S]{0,200}selectSearchTool\(card\.dataset\.cardTool\)/);
 });
 
-test('palette refresh and failure keep the shared dock while clearing stale exports', () => {
-  const load = sliceSource.match(/async function loadPalette\(root\) \{[\s\S]*?\n  \}/)?.[0];
-  assert.ok(load, 'palette loader exists');
-  assert.match(load, /state\.palette = null;\s*target\.innerHTML = dock\('Sampling colours…', \[\]\);/);
-  assert.match(load, /catch \(error\) \{\s*target\.innerHTML = dock\(error\.message, \[\], '', 'alert', 'ok-image-error'\);\s*\/\/ A 422 from palette sampling[\s\S]*?if \(error\.status === 422\) target\.querySelector\('\[role="alert"\]'\)\?\.setAttribute\('data-officekit-no-bug-report', ''\);/);
-  assert.match(sliceSource, /function dock\(status, buttons, control = '', statusRole = 'status', statusClass = ''\)[\s\S]*?role="\$\{statusRole\}"/);
-});
-
-test('EXIF refresh and failure keep the shared dock and clear stale private report state', () => {
-  const load = sliceSource.match(/async function loadMetadata\(root, includeLocation\) \{[\s\S]*?\n  \}/)?.[0];
-  assert.ok(load, 'metadata loader exists');
-  assert.match(load, /state\.metadata = null;\s*state\.includeLocation = includeLocation;\s*target\.innerHTML = dock\('Reading image metadata…', \[\]\);/);
-  assert.match(load, /catch \(error\) \{\s*target\.innerHTML = dock\(error\.message, \[\], '', 'alert', 'ok-image-error'\);\s*if \(\[400, 413, 415, 422\]\.includes\(Number\(error\?\.status\)\)\) \{\s*target\.querySelector\('\[role="alert"\]'\)\?\.setAttribute\('data-officekit-no-bug-report', ''\);/);
+// The palette and EXIF views moved into the File inspector's Photo section (UI item 20).
+const fileToolsSource = fs.readFileSync(path.join(repoRoot, 'assets/officekit-file-tools.js'), 'utf8');
+test('the Photo section loads once per photo, clears stale state and keeps the location hidden until Show', () => {
+  const load = fileToolsSource.match(/async function photoLoad\(row, includeLocation = false\) \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(load, 'photo loader exists');
+  assert.match(load, /inspect\.loading\.has\(key\)\) return;/, 'one request per photo');
+  assert.match(load, /include_location: includeLocation/, 'location is withheld unless asked');
+  assert.match(load, /catch \(_\) \{ inspect\.photos\[key\] = null; \}/, 'a failure leaves no Photo section instead of stale data');
+  assert.match(fileToolsSource, /inspect\.photos = \{\}/, 'a new selection clears earlier photos');
+  assert.match(fileToolsSource, /Hidden/);
+  assert.doesNotMatch(sliceSource, /loadMetadata|loadPalette/, 'the old EXIF and palette loaders are gone');
 });
 
 test('file-to-URI encoding keeps the shared dock and clears stale copy/save data', () => {

@@ -52,7 +52,11 @@ function officekitOpenDirectFileTool(action) {
   if (typeof officekitStorageOpen === 'function') officekitStorageOpen(action, storageGroup);
   return true;
 }
-function officekitAcceptDirectSelection(selection) { return window.officekitDirectFilesReady ? officekitFileTools.acceptSelection(selection) : Promise.resolve(false); }
+function officekitAcceptDirectSelection(selection) {
+  // Photos chosen in the drop-anywhere flow go to Resize, convert & compress (UI item 20).
+  if (globalThis.officekitActiveToolId === 'image_batch' && window.officekitImageBatch) return window.officekitImageBatch.acceptSelection(selection);
+  return window.officekitDirectFilesReady ? officekitFileTools.acceptSelection(selection) : Promise.resolve(false);
+}
 function officekitAcceptDirectPair(selections) { return window.officekitDirectFilesReady ? officekitFileTools.acceptPair(selections) : false; }
 
 // The Trash ledger disclosure (approved mock v5, 2026-10-23). Storage review draws it boxed with its title; the duplicate
