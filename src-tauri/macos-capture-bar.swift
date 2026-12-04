@@ -384,6 +384,7 @@ private final class CaptureBarContentView: NSView {
             detailImage.fileURL = url
         }
         pillLabel.attributedStringValue = pillText(card)
+        applyCopyFeedback(relayout: false)
         nameLabel.stringValue = card.name
         badgeLabel.stringValue = card.format.uppercased()
         sizeLabel.attributedStringValue = detailSizeText(card)
@@ -402,6 +403,58 @@ private final class CaptureBarContentView: NSView {
         layoutDetail()
         restartTimer(card)
         layoutContent()
+    }
+
+    // MARK: Copy feedback
+
+    private var copyFeedback: CaptureBarCopyFeedback?
+    private var copyFeedbackTimer: Timer?
+
+    /// Shows "Copied ✓" or "Copy failed" on the Copy button (and on a resting card's pill) for
+    /// captureBarCopyFeedbackSeconds, and tells VoiceOver. A second copy restarts the timer.
+    func showCopyFeedback(_ result: CaptureBarCopyResult) {
+        let feedback = CaptureBarCopyFeedback(result: result, at: ProcessInfo.processInfo.systemUptime)
+        copyFeedback = feedback
+        applyCopyFeedback(relayout: true)
+        NSAccessibility.post(
+            element: copyButton,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: feedback.announcement,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
+        copyFeedbackTimer?.invalidate()
+        copyFeedbackTimer = Timer.scheduledTimer(withTimeInterval: captureBarCopyFeedbackSeconds, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.copyFeedback = nil
+            self.applyCopyFeedback(relayout: true)
+        }
+    }
+
+    private func applyCopyFeedback(relayout: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let state = captureBarCopyButton(feedback: copyFeedback, at: now)
+        copyButton.layer?.backgroundColor = captureBarColor(state.fill).cgColor
+        copyButton.attributedTitle = NSAttributedString(
+            string: state.title,
+            attributes: [
+                .foregroundColor: captureBarColor(0xffffff),
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+            ]
+        )
+        copyButton.setAccessibilityLabel(state.title == "Copy" ? "Copy" : state.title.replacingOccurrences(of: " ✓", with: ""))
+        if let card {
+            if let feedback = copyFeedback, feedback.isShowing(at: now) {
+                pillLabel.attributedStringValue = NSAttributedString(string: feedback.pillTitle, attributes: [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                    .foregroundColor: feedback.result == .copied ? captureBarColor(0x5fe39a) : captureBarColor(0xff8a80),
+                ])
+            } else {
+                pillLabel.attributedStringValue = pillText(card)
+            }
+        }
+        if relayout { layoutContent() }
     }
 
     private func pillText(_ card: CaptureBarCard) -> NSAttributedString {
@@ -585,6 +638,10 @@ private final class CaptureBarPanel: NSPanel {
         self.card = card
         content.render(card, hovered: hovered)
         updateOpacity()
+    }
+
+    func showCopyFeedback(_ result: CaptureBarCopyResult) {
+        content.showCopyFeedback(result)
     }
 
     func setHovered(_ on: Bool) {
@@ -835,9 +892,16 @@ private final class CaptureBarController: NSObject, NSMenuDelegate {
     }
 
     private func copyImage(_ card: CaptureBarCard) {
+        let result = writeImageToPasteboard(card)
+        panels[card.id]?.showCopyFeedback(result)
+    }
+
+    /// Puts the image on the clipboard. An image that cannot be read leaves the clipboard untouched.
+    private func writeImageToPasteboard(_ card: CaptureBarCard) -> CaptureBarCopyResult {
         let url = URL(fileURLWithPath: card.imagePath)
         let tiff = NSImage(contentsOf: url)?.tiffRepresentation
         let png = tiff.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+        guard captureBarCopyResult(imageReadable: tiff != nil) == .copied else { return .failed }
         var types: [NSPasteboard.PasteboardType] = [.fileURL, captureBarMarkerType]
         if png != nil { types.append(.png) }
         if tiff != nil { types.append(.tiff) }
@@ -852,6 +916,7 @@ private final class CaptureBarController: NSObject, NSMenuDelegate {
             pasteboard.setData(tiff, forType: .tiff)
         }
         pasteboard.setData(Data("1".utf8), forType: captureBarMarkerType)
+        return .copied
     }
 
     private func saveCopy(_ card: CaptureBarCard) {
