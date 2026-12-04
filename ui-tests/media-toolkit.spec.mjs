@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
 
 async function getMediaCapabilities(page) {
-  const apiPort = process.env.OFFICEKIT_UI_API_PORT || '19873';
+  const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || process.env.OFFICEKIT_UI_API_PORT || '19873';
   const response = await page.request.get(`http://127.0.0.1:${apiPort}/api/media-capabilities`, {
     headers: { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
   });
@@ -707,9 +707,10 @@ test('Media Toolkit Save all downloads every ready artifact with its own name an
   await expect(page.locator('#media-toolkit-results')).toContainText('first.png');
   await expect(page.locator('#media-toolkit-results')).toContainText('second.png');
   const saveAll = page.locator('#media-toolkit-save');
-  await expect(saveAll).toHaveText('Save all');
-  // Done: the bar offers Start over, Save all and the action again, the three-button limit (AGENTS.md Button Limit).
-  await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveText(['Start over', 'Save all', /again$/]);
+  await expect(saveAll).toHaveText('Download 2 images');
+  // Done: the action leaves the bar and Download takes it; "Do another" is a link in the green card (approved result states).
+  await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveText(['Download 2 images']);
+  await expect(page.locator('#media-toolkit-result .ok-result-done__headline')).toHaveText('2 images fitted to size');
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/media_toolkit-save-all-ready-${testInfo.project.name}.png`), fullPage: true });
   await saveAll.click();
   await expect.poll(() => page.evaluate(() => window.__officekitMediaSaves.length)).toBe(2);
@@ -777,7 +778,7 @@ test('Media Toolkit Save all identifies an expired copy, retains completed saves
   await page.locator('#media-toolkit-kind').selectOption('image');
   await page.locator('#media-toolkit-operation').selectOption('image-fit-size');
   await page.locator('#media-toolkit-run').click();
-  await expect(page.locator('#media-toolkit-save')).toHaveText('Save all');
+  await expect(page.locator('#media-toolkit-save')).toHaveText('Download 2 images');
   await page.locator('#media-toolkit-save').click();
   await expect.poll(() => page.evaluate(() => window.__officekitMediaSaves.length)).toBe(1);
   await expect(page.locator('#media-toolkit-run')).toHaveText('Retry second.png');
@@ -786,7 +787,7 @@ test('Media Toolkit Save all identifies an expired copy, retains completed saves
   await expect(page.locator('#media-toolkit-results')).toContainText('Needs a new copy');
   await expect(page.locator('#media-toolkit-results')).toContainText('Retry this file to prepare a fresh copy.');
   await expect(page.locator('#media-toolkit-save')).toBeHidden();
-  await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveCount(2);
+  await expect(page.locator('#media-toolkit-action-dock .ok-action-dock__controls > :is(button,a):visible')).toHaveText(['Retry second.png']);
   await expect(page.locator('#media-toolkit-status')).toContainText('1 of 2 copies saved. second_prepared.webp is no longer available.');
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/media_toolkit-expired-artifact-${testInfo.project.name}.png`), fullPage: true });
   // The bar's error is shown in the shared error dialog; close it to continue.
@@ -801,7 +802,7 @@ test('Media Toolkit Save all identifies an expired copy, retains completed saves
   expect(posts[1].items[0].source.fileId).toBe(secondFileId);
   await expect(page.locator('#media-toolkit-results')).toContainText('second.png');
   await expect(page.locator('#media-toolkit-results')).not.toContainText('Needs a new copy');
-  await expect(page.locator('#media-toolkit-save')).toHaveText('Save');
+  await expect(page.locator('#media-toolkit-save')).toHaveText('Download image');
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/media_toolkit-expired-artifact-recovered-${testInfo.project.name}.png`), fullPage: true });
   await page.locator('#media-toolkit-save').click();
   await expect.poll(() => page.evaluate(() => window.__officekitMediaSaves.length)).toBe(2);

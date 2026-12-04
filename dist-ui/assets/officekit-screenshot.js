@@ -793,12 +793,12 @@
     const hint = element('screenshot-dock-hint');
     if (hint) hint.textContent = transient ?? dockStateHint();
   }
-  function showTransient(message) {
+  function showTransient(message, ms = 3000) {
     if (transientTimer != null) globalThis.clearTimeout?.(transientTimer);
     transientTimer = null;
     transient = message ? String(message) : null;
     renderDockHint();
-    if (transient) transientTimer = globalThis.setTimeout?.(() => { transient = null; transientTimer = null; renderDockHint(); }, 3000) ?? null;
+    if (transient) transientTimer = globalThis.setTimeout?.(() => { transient = null; transientTimer = null; renderDockHint(); }, Number.isFinite(ms) && ms > 0 ? ms : 3000) ?? null;
   }
 
   function cleanPatch(patch) {

@@ -121,7 +121,8 @@ test('Media toolkit run and cancel report through the outcome slot with a state,
   const media = readFileSync(new URL('../assets/officekit-media.js', import.meta.url), 'utf8');
   assert.match(media, /officekitOutcome\.show\(\$\('status'\)/);
   assert.match(media, /status\('Submitting local media job…', 'working'\)/);
-  assert.match(media, /status\('Results are ready\. Save each one below\.', 'success'\)/);
+  assert.match(media, /status\(`✓ \$\{headline\}\. Results are ready\.`, 'success'\)/);
+  assert.match(media, /status\(`✓ \$\{headline\} · \$\{all\.length - worked\} failed`, 'info'\)/);
   assert.match(media, /status\(error\.message \|\| 'The media job could not be completed\.', 'error'\)/);
   assert.doesNotMatch(media, /status\('Select at least one file to prepare\.'\)/);
 });

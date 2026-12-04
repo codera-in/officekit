@@ -318,6 +318,7 @@ class ApiContractTests(unittest.TestCase):
             "/api/convert/data",
             "/api/convert/data/sheets",
             "/api/pdf/unlock",
+            "/api/pdf/password-checks",
             "/api/pdf-documents",
             "/api/pdf-signing-providers",
             "/api/pdf-signing-providers/native",

@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 async function downloadStatementExport(page, format = 'csv') {
   const actions = page.locator('#statement-results > .officekit-result-actions');
@@ -15,11 +17,11 @@ async function downloadStatementExport(page, format = 'csv') {
 test.beforeEach(async ({ context, page }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== OK_UI) {
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${OK_API}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,

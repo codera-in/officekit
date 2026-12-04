@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 function makePdf(content) {
   const objects = [
@@ -41,7 +43,7 @@ function makeGridTablePdf() {
 
 async function downloadSelectedTable(page, format) {
   const ready = page.waitForEvent('download');
-  await page.locator('#pdf-workbench-options .officekit-result-actions button').nth(1).click();
+  await page.locator('#pdf-workbench-options .officekit-result-actions .officekit-result-download').click();
   await page.locator('.officekit-download-dialog select').selectOption(format);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   return ready;
@@ -50,11 +52,11 @@ async function downloadSelectedTable(page, format) {
 test.beforeEach(async ({ context, page }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== OK_UI) {
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${OK_API}${url.pathname}${url.search}`,
         headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
       });
     } else {
@@ -78,7 +80,7 @@ test('selectable PDF tables preview and export to safe CSV, XLS and XLSX without
     await expect(preview).toBeVisible();
     await expect(preview).toContainText('000042');
     await expect(preview).toContainText('=1+1');
-    await expect(page.locator('#pdf-workbench-status')).toContainText('Found 1 selectable table');
+    await expect(page.locator('#pdf-result .ok-result-done')).toContainText('1 table found');
 
     const csvDownload = await downloadSelectedTable(page, 'csv');
     expect(csvDownload.suggestedFilename()).toBe('inventory_page_01_table_01.csv');

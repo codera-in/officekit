@@ -185,6 +185,7 @@ app.add_middleware(
         "/api/convert/data": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/convert/data/sheets": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf/unlock": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
+        "/api/pdf/password-checks": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf-documents": MAX_API_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf-signing-providers": 2 * 1024 * 1024 + MAX_MULTIPART_OVERHEAD_BYTES,
         "/api/pdf-signing-providers/native": 16 * 1024,
@@ -1650,6 +1651,16 @@ async def api_unlock_pdf(file: UploadFile = File(...), password: str = Form("", 
             "Content-Disposition": content_disposition_attachment(f"{base_name}_unlocked.pdf")
         }
     )
+
+@app.post("/api/pdf/password-checks")
+async def api_pdf_password_check(file: UploadFile = File(...)):
+    """Tells Unlock PDF whether the chosen file needs a password, so no one types one that is not needed."""
+    content = await read_api_upload(file)
+    try:
+        return PdfSecurityEngine.password_state(content)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="The PDF could not be read. Choose another PDF.")
+
 
 @app.post("/api/pdf/protect")
 async def api_protect_pdf(

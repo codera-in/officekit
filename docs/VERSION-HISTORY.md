@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-04 | API-CONTRACT.md | 1.109.0 → 1.110.0 | PDF and image result states: `POST /api/pdf/password-checks` for Unlock PDF and native `result_reveal` (Show in Finder after a save). |
 | 2026-12-04 | DESIGN_SYSTEM.md | 1.9.41 → 1.9.42 | Developer tools instant and compact: four live side-by-side developer views, one Network diagnostics page (host field and This Mac on open, one Copy button), and the Developer & network gallery group. |
 | 2026-12-04 | docs/TESTING.md | 1.12.430 → 1.12.431 | Network diagnostics as one page (Enter runs DNS then ping, This Mac on open) and the live developer views test plan. |
 | 2026-12-04 | API-CONTRACT.md | 1.108.0 → 1.109.0 | Network diagnostics "This Mac": `POST /api/network/interfaces` adds nullable `active` (default-route interface, link type, and with the address opt-in its router and DNS servers), read locally; `POST /api/network/ping` `latency_ms` adds `stddev` (jitter). |

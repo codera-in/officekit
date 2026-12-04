@@ -254,6 +254,7 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/pdf/tables/export"): None,
     ("POST", "/api/pdf/text"): None,
     ("POST", "/api/pdf/unlock"): None,
+    ("POST", "/api/pdf/password-checks"): None,
     ("POST", "/api/privacy/pii/redact"): None,
     ("POST", "/api/privacy/pii/scan"): None,
     ("POST", "/api/screenshot/edit"): None,

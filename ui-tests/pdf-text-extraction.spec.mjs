@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 function makePdf(pages) {
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`];
@@ -33,9 +35,9 @@ function makePdf(pages) {
 test.beforeEach(async ({ context, page }) => {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') await route.abort();
+    if (url.origin !== OK_UI) await route.abort();
     else if (url.pathname.startsWith('/api/')) await route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `${OK_API}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
     else await route.continue();
@@ -66,7 +68,7 @@ test('PDF text extraction previews selected pages in order and downloads Markdow
     expect(previewText.indexOf('Page 2')).toBeLessThan(previewText.indexOf('Page 1'));
     await expect(page.locator('#pdf-workbench-preview-text')).toContainText('2 selected pages of 2');
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#pdf-text-preview').locator('xpath=..').locator('.officekit-result-actions button').nth(1).click();
+    await page.locator('#pdf-text-preview').locator('xpath=..').locator('.officekit-result-actions .officekit-result-download').click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe('report_text.md');
     const output = await fs.readFile(await download.path(), 'utf8');

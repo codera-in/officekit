@@ -803,16 +803,12 @@ test('slice stylesheet keeps the grouped nav and compact menu responsive', () =>
   assert.match(sliceCss, /@media \(max-width: 1023px\)/);
   assert.match(html, /<details class="pdf-grp" data-pdf-group="combine" open>/);
 });
-test('PDF text success reveals its preview above the shared dock', () => {
+test('PDF text success ends on the done card with Copy text and Download .txt', () => {
   const runTask = html.slice(html.indexOf('async function runPdfWorkbenchTask'), html.indexOf('function downloadPdfWorkbenchOutput'));
   const textTask = runTask.slice(runTask.indexOf("if (activePdfTool === 'text') {"), runTask.indexOf("const task = activePdfTool === 'split'"));
-  const finallyBlock = runTask.slice(runTask.indexOf('finally {'));
   assert.doesNotMatch(textTask, /requestAnimationFrame|scrollIntoView/);
-  const revealTools = finallyBlock.match(/\[([^\]]+)\]\.includes\(activePdfTool\) && pdfOutputBlob instanceof Blob/);
-  assert.ok(revealTools, 'completed PDF results should use the shared reveal path');
-  assert.match(revealTools[1], /'text'/, 'Extract PDF Text should be included in the shared reveal path');
-  assert.match(finallyBlock, /revealPdfWorkbenchResult\(preview, 'end', true\)/);
-  assert.match(finallyBlock, /scroll-margin-bottom', '12px'/);
+  assert.match(textTask, /downloadLabel:`Download \.\$\{extension\}`,reveal:true/);
+  assert.match(textTask, /doneContext = \{ result, text: result\.text \}/);
 });
 
 test('PDF inline validation host never turns correctable input guidance into a bug report', () => {

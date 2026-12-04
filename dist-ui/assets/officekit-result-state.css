@@ -1,0 +1,53 @@
+/* Shared ready / working / done states for PDF and image tools (assets/officekit-result-state.js).
+   Colours come from the design tokens, so light and dark themes follow design/officekit-tokens.css. */
+.ok-result { display: grid; gap: 12px; }
+.ok-result[hidden] { display: none; }
+.ok-result-done { display: grid; gap: 10px; padding: 16px; border: 1px solid color-mix(in srgb, var(--ok-success, #216742) 45%, transparent); border-radius: 12px; background: var(--ok-success-wash, #e9f4ed); }
+.ok-result-done__top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ok-result-done__tick { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--ok-success, #216742); color: var(--ok-surface, #fff); font-size: 15px; font-weight: 800; }
+.ok-result-done__words { min-width: 0; }
+.ok-result-done__headline { margin: 0; color: var(--ok-text, #16181d); font-size: 15px; font-weight: 750; line-height: 1.3; }
+.ok-result-done__detail { margin: 2px 0 0; color: var(--ok-muted, #5d6572); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.ok-result-file { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--ok-line, #d9dce3); border-radius: 10px; background: var(--ok-surface, #fff); font-size: 12.5px; }
+.ok-result-file__icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--ok-surface-raised, #f4f5f8); font-size: 15px; }
+.ok-result-file__name { flex: 1; min-width: 0; overflow: hidden; color: var(--ok-text, #16181d); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.ok-result-file__meta { flex: none; color: var(--ok-muted, #5d6572); font-size: 11.5px; }
+.ok-result-file .ok-text-link { flex: none; font-size: 12px; }
+.ok-result-rows { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--ok-line, #d9dce3); border-radius: 10px; list-style: none; }
+.ok-result-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; background: var(--ok-surface, #fff); font-size: 12.5px; }
+.ok-result-row + .ok-result-row { border-top: 1px solid var(--ok-line, #d9dce3); }
+.ok-result-row__mark { flex: none; width: 14px; font-weight: 800; }
+.ok-result-row[data-ok="true"] .ok-result-row__mark { color: var(--ok-success, #216742); }
+.ok-result-row[data-ok="false"] .ok-result-row__mark { color: var(--ok-error, #b42318); }
+.ok-result-row__body { flex: 1; min-width: 0; }
+.ok-result-row__head { display: flex; gap: 10px; min-width: 0; }
+.ok-result-row__name { flex: 1; min-width: 0; overflow: hidden; color: var(--ok-text, #16181d); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.ok-result-row__detail { flex: none; color: var(--ok-muted, #5d6572); }
+.ok-result-row__error { margin: 3px 0 0; color: var(--ok-error, #b42318); font-size: 12px; }
+.ok-result-row--more { color: var(--ok-muted, #5d6572); }
+.ok-result-body { max-height: 22rem; overflow: auto; }
+.ok-result-again { margin: 0; text-align: center; font-size: 12.5px; }
+.ok-result .ok-text-link, .ok-result-file .ok-text-link, .ok-pdf-change.ok-text-link, .ok-unlock-hint .ok-text-link, .ok-field-reveal.ok-text-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ok-accent, #4f46e5); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.ok-result-spinner { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: ok-result-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ok-result-spinner { animation-duration: 2.4s; } }
+@keyframes ok-result-spin { to { transform: rotate(360deg); } }
+/* PDF workbench in its done state: the card replaces the form; the old "Output preview" box only carries the
+   text body (Extract text) and the result's actions, which the shared bar docks. */
+#tab-pdf .ok-pdf-done #pdf-workbench-dropzone,
+#tab-pdf .ok-pdf-done #pdf-workbench-files,
+#tab-pdf .ok-pdf-done #pdf-reorder-hint,
+#tab-pdf .ok-pdf-done #pdf-slice-validation,
+#tab-pdf .ok-pdf-done #pdf-workbench-scope-note,
+#tab-pdf .ok-pdf-done #pdf-workbench-preview > h3,
+#tab-pdf .ok-pdf-done #pdf-workbench-preview-text,
+#tab-pdf .ok-pdf-done #pdf-split-preview-list { display: none !important; }
+#tab-pdf .ok-pdf-done:not([data-pdf-keep-options]) #pdf-workbench-options { display: none !important; }
+#tab-pdf .ok-pdf-done #pdf-workbench-preview { padding: 0; border: 0; background: none; }
+/* Unlock ready (approved mock): the file row, the field and its one help line; no "Output preview" box or scope note. */
+#tab-pdf .ok-pdf-unlock:not(.ok-pdf-done) #pdf-workbench-preview,
+#tab-pdf .ok-pdf-unlock #pdf-workbench-scope-note { display: none !important; }
+#tab-pdf .ok-pdf-done #pdf-text-preview { margin-top: 0; border: 1px solid var(--ok-line, #d9dce3); background: var(--ok-surface, #fff); }
+/* Single-file tools: once a file is chosen the drop zone gives way to the file row with "Change". */
+#tab-pdf .ok-pdf-chosen #pdf-workbench-dropzone { display: none !important; }
+.ok-field-error { color: var(--ok-error, #b42318); font-size: 12px; }
+.ok-unlock-hint { margin: 0; color: var(--ok-muted, #5d6572); font-size: 13px; }

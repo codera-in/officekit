@@ -917,3 +917,21 @@ def test_page_counts_route_requires_one_to_twenty_files(client):
 
     assert no_files.status_code == 422
     assert too_many.status_code == 422
+
+
+def test_password_check_tells_unlock_whether_a_password_is_needed(client):
+    plain = make_pdf([(300, 400)])
+    locked = make_pdf([(300, 400)], encryption=pikepdf.Encryption(owner="owner-secret", user="user-secret", R=6))
+    restricted = make_pdf([(300, 400)], encryption=pikepdf.Encryption(owner="owner-secret", user="", R=6))
+
+    def check(content):
+        return client.post("/api/pdf/password-checks", files={"file": ("in.pdf", content, "application/pdf")})
+
+    assert check(plain).json() == {"encrypted": False, "password_required": False}
+    assert check(locked).json() == {"encrypted": True, "password_required": True}
+    assert check(restricted).json() == {"encrypted": True, "password_required": False}
+    for invalid in (b"not a pdf", b""):
+        response = check(invalid)
+        assert response.status_code == 422
+        assert response.json()["detail"] == "The PDF could not be read. Choose another PDF."
+    assert client.post("/api/pdf/password-checks").status_code == 422

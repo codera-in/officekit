@@ -872,6 +872,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Shared by free (Developer, Converters) and paid tools: kept Exempt.
     ("result_copy_text", Exempt),
     ("result_save", Exempt),
+    // Show in Finder after result_save; it reveals only the file result_save just wrote.
+    ("result_reveal", Exempt),
     // Color converter "Pick from screen": a free Converters tool (approved mock 2026-12-04).
     ("color_sample_screen", Exempt),
     // Settings (agents panel).

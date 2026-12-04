@@ -17,10 +17,11 @@ test('shared action titles match the catalog names for mapped tool results', () 
   ];
   for (const [source, label] of titles) assert.ok(html.includes(source), `missing catalog title for ${label}`);
   const workspace = readFileSync(new URL('../assets/officekit-workspace.js', import.meta.url), 'utf8');
-  assert.match(workspace, /function officekitPublishBinaryResult\(container,blob,fileName,title,copyImage=false,toolId=fileName\)/);
-  assert.ok(html.includes("officekitPublishBinaryResult(panel,blob,outputName,'Universal Image Converter',['png','jpg','jpeg'].includes(submittedTargetFormat),'image_converter')"));
-  assert.ok(html.includes("officekitPublishBinaryResult(status.parentElement,output.blob,output.name,'Strip EXIF & GPS Metadata',output.blob.type==='image/png'||output.blob.type==='image/jpeg','image_exif_strip')"));
-  assert.ok(html.includes("officekitPublishBinaryResult(document.querySelector('#image-resize-action-dock .ok-action-dock__controls'),result.blob,result.name,'Resize Images',!result.batch&&(result.blob.type==='image/png'||result.blob.type==='image/jpeg'),'image_resize')"));
+  assert.match(workspace, /function officekitPublishBinaryResult\(container,blob,fileName,title,copyImage=false,toolId=fileName,options=\{\}\)/);
+  // Image results publish Download only (no Copy summary) and offer Show in Finder (approved result states).
+  assert.ok(html.includes("officekitPublishBinaryResult(panel,blob,outputName,'Universal Image Converter',false,'image_converter',{noCopy:true,downloadLabel:'Download image',reveal:true})"));
+  assert.ok(html.includes("officekitPublishBinaryResult(status.parentElement,output.blob,output.name,'Strip EXIF & GPS Metadata',false,'image_exif_strip',{noCopy:true,downloadLabel:'Download image',reveal:true})"));
+  assert.ok(html.includes("officekitPublishBinaryResult(document.querySelector('#image-resize-action-dock .ok-action-dock__controls'),result.blob,result.name,'Resize Images',false,'image_resize',"));
 });
 
 test('tool selection refreshes the shared action title after updating the active tool', () => {

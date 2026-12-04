@@ -44,6 +44,7 @@
     ["POST", "/api/export/result"],
     ["POST", "/api/extract/statement"],
     ["POST", "/api/pdf/unlock"],
+    ["POST", "/api/pdf/password-checks"],
     ["POST", "/api/pdf/protect"],
     ["POST", "/api/pdf/merge"],
     ["POST", "/api/pdf/compress"],

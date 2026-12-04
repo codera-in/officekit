@@ -1730,12 +1730,13 @@
                 </details>
               </div>
             </nav>
-            <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <section id="pdf-workbench-panel" class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 id="pdf-task-title" tabindex="-1" class="text-xl font-bold text-slate-900 outline-none focus:outline-none">Merge PDFs</h2><p id="pdf-task-description" class="mt-1 text-sm text-slate-500">Combine selected PDFs in the order shown.</p></div><span class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">Offline</span></div>
               <input id="pdf-workbench-file-input" type="file" accept=".pdf,application/pdf" multiple class="sr-only" aria-label="Select PDF files">
               <div id="pdf-workbench-dropzone" role="group" aria-label="PDF file selection" tabindex="0" class="mt-5 grid min-h-36 place-items-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-5 text-center hover:border-indigo-400 hover:bg-indigo-50/40 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <div><i class="fa-solid fa-file-pdf text-2xl text-indigo-600" aria-hidden="true"></i><p class="mt-2 font-semibold text-slate-800">Drop PDF files here</p><p class="text-sm text-slate-500">or select files from your computer</p><button id="pdf-workbench-select-button" type="button" class="pdf-slice-link mt-3 text-sm font-semibold text-indigo-700 underline">Select PDFs</button><p id="pdf-file-limit" class="mt-2 text-xs text-slate-500">Merge accepts 2–20 files (64 MiB total). Original files are never changed.</p></div>
               </div>
+              <div id="pdf-result" class="ok-result mt-5" hidden></div>
               <div id="pdf-workbench-files" class="mt-4 max-h-64 space-y-2 overflow-auto" aria-label="Selected PDF files"></div>
               <p id="pdf-reorder-hint" class="hidden mt-2 text-xs text-slate-500">Focus a row and press Alt+↑ or Alt+↓ to reorder.</p>
               <div id="pdf-workbench-options" class="mt-4 space-y-3"></div>
@@ -1747,7 +1748,6 @@
               <footer class="ok-action-dock mt-5" aria-label="PDF task actions"><p id="pdf-workbench-status" role="status" aria-live="polite" class="ok-action-dock__status"></p><div class="ok-action-dock__controls"><button id="pdf-workbench-run" type="button" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 btn btn-primary" disabled>Merge PDFs</button><button id="pdf-workbench-download" type="button" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-outline">Download output</button><button id="pdf-slice-copy" type="button" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-outline">Copy report</button><button id="pdf-table-export-csv" type="button" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-outline">Download CSV</button><button id="pdf-table-export-xls" type="button" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-outline">Download XLS</button><button id="pdf-table-export-xlsx" type="button" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-outline">Download XLSX</button></div></footer>
             </section>
           </div>
-          <p class="max-w-4xl text-xs leading-5 text-slate-500">PDF to CSV/XLS/XLSX can export a reviewed selectable table or extract transactions from supported bank statements with balance checks. Scanned PDFs and unruled layouts are outside table extraction; headers and cell types are not guessed. Unlocking requires a password the user already knows; OfficeKit does not crack passwords.</p>
         </section>
 
         <section id="tab-color" class="hidden ok-color" aria-labelledby="color-heading">
@@ -2236,6 +2236,7 @@
 
             <!-- Extracted Results & Reconciliation View -->
             <div id="statement-results" class="hidden space-y-4">
+                <div id="statement-done" class="ok-result" hidden></div>
                 <div id="statement-result-summary" class="flex flex-wrap items-center justify-between gap-3">
                     <div id="statement-action-count" class="text-sm font-semibold text-slate-700">
                         <span id="trans-count">0</span> Transactions Extracted
@@ -2352,6 +2353,7 @@
                   <p class="text-xs text-base-content/70">Each media type keeps its own settings. Click a file to edit the settings for its type. Uncheck files to leave them out.</p>
                 </article>
                 <article class="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4">
+                  <div id="media-toolkit-result" class="ok-result" hidden></div>
                   <details id="media-toolkit-url-panel" class="rounded-xl border border-slate-200 p-4">
                     <summary id="media-toolkit-url-heading" class="cursor-pointer font-semibold text-slate-900">Or prepare media from a link</summary>
                     <div class="mt-3 space-y-3">
@@ -4731,6 +4733,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let nextPdfSplitGroupId = 3;
         let pdfTablePreview = null;
         let pdfTableSelection = '';
+        // Unlock PDF checks the chosen file once: does it need a password at all? (approved result states, 2026-12-04)
+        let pdfUnlockCheck = { file: null, state: '' };
         let pdfSplitGroups = [
             { id: 1, name: 'cover.pdf', pageRanges: '' },
             { id: 2, name: 'appendix.pdf', pageRanges: '' }
@@ -4779,6 +4783,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             pdfOutputName = '';
             pdfPhase = 'idle';
             pdfLastReport = null;
+            clearPdfDone();
             if (activePdfTool === 'split') document.getElementById('pdf-split-group-add')?.removeAttribute('hidden');
             document.getElementById('pdf-workbench-download').classList.add('hidden');
             // The cleared output's Copy / Download row must go with it, or the bar keeps offering the old file.
@@ -4880,6 +4885,155 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
+        // Ready / working / done for every PDF tool, through the shared result component
+        // (assets/officekit-result-state.js, approved mock design/mocks/unlock-pdf-result.html, 2026-12-04).
+        // Each entry: [working label on the button, "do another" link].
+        const PDF_RESULT_COPY = Object.freeze({
+            merge: ['Merging…', 'Merge more PDFs'], split: ['Splitting…', 'Split another PDF'],
+            'images-to-pdf': ['Creating PDF…', 'Combine more images'], 'delete-pages': ['Deleting pages…', 'Delete pages from another PDF'],
+            'reorder-pages': ['Reordering…', 'Reorder another PDF'], rotate: ['Rotating…', 'Rotate another PDF'],
+            'page-numbers': ['Numbering pages…', 'Number another PDF'], 'resize-pages': ['Resizing…', 'Resize another PDF'],
+            watermark: ['Adding watermark…', 'Watermark another PDF'], grayscale: ['Converting…', 'Convert another PDF'],
+            flatten: ['Flattening…', 'Flatten another PDF'], compress: ['Compressing…', 'Compress another PDF'],
+            images: ['Saving pages…', 'Convert another PDF'], text: ['Extracting text…', 'Extract from another PDF'],
+            tables: ['Finding tables…', 'Find tables in another PDF'], statement: ['Opening…', ''],
+            unlock: ['Unlocking…', 'Unlock another PDF'], protect: ['Protecting…', 'Protect another PDF'],
+            'metadata-view': ['Reading…', 'Read another PDF'], metadata: ['Removing metadata…', 'Clean another PDF'],
+        });
+        const PDF_SLICE_HEADLINES = Object.freeze({
+            rotate: 'Pages rotated', watermark: 'Watermark added', 'page-numbers': 'Page numbers added', 'resize-pages': 'Pages resized',
+            grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'Metadata read',
+        });
+        function pdfResultState() { return window.OfficeKitResultState; }
+        function pdfWorkingLabel(tool) { return PDF_RESULT_COPY[tool]?.[0] || 'Working…'; }
+        function setPdfWorkbenchWorking(on, tool = activePdfTool) {
+            const run = document.getElementById('pdf-workbench-run');
+            for (const id of ['pdf-workbench-options', 'pdf-workbench-files', 'pdf-workbench-dropzone']) document.getElementById(id)?.toggleAttribute('inert', on);
+            if (on) pdfResultState()?.working(run, pdfWorkingLabel(tool));
+            else pdfResultState()?.ready(run);
+        }
+        // Builds the done card for a tool. ctx: { blob, name, result, report, line }. Returns null when there is no done state.
+        function pdfDoneSpec(tool, ctx = {}) {
+            const state = pdfResultState(), files = pdfSelectedFiles, source = files[0];
+            const sourceBytes = files.reduce((sum, file) => sum + (Number(file?.size) || 0), 0);
+            const output = ctx.blob instanceof Blob ? { name: ctx.name, size: ctx.blob.size, icon: '📄' } : null;
+            const spec = { originals: files.length || 1, file: output };
+            switch (tool) {
+                case 'unlock': return { ...spec, headline: 'PDF unlocked', detail: 'It now opens without a password.', file: { ...output, icon: '🔓' }, downloadLabel: 'Download PDF', status: '✓ Unlocked' };
+                case 'protect': return { ...spec, headline: 'PDF protected', detail: 'AES-256 encryption. Remember the password: it can’t be recovered.', file: { ...output, icon: '🔒' }, downloadLabel: 'Download PDF', status: '✓ Protected' };
+                case 'compress': {
+                    const smaller = output && output.size < sourceBytes;
+                    return { ...spec, headline: smaller ? 'PDF compressed' : 'Compressed copy created', detail: smaller ? state.saving(sourceBytes, output.size) : `${state.saving(sourceBytes, output?.size)} This PDF was already well compressed.`, downloadLabel: 'Download PDF', status: '✓ Compressed' };
+                }
+                case 'merge': return { ...spec, headline: `${files.length} PDFs merged into 1`, detail: 'In the order shown.', downloadLabel: 'Download PDF', status: '✓ Merged' };
+                case 'split': return { ...spec, headline: `${pdfSplitGroups.length} PDFs created`, detail: 'They are saved together in one ZIP file.', file: { ...output, icon: '🗂' }, downloadLabel: 'Download ZIP', status: '✓ Split' };
+                case 'images': {
+                    const pages = Number(ctx.result?.pageCount) || 0;
+                    const format = (document.getElementById('pdf-image-format')?.value || 'png').toUpperCase();
+                    return { ...spec, headline: `${state.plural(pages, 'page')} saved as images`, detail: `${format} · ${document.getElementById('pdf-image-dpi')?.value || '150'} DPI · in one ZIP file.`, file: { ...output, icon: '🖼' }, downloadLabel: state.downloadLabel('image', pages), status: '✓ Saved as images' };
+                }
+                case 'delete-pages': {
+                    const removed = pdfDeletedPages.size;
+                    return { ...spec, headline: removed === 1 ? 'Page deleted' : 'Pages deleted', detail: `${state.plural(removed, 'page')} removed · ${state.plural(Math.max(0, pdfPageCount - removed), 'page')} left.`, downloadLabel: 'Download PDF', status: '✓ Pages deleted' };
+                }
+                case 'reorder-pages': return { ...spec, headline: 'Pages reordered', detail: `${state.plural(pdfPageCount, 'page')} in the new order.`, downloadLabel: 'Download PDF', status: '✓ Reordered' };
+                case 'metadata': return { ...spec, headline: 'Metadata removed', detail: 'Document information and XMP metadata are gone. Some embedded identifiers may remain.', downloadLabel: 'Download PDF', status: '✓ Metadata removed' };
+                case 'text': {
+                    const words = (ctx.text || '').split(/\s+/).filter(Boolean).length;
+                    return { originals: 1, headline: 'Text extracted', detail: `${source?.name || 'PDF'} · ${state.plural(ctx.result?.selectedPages?.length || 0, 'page')} · ${state.plural(words, 'word')}.`, status: '✓ Extracted' };
+                }
+                case 'tables': {
+                    const count = pdfTablePreview?.tables.length || 0;
+                    return { originals: 1, headline: `${state.plural(count, 'table')} found`, detail: count > 1 ? 'Choose one below. The first is shown.' : 'Check it below before you copy or download it.', status: '✓ Tables found' };
+                }
+                case 'images-to-pdf': return { ...spec, headline: `${state.plural(files.length, 'image')} combined into 1 PDF`, detail: 'One page per image, in the order shown.', downloadLabel: 'Download PDF', status: '✓ PDF created' };
+                case 'metadata-view': return { headline: PDF_SLICE_HEADLINES[tool], detail: ctx.line || '', status: '✓ Metadata read' };
+                default: {
+                    if (!PDF_SLICE_HEADLINES[tool]) return null;
+                    const line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
+                    return { ...spec, headline: PDF_SLICE_HEADLINES[tool], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '', downloadLabel: 'Download PDF', status: `✓ ${PDF_SLICE_HEADLINES[tool]}` };
+                }
+            }
+        }
+        // Done: the green card replaces the form, the tool's button leaves the bar and the result's action takes it.
+        function showPdfDone(tool, ctx = {}) {
+            const spec = pdfDoneSpec(tool, ctx), host = document.getElementById('pdf-result'), panel = document.getElementById('pdf-workbench-panel');
+            if (!spec || !host || !pdfResultState()) return null;
+            const again = PDF_RESULT_COPY[tool]?.[1];
+            const card = pdfResultState().show(host, { ...spec, again: again ? { label: again, onClick: pdfStartAnother } : null });
+            panel?.classList.add('ok-pdf-done');
+            panel?.toggleAttribute('data-pdf-keep-options', tool === 'tables');
+            const status = document.getElementById('pdf-workbench-status');
+            status?.removeAttribute('data-officekit-no-bug-report');
+            officekitOutcome.show(status, { state: 'info', text: spec.status || '✓ Done' });
+            if (status) status.dataset.okDone = 'true';
+            if (card) { card.tabIndex = -1; card.focus({ preventScroll: true }); }
+            return card;
+        }
+        function clearPdfDone() {
+            pdfResultState()?.clear(document.getElementById('pdf-result'));
+            const panel = document.getElementById('pdf-workbench-panel');
+            panel?.classList.remove('ok-pdf-done');
+            panel?.removeAttribute('data-pdf-keep-options');
+            const status = document.getElementById('pdf-workbench-status');
+            if (status) delete status.dataset.okDone;
+        }
+        // "Do another": back to the empty drop zone for the same tool. The originals were never changed.
+        function pdfStartAnother() {
+            pdfSelectedFiles = [];
+            pdfTablePreview = null; pdfTableSelection = '';
+            pdfUnlockCheck = { file: null, state: '' };
+            resetPdfPageManagement();
+            clearPdfWorkbenchOutput();
+            renderPdfOptions(); renderPdfSelection(); renderPdfPreview();
+            setPdfWorkbenchStatus('Select a PDF to begin.');
+            document.getElementById('pdf-workbench-dropzone')?.focus();
+        }
+        // Unlock PDF: ask the engine whether the chosen file needs a password before anyone types one.
+        function pdfUnlockState() {
+            return pdfUnlockCheck.file && pdfUnlockCheck.file === pdfSelectedFiles[0] ? pdfUnlockCheck.state : '';
+        }
+        async function checkPdfUnlockPassword(fetchImpl = fetch) {
+            const file = pdfSelectedFiles[0];
+            if (activePdfTool !== 'unlock' || !file || pdfUnlockCheck.file === file) return pdfUnlockState();
+            pdfUnlockCheck = { file, state: 'checking' };
+            renderPdfSelection();
+            let state = 'unknown';
+            try {
+                const form = new FormData(); form.append('file', file, file.name);
+                const response = await fetchImpl(officekitApiUrl('/api/pdf/password-checks'), { method: 'POST', body: form });
+                const body = response.ok ? await response.json() : null;
+                if (body && typeof body.encrypted === 'boolean' && typeof body.password_required === 'boolean') {
+                    state = body.password_required ? 'password' : body.encrypted ? 'restrictions' : 'none';
+                }
+            } catch { state = 'unknown'; }
+            if (pdfUnlockCheck.file !== file) return pdfUnlockState();
+            pdfUnlockCheck = { file, state };
+            if (activePdfTool === 'unlock' && pdfSelectedFiles[0] === file) {
+                renderPdfOptions(); renderPdfSelection(); applyPdfDock();
+                if (state === 'none') setPdfWorkbenchStatus('Nothing to unlock');
+                else if (state === 'password') { setPdfWorkbenchStatus('Press Return to unlock'); document.getElementById('pdf-known-password')?.focus(); }
+                else if (state === 'restrictions') setPdfWorkbenchStatus('Ready to remove restrictions');
+            }
+            return state;
+        }
+        function showPdfUnlockWrongPassword() {
+            const input = document.getElementById('pdf-known-password'), error = document.getElementById('pdf-unlock-error');
+            if (error) { error.textContent = 'That password didn’t open this PDF. Check caps lock and try again.'; error.hidden = false; }
+            input?.setAttribute('aria-invalid', 'true');
+            input?.classList.add('ok-input-error');
+            input?.select?.();
+            input?.focus();
+            const status = document.getElementById('pdf-workbench-status');
+            status?.setAttribute('data-officekit-no-bug-report', '');
+            officekitOutcome.show(status, { state: 'info', text: 'Nothing was saved' });
+        }
+        function clearPdfUnlockError() {
+            const error = document.getElementById('pdf-unlock-error');
+            if (error) { error.textContent = ''; error.hidden = true; }
+            document.getElementById('pdf-known-password')?.classList.remove('ok-input-error');
+        }
+
         function revealPdfWorkbenchResult(target, alignment = 'start', immediate = false) {
             const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
             target?.scrollIntoView({ block: alignment, behavior: immediate || reducedMotion ? 'auto' : 'smooth' });
@@ -4901,7 +5055,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 refresh() { renderPdfSelection(); },
                 openTool(tool) { openPdfTool(tool, false); },
                 status(message, isError) { setPdfWorkbenchStatus(message, isError); },
-                busy(on) { document.getElementById('pdf-workbench-run').disabled = on; },
+                busy(on) { setPdfWorkbenchWorking(on); if (on) document.getElementById('pdf-workbench-run').disabled = true; },
+                workingLabel(tool) { return pdfWorkingLabel(tool); },
+                done(tool, context) { if (activePdfTool === tool) { applyPdfDock(); showPdfDone(tool, context); } },
                 clearOutput() { clearPdfWorkbenchOutput(); },
                 setOutput(blob, name) {
                     pdfOutputBlob = blob;
@@ -4919,9 +5075,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const run = document.getElementById('pdf-workbench-run'), download = document.getElementById('pdf-workbench-download'), copy = document.getElementById('pdf-slice-copy');
             const actions = sliceOp ? Array.from(slice.dockFor(activePdfTool, pdfPhase)) : [];
             const completedTableScan = activePdfTool === 'tables' && pdfTablePreview !== null;
-            run.classList.toggle('hidden', sliceOp ? !actions.includes('run') : (completedTableScan || pdfOutputBlob instanceof Blob));
+            // Done states drop the tool's own button; a PDF with no password has nothing to unlock, so no button at all.
+            const nothingToUnlock = activePdfTool === 'unlock' && pdfUnlockState() === 'none';
+            run.classList.toggle('hidden', nothingToUnlock || (sliceOp ? !actions.includes('run') : (completedTableScan || pdfOutputBlob instanceof Blob)));
             download.className = sliceOp ? PDF_DOWNLOAD_PRIMARY : PDF_DOWNLOAD_SECONDARY;
-            download.textContent = sliceOp ? 'Download' : 'Download output';
+            download.textContent = sliceOp ? 'Download PDF' : 'Download output';
             download.classList.toggle('hidden', !(sliceOp && actions.includes('download')));
             copy.classList.toggle('hidden', !(sliceOp && actions.includes('copy')));
             // UX-8: slice tasks show their preview in the options, so the generic output preview stays hidden.
@@ -4977,13 +5135,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 container.append(pdfOptionField('Image format', 'pdf-image-format', 'select', [['png', 'PNG'], ['jpeg', 'JPEG']]), pdfOptionField('Resolution', 'pdf-image-dpi', 'select', [['72', '72 DPI'], ['150', '150 DPI'], ['300', '300 DPI']]), pdfOptionField('JPEG quality (1–100)', 'pdf-image-quality', 'number', '90'));
                 document.getElementById('pdf-image-quality').min = '1'; document.getElementById('pdf-image-quality').max = '100';
             }
-            if (activePdfTool === 'unlock') {
-                container.appendChild(pdfOptionField('Known PDF password', 'pdf-known-password', 'password'));
-                const help = document.createElement('p'); help.id = 'pdf-unlock-password-help'; help.className = 'text-xs leading-5 text-slate-500'; help.textContent = 'Maximum 127 NFKC-normalized UTF-8 bytes. Leave blank if the PDF opens without a password.'; container.appendChild(help);
-                const count = document.createElement('p'); count.id = 'pdf-unlock-password-count'; count.className = 'text-right text-xs tabular-nums text-slate-500'; count.setAttribute('aria-live', 'polite'); container.appendChild(count);
-                document.getElementById('pdf-known-password').setAttribute('aria-describedby', 'pdf-unlock-password-help pdf-unlock-password-count');
-                updatePdfUnlockPasswordState();
-            }
+            if (activePdfTool === 'unlock') renderPdfUnlockOptions(container);
             if (activePdfTool === 'protect') {
                 container.appendChild(pdfOptionField('New PDF password', 'pdf-new-password', 'password'));
                 const help = document.createElement('p'); help.id = 'pdf-protect-password-help'; help.className = 'text-xs leading-5 text-slate-500'; help.textContent = 'Use a strong, unique password. Maximum 127 NFKC-normalized UTF-8 bytes; some characters use multiple bytes or expand during normalization. OfficeKit cannot recover it if lost.'; container.appendChild(help);
@@ -4998,6 +5150,52 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 note.textContent = activePdfTool === 'metadata' ? 'Document-info and root XMP metadata are removed; some embedded identifiers may remain.' : 'Supported bank statements can export transactions as CSV or Excel (XLS/XLSX). Ordinary PDF page layouts are not converted into spreadsheet rows.';
                 container.appendChild(note);
             }
+        }
+
+        // Unlock PDF form (approved mock): one plain help line, the byte limit only when it is exceeded, Return unlocks.
+        // A PDF that opens without a password says so instead of asking for one.
+        function renderPdfUnlockOptions(container) {
+            const state = pdfUnlockState();
+            if (state === 'none' || state === 'restrictions') {
+                const hint = document.createElement('p'); hint.id = 'pdf-unlock-nothing'; hint.className = 'ok-unlock-hint';
+                if (state === 'none') {
+                    hint.append('This PDF already opens without a password, so there’s nothing to unlock. ');
+                    const protect = document.createElement('button'); protect.type = 'button'; protect.className = 'ok-text-link'; protect.textContent = 'Protect it instead';
+                    protect.addEventListener('click', () => openPdfTool('protect', false));
+                    hint.append(protect);
+                } else hint.textContent = 'This PDF opens without a password. Unlocking saves a copy without its editing and printing restrictions.';
+                container.appendChild(hint);
+                return;
+            }
+            const field = pdfOptionField('Password for this PDF', 'pdf-known-password', 'password');
+            const input = field.querySelector('input');
+            const row = document.createElement('span'); row.className = 'flex items-center gap-2';
+            input.classList.add('min-w-0', 'flex-1');
+            // The Show link sits inside the label; an explicit name keeps it out of the field's accessible name.
+            input.setAttribute('aria-label', 'Password for this PDF');
+            const reveal = document.createElement('button'); reveal.type = 'button'; reveal.className = 'ok-field-reveal ok-text-link text-xs'; reveal.textContent = 'Show';
+            reveal.setAttribute('aria-label', 'Show password'); reveal.setAttribute('aria-controls', 'pdf-known-password');
+            reveal.addEventListener('click', event => {
+                event.preventDefault();
+                const shown = input.type === 'text';
+                input.type = shown ? 'password' : 'text';
+                reveal.textContent = shown ? 'Show' : 'Hide';
+                reveal.setAttribute('aria-label', shown ? 'Show password' : 'Hide password');
+            });
+            field.append(row); row.append(input, reveal);
+            input.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' || event.isComposing) return;
+                event.preventDefault();
+                const run = document.getElementById('pdf-workbench-run');
+                if (!run.disabled && !run.classList.contains('hidden')) run.click();
+            });
+            input.addEventListener('input', clearPdfUnlockError);
+            container.appendChild(field);
+            const help = document.createElement('p'); help.id = 'pdf-unlock-password-help'; help.className = 'text-xs leading-5 text-slate-500'; help.textContent = 'The password you use to open it. OfficeKit never guesses passwords.'; container.appendChild(help);
+            const error = document.createElement('p'); error.id = 'pdf-unlock-error'; error.className = 'ok-field-error'; error.setAttribute('role', 'alert'); error.setAttribute('data-officekit-no-bug-report', ''); error.hidden = true; container.appendChild(error);
+            const count = document.createElement('p'); count.id = 'pdf-unlock-password-count'; count.className = 'ok-field-error'; count.setAttribute('aria-live', 'polite'); count.setAttribute('data-officekit-no-bug-report', ''); container.appendChild(count);
+            input.setAttribute('aria-describedby', 'pdf-unlock-password-help pdf-unlock-error pdf-unlock-password-count');
+            updatePdfUnlockPasswordState();
         }
 
         function isPdfPageManagementTool() {
@@ -5033,11 +5231,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const count = document.getElementById('pdf-unlock-password-count');
             if (!input || !count) return true;
             const password = input.value || '';
-            const rawByteCount = new TextEncoder().encode(password).length;
-            const normalizedByteCount = new TextEncoder().encode(password.normalize('NFKC')).length;
+            // The byte limit is checked quietly and only shown once it is exceeded (approved mock).
             const message = password ? officekitPdfPasswordValidationMessage(password) : '';
-            count.textContent = `${rawByteCount} entered · ${normalizedByteCount} normalized / 127 bytes${message ? ` · ${message}` : ''}`;
-            input.setAttribute('aria-invalid', String(Boolean(message)));
+            count.textContent = message ? 'That password is too long for a PDF (127 bytes at most).' : '';
+            if (!document.getElementById('pdf-unlock-error')?.textContent) input.setAttribute('aria-invalid', String(Boolean(message)));
             return !message;
         }
 
@@ -5218,8 +5415,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const name = document.createElement('span'); name.className = 'min-w-0 flex-1 break-all font-medium text-slate-800'; name.textContent = file.name;
                 const size = document.createElement('small'); size.className = 'shrink-0 text-slate-500'; size.textContent = window.OfficeKitFormatters.fileSize(file.size);
                 row.append(icon, name, size);
-                const facts = activePdfTool === 'flatten' ? window.OfficeKitPdfSlice.factsLine('flatten') : '';
+                const unlockState = activePdfTool === 'unlock' ? pdfUnlockState() : '';
+                const facts = activePdfTool === 'flatten' ? window.OfficeKitPdfSlice.factsLine('flatten')
+                    : unlockState === 'password' ? 'password protected' : unlockState === 'none' ? 'not password protected' : unlockState === 'restrictions' ? 'restricted' : unlockState === 'checking' ? 'checking…' : '';
+                if (activePdfTool === 'unlock' && unlockState === 'password') icon.className = 'fa-solid fa-lock text-indigo-600';
                 if (facts) row.append(Object.assign(document.createElement('small'), { className: 'shrink-0 text-slate-600', textContent: facts }));
+                // Single-file tools: the drop zone gives way to this row, and "Change" picks another file.
+                if (!pdfAcceptsBatch()) {
+                    const change = document.createElement('button'); change.type = 'button'; change.className = 'ok-pdf-change ok-text-link shrink-0 text-xs'; change.textContent = 'Change';
+                    change.setAttribute('aria-label', `Change file: ${file.name}`);
+                    change.addEventListener('click', () => { const input = document.getElementById('pdf-workbench-file-input'); pdfPrepareFileInput(input); input.click(); });
+                    row.append(change);
+                }
                 if (window.OfficeKitPdfSlice?.reordersRows(activePdfTool)) {
                     row.tabIndex = 0;
                     row.addEventListener('keydown', event => {
@@ -5231,12 +5438,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     });
                 }
                 if (pdfAcceptsBatch()) for (const [label, delta, disabled] of [['Move up', -1, index === 0], ['Move down', 1, index === pdfSelectedFiles.length - 1]]) {
-                    const move = document.createElement('button'); move.type = 'button'; move.disabled = disabled; move.setAttribute('aria-label', `${label}: ${file.name}`); move.className = 'rounded-md px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40'; move.textContent = delta < 0 ? '↑' : '↓';
+                    const move = document.createElement('button'); move.type = 'button'; move.disabled = disabled; move.setAttribute('aria-label', `${label}: ${file.name}`); move.className = 'ok-row-action rounded-md px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:opacity-40'; move.textContent = delta < 0 ? '↑' : '↓';
                     move.addEventListener('click', () => { clearPdfWorkbenchOutput(); [pdfSelectedFiles[index], pdfSelectedFiles[index + delta]] = [pdfSelectedFiles[index + delta], pdfSelectedFiles[index]]; renderPdfSelection(); renderPdfPreview(); }); row.appendChild(move);
                 }
-                const remove = document.createElement('button'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove ${file.name}`); remove.className = 'rounded-md px-2 py-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700'; remove.textContent = '×';
+                const remove = document.createElement('button'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove ${file.name}`); remove.className = 'ok-row-action rounded-md px-2 py-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700'; remove.textContent = '×';
                 remove.addEventListener('click', () => { clearPdfWorkbenchOutput(); pdfSelectedFiles.splice(index, 1); resetPdfPageManagement(); renderPdfSelection(); renderPdfOptions(); renderPdfPreview(); if (isPdfPageManagementTool() && pdfSelectedFiles.length === 1) void initializePdfPageManagement(); }); row.appendChild(remove); container.appendChild(row);
             });
+            document.getElementById('pdf-workbench-panel')?.classList.toggle('ok-pdf-chosen', !pdfAcceptsBatch() && pdfSelectedFiles.length === 1);
+            document.getElementById('pdf-workbench-panel')?.classList.toggle('ok-pdf-unlock', activePdfTool === 'unlock' && pdfSelectedFiles.length === 1);
             syncPdfWorkbenchRun();
         }
 
@@ -5244,11 +5453,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function syncPdfWorkbenchRun() {
             const pageManagementBlocked = isPdfPageManagementTool() && (!pdfPageCount || pdfPageLoading || Boolean(pdfPageLoadError) || (activePdfTool === 'delete-pages' && (!pdfDeletedPages.size || pdfDeletedPages.size >= pdfPageCount)));
             const protectPasswordValid = activePdfTool !== 'protect' || updatePdfProtectPasswordState();
-            const unlockPasswordValid = activePdfTool !== 'unlock' || updatePdfUnlockPasswordState();
+            const unlockPasswordValid = activePdfTool !== 'unlock' || (updatePdfUnlockPasswordState() && !['none', 'checking'].includes(pdfUnlockState()));
             const pdfSplitRangeMissing = activePdfTool === 'split' && pdfSplitGroups.some(group => !group.pageRanges.trim());
             const isSliceTool = Boolean(window.OfficeKitPdfSlice?.isOperation(activePdfTool));
             const sliceBlocked = isSliceTool && window.OfficeKitPdfSlice.syncSelection(pdfSliceShell());
-            document.getElementById('pdf-workbench-run').disabled = activePdfTool === 'statement' || (activePdfTool === 'merge' ? pdfSelectedFiles.length < 2 : activePdfTool !== 'images-to-pdf' && pdfSelectedFiles.length !== 1) || pageManagementBlocked || !protectPasswordValid || !unlockPasswordValid || pdfSplitRangeMissing || sliceBlocked;
+            // While a task runs (aria-busy, set by the shared working state) the button stays disabled whatever re-renders.
+            document.getElementById('pdf-workbench-run').disabled = document.getElementById('pdf-workbench-run').getAttribute?.('aria-busy') === 'true' || activePdfTool === 'statement' || (activePdfTool === 'merge' ? pdfSelectedFiles.length < 2 : activePdfTool !== 'images-to-pdf' && pdfSelectedFiles.length !== 1) || pageManagementBlocked || !protectPasswordValid || !unlockPasswordValid || pdfSplitRangeMissing || sliceBlocked;
         }
 
         function renderPdfPreview() {
@@ -5308,7 +5518,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('pdf-task-title').focus();
             document.getElementById('pdf-task-description').textContent = copy.description;
             document.getElementById('pdf-workbench-run').textContent = copy.button;
-            document.getElementById('pdf-workbench-scope-note').textContent = tool === 'unlock' ? 'Only use a password you know or are authorized to use. OfficeKit does not attempt to guess or crack passwords.' : 'A new output file will be created. Your selected original stays unchanged.';
+            // "Never guesses passwords" is said once, in the Unlock field's help (approved mock).
+            document.getElementById('pdf-workbench-scope-note').textContent = 'A new output file will be created. Your selected original stays unchanged.';
             document.querySelectorAll('[data-pdf-tool]').forEach(button => {
                 const buttonCopy = PDF_TOOL_COPY[button.dataset.pdfTool];
                 if (!buttonCopy) {
@@ -5325,6 +5536,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('pdf-reorder-hint').classList.toggle('hidden', tool !== 'images-to-pdf');
             renderPdfOptions(); renderPdfSelection(); renderPdfPreview(); setPdfWorkbenchStatus('Select a PDF to begin.');
             if (isPdfPageManagementTool() && pdfSelectedFiles.length) void initializePdfPageManagement();
+            if (tool === 'unlock' && pdfSelectedFiles.length === 1) void checkPdfUnlockPassword();
             return true;
         }
 
@@ -5353,6 +5565,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             else { resetPdfPageManagement(); renderPdfSelection(); }
             if (window.OfficeKitPdfSlice?.isOperation(activePdfTool)) renderPdfOptions();
             renderPdfPreview(); setPdfWorkbenchStatus(`${pdfSelectedFiles.length} ${isImages ? 'image' : 'PDF'}${pdfSelectedFiles.length === 1 ? '' : 's'} ready. Originals remain unchanged.`);
+            if (activePdfTool === 'unlock') void checkPdfUnlockPassword();
         }
 
         async function runPdfWorkbenchTask() {
@@ -5372,7 +5585,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 input?.focus();
                 return;
             }
-            const button = document.getElementById('pdf-workbench-run'); button.disabled = true; clearPdfWorkbenchOutput(); setPdfWorkbenchStatus('Processing the selected PDF locally…');
+            // Working: the button shows progress and is disabled; the form is locked while it runs.
+            const tool = activePdfTool;
+            clearPdfWorkbenchOutput(); clearPdfUnlockError(); setPdfWorkbenchWorking(true, tool); setPdfWorkbenchStatus(pdfWorkingLabel(tool));
+            let doneContext = null;
             const options = {};
             if (activePdfTool === 'split') options.groups = pdfSplitGroups.map(group => ({ name: group.name, page_ranges: group.pageRanges }));
             if (activePdfTool === 'compress') options.preset = document.getElementById('pdf-compression-preset').value;
@@ -5389,8 +5605,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     pdfTableSelection = result.tables.length ? `${result.tables[0].page_number}:${result.tables[0].table_number}` : '';
                     renderPdfOptions();
                     if (result.tables.length) {
-                        setPdfWorkbenchStatus(`Found ${result.tables.length} selectable table${result.tables.length === 1 ? '' : 's'}. Review one before exporting.`);
                         document.getElementById('pdf-workbench-preview-text').textContent = `${result.tables.length} table${result.tables.length === 1 ? '' : 's'} across ${result.page_count} pages · source PDF unchanged`;
+                        doneContext = {};
                     } else {
                         setPdfWorkbenchStatus('No selectable PDF tables were found. Scanned-page OCR is not included in this export.', true);
                         document.getElementById('pdf-workbench-preview-text').textContent = 'No selectable table found · source PDF unchanged';
@@ -5407,11 +5623,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     preview.textContent = result.text.slice(0, 20_000);
                     if (result.text.length > 20_000) preview.textContent += '\n\n[Preview shortened. Download the full extracted text.]';
                     preview.classList.remove('hidden');
-                    officekitPublishTextResult(preview.parentElement,result.text,'Extract PDF Text','pdf_text_extract',extension,pdfOutputName.replace(/\.[^.]+$/,''));
+                    officekitPublishTextResult(preview.parentElement,result.text,'Extract PDF Text','pdf_text_extract',extension,pdfOutputName.replace(/\.[^.]+$/,''),{downloadLabel:`Download .${extension}`,reveal:true});
                     document.getElementById('pdf-workbench-download').classList.add('hidden');
                     const missing = result.missingTextPages.length ? ` · no selectable text on page${result.missingTextPages.length === 1 ? '' : 's'} ${result.missingTextPages.join(', ')}` : '';
                     document.getElementById('pdf-workbench-preview-text').textContent = `${result.characterCount.toLocaleString()} characters · ${result.selectedPages.length} selected pages of ${result.pageCount}${missing} · source unchanged`;
-                    setPdfWorkbenchStatus('Text is ready to download. The selected original is unchanged.');
+                    doneContext = { result, text: result.text };
                     return;
                 }
                 const task = activePdfTool === 'split' ? 'split-groups' : activePdfTool;
@@ -5420,35 +5636,31 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const suffix = activePdfTool === 'merge' ? 'merged' : activePdfTool === 'split' ? 'split-pages' : activePdfTool === 'compress' ? 'compressed' : activePdfTool === 'images' ? 'pages' : activePdfTool === 'delete-pages' ? 'pages-removed' : activePdfTool === 'reorder-pages' ? 'reordered' : activePdfTool === 'unlock' ? 'unlocked' : activePdfTool === 'protect' ? 'protected' : 'metadata-removed';
                 pdfOutputName = `${source}_${suffix}.${activePdfTool === 'images' || activePdfTool === 'split' ? 'zip' : 'pdf'}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
                 const actionTitle = activePdfTool === 'unlock' ? 'PDF Password Remover' : 'PDF output';
-                officekitPublishBinaryResult(document.getElementById('pdf-workbench-preview-text').parentElement,pdfOutputBlob,pdfOutputName,actionTitle);
-                document.getElementById('pdf-workbench-download').classList.add('hidden'); setPdfWorkbenchStatus('Output is ready. Download it when you are ready.');
+                doneContext = { blob: pdfOutputBlob, name: pdfOutputName, result };
+                // A file result has nothing useful to paste, so Download is the bar's one button (approved mock).
+                officekitPublishBinaryResult(document.getElementById('pdf-workbench-preview-text').parentElement,pdfOutputBlob,pdfOutputName,actionTitle,false,pdfOutputName,{noCopy:true,downloadLabel:pdfDoneSpec(tool,doneContext)?.downloadLabel,reveal:true});
+                document.getElementById('pdf-workbench-download').classList.add('hidden');
+                // The password is used once and never kept: clear the field as soon as the copy exists.
+                for (const id of ['pdf-known-password', 'pdf-new-password', 'pdf-new-password-confirm']) { const field = document.getElementById(id); if (field) field.value = ''; }
                 if (activePdfTool === 'split') document.getElementById('pdf-split-group-add')?.setAttribute('hidden', '');
                 const outputSize = ['merge', 'metadata', 'images', 'split', 'compress', 'delete-pages', 'reorder-pages', 'protect', 'unlock'].includes(activePdfTool) ? window.OfficeKitFormatters.fileSize(pdfOutputBlob.size) : `${(pdfOutputBlob.size / (1024 * 1024)).toFixed(2)} MiB`;
                 const sourceSize = window.OfficeKitFormatters.fileSize(pdfSelectedFiles.reduce((sum, file) => sum + file.size, 0));
                 const comparison = activePdfTool === 'compress' ? ` · ${result.outputInputRatio > 1 ? 'output is larger' : 'size change'}: ${(result.outputInputRatio * 100).toFixed(1)}% of source` : '';
                 const pages = activePdfTool === 'images' ? ` · ${result.pageCount} pages` : '';
                 document.getElementById('pdf-workbench-preview-text').textContent = `${pdfOutputName} · ${outputSize}${pages}${activePdfTool === 'compress' ? ` · source ${sourceSize} MiB${comparison}` : ''} · source unchanged`;
-            } catch (error) { const message = error.message || 'The PDF task could not be completed. Check the file and settings, then try again.'; setPdfWorkbenchStatus(message, true, pdfFailureShouldReport(activePdfTool, message)); }
+            } catch (error) {
+                const message = error.message || 'The PDF task could not be completed. Check the file and settings, then try again.';
+                // A wrong password is the user's to fix: an inline error under the field, nothing saved, no bug report.
+                if (tool === 'unlock' && message.startsWith('Incorrect password.')) showPdfUnlockWrongPassword();
+                else setPdfWorkbenchStatus(message, true, pdfFailureShouldReport(tool, message));
+            }
             finally {
+                setPdfWorkbenchWorking(false, tool);
                 renderPdfSelection();
-                if ((activePdfTool === 'unlock' || activePdfTool === 'protect') && pdfOutputBlob instanceof Blob) {
-                    revealPdfWorkbenchResult(document.getElementById('pdf-workbench-preview'), 'end', true);
-                }
-                if (['merge', 'split', 'compress', 'images', 'text', 'metadata', 'delete-pages', 'reorder-pages'].includes(activePdfTool) && pdfOutputBlob instanceof Blob) {
-                    const preview = document.getElementById('pdf-workbench-preview');
-                    preview?.style.setProperty('scroll-margin-bottom', '12px');
-                    revealPdfWorkbenchResult(preview, 'end', true);
-                    const dock = document.getElementById('officekit-tool-actions');
-                    if (preview && dock && typeof ResizeObserver === 'function') {
-                        const observer = new ResizeObserver(() => {
-                            if (!preview.isConnected || !['merge', 'split', 'compress', 'images', 'text', 'metadata', 'delete-pages', 'reorder-pages'].includes(activePdfTool)) {
-                                observer.disconnect();
-                                return;
-                            }
-                            revealPdfWorkbenchResult(preview, 'end', true);
-                        });
-                        observer.observe(dock);
-                    }
+                if (doneContext && activePdfTool === tool) {
+                    applyPdfDock();
+                    showPdfDone(tool, doneContext);
+                    revealPdfWorkbenchResult(document.getElementById('pdf-result'), 'start', true);
                 }
             }
         }
@@ -6505,13 +6717,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // Before an image is open, the line under the drop zone reports a load error. Once an image is open, results and
         // errors take the dock's one text slot for a few seconds (officekit-screenshot.js), then the state hint returns.
-        function officekitScreenshotStatus(message) {
+        function officekitScreenshotStatus(message, ms) {
             if (!officekitScreenshot.bitmap) {
                 const node = document.getElementById('screenshot-status');
                 if (node) officekitOutcome.show(node, { state: 'info', text: message });
                 return;
             }
-            officekitShowScreenshotHint(message);
+            officekitShowScreenshotHint(message, ms);
         }
 
         function officekitScreenshotVisible() {
@@ -6782,7 +6994,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 download.hidden = false;
                 document.getElementById('screenshot-copy-button').disabled = false;
                 const outcome = await officekitDownloadResultBlob(output.blob, output.fileName);
-                officekitScreenshotStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : outcome.state === 'saved' ? 'Edited image saved. Metadata was removed.' : 'Download started. Metadata was removed.');
+                if (outcome.state === 'cancelled') officekitScreenshotStatus('Save cancelled.');
+                else officekitScreenshotStatus('Saved ✓', window.OfficeKitResultState?.SAVED_FLASH_MS ?? 2000);
             } catch (error) {
                 officekitScreenshotStatus(error?.message || 'The image could not be exported. Your original is unchanged.');
             } finally {
@@ -7048,6 +7261,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function resetGenericConversionActionState() {
             const button = document.getElementById('convert-btn');
             if (!button) return;
+            // A new file or target format starts over: the previous done card goes.
+            if (typeof officekitImageDoneClear === 'function') officekitImageDoneClear(document.getElementById('converter-status'));
             button.innerHTML = '<i class="fa-solid fa-arrow-right-arrow-left mr-2"></i> Convert &amp; Download';
             button.disabled = false;
         }
@@ -10862,6 +11077,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
             document.getElementById('statement-loading').classList.remove('hidden');
             document.getElementById('statement-results').classList.add('hidden');
+            if (document.getElementById('statement-done')) window.OfficeKitResultState?.clear(document.getElementById('statement-done'));
 
             try {
                 const res = await fetch(officekitApiUrl('/api/extract/statement'), {
@@ -10957,6 +11173,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const checked = count(recon.checked_rows);
             const unchecked = count(recon.unverified_rows);
             const mismatches = count(recon.discrepancies_count);
+            // The approved done card (result states, 2026-12-04): count and balance check; "Choose another statement" stays the
+            // one way to start again, so the card has no second "Do another" link.
+            const transactionCount = Array.isArray(data.transactions) ? data.transactions.length : 0;
+            const balanceCheck = { verified: 'balance check passed', partial: 'balance partly checked', discrepancy: 'balance check found differences', unverified: 'balance not checked' }[state];
+            if (globalThis.OfficeKitResultState && document.getElementById('statement-done')) {
+                globalThis.OfficeKitResultState.show(document.getElementById('statement-done'), {
+                    headline: `${transactionCount.toLocaleString()} ${transactionCount === 1 ? 'transaction' : 'transactions'} · ${balanceCheck}`,
+                    detail: 'Review the table, then copy it or download CSV, XLS or XLSX.', originals: 1,
+                });
+            }
             const states = {
                 verified: {
                     classes: 'bg-emerald-50 border-emerald-200 text-emerald-800',
@@ -11957,6 +12183,19 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
         /* DEVELOPER UTILITIES CLIENT END */
 
+        // The approved done card (result states, 2026-12-04) for the legacy image panels: it sits just before the status
+        // line, announces itself, and "Do another" is a link in the card, so the run button can leave the bar.
+        function officekitImageDone(anchor, spec) {
+            const shared = window.OfficeKitResultState;
+            if (!anchor || !shared) return null;
+            let host = anchor.parentElement?.querySelector(':scope > .ok-result');
+            if (!host) { host = document.createElement('div'); host.className = 'ok-result mb-3'; host.hidden = true; anchor.before(host); }
+            return shared.show(host, spec);
+        }
+        function officekitImageDoneClear(anchor) {
+            const host = anchor?.parentElement?.querySelector(':scope > .ok-result');
+            if (host) window.OfficeKitResultState?.clear(host);
+        }
         function clearImageMetadataState() {
             if (imageMetadataOutput?.url) window.URL.revokeObjectURL(imageMetadataOutput.url);
             imageMetadataOutput = null;
@@ -11967,6 +12206,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('image-metadata-run').disabled = true;
             document.getElementById('image-metadata-download').hidden = true;
             document.getElementById('image-metadata-clear').hidden = true;
+            document.getElementById('image-metadata-run').hidden = false;
+            officekitImageDoneClear(document.getElementById('image-metadata-status'));
             officekitOutcome.show(document.getElementById('image-metadata-status'), { state: 'info', text: 'No account or network connection required. Image content is not saved in History.' });
         }
 
@@ -11979,20 +12220,25 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             imageMetadataOutput = null;
             document.getElementById('image-metadata-download').hidden = true;
             run.disabled = true;
+            window.OfficeKitResultState?.working(run, 'Removing metadata…');
             officekitOutcome.show(status, { state: 'working', text: 'Removing EXIF metadata locally…' });
             status.className = 'mt-3 min-h-6 text-sm text-slate-600';
             try {
                 const output = await officekitStripImageMetadata(file);
                 if (imageMetadataOutput?.url) window.URL.revokeObjectURL(imageMetadataOutput.url);
                 imageMetadataOutput = { ...output, url: window.URL.createObjectURL(output.blob) };
-                officekitPublishBinaryResult(status.parentElement,output.blob,output.name,'Strip EXIF & GPS Metadata',output.blob.type==='image/png'||output.blob.type==='image/jpeg','image_exif_strip');
+                officekitPublishBinaryResult(status.parentElement,output.blob,output.name,'Strip EXIF & GPS Metadata',false,'image_exif_strip',{noCopy:true,downloadLabel:'Download image',reveal:true});
                 document.getElementById('image-metadata-download').hidden = true;
-                document.getElementById('image-metadata-clear').hidden = false;
-                officekitOutcome.show(status, { state: 'success', text: `Clean copy ready: ${output.name} · ${output.blob.size.toLocaleString()} bytes. Original file remains unchanged.` });
+                document.getElementById('image-metadata-clear').hidden = true;
+                run.hidden = true;
+                officekitImageDone(status, { headline: '1 image cleaned of metadata', detail: 'Location, camera and date details were removed.', originals: 1,
+                    file: { name: output.name, size: output.blob.size }, again: { label: 'Clean another image', onClick: () => { clearImageMetadataState(); document.getElementById('image-metadata-input').focus(); } } });
+                officekitOutcome.show(status, { state: 'info', text: '✓ Metadata removed' });
             } catch (error) {
                 officekitOutcome.show(status, { state: 'error', text: error?.message || 'Image metadata could not be removed. Try again.' });
                 status.className = 'mt-3 min-h-6 text-sm text-rose-700';
             } finally {
+                window.OfficeKitResultState?.ready(run);
                 run.disabled = false;
             }
         }
@@ -12032,6 +12278,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('image-resize-download').hidden = true;
             document.getElementById('image-resize-clear').hidden = true;
             const status = document.getElementById('image-resize-status');
+            officekitImageDoneClear(status);
             officekitOutcome.show(status, { state: 'info', text: 'Your originals remain unchanged. Image contents are not added to History.' });
         }
 
@@ -12056,23 +12303,30 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             imageResizeOutput = null;
             document.getElementById('image-resize-download').hidden = true;
             run.disabled = true;
+            window.OfficeKitResultState?.working(run, 'Resizing…');
             officekitOutcome.show(status, { state: 'working', text: 'Resizing images locally…' });
             try {
                 const maxWidth = Number(document.getElementById('image-resize-width').value);
                 const maxHeight = Number(document.getElementById('image-resize-height').value);
                 const result = await officekitResizeImages(imageResizeSelectedFiles, maxWidth, maxHeight);
                 imageResizeOutput = { ...result, url: window.URL.createObjectURL(result.blob) };
-                officekitPublishBinaryResult(document.querySelector('#image-resize-action-dock .ok-action-dock__controls'),result.blob,result.name,'Resize Images',!result.batch&&(result.blob.type==='image/png'||result.blob.type==='image/jpeg'),'image_resize');
+                const resizedCount = imageResizeSelectedFiles.length;
+                officekitPublishBinaryResult(document.querySelector('#image-resize-action-dock .ok-action-dock__controls'),result.blob,result.name,'Resize Images',false,'image_resize',
+                    {noCopy:true,downloadLabel:window.OfficeKitResultState?.downloadLabel('image',resizedCount,'images')||'Download',reveal:true});
                 document.getElementById('image-resize-download').hidden = true;
-                document.getElementById('image-resize-clear').hidden = false;
-                officekitOutcome.show(status, { state: 'success', text: result.batch
-                    ? `${imageResizeSelectedFiles.length} images resized. Download the ZIP before clearing.`
-                    : `${result.name} · ${result.width} × ${result.height} pixels. Smaller images are never enlarged.` });
+                document.getElementById('image-resize-clear').hidden = true;
+                window.OfficeKitResultState?.ready(run);
+                officekitImageDone(status, { headline: `${resizedCount} ${resizedCount === 1 ? 'image' : 'images'} resized`,
+                    detail: result.batch ? `Saved together as ${result.name}. Smaller images are never enlarged.` : `${result.width} × ${result.height} pixels. Smaller images are never enlarged.`,
+                    originals: resizedCount, file: { name: result.name, size: result.blob.size },
+                    again: { label: 'Resize more images', onClick: () => { clearImageResizeState(); document.getElementById('image-resize-input').focus(); } } });
+                officekitOutcome.show(status, { state: 'info', text: '✓ Resized' });
                 run.hidden = true;
             } catch (error) {
                 run.hidden = false;
                 officekitOutcome.show(status, { state: 'error', text: error?.message || 'Images could not be resized.', recovery: 'Check your files and try again.' });
             } finally {
+                window.OfficeKitResultState?.ready(run);
                 run.disabled = imageResizeSelectedFiles.length === 0;
             }
         });
@@ -12395,6 +12649,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         document.getElementById('developer-tools-download').addEventListener('click', downloadDeveloperToolsResult);
 
         function handleGenericFileSelect(file) {
+            if (typeof officekitImageDoneClear === 'function') officekitImageDoneClear(document.getElementById('converter-status'));
             document.getElementById('converter-action-dock').classList.add('hidden');
             resetGenericConversionActionState();
             genericConversionRequestSequence += 1;
@@ -12480,6 +12735,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     btn.className = 'p-3 rounded-xl border text-center font-semibold text-sm transition uppercase border-indigo-600 bg-indigo-50 text-indigo-700';
                     btn.setAttribute('aria-pressed', 'true');
                     selectedTargetFormat = fmt;
+                    if (typeof officekitImageDoneClear === 'function') officekitImageDoneClear(document.getElementById('converter-status'));
                     document.getElementById('convert-btn').textContent = `Convert to ${fmt === 'jpg' ? 'JPEG' : fmt.toUpperCase()}`;
                     updateImageTransparencyNotice();
                 };
@@ -12613,8 +12869,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     const text = await blob.text();
                     if (requestSequence !== genericConversionRequestSequence || selectedGenericFile !== submittedFile || selectedTargetFormat !== submittedTargetFormat) return;
                     officekitPublishTextResult(panel,text,'Spreadsheet & Data Converter','data_converter',submittedTargetFormat,baseName);
-                } else officekitPublishBinaryResult(panel,blob,outputName,'Universal Image Converter',['png','jpg','jpeg'].includes(submittedTargetFormat),'image_converter');
-                setGenericConverterStatus('Conversion ready. Copy or download the output; your original file is unchanged.');
+                    setGenericConverterStatus('Conversion ready. Copy or download the output; your original file is unchanged.');
+                } else {
+                    officekitPublishBinaryResult(panel,blob,outputName,'Universal Image Converter',false,'image_converter',{noCopy:true,downloadLabel:'Download image',reveal:true});
+                    const statusLine = document.getElementById('converter-status');
+                    if (statusLine) officekitImageDone(statusLine, { headline: `1 image converted to ${submittedTargetFormat.toUpperCase()}`, originals: 1,
+                        file: { name: outputName, size: blob.size }, again: { label: 'Convert another image', onClick: () => { officekitImageDoneClear(statusLine); document.getElementById('generic-file-input').focus(); } } });
+                    setGenericConverterStatus('✓ Converted');
+                }
                 btn.hidden = true;
             } catch (err) {
                 if (requestSequence === genericConversionRequestSequence && selectedGenericFile === submittedFile && selectedTargetFormat === submittedTargetFormat) {
@@ -17348,6 +17610,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
 <script src="./assets/officekit-action-icons.js"></script>
 <script src="./assets/officekit-results.js"></script>
+<link rel="stylesheet" href="./assets/officekit-result-state.css">
+<script src="./assets/officekit-result-state.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
 <link rel="stylesheet" href="./assets/officekit-system-overview.css">
 <link rel="stylesheet" href="./assets/officekit-color.css">

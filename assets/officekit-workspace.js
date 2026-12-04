@@ -907,13 +907,14 @@ function officekitPublishComputedResult(container,data,title,toolId,inputs={}){
   const actions=officekitMountResultActions(container,{toolId,title,text,formats:[{id:'txt',label:'Text report (.txt)',extension:'txt',mime:'text/plain;charset=utf-8',serialize:()=>text},{id:'json',label:'JSON data (.json)',extension:'json',mime:'application/json',serialize:()=>JSON.stringify(snapshot,null,2)}]});
   container.append(actions.element);
 }
-function officekitPublishTextResult(container,text,title,toolId,extension='txt',fileName=toolId){
-  const capability={toolId,title,text,fileName,copyLabel:'Copy text',formats:[{id:extension,label:`${extension.toUpperCase()} file`,extension,mime:'text/plain;charset=utf-8',serialize:()=>text}]};
+function officekitPublishTextResult(container,text,title,toolId,extension='txt',fileName=toolId,options={}){
+  const capability={toolId,title,text,fileName,copyLabel:'Copy text',downloadLabel:options.downloadLabel,reveal:Boolean(options.reveal),formats:[{id:extension,label:`${extension.toUpperCase()} file`,extension,mime:'text/plain;charset=utf-8',serialize:()=>text}]};
   officekitRegisterResultCapability(toolId,capability);const actions=officekitMountResultActions(container,capability);container.append(actions.element);
 }
-function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=false,toolId=fileName){
+// options: { noCopy, downloadLabel, reveal } for the shared done state (assets/officekit-result-state.js).
+function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=false,toolId=fileName,options={}){
   const text=`${title}\nOutput: ${fileName}\nSize: ${blob.size.toLocaleString()} bytes`;
-  const actions=officekitMountResultActions(container,{toolId,title,text,copyLabel:copyImage?'Copy image':'Copy summary',copy:copyImage?async()=>{await officekitWriteScreenshotClipboardImage(blob);return{state:'copied'};}:undefined,download:()=>officekitDownloadResultBlob(blob,fileName)});container.append(actions.element);
+  const actions=officekitMountResultActions(container,{toolId,title,text,copyLabel:copyImage?'Copy image':'Copy summary',copy:copyImage?async()=>{await officekitWriteScreenshotClipboardImage(blob);return{state:'copied'};}:undefined,download:()=>officekitDownloadResultBlob(blob,fileName),noCopy:Boolean(options.noCopy)&&!copyImage,downloadLabel:options.downloadLabel,reveal:Boolean(options.reveal)});container.append(actions.element);
 }
 
 let officekitScreenshotRenderSequence=0;

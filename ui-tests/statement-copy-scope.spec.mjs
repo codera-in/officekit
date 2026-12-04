@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+const OK_API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const OK_UI = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874'}`;
 
 
 test('statement screen makes supported-layout and review limits clear at desktop and phone widths', async ({ context, page }) => {
@@ -7,12 +9,12 @@ test('statement screen makes supported-layout and review limits clear at desktop
   page.on('pageerror', error => pageErrors.push(error.message));
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== OK_UI) {
       externalRequests.push(url.href);
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       const response = await route.fetch({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `${OK_API}${url.pathname}${url.search}`,
         headers: {
           ...route.request().headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,

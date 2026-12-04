@@ -2164,8 +2164,79 @@ pub async fn result_save(
         }
         // Save dialog supplies overwrite consent. Publish only after a complete write.
         if publish_result(&path, &bytes).is_err() { return Err("The result could not be saved. Choose another destination".into()); }
+        remember_saved_result(&path);
         Ok(Some(json!({"state":"saved","name":path.file_name().map(|n| n.to_string_lossy().to_string())})))
     }).await.map_err(|_| "Saving is unavailable".to_string())?
+}
+
+/// The file the last successful `result_save` wrote. `result_reveal` shows only this path, so the
+/// webview never names a path for Finder to open.
+static LAST_SAVED_RESULT: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
+fn remember_saved_result(path: &std::path::Path) {
+    if let Ok(mut slot) = LAST_SAVED_RESULT.lock() {
+        *slot = Some(path.to_path_buf());
+    }
+}
+
+fn last_saved_result() -> Result<std::path::PathBuf, String> {
+    let path = LAST_SAVED_RESULT
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .ok_or_else(|| "There is no saved result to show.".to_string())?;
+    if !path.is_file() {
+        return Err("The saved result is no longer there.".into());
+    }
+    Ok(path)
+}
+
+/// "Show in Finder" after a PDF or image result is saved (approved result states, 2026-12-04).
+#[tauri::command]
+pub fn result_reveal() -> Result<(), String> {
+    let path = last_saved_result()?;
+    #[cfg(target_os = "macos")]
+    {
+        return std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(&path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "Finder could not show the saved file.".to_string());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("Show in Finder is only supported on macOS.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod result_reveal_tests {
+    use super::*;
+
+    #[test]
+    fn reveal_needs_a_saved_file_that_still_exists() {
+        *LAST_SAVED_RESULT.lock().unwrap() = None;
+        assert_eq!(
+            last_saved_result().unwrap_err(),
+            "There is no saved result to show."
+        );
+        let directory =
+            std::env::temp_dir().join(format!("officekit-reveal-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("unlocked.pdf");
+        std::fs::write(&file, b"%PDF-1.7").unwrap();
+        remember_saved_result(&file);
+        assert_eq!(last_saved_result().unwrap(), file);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            last_saved_result().unwrap_err(),
+            "The saved result is no longer there."
+        );
+        let _ = std::fs::remove_dir(&directory);
+    }
 }
 
 /// Builds the quick-access menu, with the paused row first while capture is paused. Returns the
