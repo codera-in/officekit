@@ -14,8 +14,8 @@ Status values: `raised` → `mocked` → `approved` → `implemented` → `verif
 |---|------|--------|--------|------|-------|
 | 1 | Copy gives no feedback on the screenshot capture overlay | Capture bar card (native Swift panel) | approved | Waived by owner | See item 1 below |
 | 2 | Switching between desktops doesn't work (can't go to a full-screen app) | Desktops menu-bar drawer (native Swift) | approved | `design/mocks/desktops-fullscreen-go-to.html` | See item 2 below |
-| 3 | Move "Trim copied text" to clipboard history; regroup the whole Settings page | Settings page, Clipboard & Snippets Studio, Launcher page | approved | `design/mocks/settings-regroup.html` | See item 3 below |
-| 4 | Mac features (clipboard, launcher, windows, desktops, screenshots, dictation, ergonomics) live in Settings, not tool pages; search finds tools, Mac features and every setting (⌘K, catalogue, launcher) | Settings, ⌘K search, tool catalogue, launcher | approved | `design/mocks/settings-search-mac-features.html` | Builds on item 3. Voice Transcription and Screenshot editor stay tools |
+| 3 | Move "Trim copied text" to clipboard history; regroup the whole Settings page | Settings page, Clipboard & Snippets Studio, Launcher page | verified | `design/mocks/settings-regroup.html` | See item 3 below |
+| 4 | Mac features (clipboard, launcher, windows, desktops, screenshots, dictation, ergonomics) live in Settings, not tool pages; search finds tools, Mac features and every setting (⌘K, catalogue, launcher) | Settings, ⌘K search, tool catalogue, launcher | verified | `design/mocks/settings-search-mac-features.html` | Builds on item 3. Voice Transcription and Screenshot editor stay tools |
 | 5 | **Crash:** app aborts when an ergonomics reminder window opens (about every 20 min) | Reminder companion window (Rust/AppKit) | approved (no UI change, no mock) | — | See item 5 below. Build first. |
 | 6 | Revamp the audio tools as three separate tools: Voice Transcription (Record / Transcribe a file / History), Meeting Notes, Speech Coach; each ends with a "Related" line linking its siblings; dictation setup moves to Settings › Dictation | Audio tool pages, Settings › Dictation | approved | `design/mocks/voice-transcription-revamp.html` | Depends on items 3 and 4 |
 | 7 | Use the full window: one 42 px header row on every tool, edge-to-edge work area for editor-style tools, full-width two-pane layout for calculators and result tables (EMI…), readable column for forms, no app footer | All tool pages (PDF editor, Screenshot editor, calculators, …); Screenshot editor also gets larger tool-rail icons and a new Remove background tool (Vision, macOS 14+) | approved | `design/mocks/full-page-workspace.html` | Document view gains about 190 px in a 700 px window |
@@ -90,6 +90,15 @@ theme to General (mock `design/mocks/settings-regroup.html`; Before 4 buttons (o
 - Stored keys and defaults don't change. Trim copied text stays in the capture-bar settings file.
   Implementation must check that trimming still runs when the capture bar is off.
 
+**Implemented 2026-12-04** (`assets/officekit-settings.js`, `assets/officekit-general-settings.js`):
+- Trimming runs whether or not the capture bar is on (`CaptureBarSettings::trim_on`); the Rust and Playwright tests cover both.
+- The last category opened is remembered on this Mac. `switchTab('global-launcher')` and `switchTab('ergonomics')` open their category.
+- "Open at login" is set only in General; the copy in the clipboard card is hidden. "Use OfficeKit from any app" shows in both
+  Clipboard & snippets and Launcher, because the launcher needs it on.
+- The access banner's Allow, like Allow in Permissions, is a row action and not a counted button. Text links and segmented
+  options are never given a button icon or `.btn` by the shared icon script.
+- Each category's button count is asserted in `ui-tests/general-settings.spec.mjs`.
+
 ## 4. Mac features in Settings, and search that finds everything
 
 **Owner idea 2026-12-04:** system-wide helpers (clipboard manager, desktops and so on) are Mac features, not tools, so they belong in
@@ -108,6 +117,21 @@ Settings, "to make it easy for users". Then: "the search should work for all the
   - Opening a setting result goes to its category, scrolls to the row, highlights it for 2 s and moves focus to it.
 - **The catalogue** keeps cards for Mac features, labelled "Mac feature · opens in Settings".
 - **One local settings index** serves ⌘K, the catalogue and the launcher. A test checks that every settings row is in the index.
+
+**Implemented 2026-12-04:**
+- The index is `assets/officekit-settings-index.js`, a script that assigns one plain-JSON object. The app's CSP does not
+  allow `fetch` of local files, so it is not a `.json`. Rust reads the same file with `include_str!` (`launcher_settings()`).
+  `tests/settings-index.test.mjs` checks the format; `ui-tests/general-settings.spec.mjs` checks every visible settings
+  control is covered by an entry.
+- ⌘K and the catalogue match on the Mac (label, extra words, then help text; every typed word must match). Tool search is
+  unchanged, and settings still answer when it is unavailable.
+- Launcher: settings rows are listed with the tools (they follow the "Show tools" switch). Enter opens OfficeKit at the row
+  through the `launcher-open-setting` event.
+- **Not built yet:** ⌘↵ in the launcher to toggle an on/off setting without opening OfficeKit. Each setting is saved by a
+  different native store, so this needs a per-setting write path; Enter opening the row covers the need for now.
+- The full clip list and snippet editor stay as one view, "All clips and snippets", reached from "Show all clips" in
+  Settings › Clipboard & snippets (with a "← Clipboard settings" link back). It is no longer a catalogue page. Its Transform
+  buttons became one menu, so it shows at most 3 counted buttons.
 
 ## 5. Crash when a reminder window opens
 

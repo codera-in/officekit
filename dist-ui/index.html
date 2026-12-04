@@ -1186,83 +1186,239 @@
             </form>
           </dialog>
         </section>
-        <section id="tab-ergonomics" class="hidden space-y-6" aria-labelledby="ergonomics-heading"></section>
         <section id="tab-developer" class="hidden space-y-6" aria-label="Developer tools"></section>
         <section id="tab-image-tools" class="hidden space-y-6 image-tools" aria-label="Image tools"></section>
-        <section id="tab-settings" class="hidden space-y-6" aria-labelledby="settings-heading">
-          <div class="ok-page-heading"><div><h1 id="settings-heading">Settings</h1><p>General settings and AI agents. Files stay on this Mac; an agent sends a file path and gets a small result back.</p></div></div>
-
-          <section id="general-settings" class="ok-gs-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="general-settings-heading"><div class="ok-gs-head"><h2 id="general-settings-heading">General</h2></div><div id="screenshot-shortcut-row" class="ok-gs-row"><label for="screenshot-shortcut" class="ok-setup-copy"><strong>Screenshot shortcut</strong><small>Starts a screenshot from any app</small></label><select id="screenshot-shortcut" class="select select-sm" title="Screenshot shortcut"><option value="1">⌘⇧6</option><option value="2">⌃⇧S</option><option value="0">Off</option></select></div><p class="ok-setup-fine">General settings are available in the OfficeKit desktop app.</p></section>
-          <section id="screenshot-capture-bar-settings" class="ok-gs-card ok-capture-bar rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="screenshot-capture-bar-heading" hidden>
-            <div class="ok-gs-head"><h2 id="screenshot-capture-bar-heading">Capture bar</h2></div>
-            <div id="screenshot-capture-bar-rows" class="grid gap-2"></div>
-            <p id="screenshot-capture-bar-status" role="status" aria-live="polite" class="ok-setup-status"></p>
-          </section>
-
-
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-skill-heading">
-            <div class="flex items-center justify-between gap-3"><h2 id="agents-skill-heading" class="text-base font-bold text-slate-900">Agent skill</h2><span class="badge badge-success badge-soft">Recommended</span></div>
-            <p class="mt-1 text-sm text-slate-500">A short guide that tells your AI agent when to use OfficeKit instead of reading large files itself. It costs about 80 tokens until it is used. Pick the agents you use.</p>
-            <div id="agents-skill-targets" class="mt-3 space-y-2" role="group" aria-label="Agents to install the skill for"><p class="text-sm text-slate-500">Checking…</p></div>
-            <div class="mt-3 flex items-center justify-between gap-3">
-              <small class="text-xs text-slate-500">An agent that is not on this Mac is skipped. A skill with another author is never overwritten.</small>
-              <button type="button" id="agents-skill-install" class="btn btn-primary shrink-0" disabled><i class="fa-solid fa-download" aria-hidden="true"></i> <span>Install skill</span></button>
+        <section id="tab-settings" class="hidden" aria-labelledby="settings-heading">
+          <div class="ok-settings">
+            <nav id="settings-nav" class="ok-settings-nav" aria-label="Settings categories"></nav>
+            <div class="ok-settings-body">
+            <div class="ok-page-heading"><div><h1 id="settings-heading">Settings</h1><p id="settings-subtitle">Everything here stays on this Mac.</p></div></div>
+            <div class="ok-settings-pane" data-settings-pane="general" role="region" aria-label="General" hidden>
+              <section id="general-settings" class="ok-gs-card ok-settings-card" aria-labelledby="general-settings-heading"><div class="ok-gs-head"><h2 id="general-settings-heading">General</h2></div><p class="ok-setup-fine">General settings are available in the OfficeKit desktop app.</p></section>
             </div>
-            <p id="agents-skill-status" role="status" aria-live="polite" class="mt-2 text-xs text-slate-500"></p>
-          </section>
-
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-connect-heading">
-            <h2 id="agents-connect-heading" class="text-base font-bold text-slate-900">Connect through MCP</h2>
-            <p class="mt-1 text-sm text-slate-500">For apps without skills, or for tasks with many calls. Adds about 770 tokens of tool descriptions per session. Copy the setting for your app, paste it once, then restart that app.</p>
-            <div class="mt-4 flex gap-1 border-b border-slate-200" role="tablist" aria-label="Agent app">
-              <button type="button" role="tab" data-agent-client="claude-code" aria-selected="true" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-indigo-600 px-4 py-2.5 text-sm font-semibold text-indigo-700">Claude Code</button>
-              <button type="button" role="tab" data-agent-client="claude-desktop" aria-selected="false" tabindex="-1" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-transparent px-4 py-2.5 text-sm font-medium text-slate-500">Claude Desktop</button>
-              <button type="button" role="tab" data-agent-client="cursor" aria-selected="false" tabindex="-1" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-transparent px-4 py-2.5 text-sm font-medium text-slate-500">Cursor</button>
-              <button type="button" role="tab" data-agent-client="codex" aria-selected="false" tabindex="-1" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-transparent px-4 py-2.5 text-sm font-medium text-slate-500">Codex</button>
+            <div class="ok-settings-pane" data-settings-pane="permissions" role="region" aria-label="Permissions" hidden>
+              <section id="permissions-settings" class="ok-gs-card ok-settings-card" aria-labelledby="permissions-settings-heading"><div class="ok-gs-head"><h2 id="permissions-settings-heading">Permissions</h2></div><p class="ok-setup-fine">Permissions are read from macOS in the OfficeKit desktop app.</p></section>
             </div>
-            <pre id="agents-config" class="mt-4 overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-base-200 p-3 text-xs font-mono" tabindex="0"></pre>
-            <p id="agents-config-note" class="mt-2 text-xs text-slate-500"></p>
-            <div class="mt-4 flex items-center justify-between gap-3">
-              <span id="agents-helper-badge" class="badge badge-warning badge-soft">Checking…</span>
-              <button type="button" id="agents-copy" class="btn btn-primary" disabled><i class="fa-solid fa-copy" aria-hidden="true"></i> Copy</button>
+            <div class="ok-settings-pane" data-settings-pane="agents" role="region" aria-label="AI agents" hidden>
+            <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-skill-heading">
+              <div class="flex items-center justify-between gap-3"><h2 id="agents-skill-heading" class="text-base font-bold text-slate-900">Agent skill</h2><span class="badge badge-success badge-soft">Recommended</span></div>
+              <p class="mt-1 text-sm text-slate-500">A short guide that tells your AI agent when to use OfficeKit instead of reading large files itself. It costs about 80 tokens until it is used. Pick the agents you use.</p>
+              <div id="agents-skill-targets" class="mt-3 space-y-2" role="group" aria-label="Agents to install the skill for"><p class="text-sm text-slate-500">Checking…</p></div>
+              <div class="mt-3 flex items-center justify-between gap-3">
+                <small class="text-xs text-slate-500">An agent that is not on this Mac is skipped. A skill with another author is never overwritten.</small>
+                <button type="button" id="agents-skill-install" class="btn btn-primary shrink-0" disabled><i class="fa-solid fa-download" aria-hidden="true"></i> <span>Install skill</span></button>
+              </div>
+              <p id="agents-skill-status" role="status" aria-live="polite" class="mt-2 text-xs text-slate-500"></p>
+            </section>
+
+            <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-connect-heading">
+              <h2 id="agents-connect-heading" class="text-base font-bold text-slate-900">Connect through MCP</h2>
+              <p class="mt-1 text-sm text-slate-500">For apps without skills, or for tasks with many calls. Adds about 770 tokens of tool descriptions per session. Copy the setting for your app, paste it once, then restart that app.</p>
+              <div class="mt-4 flex gap-1 border-b border-slate-200" role="tablist" aria-label="Agent app">
+                <button type="button" role="tab" data-agent-client="claude-code" aria-selected="true" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-indigo-600 px-4 py-2.5 text-sm font-semibold text-indigo-700">Claude Code</button>
+                <button type="button" role="tab" data-agent-client="claude-desktop" aria-selected="false" tabindex="-1" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-transparent px-4 py-2.5 text-sm font-medium text-slate-500">Claude Desktop</button>
+                <button type="button" role="tab" data-agent-client="cursor" aria-selected="false" tabindex="-1" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-transparent px-4 py-2.5 text-sm font-medium text-slate-500">Cursor</button>
+                <button type="button" role="tab" data-agent-client="codex" aria-selected="false" tabindex="-1" class="-mb-px rounded-t-lg border-b-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600border-transparent px-4 py-2.5 text-sm font-medium text-slate-500">Codex</button>
+              </div>
+              <pre id="agents-config" class="mt-4 overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-base-200 p-3 text-xs font-mono" tabindex="0"></pre>
+              <p id="agents-config-note" class="mt-2 text-xs text-slate-500"></p>
+              <div class="mt-4 flex items-center justify-between gap-3">
+                <span id="agents-helper-badge" class="badge badge-warning badge-soft">Checking…</span>
+                <button type="button" id="agents-copy" class="btn btn-primary" disabled><i class="fa-solid fa-copy" aria-hidden="true"></i> Copy</button>
+              </div>
+              <p id="agents-copy-status" role="status" aria-live="polite" class="mt-2 text-xs text-slate-500"></p>
+            </section>
+
+            <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-tools-heading">
+              <h2 id="agents-tools-heading" class="text-base font-bold text-slate-900">What agents can use</h2>
+              <p class="mt-1 text-sm text-slate-500">Fewer groups keeps the agent's context small. These choices apply to the skill and to MCP.</p>
+              <div class="mt-3 grid gap-x-6 sm:grid-cols-2">
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">PDF</span><span class="mt-1 block text-xs text-base-content/60">Text, tables, merge, split, compress, protect</span></span><input type="checkbox" data-agent-group="pdf" class="toggle toggle-primary toggle-sm shrink-0" aria-label="PDF" checked></label>
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Images</span><span class="mt-1 block text-xs text-base-content/60">Convert, resize, remove metadata</span></span><input type="checkbox" data-agent-group="image" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Images" checked></label>
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Calculators and units</span><span class="mt-1 block text-xs text-base-content/60">Loans, tax, percentages, conversions</span></span><input type="checkbox" data-agent-group="calc" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Calculators and units" checked></label>
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Privacy</span><span class="mt-1 block text-xs text-base-content/60">Find and redact personal information</span></span><input type="checkbox" data-agent-group="privacy" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Privacy" checked></label>
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Developer and security</span><span class="mt-1 block text-xs text-base-content/60">JSON, Base64, JWT, hashes</span></span><input type="checkbox" data-agent-group="dev" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Developer and security" checked></label>
+                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">System info</span><span class="mt-1 block text-xs text-base-content/60">Read-only machine details</span></span><input type="checkbox" data-agent-group="system" class="toggle toggle-primary toggle-sm shrink-0" aria-label="System info" checked></label>
+              </div>
+              <p id="agents-tools-status" role="status" aria-live="polite" class="mt-3 text-xs text-slate-500">Changes apply the next time the agent app starts.</p>
+            </section>
+
+            <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-files-heading">
+              <h2 id="agents-files-heading" class="text-base font-bold text-slate-900">Files agents can use</h2>
+              <p class="mt-1 text-sm text-slate-500">Agents read only from these folders. Results are saved as new files; originals are never changed.</p>
+              <dl class="mt-4 space-y-3 text-sm">
+                <div class="flex items-center justify-between gap-3"><div class="min-w-0"><dt class="font-semibold">Read from</dt><dd id="agents-read-folders" class="truncate text-slate-500"></dd></div><button type="button" id="agents-change-folders" class="btn btn-ghost"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Change…</button></div>
+                <div class="flex items-center justify-between gap-3"><div class="min-w-0"><dt class="font-semibold">Save results to</dt><dd id="agents-output-folder" class="truncate text-slate-500"></dd></div><button type="button" id="agents-reveal-output" class="ok-text-link">Show output folder</button></div>
+              </dl>
+              <p id="agents-folders-status" role="status" aria-live="polite" class="mt-3 text-xs text-slate-500"></p>
+            </section>
+
+            <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-try-heading">
+              <h2 id="agents-try-heading" class="text-base font-bold text-slate-900">Try asking your agent</h2>
+              <ul class="mt-3 space-y-3 text-sm">
+                <li><strong class="font-semibold">“Merge the three invoices in Downloads and pull out the tables.”</strong><span class="block text-xs text-slate-500">The PDFs stay out of the chat; only the saved file's path comes back.</span></li>
+                <li><strong class="font-semibold">“Find personal information in contract.pdf and make a redacted copy.”</strong><span class="block text-xs text-slate-500">You approve which findings are redacted.</span></li>
+                <li><strong class="font-semibold">“What is the EMI on 40 lakh at 8.5% over 20 years?”</strong><span class="block text-xs text-slate-500">Exact maths from OfficeKit instead of the model's estimate.</span></li>
+              </ul>
+            </section>
+
+            <div class="alert alert-info alert-soft text-sm" role="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span><strong>Privacy:</strong> OfficeKit works offline, but what an agent receives back (extracted text, numbers, file names) goes to that agent's AI provider under their terms. A password you ask an agent to use is visible to it too. Clipboard history, snippets, dictation and transcripts are never shared with agents.</span></div>
             </div>
-            <p id="agents-copy-status" role="status" aria-live="polite" class="mt-2 text-xs text-slate-500"></p>
-          </section>
+            <div class="ok-settings-pane" data-settings-pane="clipboard" role="region" aria-label="Clipboard &amp; snippets" hidden>
+            <section id="global-desktop-card" class="space-y-4" aria-labelledby="global-desktop-heading">
+              <div class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h2 id="global-desktop-heading" class="text-sm font-bold text-slate-900 dark:text-white">Global clipboard and snippets</h2>
+                  <span id="global-desktop-unavailable" class="hidden text-xs text-slate-500">Available in the OfficeKit desktop app.</span>
+                </div>
+                <div id="global-desktop-accessibility" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" role="status">
+                  <span>Accessibility access is needed to paste into other apps and expand keywords.</span>
+                  <a href="#" id="global-desktop-open-accessibility" class="font-semibold underline">Open System Settings</a>
+                </div>
+                <label class="mt-2 flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Use OfficeKit from any app<small class="block text-xs text-slate-500">Turns on the shortcuts below and keeps OfficeKit running in the background.</small></span><input id="global-desktop-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Use OfficeKit from any app"></label>
+                <p id="global-desktop-status" class="mt-2 min-h-4 text-xs text-slate-500" role="status" aria-live="polite"></p>
+              </div>
 
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-tools-heading">
-            <h2 id="agents-tools-heading" class="text-base font-bold text-slate-900">What agents can use</h2>
-            <p class="mt-1 text-sm text-slate-500">Fewer groups keeps the agent's context small. These choices apply to the skill and to MCP.</p>
-            <div class="mt-3 grid gap-x-6 sm:grid-cols-2">
-              <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">PDF</span><span class="mt-1 block text-xs text-base-content/60">Text, tables, merge, split, compress, protect</span></span><input type="checkbox" data-agent-group="pdf" class="toggle toggle-primary toggle-sm shrink-0" aria-label="PDF" checked></label>
-              <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Images</span><span class="mt-1 block text-xs text-base-content/60">Convert, resize, remove metadata</span></span><input type="checkbox" data-agent-group="image" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Images" checked></label>
-              <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Calculators and units</span><span class="mt-1 block text-xs text-base-content/60">Loans, tax, percentages, conversions</span></span><input type="checkbox" data-agent-group="calc" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Calculators and units" checked></label>
-              <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Privacy</span><span class="mt-1 block text-xs text-base-content/60">Find and redact personal information</span></span><input type="checkbox" data-agent-group="privacy" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Privacy" checked></label>
-              <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">Developer and security</span><span class="mt-1 block text-xs text-base-content/60">JSON, Base64, JWT, hashes</span></span><input type="checkbox" data-agent-group="dev" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Developer and security" checked></label>
-              <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-sm"><span><span class="block font-semibold">System info</span><span class="mt-1 block text-xs text-base-content/60">Read-only machine details</span></span><input type="checkbox" data-agent-group="system" class="toggle toggle-primary toggle-sm shrink-0" aria-label="System info" checked></label>
+              <div class="grid grid-cols-1 gap-4 items-start">
+                <section id="global-clipboard-card" class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm" aria-labelledby="global-clipboard-heading">
+                  <h2 id="global-clipboard-heading" class="text-sm font-bold text-slate-900 dark:text-white">Clipboard history</h2>
+                  <div id="global-clipboard-paused" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" role="status">
+                    <span class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"></span><span id="global-clipboard-paused-text"></span></span>
+                    <button type="button" id="global-clipboard-resume" class="btn btn-xs btn-outline rounded-lg">Resume</button>
+                  </div>
+                  <div class="divide-y divide-slate-100 dark:divide-white/10">
+                    <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Capture clipboard history<small class="block text-xs text-slate-500">Turn off to stop saving anything you copy.</small></span><input id="global-desktop-capture" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Capture clipboard history"></label>
+                    <div class="flex min-h-11 flex-wrap items-center justify-between gap-3 py-2 text-sm" role="radiogroup" aria-labelledby="global-clipboard-pause-label">
+                      <span id="global-clipboard-pause-label">Pause capture<small class="block text-xs text-slate-500">Stops saving for a while, then resumes by itself.</small></span>
+                      <span class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                        <label class="flex items-center gap-1"><input id="global-clipboard-pause-off" type="radio" name="global-clipboard-pause" value="off" class="radio radio-xs" checked>Off</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-pause-15m" type="radio" name="global-clipboard-pause" value="15m" class="radio radio-xs">15 min</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-pause-1h" type="radio" name="global-clipboard-pause" value="1h" class="radio radio-xs">1 hour</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-pause-until" type="radio" name="global-clipboard-pause" value="until_resume" class="radio radio-xs">Until I resume</label>
+                      </span>
+                    </div>
+                    <div class="flex min-h-11 flex-wrap items-center justify-between gap-3 py-2 text-sm" role="radiogroup" aria-labelledby="global-clipboard-panel-label">
+                      <span id="global-clipboard-panel-label">Panel opens on<small class="block text-xs text-slate-500">The filter shown first in the clipboard panel.</small></span>
+                      <span class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                        <label class="flex items-center gap-1"><input id="global-clipboard-panel-all" type="radio" name="global-clipboard-panel" value="all" class="radio radio-xs">All</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-panel-text" type="radio" name="global-clipboard-panel" value="text" class="radio radio-xs" checked>Text</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-panel-images" type="radio" name="global-clipboard-panel" value="images" class="radio radio-xs">Images</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-panel-links" type="radio" name="global-clipboard-panel" value="links" class="radio radio-xs">Links</label>
+                        <label class="flex items-center gap-1"><input id="global-clipboard-panel-pinned" type="radio" name="global-clipboard-panel" value="pinned" class="radio radio-xs">Pinned</label>
+                      </span>
+                    </div>
+                    <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Clipboard history shortcut</span><button type="button" id="global-desktop-shortcut-clipboard-history" data-global-action="clipboard.history" class="btn btn-sm btn-outline rounded-lg font-mono" aria-label="Clipboard history shortcut, press to change">⌘⌥V</button></div>
+                    <details id="global-desktop-edit-panel" class="py-2 text-sm">
+                      <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3"><span>Skip these apps<small id="global-desktop-skip-summary" class="block text-xs text-slate-500"></small></span><span class="text-xs font-semibold text-sky-700 dark:text-sky-300">Edit</span></summary>
+                      <div class="mt-2 space-y-3 rounded-xl border border-slate-200 dark:border-white/10 p-3">
+                        <p class="text-xs text-slate-500">Changes save as you make them.</p>
+                        <div class="space-y-2">
+                          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-200">Apps to skip<input id="global-desktop-skip-search" type="search" maxlength="64" placeholder="Search installed apps" class="input input-bordered input-sm mt-1 w-full" autocomplete="off"></label>
+                          <ul id="global-desktop-skip-apps" class="max-h-56 overflow-auto rounded-lg border border-slate-200 dark:border-white/10 text-sm" aria-label="Installed apps"></ul>
+                          <p id="global-desktop-skip-apps-note" class="hidden text-xs text-slate-500"></p>
+                        </div>
+                        <details class="text-xs"><summary class="cursor-pointer font-semibold text-sky-700 dark:text-sky-300">Add an app by bundle id…</summary>
+                          <label class="mt-2 block font-semibold text-slate-700 dark:text-slate-200">One bundle id per line<textarea id="global-desktop-skip" rows="4" maxlength="8192" class="textarea textarea-bordered mt-1 w-full font-mono text-xs" spellcheck="false"></textarea></label>
+                        </details>
+                        <div class="grid grid-cols-2 gap-3">
+                          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-200">Keep up to (clips)<input id="global-desktop-retention-clips" type="number" min="50" max="5000" step="50" class="input input-bordered input-sm mt-1 w-full"></label>
+                          <label class="block text-xs font-semibold text-slate-700 dark:text-slate-200">Keep for (days)<input id="global-desktop-retention-days" type="number" min="1" max="365" class="input input-bordered input-sm mt-1 w-full"></label>
+                        </div>
+                      </div>
+                    </details>
+                    <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Keep history for<small class="block text-xs text-slate-500">Pinned clips are kept. Pausing never deletes history.</small></span><span id="global-desktop-retention-summary" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></span></div>
+                    <!-- Open at login is set in Settings › General since the Settings regroup (2026-12-04); this copy stays for the script and is hidden. -->
+                    <label class="hidden flex min-h-11 items-center justify-between gap-3 py-2 text-sm" data-settings-duplicate="login"><span>Open OfficeKit at login<small id="global-desktop-login-note" class="block text-xs text-slate-500">Needed so history has no gaps</small></span><input id="global-desktop-login" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Open OfficeKit at login"></label>
+                    <div id="clipboard-trim-row" class="py-1" hidden></div>
+                  </div>
+                </section>
+
+                <section id="global-snippets-card" class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm" aria-labelledby="global-snippets-heading">
+                  <h2 id="global-snippets-heading" class="text-sm font-bold text-slate-900 dark:text-white">Snippets</h2>
+                  <div class="mt-2 divide-y divide-slate-100 dark:divide-white/10">
+                    <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Snippets panel<small class="block text-xs text-slate-500">The snippets shortcut panel and your snippet library.</small></span><input id="global-desktop-snippets-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snippets panel"></label>
+                    <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Expand snippet keywords while typing<small class="block text-xs text-slate-500">Keystrokes are never logged or stored. Off in password fields.</small></span><input id="global-desktop-expansion" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Expand snippet keywords while typing"></label>
+                    <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Snippets shortcut</span><button type="button" id="global-desktop-shortcut-snippets-panel" data-global-action="snippets.panel" class="btn btn-sm btn-outline rounded-lg font-mono" aria-label="Snippets shortcut, press to change">⌘⌥S</button></div>
+                  </div>
+                </section>
+              </div>
+            </section>
+              <section id="clipboard-recent-settings" class="ok-gs-card ok-settings-card" aria-labelledby="clipboard-recent-heading"><div class="ok-gs-head"><h2 id="clipboard-recent-heading">Recent clips</h2></div><p class="ok-setup-fine">The same list as the clipboard panel. Click a clip to copy it again.</p><ul id="clipboard-recent-list" class="ok-settings-list" aria-label="Recent clips"></ul><p class="ok-settings-links"><button type="button" class="ok-text-link" data-settings-open-studio="clips" id="clipboard-recent-all">Show all clips</button></p></section>
+              <section id="clipboard-snippet-settings" class="ok-gs-card ok-settings-card" aria-labelledby="clipboard-snippet-list-heading"><div class="ok-gs-head"><h2 id="clipboard-snippet-list-heading">Your snippets</h2></div><ul id="clipboard-snippet-list" class="ok-settings-list" aria-label="Your snippets"></ul><p class="ok-settings-links"><button type="button" class="ok-text-link" data-settings-new-snippet>Add a snippet</button> · <button type="button" class="ok-text-link" data-settings-import-snippets>Import</button> · <button type="button" class="ok-text-link" data-settings-open-studio="snippets">Open the snippet editor</button></p></section>
             </div>
-            <p id="agents-tools-status" role="status" aria-live="polite" class="mt-3 text-xs text-slate-500">Changes apply the next time the agent app starts.</p>
-          </section>
-
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-files-heading">
-            <h2 id="agents-files-heading" class="text-base font-bold text-slate-900">Files agents can use</h2>
-            <p class="mt-1 text-sm text-slate-500">Agents read only from these folders. Results are saved as new files; originals are never changed.</p>
-            <dl class="mt-4 space-y-3 text-sm">
-              <div class="flex items-center justify-between gap-3"><div class="min-w-0"><dt class="font-semibold">Read from</dt><dd id="agents-read-folders" class="truncate text-slate-500"></dd></div><button type="button" id="agents-change-folders" class="btn btn-ghost"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Change…</button></div>
-              <div class="flex items-center justify-between gap-3"><div class="min-w-0"><dt class="font-semibold">Save results to</dt><dd id="agents-output-folder" class="truncate text-slate-500"></dd></div><button type="button" id="agents-reveal-output" class="btn btn-ghost"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Show in Finder</button></div>
-            </dl>
-            <p id="agents-folders-status" role="status" aria-live="polite" class="mt-3 text-xs text-slate-500"></p>
-          </section>
-
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="agents-try-heading">
-            <h2 id="agents-try-heading" class="text-base font-bold text-slate-900">Try asking your agent</h2>
-            <ul class="mt-3 space-y-3 text-sm">
-              <li><strong class="font-semibold">“Merge the three invoices in Downloads and pull out the tables.”</strong><span class="block text-xs text-slate-500">The PDFs stay out of the chat; only the saved file's path comes back.</span></li>
-              <li><strong class="font-semibold">“Find personal information in contract.pdf and make a redacted copy.”</strong><span class="block text-xs text-slate-500">You approve which findings are redacted.</span></li>
-              <li><strong class="font-semibold">“What is the EMI on 40 lakh at 8.5% over 20 years?”</strong><span class="block text-xs text-slate-500">Exact maths from OfficeKit instead of the model's estimate.</span></li>
-            </ul>
-          </section>
-
-          <div class="alert alert-info alert-soft text-sm" role="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span><strong>Privacy:</strong> OfficeKit works offline, but what an agent receives back (extracted text, numbers, file names) goes to that agent's AI provider under their terms. A password you ask an agent to use is visible to it too. Clipboard history, snippets, dictation and transcripts are never shared with agents.</span></div>
+            <div class="ok-settings-pane" data-settings-pane="launcher" role="region" aria-label="Launcher" hidden>
+              <section id="launcher-general-settings" class="ok-gs-card ok-settings-card" aria-label="Launcher switch"></section>
+            <section id="global-launcher-card" class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm" aria-labelledby="global-launcher-card-heading">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="global-launcher-card-heading" class="text-sm font-bold text-slate-900 dark:text-white">Launcher</h2>
+                <span id="global-launcher-unavailable" class="hidden text-xs text-slate-500">Available in the OfficeKit desktop app.</span>
+              </div>
+              <div data-access-banner="accessibility" data-access-text="You can still search and copy; pasting into other apps and snippet expansion need it." hidden></div>
+              <p id="global-launcher-status" class="mt-2 min-h-4 text-xs text-slate-500" role="status" aria-live="polite"></p>
+              <div class="mt-2 divide-y divide-slate-100 dark:divide-white/10">
+                <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Launcher<small class="block text-xs text-slate-500">Turn off to free its shortcut for other apps.</small></span><input id="global-launcher-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Launcher"></label>
+                <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Shortcut<small class="block text-xs text-slate-500">⌘Space works once Spotlight's shortcut is off.</small></span><button type="button" id="global-desktop-shortcut-launcher" data-global-action="launcher.open" class="btn btn-sm btn-outline rounded-lg font-mono" aria-label="Launcher shortcut, press to change">⌃⌥Space</button></div>
+                <div class="flex min-h-11 flex-wrap items-center justify-between gap-3 py-2 text-sm" role="group" aria-labelledby="global-launcher-show-label">
+                  <span id="global-launcher-show-label">Show in results</span>
+                  <span class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    <label class="flex items-center gap-1"><input id="global-launcher-show-apps" type="checkbox" class="checkbox checkbox-xs">Apps</label>
+                    <label class="flex items-center gap-1"><input id="global-launcher-show-tools" type="checkbox" class="checkbox checkbox-xs">Tools</label>
+                    <label class="flex items-center gap-1"><input id="global-launcher-show-snippets" type="checkbox" class="checkbox checkbox-xs">Snippets</label>
+                  </span>
+                </div>
+                <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Calculator<small class="block text-xs text-slate-500">Sums like 24*7+12 and 15% of 800.</small></span><input id="global-launcher-quick-calculator" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Calculator quick result"></label>
+                <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>UUID generator<small class="block text-xs text-slate-500">Type uuid or guid.</small></span><input id="global-launcher-quick-uuid" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="UUID generator quick result"></label>
+                <div class="py-2 text-sm">
+                  <label class="flex min-h-11 items-center justify-between gap-3"><span>Password generator<small class="block text-xs text-slate-500">Type pw or password. Add a length to override the default.</small></span><input id="global-launcher-quick-password" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Password generator quick result"></label>
+                  <div class="mt-2 grid gap-3 rounded-xl bg-slate-50 p-3 dark:bg-white/5 sm:grid-cols-2">
+                    <label for="global-launcher-password-length" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Default length
+                      <input id="global-launcher-password-length" type="number" min="8" max="128" step="1" inputmode="numeric" class="input input-bordered input-sm mt-1 w-full font-mono text-sm" aria-describedby="global-launcher-password-length-help">
+                      <small id="global-launcher-password-length-help" class="mt-1 block font-normal text-slate-500">Choose 8–128 characters. “pw 32” overrides this setting.</small>
+                    </label>
+                    <label for="global-launcher-password-symbols" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Allowed special characters
+                      <input id="global-launcher-password-symbols" type="text" maxlength="32" autocomplete="off" spellcheck="false" class="input input-bordered input-sm mt-1 w-full font-mono text-sm" aria-describedby="global-launcher-password-symbols-help">
+                      <small id="global-launcher-password-symbols-help" class="mt-1 block font-normal text-slate-500">Use unique punctuation only. Leave empty for letters and numbers.</small>
+                    </label>
+                  </div>
+                </div>
+                <div class="py-2 text-sm">
+                  <div class="flex min-h-9 flex-wrap items-center justify-between gap-3">
+                    <span>Filter keys<small class="block text-xs text-slate-500">Jump to a filter while the launcher is open.</small></span>
+                    <span class="flex flex-wrap items-center gap-2 text-xs">
+                      <kbd id="global-launcher-filter-all" data-launcher-filter="all" class="kbd font-mono">⌃1</kbd>
+                      <kbd id="global-launcher-filter-app" data-launcher-filter="app" class="kbd font-mono">⌃2</kbd>
+                      <kbd id="global-launcher-filter-tool" data-launcher-filter="tool" class="kbd font-mono">⌃3</kbd>
+                      <kbd id="global-launcher-filter-snippet" data-launcher-filter="snippet" class="kbd font-mono">⌃4</kbd>
+                    </span>
+                  </div>
+                  <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+                    <label class="flex items-center gap-2 text-xs"><span class="sr-only">Filter to change</span><select id="global-launcher-filter-name" class="select select-bordered select-xs" aria-label="Filter to change"><option value="all">All</option><option value="app">Apps</option><option value="tool">Tools</option><option value="snippet">Snippets</option></select></label>
+                    <button type="button" id="global-launcher-filter-change" class="btn btn-xs btn-outline rounded-lg">Change key</button>
+                    <button type="button" id="global-desktop-filters-reset" class="btn btn-ghost btn-xs">Reset</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+            </div>
+            <div class="ok-settings-pane" data-settings-pane="screenshots" role="region" aria-label="Screenshots" hidden>
+              <section id="screenshot-shortcut-settings" class="ok-gs-card ok-settings-card" aria-labelledby="screenshot-shortcut-settings-heading"><div class="ok-gs-head"><h2 id="screenshot-shortcut-settings-heading">Screenshot shortcut</h2></div><div id="screenshot-shortcut-row" class="ok-gs-row"><label for="screenshot-shortcut" class="ok-setup-copy"><strong>Take a screenshot from any app</strong><small>Opens the area picker, then the capture bar or the editor</small></label><select id="screenshot-shortcut" class="select select-sm" title="Screenshot shortcut"><option value="1">⌘⇧6</option><option value="2">⌃⇧S</option><option value="0">Off</option></select></div></section>
+            <section id="screenshot-capture-bar-settings" class="ok-gs-card ok-capture-bar rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="screenshot-capture-bar-heading" hidden>
+              <div class="ok-gs-head"><h2 id="screenshot-capture-bar-heading">Capture bar</h2></div>
+              <div id="screenshot-capture-bar-rows" class="grid gap-2"></div>
+              <p id="screenshot-capture-bar-status" role="status" aria-live="polite" class="ok-setup-status"></p>
+            </section>
+            </div>
+            <div class="ok-settings-pane" data-settings-pane="dictation" role="region" aria-label="Dictation" hidden>
+              <section id="dictation-settings" class="ok-gs-card ok-settings-card" aria-labelledby="dictation-settings-heading"><div class="ok-gs-head"><h2 id="dictation-settings-heading">Dictation</h2></div><p class="ok-setup-fine">Dictation settings are available in the OfficeKit desktop app.</p></section>
+            </div>
+            <div class="ok-settings-pane" data-settings-pane="windows" role="region" aria-label="Windows &amp; desktops" hidden>
+              <section id="windows-settings" class="ok-gs-card ok-settings-card" aria-labelledby="windows-settings-heading"><div class="ok-gs-head"><h2 id="windows-settings-heading">Windows &amp; desktops</h2></div><p class="ok-setup-fine">Window layouts and Desktops are available in the OfficeKit desktop app.</p></section>
+            </div>
+            <div class="ok-settings-pane" data-settings-pane="ergonomics" role="region" aria-label="Ergonomics" hidden>
+              <div id="settings-ergonomics-root" class="space-y-6"></div>
+            </div>
+            </div>
+          </div>
         </section>
         <section id="tab-activity" class="hidden space-y-6" aria-labelledby="officekit-activity-heading">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200/80 dark:border-white/10 pb-4">
@@ -1670,95 +1826,24 @@
           <div id="pdf-editor-workspace"></div>
         </section>
 
-        <section id="tab-global-launcher" class="hidden space-y-4" aria-labelledby="global-launcher-heading">
-          <!-- Global Launcher tool page. Buttons on this page: the launcher shortcut, Change (filter key) and Reset. -->
-          <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
-            <div>
-              <div class="flex items-center gap-2">
-                <h1 id="global-launcher-heading" class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Global Launcher</h1>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">new</span>
-              </div>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Find apps, tools and snippets from any app. Available in the OfficeKit desktop app.</p>
-            </div>
-          </header>
-          <section id="global-launcher-card" class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm" aria-labelledby="global-launcher-card-heading">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="global-launcher-card-heading" class="text-sm font-bold text-slate-900 dark:text-white">Launcher</h2>
-              <span id="global-launcher-unavailable" class="hidden text-xs text-slate-500">Available in the OfficeKit desktop app.</span>
-            </div>
-            <div data-access-banner="accessibility" data-access-text="You can still search and copy; pasting into other apps and snippet expansion need it." hidden></div>
-            <p id="global-launcher-status" class="mt-2 min-h-4 text-xs text-slate-500" role="status" aria-live="polite"></p>
-            <div class="mt-2 divide-y divide-slate-100 dark:divide-white/10">
-              <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Launcher<small class="block text-xs text-slate-500">Turn off to free its shortcut for other apps.</small></span><input id="global-launcher-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Launcher"></label>
-              <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Shortcut<small class="block text-xs text-slate-500">⌘Space works once Spotlight's shortcut is off.</small></span><button type="button" id="global-desktop-shortcut-launcher" data-global-action="launcher.open" class="btn btn-sm btn-outline rounded-lg font-mono" aria-label="Launcher shortcut, press to change">⌃⌥Space</button></div>
-              <div class="flex min-h-11 flex-wrap items-center justify-between gap-3 py-2 text-sm" role="group" aria-labelledby="global-launcher-show-label">
-                <span id="global-launcher-show-label">Show in results</span>
-                <span class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                  <label class="flex items-center gap-1"><input id="global-launcher-show-apps" type="checkbox" class="checkbox checkbox-xs">Apps</label>
-                  <label class="flex items-center gap-1"><input id="global-launcher-show-tools" type="checkbox" class="checkbox checkbox-xs">Tools</label>
-                  <label class="flex items-center gap-1"><input id="global-launcher-show-snippets" type="checkbox" class="checkbox checkbox-xs">Snippets</label>
-                </span>
-              </div>
-              <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Calculator<small class="block text-xs text-slate-500">Sums like 24*7+12 and 15% of 800.</small></span><input id="global-launcher-quick-calculator" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Calculator quick result"></label>
-              <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>UUID generator<small class="block text-xs text-slate-500">Type uuid or guid.</small></span><input id="global-launcher-quick-uuid" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="UUID generator quick result"></label>
-              <div class="py-2 text-sm">
-                <label class="flex min-h-11 items-center justify-between gap-3"><span>Password generator<small class="block text-xs text-slate-500">Type pw or password. Add a length to override the default.</small></span><input id="global-launcher-quick-password" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Password generator quick result"></label>
-                <div class="mt-2 grid gap-3 rounded-xl bg-slate-50 p-3 dark:bg-white/5 sm:grid-cols-2">
-                  <label for="global-launcher-password-length" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Default length
-                    <input id="global-launcher-password-length" type="number" min="8" max="128" step="1" inputmode="numeric" class="input input-bordered input-sm mt-1 w-full font-mono text-sm" aria-describedby="global-launcher-password-length-help">
-                    <small id="global-launcher-password-length-help" class="mt-1 block font-normal text-slate-500">Choose 8–128 characters. “pw 32” overrides this setting.</small>
-                  </label>
-                  <label for="global-launcher-password-symbols" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Allowed special characters
-                    <input id="global-launcher-password-symbols" type="text" maxlength="32" autocomplete="off" spellcheck="false" class="input input-bordered input-sm mt-1 w-full font-mono text-sm" aria-describedby="global-launcher-password-symbols-help">
-                    <small id="global-launcher-password-symbols-help" class="mt-1 block font-normal text-slate-500">Use unique punctuation only. Leave empty for letters and numbers.</small>
-                  </label>
-                </div>
-              </div>
-              <div class="py-2 text-sm">
-                <div class="flex min-h-9 flex-wrap items-center justify-between gap-3">
-                  <span>Filter keys<small class="block text-xs text-slate-500">Jump to a filter while the launcher is open.</small></span>
-                  <span class="flex flex-wrap items-center gap-2 text-xs">
-                    <kbd id="global-launcher-filter-all" data-launcher-filter="all" class="kbd font-mono">⌃1</kbd>
-                    <kbd id="global-launcher-filter-app" data-launcher-filter="app" class="kbd font-mono">⌃2</kbd>
-                    <kbd id="global-launcher-filter-tool" data-launcher-filter="tool" class="kbd font-mono">⌃3</kbd>
-                    <kbd id="global-launcher-filter-snippet" data-launcher-filter="snippet" class="kbd font-mono">⌃4</kbd>
-                  </span>
-                </div>
-                <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
-                  <label class="flex items-center gap-2 text-xs"><span class="sr-only">Filter to change</span><select id="global-launcher-filter-name" class="select select-bordered select-xs" aria-label="Filter to change"><option value="all">All</option><option value="app">Apps</option><option value="tool">Tools</option><option value="snippet">Snippets</option></select></label>
-                  <button type="button" id="global-launcher-filter-change" class="btn btn-xs btn-outline rounded-lg">Change key</button>
-                  <button type="button" id="global-desktop-filters-reset" class="btn btn-ghost btn-xs">Reset</button>
-                </div>
-              </div>
-            </div>
-          </section>
-        </section>
 
         <section id="tab-clipboard" class="hidden space-y-4" aria-labelledby="clipboard-heading">
           <!-- Header -->
           <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
-            <div class="flex items-center gap-3">
-              <button type="button" data-officekit-click="switchTab('home')" class="min-h-10 rounded-lg px-2 text-sm text-[var(--ok-text)] hover:bg-[var(--ok-bg)] btn btn-ghost" aria-label="Back to all tools">← <span class="hidden sm:inline">All tools</span></button>
-              <div>
-                <div class="flex items-center gap-2">
-                  <h1 id="clipboard-heading" class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Clipboard &amp; Snippets Studio</h1>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">All-in-One</span>
-                </div>
-                <p class="text-xs text-slate-500 dark:text-slate-400">Local-first history, instant 1–9 numeric pasting, dynamic Espanso templates &amp; CopyQ transforms.</p>
-              </div>
+            <div>
+              <button type="button" class="ok-text-link text-sm" data-officekit-click="officekitOpenSettings('clipboard')">← Clipboard settings</button>
+              <h1 id="clipboard-heading" class="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">All clips and snippets</h1>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Everything you copied, and your snippets. Pinned clips are kept. Nothing leaves this Mac.</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" id="clipboard-action-quickpaste" class="btn btn-primary btn-sm rounded-xl gap-1.5 shadow-sm">
-                <i class="fa-solid fa-bolt text-xs"></i> Quick Paste Palette <kbd class="px-1 py-0.2 text-[9px] bg-white/20 rounded font-mono">⌥V</kbd>
-              </button>
-              <button type="button" id="clipboard-action-new-snippet" class="btn btn-outline btn-sm rounded-xl gap-1.5">
-                <i class="fa-solid fa-plus text-xs"></i> New Snippet
-              </button>
+            <div class="flex flex-wrap items-center gap-3 text-sm">
+              <button type="button" id="clipboard-action-quickpaste" class="ok-text-link">Quick paste <kbd class="kbd kbd-xs">⌥V</kbd></button>
+              <button type="button" id="clipboard-action-new-snippet" class="ok-text-link">New snippet</button>
               <div class="dropdown dropdown-end">
-                <div tabindex="0" role="button" class="btn btn-ghost btn-sm rounded-xl p-2 text-slate-600 dark:text-slate-300">
-                  <i class="fa-solid fa-ellipsis-vertical text-sm"></i>
+                <div tabindex="0" role="button" aria-label="More clipboard actions" class="ok-icon-menu rounded-lg p-2 text-slate-600 dark:text-slate-300">
+                  <i class="fa-solid fa-ellipsis-vertical text-sm" aria-hidden="true"></i>
                 </div>
                 <ul tabindex="0" class="dropdown-content z-30 menu p-2 shadow-lg bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-white/10 w-56 text-xs">
+                  <li><a id="clipboard-menu-new-snippet" data-officekit-click="officekitOpenSnippetModal()"><i class="fa-solid fa-plus text-slate-500"></i> New snippet</a></li>
                   <li><a id="clipboard-action-import"><i class="fa-solid fa-file-import text-slate-500"></i> Import Snippets (JSON)</a></li>
                   <li><a id="clipboard-action-export"><i class="fa-solid fa-file-export text-slate-500"></i> Export Snippets (JSON)</a></li>
                   <div class="divider my-1"></div>
@@ -1770,82 +1855,6 @@
           </header>
 
           <!-- Global clipboard, snippets and their switches (desktop app). Buttons on this block: Resume (only while paused), the clipboard shortcut and the snippets shortcut. -->
-          <section id="global-desktop-card" class="space-y-4" aria-labelledby="global-desktop-heading">
-            <div class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 id="global-desktop-heading" class="text-sm font-bold text-slate-900 dark:text-white">Global clipboard and snippets</h2>
-                <span id="global-desktop-unavailable" class="hidden text-xs text-slate-500">Available in the OfficeKit desktop app.</span>
-              </div>
-              <div id="global-desktop-accessibility" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" role="status">
-                <span>Accessibility access is needed to paste into other apps and expand keywords.</span>
-                <a href="#" id="global-desktop-open-accessibility" class="font-semibold underline">Open System Settings</a>
-              </div>
-              <label class="mt-2 flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Use OfficeKit from any app<small class="block text-xs text-slate-500">Turns on the shortcuts below and keeps OfficeKit running in the background.</small></span><input id="global-desktop-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Use OfficeKit from any app"></label>
-              <p id="global-desktop-status" class="mt-2 min-h-4 text-xs text-slate-500" role="status" aria-live="polite"></p>
-            </div>
-
-            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 items-start">
-              <section id="global-clipboard-card" class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm" aria-labelledby="global-clipboard-heading">
-                <h2 id="global-clipboard-heading" class="text-sm font-bold text-slate-900 dark:text-white">Clipboard history</h2>
-                <div id="global-clipboard-paused" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" role="status">
-                  <span class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true"></span><span id="global-clipboard-paused-text"></span></span>
-                  <button type="button" id="global-clipboard-resume" class="btn btn-xs btn-outline rounded-lg">Resume</button>
-                </div>
-                <div class="divide-y divide-slate-100 dark:divide-white/10">
-                  <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Capture clipboard history<small class="block text-xs text-slate-500">Turn off to stop saving anything you copy.</small></span><input id="global-desktop-capture" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Capture clipboard history"></label>
-                  <div class="flex min-h-11 flex-wrap items-center justify-between gap-3 py-2 text-sm" role="radiogroup" aria-labelledby="global-clipboard-pause-label">
-                    <span id="global-clipboard-pause-label">Pause capture<small class="block text-xs text-slate-500">Stops saving for a while, then resumes by itself.</small></span>
-                    <span class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                      <label class="flex items-center gap-1"><input id="global-clipboard-pause-off" type="radio" name="global-clipboard-pause" value="off" class="radio radio-xs" checked>Off</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-pause-15m" type="radio" name="global-clipboard-pause" value="15m" class="radio radio-xs">15 min</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-pause-1h" type="radio" name="global-clipboard-pause" value="1h" class="radio radio-xs">1 hour</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-pause-until" type="radio" name="global-clipboard-pause" value="until_resume" class="radio radio-xs">Until I resume</label>
-                    </span>
-                  </div>
-                  <div class="flex min-h-11 flex-wrap items-center justify-between gap-3 py-2 text-sm" role="radiogroup" aria-labelledby="global-clipboard-panel-label">
-                    <span id="global-clipboard-panel-label">Panel opens on<small class="block text-xs text-slate-500">The filter shown first in the clipboard panel.</small></span>
-                    <span class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                      <label class="flex items-center gap-1"><input id="global-clipboard-panel-all" type="radio" name="global-clipboard-panel" value="all" class="radio radio-xs">All</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-panel-text" type="radio" name="global-clipboard-panel" value="text" class="radio radio-xs" checked>Text</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-panel-images" type="radio" name="global-clipboard-panel" value="images" class="radio radio-xs">Images</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-panel-links" type="radio" name="global-clipboard-panel" value="links" class="radio radio-xs">Links</label>
-                      <label class="flex items-center gap-1"><input id="global-clipboard-panel-pinned" type="radio" name="global-clipboard-panel" value="pinned" class="radio radio-xs">Pinned</label>
-                    </span>
-                  </div>
-                  <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Clipboard history shortcut</span><button type="button" id="global-desktop-shortcut-clipboard-history" data-global-action="clipboard.history" class="btn btn-sm btn-outline rounded-lg font-mono" aria-label="Clipboard history shortcut, press to change">⌘⌥V</button></div>
-                  <details id="global-desktop-edit-panel" class="py-2 text-sm">
-                    <summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3"><span>Skip these apps<small id="global-desktop-skip-summary" class="block text-xs text-slate-500"></small></span><span class="text-xs font-semibold text-sky-700 dark:text-sky-300">Edit</span></summary>
-                    <div class="mt-2 space-y-3 rounded-xl border border-slate-200 dark:border-white/10 p-3">
-                      <p class="text-xs text-slate-500">Changes save as you make them.</p>
-                      <div class="space-y-2">
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-200">Apps to skip<input id="global-desktop-skip-search" type="search" maxlength="64" placeholder="Search installed apps" class="input input-bordered input-sm mt-1 w-full" autocomplete="off"></label>
-                        <ul id="global-desktop-skip-apps" class="max-h-56 overflow-auto rounded-lg border border-slate-200 dark:border-white/10 text-sm" aria-label="Installed apps"></ul>
-                        <p id="global-desktop-skip-apps-note" class="hidden text-xs text-slate-500"></p>
-                      </div>
-                      <details class="text-xs"><summary class="cursor-pointer font-semibold text-sky-700 dark:text-sky-300">Add an app by bundle id…</summary>
-                        <label class="mt-2 block font-semibold text-slate-700 dark:text-slate-200">One bundle id per line<textarea id="global-desktop-skip" rows="4" maxlength="8192" class="textarea textarea-bordered mt-1 w-full font-mono text-xs" spellcheck="false"></textarea></label>
-                      </details>
-                      <div class="grid grid-cols-2 gap-3">
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-200">Keep up to (clips)<input id="global-desktop-retention-clips" type="number" min="50" max="5000" step="50" class="input input-bordered input-sm mt-1 w-full"></label>
-                        <label class="block text-xs font-semibold text-slate-700 dark:text-slate-200">Keep for (days)<input id="global-desktop-retention-days" type="number" min="1" max="365" class="input input-bordered input-sm mt-1 w-full"></label>
-                      </div>
-                    </div>
-                  </details>
-                  <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Keep history for<small class="block text-xs text-slate-500">Pinned clips are kept. Pausing never deletes history.</small></span><span id="global-desktop-retention-summary" class="text-xs font-semibold text-slate-600 dark:text-slate-300"></span></div>
-                  <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Open OfficeKit at login<small id="global-desktop-login-note" class="block text-xs text-slate-500">Needed so history has no gaps</small></span><input id="global-desktop-login" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Open OfficeKit at login"></label>
-                </div>
-              </section>
-
-              <section id="global-snippets-card" class="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-sm" aria-labelledby="global-snippets-heading">
-                <h2 id="global-snippets-heading" class="text-sm font-bold text-slate-900 dark:text-white">Snippets</h2>
-                <div class="mt-2 divide-y divide-slate-100 dark:divide-white/10">
-                  <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Snippets panel<small class="block text-xs text-slate-500">The snippets shortcut panel and your snippet library.</small></span><input id="global-desktop-snippets-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snippets panel"></label>
-                  <label class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Expand snippet keywords while typing<small class="block text-xs text-slate-500">Keystrokes are never logged or stored. Off in password fields.</small></span><input id="global-desktop-expansion" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Expand snippet keywords while typing"></label>
-                  <div class="flex min-h-11 items-center justify-between gap-3 py-2 text-sm"><span>Snippets shortcut</span><button type="button" id="global-desktop-shortcut-snippets-panel" data-global-action="snippets.panel" class="btn btn-sm btn-outline rounded-lg font-mono" aria-label="Snippets shortcut, press to change">⌘⌥S</button></div>
-                </div>
-              </section>
-            </div>
-          </section>
 
           <!-- Main 3-Column Studio Layout -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-h-[620px]">
@@ -1944,21 +1953,9 @@
 
                 <!-- CopyQ-inspired Transformations Toolbar -->
                 <div id="clipboard-inspector-transforms" class="mb-3">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 flex items-center justify-between">
-                    <span>One-Click Transformations (CopyQ)</span>
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">
-                    <button type="button" data-clipboard-transform="trim" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px]">Trim</button>
-                    <button type="button" data-clipboard-transform="uppercase" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px]">UPPER</button>
-                    <button type="button" data-clipboard-transform="lowercase" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px]">lower</button>
-                    <button type="button" data-clipboard-transform="titlecase" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px]">Title</button>
-                    <button type="button" data-clipboard-transform="slugify" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px]">Slugify</button>
-                    <button type="button" data-clipboard-transform="strip_html" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px]">Strip HTML</button>
-                    <button type="button" data-clipboard-transform="prettify_json" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px] text-amber-600 font-mono">Format JSON</button>
-                    <button type="button" data-clipboard-transform="minify_json" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px] font-mono">Minify JSON</button>
-                    <button type="button" data-clipboard-transform="extract_urls" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px] text-indigo-600">Extract URLs</button>
-                    <button type="button" data-clipboard-transform="extract_emails" class="btn btn-xs btn-ghost border border-slate-200 dark:border-white/10 rounded-lg text-[10px] text-emerald-600">Extract Emails</button>
-                  </div>
+                  <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Transform
+                    <select id="clipboard-transform-select" class="select select-bordered select-xs" aria-label="Transform the selected clip"><option value="">Choose…</option><option value="trim">Trim</option><option value="uppercase">UPPER</option><option value="lowercase">lower</option><option value="titlecase">Title</option><option value="slugify">Slugify</option><option value="strip_html">Strip HTML</option><option value="prettify_json">Format JSON</option><option value="minify_json">Minify JSON</option><option value="extract_urls">Extract URLs</option><option value="extract_emails">Extract Emails</option></select>
+                  </label>
                 </div>
 
                 <!-- Espanso Dynamic Template trigger box -->
@@ -1970,7 +1967,7 @@
                       <span class="text-[10px] text-slate-500 dark:text-slate-400">Contains {{placeholders}} ready to expand</span>
                     </div>
                   </div>
-                  <button type="button" id="clipboard-action-expand-template" class="btn btn-xs btn-primary rounded-lg">Expand &amp; Paste →</button>
+                  <button type="button" id="clipboard-action-expand-template" class="ok-text-link text-xs">Expand &amp; Paste →</button>
                 </div>
 
                 <!-- Textarea / Preview Pane -->
@@ -1980,7 +1977,7 @@
 
                 <!-- Footer Actions -->
                 <div class="mt-3 pt-2 border-t border-slate-200 dark:border-white/10 flex items-center justify-between">
-                  <button type="button" id="clipboard-action-save-as-snippet" class="btn btn-xs btn-ghost text-sky-600 gap-1">
+                  <button type="button" id="clipboard-action-save-as-snippet" class="ok-text-link text-xs">
                     <i class="fa-solid fa-bookmark"></i> Save as Snippet
                   </button>
                   <span class="text-[10px] text-slate-400">Auto-saved to local database</span>
@@ -7412,7 +7409,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'saveMeetingNotes', 'setAudioToolView', 'setVoiceToolPanel', 'setPasswordMode', 'setToolGalleryView', 'submitLicenseActivation', 'submitSupportTicket',
             'switchCalc', 'switchTab', 'setConverterMode', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
             'toggleMeetingRecording', 'handleMeetingAudioSourceChange', 'requestMeetingSystemAudioPermission',
-            'transcribeDictationAudioFile', 'updateSimilarImageThreshold', 'updateSupportFeedbackFields', 'runNewCalculator'
+            'transcribeDictationAudioFile', 'updateSimilarImageThreshold', 'updateSupportFeedbackFields', 'runNewCalculator',
+            'officekitOpenSettings', 'officekitOpenSnippetModal'
         ]);
 
         function officekitParseDelegatedArguments(source, event, element) {
@@ -7462,6 +7460,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // Navigation for the gallery shell and existing tool pages.
         function switchTab(tab) {
             if (tab === 'history') tab = 'activity';
+            // Pages that became Settings categories (2026-12-04): old links, recents and favorites open the category.
+            const officekitSettingsApi = typeof window === 'undefined' ? null : window.officekitSettings;
+            const settingsCategory = officekitSettingsApi?.REDIRECTS?.[tab];
+            if (settingsCategory) return officekitSettingsApi.open(settingsCategory);
             if (officekitReleaseProfile === null) return officekitQueueStartupNavigation(() => switchTab(tab));
             if (!officekitReleaseAllowsTab(tab)) return false;
             // A second argument of true means selectSearchTool already ran the per-tool licence guard.
@@ -7482,7 +7484,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const legacyPages = document.getElementById('legacy-tool-pages');
             if (legacyPages) legacyPages.classList.toggle('hidden', shellTabs.includes(tab));
             document.querySelectorAll('[data-sidebar-tab]').forEach(button => {
-                const mappedTab = tab === 'pdf-editor' ? 'pdf' : tab;
+                // The full clip and snippet list is part of Settings › Clipboard & snippets.
+                const mappedTab = tab === 'pdf-editor' ? 'pdf' : (tab === 'clipboard' ? 'settings' : tab);
                 const sidebarTabs = ['home', 'tools', 'favorites', 'recents', 'activity', 'settings'];
                 const selectedSidebarTab = sidebarTabs.includes(mappedTab) ? mappedTab : 'tools';
                 if (button.dataset.sidebarTab === selectedSidebarTab) button.setAttribute('aria-current', 'page');
@@ -15594,7 +15597,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             });
             document.getElementById('global-search-input')?.addEventListener('keydown', event => {
                 if (event.key !== 'ArrowDown' && event.key !== 'Enter') return;
-                const firstResult = document.querySelector('#search-results-list [data-tool-id][aria-disabled="false"]');
+                const firstResult = document.querySelector('#search-results-list :is([data-search-feature], [data-search-setting], [data-tool-id][aria-disabled="false"])');
                 if (!firstResult) return;
                 event.preventDefault();
                 if (event.key === 'Enter') firstResult.click();
@@ -15627,14 +15630,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 return;
             }
             const requestSequence = ++globalSearchRequestSequence;
+            // Settings are matched here on the Mac; tools come from the local API as before.
+            const local = globalThis.officekitSettingsSearch?.search(q) || { features: [], settings: [] };
             try {
                 const tools = await fetchToolSearchResults(q);
                 if (requestSequence !== globalSearchRequestSequence || q !== input.value.trim()) return;
-                renderSearchResults(tools);
+                renderSearchResults(tools, local);
             } catch (error) {
-                if (requestSequence === globalSearchRequestSequence) {
-                    renderSearchUnavailable(() => filterGlobalTools());
-                }
+                if (requestSequence !== globalSearchRequestSequence) return;
+                // Settings still answer when tool search is down.
+                if (local.features.length || local.settings.length) renderSearchResults([], local);
+                else renderSearchUnavailable(() => filterGlobalTools());
             }
         }
 
@@ -15707,19 +15713,22 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             network_interfaces: { tab: 'network', focusId: 'network-interfaces-run' },
             system_info: { tab: 'system', focusId: 'system-refresh' },
             system_resources: { tab: 'system', focusId: 'system-refresh' },
-            clipboard_manager: { tab: 'clipboard' },
-            global_launcher: { tab: 'global-launcher' },
-            ergonomics_break: { tab: 'ergonomics', ergonomicsKind: 'break' },
-            ergonomics_eyes: { tab: 'ergonomics', ergonomicsKind: 'eyes' },
-            ergonomics_water: { tab: 'ergonomics', ergonomicsKind: 'water' },
-            meeting_countdown: { tab: 'ergonomics', ergonomicsKind: 'meeting' },
-            ergonomics_posture: { tab: 'ergonomics', ergonomicsKind: 'posture' }
+            // Mac features live in Settings since 2026-12-04; their catalogue entries open the category.
+            clipboard_manager: { tab: 'settings', settingsCategory: 'clipboard' },
+            global_launcher: { tab: 'settings', settingsCategory: 'launcher' },
+            ergonomics_break: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'break' },
+            ergonomics_eyes: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'eyes' },
+            ergonomics_water: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'water' },
+            meeting_countdown: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'meeting' },
+            ergonomics_posture: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'posture' }
         });
 
-        function renderSearchResults(tools) {
+        function renderSearchResults(tools, local = { features: [], settings: [] }, options = {}) {
             const container = document.getElementById('search-results-list');
             container.className = 'max-h-96 overflow-y-auto border-t border-slate-200/80 p-2 dark:border-white/10';
-            if (tools.length === 0) {
+            const settingsSearch = globalThis.officekitSettingsSearch;
+            const groups = settingsSearch ? settingsSearch.groupsHtml(local, options) : '';
+            if (tools.length === 0 && !groups) {
                 container.innerHTML = '<div class="ok-search-no-results"><span class="ok-search-no-results__icon" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span><div class="ok-search-no-results__copy"><p class="ok-search-no-results__title">No matching tools found</p><p class="ok-search-no-results__hint">Can’t find what you need? Tell us what tool would help.</p></div><button id="search-request-tool-button" type="button" class="btn btn-primary btn-sm">Request this tool</button></div>';
                 container.querySelector('#search-request-tool-button')?.addEventListener('click', () => {
                     const query = document.getElementById('global-search-input')?.value.trim() || '';
@@ -15728,7 +15737,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 });
                 return;
             }
-            container.innerHTML = `<div class="px-2 pb-1 pt-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">${tools.length} ${tools.length === 1 ? 'Result' : 'Results'}</div>${tools.map(t => {
+            // Mac features, then settings, then tools; with no settings the tool list looks as before.
+            const toolsHeading = groups
+                ? (tools.length ? '<div class="ok-search-group__title">Tools</div>' : '')
+                : `<div class="px-2 pb-1 pt-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">${tools.length} ${tools.length === 1 ? 'Result' : 'Results'}</div>`;
+            container.innerHTML = `${groups}${toolsHeading}${tools.map(t => {
                 const available = Boolean(officekitToolDestination(t.id));
                 const lock = typeof officekitToolLockView === 'function' ? officekitToolLockView(t, available) : null;
                 return `
@@ -15749,6 +15762,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     </div>
                 `;
             }).join('')}`;
+            settingsSearch?.bind(container, local, closeGlobalSearchModal, next => renderSearchResults(tools, local, next));
             container.querySelectorAll('[data-tool-id][aria-disabled="false"]').forEach(item => {
                 const openTool = () => selectSearchTool(item.dataset.toolId);
                 item.addEventListener('click', openTool);
@@ -15760,7 +15774,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     }
                     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                         event.preventDefault();
-                        const results = [...container.querySelectorAll('[data-tool-id][aria-disabled="false"]')];
+                        const results = [...container.querySelectorAll(':is([data-search-feature], [data-search-setting], [data-tool-id][aria-disabled="false"])')];
                         const index = results.indexOf(item);
                         const nextResult = results[index + (event.key === 'ArrowDown' ? 1 : -1)];
                         if (nextResult) nextResult.focus();
@@ -15901,12 +15915,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const lockChip = lock?.chip ? OFFICEKIT_LOCK_CHIP_HTML : '';
             const lockBusy = lock?.busy ? ' aria-busy="true"' : '';
             const openLabel = lock?.label ? officekitEscapeHtml(lock.label) : null;
+            // Mac features have no tool page: their card opens the Settings category (2026-12-04).
+            const macFeature = officekitToolDestination(tool.id)?.tab === 'settings';
+            const categoryLabel = macFeature ? 'Mac feature · opens in Settings' : (tool.category || 'Other');
+            const openText = macFeature ? 'Open in Settings →' : 'Open Tool →';
 
             if (horizontal) {
               return `<article${lockBusy} class="apple-card relative rounded-2xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] backdrop-blur-md p-4 transition ok-tool-row hover:shadow-md hover:border-slate-300 dark:hover:border-white/20 cursor-pointer" data-card-tool="${officekitEscapeHtml(tool.id)}">
                 <button type="button" data-open-tool="${officekitEscapeHtml(tool.id)}" aria-label="${available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`}" ${available ? '' : 'disabled'} class="flex min-w-0 flex-1 items-center gap-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed">
                   <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconBg} text-lg shadow-sm"><i class="fa-solid ${officekitEscapeHtml(tool.icon)}" aria-hidden="true"></i></span>
-                  <span class="ok-tool-row-copy"><span class="mb-1 flex flex-wrap items-center gap-2"><span class="font-bold text-slate-900 dark:text-white">${officekitEscapeHtml(tool.name)}</span><span class="rounded-md bg-slate-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">${officekitEscapeHtml(tool.category || 'Other')}</span>${lockChip}</span><span class="line-clamp-2 text-xs leading-5 text-slate-500 dark:text-slate-400">${officekitEscapeHtml(tool.desc || '')}</span></span>
+                  <span class="ok-tool-row-copy"><span class="mb-1 flex flex-wrap items-center gap-2"><span class="font-bold text-slate-900 dark:text-white">${officekitEscapeHtml(tool.name)}</span><span class="rounded-md bg-slate-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold ${macFeature ? '' : 'uppercase'} tracking-wide text-slate-500 dark:text-slate-400" data-tool-kind="${macFeature ? 'mac-feature' : 'tool'}">${officekitEscapeHtml(categoryLabel)}</span>${lockChip}</span><span class="line-clamp-2 text-xs leading-5 text-slate-500 dark:text-slate-400">${officekitEscapeHtml(tool.desc || '')}</span></span>
                 </button>
                 <div class="ok-tool-row-actions">${favoriteControl}</div>
               </article>`;
@@ -15922,8 +15940,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 <p class="line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400 mb-4">${officekitEscapeHtml(tool.desc || '')}</p>
               </div>
               <div class="pt-3 border-t border-slate-100 dark:border-white/10 flex justify-between items-center text-xs text-slate-400 dark:text-slate-500">
-                <span class="flex min-w-0 flex-wrap items-center gap-1.5"><span class="text-[11px] font-medium">${officekitEscapeHtml(tool.category || 'Other')}</span>${lockChip}</span>
-                <button type="button" data-open-tool="${officekitEscapeHtml(tool.id)}" aria-label="${available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`}" ${available ? '' : 'disabled'} class="text-sky-600 dark:text-sky-400 font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform hover:text-sky-700 dark:hover:text-sky-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">Open Tool →</button>
+                <span class="flex min-w-0 flex-wrap items-center gap-1.5"><span class="text-[11px] font-medium" data-tool-kind="${macFeature ? 'mac-feature' : 'tool'}">${officekitEscapeHtml(categoryLabel)}</span>${lockChip}</span>
+                <button type="button" data-open-tool="${officekitEscapeHtml(tool.id)}" aria-label="${available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`}" ${available ? '' : 'disabled'} class="text-sky-600 dark:text-sky-400 font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform hover:text-sky-700 dark:hover:text-sky-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">${openText}</button>
               </div>
             </article>`;
         }
@@ -15976,14 +15994,31 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
             const countEl = document.getElementById('all-capabilities-count');
             if (countEl) countEl.textContent = `Showing ${tools.length} of ${allToolsCache?.length || tools.length} tools`;
-            if (!tools.length) { container.innerHTML = '<p class="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">No tools match this search.</p>'; return; }
+            // A search also lists matching Mac features and settings first, like ⌘K.
+            const settingsSearch = globalThis.officekitSettingsSearch;
+            const local = query && !category && settingsSearch ? settingsSearch.search(query) : { features: [], settings: [] };
+            const settingsHtml = (local.features.length || local.settings.length)
+                ? `<section class="ok-search-groups ok-gallery-settings" aria-label="Mac features and settings">${settingsSearch.groupsHtml(local)}</section>` : '';
+            const bindSettings = () => {
+                const section = container.querySelector('.ok-gallery-settings');
+                if (section) settingsSearch.bind(section, local, null, next => {
+                    section.innerHTML = settingsSearch.groupsHtml(local, next);
+                    bindSettings();
+                });
+            };
+            if (!tools.length) {
+                container.innerHTML = `${settingsHtml}<p class="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">No tools match this search.</p>`;
+                bindSettings();
+                return;
+            }
             const groups = new Map();
             tools.forEach(tool => { const name = String(tool.category || 'Other'); groups.set(name, [...(groups.get(name) || []), tool]); });
             const orderedGroups = [...groups];
             if (!query) orderedGroups.sort(([a], [b]) => a.localeCompare(b));
             // Every tool, the image workbench tools included, is one toolCardMarkup card: one component, one layout.
             const cardsFor = items => items.map(item => toolCardMarkup(item)).join('');
-            container.innerHTML = orderedGroups.map(([name, items]) => `<section class="space-y-3"><h2 class="text-lg font-bold text-slate-800">${officekitEscapeHtml(name)} <span class="text-xs font-medium text-slate-400">${items.length}</span></h2><div class="${toolGalleryView === 'list' ? 'space-y-2' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'}">${cardsFor(items)}</div></section>`).join('');
+            container.innerHTML = settingsHtml + orderedGroups.map(([name, items]) => `<section class="space-y-3"><h2 class="text-lg font-bold text-slate-800">${officekitEscapeHtml(name)} <span class="text-xs font-medium text-slate-400">${items.length}</span></h2><div class="${toolGalleryView === 'list' ? 'space-y-2' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'}">${cardsFor(items)}</div></section>`).join('');
+            bindSettings();
             attachToolCardActions(container);
         }
 
@@ -16064,6 +16099,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (recentResult && !recentResult.ok) showRecordStoreError(recentResult.code);
             closeGlobalSearchModal();
             switchTab(destination.tab, true);
+            if (destination.settingsCategory) window.officekitSettings?.show(destination.settingsCategory);
             if (destination.audioView) setAudioToolView(destination.audioView);
             if (destination.ergonomicsKind) window.OfficeKitErgonomics?.open(destination.ergonomicsKind);
             if (destination.calculator) switchCalc(destination.calculator);
@@ -17494,6 +17530,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     } catch (_) {}
                     syncThemeToggle();
                 };
+                // Settings › General › Appearance uses the same preference (light, dark or system).
+                window.officekitApplyThemePreference = applyThemePreference;
                 themeToggle.addEventListener('click', () => {
                     closeThemeMenu();
                     applyThemePreference(root.dataset.theme === 'dark' ? 'light' : 'dark');
@@ -17985,6 +18023,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-tool-actions.js"></script>
 <link rel="stylesheet" href="./assets/officekit-setup.css">
 <script src="./assets/officekit-setup.js"></script>
+<script src="./assets/officekit-settings.js"></script>
+<script src="./assets/officekit-settings-index.js"></script>
+<script src="./assets/officekit-settings-search.js"></script>
 <script src="./assets/officekit-general-settings.js"></script>
 <script src="./assets/officekit-tour.js"></script>
 <script src="./assets/officekit-agents.js"></script>

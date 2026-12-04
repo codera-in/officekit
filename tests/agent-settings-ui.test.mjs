@@ -39,7 +39,9 @@ test('Settings is a browsing destination: no action bar and no automatic rail co
 });
 
 test('the skill panel comes before MCP and the privacy note names what is never shared', () => {
-  const section = html.slice(html.indexOf('id="tab-settings"'), html.indexOf('id="tab-activity"'));
+  // Settings › AI agents (its own category since the Settings regroup, 2026-12-04).
+  const start = html.indexOf('data-settings-pane="agents"');
+  const section = html.slice(start, html.indexOf('data-settings-pane=', start + 1));
   assert.ok(section.indexOf('Agent skill') < section.indexOf('Connect through MCP'));
   assert.match(section, /Recommended/);
   for (const id of ['pdf', 'image', 'calc', 'privacy', 'dev', 'system']) assert.match(section, new RegExp(`data-agent-group="${id}"`));

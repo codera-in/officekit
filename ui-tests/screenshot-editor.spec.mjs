@@ -752,9 +752,11 @@ test('the shortcut picker is in Settings, not the empty state, and changing it s
   await expect(page.locator('#screenshot-select-button')).toBeVisible();
   await expect(page.locator('#tab-screenshot #screenshot-shortcut')).toHaveCount(0);
 
-  await page.evaluate(() => switchTab('settings'));
-  const picker = page.locator('#general-settings #screenshot-shortcut');
-  await expect(page.locator('#general-settings #screenshot-shortcut-row')).toBeVisible();
+  // Settings › Screenshots holds the shortcut, above the capture bar (Settings regroup, 2026-12-04).
+  await page.evaluate(() => window.officekitOpenSettings('screenshots'));
+  const pane = page.locator('[data-settings-pane="screenshots"]');
+  const picker = pane.locator('#screenshot-shortcut');
+  await expect(pane.locator('#screenshot-shortcut-row')).toBeVisible();
   await expect(picker).toHaveValue('1');
   await picker.selectOption('2');
   await expect.poll(() => page.evaluate(() => window.__shortcutCalls.at(-1))).toEqual({ choice: 2 });

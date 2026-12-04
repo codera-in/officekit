@@ -57,9 +57,12 @@ async function installFakeDesktop(page, options = {}) {
   }, { helper: HELPER, failWrites: !!options.failWrites, codexPresent: options.codexPresent !== false, codexState: options.codexState || 'not-installed' });
 }
 
+// AI agents is its own Settings category since the Settings regroup (2026-12-04).
 async function openSettings(page) {
   await page.locator('[data-sidebar-tab="settings"]').click();
   await expect(page.locator('#tab-settings')).toBeVisible();
+  await page.locator('#settings-nav [data-settings-category="agents"]').click();
+  await expect(page.locator('[data-settings-pane="agents"]')).toBeVisible();
 }
 
 test('Settings opens from the sidebar and keeps its item selected', async ({ page }) => {
@@ -72,9 +75,14 @@ test('Settings opens from the sidebar and keeps its item selected', async ({ pag
   await expect(page.locator('#app-sidebar')).not.toHaveClass(/ok-collapsed/);
   await expect(page.locator('#officekit-tool-actions')).toBeHidden();
   await expect(page.locator('#tab-settings #agents-copy')).toBeVisible();
-  const order = await page.locator('#tab-settings h2').allTextContents();
-  // The capture bar card sits right under General (owner decision 2026-12-01).
-  expect(order.slice(0, 4)).toEqual(['General', 'Capture bar', 'Agent skill', 'Connect through MCP']);
+  const order = await page.locator('[data-settings-pane="agents"] h2').allTextContents();
+  // The skill comes before MCP; General and the capture bar are other categories now.
+  expect(order.slice(0, 2)).toEqual(['Agent skill', 'Connect through MCP']);
+  await expect(page.locator('#general-settings')).toBeHidden();
+  // Show output folder is a text link, so the category stays within the button limit.
+  await expect(page.locator('#agents-reveal-output')).toHaveClass(/ok-text-link/);
+  const counted = await page.locator('[data-settings-pane="agents"] .btn:visible:not(.ok-row-action):not(.ok-text-link)').count();
+  expect(counted).toBeLessThanOrEqual(3);
 });
 
 test('the skill installs for every ticked agent and then reports installed', async ({ page }) => {

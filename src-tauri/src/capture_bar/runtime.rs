@@ -1463,12 +1463,18 @@ mod tests {
             assert!(!source_live(&settings, source, false), "{source:?} paused");
         }
         settings.enabled = false;
-        for source in [Feed::Shortcut, Feed::Folder, Feed::Clipboard, Feed::Trim] {
+        for source in [Feed::Shortcut, Feed::Folder, Feed::Clipboard] {
             assert!(
                 !source_live(&settings, source, true),
                 "{source:?} off with the bar"
             );
         }
+        // Trim copied text is a clipboard setting: it keeps running with the capture bar off,
+        // and stops only when it is turned off itself (or the licence locks).
+        assert!(source_live(&settings, Feed::Trim, true));
+        assert!(!source_live(&settings, Feed::Trim, false));
+        settings.trim_copied_text = false;
+        assert!(!source_live(&settings, Feed::Trim, true));
     }
 
     #[test]

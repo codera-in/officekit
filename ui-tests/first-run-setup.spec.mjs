@@ -248,10 +248,12 @@ test('a speech shortcut chosen in setup before the model is ready shows as on in
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await dialog.getByRole('button', { name: 'Skip for now' }).click();
   await expect(page.locator('#officekit-setup')).toHaveCount(0);
-  await page.evaluate(() => switchTab('settings'));
-  const row = page.locator('#general-settings input[data-gs-tool="dictation"]');
+  // The speech shortcut lives in Settings › Dictation since the Settings regroup (2026-12-04).
+  await page.evaluate(() => window.officekitOpenSettings('dictation'));
+  const pane = page.locator('[data-settings-pane="dictation"]');
+  const row = pane.locator('input[data-gs-tool="dictation"]');
   await expect(row).toBeChecked();
-  await expect(page.locator('#general-settings')).toContainText('Turns on when the speech model is ready');
+  await expect(pane).toContainText('Turns on when the speech model is ready');
   // Setup, run again, shows the same.
   await page.evaluate(() => window.officekitSetup.open());
   const again = page.getByRole('dialog');

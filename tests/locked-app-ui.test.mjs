@@ -658,7 +658,7 @@ test('real entry points call the guard: switchTab, selectSearchTool and openPdfT
 
 test('cards and search results show the chip and the locked label only for locked tools, and a busy flag while checking', () => {
   const card = functionSource('toolCardMarkup');
-  const results = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const results = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   assert.ok(card && results && destinations);
   const container = { className: '', innerHTML: '', querySelectorAll: () => [] };
   const app = loadLockApp();

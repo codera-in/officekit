@@ -145,14 +145,15 @@ test('the editor drops the More menu, Pan, Delete selected and the annotation li
   }
 });
 
-test('the screenshot shortcut picker lives in Settings › General, not in the empty state', () => {
+test('the screenshot shortcut picker lives in Settings › Screenshots, next to the capture bar', () => {
   const tab = sectionBetween('<section id="tab-screenshot"', '\n        <div id="legacy-tool-pages"');
   assert.doesNotMatch(tab, /id="screenshot-shortcut"/, 'the empty state shows only the drop zone');
-  const general = sectionBetween('<section id="general-settings"', '</section>');
-  assert.match(general, /<div id="screenshot-shortcut-row" class="ok-gs-row">[\s\S]*?<strong>Screenshot shortcut<\/strong>[\s\S]*?<select id="screenshot-shortcut"[\s\S]*?<option value="1">⌘⇧6<\/option>[\s\S]*?<option value="2">⌃⇧S<\/option>[\s\S]*?<option value="0">Off<\/option>/, 'General holds the labelled picker with the three choices');
+  const pane = sectionBetween('data-settings-pane="screenshots"', 'data-settings-pane="dictation"');
+  assert.match(pane, /<div id="screenshot-shortcut-row" class="ok-gs-row">[\s\S]*?<strong>Take a screenshot from any app<\/strong>[\s\S]*?<select id="screenshot-shortcut"[\s\S]*?<option value="1">⌘⇧6<\/option>[\s\S]*?<option value="2">⌃⇧S<\/option>[\s\S]*?<option value="0">Off<\/option>/, 'Screenshots holds the labelled picker with the three choices');
+  assert.ok(pane.indexOf('id="screenshot-shortcut-row"') < pane.indexOf('id="screenshot-capture-bar-settings"'), 'the shortcut comes before the capture bar');
+  // The picker is static markup now: the General settings script no longer moves it when it rebuilds.
   const settings = fs.readFileSync('assets/officekit-general-settings.js', 'utf8');
-  assert.match(settings, /root\.querySelector\('#screenshot-shortcut-row'\)/, 'the General card keeps the picker element when it rebuilds');
-  assert.match(settings, /data-gs-slot="screenshot-shortcut"/);
+  assert.doesNotMatch(settings, /screenshot-shortcut-row/);
 });
 
 test('screenshot editor controls expose hover tooltips and shape menus use an opaque theme surface', () => {

@@ -1,8 +1,9 @@
 (function (global) {
   'use strict';
 
-  // The General card on the Settings page. It reads what the app already owns (desktop settings, the
-  // dictation shortcut, macOS permissions) plus the small saved file that setup writes; it copies nothing.
+  // The General, Permissions, Launcher, Dictation and Windows & desktops panes of Settings. It reads what the
+  // app already owns (desktop settings, the dictation shortcut, macOS permissions) plus the small saved file
+  // that setup writes; it copies nothing.
   const ROOT_ID = 'general-settings';
   const POLL_MS = 2000;
 
@@ -10,7 +11,7 @@
   const setup = () => global.officekitSetup;
   const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
-  const state = { finder: null, crashRestart: null, crashRestartError: '', saved: null, desktop: null, model: null, shortcut: 'disabled', message: '', timer: null, modelMessage: '', modelError: false, modelTimer: null, resumeShortcut: false };
+  const state = { desktops: null, finder: null, crashRestart: null, crashRestartError: '', saved: null, desktop: null, model: null, shortcut: 'disabled', message: '', timer: null, modelMessage: '', modelError: false, modelTimer: null, resumeShortcut: false };
 
   async function call(command, args) {
     if (!invoke()) return null;
@@ -18,8 +19,9 @@
   }
 
   async function load() {
-    const [saved, tools, model, finder, crashRestart] = await Promise.all([setup().readSaved(), setup().readTools(), call('dictation_model_status'), call('finder_open_in_status'), call('crash_restart_status')]);
+    const [saved, tools, model, finder, crashRestart, quick] = await Promise.all([setup().readSaved(), setup().readTools(), call('dictation_model_status'), call('finder_open_in_status'), call('crash_restart_status'), call('quick_controls_status')]);
     await setup().refreshAccess();
+    state.desktops = typeof quick?.desktops === 'boolean' ? quick.desktops : null;
     state.finder = typeof finder === 'boolean' ? finder : null;
     state.crashRestart = typeof crashRestart === 'boolean' ? crashRestart : null;
     state.saved = saved;
@@ -61,28 +63,55 @@
   // Each tool links to where its details are set: shortcuts, gap and edge snapping, panels and keys.
   function toolRow(id, label, note, key, checked, needs, configure, failed = false) {
     const blocked = (needs && setup().accessAction(needs) !== null) || failed;
-    const warning = blocked && !failed ? `Needs ${setup().PERMISSIONS.find(permission => permission.id === needs).label} · allow it below` : note;
+    const warning = blocked && !failed ? `Needs ${setup().PERMISSIONS.find(permission => permission.id === needs).label} · allow it in Permissions` : note;
     const link = configure ? `<a href="#" class="ok-gs-link" data-gs-configure="${id}" aria-label="Configure ${escapeText(label)}">Configure</a>` : '';
     return `<div class="ok-gs-row"><label class="ok-gs-tool"><span class="ok-setup-copy"><strong>${escapeText(label)}</strong><small class="${blocked ? 'warn' : ''}">${escapeText(warning)}</small></span>${key ? `<span class="ok-setup-key">${escapeText(key)}</span>` : ''}<input class="toggle" type="checkbox" data-gs-tool="${id}" aria-label="${escapeText(label)}"${checked ? ' checked' : ''}${blocked && !checked ? ' disabled' : ''}></label>${link}</div>`;
   }
 
-  // Switches and shortcut keys come from the same read as setup and the tool pages (setup().readTools),
-  // so every place shows the same state and the same keys.
-  function toolRows() {
+  // Switches and shortcut keys come from the same read as setup (setup().readTools), so every place shows the
+  // same state and the same keys. Since the Settings regroup (2026-12-04) each switch sits in its own category.
+  const NOT_IN_BROWSER = '<p class="ok-setup-fine">Available in the OfficeKit desktop app.</p>';
+
+  function launcherRows() {
     const tools = state.tools;
-    if (!tools?.settings) return '<p class="ok-setup-fine">Tool switches are available in the OfficeKit desktop app.</p>';
-    const waiting = tools.pending ? 'Turns on when the speech model is ready' : 'Hold a key to dictate anywhere';
-    return [
-      toolRow('desktop', 'Launcher, clipboard history and snippets', 'Find apps and tools · save what you copy · expand ;keywords', tools.keys.desktop, tools.on.desktop, 'accessibility', true),
-      toolRow('windows', 'Window layouts', 'Halves, corners, maximize', tools.keys.windows, tools.on.windows, 'accessibility', true),
-      toolRow('dictation', 'Speech to text shortcut', waiting, tools.keys.dictation, tools.on.dictation, 'microphone', true),
-      ...(state.finder === null ? [] : [toolRow('finder', 'Finder: Open in OfficeKit', 'Adds Open in OfficeKit to Finder\'s right-click menu, under Quick Actions and Services', '', state.finder, null, false)]),
-      toolRow('login', 'Open at login', 'So these are always ready', '', tools.on.login, null, false),
-      ...(state.crashRestart === null ? [] : [toolRow('crash_restart', 'Restart after a crash', state.crashRestartError || 'If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.', '', state.crashRestart, null, false, Boolean(state.crashRestartError))]),
-    ].join('');
+    if (!tools?.settings) return NOT_IN_BROWSER;
+    // The same switch as "Use OfficeKit from any app" in Clipboard & snippets: the launcher needs it on.
+    return toolRow('desktop', 'Use OfficeKit from any app', 'Turns on the launcher, clipboard history and snippets', tools.keys.desktop, tools.on.desktop, 'accessibility', false);
   }
 
-  // Window layouts are configured in the Window layout menu in the header; the others have their own pages.
+  function windowsRows() {
+    const tools = state.tools;
+    if (!tools?.settings) return NOT_IN_BROWSER;
+    const desktops = state.desktops === null ? ''
+      : toolRow('desktops', 'Desktops in the menu bar', 'Name your desktops and go to any of them, including full-screen apps', '', state.desktops, null, false);
+    return toolRow('windows', 'Window layouts', 'Halves, corners, maximize · shortcuts are in the Window layout menu', tools.keys.windows, tools.on.windows, 'accessibility', true) + desktops;
+  }
+
+  function dictationRows() {
+    const tools = state.tools;
+    const waiting = tools?.pending ? 'Turns on when the speech model is ready' : 'Hold a key to dictate anywhere';
+    const shortcut = tools?.settings ? toolRow('dictation', 'Speech to text shortcut', waiting, tools.keys.dictation, tools.on.dictation, 'microphone', false) : NOT_IN_BROWSER;
+    return `${shortcut}<div class="ok-gs-sub">Speech model</div>${modelRow()}`;
+  }
+
+  // Appearance uses the titlebar's preference (it stays there too): light, dark or follow macOS.
+  function appearanceRow() {
+    const current = global.document.documentElement.dataset.themePreference || 'system';
+    const option = (value, label) => `<button type="button" class="ok-segment" data-gs-theme="${value}" aria-pressed="${current === value}">${label}</button>`;
+    return `<div class="ok-gs-row" data-gs-row="theme"><span class="ok-setup-copy"><strong id="gs-theme-label">Theme</strong><small>Also in the titlebar</small></span><div class="ok-segmented" role="group" aria-labelledby="gs-theme-label">${option('light', 'Light')}${option('dark', 'Dark')}${option('system', 'Follow macOS')}</div></div>`;
+  }
+
+  function generalRows() {
+    const tools = state.tools;
+    const startup = tools?.settings ? [
+      toolRow('login', 'Open at login', 'So shortcuts and the menu-bar items are always ready', '', tools.on.login, null, false),
+      ...(state.crashRestart === null ? [] : [toolRow('crash_restart', 'Restart after a crash', state.crashRestartError || 'If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.', '', state.crashRestart, null, false, Boolean(state.crashRestartError))]),
+    ].join('') : NOT_IN_BROWSER;
+    const finder = state.finder === null ? '' : `<div class="ok-gs-sub">Finder</div>${toolRow('finder', 'Open in OfficeKit', 'Adds it to Finder\'s right-click menu, under Quick Actions and Services', '', state.finder, null, false)}`;
+    return `<div class="ok-gs-sub">Startup</div>${startup}<div class="ok-gs-sub">Appearance</div>${appearanceRow()}${finder}`;
+  }
+
+  // Window layouts are configured in the Window layout menu in the header; the launcher in Settings › Launcher.
   function configure(id) {
     if (id === 'windows') {
       const menu = global.document.getElementById('officekit-window-snap');
@@ -90,8 +119,8 @@
       if (menu) setTimeout(() => { menu.open = true; menu.scrollIntoView?.({ block: 'nearest' }); }, 0);
       return;
     }
-    const tab = { desktop: 'global-launcher', dictation: 'dictate' }[id];
-    if (tab && typeof global.switchTab === 'function') global.switchTab(tab);
+    const category = { desktop: 'launcher', dictation: 'dictation' }[id];
+    if (category && typeof global.officekitOpenSettings === 'function') global.officekitOpenSettings(category);
   }
 
   const STATUS_TEXT = { granted: 'Allowed', undetermined: 'Not allowed', denied: 'Not allowed', unknown: 'Not checked' };
@@ -113,31 +142,51 @@
     return setup().PERMISSIONS.map(permissionRow).join('');
   }
 
-  function render() {
-    const root = global.document.getElementById(ROOT_ID);
-    if (!root || !setup()) return;
-    // Do not rebuild the card while the model list is open or focused; it would close under the cursor.
+  // The panes this module fills. Each is rebuilt whole, unless a select inside it is open or focused
+  // (rebuilding would close it under the cursor).
+  const PANES = {
+    general: ROOT_ID,
+    permissions: 'permissions-settings',
+    launcher: 'launcher-general-settings',
+    dictation: 'dictation-settings',
+    windows: 'windows-settings',
+  };
+
+  function fill(id, markup) {
+    const root = global.document.getElementById(id);
+    if (!root) return;
     if (root.contains(global.document.activeElement) && global.document.activeElement.tagName === 'SELECT') return;
+    root.innerHTML = markup;
+  }
+
+  // How many permissions still need the user's attention; the Permissions category shows it as a badge.
+  function permissionsNeeded() {
+    if (!setup()) return 0;
+    return setup().PERMISSIONS.filter(permission => !permission.optional && setup().accessAction(permission.id) !== null).length;
+  }
+
+  function render() {
+    if (!setup()) return;
     const saved = state.saved;
     const done = saved?.setupDone === true;
     const chip = done
       ? `<span class="ok-setup-chip ok">Setup done${saved?.setupCompletedAt ? ` · ${escapeText(dateText(saved.setupCompletedAt))}` : ''}</span>`
       : '<span class="ok-setup-chip warn">Setup not done</span>';
-    const notice = done ? `<div class="ok-gs-row"><span class="ok-setup-copy"><strong>First-run setup</strong><small>Model, access and tools. Your choices below are kept.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup again</a></div>`
-      : `<div class="ok-access-banner"><span class="ok-setup-copy"><strong>This Mac is not set up yet</strong><small>The launcher, clipboard, window layouts and speech model are off until you run setup.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup</a></div>`;
-    // The screenshot shortcut picker is in index.html and wired once at startup, so its element (value and listener) is kept across rebuilds.
-    const shortcut = root.querySelector('#screenshot-shortcut-row');
-    shortcut?.remove();
-    root.innerHTML = `<div class="ok-gs-head"><h2 id="general-settings-heading">General</h2>${chip}</div>
-      ${notice}
-      <div class="ok-gs-sub">Speech model</div>${modelRow()}
-      <div class="ok-gs-sub">Tools running in the background</div><div data-gs-slot="screenshot-shortcut"></div>${toolRows()}
-      <div class="ok-gs-sub">System permissions · read from macOS each time you open Settings</div>${permissionRows()}
-      <p class="ok-setup-fine">Allow shows the macOS prompt when macOS still asks. After a refusal macOS never asks again, so the button opens System Settings instead. Files and folders, Finder (Trash) control and AirPods motion are asked the first time you use them and are not listed.</p>
-      <p class="ok-setup-status" role="status" aria-live="polite">${escapeText(state.message)}</p>`;
-    const slot = root.querySelector('[data-gs-slot="screenshot-shortcut"]');
-    if (shortcut) slot?.replaceWith(shortcut);
-    else slot?.remove();
+    const notice = done ? `<div class="ok-gs-row" data-gs-row="setup"><span class="ok-setup-copy"><strong>First-run setup</strong><small>Done${saved?.setupCompletedAt ? ` · ${escapeText(dateText(saved.setupCompletedAt))}` : ''}. Your choices are kept if you run it again.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup again</a></div>`
+      : `<div class="ok-access-banner" data-gs-row="setup"><span class="ok-setup-copy"><strong>This Mac is not set up yet</strong><small>The launcher, clipboard, window layouts and speech model are off until you run setup.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup</a></div>`;
+    const status = `<p class="ok-setup-status" role="status" aria-live="polite">${escapeText(state.message)}</p>`;
+    fill(PANES.general, `<div class="ok-gs-head"><h2 id="general-settings-heading">General</h2>${chip}</div>
+      ${generalRows()}
+      <div class="ok-gs-sub">Setup</div>${notice}${status}`);
+    fill(PANES.permissions, `<div class="ok-gs-head"><h2 id="permissions-settings-heading">Permissions</h2></div>
+      <p class="ok-setup-fine">Read from macOS each time you open Settings.</p>
+      ${permissionRows()}
+      <p class="ok-setup-fine">Allow shows the macOS prompt when macOS still asks. After a refusal macOS never asks again, so the button opens System Settings instead. Files and folders, Finder (Trash) control and AirPods motion are asked the first time you use them and are not listed.</p>`);
+    fill(PANES.launcher, `${launcherRows()}${status}`);
+    fill(PANES.dictation, `<div class="ok-gs-head"><h2 id="dictation-settings-heading">Dictation</h2></div>${dictationRows()}${status}`);
+    fill(PANES.windows, `<div class="ok-gs-head"><h2 id="windows-settings-heading">Windows &amp; desktops</h2></div>${windowsRows()}${status}`);
+    global.officekitSettings?.setBadge?.('permissions', permissionsNeeded());
+    global.document.dispatchEvent(new CustomEvent('officekit:settings-rendered'));
   }
 
   async function changeTool(id, enabled) {
@@ -149,6 +198,8 @@
         if (result === 'pending') state.message = 'The shortcut will turn on as soon as the speech model is ready and access is allowed.';
       } else if (id === 'finder') {
         await invoke()('finder_open_in_set', { enabled });
+      } else if (id === 'desktops') {
+        await invoke()('quick_controls_set_tool', { tool: 'desktops', enabled });
       } else if (id === 'crash_restart') {
         state.crashRestartError = '';
         try { await invoke()('crash_restart_set', { enabled }); }
@@ -232,6 +283,12 @@
   }
 
   function onClick(event) {
+    const theme = event.target.closest('[data-gs-theme]');
+    if (theme) {
+      global.officekitApplyThemePreference?.(theme.dataset.gsTheme);
+      render();
+      return;
+    }
     const allow = event.target.closest('[data-gs-allow]');
     if (allow) { setup().requestAccess(allow.dataset.gsAllow).then(load); return; }
     if (event.target.closest('[data-gs-download]')) {
@@ -252,12 +309,13 @@
   }
 
   function visible() {
-    const root = global.document.getElementById(ROOT_ID);
-    return !!root && root.getClientRects().length > 0;
+    const root = global.document.getElementById('tab-settings');
+    return !!root && !root.classList.contains('hidden');
   }
 
   function start() {
-    const root = global.document.getElementById(ROOT_ID);
+    // Every pane this module fills is inside the Settings tab, so one listener covers them all.
+    const root = global.document.getElementById('tab-settings');
     if (!root) return;
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);

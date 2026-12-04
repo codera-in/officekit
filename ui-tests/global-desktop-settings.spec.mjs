@@ -90,8 +90,16 @@ async function openCard(page, { desktop, tab = 'clipboard' }) {
   }
   await page.goto('/');
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
-  await page.evaluate(tabName => switchTab(tabName), tab);
-  await expect(page.locator(tab === 'global-launcher' ? '#global-launcher-card' : '#global-desktop-card')).toBeVisible();
+  await openCategory(page, tab);
+}
+
+// The clipboard card and the launcher are Settings categories now; the old page names still open them.
+async function openCategory(page, tab) {
+  const category = tab === 'global-launcher' ? 'launcher' : 'clipboard';
+  await expect(async () => {
+    await page.evaluate(name => window.officekitOpenSettings(name), category);
+    await expect(page.locator(category === 'launcher' ? '#global-launcher-card' : '#global-desktop-card')).toBeVisible({ timeout: 1000 });
+  }).toPass();
 }
 
 // The test sidecar uses the real local clipboard store, so put its settings back after each test.
@@ -196,7 +204,7 @@ test('the panel opens on a chosen filter and defaults to Text', async ({ page })
   await page.locator('#global-clipboard-panel-links').check();
   await expect.poll(async () => (await storedSettings(page)).panel_default_filter).toBe('links');
   await page.reload();
-  await page.evaluate(() => switchTab('clipboard'));
+  await openCategory(page, 'clipboard');
   await expect(page.locator('#global-clipboard-panel-links')).toBeChecked();
 });
 
@@ -250,11 +258,13 @@ test('show in results and the quick-result switches save separately', async ({ p
   expect((await lastConfigure(page)).quickUuid).toBe(true);
 });
 
-test('the launcher page shows at most three buttons (shortcut, change key, reset)', async ({ page }) => {
+test('Settings › Launcher shows at most three buttons (shortcut, change key, reset)', async ({ page }) => {
   await openCard(page, { desktop: true, tab: 'global-launcher' });
-  await expect(page.locator('#tab-global-launcher button')).toHaveCount(3);
-  await expect(page.locator('#tab-global-launcher button:visible')).toHaveCount(3);
-  expect(await page.locator('#tab-global-launcher button:visible').count()).toBeLessThanOrEqual(BUTTON_LIMIT);
+  const pane = page.locator('[data-settings-pane="launcher"]');
+  // Row actions (the access banner's Allow) and segmented toggles are not counted (AGENTS.md).
+  const counted = pane.locator('button:visible:not(.ok-row-action):not(.ok-text-link):not([aria-pressed]):not([role="tab"])');
+  await expect(counted).toHaveCount(3);
+  expect(await counted.count()).toBeLessThanOrEqual(BUTTON_LIMIT);
 });
 
 test('launcher filter keys: pick a filter, record a key, refuse a clash and reset', async ({ page }) => {

@@ -162,7 +162,8 @@
     el('save').disabled ||= !state;
   }
   async function start() {
-    root = document.getElementById('tab-ergonomics'); if (!root) return;
+    // Settings › Ergonomics since the Settings regroup (2026-12-04); the old tab id is the fallback.
+    root = document.getElementById('settings-ergonomics-root') || document.getElementById('tab-ergonomics'); if (!root) return;
     renderMarkup(); fill(defaults());
     available = typeof global.__TAURI__?.core?.invoke === 'function'; setDisabled();
     el('availability').textContent = available ? 'Checking reminder availability…' : 'Desktop only. Open OfficeKit desktop to save reminders or use AirPods sensing.';

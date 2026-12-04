@@ -261,7 +261,7 @@ test('PDF to CSV and XLSX search results offer statement extraction and general 
 });
 
 test('global search renders every PDF-to destination returned by the shared catalogue', () => {
-  const renderResults = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   assert.ok(renderResults, 'the shared search-result renderer exists');
   const container = {
     className: '',
@@ -400,7 +400,7 @@ test('reopening title-bar search reapplies the query already in its input', asyn
 test('global search exposes retry after catalog failures and recovers with normal result styling', async () => {
   const openModal = html.match(/async function openGlobalSearchModal\(\) \{[\s\S]*?\n        \}/)?.[0];
   const unavailable = html.match(/function renderSearchUnavailable\(retrySearch = \(\) => openGlobalSearchModal\(\)\) \{[\s\S]*?\n        \}/)?.[0];
-  const renderResults = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   const filterSource = html.match(/async function filterGlobalTools\(\) \{[\s\S]*?\n        \}(?=\n\n        function renderSearchUnavailable)/)?.[0];
   assert.ok(openModal, 'global search modal loader exists');
   assert.ok(unavailable, 'the shared unavailable state exists');
@@ -510,7 +510,7 @@ test('title-bar Quick Search and query input have direct listeners independent o
 });
 
 test('zero-result Quick Search opens a prefilled local feature request draft', () => {
-  const renderResults = html.match(/function renderSearchResults\(tools\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
+  const renderResults = html.match(/function renderSearchResults\(tools[^)]*\) \{[\s\S]*?\n        \}(?=\n\n        let toolGalleryView)/)?.[0];
   const openSupport = html.match(/function openSupportModal\(\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(renderResults);
   assert.ok(openSupport);

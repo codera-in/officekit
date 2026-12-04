@@ -24,7 +24,22 @@ test('action icons express the action and preserve quiet exceptions', () => {
 
 test('text-link buttons such as the screenshot Delete link are never decorated as icon pills (UX-4)', () => {
   // The decorator skips in-text links (class "link"); a decorated Delete renders as a red pill button in the strip.
-  assert.match(source, /\[data-pdf-tool\], \.link'\)\) return;/);
+  // Shared text links and segmented options are skipped too, so they never become counted .btn buttons.
+  assert.match(source, /\[data-pdf-tool\], \.link, \.ok-text-link, \.ok-segment'\)\) return;/);
+});
+
+test('decorate leaves text links and segmented options alone', () => {
+  const classes = new Set(['ok-text-link']);
+  const button = {
+    matches: selector => selector === 'button' || (selector.includes('.ok-text-link') && classes.has('ok-text-link')),
+    closest: () => null,
+    textContent: 'Show all 7 settings',
+    querySelector: () => null,
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+    prepend: () => assert.fail('no icon is added to a text link'),
+  };
+  context.OfficeKitActionIcons.decorate(button);
+  assert.deepEqual([...classes], ['ok-text-link']);
 });
 
 test('every action icon exists in the bundled Font Awesome version', () => {
