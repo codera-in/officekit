@@ -1,12 +1,15 @@
 export async function expectGalleryMatchesCatalog(page, expect) {
   const catalog = await page.evaluate(async () => {
     const response = await fetch('/api/tools/search?q=');
-    return { status: response.status, body: await response.json() };
+    const body = await response.json();
+    // Search-only entries (the ergonomics reminders, UI item 18) are found by search but not listed when browsing.
+    const browsable = Array.isArray(body.tools) ? officekitBrowsableTools(body.tools).length : 0;
+    return { status: response.status, body, browsable };
   });
 
   expect(catalog.status).toBe(200);
   expect(Array.isArray(catalog.body.tools)).toBe(true);
-  const count = catalog.body.tools.length;
+  const count = catalog.browsable;
   await expect(page.locator('#tool-gallery-status')).toHaveText(`${count} tools`);
   // Every tool, the image workbench tools included, is one card from the shared tool-card component.
   await expect(page.locator('#tool-gallery-results article')).toHaveCount(count);

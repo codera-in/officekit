@@ -24,13 +24,13 @@ const destinationRecords = [
 function loadSelector() {
   assert.ok(destinations, 'exact stable-ID destination map exists');
   assert.ok(selector, 'search selection handler exists');
-  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], ergonomicsKinds: [], invoiceViews: [], closes: 0 };
+  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], settingsRows: [], invoiceViews: [], closes: 0 };
   const context = {
     Object,
     officekitReleaseProfile: { profile: 'development', tool_ids: [] }, // Unit tests exercise routed tools after startup verification.
     officekitReleaseAllowsTool: () => true, // Full development profile; beta is tested separately.
     officekitIsPrivateBeta: () => false,
-    window: { __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, OfficeKitErgonomics: { open: kind => calls.ergonomicsKinds.push(kind) }, OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
+    window: { __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, officekitOpenSettings: (category, row) => calls.settingsRows.push([category, row]), OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
     OFFICEKIT_TOOL_DESTINATIONS: undefined,
     closeGlobalSearchModal: () => { calls.closes += 1; },
     switchTab: (tab) => calls.tabs.push(tab),
@@ -223,7 +223,7 @@ test('every tool in the searchable registry opens its mapped screen and operatio
     if (options.converterMode) assert.deepEqual(calls.converterModes, [options.converterMode], toolId);
     if (options.pdfTool) assert.deepEqual(calls.pdfTools, [{ tool: options.pdfTool, focus: false }], toolId);
     if (options.fileTool) assert.deepEqual(calls.fileTools, [options.fileTool], toolId);
-    if (options.ergonomicsKind) assert.deepEqual(calls.ergonomicsKinds, [options.ergonomicsKind], toolId);
+    if (options.settingsRow) assert.deepEqual(calls.settingsRows, [[options.settingsCategory, options.settingsRow]], toolId);
     if (options.focusId) assert.deepEqual(calls.focused, [options.focusId], toolId);
   }
 });

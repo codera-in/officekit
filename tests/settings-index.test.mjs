@@ -59,8 +59,9 @@ test('settings found by id point at an element the page or its scripts define', 
   for (const entry of index.settings) {
     const id = /^#([a-z0-9-]+)$/.exec(entry.selector)?.[1];
     if (!id) continue;
-    // The ergonomics cards are rendered by their script: id="ergonomics-${kind}-settings".
-    const rendered = id.startsWith('ergonomics-') && ergonomics.includes('id="ergonomics-${kind}-settings"');
+    // Settings › Ergonomics is rendered by its script; its rows are row('<name>', …) → id="ergonomics-row-<name>".
+    const rowName = /^ergonomics-row-([a-z]+)$/.exec(id)?.[1];
+    const rendered = id.startsWith('ergonomics-') && (ergonomics.includes(`id="${id}"`) || (!!rowName && ergonomics.includes(`row('${rowName}',`)));
     assert.ok(html.includes(`id="${id}"`) || rendered, `${entry.id} → #${id}`);
   }
 });

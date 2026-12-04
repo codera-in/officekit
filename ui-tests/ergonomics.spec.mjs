@@ -9,7 +9,15 @@ const css = readFileSync(new URL('../assets/ergonomics.css',import.meta.url),'ut
 const officekitCss = readFileSync(new URL('../dist-ui/assets/officekit.css',import.meta.url),'utf8');
 const actionDock = readFileSync(new URL('../assets/officekit-tool-actions.js',import.meta.url),'utf8');
 
+// AGENTS.md button limit: every button counts unless it is a text link, a segment or a row action.
+const countedButtons = page => page.locator('button:visible:not(.ok-row-action):not(.ok-text-link):not(.ok-segment)').count();
+
 async function mount(page,options={}) {
+  // A real origin, so the page can keep "until tomorrow" in localStorage.
+  if (!options.companion) {
+    await page.route('http://ergonomics.test/blank',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><head></head><body></body></html>'}));
+    await page.goto('http://ergonomics.test/blank');
+  }
   if (options.companion) await page.route('http://ergonomics.test/assets/ergonomics/*.png',async route=>{
     const file = new URL(route.request().url()).pathname.split('/').at(-1);
     await route.fulfill({contentType:'image/png',body:readFileSync(new URL(`../assets/ergonomics/${file}`,import.meta.url))});
@@ -41,7 +49,9 @@ async function mount(page,options={}) {
         if (args.action === 'start') window.testState.prompt.phase = 'active';
         if (['done','dismiss','close-preview','snooze'].includes(args.action)) window.testState.prompt = null;
       }
-      if (command === 'ergonomics_motion_action') {window.testState.settings.posture.enabled=args.action === 'enable';window.testState.motion.status=args.action === 'enable'?'calibrating':'disabled';}
+      // Like the native side: enable and disable change the saved switch; calibrate only measures a new baseline.
+      if (command === 'ergonomics_motion_action' && args.action === 'calibrate') window.testState.motion.status='calibrating';
+      else if (command === 'ergonomics_motion_action') {window.testState.settings.posture.enabled=args.action === 'enable';window.testState.motion.status=args.action === 'enable'?'calibrating':'disabled';}
       return structuredClone(window.testState);
     }}};
   },{desktop:options.desktop !== false,prompt:options.prompt,companion:Boolean(options.companion),calendar:options.calendar});
@@ -54,40 +64,52 @@ async function mount(page,options={}) {
 test('browser fallback cannot save or start sensing',async({page})=>{
   await mount(page,{desktop:false});
   await expect(page.locator('#ergonomics-availability')).toContainText('Desktop only');
-  await expect(page.getByRole('button',{name:'Save settings',exact:true})).toBeDisabled();
-  await expect(page.getByRole('button',{name:'Enable & calibrate'})).toBeDisabled();
+  await expect(page.locator('[data-setting="eyes.enabled"]')).toBeDisabled();
+  await expect(page.locator('[data-setting="water.intervalMinutes"]')).toBeDisabled();
+  await expect(page.locator('#ergonomics-posture-toggle')).toBeDisabled();
+  await expect(page.locator('#ergonomics-try')).toBeDisabled();
+  await expect(page.locator('#ergonomics-pause')).toBeDisabled();
   expect(await page.evaluate(()=>window.calls)).toEqual([]);
 });
 
 test('calendar selection persists only deliberate changes, permission failures stay actionable',async({page})=>{
   await mount(page,{calendar:{status:'allowed',calendars:[{id:'work',title:'Work'},{id:'personal',title:'Personal <script>'}],selectedEvent:null,preview:false}});
-  await expect(page.locator('[data-calendar-id="work"]')).toBeChecked();
-  await expect(page.locator('#ergonomics-calendar-list')).toContainText('Personal <script>');
-  await page.locator('[data-setting="water.intervalMinutes"]').fill('65');
-  await page.getByRole('button',{name:'Save settings',exact:true}).click();
+  const scope = page.locator('[data-calendar-scope]');
+  await expect(scope).toHaveValue('all');
+  await expect(page.locator('#ergonomics-calendar-list')).toBeHidden();
+  await page.locator('[data-setting="water.intervalMinutes"]').selectOption('90');
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.water.intervalMinutes)).toBe(90);
   expect(await page.evaluate(()=>window.testState.settings.meetings.allCalendars)).toBe(true);
+  await scope.selectOption('chosen');
+  await expect(page.locator('#ergonomics-calendar-list')).toBeVisible();
+  await expect(page.locator('#ergonomics-calendar-list')).toContainText('Personal <script>');
+  await expect(page.locator('[data-calendar-id="work"]')).toBeChecked();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.meetings)).toEqual({enabled:false,allCalendars:false,calendarIds:['work','personal'],offerRecording:false});
   await page.locator('[data-calendar-id="personal"]').uncheck();
-  await page.getByRole('button',{name:'Save settings',exact:true}).click();
-  expect(await page.evaluate(()=>window.testState.settings.meetings)).toEqual({enabled:false,allCalendars:false,calendarIds:['work'],offerRecording:false});
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.meetings)).toEqual({enabled:false,allCalendars:false,calendarIds:['work'],offerRecording:false});
   await page.evaluate(()=>{window.testState.calendar.status='denied';window.nativeEvent({payload:structuredClone(window.testState)});});
-  await expect(page.getByRole('button',{name:'Open Calendar privacy settings'})).toBeVisible();
-  await page.getByRole('button',{name:'Open Calendar privacy settings'}).click();
+  const privacy = page.getByRole('button',{name:'Open Privacy settings'});
+  await expect(privacy).toBeVisible();
+  await expect(privacy).toHaveClass(/ok-text-link/);
+  await expect(page.locator('#ergonomics-calendar-status')).toHaveText('Calendar access is off.');
+  await privacy.click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_calendar_action',args:{action:'privacy'}});
 });
 
 test('calendar list shows a count, a loading state and an Open in Calendar row action',async({page})=>{
   await mount(page,{calendar:{status:'refreshing',calendars:[],selectedEvent:null,preview:false}});
+  await page.locator('[data-calendar-scope]').selectOption('chosen');
   await expect(page.locator('#ergonomics-calendar-loading')).toBeVisible();
   await expect(page.locator('#ergonomics-calendar-loading')).toContainText('Loading your calendars');
   await page.evaluate(()=>{window.testState.calendar={status:'allowed',calendars:[{id:'work',title:'Work'},{id:'family',title:'Family'}],selectedEvent:null,preview:false};window.nativeEvent({payload:structuredClone(window.testState)});});
   await expect(page.locator('#ergonomics-calendar-loading')).toBeHidden();
-  await expect(page.locator('#ergonomics-calendar-count')).toHaveText('2 of 2 selected');
-  await page.locator('[data-calendar-id="family"]').uncheck();
+  await expect(page.locator('#ergonomics-calendar-count')).toHaveText('0 of 2 selected');
+  await page.locator('[data-calendar-id="family"]').check();
   await expect(page.locator('#ergonomics-calendar-count')).toHaveText('1 of 2 selected');
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.meetings.calendarIds)).toEqual(['family']);
   await page.getByRole('button',{name:'Open Work in Calendar'}).click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_calendar_action',args:{action:'open'}});
-  const visible=await page.locator('button:not(.ergonomics-link):not(.ergonomics-open):visible').count();
-  expect(visible).toBeLessThanOrEqual(3);
+  expect(await countedButtons(page)).toBe(0);
 });
 
 test('a meeting bubble and mascot fade in from 30 to 5 minutes out and stay at full strength after',async({page})=>{
@@ -294,54 +316,83 @@ test('meeting preview shows all poses and reduced motion freezes its character',
   expect(await page.evaluate(()=>window.calls.find(c=>c.command==='ergonomics_reminder_action'))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'',action:'close-preview'}});
 });
 
-test('save validates a complete snapshot and events preserve unsaved timing',async({page})=>{
+test('each change autosaves a complete snapshot through the schema check, and custom values round-trip',async({page})=>{
   await mount(page);
-  await expect(page.locator('[data-setting="water.intervalMinutes"]')).toHaveValue('60');
-  await expect(page.locator('#ergonomics-availability')).toContainText('recent keyboard or pointer activity');
-  await expect(page.locator('[data-due="posture"]')).toHaveText('Off');
+  const water = page.locator('[data-setting="water.intervalMinutes"]');
+  await expect(water).toHaveValue('60');
+  await expect(water.locator('option:checked')).toHaveText('1 hour');
+  await expect(page.locator('#ergonomics-availability')).toBeHidden();
   await page.evaluate(()=>{window.testState.activitySupported=false;window.nativeEvent({payload:structuredClone(window.testState)});});
   await expect(page.locator('#ergonomics-availability')).toContainText('supported on macOS only');
-  await page.evaluate(()=>{window.testState.activitySupported=true;window.testState.settings.posture.enabled=true;window.testState.motion.status='ready';window.testState.nextDue=[{kind:'posture',seconds:90}];window.nativeEvent({payload:structuredClone(window.testState)});});
-  await expect(page.locator('[data-due="posture"]')).toHaveText('Cooldown · 2 min');
-  await page.evaluate(()=>{window.testState.settings.posture.enabled=false;window.testState.motion.status='disabled';window.testState.nextDue=[];window.nativeEvent({payload:structuredClone(window.testState)});});
-  await page.locator('[data-setting="water.intervalMinutes"]').fill('75');
-  await page.evaluate(()=>{window.testState.motion.status='stale';window.nativeEvent({payload:structuredClone(window.testState)});});
-  await expect(page.locator('[data-setting="water.intervalMinutes"]')).toHaveValue('75');
-  await expect(page.locator('#ergonomics-motion-status')).toContainText('stale');
-  await page.getByRole('button',{name:'Save settings',exact:true}).click();
-  await expect(page.locator('#ergonomics-status')).toHaveText('Settings saved.');
+  await page.evaluate(()=>{window.testState.activitySupported=true;window.nativeEvent({payload:structuredClone(window.testState)});});
+  await water.selectOption('90');
+  await expect(page.locator('#ergonomics-status')).toHaveText('Saved.');
   await expect(page.locator('#ergonomics-status')).toHaveAttribute('data-state','success');
   await expect(page.locator('#ergonomics-status')).toHaveAttribute('role','status');
   const save = await page.evaluate(()=>window.calls.find(item=>item.command==='ergonomics_update_settings'));
-  expect(save.args.settings.water).toEqual({enabled:false,intervalMinutes:75,durationSeconds:0,snoozeMinutes:5});
+  expect(save.args.settings.water).toEqual({enabled:false,intervalMinutes:90,durationSeconds:0,snoozeMinutes:5});
   expect(Object.keys(save.args)).toEqual(['settings']);
-  expect(await page.locator('form:visible button:visible').count()).toBeLessThanOrEqual(3);
-  await page.getByRole('link',{name:'Pause all · 1 hour',exact:true}).click();
-  await expect(page.locator('#ergonomics-pause')).toHaveText('Resume reminders');
-  await page.locator('#ergonomics-pause').click();
-  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'',action:'resume'}});
+  // A switch applies at once, and its row stops looking off.
+  await expect(page.locator('#ergonomics-row-eyes')).toHaveClass(/\boff\b/);
+  await page.locator('[data-setting="eyes.enabled"]').check();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.eyes.enabled)).toBe(true);
+  await expect(page.locator('#ergonomics-row-eyes')).not.toHaveClass(/\boff\b/);
+  // A stored value off the step list shows as Custom and survives a save of something else.
+  await page.evaluate(()=>{window.testState.settings.breaks.intervalMinutes=37;window.testState.settings.breaks.durationSeconds=45;window.nativeEvent({payload:structuredClone(window.testState)});});
+  const breakInterval = page.locator('[data-setting="breaks.intervalMinutes"]');
+  await expect(breakInterval).toHaveValue('37');
+  await expect(breakInterval.locator('option:checked')).toHaveText('Custom: 37 min');
+  await expect(page.locator('[data-setting="breaks.durationSeconds"] option:checked')).toHaveText('Custom: 45 s');
+  await page.locator('[data-setting="reducedMotion"]').check();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.reducedMotion)).toBe(true);
+  expect(await page.evaluate(()=>window.testState.settings.breaks)).toEqual({enabled:false,intervalMinutes:37,durationSeconds:45,snoozeMinutes:5});
+  // Picking a step moves off the custom value; the custom entry then leaves the menu.
+  await breakInterval.selectOption('45');
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.breaks.intervalMinutes)).toBe(45);
+  await expect(breakInterval.locator('option', {hasText:'Custom'})).toHaveCount(0);
+  // Snooze has no field on this page; the stored value is kept.
+  expect(await page.evaluate(()=>window.calls.filter(item=>item.command==='ergonomics_update_settings').every(item=>item.args.settings.eyes.snoozeMinutes===5))).toBe(true);
 });
 
-test('failed save keeps edits and hides raw errors; explicit sensing leaves other drafts intact',async({page})=>{
+test('a failed save puts the saved value back and hides raw errors; head angle uses the explicit sensing action',async({page})=>{
   await mount(page);
-  await page.locator('[data-setting="breaks.intervalMinutes"]').fill('65');
+  const interval = page.locator('[data-setting="breaks.intervalMinutes"]');
   await page.evaluate(()=>window.failNext=true);
-  await page.getByRole('button',{name:'Save settings',exact:true}).click();
-  await expect(page.locator('#ergonomics-status')).toContainText('Your changes are preserved');
+  await interval.selectOption('90');
+  await expect(page.locator('#ergonomics-status')).toContainText('Could not save that change.');
+  await expect(page.locator('#ergonomics-status')).toContainText('Your other settings are unchanged');
   await expect(page.locator('#ergonomics-status')).not.toContainText('secret');
-  // A failed user action in the action dock opens the error dialog (officekit-outcome.js); it hides the raw error too.
-  const dialog = page.locator('#ok-error-dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Your changes are preserved');
-  await expect(dialog).not.toContainText('secret');
-  await dialog.getByRole('button',{name:'Close'}).click();
-  await expect(dialog).toBeHidden();
-  await page.getByRole('button',{name:'Enable & calibrate'}).click();
+  await expect(interval).toHaveValue('50');
+  // A settings page reports inline; it never opens the error dialog.
+  await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
+  // Invalid input never reaches the native side: equal quiet-hours times are refused and put back.
+  const before = await page.evaluate(()=>window.calls.length);
+  await page.locator('[data-time="startMinutes"]').selectOption('480');
+  await expect(page.locator('#ergonomics-status')).toHaveText('Quiet hours need different start and end times.');
+  await expect(page.locator('[data-time="startMinutes"]')).toHaveValue('1320');
+  expect(await page.evaluate(()=>window.calls.length)).toBe(before);
+  // Quiet hours across midnight save as stored minutes.
+  await page.locator('[data-time="startMinutes"]').selectOption('1410');
+  await page.locator('[data-time="endMinutes"]').selectOption('390');
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.quietHours)).toEqual({enabled:true,startMinutes:1410,endMinutes:390});
+  await expect(page.locator('[data-time="startMinutes"] option:checked')).toHaveText('11:30 PM');
+  // Head angle: the switch calls the explicit sensing action, never a settings save of posture.enabled.
+  await page.locator('#ergonomics-posture-toggle').check();
   await expect(page.locator('#ergonomics-motion-status')).toContainText('baseline is measured');
   await expect(page.locator('[data-setting="posture.enabled"]')).toHaveCount(0);
-  await expect(page.locator('[data-setting="breaks.intervalMinutes"]')).toHaveValue('65');
   const calls = await page.evaluate(()=>window.calls);
   expect(calls.filter(item=>item.command==='ergonomics_motion_action')).toEqual([{command:'ergonomics_motion_action',args:{action:'enable'}}]);
+  await page.evaluate(()=>{window.testState.motion.status='ready';window.nativeEvent({payload:structuredClone(window.testState)});});
+  await expect(page.locator('#ergonomics-motion-status')).toHaveText('Calibrated ·');
+  await page.getByRole('button',{name:'Recalibrate'}).click();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_motion_action',args:{action:'calibrate'}});
+  await page.locator('#ergonomics-posture-toggle').uncheck();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_motion_action',args:{action:'disable'}});
+  await expect(page.getByRole('button',{name:'Recalibrate'})).toBeHidden();
+  // Macs or AirPods that cannot sense head angle say so.
+  await page.evaluate(()=>{window.testState.motion.status='unavailable';window.nativeEvent({payload:structuredClone(window.testState)});});
+  await expect(page.locator('#ergonomics-motion-status')).toContainText('Needs AirPods Pro');
+  await expect(page.locator('#ergonomics-posture-toggle')).not.toBeChecked();
 });
 
 test('companion actions use the current prompt identity and native countdown phase',async({page})=>{
@@ -588,37 +639,35 @@ test('companion controls follow a predictable keyboard focus order',async({page}
   await expect(page.locator('#companion-close')).toBeFocused();
 });
 
-test('workbench settings dock into the shared native action area',async({page})=>{
+test('the page has no Save button and nothing in the action dock: changes save themselves',async({page})=>{
   await mount(page,{withDock:true});
-  await page.locator('#app-main').evaluate(main=>{main.scrollTop=main.scrollHeight;});
-  await page.waitForTimeout(50);
-  const dock = page.locator('#officekit-tool-actions');
-  await expect(dock).toBeVisible();
-  await expect(dock).toHaveAttribute('aria-owns','ergonomics-action-dock');
-  const geometry = await page.evaluate(()=>{
-    const dock=document.getElementById('officekit-tool-actions').getBoundingClientRect();
-    const source=document.getElementById('ergonomics-action-dock');
-    const rect=source.getBoundingClientRect();
-    return {docked:source.dataset.officekitDocked,left:rect.left,top:rect.top,right:rect.right,bottom:rect.bottom,dockLeft:dock.left,dockTop:dock.top,dockRight:dock.right,dockBottom:dock.bottom};
-  });
-  expect(geometry.docked).toBe('true');
-  expect(geometry.left).toBeGreaterThanOrEqual(geometry.dockLeft);
-  expect(geometry.top).toBeGreaterThanOrEqual(geometry.dockTop);
-  expect(geometry.right).toBeLessThanOrEqual(geometry.dockRight);
-  expect(geometry.bottom).toBeLessThanOrEqual(geometry.dockBottom);
+  await expect(page.locator('#ergonomics-now')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save settings'})).toHaveCount(0);
+  await expect(page.locator('#ergonomics-action-dock')).toHaveCount(0);
+  await expect(page.locator('#officekit-tool-actions')).toBeHidden();
 });
 
-test('settings show at most three buttons and one control style; sensing uses one contextual button',async({page})=>{
+test('the page shows no counted buttons, one row per reminder in order, and meetings ask for calendar access',async({page})=>{
   await mount(page,{desktop:true});
-  const buttons = await page.locator('#tab-ergonomics .btn:visible').allTextContents();
-  expect(buttons.map(text=>text.trim())).toEqual(['Allow calendar access','Enable & calibrate','Save settings']);
-  expect(buttons.length).toBeLessThanOrEqual(3);
-  const heights = await page.locator('#tab-ergonomics .ergonomics-field :is(.input,.select)').evaluateAll(nodes=>[...new Set(nodes.map(node=>Math.round(node.getBoundingClientRect().height)))]);
-  expect(heights).toEqual([40]);
-  await expect(page.locator('#ergonomics-motion-off')).toBeHidden();
-  await page.evaluate(()=>{window.testState.settings.posture.enabled=true;window.nativeEvent({payload:structuredClone(window.testState)});});
-  await expect(page.locator('#ergonomics-motion-primary')).toHaveText('Recalibrate');
-  await expect(page.locator('#ergonomics-motion-off')).toBeVisible();
+  expect(await countedButtons(page)).toBe(0);
+  const rows = await page.locator('.ergonomics-row b').allTextContents();
+  expect(rows).toEqual(['Rest your eyes','Move & stretch','Have some water','Head angle (AirPods Pro)','Meeting countdown','Quiet hours','When I\u2019m away','Where it appears','Reduce motion']);
+  await expect(page.locator('[data-setting="eyes.intervalMinutes"] option:checked')).toHaveText('20 min');
+  await expect(page.locator('[data-setting="eyes.durationSeconds"] option:checked')).toHaveText('20 s');
+  await expect(page.locator('[data-setting="breaks.durationSeconds"] option:checked')).toHaveText('2 min');
+  await expect(page.locator('#ergonomics-row-eyes')).toContainText('look away for');
+  await expect(page.locator('#ergonomics-now-text')).toHaveText('Off · switch on a reminder below');
+  // Switching meeting countdowns on asks macOS for calendar access once.
+  await page.evaluate(()=>{window.testState.calendar.status='permission-needed';});
+  await page.locator('[data-setting="meetings.enabled"]').check();
+  await expect.poll(()=>page.evaluate(()=>window.calls.map(call=>call.command))).toContain('ergonomics_calendar_action');
+  expect(await page.evaluate(()=>window.calls.find(call=>call.command==='ergonomics_calendar_action'))).toEqual({command:'ergonomics_calendar_action',args:{action:'permission'}});
+  await expect(page.getByRole('button',{name:'Allow calendar access'})).toHaveClass(/ok-text-link/);
+  expect(await countedButtons(page)).toBe(0);
+  // The companion corner is a 2 × 2 picker.
+  await page.getByRole('radio',{name:'top left'}).check();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.corner)).toBe('top-left');
+  await expect(page.locator('#ergonomics-corner-text')).toHaveText('Top-left corner of the screen');
 });
 
 // The companion window is click-through everywhere except its bubble, Close button and mascot, so other
@@ -650,15 +699,82 @@ test('a background reminder error shows inline and never blocks the page with th
     await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
   }
   await page.locator('#unrelated-control').click();
-  await expect(page.getByRole('button',{name:'Save settings',exact:true})).toBeEnabled();
+  await expect(page.locator('[data-setting="eyes.enabled"]')).toBeEnabled();
 });
 
 // The first state read runs when the app starts, on whatever page is open, so its failure must not open the
 // error dialog over that page either (it blocked every other screen in the desktop app).
 test('a failed first state read at startup shows inline and never opens the error dialog',async({page})=>{
   await mount(page,{withDock:true,failStart:true});
-  await expect(page.locator('#ergonomics-availability')).toContainText('Could not connect to desktop reminders. Reopen this tool to try again.');
+  await expect(page.locator('#ergonomics-availability')).toContainText('Could not connect to desktop reminders. Reopen Settings to try again.');
   await expect(page.locator('#ergonomics-availability')).not.toContainText('secret');
   await expect(page.locator('#ok-error-dialog[open]')).toHaveCount(0);
   expect(await page.evaluate(()=>window.calls.map(call=>call.command))).toEqual(['ergonomics_get_state']);
+});
+
+test('the status line names the next reminders; Pause offers 1 hour, until tomorrow and until turned back on',async({page})=>{
+  await mount(page);
+  await page.evaluate(()=>{const s=window.testState;s.settings.eyes.enabled=s.settings.breaks.enabled=s.settings.water.enabled=true;s.nextDue=[{kind:'break',seconds:2040},{kind:'eyes',seconds:700},{kind:'water',seconds:2460}];window.nativeEvent({payload:structuredClone(s)});});
+  await expect(page.locator('#ergonomics-now-text')).toHaveText('On · Eye rest in 12 min · Break in 34 min · Water in 41 min');
+  await expect(page.locator('#ergonomics-now-dot')).toHaveClass(/\bon\b/);
+  const pause = page.locator('#ergonomics-pause');
+  const menu = page.getByRole('menu',{name:'Pause reminders'});
+  await expect(menu).toBeHidden();
+  await pause.click();
+  await expect(menu).toBeVisible();
+  await expect(pause).toHaveAttribute('aria-expanded','true');
+  expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['For 1 hour','Until tomorrow','Until I turn it back on']);
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(pause).toBeFocused();
+  // For 1 hour: the native global pause.
+  await pause.click();
+  await menu.getByRole('menuitem',{name:'For 1 hour'}).click();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'',action:'pause'}});
+  await expect(page.locator('#ergonomics-now-text')).toHaveText('Paused · back in 1 hour');
+  await expect(pause).toBeHidden();
+  await page.getByRole('button',{name:'Resume'}).click();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'',action:'resume'}});
+  // Until I turn it back on: the saved switch Quick controls also uses.
+  await pause.click();
+  await menu.getByRole('menuitem',{name:'Until I turn it back on'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.quickControlsPaused)).toBe(true);
+  await expect(page.locator('#ergonomics-now-text')).toHaveText('Paused until you turn reminders back on');
+  await page.getByRole('button',{name:'Resume'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.quickControlsPaused)).toBe(false);
+  // Until tomorrow: the same switch, turned back on by itself at the end of quiet hours.
+  await pause.click();
+  await menu.getByRole('menuitem',{name:'Until tomorrow'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.quickControlsPaused)).toBe(true);
+  await expect(page.locator('#ergonomics-now-text')).toHaveText(/^Paused until 8:00 AM (today|tomorrow)$/);
+  const resumeAt = await page.evaluate(()=>Number(localStorage.getItem('officekit.ergonomics.resumeAt')));
+  expect(resumeAt).toBeGreaterThan(Date.now());
+  expect(new Date(resumeAt).getHours()).toBe(8);
+  await page.evaluate(()=>{localStorage.setItem('officekit.ergonomics.resumeAt',String(Date.now()-1000));window.nativeEvent({payload:structuredClone(window.testState)});});
+  await expect.poll(()=>page.evaluate(()=>window.testState.settings.quickControlsPaused)).toBe(false);
+  expect(await page.evaluate(()=>localStorage.getItem('officekit.ergonomics.resumeAt'))).toBeNull();
+  // Every pause save kept the rest of the settings.
+  const saves = await page.evaluate(()=>window.calls.filter(call=>call.command==='ergonomics_update_settings').map(call=>call.args.settings));
+  expect(saves.every(settings=>settings.eyes.enabled && settings.water.intervalMinutes===60)).toBe(true);
+});
+
+test('Try one now previews the first reminder that is on, or eye rest',async({page})=>{
+  await mount(page);
+  await page.getByRole('button',{name:'Try one now'}).click();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_preview',args:{kind:'eyes'}});
+  await page.evaluate(()=>{window.testState.settings.water.enabled=true;window.nativeEvent({payload:structuredClone(window.testState)});});
+  await page.getByRole('button',{name:'Try one now'}).click();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_preview',args:{kind:'water'}});
+});
+
+test('catalogue and search entries open Settings at the reminder row',async({page})=>{
+  await mount(page);
+  await page.evaluate(()=>{window.opened=[];window.officekitOpenSettings=(category,row)=>{window.opened.push([category,row]);return true;};});
+  for (const kind of ['break','eyes','water','posture','meeting']) await page.evaluate(kind=>window.OfficeKitErgonomics.open(kind),kind);
+  await page.evaluate(()=>window.OfficeKitErgonomics.open('unknown'));
+  expect(await page.evaluate(()=>window.opened)).toEqual([['ergonomics','#ergonomics-row-break'],['ergonomics','#ergonomics-row-eyes'],['ergonomics','#ergonomics-row-water'],['ergonomics','#ergonomics-row-posture'],['ergonomics','#ergonomics-row-meeting'],['ergonomics','#ergonomics-row-break']]);
+  for (const selector of await page.evaluate(()=>Object.values(window.OfficeKitErgonomics.ROWS))) await expect(page.locator(selector)).toHaveCount(1);
 });

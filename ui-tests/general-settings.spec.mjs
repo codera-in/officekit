@@ -60,6 +60,9 @@ async function mockNative(page, overrides = {}) {
         case 'crash_restart_set':
           if (state.crashRestartFails) throw 'Could not turn this on: ~/Library/LaunchAgents is not writable. Nothing was changed.';
           state.crashRestart = args.enabled; return args.enabled;
+        // Settings › Ergonomics reads and autosaves one snapshot (shape as in ergonomics.spec).
+        case 'ergonomics_get_state': return state.ergonomics ?? null;
+        case 'ergonomics_update_settings': if (!state.ergonomics) return null; state.ergonomics = { ...state.ergonomics, settings: args.settings }; return state.ergonomics;
         default: return null;
       }
     } } };
@@ -71,7 +74,7 @@ async function openSettings(page, category = 'general') {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     return route.continue({
-      url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+      url: `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}${url.pathname}${url.search}`,
       headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` },
     });
   });
@@ -465,6 +468,88 @@ test('opening Settings at a row scrolls to it, highlights it and focuses its con
   await expect(row).toHaveClass(/ok-settings-highlight/);
   await expect(page.locator('input[data-gs-tool="crash_restart"]')).toBeFocused();
   await expect(row).not.toHaveClass(/ok-settings-highlight/, { timeout: 4000 });
+});
+
+// UI item 18: Settings › Ergonomics is one autosaving page; the five reminder entries are search entries only.
+const ergonomicsState = () => {
+  const reminder = (enabled, intervalMinutes, durationSeconds) => ({ enabled, intervalMinutes, durationSeconds, snoozeMinutes: 5 });
+  return {
+    settings: { version: 1, corner: 'bottom-right', reducedMotion: false, quietHours: { enabled: true, startMinutes: 1320, endMinutes: 480 },
+      breaks: reminder(true, 50, 300), eyes: reminder(true, 20, 20), water: reminder(true, 60, 0),
+      posture: { enabled: false, dwellSeconds: 30, cooldownMinutes: 5, snoozeMinutes: 5 },
+      meetings: { enabled: false, allCalendars: true, calendarIds: [], offerRecording: false }, quickControlsPaused: false },
+    activitySupported: true, pausedRemainingSeconds: null,
+    nextDue: [{ kind: 'break', seconds: 2040 }, { kind: 'eyes', seconds: 700 }, { kind: 'water', seconds: 2460 }, { kind: 'posture', seconds: null }],
+    prompt: null, motion: { status: 'disabled', calibrated: false, relativePitchDegrees: null, relativeRollDegrees: null, stable: false }, error: null,
+    calendar: { status: 'disabled', calendars: [], selectedEvent: null, preview: false },
+  };
+};
+
+test('Settings › Ergonomics has a status line, one row per reminder and no counted buttons', async ({ page }) => {
+  await mockNative(page, { accessibility: 'granted', ergonomics: ergonomicsState() });
+  await openSettings(page, 'ergonomics');
+  const ergonomics = pane(page, 'ergonomics');
+  await expect(ergonomics.locator('#ergonomics-now-text')).toHaveText('On · Eye rest in 12 min · Break in 34 min · Water in 41 min');
+  // A change saves itself through the native settings command.
+  await ergonomics.locator('[data-setting="water.intervalMinutes"]').selectOption('90');
+  await expect.poll(() => page.evaluate(() => window.__state.ergonomics.settings.water.intervalMinutes)).toBe(90);
+  await ergonomics.locator('[data-setting="water.intervalMinutes"]').selectOption('60');
+  await expect.poll(() => page.evaluate(() => window.__state.ergonomics.settings.water.intervalMinutes)).toBe(60);
+  await expect(ergonomics.getByRole('button', { name: 'Pause ▾' })).toHaveCount(1);
+  await expect(ergonomics.getByRole('button', { name: 'Try one now' })).toBeVisible();
+  await expect(ergonomics.getByRole('button', { name: 'Save settings' })).toHaveCount(0);
+  for (const row of ['eyes', 'break', 'water', 'posture', 'meeting', 'quiet', 'corner', 'motion']) await expect(ergonomics.locator(`#ergonomics-row-${row}`)).toBeVisible();
+  expect(await countedButtons(ergonomics)).toBe(0);
+  const shots = process.env.OFFICEKIT_SHOTS_DIR;
+  if (shots) {
+    await ergonomics.locator('#ergonomics-pause').click();
+    await page.screenshot({ path: `${shots}/ergonomics-pause-menu.png` });
+    await page.keyboard.press('Escape');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+      await page.evaluate(() => { document.getElementById('app-main').scrollTop = 0; });
+      await page.screenshot({ path: `${shots}/ergonomics-${theme}-top.png` });
+      await page.evaluate(() => { const main = document.getElementById('app-main'); main.scrollTop = main.scrollHeight; });
+      await page.screenshot({ path: `${shots}/ergonomics-${theme}-bottom.png` });
+    }
+  }
+});
+
+test('each ergonomics catalogue entry opens Settings at its own row, and browsing the catalogue leaves them out', async ({ page }) => {
+  await mockNative(page, { accessibility: 'granted' });
+  await openSettings(page);
+  for (const [id, row] of [['ergonomics_break', 'break'], ['ergonomics_eyes', 'eyes'], ['ergonomics_water', 'water'], ['ergonomics_posture', 'posture'], ['meeting_countdown', 'meeting']]) {
+    await page.evaluate(() => switchTab('tools'));
+    expect(await page.evaluate(toolId => selectSearchTool(toolId), id), id).not.toBe(false);
+    await expect(pane(page, 'ergonomics')).toBeVisible();
+    await expect(page.locator(`#ergonomics-row-${row}`), id).toHaveClass(/ok-settings-highlight/);
+  }
+  // ⌘K finds a reminder by its words and Enter lands on its row.
+  await page.evaluate(() => openGlobalSearchModal());
+  await page.locator('#global-search-input').fill('drink water');
+  const results = page.locator('#search-results-list');
+  await expect(results.locator('[data-tool-id="ergonomics_water"]')).toBeVisible();
+  await results.locator('[data-tool-id="ergonomics_water"]').click();
+  await expect(page.locator('#search-modal')).toBeHidden();
+  await expect(page.locator('#ergonomics-row-water')).toHaveClass(/ok-settings-highlight/);
+  // A setting result for a reminder lands on its switch.
+  await page.evaluate(() => openGlobalSearchModal());
+  await page.locator('#global-search-input').fill('eye rest');
+  await results.locator('[data-search-setting="ergonomics.eyes"]').click();
+  await expect(page.locator('#ergonomics-row-eyes')).toHaveClass(/ok-settings-highlight/);
+  await expect(page.locator('[data-setting="eyes.enabled"]')).toBeFocused();
+  // Browsing the catalogue: no Ergonomics category and no reminder cards; searching it still finds them.
+  await page.evaluate(() => switchTab('tools'));
+  await expect(page.locator('#tool-gallery-results [data-card-tool]').first()).toBeVisible();
+  await expect(page.locator('#tool-gallery-results [data-card-tool^="ergonomics_"], #tool-gallery-results [data-card-tool="meeting_countdown"]')).toHaveCount(0);
+  expect((await page.locator('#tool-gallery-category option').allTextContents()).some(text => text.startsWith('Ergonomics'))).toBe(false);
+  await page.evaluate(() => {
+    const search = document.getElementById('tool-gallery-search');
+    search.value = 'drink water';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#tool-gallery-results [data-card-tool="ergonomics_water"]')).toBeVisible();
+  await expect(page.locator('#tool-gallery-results [data-card-tool="ergonomics_water"]')).toContainText('Mac feature · opens in Settings');
 });
 
 test('first time is decided from the saved file, and an earlier install carries over once', async ({ page }) => {

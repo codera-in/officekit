@@ -625,7 +625,8 @@ test('the category drop-down keeps its label clear of the arrow, and an on switc
 });
 
 test('every tool count on screen matches the catalogue this build offers', async ({ page }) => {
-  const total = await page.evaluate(() => allToolsCache.length);
+  // Search-only entries (the ergonomics reminders, UI item 18) are not counted as catalogue tools.
+  const total = await page.evaluate(() => officekitBrowsableTools(allToolsCache).length);
   await expect(page.locator('#catalog-capability-count')).toHaveText(String(total));
   await expect(page.locator('[data-tool-count="all"]')).toHaveText(String(total));
   await expect(page.locator('#tool-gallery-category option').first()).toHaveText(`All categories (${total})`);

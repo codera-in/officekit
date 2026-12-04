@@ -9,6 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const catalog = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const searchFetcher = html.match(/async function fetchToolSearchResults\(query = ''\) \{[\s\S]*?\n        \}/)?.[0];
+// Catalogue entries found by search but not listed when browsing (UI item 18).
+const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = [^\n]+\n\s+const officekitBrowsableTools = [^\n]+/)?.[0];
 
 test('the default app shell provides Tools, Favorites and merged Activity navigation with a real gallery', () => {
   for (const route of ['tools', 'favorites', 'activity']) {
@@ -48,14 +50,16 @@ test('the default app shell provides Tools, Favorites and merged Activity naviga
 test('category navigation selects the gallery filter; the sidebar no longer lists categories', () => {
   const openSource = html.match(/function openToolCategory\(category\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(openSource, 'category navigation action exists');
+  assert.ok(searchOnly, 'search-only catalogue entries are declared');
   assert.doesNotMatch(html, /renderSidebarCategories/);
   const context = {
-    OFFICEKIT_TOOL_DESTINATIONS: { pdf_merge: {}, system_info: {}, network_dns: {} },
+    OFFICEKIT_TOOL_DESTINATIONS: { pdf_merge: {}, system_info: {}, network_dns: {}, ergonomics_eyes: {} },
     officekitToolDestination: id => context.OFFICEKIT_TOOL_DESTINATIONS[id],
     allToolsCache: [
       { id: 'pdf_merge', category: 'PDF & Documents' },
       { id: 'system_info', category: 'System' },
       { id: 'network_dns', category: 'Network' },
+      { id: 'ergonomics_eyes', category: 'Ergonomics' },
     ],
     officekitReleaseAllowsTool: id => id !== 'network_dns',
   };
@@ -66,7 +70,9 @@ test('category navigation selects the gallery filter; the sidebar no longer list
   context.document = { getElementById: id => id === 'tool-gallery-category' ? categoryFilter : id === 'tool-gallery-search' ? search : null };
   context.switchTab = tab => effects.push(tab);
   context.renderToolGallery = () => effects.push('render');
-  vm.runInNewContext(openSource, context);
+  vm.runInNewContext(`${searchOnly}\n${openSource}`, context);
+  // The ergonomics reminders are search entries only (UI item 18), so their category is not browsable.
+  assert.equal(context.openToolCategory('Ergonomics'), false);
   assert.equal(context.openToolCategory('System'), true);
   assert.equal(categoryFilter.value, 'System');
   assert.equal(search.value, '');
@@ -290,7 +296,7 @@ test('gallery search results never replace the full catalogue used by Favorites 
       return { ok: true, json: async () => ({ tools }) };
     },
   };
-  vm.runInNewContext(`${searchFetcher}\n${loader}`, context);
+  vm.runInNewContext(`${searchOnly}\n${searchFetcher}\n${loader}`, context);
 
   await context.loadToolGallery();
   search.value = 'pdf';
@@ -317,7 +323,7 @@ test('gallery status uses singular grammar for one search result', async () => {
     document: { getElementById: id => elements.get(id) },
     officekitStartupFetch: async () => ({ ok: true, json: async () => ({ tools: [{ id: 'bank_statement' }] }) }),
   };
-  vm.runInNewContext(`${searchFetcher}\n${loader}`, context);
+  vm.runInNewContext(`${searchOnly}\n${searchFetcher}\n${loader}`, context);
   await context.loadToolGallery();
   assert.equal(status.textContent, '1 tool');
 });

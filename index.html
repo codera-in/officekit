@@ -15297,12 +15297,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             // Mac features live in Settings since 2026-12-04; their catalogue entries open the category.
             clipboard_manager: { tab: 'settings', settingsCategory: 'clipboard' },
             global_launcher: { tab: 'settings', settingsCategory: 'launcher' },
-            ergonomics_break: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'break' },
-            ergonomics_eyes: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'eyes' },
-            ergonomics_water: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'water' },
-            meeting_countdown: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'meeting' },
-            ergonomics_posture: { tab: 'settings', settingsCategory: 'ergonomics', ergonomicsKind: 'posture' }
+            // The five reminders are search entries only (UI item 18): each opens Settings › Ergonomics at its own row.
+            ergonomics_break: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-break' },
+            ergonomics_eyes: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-eyes' },
+            ergonomics_water: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-water' },
+            meeting_countdown: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-meeting' },
+            ergonomics_posture: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-posture' }
         });
+        // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
+        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture']);
+        const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
 
         function renderSearchResults(tools, local = { features: [], settings: [] }, options = {}) {
             const container = document.getElementById('search-results-list');
@@ -15416,15 +15420,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 galleryToolsCache = tools;
                 renderPersonalToolList('recents', 'tool-gallery-recent');
                 renderPersonalToolList('favorites', 'tool-gallery-favorites');
-                const categories = [...new Set(allToolsCache.map(tool => String(tool.category || 'Other')))].sort();
+                const browsable = officekitBrowsableTools(allToolsCache);
+                const categories = [...new Set(browsable.map(tool => String(tool.category || 'Other')))].sort();
                 const selected = category?.value || '';
                 const categoryCounts = new Map();
-                allToolsCache.forEach(tool => { const name = String(tool.category || 'Other'); categoryCounts.set(name, (categoryCounts.get(name) || 0) + 1); });
-                if (category) category.innerHTML = `<option value="">All categories (${allToolsCache.length})</option>` + categories.map(item => `<option value="${officekitEscapeHtml(item)}">${officekitEscapeHtml(item)} (${categoryCounts.get(item)})</option>`).join('');
+                browsable.forEach(tool => { const name = String(tool.category || 'Other'); categoryCounts.set(name, (categoryCounts.get(name) || 0) + 1); });
+                if (category) category.innerHTML = `<option value="">All categories (${browsable.length})</option>` + categories.map(item => `<option value="${officekitEscapeHtml(item)}">${officekitEscapeHtml(item)} (${categoryCounts.get(item)})</option>`).join('');
                 if (category && categories.includes(selected)) category.value = selected;
                 if (typeof officekitRefreshToolCounts === 'function') officekitRefreshToolCounts();
                 renderToolGallery();
-                officekitOutcome.show(status, { state: 'info', text: `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}` });
+                const shown = query ? tools.length : officekitBrowsableTools(tools).length;
+                officekitOutcome.show(status, { state: 'info', text: `${shown} ${shown === 1 ? 'tool' : 'tools'}` });
                 if (typeof officekitDecorateLockableControls === 'function') officekitDecorateLockableControls();
             } catch (error) {
                 if (sequence !== toolGalleryRequest) return;
@@ -15435,9 +15441,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // Every count on screen comes from the catalogue this build actually offers.
         function officekitRefreshToolCounts() {
-            const total = allToolsCache.length;
+            const browsable = officekitBrowsableTools(allToolsCache);
+            const total = browsable.length;
             const byCategory = new Map();
-            allToolsCache.forEach(tool => { const name = String(tool.category || 'Other'); byCategory.set(name, (byCategory.get(name) || 0) + 1); });
+            browsable.forEach(tool => { const name = String(tool.category || 'Other'); byCategory.set(name, (byCategory.get(name) || 0) + 1); });
             const eyebrow = document.getElementById('catalog-capability-count');
             if (eyebrow) eyebrow.textContent = String(total);
             document.querySelectorAll('[data-tool-count]').forEach(badge => {
@@ -15568,13 +15575,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!container) return;
             const category = document.getElementById('tool-gallery-category')?.value || '';
             const query = document.getElementById('tool-gallery-search')?.value.trim() || '';
-            let tools = galleryToolsCache.filter(tool => !category || tool.category === category);
+            // Browsing leaves out search-only entries (the ergonomics reminders); a search still finds them.
+            let tools = (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || tool.category === category);
             if (!tools.length && category && query && galleryToolsCache.length > 0) {
                 selectCategoryPill('');
                 return;
             }
             const countEl = document.getElementById('all-capabilities-count');
-            if (countEl) countEl.textContent = `Showing ${tools.length} of ${allToolsCache?.length || tools.length} tools`;
+            if (countEl) countEl.textContent = `Showing ${tools.length} of ${officekitBrowsableTools(allToolsCache || []).length || tools.length} tools`;
             // A search also lists matching Mac features and settings first, like ⌘K.
             const settingsSearch = globalThis.officekitSettingsSearch;
             const local = query && !category && settingsSearch ? settingsSearch.search(query) : { features: [], settings: [] };
@@ -15604,7 +15612,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function openToolCategory(category) {
-            if (typeof category !== 'string' || !allToolsCache.some(tool => tool.category === category && officekitToolDestination(tool.id))) return false;
+            if (typeof category !== 'string' || !officekitBrowsableTools(allToolsCache).some(tool => tool.category === category && officekitToolDestination(tool.id))) return false;
             const search = document.getElementById('tool-gallery-search');
             const filter = document.getElementById('tool-gallery-category');
             if (!search || !filter) return false;
@@ -15680,9 +15688,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (recentResult && !recentResult.ok) showRecordStoreError(recentResult.code);
             closeGlobalSearchModal();
             switchTab(destination.tab, true);
-            if (destination.settingsCategory) window.officekitSettings?.show(destination.settingsCategory);
+            if (destination.settingsRow) window.officekitOpenSettings?.(destination.settingsCategory, destination.settingsRow);
+            else if (destination.settingsCategory) window.officekitSettings?.show(destination.settingsCategory);
             if (destination.audioView) setAudioToolView(destination.audioView);
-            if (destination.ergonomicsKind) window.OfficeKitErgonomics?.open(destination.ergonomicsKind);
             if (destination.calculator) switchCalc(destination.calculator);
             if (destination.converterMode) setConverterMode(destination.converterMode);
             else if (destination.tab === 'converter') setConverterMode('convert');
