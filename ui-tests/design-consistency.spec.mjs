@@ -83,6 +83,11 @@ test('every available screen shares control sizing and primary action color', as
             .filter(visible)
             // In-text links styled as links (`.ok-text-link`) are not buttons by the design system's count.
             .filter(element => !element.matches('.ok-text-link'))
+            // The System overview's CPU / Memory / Energy sort tabs are one compact segmented control (UI item 12,
+            // approved mock): segmented options are not counted as buttons (AGENTS.md "Button Limit").
+            .filter(element => !element.matches('.ok-sysov-seg .ok-segment'))
+            // So is its per-row Quit action: a hover-revealed row action in a 26px list row (UI items 10 and 12).
+            .filter(element => !element.matches('.ok-sysov-table .ok-sysov-quit'))
             .map(element => ({
               id: element.id,
               // Bottom-bar buttons keep the bar's fixed 40px at every width.

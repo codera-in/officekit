@@ -14,7 +14,7 @@
 .ok-color-swatch i { position: absolute; inset: 0; }
 .ok-color-swatch span { position: absolute; bottom: 8px; left: 10px; color: #fff; font: 600 12px ui-monospace, Menlo, monospace; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
 .ok-color-tools { display: flex; gap: 6px; margin-top: 8px; }
-.ok-app .ok-color-tool { flex: 1; min-height: 0; height: auto; padding: 6px 10px; border: 1px solid var(--ok-line); border-radius: 8px; background: var(--ok-surface); color: var(--ok-text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ok-app .ok-color-tool { flex: 1; min-height: var(--ok-control-height, 40px); height: var(--ok-control-height, 40px); padding: 0 10px; border: 1px solid var(--ok-line); border-radius: 8px; background: var(--ok-surface); color: var(--ok-text); font-size: 12px; font-weight: 600; cursor: pointer; }
 .ok-app .ok-color-tool:hover { background: color-mix(in srgb, var(--ok-text) 6%, var(--ok-surface)); }
 .ok-color-tool[hidden] { display: none; }
 .ok-color-panel-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -26,7 +26,6 @@
 .ok-app .ok-color-chip { width: 22px; min-width: 0; height: 22px; min-height: 0; padding: 0; border: 1px solid var(--ok-line); border-radius: 6px; background: var(--chip); cursor: pointer; }
 .ok-color-recent-empty { color: var(--ok-muted); font-size: 11.5px; }
 .ok-color-input-wrap { display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--ok-accent); border-radius: 9px; background: var(--ok-surface); }
-.ok-color-input-wrap:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok-accent) 25%, transparent); }
 .ok-color-input-wrap input { flex: 1; min-width: 0; padding: 10px 0; border: 0; outline: 0; background: transparent; color: var(--ok-text); font: 15px ui-monospace, Menlo, monospace; }
 .ok-color-input-wrap:has(input[aria-invalid="true"]) { border-color: var(--ok-error); }
 .ok-color-detect { flex: none; color: var(--ok-success); font-size: 11px; }
@@ -46,7 +45,6 @@
 .ok-color-c [data-pass="false"] { background: #fee2e2; color: #991b1b; }
 /* Unit Converter in one field (same 2026-12-04 approval): the detected unit and every related unit, Copy on each row. */
 .ok-units-input { display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--ok-accent); border-radius: 9px; background: var(--ok-surface); }
-.ok-units-input:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok-accent) 25%, transparent); }
 .ok-units-input:has(input[aria-invalid="true"]) { border-color: var(--ok-error); }
 .ok-units-input input { flex: 1; min-width: 0; padding: 10px 0; border: 0; outline: 0; background: transparent; color: var(--ok-text); font: 15px ui-monospace, Menlo, monospace; }
 .ok-units-detect { flex: none; color: var(--ok-success); font-size: 11px; }
