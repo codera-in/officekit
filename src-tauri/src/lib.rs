@@ -329,6 +329,7 @@ mod quick_pause;
 mod raw_audio;
 mod speech_coach;
 mod speech_model;
+mod storage_auto;
 mod support_ticket;
 mod system_hardware;
 mod system_sensors;
@@ -6268,6 +6269,19 @@ pub fn run() {
                 capture_dev_unlock || license_gate::require_paid(&capture_gate, unix_now()).is_ok()
             }),
         );
+        // The weekly storage check runs here in the menu-bar process, so the window need not be open.
+        let storage_gate = app.state::<LicenseGate>().inner().clone();
+        storage_auto::start(
+            app.handle(),
+            storage_auto::Sidecar {
+                address,
+                api_token: api_token.clone(),
+                native_token: native_token.clone(),
+            },
+            Box::new(move || {
+                capture_dev_unlock || license_gate::require_paid(&storage_gate, unix_now()).is_ok()
+            }),
+        );
         app.manage(workspace_native::NativeGrantToken(native_token));
         app.manage(BackendProcess(Mutex::new(Some(child))));
         if let Err(error) = workspace_native::install_tray(app.handle()) {
@@ -6383,6 +6397,14 @@ pub fn run() {
                 workspace_native::trash_record_forget,
                 workspace_native::trash_restore_reveal,
                 workspace_native::storage_permissions_open,
+                workspace_native::storage_scan_folder,
+                workspace_native::storage_reveal,
+                storage_auto::storage_settings_get,
+                storage_auto::storage_settings_set,
+                storage_auto::storage_skip_folder_add,
+                storage_auto::storage_auto_status,
+                storage_auto::storage_auto_badge_clear,
+                storage_auto::storage_trash_empty,
                 workspace_native::file_output_choose,
                 workspace_native::result_copy_text,
                 workspace_native::result_save,
@@ -6536,6 +6558,14 @@ pub fn run() {
                 workspace_native::trash_record_forget,
                 workspace_native::trash_restore_reveal,
                 workspace_native::storage_permissions_open,
+                workspace_native::storage_scan_folder,
+                workspace_native::storage_reveal,
+                storage_auto::storage_settings_get,
+                storage_auto::storage_settings_set,
+                storage_auto::storage_skip_folder_add,
+                storage_auto::storage_auto_status,
+                storage_auto::storage_auto_badge_clear,
+                storage_auto::storage_trash_empty,
                 workspace_native::file_output_choose,
                 workspace_native::result_copy_text,
                 workspace_native::result_save,

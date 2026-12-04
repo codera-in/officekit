@@ -57,11 +57,6 @@
       !officekitDirectFilesState.report;
     const hideDirect = !!result && !archiveListing && (typeof officekitDirectFilesState === 'undefined' || officekitDirectFilesState.action !== 'rename');
     if (direct && direct.classList.contains('ok-tool-actions-suppressed') !== hideDirect) direct.classList.toggle('ok-tool-actions-suppressed', hideDirect);
-    const storageResult = active?.querySelector('#storage-candidates:not([hidden]),#storage-footer:not([hidden])');
-    const storageRun = active?.querySelector('#storage-run');
-    if (storageRun && storageRun.classList.contains('ok-tool-actions-suppressed') !== !!storageResult) {
-      storageRun.classList.toggle('ok-tool-actions-suppressed', !!storageResult);
-    }
     if (active && !browsing.has(active.id)) {
       const roots = [...active.querySelectorAll(groups)].filter(logicalVisible).filter(appliesToActiveTool).filter(root => !root.matches('.officekit-result-actions--inline'));
       for (const root of roots) if (!roots.some(other => other !== root && other.contains(root))) wanted.add(root);

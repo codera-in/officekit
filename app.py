@@ -94,8 +94,9 @@ from officekit.engines.engine_media_preset_zones import MediaPresetZoneStore
 from officekit.engines.engine_media_operation_defaults import MediaOperationDefaultsStore
 from officekit.engines.engine_media_pipeline_triggers import MediaPipelineTriggerStore
 from officekit.engines.engine_storage_cleaner import (
-    storage_cleaner, ScanRequest, PlanRequest, EmptyRequest,
+    storage_cleaner, ScanRequest, PlanRequest, EmptyRequest, RevealRequest, LastCopyError,
     StorageStatus, StoragePlan, StorageExecution, StorageCancellation, StorageExecutionProgress, StorageExecutionStop,
+    StorageSummary, StorageReveal,
 )
 from officekit.engines.engine_workspace_exports import WorkspaceExportLimitError, render_folder_comparison_csv
 from officekit.engines.engine_similar_images import SimilarImageDependencyError, SimilarImageEngine
@@ -225,7 +226,8 @@ app.add_middleware(
         "/api/media-preset-zones": 16 * 1024,
         "/api/media-preset-zones/*": 16 * 1024,
         "/api/media-jobs/*/cancellations": 1024,
-        "/api/storage-scans": 1024,
+        "/api/storage-scans": 160 * 1024,
+        "/api/storage-scans/*/reveals": 1024,
         "/api/storage-cleanup-plans": 32 * 1024,
         "/api/storage-cleanup-plans/*/execution": 1024,
         "/api/trash-restore-grants": 8 * 1024,
@@ -3032,10 +3034,49 @@ def create_storage_scan(body: ScanRequest, request: Request):
         raise direct_file_error(error) from None
 
 
+@app.get('/api/storage-scans/latest', response_model=StorageStatus)
+def get_latest_storage_scan():
+    """The check in progress, or the last finished one, so the page opens on a result. 404 before the first check."""
+    try:
+        return storage_cleaner.latest()
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
 @app.get('/api/storage-scans/{scan_id}', response_model=StorageStatus)
 def get_storage_scan(scan_id: str):
     try:
         return storage_cleaner.status(scan_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
+@app.get('/api/storage-scans/{scan_id}/summary', response_model=StorageSummary)
+def get_storage_scan_summary(scan_id: str):
+    """Amounts only, for the menu-bar check's notification rules. Never names or paths."""
+    try:
+        return storage_cleaner.summary(scan_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
+@app.post('/api/storage-scans/{scan_id}/reveals', response_model=StorageReveal)
+def reveal_storage_candidate(scan_id: str, body: RevealRequest, request: Request):
+    """Native shell only: the location of an item this scan found, for Show in Finder."""
+    try:
+        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get('X-OfficeKit-Native-Grant', ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise direct_file_error(error) from None
+
+
+@app.get('/api/storage-scans/{scan_id}/thumbnails/{candidate_id}')
+def get_storage_photo_thumbnail(scan_id: str, candidate_id: str):
+    """A small JPEG preview of one similar photo this scan found."""
+    try:
+        return Response(storage_cleaner.thumbnail(scan_id, candidate_id), media_type='image/jpeg',
+                        headers={'Cache-Control': 'private, max-age=300'})
+    except ImportError:
+        raise HTTPException(status_code=503, detail='Photo previews are unavailable.') from None
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3054,6 +3095,8 @@ def create_storage_cleanup_plan(body: PlanRequest):
         result = storage_cleaner.plan(body)
         return JSONResponse(StoragePlan.model_validate(result).model_dump(), status_code=201,
                             headers={'Location': f"/api/storage-cleanup-plans/{result['id']}"})
+    except LastCopyError:
+        raise HTTPException(status_code=409, detail='Keep at least one copy of every file.') from None
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 

@@ -12,36 +12,6 @@ test.beforeEach(async ({page})=>{
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 });
 
-test('file result actions remain above the app footer while the workspace scrolls',async({page},testInfo)=>{
-  await page.evaluate(()=>{
-    selectSearchTool('dup_finder');
-    officekitDirectFilesState.selections=[{id:crypto.randomUUID(),displayNames:['Downloads'],mode:'folder',access:'read'}];
-    document.getElementById('direct-duplicate-mode').value='folders';
-    officekitDirectUpdateSelection();
-    officekitRenderDirectReport({match_kind:'folders',complete:false,skipped_links:3,skipped_entries:3,
-      groups:Array.from({length:30},(_,index)=>({size_bytes:1024,entries:[0,1].map(copy=>({id:crypto.randomUUID(),
-        name:`Project-${index}${copy?' backup':''}`,full_path:`/fixture/Downloads/Project-${index}${copy?' backup':''}`,
-        modified_at:'2026-10-16T10:00:00Z',file_count:2}))}))},crypto.randomUUID());
-  });
-  const bar=page.locator('#officekit-tool-actions');
-  await expect(bar).toBeVisible();
-  await expect(page.getByRole('button',{name:'Download',exact:true})).toBeVisible();
-  const measure=()=>page.getByRole('button',{name:'Download',exact:true}).boundingBox();
-  const before=await measure();
-  await page.locator('#app-main').evaluate(main=>{main.scrollTop=main.scrollHeight;});
-  const after=await measure();
-  expect(after.y).toBe(before.y);
-  const footer=await page.locator('footer[role=contentinfo]').boundingBox();
-  expect(after.y+after.height).toBeLessThanOrEqual(footer.y);
-  await expect(page.locator('#duplicate-report-details')).toContainText('3');
-  await page.screenshot({path:testInfo.outputPath('duplicate-folder-persistent-actions.png')});
-  for(const theme of ['light','dark']){
-    await setTheme(page,theme);
-    await page.locator('#app-main').evaluate(main=>{main.scrollTop=0;});
-    await page.screenshot({path:testInfo.outputPath(`duplicate-folder-${theme}-top.png`)});
-  }
-});
-
 test('Activity monitors background work and combines recent results with saved history',async({page})=>{
   await page.evaluate(()=>window.OfficeKitActivity.start({id:'activity-fixture',title:'Find duplicates',tool:'File utilities',tab:'workspace',phase:'Comparing file contents',progress:547,total:2381,unit:'files',insights:[{label:'Extra copies',value:'18'},{label:'Potential recovery',value:'2.4 GB',detail:'empty Trash to reclaim disk space'}],cancel:()=>{window.__activityCancelled=true;},returnTo:()=>switchTab('workspace')}));
   await expect(page.locator('[data-officekit-activity-count]').first()).toHaveText('1');
@@ -59,7 +29,7 @@ test('Activity monitors background work and combines recent results with saved h
 
 test('entering a tool auto-collapses the sidebar even after it was expanded',async({page})=>{
   await page.evaluate(()=>{window.officekitSidebarPreference=false;localStorage.setItem('officekit.sidebar.collapsed','false');});
-  await page.evaluate(()=>selectSearchTool('dup_finder'));
+  await page.evaluate(()=>selectSearchTool('file_hash'));
   await expect(page.locator('#app-sidebar')).toHaveClass(/ok-collapsed/);
   await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded','false');
 });

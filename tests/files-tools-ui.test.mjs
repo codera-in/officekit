@@ -430,13 +430,10 @@ const buttonScreens = [
   // Approved v3 re-mock: Run hides after a result (3 to 2).
   { action: 'file_hash', selections: [fileA], report: { files: [{ name: 'a.txt', algorithm: 'sha256', digest: 'a'.repeat(64) }], complete: true }, after: ['Copy report', 'Download'] },
   { action: 'folder_compare', selections: [folder, { id: 'sel-2', displayNames: ['Other'], mode: 'folder', access: 'read' }], report: { only_a: [], only_b: [], changed: [], same: [], complete: true }, after: ['Copy report', 'Download'] },
-  { action: 'similar_images', selections: [folder], report: { pairs: [{ a: 'x.jpg', b: 'y.jpg', distance: 2 }], complete: true }, after: ['Copy report', 'Download'] },
   // Batch rename is a preview, so Run stays as Apply rename (not a read-only result).
   { action: 'rename', selections: [folder], report: { previewId: 'preview-1', items: [{ from: 'a.txt', to: 'b.txt' }], complete: true }, after: ['Apply rename', 'Copy report', 'Download'] },
   // Split writes files, so Run stays as the primary.
   { action: 'split_join', selections: [fileA], report: { parts: [{ name: 'part-1' }], complete: true }, after: ['Split and join files', 'Copy report', 'Download'] },
-  // Approved v3 re-mock, frame 1: Run hides, and the dock is Copy report, Download and Move selected to Trash.
-  { action: 'duplicates', selections: [{ ...fileA, access: 'read-write' }], report: duplicateReport(), after: ['Copy report', 'Download', 'Move selected to Trash'] },
 ];
 
 for (const screen of buttonScreens) {
@@ -557,78 +554,31 @@ test('file checksum result is one titled card with File / Size / Checksum, a cop
   assert.notEqual(ui.element('direct-file-status').textContent, 'Result ready.');
 });
 
-test('duplicate finder: the Open column header is empty and Download is outline beside Move to Trash (UX-14, UX-13)', async () => {
-  const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
+test('Files tools hide the folder chooser at phone width (UX-15)', () => {
+  const ui = loadFilesUi(scanResponder({ report: scanReport('file_info') }));
   ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('duplicates');
-  ui.state().selections = [{ ...fileA, access: 'read-write' }];
-  await ui.context.officekitRunDirectFiles();
-  const headers = [];
-  walk(ui.element('direct-file-results'), node => { if (node.tagName === 'TH') headers.push(node.textContent); });
-  assert.ok(headers.includes(''), 'the Open column header is empty');
-  assert.equal(headers.includes('Open'), false, 'no Open header text');
-  const download = findNode(ui.element('direct-file-results'), node => node.tagName === 'BUTTON' && node.textContent === 'Download');
-  assert.ok(download.classes.has('btn-outline') && !download.classes.has('btn-primary'), 'Download is outline in the duplicate dock');
-});
-
-test('duplicate Move to Trash opens a two-button confirmation outside the screen count (approved v3 frame 2)', async () => {
-  const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
-  ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('duplicates');
-  ui.state().selections = [{ ...fileA, access: 'read-write' }];
-  await ui.context.officekitRunDirectFiles();
-  const copy = findNode(ui.element('direct-file-results'), node => node.tagName === 'INPUT' && node.attributes['aria-label'] === 'Select Group 0/copy.jpg');
-  assert.ok(copy, 'a copy can be selected');
-  copy.checked = true;
-  copy.onchange();
-  ui.element('duplicate-trash').onclick();
-  const dialog = findNode(ui.context.document.body, node => node.tagName === 'DIALOG');
-  assert.ok(dialog, 'the confirmation opens');
-  assert.deepEqual(countedButtons(dialog).map(button => button.textContent), ['Cancel', 'Move to Trash']);
-});
-
-test('a duplicate result is cleared by the manual reset and Run returns', async () => {
-  const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
-  ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('duplicates');
-  ui.state().selections = [fileA];
-  await ui.context.officekitRunDirectFiles();
-  assert.equal(ui.element('direct-file-run').hidden, true);
-  ui.state().report = null;
-  ui.context.officekitDirectUpdateSelection();
-  assert.equal(ui.element('direct-file-run').hidden, false);
-});
-
-test('a duplicate result sets no shared status line, only the controls status (UX-16)', async () => {
-  const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
-  ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('duplicates');
-  ui.state().selections = [{ ...fileA, access: 'read-write' }];
-  await ui.context.officekitRunDirectFiles();
-  assert.equal(ui.element('direct-file-status').textContent, '', 'no "Duplicate search complete." line');
-  const controls = findNode(ui.element('direct-file-results'), node => node.id === 'duplicate-selection-status');
-  assert.equal(controls.textContent, 'No copies selected');
-});
-
-test('Files tools hide the folder chooser at phone width, and the duplicate finder hides Date modified (UX-15, UX-18)', async () => {
-  const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
-  ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('duplicates');
-  ui.state().selections = [{ ...fileA, access: 'read-write' }];
-  await ui.context.officekitRunDirectFiles();
-  assert.equal(ui.element('direct-choose-folder').classes.has('ok-phone-hide'), true, 'folder chooser is marked');
-  const dateHeader = findNode(ui.element('direct-file-results'), node => node.tagName === 'TH' && node.classes.has('ok-phone-hide'));
-  assert.ok(dateHeader, 'the Date modified header is marked');
-  assert.ok(findNode(dateHeader, node => node.attributes?.['aria-label'] === 'Sort by Date modified'), 'the marked header is Date modified');
-  assert.ok(findNode(ui.element('direct-file-results'), node => node.tagName === 'TD' && node.classes.has('ok-phone-hide')), 'Date modified cells are marked');
+  ui.context.officekitOpenDirectFileTool('file_info');
+  assert.equal(ui.element('direct-choose-folder').classes.has('ok-phone-hide'), true, 'file info hides the folder chooser at phone width');
   const css = fs.readFileSync(path.join(repoRoot, 'assets/officekit-slice-files.css'), 'utf8');
   assert.ok(css.includes('@media (max-width: 900px) { .ok-phone-hide { display: none; } }'), 'the phone rule hides the marked elements at 900px and below');
-  ui.context.officekitOpenDirectFileTool('file_info');
-  assert.equal(ui.element('direct-choose-folder').classes.has('ok-phone-hide'), true, 'file info also hides the folder chooser at phone width');
+});
+
+// UI/UX item 9: the Fast Duplicate Finder and Find Similar Images pages are removed. Their entries and old links open
+// the storage results on the matching "Your files" group.
+test('old duplicate and similar-image links open the storage results on their group', () => {
+  const ui = loadFilesUi();
+  ui.context.officekitBindDirectFiles();
+  const opened = [];
+  ui.context.officekitStorageOpen = (action, group) => opened.push([action, group]);
+  ui.context.officekitOpenDirectFileTool('duplicates');
+  ui.context.officekitOpenDirectFileTool('similar_images');
+  ui.context.officekitOpenDirectFileTool('storage');
+  assert.deepEqual(plain(opened), [['storage', 'duplicates'], ['storage', 'similar'], ['storage', null]]);
+  assert.equal(ui.state().action, 'storage');
 });
 
 // Every Files tool, by the action names the JS icon map uses.
-const FILES_TOOLS = ['rename', 'duplicates', 'storage', 'folder_compare', 'similar_images', 'file_hash', 'file_type', 'split_join', 'archive', 'file_info', 'file_compare', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'symlink_inspector'];
+const FILES_TOOLS = ['rename', 'storage', 'folder_compare', 'file_hash', 'file_type', 'split_join', 'archive', 'file_info', 'file_compare', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'symlink_inspector'];
 
 test('at phone width every Files tool keeps a chooser, and only the symlink inspector shows the folder chooser (UX-10, P-211)', () => {
   const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
@@ -638,8 +588,8 @@ test('at phone width every Files tool keeps a chooser, and only the symlink insp
     ui.context.officekitDirectUpdateSelection();
     const folderAtPhone = !ui.element('direct-choose-folder').classes.has('ok-phone-hide');
     const filesAtPhone = !ui.element('direct-choose-files').hidden;
-    // Folder-only tools (symlink inspector, similar images) have no files chooser, so the folder one stays.
-    assert.equal(folderAtPhone, ['symlink_inspector', 'similar_images'].includes(action), `${action}: folder chooser at phone width`);
+    // The folder-only symlink inspector has no files chooser, so the folder one stays.
+    assert.equal(folderAtPhone, action === 'symlink_inspector', `${action}: folder chooser at phone width`);
     assert.ok(folderAtPhone || filesAtPhone, `${action}: a chooser is visible at phone width`);
   }
 });
@@ -668,33 +618,6 @@ test('the symlink inspector offers only the folder chooser, and the other tools 
   assert.equal(ui.element('direct-choose-files').hidden, false, 'other tools keep the files chooser');
 });
 
-test('Find similar images is folder-only, lists the chosen folders with counts and blocks Run over the limit', () => {
-  const ui = loadFilesUi(scanResponder({ report: {} }));
-  ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('similar_images');
-  assert.equal(ui.element('direct-choose-files').hidden, true, 'no files chooser for a folder tool');
-  assert.equal(ui.element('direct-selection-summary').textContent, 'No folder selected.');
-  ui.state().selections = [folder];
-  ui.context.officekitDirectUpdateSelection();
-  assert.equal(ui.element('direct-selection-summary').textContent, 'Counting images…');
-  assert.equal(ui.element('direct-file-run').disabled, true, 'Run waits for the count');
-  const summary = { folders: [{ name: 'Pictures', images: 4988 }], images: 4988, skipped: 3, limit: 10000 };
-  ui.state().imageSummary = summary;
-  ui.context.officekitDirectUpdateSelection();
-  assert.equal(ui.element('direct-selection-summary').textContent, '4,988 images in 1 folder · 3 files skipped (not images)');
-  assert.equal(ui.element('direct-image-ready').textContent, 'Ready: 4,988 of 10,000 images.');
-  assert.equal(ui.element('direct-image-list').children.length, 1, 'one row per selected folder');
-  assert.equal(ui.element('direct-file-run').disabled, false);
-  ui.state().imageSummary = { ...summary, folders: [{ name: 'Pictures', images: 12310 }], images: 12310 };
-  ui.context.officekitDirectUpdateSelection();
-  assert.equal(ui.element('direct-image-ready').textContent, '2,310 over the 10,000 image limit. Choose a smaller folder.');
-  assert.equal(ui.element('direct-file-run').disabled, true, 'Run is blocked over the limit');
-  ui.state().imageSummary = { folders: [], images: 0, skipped: 2, limit: 10000 };
-  ui.context.officekitDirectUpdateSelection();
-  assert.equal(ui.element('direct-image-ready').textContent, 'No supported images in this selection.');
-  assert.equal(ui.element('direct-file-run').disabled, true);
-});
-
 test('a normal text compare shows the Text view line under the headline, too-large text does not (UX-17)', async () => {
   const ui = loadFilesUi(scanResponder({ report: scanReport('file_compare') }));
   ui.context.officekitBindDirectFiles();
@@ -708,17 +631,6 @@ test('a normal text compare shows the Text view line under the headline, too-lar
   large.state().selections = [fileA, fileB];
   await large.context.officekitRunDirectFiles();
   assert.ok(!findNode(large.element('direct-file-results'), node => node.textContent === 'Text view, 2 files, both under 2 MiB.'), 'no Text view line for too-large text');
-});
-
-test('the duplicate match-type change returns Run before the next scan', async () => {
-  const ui = loadFilesUi(scanResponder({ report: duplicateReport() }));
-  ui.context.officekitBindDirectFiles();
-  ui.context.officekitOpenDirectFileTool('duplicates');
-  ui.state().selections = [fileA];
-  await ui.context.officekitRunDirectFiles();
-  assert.equal(ui.element('direct-file-run').hidden, true);
-  ui.element('direct-duplicate-mode').onchange();
-  assert.equal(ui.element('direct-file-run').hidden, false);
 });
 
 test('Files screens use the approved mock copy for titles and descriptions', () => {

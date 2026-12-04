@@ -14,22 +14,22 @@ async function authorizeApi(page) {
 test('native select controls use daisyUI styles and retain normal selection behavior', async ({ page }) => {
   await authorizeApi(page);
   await page.goto('/');
-  await page.evaluate(() => selectSearchTool('dup_finder'));
-  const select = page.locator('#direct-duplicate-mode');
+  await page.evaluate(() => selectSearchTool('archive_manager'));
+  const select = page.locator('#direct-archive-mode');
   await expect(select).toBeVisible();
   await expect(select).toHaveClass(/\bselect\b/);
-  await select.selectOption('folders');
-  await expect(select).toHaveValue('folders');
-  await select.selectOption('files');
-  await expect(select).toHaveValue('files');
+  await select.selectOption('archive-create');
+  await expect(select).toHaveValue('archive-create');
+  await select.selectOption('archive-extract');
+  await expect(select).toHaveValue('archive-extract');
 });
 
 test('native select styling follows the active dark theme', async ({ page }) => {
   await authorizeApi(page);
   await page.goto('/');
   await setTheme(page, 'dark');
-  await page.evaluate(() => selectSearchTool('dup_finder'));
-  const select = page.locator('#direct-duplicate-mode');
+  await page.evaluate(() => selectSearchTool('archive_manager'));
+  const select = page.locator('#direct-archive-mode');
   await expect(select).toBeVisible();
   await expect(select).toHaveClass(/\bselect\b/);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

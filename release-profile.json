@@ -94,6 +94,9 @@
     ["DELETE", "/api/trash-records/*"],
     ["POST", "/api/storage-scans"],
     ["GET", "/api/storage-scans/*"],
+    ["GET", "/api/storage-scans/*/summary"],
+    ["POST", "/api/storage-scans/*/reveals"],
+    ["GET", "/api/storage-scans/*/thumbnails/*"],
     ["DELETE", "/api/storage-scans/*"],
     ["POST", "/api/storage-cleanup-plans"],
     ["POST", "/api/storage-cleanup-plans/*/execution"]

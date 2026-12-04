@@ -341,7 +341,7 @@ test('every category stays within the three-button limit, and the list groups Of
   await expect(nav).toContainText('OfficeKit');
   await expect(nav).toContainText('Mac features');
   const ids = await nav.locator('[data-settings-category]').evaluateAll(links => links.map(link => link.dataset.settingsCategory));
-  expect(ids).toEqual(['general', 'permissions', 'agents', 'clipboard', 'launcher', 'screenshots', 'dictation', 'windows', 'ergonomics']);
+  expect(ids).toEqual(['general', 'storage', 'permissions', 'agents', 'clipboard', 'launcher', 'screenshots', 'dictation', 'windows', 'ergonomics']);
   const shots = process.env.OFFICEKIT_SHOTS_DIR;
   for (const id of ids) {
     await showCategory(page, id);

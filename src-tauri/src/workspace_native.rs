@@ -1608,13 +1608,6 @@ pub async fn pdf_signing_provider_open(
     .map_err(|_| "DSC provider selection is unavailable".to_string())?
 }
 
-fn storage_scan_body(older_than_days: u32) -> Result<Value, String> {
-    if !(1..=3650).contains(&older_than_days) {
-        return Err("Choose an age between 1 and 3,650 days".into());
-    }
-    Ok(json!({"olderThanDays": older_than_days}))
-}
-
 fn storage_plan_route(plan_id: &str) -> Result<String, String> {
     let parsed =
         uuid::Uuid::parse_str(plan_id).map_err(|_| "The cleanup plan is invalid".to_string())?;
@@ -1650,15 +1643,21 @@ pub async fn storage_permissions_open() -> Result<Value, String> {
     }
 }
 
-/// Storage scope is discovered by the local service, never supplied by JavaScript.
+/// Storage scope is discovered by the local service, never supplied by JavaScript: the scope,
+/// download age and skipped folders come from the saved Settings › Storage choices.
 #[tauri::command]
 pub async fn storage_scan_start(
-    older_than_days: u32,
+    app: tauri::AppHandle,
     token: State<'_, NativeGrantToken>,
     api_token: State<'_, super::BackendApiToken>,
     backend_address: State<'_, super::BackendApiAddress>,
 ) -> Result<Value, String> {
-    let body = storage_scan_body(older_than_days)?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "Storage scan is unavailable".to_string())?;
+    let body =
+        crate::storage_auto::scan_body(&crate::storage_auto::load_settings(&dir), false, None);
     let credential = token.0.clone();
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
@@ -1667,6 +1666,91 @@ pub async fn storage_scan_start(
     })
     .await
     .map_err(|_| "Storage scan is unavailable".to_string())?
+}
+
+/// "Choose a folder…": checks one folder or drive the person picks in the native dialog.
+/// Returns None when the picker is cancelled.
+#[tauri::command]
+pub async fn storage_scan_folder(
+    app: tauri::AppHandle,
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<Option<Value>, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "Storage scan is unavailable".to_string())?;
+    let settings = crate::storage_auto::load_settings(&dir);
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_title("Choose a folder or drive to check")
+            .blocking_pick_folder()
+        else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|_| "Choose a folder on this Mac".to_string())?;
+        let folder = path.to_string_lossy().to_string();
+        if !crate::storage_auto::valid_folder(&folder) {
+            return Err("Choose a folder on this Mac".into());
+        }
+        let body = crate::storage_auto::scan_body(&settings, false, Some(&folder));
+        register(address, &credential, &api_credential, "storage-scans", body).map(Some)
+    })
+    .await
+    .map_err(|_| "Storage scan is unavailable".to_string())?
+}
+
+/// Show in Finder for an item the storage check found. The location comes from the service,
+/// which only knows items its own scan reported.
+#[tauri::command]
+pub async fn storage_reveal(
+    scan_id: String,
+    candidate_id: String,
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<(), String> {
+    validate_reveal_ids(&scan_id, &candidate_id)?;
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = register(
+            address,
+            &credential,
+            &api_credential,
+            &format!("storage-scans/{scan_id}/reveals"),
+            json!({"candidateId":candidate_id}),
+        )?;
+        let path = result["path"]
+            .as_str()
+            .ok_or("Scanned location is unavailable")?;
+        #[cfg(target_os = "macos")]
+        {
+            let status = finder_command(path)?
+                .status()
+                .map_err(|_| "Finder could not be opened")?;
+            if !status.success() {
+                return Err("Finder could not reveal this item".into());
+            }
+            Ok(())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = path;
+            Err("Show in Finder is available on macOS".into())
+        }
+    })
+    .await
+    .map_err(|_| "Finder is unavailable".to_string())?
 }
 
 /// Only a reviewed, expiring service-issued plan can authorize cleanup.
@@ -2986,13 +3070,8 @@ mod tests {
     }
     #[test]
     fn storage_native_requests_are_bounded_and_cannot_retarget_routes() {
-        assert_eq!(storage_scan_body(1).unwrap(), json!({"olderThanDays":1}));
-        assert_eq!(
-            storage_scan_body(3650).unwrap(),
-            json!({"olderThanDays":3650})
-        );
-        assert!(storage_scan_body(0).is_err());
-        assert!(storage_scan_body(3651).is_err());
+        // The scan body is built from saved settings only (storage_auto::scan_body tests).
+        assert!(validate_reveal_ids("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "../../etc").is_err());
         let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
         assert_eq!(
             storage_plan_route(id).unwrap(),

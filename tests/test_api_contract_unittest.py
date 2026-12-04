@@ -355,6 +355,7 @@ class ApiContractTests(unittest.TestCase):
             "/api/media-import-previews",
             "/api/media-jobs/*/cancellations",
             "/api/storage-scans",
+            "/api/storage-scans/*/reveals",
             "/api/storage-cleanup-plans",
             "/api/storage-cleanup-plans/*/execution",
             "/api/workspaces/*/extractions",

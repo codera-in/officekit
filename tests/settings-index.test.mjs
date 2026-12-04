@@ -56,13 +56,16 @@ test('every entry has a unique id, a known category, a label, help, keywords and
 test('settings found by id point at an element the page or its scripts define', () => {
   const index = indexJson();
   const ergonomics = fs.readFileSync(path.join(root, 'assets/officekit-ergonomics.js'), 'utf8');
+  const storageSettings = fs.readFileSync(path.join(root, 'assets/officekit-storage-settings.js'), 'utf8');
   for (const entry of index.settings) {
     const id = /^#([a-z0-9-]+)$/.exec(entry.selector)?.[1];
     if (!id) continue;
     // Settings › Ergonomics is rendered by its script; its rows are row('<name>', …) → id="ergonomics-row-<name>".
     const rowName = /^ergonomics-row-([a-z]+)$/.exec(id)?.[1];
     const rendered = id.startsWith('ergonomics-') && (ergonomics.includes(`id="${id}"`) || (!!rowName && ergonomics.includes(`row('${rowName}',`)));
-    assert.ok(html.includes(`id="${id}"`) || rendered, `${entry.id} → #${id}`);
+    // Settings › Storage rows are rendered by their script: row('storage-frequency', …) or `.id = 'storage-…'`.
+    const storage = id.startsWith('storage-') && (storageSettings.includes(`'${id}'`) || storageSettings.includes(`row('${id.replace(/-row$/, '')}'`));
+    assert.ok(html.includes(`id="${id}"`) || rendered || storage, `${entry.id} → #${id}`);
   }
 });
 

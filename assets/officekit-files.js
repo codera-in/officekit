@@ -72,6 +72,10 @@ function officekitDirectStatus(text) {
   }
 }
 function officekitOpenDirectFileTool(action) {
+  // The Fast Duplicate Finder and Find Similar Images pages are gone (UI/UX item 9): their catalogue entries and old
+  // links open the storage results on the matching "Your files" group.
+  const storageGroup = { duplicates: 'duplicates', similar_images: 'similar' }[action] || null;
+  if (storageGroup) action = 'storage';
   const trash = action === 'trash_restore';
   if (!trash && !Object.hasOwn(officekitDirectKinds, action)) return false;
   if (officekitDirectFilesState.busy) { officekitDirectStatus('Wait for this operation or cancel it before switching file tools.'); return false; }
@@ -169,7 +173,7 @@ function officekitOpenDirectFileTool(action) {
   document.getElementById('direct-file-run').textContent = action === 'rename' ? 'Preview rename' : action === 'duplicates' ? 'Find duplicates' : action === 'file_hash' ? 'Calculate checksum' : action === 'archive' ? 'Extract selected or all' : inspect ? inspect.run : title;
   document.getElementById('direct-file-results').hidden = true;
   officekitDirectStatus(''); officekitDirectUpdateSelection();
-  if (typeof officekitStorageOpen === 'function') officekitStorageOpen(action);
+  if (typeof officekitStorageOpen === 'function') officekitStorageOpen(action, storageGroup);
   return true;
 }
 

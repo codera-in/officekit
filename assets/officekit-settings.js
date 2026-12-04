@@ -7,6 +7,7 @@
   // this module only switches between them, remembers the last one and opens a category at a given row.
   const CATEGORIES = Object.freeze([
     { id: 'general', group: 'OfficeKit', label: 'General', icon: 'fa-gear', subtitle: 'Everything here stays on this Mac.' },
+    { id: 'storage', group: 'OfficeKit', label: 'Storage', icon: 'fa-hard-drive', subtitle: 'A quiet weekly check that tells you when space can be freed. Nothing is removed on its own.' },
     { id: 'permissions', group: 'OfficeKit', label: 'Permissions', icon: 'fa-shield-halved', subtitle: 'What macOS lets OfficeKit do. Read from macOS each time you open Settings.' },
     { id: 'agents', group: 'OfficeKit', label: 'AI agents', icon: 'fa-wand-magic-sparkles', subtitle: 'Files stay on this Mac; an agent sends a file path and gets a small result back.' },
     { id: 'clipboard', group: 'Mac features', label: 'Clipboard & snippets', icon: 'fa-clipboard', feature: 'clipboardHistory', subtitle: 'Everything here stays on this Mac.' },

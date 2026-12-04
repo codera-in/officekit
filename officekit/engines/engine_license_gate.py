@@ -262,6 +262,11 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/storage-scans"): None,
     ("DELETE", "/api/storage-scans/{scan_id}"): None,
     ("GET", "/api/storage-scans/{scan_id}"): None,
+    # The storage analyser opens on the last result, its summary, Show in Finder and photo thumbnails.
+    ("GET", "/api/storage-scans/latest"): None,
+    ("GET", "/api/storage-scans/{scan_id}/summary"): None,
+    ("POST", "/api/storage-scans/{scan_id}/reveals"): None,
+    ("GET", "/api/storage-scans/{scan_id}/thumbnails/{candidate_id}"): None,
     ("GET", "/api/system/check-update"): None,
     ("GET", "/api/system/info"): None,
     ("GET", "/api/system/metrics"): None,

@@ -392,23 +392,50 @@ test('the Restore screen shows the disclosure copy, and What is kept expands in 
   assert.equal(allNodes(ui.screen).some(node => node.tagName === 'BUTTON' && node.textContent === 'Restore selected'), true);
 });
 
-test('the storage review shows the boxed disclosure, and its dialog keeps exactly two buttons', async () => {
-  const ui = loadUi({ handlers: {} });
-  const candidate = { id: 'candidate-1', name: 'old.zip', path: '/Users/demo/Downloads/old.zip', category: 'downloads', sizeBytes: 20, modifiedAt: 100, createdAt: null, method: 'trash', eligible: true, reason: 'Old download', impact: 'Review personal file.' };
-  const plan = { id: 'plan-1', expiresAt: Date.now() / 1000 + 300, items: [candidate], estimatedBytes: 20, impact: 'Move to Trash.' };
-  vm.runInContext(`officekitStorageMount(); officekitStorage.selected = new Set(['candidate-1']); officekitStorage.cleanupAllowed = true; officekitStorage.scan = 'scan-1';`, ui.context);
-  ui.context.fetch = async () => jsonResponse(plan);
-  await ui.context.officekitStorageReview();
-  const dialog = registry.get('storage-confirm');
-  assert.equal(dialog.open, true);
-  assert.deepEqual(countedButtons(dialog).map(button => button.textContent), ['Back to results', 'Confirm cleanup']);
-  const items = registry.get('storage-confirm-items');
-  assert.equal(items.textContent.includes(COPY.title), true);
-  assert.equal(items.textContent.includes(`${COPY.short} ${COPY.open}`), true);
-  const block = allNodes(items).find(node => node.classes.has('ok-trash-disclosure'));
-  assert.equal(block.classes.has('boxed'), true);
+// UI/UX item 9: there is no review dialog for a Trash move any more; the done card carries the S06 disclosure and the Restore link.
+const storageItem = (id, extra = {}) => ({ id, name: `${id}.zip`, path: `/Users/demo/Downloads/${id}.zip`, category: 'downloads', sizeBytes: 20, modifiedAt: 100, createdAt: null, method: 'trash', eligible: true, reason: 'Old download', impact: 'Review personal file.', group: 'downloads', safe: false, unit: `${id}.zip`, setId: null, keep: false, best: false, ...extra });
+async function moveSelection(items, outcome) {
+  const plans = new Map();
+  const ui = loadUi({ handlers: { storage_cleanup_apply: ({ planId }) => ({ id: planId, items: plans.get(planId).map(item => ({ id: item.id, status: outcome(item), sizeBytes: outcome(item) === 'skipped' ? 0 : item.sizeBytes, message: '' })), movedBytes: 0, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 0, reclaimedBytes: 0 }) } });
+  ui.context.window.__TAURI__ = { core: { invoke: () => Promise.resolve() } };
+  ui.context.__items = items;
+  vm.runInContext(`officekitStorageMount(); officekitStorage.report = { volumes: [{ availableBytes: 1000 }], candidates: __items }; officekitStorage.status = { state: 'ready', checkedAt: 1 }; officekitStorage.scan = 'scan-1'; officekitStorage.selected = new Set(__items.map(item => item.id));`, ui.context);
+  const calls = [];
+  ui.context.fetch = async (url, init) => { calls.push({ url, init }); const ids = JSON.parse(init.body).candidateIds; const planned = items.filter(item => ids.includes(item.id)); plans.set(`plan-${calls.length}`, planned); return jsonResponse({ id: `plan-${calls.length}`, expiresAt: Date.now() / 1000 + 300, items: planned, estimatedBytes: planned.reduce((sum, item) => sum + item.sizeBytes, 0), impact: 'Move to Trash.' }); };
+  await ui.context.officekitStorageMove();
+  return { ui, calls, done: registry.get('storage-body') };
+}
+
+test('a Trash move posts one plan of opaque IDs and the done card shows the disclosure and the Restore link', async () => {
+  const items = [storageItem('a'), storageItem('b')];
+  const { calls, done } = await moveSelection(items, () => 'moved');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/storage-cleanup-plans');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { scanId: 'scan-1', candidateIds: ['a', 'b'] });
+  assert.equal(done.textContent.includes('40 B moved to Trash'), true);
+  assert.equal(done.textContent.includes('Free space now: 1 KB → 1 KB after emptying.'), true);
+  const block = allNodes(done).find(node => node.classes.has('ok-trash-disclosure'));
+  assert.equal(block.textContent.includes(COPY.short), true);
   linkNamed(block, 'What is kept').onclick();
   assert.equal(allNodes(block).find(node => node.classes.has('ok-trash-kept')).textContent, COPY.kept);
+  assert.notEqual(linkNamed(done, 'Put items back (Restore from Trash)'), null, 'Restore is a link, not a button');
+  assert.deepEqual(countedButtons(done).map(button => button.textContent), [], 'the done card adds no counted buttons');
+  assert.equal(registry.get('storage-primary').textContent, 'Empty Trash…');
+});
+
+test('a permanent tool-cache clear says so on its row and shows no Trash disclosure', async () => {
+  const items = [storageItem('npm', { method: 'tool', group: 'package-caches', safe: true, category: 'developer', unit: 'npm' })];
+  const { done } = await moveSelection(items, () => 'cleaned');
+  assert.equal(allNodes(done).some(node => node.classes.has('ok-trash-disclosure')), false);
+  assert.equal(done.textContent.includes('can’t be put back'), true);
+  assert.equal(registry.get('storage-primary').hidden, true, 'nothing went to the Trash, so there is nothing to empty');
+});
+
+test('a selection over 200 items runs as consecutive plans and skipped items are reported', async () => {
+  const items = Array.from({ length: 205 }, (_, index) => storageItem(`c${index}`));
+  const { calls, done } = await moveSelection(items, item => item.id === 'c0' ? 'skipped' : 'moved');
+  assert.deepEqual(calls.map(call => JSON.parse(call.init.body).candidateIds.length), [200, 5]);
+  assert.equal(done.textContent.includes('1 item was left where they were'), true);
 });
 
 test('the duplicate result keeps exactly three counted buttons and shows the line above the move action', async () => {
@@ -490,41 +517,6 @@ test('UX-5 / CR-4: Restore to… confirms the folder the user chose, never the p
   await cellsOf(tableRows(ui.screen)[3])[6].children.find(node => node.textContent === 'Restore to…').onclick();
   assert.deepEqual(ui.invokes[1], { command: 'trash_restore_confirm', args: { items: [{ id: 'r3', name: 'notes.txt', folder: '/Users/demo/Desktop' }], destinationGrantId: 'out-9' } });
   assert.equal(JSON.stringify(ui.invokes).includes('Chosen folder'), false);
-});
-
-async function reviewPlan(methods) {
-  const ui = loadUi({ handlers: {} });
-  const items = methods.map((method, index) => ({ id: `candidate-${index}`, name: `old-${index}.zip`, path: `/Users/demo/Downloads/old-${index}.zip`, category: 'downloads', sizeBytes: 20, modifiedAt: 100, createdAt: null, method, eligible: true, reason: 'Old download', impact: 'Review personal file.' }));
-  const plan = { id: 'plan-1', expiresAt: Date.now() / 1000 + 300, items, estimatedBytes: 20 * items.length, impact: 'Review the items.' };
-  vm.runInContext(`officekitStorageMount(); officekitStorage.selected = new Set(${JSON.stringify(items.map(item => item.id))}); officekitStorage.cleanupAllowed = true; officekitStorage.scan = 'scan-1';`, ui.context);
-  const calls = [];
-  ui.context.fetch = async (url, init) => { calls.push({ url, init }); return jsonResponse(plan); };
-  await ui.context.officekitStorageReview();
-  // QA-9: exactly one plan POST, with the selected candidate ids in order.
-  assert.equal(calls.length, 1, 'one storage-plan request');
-  assert.equal(calls[0].url, '/api/storage-cleanup-plans');
-  assert.equal(calls[0].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { scanId: 'scan-1', candidateIds: items.map(item => item.id) });
-  return registry.get('storage-confirm-items');
-}
-
-test('UX-6 / PM-1: a review whose items all move to Trash shows the boxed disclosure', async () => {
-  const items = await reviewPlan(['trash', 'trash']);
-  const block = allNodes(items).find(node => node.classes.has('ok-trash-disclosure'));
-  assert.equal(block.classes.has('boxed'), true);
-});
-
-test('UX-6 / PM-1: a mixed review shows the disclosure and still labels the permanent item', async () => {
-  const items = await reviewPlan(['trash', 'tool']);
-  assert.equal(allNodes(items).some(node => node.classes.has('ok-trash-disclosure')), true);
-  assert.equal(items.textContent.includes('Permanent cleanup — cannot be undone'), true);
-});
-
-test('UX-6 / PM-1: a permanent-only review shows no Trash disclosure', async () => {
-  const items = await reviewPlan(['tool']);
-  assert.equal(allNodes(items).some(node => node.classes.has('ok-trash-disclosure')), false);
-  assert.equal(items.textContent.includes(COPY.title), false);
-  assert.equal(items.textContent.includes('Permanent cleanup — cannot be undone'), true);
 });
 
 test('UX-9 / UX-11: the result note is shown only when a row was skipped, and promises no link the rows lack', async () => {

@@ -27,7 +27,12 @@ test('success is a toast and errors are a popup, never drawn in the bar', () => 
   assert.match(outcome, /Report issue/);
 });
 
-test('Storage report actions are inline header actions, not bar buttons', () => {
-  assert.match(read('assets/officekit-storage.js'), /toolId:'storage_analyzer',inline:true/);
-  assert.match(dock, /officekit-result-actions--inline/);
+test('Storage has one bar button; Check now, Review and Show in Finder are links and row actions', () => {
+  const storage = read('assets/officekit-storage.js');
+  assert.match(storage, /footer\.append\(status,primary\)/);
+  assert.match(storage, /primary\.dataset\.officekitAction='true'/);
+  assert.match(storage, /officekitStorageLink\('Check now'/);
+  assert.match(storage, /button\.dataset\.inlineAction='true'/);
+  assert.match(dock, /\.ok-storage-footer/);
+  assert.match(dock, /\[data-inline-action\]/);
 });
