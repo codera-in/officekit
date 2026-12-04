@@ -1,4 +1,4 @@
-/* Settings › Storage (UI/UX item 9) and the sidebar badge for the automatic storage check.
+/* Settings › Storage (UI/UX item 9) for the automatic storage check.
    Renders into <section id="storage-settings"> and saves every change at once (no Save button).
    The menu-bar process owns the settings file; this layer may only remove skip folders, never add paths. */
 (function (global) {
@@ -102,32 +102,8 @@
     render();
   }
 
-  /* Sidebar badge: the amount the automatic check found, until the storage page is looked at. */
-  function badge(bytes) {
-    const nav = document.querySelector('#app-sidebar nav[aria-label="Workspace"] ul'); if (!nav) return;
-    let item = document.getElementById('sidebar-storage');
-    if (!Number.isSafeInteger(bytes) || bytes <= 0) { item?.remove(); return; }
-    if (!item) {
-      item = node('li'); item.id = 'sidebar-storage';
-      const button = node('button', '', 'ok-sidebar-link btn btn-ghost'); button.type = 'button';
-      button.onclick = () => { if (typeof global.officekitStorageOpenGroup === 'function') global.officekitStorageOpenGroup(null); };
-      const icon = node('span', '', 'ok-nav-icon'); const glyph = node('i', '', 'fa-solid fa-hard-drive'); glyph.setAttribute('aria-hidden', 'true'); icon.append(glyph);
-      button.append(icon, node('span', 'Storage', 'ok-nav-label'), node('span', '', 'ok-sidebar-badge is-storage'));
-      button.title = 'Storage analyser';
-      item.append(button); nav.append(item);
-    }
-    const amount = typeof global.officekitStorageBytes === 'function' ? global.officekitStorageBytes(bytes) : `${(bytes / 1e9).toFixed(1)} GB`;
-    item.querySelector('.ok-sidebar-badge').textContent = amount;
-    item.querySelector('button').setAttribute('aria-label', `Storage analyser, ${amount} can be freed safely`);
-  }
-  async function startBadge() {
-    const call = invoke(); if (!call) return;
-    try { const status = await call('storage_auto_status'); badge(status?.badgeBytes ?? null); } catch {}
-    try { await global.__TAURI__?.event?.listen?.('storage-badge', ({ payload }) => badge(payload?.badgeBytes ?? null)); } catch {}
-  }
-
-  global.officekitStorageBadge = badge;
+  // The sidebar badge for the automatic check went with the sidebar (UI item 16); the weekly notification remains.
   global.officekitStorageSettings = { load, render, normalise, choices, defaults };
-  function start() { void load(); void startBadge(); }
+  function start() { void load(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 })(window);

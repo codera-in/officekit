@@ -107,7 +107,8 @@ test('rectangle and text annotations can be drawn and exported from the editor',
   await editor.press('Escape');
   await expect.poll(() => operationCount(page)).toBe(2);
   await page.locator('#screenshot-export-button').click();
-  await expect(page.locator('#screenshot-dock-hint')).toContainText('Metadata was removed');
+  // After a save the bar reads "Saved ✓" for 2 s (UI item 8).
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('Saved ✓');
   await expect(page.locator('#screenshot-copy-button')).toBeEnabled();
 });
 
@@ -465,7 +466,7 @@ test('screenshot editor crops, blurs, masks, undoes, redoes and exports an opaqu
   expect([...jpeg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
 
   await expect(sourceFile).toHaveValue('');
-  await expect(page.locator('#screenshot-dock-hint')).toContainText('Metadata was removed');
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('Saved ✓');
 });
 
 async function openSourceImage(page) {

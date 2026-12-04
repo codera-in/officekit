@@ -154,14 +154,13 @@ test('Review expands a group in place; recent items start unticked and the butto
   await page.locator('#storage-review-package-caches').click();
   await expect(page.locator('#storage-groups-safe')).toContainText('npm clears its own cache; this can’t be put back');
   await countedButtons(page);
-  // The one button stays in the bar, above the footer, while the long result scrolls.
+  // The one button stays in the bar, at the bottom edge of the window (there is no footer), while the long result scrolls.
   const primary = page.locator('#storage-primary');
   const top = await primary.boundingBox();
   await page.locator('#app-main').evaluate(main => { main.scrollTop = main.scrollHeight; });
   const scrolled = await primary.boundingBox();
   expect(scrolled.y).toBe(top.y);
-  const footer = await page.locator('footer[role=contentinfo]').boundingBox();
-  expect(scrolled.y + scrolled.height).toBeLessThanOrEqual(footer.y);
+  expect(scrolled.y + scrolled.height).toBeLessThanOrEqual(page.viewportSize().height);
   await page.locator('#app-main').evaluate(main => { main.scrollTop = 0; });
   await shot(page, 'storage-review');
 });
@@ -304,14 +303,8 @@ test('Settings › Storage saves each change and lists folders to skip with link
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/storage-settings.png` }); }
 });
 
-test('the sidebar shows the amount found until the page is looked at', async ({ page }) => {
+test('there is no sidebar badge any more: the app has no sidebar (UI item 16)', async ({ page }) => {
   await setup(page);
-  await page.evaluate(() => window.officekitStorageBadge(31.6e9));
-  await expect(page.locator('#sidebar-storage')).toContainText('Storage');
-  await expect(page.locator('#sidebar-storage button')).toHaveAccessibleName('Storage analyser, 31.6 GB can be freed safely');
-  await expect(page.locator('#sidebar-storage .ok-sidebar-badge')).toHaveText('31.6 GB');
-  if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.locator('#app-sidebar').screenshot({ path: `${SHOTS}/storage-sidebar-badge.png` }); }
-  await page.locator('#sidebar-storage button').click();
-  await expect(page.locator('#storage-system')).toBeVisible();
-  await expect(page.locator('#sidebar-storage')).toHaveCount(0);
+  await expect(page.locator('#app-sidebar, #sidebar-storage')).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.officekitStorageBadge)).toBe('undefined');
 });

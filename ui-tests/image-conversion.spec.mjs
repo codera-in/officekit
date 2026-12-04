@@ -279,6 +279,11 @@ test('image resize sends a selected batch and downloads its ZIP while retaining 
     expect(output.subarray(-22, -18)).toEqual(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     expect(await fs.readFile(sourcePath)).toEqual(source);
 
+    // The done card sits in the page, not in the fixed-height bar, so the bar stays one row and inside the window.
+    const bar = await page.locator('#image-resize-action-dock').boundingBox();
+    expect(bar.height).toBeLessThanOrEqual(64);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(page.viewportSize().height);
+    await expect(page.locator('#image-resize-action-dock .ok-result')).toHaveCount(0);
     await page.locator('#image-resize-panel .ok-result-again__link').click();
     await expect(page.locator('#image-resize-panel .ok-result')).toBeHidden();
     await expect(page.locator('#image-resize-status')).toContainText('Your originals remain unchanged.');

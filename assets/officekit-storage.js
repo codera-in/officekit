@@ -243,7 +243,6 @@ function officekitStorageOpen(action,group=null) {
   officekitStorage.focusGroup=group;
   if(group){officekitStorage.expanded.add(group);}
   if(officekitStorageHasNative())officekitStorageNative()('storage_auto_badge_clear').catch(()=>{});
-  window.officekitStorageBadge?.(null);
   if(officekitStorage.view==='loading'&&officekitStorage.loading)return;
   if(officekitStorage.view==='checking'||officekitStorage.busy){officekitStorageRender();return;}
   if(officekitStorage.report&&['results','done'].includes(officekitStorage.view)){officekitStorageRender();officekitStorageFocus();return;}

@@ -11840,12 +11840,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitImageDone(anchor, spec) {
             const shared = window.OfficeKitResultState;
             if (!anchor || !shared) return null;
-            let host = anchor.parentElement?.querySelector(':scope > .ok-result');
-            if (!host) { host = document.createElement('div'); host.className = 'ok-result mb-3'; host.hidden = true; anchor.before(host); }
+            // The card belongs in the page, not in the fixed-height bar the status line lives in.
+            const place = anchor.closest('.ok-action-dock') || anchor;
+            let host = place.parentElement?.querySelector(':scope > .ok-result');
+            if (!host) { host = document.createElement('div'); host.className = 'ok-result mb-3'; host.hidden = true; place.before(host); }
             return shared.show(host, spec);
         }
         function officekitImageDoneClear(anchor) {
-            const host = anchor?.parentElement?.querySelector(':scope > .ok-result');
+            const place = anchor?.closest?.('.ok-action-dock') || anchor;
+            const host = place?.parentElement?.querySelector(':scope > .ok-result');
             if (host) window.OfficeKitResultState?.clear(host);
         }
         function clearImageMetadataState() {
