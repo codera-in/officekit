@@ -1626,7 +1626,8 @@ test('removed words are found by comparing the raw and smart text, ignoring case
 test('the transcript history exposes a steps view with a back link, Escape and exactly two actions', () => {
   assert.match(source, /id="dictation-history-detail"/);
   assert.match(source, /id="dictation-history-main"/);
-  assert.match(source, /event\.key === 'Escape'\) hideDictationHistoryDetail\(\)/);
+  // Esc closes the steps view and claims the key, so the tool layout's "Esc goes back to Tools" does not also fire.
+  assert.match(source, /event\.key !== 'Escape'\) return;[\s\S]{0,260}event\.preventDefault\(\); hideDictationHistoryDetail\(\)/);
   const detail = source.match(/function showDictationHistoryDetail\(id\) \{[\s\S]*?\n        }/)[0];
   assert.equal((detail.match(/copyButton\('/g) || []).length, 2, 'Copy raw and Copy final');
   assert.match(detail, /make\('a', 'dictation-history-back'/, 'Back is a link, not a button');

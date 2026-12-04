@@ -9719,7 +9719,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-history-main').hidden = false;
         }
 
-        document.addEventListener('keydown', event => { if (event.key === 'Escape') hideDictationHistoryDetail(); });
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            const detail = document.getElementById('dictation-history-detail');
+            // Closing the steps view uses the key; the tool layout's "Esc goes back to Tools" must not also fire.
+            if (detail && !detail.hidden) { event.preventDefault(); hideDictationHistoryDetail(); }
+        });
 
         const DICTATION_LOSS_RATIO = 0.7;
         const DICTATION_LOSS_MIN_WORDS = 5;
