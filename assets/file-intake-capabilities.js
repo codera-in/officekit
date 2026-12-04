@@ -46,11 +46,9 @@
   ], tables, 'Data', 'upload');
   add([
     ['zip_create', 'Create ZIP archive', 'Package the selected files into a ZIP archive.'],
-    ['file_info', 'File info', 'Review file sizes, dates, and basic attributes.'],
-    ['file_type', 'Identify file type', 'Inspect the actual type of each selected file.'],
-    ['file_hash', 'Calculate file hash', 'Calculate SHA-256 or SHA-512 fingerprints.'],
-    ['batch_rename', 'Batch rename', 'Preview a consistent naming change for selected files.'],
-    ['file_split_join', 'Split or join files', 'Split a large file or join compatible OfficeKit parts.'],
+    ['file_inspector', 'Inspect files', 'See each file’s real type, size, dates, permissions and checksums.'],
+    ['batch_rename', 'Rename files', 'Preview a consistent naming change for selected files.'],
+    ['file_split_join', 'Split or join files', 'Split a large file or join its parts again.'],
   ], allFiles, 'File utilities', 'native', 1, 30);
   add([['file_compare', 'Compare two files', 'Check whether two selected files are identical and see where they differ.']], allFiles, 'File utilities', 'compare', 2, 2);
   add([

@@ -39,6 +39,27 @@
             const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
             const SECRET_FIELD = /(?:password|passphrase|secret|token|jwt|credential|authorization|private.?key|api.?key|clipboard)/i;
             const emptyState = () => ({ version: SCHEMA_VERSION, favorites: [], recents: [], savedResults: [] });
+            // Tools that were merged into another keep working in favourites and recents: the old ID reads as the new one (UI item 19).
+            const MERGED_TOOL_IDS = Object.freeze({
+                file_hash: 'file_inspector', file_type: 'file_inspector', file_info: 'file_inspector',
+                file_age_finder: 'find_files', empty_file_finder: 'find_files', empty_folder_finder: 'find_files', symlink_inspector: 'find_files',
+                file_compare: 'folder_compare', zip_create: 'archive_manager', zip_extract: 'archive_manager', archive_inspector: 'archive_manager',
+            });
+            const mergedToolId = id => (Object.hasOwn(MERGED_TOOL_IDS, id) ? MERGED_TOOL_IDS[id] : id);
+            function migrateToolIds(state) {
+                const favorites = [...new Set(state.favorites.map(mergedToolId))];
+                const seen = new Set();
+                const recents = [];
+                for (const recent of state.recents) {
+                    const toolId = mergedToolId(recent.toolId);
+                    if (seen.has(toolId)) continue;
+                    seen.add(toolId);
+                    recents.push(toolId === recent.toolId ? recent : { ...recent, toolId });
+                }
+                const unchanged = favorites.length === state.favorites.length && recents.length === state.recents.length
+                    && favorites.every((id, index) => id === state.favorites[index]) && recents.every((item, index) => item === state.recents[index]);
+                return unchanged ? state : { ...state, favorites, recents };
+            }
 
             function safeJsonValue(value, active = new Set(), count = { value: 0 }, depth = 0) {
                 count.value += 1;
@@ -136,7 +157,7 @@
                 catch { return { ok: false, code: 'corrupt' }; }
                 const error = validateState(state);
                 if (error) return { ok: false, code: error };
-                return { ok: true, state };
+                return { ok: true, state: migrateToolIds(state) };
             }
 
             function write(state) {
@@ -151,6 +172,7 @@
 
             function toggleFavorite(toolId) {
                 if (typeof toolId !== 'string' || !TOOL_ID.test(toolId)) return { ok: false, code: 'invalid-tool-id' };
+                toolId = mergedToolId(toolId);
                 const loaded = read();
                 const failure = failRead(loaded);
                 if (failure) return failure;
@@ -186,6 +208,7 @@
 
             function recordRecent(toolId) {
                 if (typeof toolId !== 'string' || !TOOL_ID.test(toolId)) return { ok: false, code: 'invalid-tool-id' };
+                toolId = mergedToolId(toolId);
                 const loaded = read();
                 const failure = failRead(loaded);
                 if (failure) return failure;
@@ -14979,7 +15002,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             ergonomics_posture: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-posture' }
         });
         // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
-        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture']);
+        // The ten old file tools that became File inspector, Find files, Compare and ZIP & archives (UI item 19) are search entries too.
+        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector']);
         const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
 
         function renderSearchResults(tools, local = { features: [], settings: [] }, options = {}) {
@@ -16716,7 +16740,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
         function officekitReleaseAllowsTool(id) {
             return officekitReleaseProfileState === 'ready' && officekitReleaseProfile !== null &&
-                (officekitReleaseProfile.profile === 'development' || officekitReleaseProfile.tool_ids.includes(id));
+                (officekitReleaseProfile.profile === 'development' || officekitReleaseProfile.tool_ids.includes(id)
+                    // The File inspector replaces the two released checksum and file type tools, so it ships with them.
+                    || (id === 'file_inspector' && ['file_hash', 'file_type'].some(old => officekitReleaseProfile.tool_ids.includes(old))));
         }
         function officekitReleaseAllowsTab(tab) {
             if (officekitReleaseProfileState !== 'ready' || officekitReleaseProfile === null) return false;
@@ -17272,6 +17298,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <link rel="stylesheet" href="./assets/officekit-color.css">
 <script src="./assets/officekit-system-overview.js"></script>
 <script src="./assets/officekit-color.js"></script>
+<script src="./assets/officekit-file-tools.js"></script>
 <script src="./assets/officekit-files.js"></script>
 <script src="./assets/officekit-media-preview.js"></script>
 <script src="./assets/officekit-media.js"></script>

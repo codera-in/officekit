@@ -39,6 +39,8 @@ class FileOpsEngine:
                 new_base = f"{prefix}{num_str}{suffix}"
             elif pattern_type == "affix":
                 new_base = f"{prefix}{base}{suffix}"
+            elif pattern_type == "casing" and casing in ("lower", "upper"):
+                new_base = base.lower() if casing == "lower" else base.upper()
             elif pattern_type == "casing":
                 clean_words = []
                 current_word = []

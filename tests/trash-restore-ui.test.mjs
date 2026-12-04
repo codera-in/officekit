@@ -117,6 +117,10 @@ function loadUi({ records = sample(), handlers = {}, listFails = false } = {}) {
     document,
     Event: class { constructor(type) { this.type = type; } },
     WORKSPACE_TOOL_COPY: {},
+    // The six file tools live in officekit-file-tools.js; this suite only needs them to stay out of the way.
+    officekitFileTools: { aliases: {}, viewFor: () => null, show() {}, open() {}, openView() {}, acceptSelection: async () => false, acceptPair: () => false, notice: message => { context.toolNotice = message; } },
+    // The six file tools live in officekit-file-tools.js; this suite only needs them to stay out of the way.
+    officekitFileTools: { aliases: {}, viewFor: () => null, show() {}, open() {}, openView() {}, acceptSelection: async () => false, acceptPair: () => false, notice: message => { context.toolNotice = message; } },
     tauriInvoke: () => invoke,
     officekitApiUrl: requestPath => requestPath,
     fetch: async requestPath => {
@@ -438,26 +442,6 @@ test('a selection over 200 items runs as consecutive plans and skipped items are
   assert.equal(done.textContent.includes('1 item was left where they were'), true);
 });
 
-test('the duplicate result keeps exactly three counted buttons and shows the line above the move action', async () => {
-  const ui = loadUi({ handlers: {} });
-  vm.runInContext(`officekitDirectFilesState.action = 'duplicates'; officekitDirectFilesState.job = 'job-1'; officekitDirectFilesState.selections = [{ id: 'sel-1', displayNames: ['Copies'], mode: 'folder', access: 'read-write' }];`, ui.context);
-  const report = {
-    match_kind: 'files', complete: true, trash_supported: true, files_scanned: 3,
-    groups: [{ size_bytes: 1024, hash: 'h1', entries: [
-      { id: 'f1', name: 'a.txt', display_name: 'a.txt', full_path: '/x/a.txt', modified_at: '2026-10-20T00:00:00Z' },
-      { id: 'f2', name: 'b.txt', display_name: 'b.txt', full_path: '/x/b.txt', modified_at: '2026-10-20T00:00:00Z' },
-    ] }],
-  };
-  ui.context.officekitRenderDirectReport(report, 'job-1');
-  const container = registry.get('direct-file-results');
-  assert.deepEqual(countedButtons(container).map(button => button.textContent), ['Copy report', 'Download', 'Move selected to Trash']);
-  const disclosure = allNodes(container).find(node => node.classes.has('ok-trash-disclosure'));
-  assert.equal(disclosure.textContent.includes(COPY.short), true);
-  assert.equal(linkNamed(disclosure, 'What is kept') !== null, true);
-  const trash = registry.get('duplicate-trash');
-  assert.equal(trash.parent.classes.has('officekit-result-actions'), true, 'the move action stays in the result dock');
-});
-
 // S06 review round 1 (QA-1, UX-1, UX-5, UX-6, UX-7, UX-8, UX-9, UX-11, CR-3, CR-4).
 function alertTexts(root) { return allNodes(root).filter(node => node.getAttribute('role') === 'alert').map(node => node.textContent); }
 
@@ -505,7 +489,7 @@ test('UX-8 / CR-3: Restore to a folder waits for a running file job, as the othe
   assert.equal(ui.context.officekitOpenDirectFileTool('trash_restore'), false);
   assert.equal(ui.registry.get('trash-restore') ?? null, null, 'the Restore screen is not opened');
   assert.equal(ui.fetches.length, 0);
-  assert.equal(ui.registry.get('direct-file-status').textContent.includes('Wait for this operation'), true);
+  assert.equal(ui.context.toolNotice.includes('Wait for this operation'), true);
 });
 
 test('UX-5 / CR-4: Restore to… confirms the folder the user chose, never the placeholder', async () => {

@@ -2400,3 +2400,5 @@
 | 2026-12-03 | docs/ARCHITECTURE.md | 1.2.5 → 1.2.6 | Licensing ADR: weekly check-in and 60-day offline window replace the "optional check about every 30 days" (DEVOPS-3). |
 | 2026-12-03 | docs/FIRST-MAC-RELEASE.md | 1.0.213 → 1.0.214 | Release gate 6: the reset page must answer 200 and the legacy check-in deadline must be at least 60 days after release (DEVOPS-1, ARCH-1). |
 | 2026-12-03 | docs/PITFALLS.md | 1.0.16 → 1.1.0 | Local, git-ignored log re-created in this checkout with the licence check-in review round 1 pitfalls P-280 to P-285. |
+| 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.214 → 1.0.215 | UI item 19: `file_inspector` and `find_files` added to the pending file tools. |
+| 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.154 → 1.199.155 | UI item 19: catalogue counts after the merge (115 entries, 53 pending-tool slice entries). |

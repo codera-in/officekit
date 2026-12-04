@@ -115,7 +115,7 @@ test('a file with no recognised format still offers the tools that work on any f
     const intake = page.locator('#tab-file-intake');
     await expect(intake.locator('#file-intake-files .ok-intake-file-meta')).toHaveText('FILE · 3 bytes');
     await expect(intake.locator('#file-intake-files')).toContainText('intake-no-extension');
-    for (const id of ['file_hash', 'file_type', 'zip_create', 'file_info', 'batch_rename', 'file_split_join']) {
+    for (const id of ['file_inspector', 'zip_create', 'batch_rename', 'file_split_join']) {
       await expect(intake.locator(`input[name="file-intake-tool"][value="${id}"]`)).toBeEnabled();
     }
     await expect(intake.locator('input[name="file-intake-tool"][value="pdf_merge"]')).toHaveCount(0);

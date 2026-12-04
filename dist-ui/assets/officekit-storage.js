@@ -236,7 +236,7 @@ function officekitStorageDialog(id,title,cancelText,confirmText,confirm) {
 function officekitStorageOpen(action,group=null) {
   officekitStorageMount();const active=action==='storage';
   document.getElementById('storage-system').hidden=!active;
-  document.getElementById('direct-selections').hidden=active;
+  const picker=document.getElementById('direct-selections');if(picker)picker.hidden=true;
   if(!active)return;
   document.getElementById('direct-file-title').textContent='Storage analyser & cleaner';
   document.getElementById('direct-file-description').textContent='Finds what takes up space and what can safely go. OfficeKit never deletes anything without your confirmation.';

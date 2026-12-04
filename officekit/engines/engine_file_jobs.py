@@ -1,5 +1,6 @@
 """Bounded background operations over native-authorized original files."""
 
+import dataclasses
 import hashlib
 from datetime import datetime, timezone
 import contextlib
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .engine_file_ops import FileOpsEngine
 from .engine_file_selections import MAX_ENTRIES, SelectedFile, checked_path, exclusive_rename, identity, open_parent, remove_owned_file
 from .engine_file_inspect import DEVELOPMENT_ONLY_KINDS, INSPECT_KINDS, FileAgeOptions, SubfolderOptions, compare_files, empty_files, empty_folders, file_age, file_info, symlink_links
+from .engine_file_tools import FindFilesOptions, date_taken_name, find_files, inspect_files
 from .engine_file_type import FileTypeDetector
 from .engine_similar_images import SimilarImageEngine
 from . import engine_archive_manager
@@ -34,7 +36,14 @@ MAX_RETAINED_REPORT_BYTES = 128 * 1024 ** 2
 MAX_JOBS = 64
 MAX_PENDING = 10
 PREVIEW_TTL = 300
+# A rename can be undone for the rest of the session; only the newest few are kept.
+UNDO_TTL = 8 * 3600
+MAX_UNDOS = 20
 JOB_TTL = 1800
+# Find files merges only development-only scans, so it stays development-only too.
+DEV_ONLY_KINDS = DEVELOPMENT_ONLY_KINDS | {'find-files'}
+# Part sizes stop one byte short of 4 GiB so a part can sit on a FAT32 drive.
+MAX_PART_BYTES = 4 * 1024 ** 3 - 1
 
 
 class StrictModel(BaseModel):
@@ -75,14 +84,16 @@ class SimilarOptions(StrictModel):
 
 
 class RenameOptions(StrictModel):
-    pattern_type: Literal['sequence', 'affix', 'casing', 'replace'] = 'sequence'
+    pattern_type: Literal['sequence', 'affix', 'casing', 'replace', 'date', 'extension'] = 'sequence'
     prefix: str = Field(default='', max_length=100)
     suffix: str = Field(default='', max_length=100)
     start_num: int = Field(default=1, ge=0, le=1_000_000)
     digits: int = Field(default=3, ge=1, le=12)
-    casing: Literal['kebab', 'snake', 'camel', 'title'] = 'kebab'
+    casing: Literal['kebab', 'snake', 'camel', 'title', 'lower', 'upper'] = 'kebab'
     find_text: str = Field(default='', max_length=100)
     replace_text: str = Field(default='', max_length=100)
+    date_pattern: Literal['date', 'datetime'] = 'datetime'
+    new_extension: str = Field(default='', max_length=16, pattern=r'^(\.[A-Za-z0-9]{1,15})?$')
 
 
 class ApplyOptions(StrictModel):
@@ -104,7 +115,7 @@ class DuplicateTrashOptions(StrictModel):
 
 
 class SplitOptions(StrictModel):
-    chunk_size: int = Field(default=52_428_800, ge=1024, le=1024 ** 3, alias='chunkSize')
+    chunk_size: int = Field(default=52_428_800, ge=1024, le=MAX_PART_BYTES, alias='chunkSize')
 
 
 class ArchiveCreateOptions(StrictModel):
@@ -131,7 +142,8 @@ OPTION_MODELS = {'hash': HashOptions, 'file-type': EmptyOptions, 'storage': Stor
 OPTION_MODELS['duplicate-trash'] = DuplicateTrashOptions
 OPTION_MODELS['duplicates'] = DuplicateOptions
 OPTION_MODELS.update({'file-info': SubfolderOptions, 'file-age': FileAgeOptions, 'empty-files': SubfolderOptions, 'compare-files': EmptyOptions, 'empty-folders': EmptyOptions, 'symlinks': SubfolderOptions})
-MUTATING_KINDS = {'rename-apply', 'duplicate-trash'}
+OPTION_MODELS.update({'file-inspect': SubfolderOptions, 'find-files': FindFilesOptions, 'rename-undo': ApplyOptions})
+MUTATING_KINDS = {'rename-apply', 'rename-undo', 'duplicate-trash'}
 OUTPUT_KINDS = {'split', 'join', 'archive-create', 'archive-extract'}
 OUTPUT_INSIDE_SELECTION = 'The output file is inside the selected folder. Choose another place to save it.'
 TWO_SELECTION_KINDS = frozenset({'compare-folders', 'compare-files'})
@@ -150,7 +162,7 @@ class ReleaseScopeError(PermissionError):
 
 
 class FileJobRequest(StrictModel):
-    kind: Literal['hash', 'file-type', 'storage', 'duplicates', 'duplicate-trash', 'compare-folders', 'similar-images', 'rename-preview', 'rename-apply', 'split', 'join', 'archive-create', 'archive-extract', 'file-info', 'compare-files', 'file-age', 'empty-files', 'empty-folders', 'symlinks']
+    kind: Literal['hash', 'file-type', 'storage', 'duplicates', 'duplicate-trash', 'compare-folders', 'similar-images', 'rename-preview', 'rename-apply', 'split', 'join', 'archive-create', 'archive-extract', 'file-info', 'compare-files', 'file-age', 'empty-files', 'empty-folders', 'symlinks', 'file-inspect', 'find-files', 'rename-undo']
     selection_ids: list[str] = Field(alias='selectionIds', min_length=1, max_length=2)
     options: dict = Field(default_factory=dict)
     output_grant_id: str | None = Field(default=None, alias='outputGrantId')
@@ -207,7 +219,7 @@ class FileJobStore:
     def submit(self, request):
         if not isinstance(request, FileJobRequest):
             request = FileJobRequest.model_validate(request)
-        if request.kind in DEVELOPMENT_ONLY_KINDS and self.release_profile == 'private-beta':
+        if request.kind in DEV_ONLY_KINDS and self.release_profile == 'private-beta':
             raise ReleaseScopeError('This operation is not available in the OfficeKit private beta.')
         with self.lock:
             self.jobs = {key: job for key, job in self.jobs.items() if job.state in {'queued', 'running'} or job.expires > self.clock()}
@@ -230,10 +242,12 @@ class FileJobStore:
                 known = {item.id for group in source.duplicate_groups for item in group}
                 if not selected <= known or any(all(item.id in selected for item in group) for group in source.duplicate_groups):
                     raise ValueError('Keep at least one file in every duplicate group')
-            if request.kind == 'rename-apply':
+            if request.kind in {'rename-apply', 'rename-undo'}:
                 preview = self.previews.get(request.options['preview_id'])
-                if not preview or preview['selection'] != request.selection_ids[0]:
-                    raise FileExistsError('Rename preview is stale')
+                if not preview or preview['selection'] != request.selection_ids[0] or bool(preview.get('undo')) != (request.kind == 'rename-undo'):
+                    raise FileExistsError('Rename preview is stale' if request.kind == 'rename-apply' else 'This rename can no longer be undone')
+                if preview.get('clashes'):
+                    raise FileExistsError('Fix the name clashes before renaming')
             grant = self.selections.consume_output(request.output_grant_id, request.kind) if request.output_grant_id else None
             for key in request.selection_ids:
                 self.selections.pin(key)
@@ -678,10 +692,18 @@ class FileJobStore:
         if kind == 'compare-folders':
             sides = []
             for key in job.request.selection_ids:
-                sides.append({item.name: (item.signature[2], self._digest(item, job)) for item in self._files(job, key)})
+                side = {}
+                for item in self._files(job, key):
+                    side[item.name] = (item.signature[2], self._digest(item, job), self._file_dates(item)['modified_at'])
+                sides.append(side)
             left, right = sides
-            rows = [{'name': name, 'status': 'only-left' if name not in right else 'only-right' if name not in left else 'equal' if left[name] == right[name] else 'different'} for name in sorted(left.keys() | right.keys())]
-            return {'files': rows, 'complete': True}
+
+            def describe(side, name):
+                return None if name not in side else {'size_bytes': side[name][0], 'modified_at': side[name][2]}
+
+            rows = [{'name': name, 'status': 'only-left' if name not in right else 'only-right' if name not in left else 'equal' if left[name][:2] == right[name][:2] else 'different',
+                     'left': describe(left, name), 'right': describe(right, name)} for name in sorted(left.keys() | right.keys())]
+            return {'files': rows, 'complete': True, 'counts': {status: sum(row['status'] == status for row in rows) for status in ('different', 'only-left', 'only-right', 'equal')}}
         if kind == 'similar-images':
             supported_exts = SimilarImageEngine.SUPPORTED_EXTENSIONS | SimilarImageEngine.MACOS_HEIC_EXTENSIONS
             all_files = list(self._files(job))
@@ -729,26 +751,58 @@ class FileJobStore:
             return {**SimilarImageEngine.group_hashes(hashes, options['threshold'], capture_times, lambda: self._check(job)), 'scanned_images': len(hashes), 'errors': errors, 'complete': not errors, 'method': 'dct-perceptual-hash'}
         if kind in INSPECT_KINDS:
             return self._inspect(job)
+        if kind == 'file-inspect':
+            stats = {}
+            items = self._inspect_files(job, job.request.selection_ids[0], stats, options['include_subfolders'])
+            return inspect_files(items, stats, check=lambda: self._check(job), open_file=self.selections.open_file, dates=self._file_dates)
+        if kind == 'find-files':
+            key = job.request.selection_ids[0]
+            roots = self.selections.get(key).roots
+            if any(not directory for _root, _root_id, directory in roots):
+                raise ValueError('Choose a folder to search')
+            stats = {}
+            items = self._inspect_files(job, key, stats, options['include_subfolders'])
+            result, reveal = find_files(items, stats, roots, selection_id=key, options=options, check=lambda: self._check(job),
+                                        open_file=self.selections.open_file, dates=self._file_dates)
+            job.reveal_items.update(reveal)
+            return result
         if kind == 'rename-preview':
             items = list(self._files(job))
             if not items:
                 raise ValueError('No files found in the selection.')
-            names = FileOpsEngine.generate_rename_plan([os.path.basename(item.path) for item in items], **options)
+            basenames = [os.path.basename(item.path) for item in items]
+            if options['pattern_type'] == 'date':
+                names = [date_taken_name(item, self.selections.open_file, options['date_pattern']) for item in items]
+                names = [f"{options['prefix']}{name}{options['suffix']}{os.path.splitext(base)[1]}" for name, base in zip(names, basenames)]
+            elif options['pattern_type'] == 'extension':
+                names = [os.path.splitext(base)[0] + options['new_extension'] for base in basenames]
+            else:
+                names = FileOpsEngine.generate_rename_plan(basenames, **{k: v for k, v in options.items() if k not in {'date_pattern', 'new_extension'}})
             mapping = []
+            rows = []
             destinations = set()
             sources = {item.path for item in items}
-            for item, name in zip(items, names):
-                self._safe_name(name)
+            source_ids = {item.signature[:2] for item in items}
+            for item, base, name in zip(items, basenames, names):
                 target = os.path.join(os.path.dirname(item.path), name)
                 collision = os.path.normcase(target).casefold()
-                if collision in destinations or (os.path.lexists(target) and target not in sources):
-                    raise FileExistsError('Rename would collide with existing files')
+                clash = None
+                try:
+                    self._safe_name(name)
+                except ValueError:
+                    clash = 'invalid'
+                if clash is None and collision in destinations:
+                    clash = 'duplicate'
+                elif clash is None and self._taken_by_other(target, sources, source_ids):
+                    clash = 'exists'
                 destinations.add(collision)
                 mapping.append((item, target))
+                rows.append({'id': item.id, 'oldName': item.name, 'newName': name, 'clash': clash, 'unchanged': name == base})
+            clashes = sum(row['clash'] is not None for row in rows)
             key = str(uuid.uuid4())
-            self.previews[key] = {'selection': job.request.selection_ids[0], 'mapping': mapping, 'expires': self.clock() + PREVIEW_TTL}
-            return {'previewId': key, 'files': [{'id': item.id, 'oldName': item.name, 'newName': os.path.basename(target)} for item, target in mapping], 'expiresIn': PREVIEW_TTL}
-        if kind == 'rename-apply':
+            self.previews[key] = {'selection': job.request.selection_ids[0], 'mapping': mapping, 'clashes': clashes, 'expires': self.clock() + PREVIEW_TTL}
+            return {'previewId': key, 'files': rows, 'clashes': clashes, 'expiresIn': PREVIEW_TTL}
+        if kind in {'rename-apply', 'rename-undo'}:
             return self._rename(job, options['preview_id'])
         return self._output(job, grant)
 
@@ -767,7 +821,7 @@ class FileJobStore:
         for item, target in mapping:
             with self.selections.open_file(item):
                 pass
-            if os.path.lexists(target) and target not in sources:
+            if self._taken_by_other(target, sources, {member.signature[:2] for member, _ in mapping}):
                 raise FileExistsError('Rename destination changed')
         self._begin_mutation(job)
         staged = []
@@ -796,7 +850,10 @@ class FileJobStore:
             for original, temporary, target, parent, expected in staged:
                 exclusive_rename(temporary, target, parent)
                 published.append((original, temporary, target, parent, expected))
-            return {'renamed': len(staged), 'rollback': None, 'complete': True}
+            undo_id = None
+            if staged and not preview.get('undo'):
+                undo_id = self._remember_undo(job.request.selection_ids[0], [(item, target) for item, target in mapping if item.path != target])
+            return {'renamed': len(staged), 'rollback': None, 'complete': True, 'undoId': undo_id}
         except Exception:
             rollback_complete = True
             for original, temporary, target, parent, expected in reversed(published):
@@ -836,6 +893,36 @@ class FileJobStore:
             raise
         finally:
             parents.close()
+
+    @staticmethod
+    def _taken_by_other(target, sources, source_ids):
+        """True when the name belongs to a file outside this rename. A case-only change on a case-insensitive disk finds
+        the same file under the new spelling, which is not a clash."""
+        if target in sources or not os.path.lexists(target):
+            return False
+        try:
+            return identity(os.lstat(target))[:2] not in source_ids
+        except OSError:
+            return True
+
+    def _remember_undo(self, selection_id, renamed):
+        """Keep the reverse of a finished rename so it can be undone later in this session."""
+        reverse = []
+        for item, target in renamed:
+            try:
+                signature = identity(os.lstat(target))
+            except OSError:
+                return None
+            folder = os.path.dirname(item.name)
+            name = f'{folder}/{os.path.basename(target)}' if folder else os.path.basename(target)
+            reverse.append((dataclasses.replace(item, path=target, name=name, signature=signature), item.path))
+        key = str(uuid.uuid4())
+        with self.lock:
+            undos = sorted((k for k, preview in self.previews.items() if preview.get('undo')), key=lambda k: self.previews[k]['expires'])
+            for stale in undos[:max(0, len(undos) - MAX_UNDOS + 1)]:
+                del self.previews[stale]
+            self.previews[key] = {'selection': selection_id, 'mapping': reverse, 'clashes': 0, 'undo': True, 'expires': self.clock() + UNDO_TTL}
+        return key
 
     def _copy(self, source, target, job, budget):
         total = 0
