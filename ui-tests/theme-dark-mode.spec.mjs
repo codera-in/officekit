@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { setTheme } from './theme-helper.mjs';
 
-test('the icon toggle switches light and dark, labels itself, and the menu returns to system', async ({ page }) => {
+test('the ? menu switches Light, Dark and Auto, marks the choice, and Auto follows the system', async ({ page }) => {
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url());
     return route.continue({
@@ -10,36 +10,26 @@ test('the icon toggle switches light and dark, labels itself, and the menu retur
     });
   });
   await page.goto('/');
-  const toggle = page.locator('#officekit-theme-toggle');
-  await expect(toggle).toBeVisible();
+  await expect(page.locator('#officekit-help-button')).toBeVisible();
   await page.emulateMedia({ colorScheme: 'light' });
   await setTheme(page, 'system');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(toggle).toHaveAttribute('aria-label', 'Switch to dark mode');
-  await expect(toggle.locator('.ok-theme-icon-moon')).toBeVisible();
-  await expect(toggle.locator('.ok-theme-icon-sun')).toBeHidden();
 
-  await toggle.click();
+  await setTheme(page, 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(toggle).toHaveAttribute('aria-label', 'Switch to light mode');
-  await expect(toggle.locator('.ok-theme-icon-sun')).toBeVisible();
-  await expect(toggle.locator('.ok-theme-icon-moon')).toBeHidden();
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(19, 31, 41)');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok-accent').trim())).toBe('#86c8eb');
   expect(await page.evaluate(() => localStorage.getItem('officekit.theme'))).toBe('dark');
 
-  await toggle.click();
+  await setTheme(page, 'light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(238, 243, 246)');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok-accent').trim())).toBe('#16749a');
 
-  await toggle.click({ button: 'right' });
-  await expect(page.locator('#officekit-theme-menu')).toBeVisible();
+  await setTheme(page, 'system');
+  await page.locator('#officekit-help-button').click();
+  await expect(page.locator('#officekit-help-menu [data-theme-choice="system"]')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#officekit-theme-menu')).toBeHidden();
-  await toggle.click({ button: 'right' });
-  await page.locator('#officekit-theme-system').click();
-  await expect(page.locator('#officekit-theme-system')).toHaveAttribute('aria-checked', 'true');
   expect(await page.evaluate(() => localStorage.getItem('officekit.theme'))).toBeNull();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -80,7 +70,7 @@ test('every registered tool destination opens with the dark app palette', async 
   });
   expect(failures).toEqual([]);
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(19, 31, 41)');
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#app-sidebar')).backdropFilter)).toContain('blur');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#officekit-topbar')).backdropFilter)).toContain('blur');
   expect(await page.evaluate(() => {
     const surface = document.querySelector('#app-main .bg-white');
     return surface ? getComputedStyle(surface).backgroundColor : null;

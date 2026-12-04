@@ -93,11 +93,8 @@
   const steps = [
     {
       tab: 'tools',
-      target: () => {
-        const badge = document.getElementById('officekit-privacy-badge');
-        if (badge && badge.getBoundingClientRect && badge.getBoundingClientRect().width > 0) return badge;
-        return document.getElementById('officekit-tour-trigger') || document.querySelector('.ok-header-actions');
-      },
+      // The promise is in the top bar's search box ("everything runs on this Mac") and in the ? menu.
+      target: () => document.querySelector('.ok-topbar__search') || document.getElementById('officekit-topbar'),
       badge: 'Step 1 of 7 · On-Device Privacy',
       title: 'Your files stay on this Mac',
       icon: 'fa-shield-halved text-emerald-500',
@@ -105,11 +102,7 @@
     },
     {
       tab: 'tools',
-      target: () => {
-        const search = document.getElementById('global-search-trigger');
-        if (search && search.getBoundingClientRect && search.getBoundingClientRect().width > 0) return search;
-        return document.querySelector('.ok-header-actions');
-      },
+      target: () => document.getElementById('global-search-trigger') || document.getElementById('officekit-topbar'),
       badge: 'Step 2 of 7 · Global Quick Search',
       title: 'Spotlight Quick Search (⌘K)',
       icon: 'fa-magnifying-glass text-sky-500',
@@ -132,16 +125,14 @@
       desc: 'Local-first clipboard history (⌥V) with privacy filter concealing passwords, quick 1–9 paste, full item deletion, and reusable dynamic snippet templates.',
     },
     {
-      tab: 'tools',
-      target: () => {
-        const winSnap = document.getElementById('officekit-window-snap');
-        if (winSnap && winSnap.getBoundingClientRect && winSnap.getBoundingClientRect().width > 0) return winSnap;
-        return document.querySelector('.ok-header-utilities') || document.getElementById('stt-floating-hud');
-      },
+      tab: 'settings',
+      // Window layouts live in Settings › Windows & desktops (they moved out of the top bar).
+      onEnter: () => { if (typeof window.officekitOpenSettings === 'function') window.officekitOpenSettings('windows'); },
+      target: () => document.getElementById('officekit-window-snap') || document.getElementById('tab-settings'),
       badge: 'Step 5 of 7 · Window Arrangement & HUD',
-      title: 'Floating HUD & Menu Bar Telemetry',
+      title: 'Window Layouts & Menu Bar Telemetry',
       icon: 'fa-window-restore text-indigo-500',
-      desc: 'Use the floating dictation overlay HUD that stays visible above other apps, or pin live system telemetry directly into your macOS menu bar.',
+      desc: 'Snap windows to halves and corners from Settings, Windows & desktops. The floating dictation overlay stays visible above other apps, and live system telemetry can sit in your macOS menu bar.',
     },
     {
       tab: 'workspace',
@@ -157,7 +148,7 @@
       badge: 'Step 7 of 7 · Activity Monitor',
       title: 'Live Activity Monitor',
       icon: 'fa-list-check text-sky-500',
-      desc: 'Monitor background operations (PDF exports, duplicate scans, storage indexing) with live progress and cancel controls right in the sidebar.',
+      desc: 'Monitor background operations (PDF exports, duplicate scans, storage indexing) with live progress and cancel controls from Activity in the top bar.',
     }
   ];
 
@@ -391,7 +382,7 @@
   }
 
   // While the app is locked (or still checking) a paid tab is not switched to: the guarded switchTab would
-  // open the activation modal over the tour. The step still shows and highlights its sidebar entry.
+  // open the activation modal over the tour. The step still shows and highlights its top bar entry.
   function canSwitchTo(tab) {
     if (typeof window === 'undefined' || typeof window.switchTab !== 'function') return false;
     if (typeof window.officekitLicenseDecision === 'function' && window.officekitLicenseDecision({ tab }) !== 'allow') return false;
@@ -408,6 +399,7 @@
       try {
         window.switchTab(step.tab);
       } catch (_) {}
+      try { step.onEnter?.(); } catch (_) {}
     }
 
     document.querySelectorAll('.ok-tour-highlight').forEach(el => el.classList.remove('ok-tour-highlight'));

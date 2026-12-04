@@ -36,7 +36,8 @@ test('a found update shows the banner with one counted button, and Update… ope
   await expect(page.locator('#update-badge-dot')).toBeVisible();
   await page.locator('#update-banner-open').click();
   await expect(page.getByText('OfficeKit 9.9.1 is available', { exact: true })).toBeVisible();
-  await expect(page.locator('#update-badge-dot')).toBeHidden();
+  // The dot on ? means an update is waiting; it stays until the update is installed.
+  await expect(page.locator('#update-badge-dot')).toBeVisible();
 });
 
 test('× hides the banner for that version only; a newer version brings it back', async ({ page }) => {

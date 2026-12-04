@@ -102,7 +102,8 @@ test('statement results keep long extracted text readable and expandable at desk
     dockPosition: getComputedStyle(document.querySelector('#statement-results > .officekit-result-actions')).position,
   }));
   expect(dimensions.pageWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
-  expect(dimensions.tableWidth).toBeGreaterThan(dimensions.scrollRegionWidth);
+  // Without the sidebar the work area is wider, so the table may fit exactly; it must never be narrower.
+  expect(dimensions.tableWidth).toBeGreaterThanOrEqual(dimensions.scrollRegionWidth);
   expect(dimensions.actions).toHaveLength(3);
   expect(dimensions.dockPosition).toBe('fixed');
   expect(dimensions.actions.every(action => action.left >= 0 && action.right <= dimensions.viewportWidth)).toBe(true);

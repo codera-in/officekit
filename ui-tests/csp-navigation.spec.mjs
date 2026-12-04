@@ -99,7 +99,8 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
   // `update-check-dialog` approved 2026-11-27).
   const browserDialogs = [];
   page.on('dialog', dialog => { browserDialogs.push(dialog.message()); void dialog.dismiss(); });
-  await page.locator('button[title="Check for Updates"]').click();
+  // The manual check has no bar button any more; the ? menu only offers Update to … when one is waiting.
+  await page.evaluate(() => checkAppUpdates(true));
   const updateDialog = page.locator('#update-dialog');
   await expect(updateDialog).toBeVisible();
   await expect(updateDialog).toContainText("Couldn't check for updates");
@@ -109,7 +110,7 @@ test('application scripts and left navigation work under the packaged Tauri CSP'
   expect(browserDialogs).toEqual([]);
   await expect(page.locator('#update-badge-dot')).toBeHidden();
 
-  for (const tab of ['favorites', 'activity', 'tools']) {
+  for (const tab of ['activity', 'tools']) {
     await page.locator(`[data-sidebar-tab="${tab}"]`).click();
     await expect(page.locator(`#tab-${tab}`)).toBeVisible();
     await expect(page.locator(`[data-sidebar-tab="${tab}"]`)).toHaveAttribute('aria-current', 'page');

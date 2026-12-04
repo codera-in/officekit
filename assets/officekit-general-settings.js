@@ -94,11 +94,11 @@
     return `${shortcut}<div class="ok-gs-sub">Speech model</div>${modelRow()}`;
   }
 
-  // Appearance uses the titlebar's preference (it stays there too): light, dark or follow macOS.
+  // Appearance is the same preference as the ? menu's Appearance: light, dark or follow macOS.
   function appearanceRow() {
     const current = global.document.documentElement.dataset.themePreference || 'system';
     const option = (value, label) => `<button type="button" class="ok-segment" data-gs-theme="${value}" aria-pressed="${current === value}">${label}</button>`;
-    return `<div class="ok-gs-row" data-gs-row="theme"><span class="ok-setup-copy"><strong id="gs-theme-label">Theme</strong><small>Also in the titlebar</small></span><div class="ok-segmented" role="group" aria-labelledby="gs-theme-label">${option('light', 'Light')}${option('dark', 'Dark')}${option('system', 'Follow macOS')}</div></div>`;
+    return `<div class="ok-gs-row" data-gs-row="theme"><span class="ok-setup-copy"><strong id="gs-theme-label">Theme</strong><small>Also in the ? menu</small></span><div class="ok-segmented" role="group" aria-labelledby="gs-theme-label">${option('light', 'Light')}${option('dark', 'Dark')}${option('system', 'Follow macOS')}</div></div>`;
   }
 
   function generalRows() {
@@ -111,12 +111,10 @@
     return `<div class="ok-gs-sub">Startup</div>${startup}<div class="ok-gs-sub">Appearance</div>${appearanceRow()}${finder}`;
   }
 
-  // Window layouts are configured in the Window layout menu in the header; the launcher in Settings › Launcher.
+  // Window layouts are configured in the Window layout card below, in this category; the launcher in Settings › Launcher.
   function configure(id) {
     if (id === 'windows') {
-      const menu = global.document.getElementById('officekit-window-snap');
-      // Opened after this click ends: the page closes the menu on any click outside it.
-      if (menu) setTimeout(() => { menu.open = true; menu.scrollIntoView?.({ block: 'nearest' }); }, 0);
+      global.document.getElementById('officekit-window-snap')?.scrollIntoView?.({ block: 'nearest' });
       return;
     }
     const category = { desktop: 'launcher', dictation: 'dictation' }[id];

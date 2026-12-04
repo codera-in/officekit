@@ -1,44 +1,10 @@
 /* Shared shell behavior. Tool drafts and jobs remain owned by their existing adapters. */
-function officekitSetSidebarCollapsed(collapsed, explicit = false, forceAutomatic = false) {
-  const sidebar = document.getElementById('app-sidebar');
-  if (!sidebar) return;
-  if (!explicit && !forceAutomatic && window.officekitSidebarPreference !== undefined) collapsed = window.officekitSidebarPreference;
-  sidebar.classList.toggle('ok-collapsed', collapsed);
-  const button = document.getElementById('sidebar-toggle');
-  button?.setAttribute('aria-expanded', String(!collapsed));
-  button?.setAttribute('aria-label', collapsed ? 'Expand navigation' : 'Collapse navigation');
-  const label = button?.querySelector('.ok-nav-label');
-  if (label) label.textContent = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-  if (explicit) {
-    window.officekitSidebarPreference = collapsed;
-    try { localStorage.setItem('officekit.sidebar.collapsed', String(collapsed)); } catch { /* Shell remains usable. */ }
-  }
-}
-
 function officekitInitWorkspaceUX() {
-  const sidebar = document.getElementById('app-sidebar');
-  sidebar.querySelectorAll('button:not(#sidebar-toggle)').forEach(button => {
-    const name = button.textContent.trim();
-    if (!button.getAttribute('aria-label')) button.setAttribute('aria-label', name);
-    button.title = name;
-    for (const node of [...button.childNodes]) {
-      if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-        const span = document.createElement('span'); span.className = 'ok-nav-label'; span.textContent = node.textContent; node.replaceWith(span);
-      }
-    }
-  });
-  try {
-    const value = localStorage.getItem('officekit.sidebar.collapsed');
-    if (value === 'true' || value === 'false') window.officekitSidebarPreference = value === 'true';
-  } catch { /* Defaults are not a storage prerequisite. */ }
-  officekitSetSidebarCollapsed(window.matchMedia('(max-width:760px)').matches, false);
-  document.getElementById('sidebar-toggle').addEventListener('click', () => officekitSetSidebarCollapsed(!sidebar.classList.contains('ok-collapsed'), true));
+  // Navigation is the top bar (assets/officekit-chrome.js); Alt+R and Alt+F open Tools at Recent and Favorites.
   document.addEventListener('keydown', event => {
     if (event.isComposing) return;
     const editing = event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]');
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b' && !editing) {
-      event.preventDefault(); document.getElementById('sidebar-toggle').click();
-    } else if (event.altKey && !event.metaKey && !event.ctrlKey && !editing && ['r','f'].includes(event.key.toLowerCase())) {
+    if (event.altKey && !event.metaKey && !event.ctrlKey && !editing && ['r','f'].includes(event.key.toLowerCase())) {
       event.preventDefault(); switchTab(event.key.toLowerCase() === 'r' ? 'recents' : 'favorites');
     }
   });
@@ -102,7 +68,7 @@ async function officekitBindQuickAccess() {
     else if (action === 'drawer-open') { if (event.payload?.tool === 'storage') { switchTab('workspace'); officekitOpenDirectFileTool('storage'); } }
     else if (action === 'network-check') void officekitRunMenuNetworkHealthCheck();
     else if (action === 'report-desktops') officekitReportDesktopsUnavailable(event.payload?.osVersion);
-    else if (action === 'open') switchTab('home');
+    else if (action === 'open') switchTab('tools');
     else if (action === 'settings') switchTab('settings');
     else if(action==='quit'){
       const active=window.officekitTrayRecording || typeof meetingRecordingActive!=='undefined'&&meetingRecordingActive || typeof officekitDirectFilesState!=='undefined'&&officekitDirectFilesState.busy;

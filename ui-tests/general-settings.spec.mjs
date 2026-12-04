@@ -137,7 +137,7 @@ test('each category shows its own settings: setup in General, model in Dictation
   await expect(page.locator('#settings-nav [data-settings-category="permissions"]')).toContainText('needed');
 });
 
-test('General › Appearance sets the theme, the same preference as the titlebar', async ({ page }) => {
+test('General › Appearance sets the theme, the same preference as the ? menu', async ({ page }) => {
   await mockNative(page);
   await openSettings(page);
   const theme = pane(page, 'general').locator('[data-gs-row="theme"]');
@@ -266,12 +266,12 @@ test('a Mac with Window layouts already on shows the switch on', async ({ page }
   await expect(page.locator('input[data-gs-tool="login"]')).toBeChecked();
 });
 
-test('Window layouts links to the Window layout menu, where its shortcuts are set', async ({ page }) => {
+test('Window layouts links to the Window layout card in the same pane, where its shortcuts are set', async ({ page }) => {
   await mockNative(page, { accessibility: 'granted' });
   await openSettings(page, 'windows');
   await expect(page.locator('[data-gs-configure]:visible')).toHaveCount(1);
   await page.locator('[data-gs-configure="windows"]').click();
-  await expect(page.locator('#officekit-window-snap')).toHaveAttribute('open', '');
+  await expect(page.locator('#officekit-window-snap')).toBeVisible();
 });
 
 test('a switch whose access is missing is disabled and says where to allow it', async ({ page }) => {

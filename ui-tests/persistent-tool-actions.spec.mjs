@@ -16,7 +16,7 @@ test('Activity monitors background work and combines recent results with saved h
   await page.evaluate(()=>window.OfficeKitActivity.start({id:'activity-fixture',title:'Find duplicates',tool:'File utilities',tab:'workspace',phase:'Comparing file contents',progress:547,total:2381,unit:'files',insights:[{label:'Extra copies',value:'18'},{label:'Potential recovery',value:'2.4 GB',detail:'empty Trash to reclaim disk space'}],cancel:()=>{window.__activityCancelled=true;},returnTo:()=>switchTab('workspace')}));
   await expect(page.locator('[data-officekit-activity-count]').first()).toHaveText('1');
   await page.locator('#officekit-activity-mini').getByRole('button',{name:'Continue in background'}).click();
-  await expect(page.locator('#tab-home')).toBeVisible();
+  await expect(page.locator('#tab-tools')).toBeVisible();
   await page.locator('[data-sidebar-tab="activity"]').click();
   await expect(page.locator('#tab-activity')).toBeVisible();
   await expect(page.locator('#officekit-activity-content')).toContainText('547 of 2,381 files');
@@ -25,13 +25,6 @@ test('Activity monitors background work and combines recent results with saved h
   await expect(page.locator('#officekit-activity-history')).toContainText('Recent tools');
   await page.locator('#officekit-activity-content').getByRole('button',{name:'Cancel'}).click();
   await expect.poll(()=>page.evaluate(()=>window.__activityCancelled)).toBe(true);
-});
-
-test('entering a tool auto-collapses the sidebar even after it was expanded',async({page})=>{
-  await page.evaluate(()=>{window.officekitSidebarPreference=false;localStorage.setItem('officekit.sidebar.collapsed','false');});
-  await page.evaluate(()=>selectSearchTool('file_hash'));
-  await expect(page.locator('#app-sidebar')).toHaveClass(/ok-collapsed/);
-  await expect(page.locator('#sidebar-toggle')).toHaveAttribute('aria-expanded','false');
 });
 
 test('all allowed tool routes have persistent actions and browsing screens have no empty bar',async({page},testInfo)=>{

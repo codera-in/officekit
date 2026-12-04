@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   const groups = '.ok-action-dock,.officekit-result-actions,.officekit-result-action-status,.ok-pdf-dock,.ok-storage-footer,.ok-invoice-actions,.ok-invoice-folder-actions,.ok-trash-dock,#direct-file-actions';
-  const browsing = new Set(['tab-home','tab-tools','tab-recents','tab-favorites','tab-history','tab-activity','tab-settings','tab-pricing']);
+  const browsing = new Set(['tab-tools','tab-history','tab-activity','tab-settings','tab-pricing']);
   const taskLabel = /^(?:draft email|email draft|calculate|convert|generate|create|run|find|scan|analy[sz]e|detect|inspect|compare|extract|merge|split|join|compress|remove (?:exif|metadata)|encode|decode|protect|unlock|decrypt|encrypt|capture|apply|start|stop|record|download|export|copy|paste|save result|refresh|load summary|look up|prepare model|generate notes)\b/i;
   const messageSelector = '.ok-outcome,.ok-action-dock__status,.officekit-result-action-status,#direct-file-status';
   const BAR_HEIGHT = 64, MESSAGE_HEIGHT = 36, SLOT_GAP = 8, EDGE = 16;

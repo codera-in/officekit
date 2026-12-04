@@ -32,6 +32,34 @@ function makeStore(initial = null, options = {}) {
   return { store, values };
 }
 
+test('reorderFavorites saves a new order of exactly the starred tools and rejects anything else', () => {
+  const { store } = makeStore();
+  for (const id of ['pdf_merge', 'loan_emi', 'system_info']) store.toggleFavorite(id);
+  const moved = store.reorderFavorites(['system_info', 'pdf_merge', 'loan_emi']);
+  assert.equal(moved.ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(store.read().state.favorites)), ['system_info', 'pdf_merge', 'loan_emi']);
+  for (const bad of [['pdf_merge', 'loan_emi'], ['pdf_merge', 'pdf_merge', 'loan_emi'], ['pdf_merge', 'loan_emi', 'system_info', 'extra'], ['pdf_merge', 'loan_emi', 'unstarred']]) {
+    assert.equal(store.reorderFavorites(bad).code, 'invalid-order', JSON.stringify(bad));
+  }
+  assert.equal(store.reorderFavorites('nope').code, 'invalid-tool-id');
+  assert.equal(store.reorderFavorites(['Bad Id!']).code, 'invalid-tool-id');
+  assert.deepEqual(JSON.parse(JSON.stringify(store.read().state.favorites)), ['system_info', 'pdf_merge', 'loan_emi'], 'a rejected order changes nothing');
+});
+
+test('a failed write is reported for reorder, and clearRecents forgets history only', () => {
+  const failing = makeStore(JSON.stringify({ version: 1, favorites: ['pdf_merge', 'loan_emi'], recents: [], savedResults: [] }), { failWrites: true });
+  assert.equal(failing.store.reorderFavorites(['loan_emi', 'pdf_merge']).code, 'storage-unavailable');
+  assert.equal(failing.store.clearRecents().code, 'storage-unavailable');
+  const { store } = makeStore();
+  store.toggleFavorite('pdf_merge');
+  store.recordRecent('loan_emi');
+  assert.equal(store.read().state.recents.length, 1);
+  assert.equal(store.clearRecents().ok, true);
+  const after = store.read().state;
+  assert.equal(after.recents.length, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(after.favorites)), ['pdf_merge'], 'favourites stay');
+});
+
 test('favorites use stable tool IDs and toggle without duplicate records', () => {
   const { store } = makeStore();
   const added = store.toggleFavorite('image_converter');

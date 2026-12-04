@@ -186,8 +186,10 @@ test('global appearance preference supports System, Light, and Dark before first
   assert.match(source, /root\.dataset\.themePreference = preference/);
   assert.match(source, /prefers-color-scheme: dark/);
   assert.match(source, /officekit\.theme/);
-  assert.match(source, /id="officekit-theme-toggle"[^>]*aria-label="Switch to dark mode"/);
-  assert.match(source, /id="officekit-theme-system"[^>]*>Follow macOS appearance</);
+  // Appearance is chosen in the ? menu (Light, Dark, Auto) and in Settings › General.
+  assert.match(source, /role="group" aria-label="Appearance"/);
+  assert.match(source, /data-theme-choice="system" aria-pressed="true">Auto</);
+  assert.match(source, /window\.officekitApplyThemePreference = preference =>/);
   assert.match(source, /officekit-download-dialog/);
   const css = fs.readFileSync(path.join(root, 'assets/officekit.input.css'), 'utf8');
   assert.match(css, /:root\[data-theme="dark"\] \.ok-app/);

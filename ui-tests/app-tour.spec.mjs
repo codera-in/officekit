@@ -15,28 +15,23 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 });
 
-test('Title bar cleanup: mic and activity removed, tour button added', async ({ page }) => {
-  const headerActions = page.locator('.ok-header-actions');
-  await expect(headerActions).toBeVisible();
+// The tour starts from the ? menu (it no longer has a button in the bar).
+async function startTour(page) {
+  await page.locator('#officekit-help-button').click();
+  await page.locator('#officekit-help-menu').getByRole('menuitem', { name: 'Take the tour' }).click();
+}
 
-  // Microphone button removed from title bar
-  await expect(headerActions.locator('button[data-officekit-click*="dictate"]')).toHaveCount(0);
-  
-  // Activity trigger removed from title bar
-  await expect(headerActions.locator('#officekit-activity-trigger')).toHaveCount(0);
-
-  // App Tour button is present on title bar
-  const tourBtn = headerActions.locator('#officekit-tour-trigger');
-  await expect(tourBtn).toBeVisible();
-  await expect(tourBtn).toContainText('Tour');
-  await expect(tourBtn.locator('i.fa-compass')).toBeVisible();
-
-  // The sidebar is six rows: Speech-to-Text is a starter favorite, not a menu row.
+test('Top bar: no microphone shortcut, no tour button, Activity beside Tools, the tour is in the ? menu', async ({ page }) => {
+  const bar = page.locator('#officekit-topbar');
+  await expect(bar.locator('button[data-officekit-click*="dictate"]')).toHaveCount(0);
+  await expect(page.locator('#officekit-activity-trigger')).toHaveCount(0);
+  await expect(page.locator('#officekit-tour-trigger')).toHaveCount(0);
   await expect(page.locator('[data-sidebar-tab="dictate"]')).toHaveCount(0);
-
-  const sidebarActivity = page.locator('[data-sidebar-tab="activity"]');
-  await expect(sidebarActivity).toBeVisible();
-  await expect(sidebarActivity).toContainText('Activity');
+  const activity = page.locator('[data-sidebar-tab="activity"]');
+  await expect(activity).toBeVisible();
+  await expect(activity).toHaveAccessibleName(/Activity/);
+  await page.locator('#officekit-help-button').click();
+  await expect(page.getByRole('menuitem', { name: 'Take the tour' })).toBeVisible();
 });
 
 test('Activity tab renders simplified clean empty state', async ({ page }) => {
@@ -57,8 +52,8 @@ test('Activity tab renders simplified clean empty state', async ({ page }) => {
 });
 
 test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Window HUD, Storage, and Activity', async ({ page }) => {
-  // Launch tour from title bar
-  await page.locator('#officekit-tour-trigger').click();
+  // Launch the tour from the ? menu
+  await startTour(page);
   const modal = page.locator('#officekit-tour-modal');
   await expect(modal).toBeVisible();
 
@@ -94,7 +89,10 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   // Step 5: Window Arrangement & Floating HUD
   await page.keyboard.press('ArrowRight');
   await expect(modal.locator('#officekit-tour-badge')).toContainText('Step 5 of 7');
-  await expect(modal.locator('#officekit-tour-title')).toContainText('Floating HUD & Menu Bar');
+  await expect(modal.locator('#officekit-tour-title')).toContainText('Window Layouts & Menu Bar');
+  // The step opens Settings › Windows & desktops and points at the window layout card.
+  await expect(page.locator('#tab-settings')).toBeVisible();
+  await expect(page.locator('#officekit-window-snap')).toBeVisible();
 
   // Step 6: Storage & Local Cleanup
   await page.keyboard.press('ArrowRight');
@@ -129,7 +127,7 @@ test('App Tour end-to-end walkthrough covering Privacy, STT, System Rights, Wind
   await expect(page.locator('.ok-tour-highlight')).toHaveCount(0);
 
   // Reopening tour and testing Escape key dismiss
-  await page.locator('#officekit-tour-trigger').click();
+  await startTour(page);
   await expect(modal).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(modal).toBeHidden();
@@ -160,8 +158,8 @@ test('Auto-start flow: triggers on fresh install, re-triggers on version update,
   const recordedSeen = await page.evaluate(() => localStorage.getItem('officekit.tour.seen_v1'));
   const recordedVersion = await page.evaluate(() => localStorage.getItem('officekit.tour.version'));
   expect(recordedSeen).toBe('true');
-  const footerVersion = await page.locator('#app-build-version').innerText();
-  expect(recordedVersion).toBe(footerVersion.replace('Version ', ''));
+  const menuVersion = await page.locator('#app-build-version').textContent();
+  expect(recordedVersion).toBe(menuVersion.replace('Version ', ''));
 
   // 2. Normal launch on the same version does NOT auto-start
   const sameVersionAutoStart = await page.evaluate(() => {
@@ -195,8 +193,8 @@ test('Auto-start flow: triggers on fresh install, re-triggers on version update,
   });
   expect(dontShowAutoStart).toBe(false);
 
-  // 5. Manual launch from title bar always opens tour regardless of preferences
-  await page.locator('#officekit-tour-trigger').click();
+  // 5. Manual launch from the ? menu always opens tour regardless of preferences
+  await startTour(page);
   await expect(modal).toBeVisible();
   await expect(modal.locator('#officekit-tour-dont-show')).toBeChecked();
   await page.keyboard.press('Escape');

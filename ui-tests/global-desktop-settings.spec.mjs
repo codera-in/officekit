@@ -345,7 +345,8 @@ test('skipped apps and retention validate before saving and autosave when valid'
 });
 
 async function openWindowMenu(page) {
-  await page.locator('#officekit-window-snap > summary').click();
+  // The window layout is a card in Settings › Windows & desktops (it moved out of the top bar).
+  await page.evaluate(() => officekitOpenSettings('windows'));
   await expect(page.locator('#global-windows-section')).toBeVisible();
 }
 

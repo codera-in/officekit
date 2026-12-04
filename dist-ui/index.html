@@ -161,6 +161,29 @@
                 return saved.ok ? { ok: true, favorites: saved.state.favorites } : saved;
             }
 
+            // Saves a new favourites order. It must list exactly the tools already starred, each once.
+            function reorderFavorites(order) {
+                if (!Array.isArray(order) || order.some(id => typeof id !== 'string' || !TOOL_ID.test(id))) return { ok: false, code: 'invalid-tool-id' };
+                const loaded = read();
+                const failure = failRead(loaded);
+                if (failure) return failure;
+                const same = order.length === loaded.state.favorites.length && new Set(order).size === order.length
+                    && order.every(id => loaded.state.favorites.includes(id));
+                if (!same) return { ok: false, code: 'invalid-order' };
+                const saved = write({ ...loaded.state, favorites: [...order] });
+                return saved.ok ? { ok: true, favorites: saved.state.favorites } : saved;
+            }
+
+            // "Clear history" in Activity: forgets the recent tools (favourites and saved results stay).
+            function clearRecents() {
+                const loaded = read();
+                const failure = failRead(loaded);
+                if (failure) return failure;
+                const written = write({ ...loaded.state, recents: [] });
+                if (written.ok) shareRecentsWithLauncher([]);
+                return written;
+            }
+
             function recordRecent(toolId) {
                 if (typeof toolId !== 'string' || !TOOL_ID.test(toolId)) return { ok: false, code: 'invalid-tool-id' };
                 const loaded = read();
@@ -227,7 +250,7 @@
             // Tell the launcher about recents saved in earlier sessions as soon as the store is created.
             const startup = read();
             if (startup.ok) shareRecentsWithLauncher(startup.state.recents);
-            return Object.freeze({ read, toggleFavorite, recordRecent, saveResultSnapshot, deleteSavedResult });
+            return Object.freeze({ read, toggleFavorite, reorderFavorites, recordRecent, clearRecents, saveResultSnapshot, deleteSavedResult });
         }
         /* OFFICEKIT RECORD STORE END */
         function createOfficeKitDictationDictionary(storage) {
@@ -907,52 +930,8 @@
             background: var(--ok-surface-glass);
             backdrop-filter: blur(12px);
         }
-        .ok-theme-toggle {
-            width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
-            background: var(--ok-surface-raised); border: 1px solid var(--ok-control-line); color: var(--ok-text); cursor: pointer;
-        }
-        .ok-theme-toggle:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 1px; }
-        .ok-theme-icon-sun { display: none; }
-        :root[data-theme="dark"] .ok-theme-icon-moon { display: none; }
-        :root[data-theme="dark"] .ok-theme-icon-sun { display: block; }
-        .ok-theme-menu {
-            position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; min-width: 200px; padding: 4px;
-            background: var(--ok-surface-raised); border: 1px solid var(--ok-line); border-radius: 12px; box-shadow: var(--ok-shadow);
-        }
-        .ok-theme-menu[hidden] { display: none; }
-        .ok-theme-menu button { width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--ok-text); }
-        .ok-theme-menu button[aria-checked="true"]::before { content: "\2713\00a0"; }
-        .ok-theme-menu button:hover, .ok-theme-menu button:focus-visible { background: var(--ok-accent-wash); outline: none; }
         .statement-cell-details summary { cursor: pointer; }
         .statement-cell-details summary::-webkit-details-marker { display: none; }
-        #officekit-window-snap .dropdown-content {
-            max-height: calc(100vh - 72px);
-            overflow-y: auto;
-        }
-        @media (max-width: 640px) {
-            #officekit-window-snap .dropdown-content {
-                position: fixed;
-                left: auto;
-                right: 8px;
-                top: 56px;
-                width: min(20rem, calc(100vw - 120px));
-                max-width: calc(100vw - 120px);
-            }
-        }
-        @media (max-width: 900px) {
-            #officekit-window-snap > summary {
-                min-height: var(--ok-control-height-compact);
-                min-width: var(--ok-control-height-compact);
-            }
-            #officekit-window-snap .dropdown-content {
-                max-height: calc(100vh - 72px);
-                overflow-y: auto;
-            }
-            #officekit-window-snap .dropdown-content button,
-            #officekit-window-snap .dropdown-content label[for="window-snap-edge-toggle"] {
-                min-height: var(--ok-control-height-compact);
-            }
-        }
         .statement-cell-preview {
             display: -webkit-box;
             overflow: hidden;
@@ -969,133 +948,40 @@
 </head>
 <body class="ok-app bg-slate-50/70 text-slate-800 min-h-screen flex flex-col font-sans antialiased selection:bg-indigo-500 selection:text-white">
 
-    <!-- Top Navigation Header -->
-    <header class="bg-white/80 dark:bg-[#0b111e]/80 backdrop-blur-xl border-b border-slate-200/60 dark:border-white/10 sticky top-0 z-50 transition-all shadow-[inset_0_-1px_0_rgba(255,255,255,0.05)]">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-                <button type="button" aria-label="Open Home" class="ok-header-brand flex items-center gap-3 px-2 max-sm:gap-2 max-sm:px-1 cursor-pointer btn btn-ghost" data-officekit-click="switchTab('home')">
-                    <div class="h-[38px] w-[38px] rounded-[10px] bg-[#4f46e5] flex items-center justify-center shrink-0">
-                        <svg id="officekit-brand-mark" aria-label="OfficeKit monogram" role="img" viewBox="0 0 1024 1024" class="h-[34px] w-[34px] max-sm:h-[30px] max-sm:w-[30px]" xmlns="http://www.w3.org/2000/svg"><rect x="108" y="220" width="376" height="584" rx="176" fill="#fff"/><rect x="214" y="326" width="164" height="372" rx="70" fill="#4f46e5"/><path d="M570 250v524M578 510 852 242M578 510l274 272" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></svg>
-                    </div>
-                    <div>
-                        <span class="text-xl font-extrabold tracking-tight text-slate-800">OfficeKit</span>
-                        <span id="release-profile-badge" class="hidden ml-2 rounded-md border border-slate-300 dark:border-white/20 px-2 py-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300">Private beta</span>
-                    </div>
-                </button>
-            </div>
-
-            <!-- Spotlight Search Bar -->
-            <div class="flex-1 max-w-md mx-4 hidden sm:block">
-                <button id="global-search-trigger" type="button" aria-label="Search tools" aria-haspopup="dialog" aria-controls="search-modal" class="w-full px-3.5 py-2 bg-slate-100/80 dark:bg-white/5 hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 rounded-2xl text-xs font-medium flex items-center justify-between gap-2 transition border border-slate-200/80 dark:border-white/10 btn btn-ghost">
-                    <span class="flex items-center gap-2 min-w-0">
-                        <i class="fa-solid fa-magnifying-glass text-sky-500 shrink-0"></i>
-                        <span class="truncate">Search all tools, formats, or tasks (⌘K)…</span>
-                    </span>
-                    <kbd class="shrink-0 text-[10px] bg-white dark:bg-white/10 px-1.5 py-0.5 rounded border border-slate-200 dark:border-white/10 font-mono text-slate-400">⌘K</kbd>
-                </button>
-            </div>
-
-            <!-- Search & Actions Bar -->
-            <div class="ok-header-actions flex items-center gap-2 sm:gap-3">
-                <span id="officekit-privacy-badge" title="Your files are processed on this Mac. OfficeKit uses the network only for licence checks, updates and reports you choose to send." class="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
-                    Files stay on this Mac
-                </span>
-                <button id="officekit-tour-trigger" type="button" aria-label="Take App Tour" title="Take App Tour" data-officekit-click="startAppTour()" class="relative min-h-9 rounded-xl border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 px-2.5 text-xs font-semibold text-indigo-500 dark:text-indigo-300 hover:text-indigo-600 dark:hover:text-indigo-200 flex items-center gap-1.5 transition btn btn-ghost">
-                    <i class="fa-solid fa-compass text-sm" aria-hidden="true"></i>
-                    <span class="hidden sm:inline">Tour</span>
-                </button>
-                <div class="relative">
-                    <button id="officekit-theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-haspopup="menu" class="ok-theme-toggle">
-                        <svg class="ok-theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-                        <svg class="ok-theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-                    </button>
-                    <div id="officekit-theme-menu" role="menu" hidden class="ok-theme-menu">
-                        <button id="officekit-theme-system" type="button" role="menuitemradio" aria-checked="false">Follow macOS appearance</button>
-                    </div>
-                </div>
-
-                <!-- Tab Switching Nav -->
-                <!-- Utilities Icons: Updates & Support -->
-                <div class="ok-header-utilities flex items-center gap-1.5">
-                    <details id="officekit-window-snap" class="dropdown dropdown-end relative">
-                        <summary aria-label="Window layout" title="Window layout" aria-haspopup="true" class="btn btn-ghost btn-square btn-sm min-h-9 min-w-9 list-none rounded-xl text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                            <i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i>
-                        </summary>
-                        <div class="dropdown-content z-[60] mt-2 w-80 max-w-[calc(100vw-1rem)] rounded-box border border-base-300 bg-base-100 p-3 text-base-content shadow-xl max-[640px]:fixed max-[640px]:left-auto max-[640px]:right-2 max-[640px]:top-14">
-                            <h2 class="menu-title px-1 pb-2 text-[11px] font-extrabold uppercase tracking-wide text-base-content/60">Window layout</h2>
-                            <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
-                                <li><button type="button" data-officekit-click="applyWindowSnap('left-half')" class="justify-between"><span>Left half</span><kbd data-snap-shortcut="left-half" class="kbd kbd-xs">⌃⌥←</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('right-half')" class="justify-between"><span>Right half</span><kbd data-snap-shortcut="right-half" class="kbd kbd-xs">⌃⌥→</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('top-half')" class="justify-between"><span>Top half</span><kbd data-snap-shortcut="top-half" class="kbd kbd-xs">⌃⌥↑</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('bottom-half')" class="justify-between"><span>Bottom half</span><kbd data-snap-shortcut="bottom-half" class="kbd kbd-xs">⌃⌥↓</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('top-left')" class="justify-between"><span>Top-left</span><kbd data-snap-shortcut="top-left" class="kbd kbd-xs">⌃⌥U</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('top-right')" class="justify-between"><span>Top-right</span><kbd data-snap-shortcut="top-right" class="kbd kbd-xs">⌃⌥I</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('bottom-left')" class="justify-between"><span>Bottom-left</span><kbd data-snap-shortcut="bottom-left" class="kbd kbd-xs">⌃⌥J</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('bottom-right')" class="justify-between"><span>Bottom-right</span><kbd data-snap-shortcut="bottom-right" class="kbd kbd-xs">⌃⌥K</kbd></button></li>
-                            </ul>
-                            <div class="my-2 border-t border-base-300"></div>
-                            <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
-                                <li><button type="button" data-officekit-click="applyWindowSnap('center')" class="justify-between"><span>Center</span><kbd data-snap-shortcut="center" class="kbd kbd-xs">⌃⌥C</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('maximize')" class="justify-between"><span>Maximize</span><kbd data-snap-shortcut="maximize" class="kbd kbd-xs">⌃⌥↩</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('restore')" class="justify-between"><span>Restore</span><kbd data-snap-shortcut="restore" class="kbd kbd-xs">⌃⌥⌫</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('toggle-fullscreen')" class="justify-between"><span>Fullscreen</span><kbd data-snap-shortcut="toggle-fullscreen" class="kbd kbd-xs">⌃⌥F</kbd></button></li>
-                                <li><button type="button" data-officekit-click="toggleWindowSnapShortcutEditor()" class="justify-start">Shortcuts…</button></li>
-                            </ul>
-                            <div class="my-2 border-t border-base-300"></div>
-                            <h3 class="px-1 pb-1 text-xs font-bold text-base-content/80">Move to screen</h3>
-                            <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
-                                <li><button type="button" data-officekit-click="applyWindowSnap('move-previous-monitor')" class="justify-between"><span>Previous screen</span><kbd data-snap-shortcut="move-previous-monitor" class="kbd kbd-xs">⌃⌥⇧←</kbd></button></li>
-                                <li><button type="button" data-officekit-click="applyWindowSnap('move-next-monitor')" class="justify-between"><span>Next screen</span><kbd data-snap-shortcut="move-next-monitor" class="kbd kbd-xs">⌃⌥⇧→</kbd></button></li>
-                            </ul>
-                            <div class="my-2 border-t border-base-300"></div>
-                            <label for="window-snap-edge-toggle" class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs">
-                                <span><span class="block font-semibold">Snap while dragging</span><span class="mt-1 block text-base-content/60">Pause near a screen edge to preview and apply a layout.</span></span>
-                                <input id="window-snap-edge-toggle" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snap while dragging">
-                            </label>
-                            <p id="officekit-window-snap-preview" role="status" aria-live="polite" class="hidden mt-1 rounded-lg bg-indigo-500/10 px-2.5 py-2 text-xs font-medium text-indigo-700 dark:text-indigo-300"></p>
-                            <div id="window-snap-shortcut-editor" class="hidden mt-2 border-t border-base-300 pt-2">
-                                <p class="px-1 text-xs font-bold">Change shortcuts</p>
-                                <div id="window-snap-shortcut-rows" class="mt-1 max-h-52 space-y-1 overflow-y-auto"></div>
-                                <p id="window-snap-recording-status" role="status" aria-live="polite" class="mt-2 px-1 text-xs text-base-content/70">Shortcuts work while OfficeKit is focused. Use Control+Option on Mac or Control+Alt elsewhere. Fullscreen and screen movement use OfficeKit shortcuts.</p>
-                                <button type="button" data-officekit-click="resetWindowSnapShortcuts()" class="btn btn-ghost btn-xs mt-2">Reset to Rectangle shortcuts</button>
-                            </div>
-                            <p id="officekit-window-snap-status" role="status" aria-live="polite" class="hidden mt-2 rounded-lg bg-base-200 px-2.5 py-2 text-xs text-base-content"></p>
-                            <section id="global-windows-section" class="mt-3 border-t border-base-300 pt-3" aria-labelledby="global-windows-heading">
-                                <h3 id="global-windows-heading" class="px-1 pb-1 text-xs font-bold text-base-content/80">Windows in every app</h3>
-                                <p id="global-windows-unavailable" class="hidden px-1 text-xs text-base-content/60">Available in the OfficeKit desktop app.</p>
-                                <div id="global-windows-accessibility" class="hidden mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs" role="status">
-                                    <span>Accessibility access is needed to move other apps' windows.</span>
-                                    <button type="button" id="global-windows-open-accessibility" class="btn btn-xs btn-outline rounded-lg">Open System Settings</button>
-                                </div>
-                                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Window shortcuts work in every app</span><span class="mt-1 block text-base-content/60">Uses the same Accessibility access as voice dictation.</span></span><input id="global-windows-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Window shortcuts work in every app"></label>
-                                <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Snap by dragging to a screen edge</span><span class="mt-1 block text-base-content/60">Preview first, snap on release. Replaces OfficeKit-only dragging.</span></span><input id="global-windows-edge-drag" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snap any window by dragging to a screen edge"></label>
-                                <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs"><label for="global-windows-gap"><span class="block font-semibold">Gap between windows</span><span class="mt-1 block text-base-content/60">Applied to every layout</span></label><span class="flex items-center gap-1"><input id="global-windows-gap" type="number" min="0" max="64" step="1" class="input input-bordered input-xs w-16" aria-label="Gap in pixels"><span>px</span></span></div>
-                                <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Skip these apps</span><span id="global-windows-skip-summary" class="mt-1 block text-base-content/60"></span></span><button type="button" id="global-windows-skip-edit" class="btn btn-xs btn-outline rounded-lg" aria-expanded="false" aria-controls="global-windows-skip-panel">Edit</button></div>
-                                <div id="global-windows-skip-panel" class="hidden space-y-2 rounded-lg border border-base-300 p-2">
-                                    <label class="block text-xs font-semibold">Apps to leave alone (one bundle id per line)<textarea id="global-windows-skip" rows="3" maxlength="8192" class="textarea textarea-bordered mt-1 w-full font-mono text-xs" spellcheck="false"></textarea></label>
-                                    <div class="flex justify-end gap-2"><button type="button" id="global-windows-skip-cancel" class="btn btn-xs btn-ghost">Cancel</button><button type="button" id="global-windows-skip-save" class="btn btn-xs btn-primary">Save</button></div>
-                                </div>
-                                <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Shortcuts</span><span class="mt-1 block text-base-content/60">Record, change or reset any layout</span></span><button type="button" id="global-windows-shortcuts-edit" class="btn btn-xs btn-outline rounded-lg" aria-expanded="false" aria-controls="global-windows-shortcuts-panel">Edit</button></div>
-                                <div id="global-windows-shortcuts-panel" class="hidden rounded-lg border border-base-300 p-2">
-                                    <div id="global-windows-shortcut-rows" class="max-h-56 space-y-1 overflow-y-auto"></div>
-                                    <button type="button" id="global-windows-shortcuts-reset" class="btn btn-ghost btn-xs mt-2">Reset to Rectangle shortcuts</button>
-                                </div>
-                                <div data-access-banner="accessibility" data-access-text="Window layouts cannot move the windows of other apps without it." hidden></div>
-                                <p id="global-windows-status" role="status" aria-live="polite" class="mt-2 min-h-4 px-1 text-xs text-base-content/70"></p>
-                            </section>
-                        </div>
-                    </details>
-                    <button id="update-check-button" data-officekit-click="checkAppUpdates(true)" title="Check for Updates" class="p-2 text-slate-500 dark:text-slate-400 hover:text-sky-500 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl transition relative btn btn-ghost">
-                        <i class="fa-solid fa-rotate text-sm"></i>
-                        <span id="update-badge-dot" class="hidden absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-                    </button>
-                    <button data-officekit-click="openSupportModal()" title="Help & Bug Report" class="p-2 text-slate-500 dark:text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl transition btn btn-ghost">
-                        <i class="fa-solid fa-circle-question text-sm"></i>
-                    </button>
-                    <button data-officekit-click="openLicenseBadge()" id="license-badge-btn" class="px-2.5 py-1.5 bg-gradient-to-r from-amber-500/15 to-amber-600/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold transition hover:shadow-md flex items-center btn btn-ghost">
-                        <i class="fa-solid fa-key mr-1 text-amber-400"></i> <span id="license-status-text">Activate</span>
-                    </button>
+    <!-- One slim top bar (item 16). It sits in the title-bar row: the native window uses an overlay title bar, so the
+         traffic lights share this row and the empty parts of the bar drag the window. -->
+    <header id="officekit-topbar" class="ok-topbar" data-tauri-drag-region>
+        <button type="button" aria-label="OfficeKit, open Tools" class="ok-topbar__brand" data-officekit-click="switchTab('tools')">
+            <svg id="officekit-brand-mark" aria-label="OfficeKit monogram" role="img" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><rect width="1024" height="1024" rx="230" fill="#4f46e5"/><rect x="108" y="220" width="376" height="584" rx="176" fill="#fff"/><rect x="214" y="326" width="164" height="372" rx="70" fill="#4f46e5"/><path d="M570 250v524M578 510 852 242M578 510l274 272" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></svg>
+            <span class="ok-topbar__name">OfficeKit</span>
+            <span id="release-profile-badge" class="hidden ok-topbar__beta">Private beta</span>
+        </button>
+        <nav class="ok-topbar__nav" aria-label="Primary" data-tauri-drag-region>
+            <button type="button" data-sidebar-tab="tools" data-officekit-click="switchTab('tools')" class="ok-topbar__icon" aria-label="Tools" title="Tools · ⌘1" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg></button>
+            <button type="button" data-sidebar-tab="activity" data-officekit-click="switchTab('activity')" class="ok-topbar__icon" aria-label="Activity" title="Activity · ⌘2"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span data-officekit-activity-count hidden class="ok-activity-badge">0</span></button>
+        </nav>
+        <div class="ok-topbar__search" data-tauri-drag-region>
+            <button id="global-search-trigger" type="button" aria-label="Search tools" aria-haspopup="dialog" aria-controls="search-modal">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span class="ok-topbar__search-text"><span id="topbar-search-hint">Search tools, settings and tasks</span><span class="ok-topbar__search-privacy"> · everything runs on this Mac</span></span>
+                <kbd>⌘K</kbd>
+            </button>
+        </div>
+        <div class="ok-topbar__end" data-tauri-drag-region>
+            <button data-officekit-click="openLicenseBadge()" id="license-badge-btn" class="ok-topbar__pill" hidden>
+                <i class="fa-solid fa-key" aria-hidden="true"></i> <span id="license-status-text">Activate</span>
+            </button>
+            <button type="button" data-sidebar-tab="settings" data-officekit-click="switchTab('settings')" class="ok-topbar__icon" aria-label="Settings" title="Settings · ⌘,"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
+            <div class="ok-topbar__help">
+                <button id="officekit-help-button" type="button" class="ok-topbar__icon" aria-label="Help and more" title="Help" aria-haspopup="menu" aria-expanded="false" aria-controls="officekit-help-menu"><i class="fa-solid fa-circle-question" aria-hidden="true"></i><span id="update-badge-dot" class="hidden ok-topbar__dot" aria-hidden="true"></span></button>
+                <div id="officekit-help-menu" role="menu" hidden class="ok-help-menu" aria-label="Help">
+                    <button id="officekit-help-update" type="button" role="menuitem" hidden data-officekit-click="openUpdateFromBanner()"><span id="officekit-help-update-text">Update available</span><span class="ok-help-menu__dot" aria-hidden="true"></span></button>
+                    <button type="button" role="menuitem" data-officekit-click="startAppTour()">Take the tour</button>
+                    <button type="button" role="menuitem" id="officekit-help-shortcuts">Keyboard shortcuts<kbd>⌘/</kbd></button>
+                    <button type="button" role="menuitem" data-officekit-click="openSupportModal()">Report a problem…</button>
+                    <div class="ok-help-menu__appearance" role="group" aria-label="Appearance"><span id="officekit-appearance-label">Appearance</span><span class="ok-segmented"><button type="button" class="ok-segment" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" class="ok-segment" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" class="ok-segment" data-theme-choice="system" aria-pressed="true">Auto</button></span></div>
+                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.0.152</span><span id="officekit-help-licence-state"></span></button>
+                    <p class="ok-help-menu__privacy">Files stay on this Mac</p>
                 </div>
             </div>
         </div>
@@ -1127,36 +1013,6 @@
 
     <!-- Main Content Area -->
     <div id="app-shell" class="flex flex-1 w-full mx-auto min-h-0">
-      <aside id="app-sidebar" aria-label="Main navigation" class="flex w-60 shrink-0 flex-col border-r border-slate-200 dark:border-white/10 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md px-3 py-4">
-        <button type="button" id="sidebar-toggle" aria-expanded="true" aria-controls="app-sidebar" aria-label="Collapse navigation" title="Collapse navigation · ⌘/Ctrl+B" class="ok-sidebar-toggle btn btn-ghost"><i class="fa-solid fa-bars ok-nav-icon" aria-hidden="true"></i><span class="ok-nav-label">Collapse sidebar</span></button>
-        <nav aria-label="Workspace">
-          <ul class="menu menu-sm w-full gap-1 p-0">
-            <li><button data-sidebar-tab="home" data-officekit-click="switchTab('home')" class="ok-sidebar-link btn btn-ghost"><span class="ok-nav-icon"><i class="fa-solid fa-house" aria-hidden="true"></i></span><span class="ok-nav-label">Home</span></button></li>
-            <li><button data-sidebar-tab="tools" data-officekit-click="switchTab('tools')" class="ok-sidebar-link btn btn-ghost" aria-current="page"><span class="ok-nav-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg></span><span class="ok-nav-label">All Tools</span><span class="ok-sidebar-badge ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-500" data-tool-count="all"></span></button></li>
-            <li><button data-sidebar-tab="favorites" data-officekit-click="switchTab('favorites')" class="ok-sidebar-link btn btn-ghost"><span class="ok-nav-icon"><i class="fa-solid fa-star text-amber-500" aria-hidden="true"></i></span><span class="ok-nav-label">Favorites</span><span id="sidebar-fav-badge" class="ok-sidebar-badge ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600">6</span></button></li>
-            <li><button data-sidebar-tab="recents" data-officekit-click="switchTab('recents')" class="ok-sidebar-link btn btn-ghost"><span class="ok-nav-icon"><i class="fa-solid fa-clock" aria-hidden="true"></i></span><span class="ok-nav-label">Recent tools</span></button></li>
-            <li><button data-sidebar-tab="activity" data-officekit-click="switchTab('activity')" class="ok-sidebar-link btn btn-ghost"><span class="ok-nav-icon"><i class="fa-solid fa-list-check" aria-hidden="true"></i></span><span class="ok-nav-label">Activity</span><span data-officekit-activity-count hidden class="ok-activity-badge">0</span></button></li>
-          </ul>
-        </nav>
-
-        <!-- System Footprint Pill at Sidebar Bottom -->
-        <nav class="mt-auto shrink-0 pt-3" aria-label="Application">
-          <ul class="menu menu-sm w-full gap-1 p-0">
-            <li><button data-sidebar-tab="settings" data-officekit-click="switchTab('settings')" class="ok-sidebar-link btn btn-ghost"><span class="ok-nav-icon"><i class="fa-solid fa-gear" aria-hidden="true"></i></span><span class="ok-nav-label">Settings</span></button></li>
-          </ul>
-        </nav>
-        <div class="ok-sidebar-footprint pt-3 border-t border-slate-200 dark:border-white/10">
-          <div class="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/5 p-2.5">
-            <div class="flex justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              <span>Macintosh HD</span>
-              <span class="text-sky-600 dark:text-sky-400 font-mono">55% Free</span>
-            </div>
-            <div class="h-1.5 bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
-              <div class="w-[45%] h-full bg-sky-500 rounded-full"></div>
-            </div>
-          </div>
-        </div>
-      </aside>
       <div id="officekit-workspace-column">
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
@@ -1166,14 +1022,6 @@
           <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
 
-        <section id="tab-home" class="hidden space-y-6" aria-labelledby="home-heading">
-          <div class="ok-page-heading"><div><h1 id="home-heading">Home</h1><p>Your everyday tools, ready to use.</p></div><button type="button" data-officekit-click="switchTab('tools')" class="btn btn-ghost">Browse all tools →</button></div>
-          <div id="tool-gallery-home" class="ok-home-columns">
-            <section aria-labelledby="tool-gallery-recent-heading"><div class="ok-section-heading"><h2 id="tool-gallery-recent-heading">Recent tools <span class="text-xs font-normal">· last five</span></h2><button type="button" data-officekit-click="switchTab('recents')" class="btn btn-ghost">View all →</button></div><div id="tool-gallery-recent" class="space-y-2"></div></section>
-            <section aria-labelledby="tool-gallery-favorites-heading"><div class="ok-section-heading"><h2 id="tool-gallery-favorites-heading">Favorites</h2><button type="button" data-officekit-click="switchTab('favorites')" class="btn btn-ghost">View all →</button></div><div id="tool-gallery-favorites" class="space-y-2"></div></section>
-          </div>
-        </section>
-        <section id="tab-recents" class="hidden space-y-5"><h1 class="text-3xl font-extrabold">Recent tools</h1><p>Tools you opened, newest first.</p><div id="all-recent-tool-results" class="space-y-2"></div></section>
         <section id="tab-file-intake" class="hidden space-y-6" aria-labelledby="file-intake-heading">
           <div class="ok-page-heading"><div><h1 id="file-intake-heading">Choose a tool for your file</h1><p id="file-intake-summary">OfficeKit found tools that can work with this file. Choose one to review its settings before processing.</p></div></div>
           <section id="file-intake-files" class="ok-file-panel ok-intake-files" aria-label="Selected files"></section>
@@ -1560,6 +1408,69 @@
             </div>
             <div class="ok-settings-pane" data-settings-pane="windows" role="region" aria-label="Windows &amp; desktops" hidden>
               <section id="windows-settings" class="ok-gs-card ok-settings-card" aria-labelledby="windows-settings-heading"><div class="ok-gs-head"><h2 id="windows-settings-heading">Windows &amp; desktops</h2></div><p class="ok-setup-fine">Window layouts and Desktops are available in the OfficeKit desktop app.</p></section>
+              <section id="officekit-window-snap" class="ok-gs-card ok-settings-card ok-window-layout" aria-labelledby="window-layout-heading">
+                    <div class="ok-gs-head"><h2 id="window-layout-heading">Window layout</h2></div>
+                    <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
+                        <li><button type="button" data-officekit-click="applyWindowSnap('left-half')" class="justify-between"><span>Left half</span><kbd data-snap-shortcut="left-half" class="kbd kbd-xs">⌃⌥←</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('right-half')" class="justify-between"><span>Right half</span><kbd data-snap-shortcut="right-half" class="kbd kbd-xs">⌃⌥→</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('top-half')" class="justify-between"><span>Top half</span><kbd data-snap-shortcut="top-half" class="kbd kbd-xs">⌃⌥↑</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('bottom-half')" class="justify-between"><span>Bottom half</span><kbd data-snap-shortcut="bottom-half" class="kbd kbd-xs">⌃⌥↓</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('top-left')" class="justify-between"><span>Top-left</span><kbd data-snap-shortcut="top-left" class="kbd kbd-xs">⌃⌥U</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('top-right')" class="justify-between"><span>Top-right</span><kbd data-snap-shortcut="top-right" class="kbd kbd-xs">⌃⌥I</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('bottom-left')" class="justify-between"><span>Bottom-left</span><kbd data-snap-shortcut="bottom-left" class="kbd kbd-xs">⌃⌥J</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('bottom-right')" class="justify-between"><span>Bottom-right</span><kbd data-snap-shortcut="bottom-right" class="kbd kbd-xs">⌃⌥K</kbd></button></li>
+                    </ul>
+                    <div class="my-2 border-t border-base-300"></div>
+                    <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
+                        <li><button type="button" data-officekit-click="applyWindowSnap('center')" class="justify-between"><span>Center</span><kbd data-snap-shortcut="center" class="kbd kbd-xs">⌃⌥C</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('maximize')" class="justify-between"><span>Maximize</span><kbd data-snap-shortcut="maximize" class="kbd kbd-xs">⌃⌥↩</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('restore')" class="justify-between"><span>Restore</span><kbd data-snap-shortcut="restore" class="kbd kbd-xs">⌃⌥⌫</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('toggle-fullscreen')" class="justify-between"><span>Fullscreen</span><kbd data-snap-shortcut="toggle-fullscreen" class="kbd kbd-xs">⌃⌥F</kbd></button></li>
+                        <li><button type="button" data-officekit-click="toggleWindowSnapShortcutEditor()" class="justify-start">Shortcuts…</button></li>
+                    </ul>
+                    <div class="my-2 border-t border-base-300"></div>
+                    <h3 class="px-1 pb-1 text-xs font-bold text-base-content/80">Move to screen</h3>
+                    <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
+                        <li><button type="button" data-officekit-click="applyWindowSnap('move-previous-monitor')" class="justify-between"><span>Previous screen</span><kbd data-snap-shortcut="move-previous-monitor" class="kbd kbd-xs">⌃⌥⇧←</kbd></button></li>
+                        <li><button type="button" data-officekit-click="applyWindowSnap('move-next-monitor')" class="justify-between"><span>Next screen</span><kbd data-snap-shortcut="move-next-monitor" class="kbd kbd-xs">⌃⌥⇧→</kbd></button></li>
+                    </ul>
+                    <div class="my-2 border-t border-base-300"></div>
+                    <label for="window-snap-edge-toggle" class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs">
+                        <span><span class="block font-semibold">Snap while dragging</span><span class="mt-1 block text-base-content/60">Pause near a screen edge to preview and apply a layout.</span></span>
+                        <input id="window-snap-edge-toggle" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snap while dragging">
+                    </label>
+                    <p id="officekit-window-snap-preview" role="status" aria-live="polite" class="hidden mt-1 rounded-lg bg-indigo-500/10 px-2.5 py-2 text-xs font-medium text-indigo-700 dark:text-indigo-300"></p>
+                    <div id="window-snap-shortcut-editor" class="hidden mt-2 border-t border-base-300 pt-2">
+                        <p class="px-1 text-xs font-bold">Change shortcuts</p>
+                        <div id="window-snap-shortcut-rows" class="mt-1 max-h-52 space-y-1 overflow-y-auto"></div>
+                        <p id="window-snap-recording-status" role="status" aria-live="polite" class="mt-2 px-1 text-xs text-base-content/70">Shortcuts work while OfficeKit is focused. Use Control+Option on Mac or Control+Alt elsewhere. Fullscreen and screen movement use OfficeKit shortcuts.</p>
+                        <button type="button" data-officekit-click="resetWindowSnapShortcuts()" class="btn btn-ghost btn-xs mt-2 ok-text-link">Reset to Rectangle shortcuts</button>
+                    </div>
+                    <p id="officekit-window-snap-status" role="status" aria-live="polite" class="hidden mt-2 rounded-lg bg-base-200 px-2.5 py-2 text-xs text-base-content"></p>
+                    <section id="global-windows-section" class="mt-3 border-t border-base-300 pt-3" aria-labelledby="global-windows-heading">
+                        <h3 id="global-windows-heading" class="px-1 pb-1 text-xs font-bold text-base-content/80">Windows in every app</h3>
+                        <p id="global-windows-unavailable" class="hidden px-1 text-xs text-base-content/60">Available in the OfficeKit desktop app.</p>
+                        <div id="global-windows-accessibility" class="hidden mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs" role="status">
+                            <span>Accessibility access is needed to move other apps' windows.</span>
+                            <button type="button" id="global-windows-open-accessibility" class="btn btn-xs btn-outline rounded-lg ok-row-action">Open System Settings</button>
+                        </div>
+                        <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Window shortcuts work in every app</span><span class="mt-1 block text-base-content/60">Uses the same Accessibility access as voice dictation.</span></span><input id="global-windows-enabled" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Window shortcuts work in every app"></label>
+                        <label class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Snap by dragging to a screen edge</span><span class="mt-1 block text-base-content/60">Preview first, snap on release. Replaces OfficeKit-only dragging.</span></span><input id="global-windows-edge-drag" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snap any window by dragging to a screen edge"></label>
+                        <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs"><label for="global-windows-gap"><span class="block font-semibold">Gap between windows</span><span class="mt-1 block text-base-content/60">Applied to every layout</span></label><span class="flex items-center gap-1"><input id="global-windows-gap" type="number" min="0" max="64" step="1" class="input input-bordered input-xs w-16" aria-label="Gap in pixels"><span>px</span></span></div>
+                        <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Skip these apps</span><span id="global-windows-skip-summary" class="mt-1 block text-base-content/60"></span></span><button type="button" id="global-windows-skip-edit" class="btn btn-xs btn-outline rounded-lg ok-row-action" aria-expanded="false" aria-controls="global-windows-skip-panel">Edit</button></div>
+                        <div id="global-windows-skip-panel" class="hidden space-y-2 rounded-lg border border-base-300 p-2">
+                            <label class="block text-xs font-semibold">Apps to leave alone (one bundle id per line)<textarea id="global-windows-skip" rows="3" maxlength="8192" class="textarea textarea-bordered mt-1 w-full font-mono text-xs" spellcheck="false"></textarea></label>
+                            <div class="flex justify-end gap-2"><button type="button" id="global-windows-skip-cancel" class="btn btn-xs btn-ghost ok-row-action">Cancel</button><button type="button" id="global-windows-skip-save" class="btn btn-xs btn-primary ok-row-action">Save</button></div>
+                        </div>
+                        <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-xs"><span><span class="block font-semibold">Shortcuts</span><span class="mt-1 block text-base-content/60">Record, change or reset any layout</span></span><button type="button" id="global-windows-shortcuts-edit" class="btn btn-xs btn-outline rounded-lg ok-row-action" aria-expanded="false" aria-controls="global-windows-shortcuts-panel">Edit</button></div>
+                        <div id="global-windows-shortcuts-panel" class="hidden rounded-lg border border-base-300 p-2">
+                            <div id="global-windows-shortcut-rows" class="max-h-56 space-y-1 overflow-y-auto"></div>
+                            <button type="button" id="global-windows-shortcuts-reset" class="btn btn-ghost btn-xs mt-2 ok-text-link">Reset to Rectangle shortcuts</button>
+                        </div>
+                        <div data-access-banner="accessibility" data-access-text="Window layouts cannot move the windows of other apps without it." hidden></div>
+                        <p id="global-windows-status" role="status" aria-live="polite" class="mt-2 min-h-4 px-1 text-xs text-base-content/70"></p>
+                    </section>
+              </section>
             </div>
             <div class="ok-settings-pane" data-settings-pane="ergonomics" role="region" aria-label="Ergonomics" hidden>
               <div id="settings-ergonomics-root" class="space-y-6"></div>
@@ -1631,78 +1542,30 @@
           </section>
         </section>
 
-        <section id="tab-tools" class="space-y-6">
-          <div class="flex flex-col gap-4 border-b border-slate-200/80 dark:border-white/10 pb-4">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <div class="text-[11px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400 mb-1">Complete Tool Catalog · <span id="catalog-capability-count">…</span> Capabilities</div>
-                <h1 class="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">Everyday Pro Tools</h1>
-                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">100% on-device private processing with Apple Liquid Glass aesthetics.</p>
-              </div>
-              <div class="flex items-center gap-2 self-start sm:self-auto">
-                <label class="sr-only" for="tool-gallery-category">Filter by category</label>
-                <select id="tool-gallery-category" class="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-sm text-slate-700 dark:text-slate-300 select ok-category-select">
-                  <option value="">All categories</option>
-                </select>
-                <div class="flex rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 p-1" aria-label="Gallery view">
-                  <button data-gallery-view="gallery" data-officekit-click="setToolGalleryView('gallery')" class="rounded-lg bg-white dark:bg-white/15 px-3 py-1.5 text-xs font-semibold text-sky-600 dark:text-sky-400 shadow-sm btn btn-ghost">Gallery</button>
-                  <button data-gallery-view="list" data-officekit-click="setToolGalleryView('list')" class="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 btn btn-ghost">List</button>
-                </div>
-              </div>
+        <!-- One Tools page (item 15): Recent, Favorites and every tool as a compact row, by category. It replaces Home, All Tools, Favorites and Recent tools. -->
+        <section id="tab-tools" class="space-y-5" aria-labelledby="tools-heading">
+          <div class="ok-tools-head">
+            <h1 id="tools-heading">Tools</h1>
+            <p id="tool-gallery-status" role="status" class="ok-tools-count">Loading tools…</p>
+            <div class="ok-segmented ok-tools-view" role="group" aria-label="Tool layout">
+              <button type="button" data-gallery-view="gallery" data-officekit-click="setToolGalleryView('gallery')" class="ok-segment" aria-pressed="true">Grid</button>
+              <button type="button" data-gallery-view="list" data-officekit-click="setToolGalleryView('list')" class="ok-segment" aria-pressed="false">List</button>
             </div>
           </div>
+          <div id="tool-gallery-chips" class="ok-chips" role="group" aria-label="Filter tools by category"></div>
+          <label class="ok-visually-hidden" for="tool-gallery-search">Filter tools<input id="tool-gallery-search" class="w-full" autocomplete="off"></label>
 
-          <!-- Jump Right Back In Section (Recents Cards) -->
-          <div id="jump-back-in-section" class="mb-6">
-            <div class="flex justify-between items-center mb-3">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Jump Right Back In</span>
-              <button type="button" data-officekit-click="clearRecentToolHistory()" class="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline">Clear history</button>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <button type="button" data-license-tool="screenshot_editor" data-officekit-click="selectSearchTool('screenshot_editor')" class="apple-card w-full text-left p-3.5 rounded-2xl flex flex-row items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
-                <div class="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center text-lg shrink-0">✏️</div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex min-w-0 items-center gap-2" data-license-chip-host><span class="min-w-0 truncate text-xs font-bold text-slate-900 dark:text-white">Screenshot Editor</span></div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">Annotated screenshot-01.png</div>
-                </div>
-              </button>
-              <button type="button" data-license-tool="voice_transcription" data-officekit-click="selectSearchTool('voice_transcription')" class="apple-card w-full text-left p-3.5 rounded-2xl flex flex-row items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
-                <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center text-lg shrink-0">🎙️</div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex min-w-0 items-center gap-2" data-license-chip-host><span class="min-w-0 truncate text-xs font-bold text-slate-900 dark:text-white">Push-to-Talk STT</span></div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">Ready · ⌥ Space</div>
-                </div>
-              </button>
-              <button type="button" data-license-tool="meeting_notes" data-officekit-click="selectSearchTool('meeting_notes')" class="apple-card w-full text-left p-3.5 rounded-2xl flex flex-row items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
-                <div class="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-500 flex items-center justify-center text-lg shrink-0">📋</div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex min-w-0 items-center gap-2" data-license-chip-host><span class="min-w-0 truncate text-xs font-bold text-slate-900 dark:text-white">Meeting Notes</span></div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">Q4 Architecture Sync · 4 items</div>
-                </div>
-              </button>
-              <button type="button" data-license-tool="loan_emi" data-officekit-click="selectSearchTool('loan_emi')" class="apple-card w-full text-left p-3.5 rounded-2xl flex flex-row items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
-                <div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center text-lg shrink-0">💰</div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex min-w-0 items-center gap-2" data-license-chip-host><span class="min-w-0 truncate text-xs font-bold text-slate-900 dark:text-white">Loan & EMI Studio</span></div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">$25,000 at 7.5% · $500.95/mo</div>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <!-- All Capabilities Heading -->
-          <div class="flex justify-between items-center mb-2">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">All Capabilities</span>
-            <span id="all-capabilities-count" class="text-xs text-slate-400 dark:text-slate-500">Showing … tools</span>
-          </div>
-
-          <label class="ok-visually-hidden input ok-composite-field flex max-w-xl items-center gap-3 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 px-4 py-2.5 shadow-sm"><i class="fa-solid fa-magnifying-glass text-sky-500"></i><input id="tool-gallery-search" autofocus class="w-full bg-transparent p-0 text-sm placeholder:text-slate-400" placeholder="Search tools, formats, or tasks…" autocomplete="off"></label>
-          <div id="tool-gallery-status" role="status" class="text-sm text-slate-500">Loading tools…</div>
-          <div id="tool-gallery-results" class="space-y-8"></div>
+          <section id="tools-recent" class="ok-tools-section" aria-labelledby="tools-recent-heading" hidden>
+            <h2 id="tools-recent-heading" class="ok-tools-section-title">Recent</h2>
+            <div id="tool-gallery-recent" class="ok-tool-tiles ok-tool-tiles--recent"></div>
+          </section>
+          <section id="tools-favorites" class="ok-tools-section" aria-labelledby="tools-favorites-heading">
+            <h2 id="tools-favorites-heading" class="ok-tools-section-title">Favorites <span class="ok-tools-section-note">· drag to reorder</span></h2>
+            <div id="tool-gallery-favorites" class="ok-tool-tiles"></div>
+          </section>
+          <div id="tool-gallery-results" class="ok-tools-groups"></div>
         </section>
-
-        <section id="tab-favorites" class="hidden space-y-5"><div><h1 class="text-3xl font-extrabold tracking-tight text-slate-900">Favorites</h1><p class="mt-1 text-sm text-slate-500">Your pinned tools, ready when you need them.</p></div><div id="favorite-tool-results" class="space-y-8"></div></section>
-        <section id="tab-history" class="hidden space-y-6"><div><h1 class="text-3xl font-extrabold tracking-tight text-slate-900">History</h1><p class="mt-1 text-sm text-slate-500">Recent tools and saved results on this device.</p></div><section aria-labelledby="saved-results-heading" class="space-y-3"><div><h2 id="saved-results-heading" class="text-xl font-bold text-slate-800">Saved results</h2><p class="text-xs text-slate-500">Saved calculator snapshots and meeting notes stay only in this device's local storage. Reopening never recalculates or regenerates the saved result.</p></div><div id="saved-result-list" class="space-y-3"></div><section id="saved-result-detail" hidden class="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm" aria-live="polite"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="saved-result-detail-title" class="text-lg font-bold text-slate-900"></h3><p id="saved-result-detail-meta" class="text-xs text-slate-500"></p></div><button type="button" id="saved-result-detail-close" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold btn btn-ghost">Close</button></div><div id="saved-result-detail-content" class="ok-saved-result"></div><div class="mt-3 flex flex-wrap gap-2"><button type="button" id="saved-result-detail-export" class="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white btn btn-primary">Export original</button><button type="button" id="saved-result-detail-reuse" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold btn btn-ghost">Reuse inputs</button></div></section></section><section aria-labelledby="recent-tools-heading" class="space-y-3"><h2 id="recent-tools-heading" class="text-xl font-bold text-slate-800">Recent tools</h2><div id="recent-tool-results" class="space-y-3"></div></section></section>
+        <section id="tab-history" class="hidden space-y-6"><div><h1 class="text-3xl font-extrabold tracking-tight text-slate-900">History</h1><p class="mt-1 text-sm text-slate-500">Recent tools and saved results on this device.</p></div><section aria-labelledby="saved-results-heading" class="space-y-3"><div><h2 id="saved-results-heading" class="text-xl font-bold text-slate-800">Saved results</h2><p class="text-xs text-slate-500">Saved calculator snapshots and meeting notes stay only in this device's local storage. Reopening never recalculates or regenerates the saved result.</p></div><div id="saved-result-list" class="space-y-3"></div><section id="saved-result-detail" hidden class="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm" aria-live="polite"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="saved-result-detail-title" class="text-lg font-bold text-slate-900"></h3><p id="saved-result-detail-meta" class="text-xs text-slate-500"></p></div><button type="button" id="saved-result-detail-close" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold btn btn-ghost">Close</button></div><div id="saved-result-detail-content" class="ok-saved-result"></div><div class="mt-3 flex flex-wrap gap-2"><button type="button" id="saved-result-detail-export" class="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white btn btn-primary">Export original</button><button type="button" id="saved-result-detail-reuse" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold btn btn-ghost">Reuse inputs</button></div></section></section><section aria-labelledby="recent-tools-heading" class="space-y-3"><div class="flex items-center justify-between gap-3"><h2 id="recent-tools-heading" class="text-xl font-bold text-slate-800">Recent tools</h2><button type="button" id="clear-recent-history" data-officekit-click="clearRecentToolHistory()" class="ok-text-link">Clear history</button></div><div id="recent-tool-results" class="space-y-3"></div></section></section>
 
         <section id="tab-pii" class="hidden space-y-6" aria-labelledby="pii-heading">
           <div><p class="text-xs font-semibold uppercase tracking-wide text-indigo-700">Prepare a file for sharing</p><h1 id="pii-heading" class="text-3xl font-extrabold tracking-tight text-slate-900">Find and mask personal information</h1><p class="mt-1 max-w-3xl text-sm leading-6 text-slate-600">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p></div>
@@ -2116,7 +1979,7 @@
           <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
           <header class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
-              <button type="button" data-officekit-click="switchTab('home')" class="min-h-10 rounded-lg px-2 text-sm text-[var(--ok-text)] hover:bg-[var(--ok-bg)] btn btn-ghost" aria-label="Back to all tools">← <span class="hidden sm:inline">All tools</span></button>
+              <button type="button" data-officekit-click="switchTab('tools')" class="min-h-10 rounded-lg px-2 text-sm text-[var(--ok-text)] hover:bg-[var(--ok-bg)] btn btn-ghost" aria-label="Back to all tools">← <span class="hidden sm:inline">All tools</span></button>
               <div>
                 <h1 id="screenshot-heading" class="text-2xl font-bold tracking-tight text-[var(--ok-text)]">Screenshot editor</h1>
                 <p class="text-xs text-[var(--ok-muted)]">Add and adjust annotations. Your original stays untouched. · <button type="button" id="screenshot-capture-bar-link" class="ok-text-link" data-officekit-click="officekitOpenCaptureBarSettings()">Capture bar settings</button></p>
@@ -3296,11 +3159,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
       <div id="officekit-tool-actions" role="group" aria-label="Current tool actions" hidden><span id="officekit-tool-action-summary"></span></div>
       </div>
     </div>
-
-    <!-- Footer -->
-    <footer role="contentinfo" class="flex min-h-8 items-center justify-center gap-2 border-t border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 px-4 py-1 text-center text-xs text-slate-600 dark:text-slate-400">
-        <span>OfficeKit &bull; The everyday toolbox for your computer.</span><span aria-hidden="true">&middot;</span><span id="app-build-version" class="font-semibold text-slate-700 dark:text-slate-300">Version 1.0.152</span>
-    </footer>
 
     <!-- App JavaScript Logic -->
     <script>
@@ -7401,8 +7259,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         document.addEventListener('submit', event => officekitDispatchDelegatedEvent('submit', event));
 
         // Navigation for the gallery shell and existing tool pages.
+        // Home, Favorites and Recent tools are sections of the one Tools page (2026-12-04): old routes open it there.
+        const OFFICEKIT_TOOLS_SECTION_ROUTES = Object.freeze({ home: '', tools: '', favorites: 'favorites', recents: 'recent' });
+
         function switchTab(tab) {
             if (tab === 'history') tab = 'activity';
+            let toolsSection = null;
+            if (Object.hasOwn(OFFICEKIT_TOOLS_SECTION_ROUTES, tab)) {
+                toolsSection = OFFICEKIT_TOOLS_SECTION_ROUTES[tab];
+                tab = 'tools';
+            }
             // Pages that became Settings categories (2026-12-04): old links, recents and favorites open the category.
             const officekitSettingsApi = typeof window === 'undefined' ? null : window.officekitSettings;
             const settingsCategory = officekitSettingsApi?.REDIRECTS?.[tab];
@@ -7415,7 +7281,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (tab !== 'file-intake') globalThis.OfficeKitFileIntake?.leave?.(tab);
             if (tab !== 'converter' && typeof clearGenericImagePreview === 'function') clearGenericImagePreview();
             if (typeof setTimeout === 'function') setTimeout(() => document.dispatchEvent(new Event('officekit:tab-shown')), 0);
-            const shellTabs = ['home', 'recents', 'tools', 'favorites', 'history', 'activity', 'settings', 'workspace', 'file-intake', 'pii', 'pdf', 'pdf-editor', 'screenshot', 'clipboard', 'global-launcher', 'password', 'color', 'network', 'system', 'quick-stats', 'ergonomics', ...officekitExtensionShellTabs];
+            const shellTabs = ['tools', 'history', 'activity', 'settings', 'workspace', 'file-intake', 'pii', 'pdf', 'pdf-editor', 'screenshot', 'clipboard', 'global-launcher', 'password', 'color', 'network', 'system', 'quick-stats', 'ergonomics', ...officekitExtensionShellTabs];
             if (tab !== 'password' && typeof officekitPasswordSecret !== 'undefined' && (officekitPasswordSecret || officekitPassphraseSecret)) officekitClearGeneratedSecrets();
             const legacyTabs = ['statement', 'converter', 'calculators', 'unlocker', 'dictate', 'pricing'];
             [...shellTabs, ...legacyTabs].forEach(name => {
@@ -7429,12 +7295,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.querySelectorAll('[data-sidebar-tab]').forEach(button => {
                 // The full clip and snippet list is part of Settings › Clipboard & snippets.
                 const mappedTab = tab === 'pdf-editor' ? 'pdf' : (tab === 'clipboard' ? 'settings' : tab);
-                const sidebarTabs = ['home', 'tools', 'favorites', 'recents', 'activity', 'settings'];
+                const sidebarTabs = ['tools', 'activity', 'settings'];
                 const selectedSidebarTab = sidebarTabs.includes(mappedTab) ? mappedTab : 'tools';
                 if (button.dataset.sidebarTab === selectedSidebarTab) button.setAttribute('aria-current', 'page');
                 else button.removeAttribute('aria-current');
             });
-            if (tab === 'tools') loadToolGallery();
+            if (tab === 'tools') {
+                if (toolsSection !== null) officekitShowToolsSection(toolsSection);
+                loadToolGallery();
+            }
             if (tab === 'settings' && typeof officekitMountAgents === 'function') officekitMountAgents();
             if (tab === 'pdf-editor') officekitMountPdfEditor();
             if (tab === 'clipboard') {
@@ -7443,7 +7312,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (tab === 'workspace') {
                 if (typeof openFilesystemTool === 'function') openFilesystemTool('storage');
             }
-            if (tab === 'home') { loadToolGallery(); renderPersonalToolList('recents', 'tool-gallery-recent'); renderPersonalToolList('favorites', 'tool-gallery-favorites'); }
             if (tab === 'quick-stats') officekitRefreshQuickStats();
             if (tab === 'activity') {
                 const activityHistory = document.getElementById('officekit-activity-history');
@@ -7451,9 +7319,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (activityHistory && legacyHistory && !activityHistory.childElementCount) activityHistory.append(...Array.from(legacyHistory.children).slice(1));
                 if (typeof renderPersonalToolList === 'function') renderPersonalToolList('recents');
             }
-            if (tab === 'recents') renderPersonalToolList('recents', 'all-recent-tool-results');
-            if (!['home','tools','recents','favorites','history','activity','settings'].includes(tab)) officekitSetSidebarCollapsed(true, false, true);
-            if (tab === 'favorites' && typeof renderPersonalToolList === 'function') renderPersonalToolList('favorites');
             if (tab === 'history' && typeof renderPersonalToolList === 'function') renderPersonalToolList('recents');
             // System overview loads itself on open (assets/officekit-system-overview.js listens for officekit:tab-shown).
         }
@@ -14248,8 +14113,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         const OFFICEKIT_PAID_CONVERTER_MODES = Object.freeze({ media_toolkit: 'Media Toolkit', image_resize: 'Image Resize', image_metadata: 'Image Metadata Stripper' });
         // Expired shows "Check now", which runs a licence check (it does not open the activation form).
         const OFFICEKIT_LICENSE_BADGE_WORDS = Object.freeze({ checking: 'Checking', locked: 'Activate', expired: 'Check now', revoked: 'Activate', removed: 'Activate' });
-        const OFFICEKIT_LICENSE_BADGE_CLASS = 'px-2.5 py-1.5 bg-gradient-to-r from-amber-500/15 to-amber-600/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold transition hover:shadow-md flex items-center btn btn-ghost';
-        const OFFICEKIT_LICENSE_PAID_BADGE_CLASS = 'px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold transition flex items-center ml-2 border border-emerald-300';
+        // The top bar shows the licence pill only when it needs attention (item 16); an activated Mac keeps it hidden
+        // and reads "Activated" in the ? menu.
+        const OFFICEKIT_LICENSE_BADGE_CLASS = 'ok-topbar__pill';
+        const OFFICEKIT_LICENSE_PAID_BADGE_CLASS = 'ok-topbar__pill ok-topbar__pill--ok';
         const OFFICEKIT_LICENSE_KEEP_FREE = 'Calculators, Converters and Developer tools stay free. Support stays available.';
         const OFFICEKIT_LICENSE_NOTICES = Object.freeze({
             checking: { tone: '', icon: 'fa-rotate fa-spin', title: 'Checking your license', text: '', keep: '' },
@@ -14487,21 +14354,29 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const badge = document.getElementById('license-status-text');
             const button = document.getElementById('license-badge-btn');
             if (!badge || !button) return;
+            const helpState = document.getElementById('officekit-help-licence-state');
             if (officekitLicenseState === 'none') {
                 delete button.dataset.licenseState;
+                button.hidden = true;
+                if (helpState) helpState.textContent = '';
                 return;
             }
             button.dataset.licenseState = officekitLicenseState;
             if (officekitLicenseState === 'active') {
                 button.className = OFFICEKIT_LICENSE_PAID_BADGE_CLASS;
+                button.hidden = true;
                 badge.textContent = 'Activated';
                 button.setAttribute('aria-label', 'OfficeKit activated. View license details.');
+                if (helpState) helpState.textContent = 'Activated';
                 return;
             }
             button.className = OFFICEKIT_LICENSE_BADGE_CLASS;
+            // "Checking" is a moment at launch, not news: only Activate and Check now show a pill.
+            button.hidden = officekitLicenseState === 'checking';
             badge.textContent = OFFICEKIT_LICENSE_BADGE_WORDS[officekitLicenseState];
-            // At phone width the word is hidden by the header layout, so the button keeps it as its name.
+            // At narrow widths the word is hidden by the bar layout, so the button keeps it as its name.
             button.setAttribute('aria-label', badge.textContent);
+            if (helpState) helpState.textContent = officekitLicenseState === 'checking' ? 'Checking licence' : (officekitLicenseState === 'expired' ? 'Licence expired' : 'Not activated');
         }
 
         // ---- license details (mock approved 2026-11-20) ----
@@ -14730,7 +14605,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // Updates are fully disabled while not active: the header button and its dot are hidden.
         function officekitRenderUpdateControls() {
             const unlocked = officekitLicenseUnlocked();
-            document.getElementById('update-check-button')?.classList.toggle('hidden', !unlocked);
             if (!unlocked) document.getElementById('update-badge-dot')?.classList.add('hidden');
             if (typeof officekitRenderUpdateBanner === 'function') officekitRenderUpdateBanner();
         }
@@ -14775,9 +14649,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitRefreshLockedLists() {
             if (typeof renderToolGallery !== 'function' || !allToolsLoaded) return;
             renderToolGallery();
-            for (const [kind, target] of [['recents', 'tool-gallery-recent'], ['favorites', 'tool-gallery-favorites'], ['favorites'], ['recents'], ['recents', 'all-recent-tool-results']]) {
-                renderPersonalToolList(kind, target);
-            }
+            renderPersonalToolList('recents');
             if (document.getElementById('search-modal')?.classList.contains('hidden') === false) void filterGlobalTools();
         }
 
@@ -15182,12 +15054,30 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
+        // The Tools page remembers its layout and the chosen chip on this Mac (item 15).
+        const OFFICEKIT_TOOLS_VIEW_KEY = 'officekit.tools.view';
+        const OFFICEKIT_TOOLS_CHIP_KEY = 'officekit.tools.chip';
+        // The chip value for "★ Favorites"; a category chip carries the category name, and '' is "All".
+        const OFFICEKIT_TOOLS_FAVORITES_CHIP = '★ Favorites';
+        let toolGalleryCategory = '';
+        let officekitPendingToolsSection = null;
+
+        function officekitReadToolsPreference(key) {
+            try { return window.localStorage.getItem(key) || ''; } catch { return ''; }
+        }
+
+        function officekitWriteToolsPreference(key, value) {
+            try {
+                if (value) window.localStorage.setItem(key, value);
+                else window.localStorage.removeItem(key);
+            } catch { /* the page still works without remembering */ }
+        }
+
         function setToolGalleryView(view) {
             toolGalleryView = view === 'list' ? 'list' : 'gallery';
+            officekitWriteToolsPreference(OFFICEKIT_TOOLS_VIEW_KEY, toolGalleryView === 'list' ? 'list' : '');
             document.querySelectorAll('[data-gallery-view]').forEach(button => {
-                const selected = button.dataset.galleryView === toolGalleryView;
-                button.className = `rounded-lg px-3 py-1.5 text-xs font-semibold ${selected ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'}`;
-                button.setAttribute('aria-pressed', String(selected));
+                button.setAttribute('aria-pressed', String(button.dataset.galleryView === toolGalleryView));
             });
             renderToolGallery();
         }
@@ -15195,7 +15085,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function loadToolGallery() {
             const sequence = ++toolGalleryRequest;
             const search = document.getElementById('tool-gallery-search');
-            const category = document.getElementById('tool-gallery-category');
             const status = document.getElementById('tool-gallery-status');
             if (!status) return;
             officekitOutcome.show(status, { state: 'working', text: 'Loading tools…' });
@@ -15217,15 +15106,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 }
                 if (sequence !== toolGalleryRequest) return;
                 galleryToolsCache = tools;
-                renderPersonalToolList('recents', 'tool-gallery-recent');
-                renderPersonalToolList('favorites', 'tool-gallery-favorites');
-                const browsable = officekitBrowsableTools(allToolsCache);
-                const categories = [...new Set(browsable.map(tool => String(tool.category || 'Other')))].sort();
-                const selected = category?.value || '';
-                const categoryCounts = new Map();
-                browsable.forEach(tool => { const name = String(tool.category || 'Other'); categoryCounts.set(name, (categoryCounts.get(name) || 0) + 1); });
-                if (category) category.innerHTML = `<option value="">All categories (${browsable.length})</option>` + categories.map(item => `<option value="${officekitEscapeHtml(item)}">${officekitEscapeHtml(item)} (${categoryCounts.get(item)})</option>`).join('');
-                if (category && categories.includes(selected)) category.value = selected;
+                // A remembered chip that no longer names a category (renamed, or not in this build) falls back to All.
+                if (toolGalleryCategory && toolGalleryCategory !== OFFICEKIT_TOOLS_FAVORITES_CHIP && !officekitBrowsableTools(allToolsCache).some(tool => String(tool.category || 'Other') === toolGalleryCategory)) toolGalleryCategory = '';
                 if (typeof officekitRefreshToolCounts === 'function') officekitRefreshToolCounts();
                 renderToolGallery();
                 const shown = query ? tools.length : officekitBrowsableTools(tools).length;
@@ -15240,31 +15122,64 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // Every count on screen comes from the catalogue this build actually offers.
         function officekitRefreshToolCounts() {
-            const browsable = officekitBrowsableTools(allToolsCache);
-            const total = browsable.length;
-            const byCategory = new Map();
-            browsable.forEach(tool => { const name = String(tool.category || 'Other'); byCategory.set(name, (byCategory.get(name) || 0) + 1); });
-            const eyebrow = document.getElementById('catalog-capability-count');
-            if (eyebrow) eyebrow.textContent = String(total);
-            document.querySelectorAll('[data-tool-count]').forEach(badge => {
-                const key = badge.dataset.toolCount;
-                const count = key === 'all' ? total : byCategory.get(key) || 0;
-                badge.textContent = String(count);
-                badge.hidden = key !== 'all' && count === 0;
-            });
+            const total = officekitBrowsableTools(allToolsCache).length;
+            const hint = document.getElementById('topbar-search-hint');
+            if (hint) hint.textContent = total ? `Search ${total} tools, settings and tasks` : 'Search tools, settings and tasks';
         }
 
+        function officekitToolsCategoryCounts() {
+            const counts = new Map();
+            // Search-only entries (the ergonomics reminders, UI item 18) get no chip; a search still finds them.
+            officekitBrowsableTools(allToolsCache).forEach(tool => { const name = String(tool.category || 'Other'); counts.set(name, (counts.get(name) || 0) + 1); });
+            return counts;
+        }
+
+        // The chip row: All, ★ Favorites, then one chip per category. One chip is pressed at a time.
+        function officekitRenderToolChips() {
+            const container = document.getElementById('tool-gallery-chips');
+            if (!container) return;
+            const counts = officekitToolsCategoryCounts();
+            const favorites = officekitToolsFavoriteIds().filter(id => allToolsCache.some(tool => tool.id === id));
+            const chip = (value, label, count) => `<button type="button" class="ok-chip" data-tool-chip="${officekitEscapeHtml(value)}" aria-pressed="${toolGalleryCategory === value}">${officekitEscapeHtml(label)}<span class="ok-chip__count">${count}</span></button>`;
+            container.innerHTML = chip('', 'All', officekitBrowsableTools(allToolsCache).length)
+                + chip(OFFICEKIT_TOOLS_FAVORITES_CHIP, '★ Favorites', favorites.length)
+                + [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => chip(name, name, count)).join('');
+        }
+
+        // Picks a chip (a category name, "★ Favorites" or '' for All); the choice is remembered on this Mac.
         function selectCategoryPill(category) {
-            const select = document.getElementById('tool-gallery-category');
-            if (!select) return;
-            select.value = category;
-            select.dispatchEvent(new Event('change'));
+            toolGalleryCategory = typeof category === 'string' ? category : '';
+            officekitWriteToolsPreference(OFFICEKIT_TOOLS_CHIP_KEY, toolGalleryCategory);
+            renderToolGallery();
         }
 
+        // Opens the Tools page at "Recent" or "Favorites" (the old routes), or at the top for ''.
+        function officekitShowToolsSection(section) {
+            // Going to Favorites or Recent shows the whole page; plain Tools keeps the remembered chip.
+            if (section && toolGalleryCategory) {
+                toolGalleryCategory = '';
+                officekitWriteToolsPreference(OFFICEKIT_TOOLS_CHIP_KEY, '');
+            }
+            officekitPendingToolsSection = section || 'top';
+            if (typeof renderToolGallery === 'function' && allToolsLoaded) renderToolGallery();
+        }
+
+        function officekitScrollToolsSection() {
+            const section = officekitPendingToolsSection;
+            officekitPendingToolsSection = null;
+            if (!section) return;
+            const target = section === 'favorites' ? document.getElementById('tools-favorites')
+                : section === 'recent' ? document.getElementById('tools-recent') : null;
+            if (target && !target.hidden) target.scrollIntoView?.({ block: 'start' });
+            else document.getElementById('app-main')?.scrollTo?.({ top: 0 });
+        }
+
+        // Full history, saved results and "Clear history" live in Activity.
         function clearRecentToolHistory() {
-            officekitRecordStore?.clearRecents?.();
+            const result = officekitRecordStore?.clearRecents?.();
+            if (!result?.ok) { showRecordStoreError(result?.code || 'storage-unavailable'); return false; }
             renderPersonalToolList('recents');
-            document.getElementById('jump-back-in-section')?.classList.add('hidden');
+            if (typeof renderToolGallery === 'function' && allToolsLoaded) renderToolGallery();
             showAppFeedbackToast('Recent history cleared');
         }
 
@@ -15278,58 +15193,64 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         window.closeSttOverlay = closeSttOverlay;
         window.toggleSttOverlay = toggleSttOverlay;
 
-        function toolCardMarkup(tool, compact = false) {
+        function officekitToolsFavoriteIds() {
+            const loaded = officekitRecordStore?.read();
+            return loaded?.ok ? loaded.state.favorites : [];
+        }
+
+        // "10 min ago", "today", "yesterday", "3 days ago", then the date.
+        function officekitRelativeTime(iso, now = Date.now()) {
+            const then = Date.parse(iso);
+            if (!Number.isFinite(then)) return '';
+            const minutes = Math.floor((now - then) / 60000);
+            if (minutes < 1) return 'just now';
+            if (minutes < 60) return `${minutes} min ago`;
+            const startOfDay = value => { const day = new Date(value); day.setHours(0, 0, 0, 0); return day.getTime(); };
+            const days = Math.round((startOfDay(now) - startOfDay(then)) / 86400000);
+            if (days <= 0) return 'today';
+            if (days === 1) return 'yesterday';
+            if (days < 7) return `${days} days ago`;
+            return new Date(then).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+        }
+
+        // What you did: the title of the newest result you saved from this tool (already shown in Activity), then when.
+        // File names and values are not stored for Recent, so a tool with no saved result shows only the time.
+        function officekitRecentHint(toolId, usedAt, savedResults) {
+            const saved = savedResults.filter(item => item.toolId === toolId).sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0];
+            const when = officekitRelativeTime(usedAt);
+            return [saved?.title, when].filter(Boolean).join(' · ');
+        }
+
+        // One tool as a compact tile: icon and name, with the description as a tooltip and a star on hover.
+        // `hint` replaces the sub line (Recent); `describe` adds the description line (List view).
+        function toolCardMarkup(tool, options = {}) {
+            const { hint = '', describe = false, reorder = false } = options;
+            const id = officekitEscapeHtml(tool.id);
             const available = Boolean(officekitToolDestination(tool.id));
-            const favoriteIds = officekitRecordStore?.read()?.state?.favorites || [];
-            const favorite = favoriteIds.includes(tool.id);
-            const horizontal = compact || toolGalleryView === 'list';
-            const favoriteControl = `<button type="button" data-favorite-tool="${officekitEscapeHtml(tool.id)}" aria-label="${favorite ? 'Remove from' : 'Add to'} favorites: ${officekitEscapeHtml(tool.name)}" aria-pressed="${favorite}" class="favorite-star ${favorite ? 'starred text-amber-500' : 'text-slate-400 hover:text-amber-500'} ${horizontal ? '' : 'absolute right-4 top-4'} p-1.5 transition-transform hover:scale-125"><i class="fa-solid fa-star text-base" aria-hidden="true"></i></button>`;
-            
-            const categoryColors = {
-              'PDF & Documents': 'bg-indigo-500/10 text-indigo-500',
-              'Images': 'bg-purple-500/10 text-purple-500',
-              'Calculators': 'bg-emerald-500/10 text-emerald-500',
-              'Unit Converters': 'bg-sky-500/10 text-sky-500',
-              'File Utilities': 'bg-blue-500/10 text-blue-500',
-              'Storage & Cleanup': 'bg-amber-500/10 text-amber-500',
-              'Developer Tools': 'bg-cyan-500/10 text-cyan-500',
-              'System & Network': 'bg-teal-500/10 text-teal-500',
-              'Audio & Dictation': 'bg-rose-500/10 text-rose-500'
+            const favorite = officekitToolsFavoriteIds().includes(tool.id);
+            const favoriteControl = `<button type="button" data-favorite-tool="${id}" aria-label="${favorite ? 'Remove from' : 'Add to'} favorites: ${officekitEscapeHtml(tool.name)}" aria-pressed="${favorite}" class="ok-tool-tile__star favorite-star ${favorite ? 'starred' : ''}"><i class="fa-solid fa-star" aria-hidden="true"></i></button>`;
+            const categoryTones = {
+                'PDF & Documents': 'ok-tone-indigo', 'Images': 'ok-tone-purple', 'Calculators': 'ok-tone-green', 'Unit Converters': 'ok-tone-sky',
+                'File Utilities': 'ok-tone-blue', 'Storage & Cleanup': 'ok-tone-amber', 'Developer Tools': 'ok-tone-cyan',
+                'System & Network': 'ok-tone-teal', 'Audio & Dictation': 'ok-tone-rose',
             };
-            const iconBg = categoryColors[tool.category] || 'bg-sky-500/10 text-sky-500';
+            const tone = categoryTones[tool.category] || 'ok-tone-sky';
             // Locked tools stay enabled and focusable: the chip and label say why, the click opens activation.
             const lock = typeof officekitToolLockView === 'function' ? officekitToolLockView(tool, available) : null;
             const lockChip = lock?.chip ? OFFICEKIT_LOCK_CHIP_HTML : '';
             const lockBusy = lock?.busy ? ' aria-busy="true"' : '';
             const openLabel = lock?.label ? officekitEscapeHtml(lock.label) : null;
-            // Mac features have no tool page: their card opens the Settings category (2026-12-04).
+            // Mac features have no tool page: their tile opens the Settings category (2026-12-04).
             const macFeature = officekitToolDestination(tool.id)?.tab === 'settings';
-            const categoryLabel = macFeature ? 'Mac feature · opens in Settings' : (tool.category || 'Other');
-            const openText = macFeature ? 'Open in Settings →' : 'Open Tool →';
-
-            if (horizontal) {
-              return `<article${lockBusy} class="apple-card relative rounded-2xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] backdrop-blur-md p-4 transition ok-tool-row hover:shadow-md hover:border-slate-300 dark:hover:border-white/20 cursor-pointer" data-card-tool="${officekitEscapeHtml(tool.id)}">
-                <button type="button" data-open-tool="${officekitEscapeHtml(tool.id)}" aria-label="${available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`}" ${available ? '' : 'disabled'} class="flex min-w-0 flex-1 items-center gap-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed">
-                  <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconBg} text-lg shadow-sm"><i class="fa-solid ${officekitEscapeHtml(tool.icon)}" aria-hidden="true"></i></span>
-                  <span class="ok-tool-row-copy"><span class="mb-1 flex flex-wrap items-center gap-2"><span class="font-bold text-slate-900 dark:text-white">${officekitEscapeHtml(tool.name)}</span><span class="rounded-md bg-slate-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold ${macFeature ? '' : 'uppercase'} tracking-wide text-slate-500 dark:text-slate-400" data-tool-kind="${macFeature ? 'mac-feature' : 'tool'}">${officekitEscapeHtml(categoryLabel)}</span>${lockChip}</span><span class="line-clamp-2 text-xs leading-5 text-slate-500 dark:text-slate-400">${officekitEscapeHtml(tool.desc || '')}</span></span>
-                </button>
-                <div class="ok-tool-row-actions">${favoriteControl}</div>
-              </article>`;
-            }
-
-            return `<article${lockBusy} class="apple-card relative rounded-2xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] backdrop-blur-md p-5 transition flex flex-col justify-between min-h-[190px] hover:shadow-lg hover:border-slate-300 dark:hover:border-white/20 cursor-pointer group" data-card-tool="${officekitEscapeHtml(tool.id)}">
-              <div class="flex justify-between items-start mb-3">
-                <span class="glyph-icon-box flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconBg} text-lg shadow-sm"><i class="fa-solid ${officekitEscapeHtml(tool.icon)}" aria-hidden="true"></i></span>
-                ${favoriteControl}
-              </div>
-              <div class="w-full flex-1 flex flex-col items-start text-left">
-                <h3 class="font-bold text-sm text-slate-900 dark:text-white mb-1.5">${officekitEscapeHtml(tool.name)}</h3>
-                <p class="line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400 mb-4">${officekitEscapeHtml(tool.desc || '')}</p>
-              </div>
-              <div class="pt-3 border-t border-slate-100 dark:border-white/10 flex justify-between items-center text-xs text-slate-400 dark:text-slate-500">
-                <span class="flex min-w-0 flex-wrap items-center gap-1.5"><span class="text-[11px] font-medium" data-tool-kind="${macFeature ? 'mac-feature' : 'tool'}">${officekitEscapeHtml(categoryLabel)}</span>${lockChip}</span>
-                <button type="button" data-open-tool="${officekitEscapeHtml(tool.id)}" aria-label="${available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`}" ${available ? '' : 'disabled'} class="text-sky-600 dark:text-sky-400 font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform hover:text-sky-700 dark:hover:text-sky-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">${openText}</button>
-              </div>
+            const sub = hint || (macFeature ? 'Mac feature · opens in Settings' : (describe ? (tool.desc || '') : ''));
+            const subKind = hint ? 'hint' : (macFeature ? 'mac-feature' : 'tool');
+            const openName = available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`;
+            return `<article${lockBusy} class="ok-tool-tile${describe ? ' ok-tool-tile--described' : ''}" data-card-tool="${id}" title="${officekitEscapeHtml(tool.desc || tool.name)}"${reorder ? ' draggable="true" data-favorite-draggable' : ''}>
+              <button type="button" data-open-tool="${id}" aria-label="${openName}" ${available ? '' : 'disabled'} class="ok-tool-tile__open">
+                <span class="ok-tool-tile__icon ${tone}"><i class="fa-solid ${officekitEscapeHtml(tool.icon)}" aria-hidden="true"></i></span>
+                <span class="ok-tool-tile__text"><span class="ok-tool-tile__name"><span class="ok-tool-tile__label">${officekitEscapeHtml(tool.name)}</span>${lockChip}</span>${sub ? `<span class="ok-tool-tile__sub" data-tool-kind="${subKind}">${officekitEscapeHtml(sub)}</span>` : ''}</span>
+              </button>
+              ${favoriteControl}
             </article>`;
         }
 
@@ -15354,34 +15275,70 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     button.setAttribute('aria-pressed', String(wasStarred));
                     return showRecordStoreError(result.code);
                 }
-                const favCount = officekitRecordStore?.read()?.state?.favorites?.length || 0;
-                const favBadge = document.getElementById('sidebar-fav-badge');
-                if (favBadge) favBadge.textContent = favCount;
+                const toolId = button.dataset.favoriteTool;
                 renderToolGallery();
-                if (['tab-tools', 'tab-home'].some(id => !document.getElementById(id)?.classList.contains('hidden'))) {
-                    renderPersonalToolList('favorites', 'tool-gallery-favorites');
-                    renderPersonalToolList('recents', 'tool-gallery-recent');
-                }
-                if (!document.getElementById('tab-favorites')?.classList.contains('hidden')) renderPersonalToolList('favorites');
                 if (!document.getElementById('tab-activity')?.classList.contains('hidden')) renderPersonalToolList('recents');
-                const replacement = [...container.querySelectorAll('[data-favorite-tool]')].find(item => item.dataset.favoriteTool === button.dataset.favoriteTool);
+                // Keep keyboard focus on the same tool's star, wherever its tile is now.
+                const replacement = [...document.querySelectorAll('[data-favorite-tool]')].find(item => item.dataset.favoriteTool === toolId && item.closest('#tool-gallery-results, #tool-gallery-recent, #tool-gallery-favorites, #recent-tool-results'));
                 replacement?.focus({ preventScroll: true });
             }));
+        }
+
+        function officekitRenderRecentTiles(tools) {
+            const section = document.getElementById('tools-recent');
+            const container = document.getElementById('tool-gallery-recent');
+            if (!section || !container) return;
+            const loaded = officekitRecordStore?.read();
+            const recents = loaded?.ok ? loaded.state.recents : [];
+            const saved = loaded?.ok ? loaded.state.savedResults : [];
+            const items = [];
+            for (const recent of recents) {
+                const tool = tools.find(item => item.id === recent.toolId);
+                if (tool && !items.some(item => item.tool.id === tool.id)) items.push({ tool, usedAt: recent.usedAt });
+                if (items.length === 4) break;
+            }
+            section.hidden = !items.length;
+            container.innerHTML = items.map(({ tool, usedAt }) => toolCardMarkup(tool, { hint: officekitRecentHint(tool.id, usedAt, saved) })).join('');
+            attachToolCardActions(container);
+        }
+
+        function officekitRenderFavoriteTiles(tools) {
+            const container = document.getElementById('tool-gallery-favorites');
+            if (!container) return;
+            const loaded = officekitRecordStore?.read();
+            if (!loaded?.ok) {
+                container.innerHTML = '<p class="ok-tools-empty">Favorites are unavailable because local storage could not be read.</p>';
+                return;
+            }
+            const items = loaded.state.favorites.map(id => tools.find(tool => tool.id === id)).filter(Boolean);
+            if (!items.length) {
+                container.innerHTML = '<p class="ok-tools-empty">Star a tool to keep it here</p>';
+                return;
+            }
+            container.innerHTML = items.map(tool => toolCardMarkup(tool, { reorder: items.length > 1 })).join('');
+            attachToolCardActions(container);
         }
 
         function renderToolGallery() {
             const container = document.getElementById('tool-gallery-results');
             if (!container) return;
-            const category = document.getElementById('tool-gallery-category')?.value || '';
+            const category = toolGalleryCategory === OFFICEKIT_TOOLS_FAVORITES_CHIP ? '' : toolGalleryCategory;
+            const favoritesOnly = toolGalleryCategory === OFFICEKIT_TOOLS_FAVORITES_CHIP;
             const query = document.getElementById('tool-gallery-search')?.value.trim() || '';
+            officekitRenderToolChips();
+            // Recent and Favorites show on "All" without a search; a chip or a search narrows the page to what it names.
+            const showHead = !query && !category;
+            const recent = document.getElementById('tools-recent');
+            const favorites = document.getElementById('tools-favorites');
+            if (showHead) officekitRenderRecentTiles(allToolsCache); else if (recent) recent.hidden = true;
+            if (favorites) favorites.hidden = !(showHead || favoritesOnly) || Boolean(query);
+            if (favorites && !favorites.hidden) officekitRenderFavoriteTiles(allToolsCache);
             // Browsing leaves out search-only entries (the ergonomics reminders); a search still finds them.
-            let tools = (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || tool.category === category);
+            let tools = favoritesOnly ? [] : (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || tool.category === category);
             if (!tools.length && category && query && galleryToolsCache.length > 0) {
                 selectCategoryPill('');
                 return;
             }
-            const countEl = document.getElementById('all-capabilities-count');
-            if (countEl) countEl.textContent = `Showing ${tools.length} of ${officekitBrowsableTools(allToolsCache || []).length || tools.length} tools`;
             // A search also lists matching Mac features and settings first, like ⌘K.
             const settingsSearch = globalThis.officekitSettingsSearch;
             const local = query && !category && settingsSearch ? settingsSearch.search(query) : { features: [], settings: [] };
@@ -15394,72 +15351,134 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     bindSettings();
                 });
             };
+            if (favoritesOnly) {
+                container.innerHTML = '';
+                officekitScrollToolsSection();
+                return;
+            }
             if (!tools.length) {
-                container.innerHTML = `${settingsHtml}<p class="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">No tools match this search.</p>`;
+                container.innerHTML = `${settingsHtml}<p class="ok-tools-empty">No tools match this search.</p>`;
                 bindSettings();
+                officekitScrollToolsSection();
                 return;
             }
             const groups = new Map();
             tools.forEach(tool => { const name = String(tool.category || 'Other'); groups.set(name, [...(groups.get(name) || []), tool]); });
             const orderedGroups = [...groups];
             if (!query) orderedGroups.sort(([a], [b]) => a.localeCompare(b));
-            // Every tool, the image workbench tools included, is one toolCardMarkup card: one component, one layout.
-            const cardsFor = items => items.map(item => toolCardMarkup(item)).join('');
-            container.innerHTML = settingsHtml + orderedGroups.map(([name, items]) => `<section class="space-y-3"><h2 class="text-lg font-bold text-slate-800">${officekitEscapeHtml(name)} <span class="text-xs font-medium text-slate-400">${items.length}</span></h2><div class="${toolGalleryView === 'list' ? 'space-y-2' : 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'}">${cardsFor(items)}</div></section>`).join('');
+            // Every tool, the image workbench tools included, is one toolCardMarkup tile: one component, one layout.
+            const describe = toolGalleryView === 'list';
+            const tilesFor = items => items.map(item => toolCardMarkup(item, { describe })).join('');
+            container.innerHTML = settingsHtml + orderedGroups.map(([name, items]) => `<section class="ok-tools-section" data-tool-group="${officekitEscapeHtml(name)}"><h2 class="ok-tools-section-title">${officekitEscapeHtml(name)} <span class="ok-tools-section-note">${items.length}</span></h2><div class="ok-tool-tiles${describe ? ' ok-tool-tiles--list' : ''}">${tilesFor(items)}</div></section>`).join('');
             bindSettings();
             attachToolCardActions(container);
+            officekitScrollToolsSection();
         }
 
         function openToolCategory(category) {
             if (typeof category !== 'string' || !officekitBrowsableTools(allToolsCache).some(tool => tool.category === category && officekitToolDestination(tool.id))) return false;
             const search = document.getElementById('tool-gallery-search');
-            const filter = document.getElementById('tool-gallery-category');
-            if (!search || !filter) return false;
+            if (!search) return false;
             search.value = '';
-            filter.value = category;
+            toolGalleryCategory = category;
+            officekitWriteToolsPreference(OFFICEKIT_TOOLS_CHIP_KEY, category);
             switchTab('tools');
             renderToolGallery();
             return true;
         }
 
-        function officekitRecentHomeIds(recents) {
-            return [...new Set(recents.map(item => item.toolId))].slice(0, 5);
-        }
-
-        function renderPersonalToolList(kind, targetId = kind === 'favorites' ? 'favorite-tool-results' : 'recent-tool-results') {
+        // Activity lists every recent tool, newest first.
+        function renderPersonalToolList(kind, targetId = 'recent-tool-results') {
             const container = document.getElementById(targetId);
             if (!container) return;
             const loaded = officekitRecordStore?.read();
-            if (!loaded?.ok) { container.innerHTML = '<p class="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">Favorites and history are unavailable because local storage could not be read.</p>'; return; }
-            const ids = kind === 'favorites' ? loaded.state.favorites : targetId === 'tool-gallery-recent' ? officekitRecentHomeIds(loaded.state.recents) : loaded.state.recents.map(item => item.toolId);
-            const tools = ids.map(id => allToolsCache.find(tool => tool.id === id)).filter(Boolean);
+            if (!loaded?.ok) { container.innerHTML = '<p class="ok-tools-empty">History is unavailable because local storage could not be read.</p>'; return; }
+            const tools = loaded.state.recents.map(item => allToolsCache.find(tool => tool.id === item.toolId)).filter(Boolean);
             if (!tools.length) {
-                if (kind === 'favorites') {
-                    container.innerHTML = `<div class="ok-apple-empty-state p-8 rounded-2xl border border-dashed border-slate-300/80 dark:border-white/15 bg-white/40 dark:bg-white/[0.02] backdrop-blur-md text-center flex flex-col items-center justify-center gap-3"><div class="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 dark:text-amber-400 flex items-center justify-center text-xl shadow-sm ring-1 ring-amber-500/20"><i class="fa-solid fa-star"></i></div><div><h3 class="text-base font-bold text-slate-900 dark:text-white">No Pinned Favorites</h3><p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">Star tools in the gallery to keep them here.</p></div><button type="button" data-officekit-click="switchTab('tools')" class="btn btn-sm btn-primary rounded-xl font-semibold">Browse All Tools →</button></div>`;
-                } else {
-                    container.innerHTML = `<div class="ok-apple-empty-state p-8 rounded-2xl border border-dashed border-slate-300/80 dark:border-white/15 bg-white/40 dark:bg-white/[0.02] backdrop-blur-md text-center flex flex-col items-center justify-center gap-3"><div class="w-12 h-12 rounded-2xl bg-sky-500/10 text-sky-500 dark:text-sky-400 flex items-center justify-center text-xl shadow-sm ring-1 ring-sky-500/20"><i class="fa-solid fa-clock-rotate-left"></i></div><div><h3 class="text-base font-bold text-slate-900 dark:text-white">No Recent Tools</h3><p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">Tools you open will appear here.</p></div><button type="button" data-officekit-click="switchTab('tools')" class="btn btn-sm btn-primary rounded-xl font-semibold">Browse All Tools →</button></div>`;
-                }
+                container.innerHTML = '<p class="ok-tools-empty">Tools you open show up here.</p>';
                 if (kind === 'recents') renderSavedResults();
                 return;
             }
-            container.innerHTML = tools.map(tool => toolCardMarkup(tool, true)).join('');
+            container.innerHTML = `<div class="ok-tool-tiles ok-tool-tiles--list">${tools.map(tool => toolCardMarkup(tool, { describe: true })).join('')}</div>`;
             attachToolCardActions(container);
             if (kind === 'recents') renderSavedResults();
         }
 
+        // Favorites reorder by drag, or with Alt+←/→ on a focused tile. The new order is saved at once.
+        function officekitMoveFavorite(toolId, targetId, placeAfter) {
+            const current = officekitToolsFavoriteIds();
+            if (!current.includes(toolId) || !current.includes(targetId) || toolId === targetId) return false;
+            const rest = current.filter(id => id !== toolId);
+            rest.splice(rest.indexOf(targetId) + (placeAfter ? 1 : 0), 0, toolId);
+            const result = officekitRecordStore?.reorderFavorites(rest) || { ok: false, code: 'storage-unavailable' };
+            if (!result.ok) { showRecordStoreError(result.code); return false; }
+            renderToolGallery();
+            return true;
+        }
+
+        function officekitBindFavoriteReorder() {
+            const container = document.getElementById('tool-gallery-favorites');
+            if (!container) return;
+            let dragged = '';
+            container.addEventListener('dragstart', event => {
+                const tile = event.target instanceof Element ? event.target.closest('[data-favorite-draggable]') : null;
+                if (!tile) return;
+                dragged = tile.dataset.cardTool;
+                event.dataTransfer?.setData('text/plain', dragged);
+                if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+                tile.classList.add('ok-tool-tile--dragging');
+            });
+            container.addEventListener('dragover', event => {
+                if (dragged && event.target instanceof Element && event.target.closest('[data-favorite-draggable]')) event.preventDefault();
+            });
+            container.addEventListener('drop', event => {
+                const tile = event.target instanceof Element ? event.target.closest('[data-favorite-draggable]') : null;
+                if (!dragged || !tile) return;
+                event.preventDefault();
+                const box = tile.getBoundingClientRect();
+                const id = dragged;
+                dragged = '';
+                officekitMoveFavorite(id, tile.dataset.cardTool, event.clientX > box.left + box.width / 2);
+            });
+            container.addEventListener('dragend', () => {
+                dragged = '';
+                container.querySelectorAll('.ok-tool-tile--dragging').forEach(tile => tile.classList.remove('ok-tool-tile--dragging'));
+            });
+            container.addEventListener('keydown', event => {
+                if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                const tile = event.target instanceof Element ? event.target.closest('[data-favorite-draggable]') : null;
+                if (!tile) return;
+                const ids = officekitToolsFavoriteIds();
+                const neighbour = ids[ids.indexOf(tile.dataset.cardTool) + (event.key === 'ArrowLeft' ? -1 : 1)];
+                if (!neighbour) return;
+                event.preventDefault();
+                const id = tile.dataset.cardTool;
+                if (officekitMoveFavorite(id, neighbour, event.key === 'ArrowRight')) {
+                    [...container.querySelectorAll('[data-open-tool]')].find(button => button.dataset.openTool === id)?.focus({ preventScroll: true });
+                }
+            });
+        }
+
         function bindToolGallery() {
+            toolGalleryView = officekitReadToolsPreference(OFFICEKIT_TOOLS_VIEW_KEY) === 'list' ? 'list' : 'gallery';
+            toolGalleryCategory = officekitReadToolsPreference(OFFICEKIT_TOOLS_CHIP_KEY);
+            document.querySelectorAll('[data-gallery-view]').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.galleryView === toolGalleryView));
+            });
             document.getElementById('tool-gallery-search')?.addEventListener('input', () => {
                 const query = document.getElementById('tool-gallery-search')?.value.trim() || '';
-                if (query.length > 0) {
-                    const cat = document.getElementById('tool-gallery-category');
-                    if (cat && cat.value) {
-                        selectCategoryPill('');
-                    }
-                }
+                if (query.length > 0 && toolGalleryCategory) selectCategoryPill('');
                 clearTimeout(window.officekitGallerySearchTimer);
                 window.officekitGallerySearchTimer = setTimeout(loadToolGallery, 180);
             });
-            document.getElementById('tool-gallery-category')?.addEventListener('change', () => { renderToolGallery(); });
+            document.getElementById('tool-gallery-chips')?.addEventListener('click', event => {
+                const chip = event.target instanceof Element ? event.target.closest('[data-tool-chip]') : null;
+                if (!chip) return;
+                const search = document.getElementById('tool-gallery-search');
+                if (search?.value) { search.value = ''; void loadToolGallery(); }
+                selectCategoryPill(chip.dataset.toolChip);
+            });
+            officekitBindFavoriteReorder();
         }
 
         function selectSearchTool(toolId) {
@@ -15641,7 +15660,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             setWindowSnapStatus('');
             try {
                 await invoke('window_snap', { action });
-                document.getElementById('officekit-window-snap').open = false;
             } catch (error) {
                 const message = typeof error === 'string' ? error : error?.message;
                 setWindowSnapStatus(message || 'Could not apply that window layout.', true);
@@ -15784,7 +15802,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 e.preventDefault();
                 openGlobalSearchModal();
             } else if (e.key === 'Escape') {
-                document.getElementById('officekit-window-snap').open = false;
                 closeGlobalSearchModal();
                 closeSupportModal();
                 closeCrashModal();
@@ -15793,10 +15810,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 closeResultExport();
                 closeSttOverlay();
             }
-        });
-        document.addEventListener('click', event => {
-            const snapMenu = document.getElementById('officekit-window-snap');
-            if (snapMenu?.open && event.target instanceof Node && !snapMenu.contains(event.target)) snapMenu.open = false;
         });
 
         // ==========================================
@@ -15814,12 +15827,25 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         // The banner shows a found update unless the app is locked or × hid this version.
+        // The ? menu's "Update to …" entry and the dot on ?: shown while an update is ready and the app is unlocked.
+        function officekitRenderHelpUpdate(info) {
+            const ready = Boolean(info?.update_available && info.latest_version) && officekitLicenseUnlocked();
+            const entry = document.getElementById('officekit-help-update');
+            if (entry) {
+                entry.hidden = !ready;
+                const text = document.getElementById('officekit-help-update-text');
+                if (text && ready) text.textContent = `Update to ${info.latest_version}`;
+            }
+            document.getElementById('update-badge-dot')?.classList.toggle('hidden', !ready);
+        }
+
         function officekitRenderUpdateBanner() {
             const banner = document.getElementById('update-banner');
-            if (!banner) return;
             // Licence chrome renders during startup, before the update state below is declared.
             let info = null;
             try { info = officekitUpdateInfo; } catch { return; }
+            officekitRenderHelpUpdate(info);
+            if (!banner) return;
             const show = Boolean(info?.update_available && info.latest_version)
                 && officekitLicenseUnlocked()
                 && officekitUpdateBannerDismissedVersion() !== info.latest_version;
@@ -15834,7 +15860,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function openUpdateFromBanner() {
             const info = officekitUpdateInfo;
             if (!info) return;
-            document.getElementById('update-badge-dot')?.classList.add('hidden');
             try {
                 const status = await officekitUpdateInvoke('update_download_status');
                 if (status.state === 'downloading' || status.state === 'ready') {
@@ -16110,9 +16135,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 }
                 if (data.update_available) {
                     officekitUpdateInfo = data;
-                    const dot = document.getElementById('update-badge-dot');
-                    if (isManual) { dot?.classList.add('hidden'); officekitUpdateShowAvailable(data); }
-                    else dot?.classList.remove('hidden');
+                    if (isManual) officekitUpdateShowAvailable(data);
                     officekitRenderUpdateBanner();
                 } else {
                     officekitUpdateInfo = null;
@@ -16779,20 +16802,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-model-delete-dialog')?.addEventListener('close', () => {
                 if (document.getElementById('dictation-model-delete-dialog').returnValue === 'cancel') dictationModelPendingDelete = null;
             });
-            const themeToggle = document.getElementById('officekit-theme-toggle');
-            const themeMenu = document.getElementById('officekit-theme-menu');
-            const themeSystem = document.getElementById('officekit-theme-system');
-            if (themeToggle && themeMenu && themeSystem) {
+            // Appearance (Light, Dark, Auto) is chosen in the ? menu and in Settings › General; both call this.
+            {
                 const root = document.documentElement;
-                const closeThemeMenu = () => { themeMenu.hidden = true; };
-                const syncThemeToggle = () => {
-                    const dark = root.dataset.theme === 'dark';
-                    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
-                    themeToggle.setAttribute('aria-label', label);
-                    themeToggle.title = label;
-                    themeSystem.setAttribute('aria-checked', root.dataset.themePreference === 'system' ? 'true' : 'false');
-                };
-                const applyThemePreference = preference => {
+                window.officekitApplyThemePreference = preference => {
                     root.dataset.themePreference = preference;
                     root.dataset.theme = preference === 'system'
                         ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
@@ -16801,39 +16814,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         if (preference === 'system') window.localStorage.removeItem('officekit.theme');
                         else window.localStorage.setItem('officekit.theme', preference);
                     } catch (_) {}
-                    syncThemeToggle();
                 };
-                // Settings › General › Appearance uses the same preference (light, dark or system).
-                window.officekitApplyThemePreference = applyThemePreference;
-                themeToggle.addEventListener('click', () => {
-                    closeThemeMenu();
-                    applyThemePreference(root.dataset.theme === 'dark' ? 'light' : 'dark');
-                });
-                themeToggle.addEventListener('contextmenu', event => {
-                    event.preventDefault();
-                    themeMenu.hidden = !themeMenu.hidden;
-                    if (!themeMenu.hidden) themeSystem.focus();
-                });
-                themeToggle.addEventListener('keydown', event => {
-                    if (event.key === 'ArrowDown' || (event.key === 'F10' && event.shiftKey)) {
-                        event.preventDefault();
-                        themeMenu.hidden = false;
-                        themeSystem.focus();
-                    }
-                });
-                themeSystem.addEventListener('click', () => {
-                    applyThemePreference('system');
-                    closeThemeMenu();
-                    themeToggle.focus();
-                });
-                document.addEventListener('click', event => {
-                    if (!themeMenu.hidden && !themeMenu.contains(event.target) && event.target !== themeToggle) closeThemeMenu();
-                });
-                document.addEventListener('keydown', event => {
-                    if (event.key === 'Escape' && !themeMenu.hidden) { closeThemeMenu(); themeToggle.focus(); }
-                });
-                new MutationObserver(syncThemeToggle).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-theme-preference'] });
-                syncThemeToggle();
             }
             bindToolGallery();
             officekitBindDirectFiles();
@@ -16844,10 +16825,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             setAudioToolView('voice');
             initNativeDictation();
             officekitInitWorkspaceUX();
-            switchTab('home');
-            if (!document.getElementById('tab-tools')?.classList.contains('hidden')) {
-                requestAnimationFrame(() => document.getElementById('tool-gallery-search')?.focus({ preventScroll: true }));
-            }
+            switchTab('tools');
             if (!officekitIsPrivateBeta()) {
                 void officekitInitLicenseLock();
                 officekitStartUpdateChecks();
@@ -17286,6 +17264,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <link rel="stylesheet" href="./assets/officekit-result-state.css">
 <script src="./assets/officekit-result-state.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
+<script src="./assets/officekit-chrome.js"></script>
 <link rel="stylesheet" href="./assets/officekit-system-overview.css">
 <link rel="stylesheet" href="./assets/officekit-color.css">
 <script src="./assets/officekit-system-overview.js"></script>

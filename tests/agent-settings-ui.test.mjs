@@ -16,10 +16,11 @@ function loadAgents() {
   return window.OfficeKitAgents;
 }
 
-test('Settings is a sidebar destination pinned above the disk footprint', () => {
+test('Settings is a top bar destination beside the ? menu, with no sidebar or disk footprint', () => {
   const settingsAt = html.indexOf('data-sidebar-tab="settings"');
-  const footprintAt = html.indexOf('class="ok-sidebar-footprint');
-  assert.ok(settingsAt > 0 && settingsAt < footprintAt, 'Settings link sits before the disk-usage pill');
+  const helpAt = html.indexOf('id="officekit-help-button"');
+  assert.ok(settingsAt > 0 && settingsAt < helpAt, 'the Settings button sits before the ? button');
+  assert.doesNotMatch(html, /class="ok-sidebar-footprint/);
   assert.match(html, /data-officekit-click="switchTab\('settings'\)"/);
   assert.match(html, /fa-gear/);
 });
@@ -32,10 +33,10 @@ test('switchTab and the release profile know the settings tab', () => {
   assert.match(html, /<script src="\.\/assets\/officekit-agents\.js"><\/script>/);
 });
 
-test('Settings is a browsing destination: no action bar and no automatic rail collapse', () => {
+test('Settings is a browsing destination: no action bar, and no sidebar to collapse', () => {
   const actions = fs.readFileSync(path.join(root, 'assets/officekit-tool-actions.js'), 'utf8');
   assert.match(actions, /const browsing = new Set\(\[[^\]]*'tab-settings'/);
-  assert.match(html, /\['home','tools','recents','favorites','history','activity','settings'\]\.includes\(tab\)\) officekitSetSidebarCollapsed/);
+  assert.doesNotMatch(html, /officekitSetSidebarCollapsed/);
 });
 
 test('the skill panel comes before MCP and the privacy note names what is never shared', () => {

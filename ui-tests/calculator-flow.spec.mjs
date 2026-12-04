@@ -196,7 +196,6 @@ test('loan EMI schedule pages on compact screens and saved JSON retains every mo
     if (request.url().includes('/api/calculator/loan-emi')) calculationRequests.push(request.postDataJSON());
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#sidebar-toggle').click();
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="loan_emi"]') });
   await card.locator('[data-open-tool]').click();
   await page.getByLabel('Loan Amount ($)', { exact: true }).fill('2400');
@@ -414,17 +413,17 @@ test('all nine share formats download real files with optional attribution', asy
 test('favorite tools and recent destinations survive reload', async ({ page }) => {
   const card = page.locator('#tool-gallery-results article').filter({ has: page.locator('[data-open-tool="loan_emi"]') });
   await card.locator('[data-favorite-tool="loan_emi"]').click();
-  await page.locator('[data-sidebar-tab="favorites"]').click();
-  await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(1);
-  await page.locator('#favorite-tool-results [data-open-tool="loan_emi"]').click();
+  await page.evaluate(() => switchTab('favorites'));
+  await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(1);
+  await page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]').click();
   await expect(page.locator('#calc-form-emi')).toBeVisible();
   await page.reload();
   await page.locator('[data-sidebar-tab="activity"]').click();
   await expect(page.locator('#recent-tool-results [data-open-tool="loan_emi"]')).toHaveCount(1);
-  await page.locator('[data-sidebar-tab="favorites"]').click();
-  await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(1);
-  await page.locator('#favorite-tool-results [data-favorite-tool="loan_emi"]').click();
-  await expect(page.locator('#favorite-tool-results [data-open-tool="loan_emi"]')).toHaveCount(0);
+  await page.evaluate(() => switchTab('favorites'));
+  await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(1);
+  await page.locator('#tool-gallery-favorites [data-favorite-tool="loan_emi"]').click();
+  await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(0);
 });
 
 test('saved results show original labeled metrics, inputs and one complete schedule', async ({ page }) => {
@@ -459,8 +458,8 @@ test('list, favorite and recent controls have separate targets and live favorite
   }
   await expectSeparate(card);
   await card.locator('[data-favorite-tool="loan_emi"]').click();
-  await page.locator('[data-sidebar-tab="favorites"]').click();
-  const favorite = page.locator('#favorite-tool-results article');
+  await page.evaluate(() => switchTab('favorites'));
+  const favorite = page.locator('#tool-gallery-favorites article');
   await expectSeparate(favorite);
   await favorite.locator('[data-open-tool="loan_emi"]').click();
   await page.locator('[data-sidebar-tab="activity"]').click();
@@ -568,6 +567,7 @@ test('clicking a star favorites the tool at once, in gallery and list view', asy
       const star = page.locator(`#tool-gallery-results [data-favorite-tool="${toolId}"]`);
       const wasPressed = await star.getAttribute('aria-pressed');
       await star.click();
+      await page.mouse.move(0, 0);
       await expect(star).toHaveAttribute('aria-pressed', wasPressed === 'true' ? 'false' : 'true');
       const color = await star.evaluate(el => getComputedStyle(el).color);
       expect(color === 'rgb(245, 158, 11)').toBe(wasPressed !== 'true');
@@ -579,7 +579,7 @@ test('clicking a star favorites the tool at once, in gallery and list view', asy
 
 test('starring a recent tool on Home updates the Favorites list at once', async ({ page }) => {
   await page.evaluate(() => officekitRecordStore.recordRecent('loan_emi'));
-  await page.locator('[data-sidebar-tab="home"]').click();
+  await page.evaluate(() => switchTab('home'));
   const recent = page.locator('#tool-gallery-recent [data-favorite-tool="loan_emi"]');
   await recent.click();
   await expect(page.locator('#tool-gallery-favorites [data-open-tool="loan_emi"]')).toHaveCount(1);
@@ -589,15 +589,9 @@ test('starring a recent tool on Home updates the Favorites list at once', async 
   await expect(page.locator('#tool-gallery-recent [data-favorite-tool="loan_emi"]')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('the category drop-down keeps its label clear of the arrow, and an on switch is filled', async ({ page }) => {
+test('an on switch is filled in both themes', async ({ page }) => {
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    const select = await page.locator('#tool-gallery-category').evaluate(el => {
-      const style = getComputedStyle(el);
-      return { right: parseFloat(style.paddingRight), width: el.getBoundingClientRect().width };
-    });
-    expect(select.right).toBeGreaterThanOrEqual(40);
-    expect(select.width).toBeGreaterThanOrEqual(224);
     const colors = await page.evaluate(() => {
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -618,21 +612,21 @@ test('the category drop-down keeps its label clear of the arrow, and an on switc
 test('every tool count on screen matches the catalogue this build offers', async ({ page }) => {
   // Search-only entries (the ergonomics reminders, UI item 18) are not counted as catalogue tools.
   const total = await page.evaluate(() => officekitBrowsableTools(allToolsCache).length);
-  await expect(page.locator('#catalog-capability-count')).toHaveText(String(total));
-  await expect(page.locator('[data-tool-count="all"]')).toHaveText(String(total));
-  await expect(page.locator('#tool-gallery-category option').first()).toHaveText(`All categories (${total})`);
-  await expect(page.locator('#all-capabilities-count')).toHaveText(`Showing ${total} of ${total} tools`);
-  await expect(page.locator('#tab-tools, #app-sidebar').first()).not.toContainText('124');
+  // The old Home and sidebar counters are gone; the chip, the heading count and the search hint remain.
+  await expect(page.locator('#catalog-capability-count, [data-tool-count], #all-capabilities-count')).toHaveCount(0);
+  await expect(page.locator('[data-tool-chip=""]')).toContainText(String(total));
+  await expect(page.locator('#tool-gallery-status')).toHaveText(`${total} tools`);
+  await expect(page.locator('#global-search-trigger')).toContainText(`Search ${total} tools`);
+  await expect(page.locator('#tab-tools')).not.toContainText('124');
 });
 
-test('the catalog header has one category control that shows tool counts', async ({ page }) => {
+test('the category chips show tool counts that add up to the catalogue', async ({ page }) => {
   await expect(page.locator('#apple-category-pills')).toHaveCount(0);
-  const options = await page.locator('#tool-gallery-category option').allTextContents();
-  expect(options[0]).toMatch(/^All categories \(\d+\)$/);
-  expect(options.slice(1).every(text => /\(\d+\)$/.test(text))).toBe(true);
-  const total = Number(options[0].match(/\((\d+)\)/)[1]);
-  const sum = options.slice(1).reduce((n, text) => n + Number(text.match(/\((\d+)\)$/)[1]), 0);
-  expect(sum).toBe(total);
-  await page.locator('#tool-gallery-category').selectOption({ index: 1 });
-  await expect(page.locator('#tool-gallery-category')).not.toHaveValue('');
+  await expect(page.locator('#tool-gallery-category')).toHaveCount(0);
+  const counts = await page.locator('.ok-chip[data-tool-chip]:not([data-tool-chip=""]):not([data-tool-chip="★ Favorites"]) .ok-chip__count').allTextContents();
+  const total = Number((await page.locator('[data-tool-chip=""] .ok-chip__count').textContent()).trim());
+  expect(counts.length).toBeGreaterThan(5);
+  expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(total);
+  await page.locator('.ok-chip[data-tool-chip="Calculators"]').click();
+  await expect(page.locator('[data-tool-chip="Calculators"]')).toHaveAttribute('aria-pressed', 'true');
 });

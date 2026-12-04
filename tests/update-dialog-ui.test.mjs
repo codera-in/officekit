@@ -22,6 +22,7 @@ class FakeNode {
       contains: name => this.classes.has(name),
       add: name => { this.classes.add(name); },
       remove: name => { this.classes.delete(name); },
+      toggle: (name, force) => { if (force === undefined ? !this.classes.has(name) : force) this.classes.add(name); else this.classes.delete(name); },
     };
   }
   set className(value) { this.classes = new Set(String(value).split(/\s+/).filter(Boolean)); }
@@ -111,7 +112,7 @@ test('at launch nothing shows when up to date, unavailable or locked', async () 
   assert.equal(locked.visible(), false);
 });
 
-test('clicking the refresh button with an update shows the versions, notes and two buttons, and clears the dot', async () => {
+test('clicking the refresh button with an update shows the versions, notes and two buttons, and the ? dot stays while an update is waiting', async () => {
   const app = load({ invoke: () => ({ state: 'idle' }), fetchResult: answer(AVAILABLE) });
   app.dot.classes.delete('hidden');
   await app.context.checkAppUpdates(true);
@@ -120,7 +121,8 @@ test('clicking the refresh button with an update shows the versions, notes and t
   assert.match(app.body.textContent, /You have 1\.0\.121\. Download size: 248 MB\./);
   assert.match(app.body.textContent, /Notarized build\./);
   assert.deepEqual(app.labels(), ['Not now', 'Download update']);
-  assert.equal(app.dot.classes.has('hidden'), true);
+  // The dot sits on the ? button and means "an update is waiting in the menu"; it clears only once there is none.
+  assert.equal(app.dot.classes.has('hidden'), false);
 });
 
 test('release notes are rendered as text, never as markup', async () => {

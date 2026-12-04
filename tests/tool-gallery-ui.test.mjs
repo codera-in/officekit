@@ -12,42 +12,40 @@ const searchFetcher = html.match(/async function fetchToolSearchResults\(query =
 // Catalogue entries found by search but not listed when browsing (UI item 18).
 const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = [^\n]+\n\s+const officekitBrowsableTools = [^\n]+/)?.[0];
 
-test('the default app shell provides Tools, Favorites and merged Activity navigation with a real gallery', () => {
-  for (const route of ['tools', 'favorites', 'activity']) {
-    assert.match(html, new RegExp(`data-sidebar-tab="${route}"`));
-    assert.match(html, new RegExp(`id="tab-${route}"`));
-  }
+test('the app opens on one Tools page: heading, chips, Recent, Favorites and every tool by category', () => {
+  assert.match(html, /<section id="tab-tools"[^>]*>/);
+  assert.match(html, /data-sidebar-tab="tools"/);
+  assert.match(html, /data-sidebar-tab="activity"/);
+  assert.match(html, /id="tab-activity"/);
   assert.doesNotMatch(html, /data-sidebar-tab="history"/);
+  // Home, All Tools, Favorites and Recent tools are one page now.
+  for (const gone of ['tab-home', 'tab-favorites', 'tab-recents', 'tool-gallery-home', 'tool-gallery-category', 'sidebar-categories']) {
+    assert.doesNotMatch(html, new RegExp(`id="${gone}"`), `${gone} is gone`);
+  }
+  assert.doesNotMatch(html, /data-sidebar-tab="(?:home|favorites|recents)"/);
   assert.match(html, /id="officekit-activity-history"/);
-  assert.match(html, /id="tool-gallery-search"/);
-  assert.match(html, /id="tool-gallery-search" autofocus/);
-  assert.match(html, /id="tool-gallery-home"/);
-  assert.match(html, /id="tool-gallery-recent"/);
-  assert.match(html, /id="tool-gallery-favorites"/);
-  assert.match(html, /data-sidebar-tab="home"/);
-  assert.match(html, /data-sidebar-tab="recents"/);
-  assert.match(html, /Recent tools <span[^>]*>· last five/);
-  assert.match(html, /renderPersonalToolList\('recents', 'tool-gallery-recent'\)/);
-  assert.match(html, /renderPersonalToolList\('favorites', 'tool-gallery-favorites'\)/);
-  assert.match(html, /requestAnimationFrame\(\(\) => document\.getElementById\('tool-gallery-search'\)\?\.focus\(\{ preventScroll: true \}\)\)/);
-  assert.doesNotMatch(html, /id="sidebar-categories"/);
-  assert.match(html, /id="tool-gallery-category"/);
+  assert.match(html, /<h1 id="tools-heading">Tools<\/h1>/);
+  for (const id of ['tool-gallery-chips', 'tools-recent', 'tool-gallery-recent', 'tools-favorites', 'tool-gallery-favorites', 'tool-gallery-results', 'tool-gallery-status']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /id="tools-recent"[^>]*hidden/, 'Recent starts hidden and shows only with history');
   assert.match(html, /data-gallery-view="gallery"/);
   assert.match(html, /data-gallery-view="list"/);
-  assert.match(html, /<section id="tab-tools"[^>]*>/);
-  assert.match(html, /id="officekit-brand-mark"[^>]*aria-label="OfficeKit monogram"/);
-  const brandLockup = html.slice(html.indexOf('id="officekit-brand-mark"') - 180, html.indexOf('<!-- Search & Actions Bar -->'));
-  assert.match(brandLockup, /bg-\[#4f46e5\]/);
-  assert.match(brandLockup, /viewBox="0 0 1024 1024"/);
-  assert.match(brandLockup, /h-\[38px\] w-\[38px\]/);
-  assert.match(brandLockup, /class="h-\[34px\] w-\[34px\] max-sm:h-\[30px\] max-sm:w-\[30px\]"/);
-  assert.match(brandLockup, /text-slate-800">OfficeKit<\/span>/);
-  assert.doesNotMatch(brandLockup, /bg-gradient|Desktop v1\.0|shadow-/i);
-  assert.doesNotMatch(html.slice(0, html.indexOf('<!-- In-App Announcement')), /fa-briefcase/);
+  // The marketing copy and links are gone.
+  assert.doesNotMatch(html, /Open Tool →|View all →|Browse all tools →|Everything runs on this Mac, nothing is uploaded/);
+  assert.match(html, /switchTab\('tools'\);\s*\n/, 'startup opens Tools');
+  assert.doesNotMatch(html, /requestAnimationFrame\(\(\) => document\.getElementById\('tool-gallery-search'\)\?\.focus/, 'opening the app does not focus a search box');
   assert.match(html, /<body[^>]*>/);
 });
 
-test('category navigation selects the gallery filter; the sidebar no longer lists categories', () => {
+test('the empty Favorites line and the remembered grid and chip are in the page code', () => {
+  assert.match(html, /Star a tool to keep it here/);
+  assert.match(html, /OFFICEKIT_TOOLS_VIEW_KEY = 'officekit\.tools\.view'/);
+  assert.match(html, /OFFICEKIT_TOOLS_CHIP_KEY = 'officekit\.tools\.chip'/);
+  assert.match(html, /OFFICEKIT_TOOLS_FAVORITES_CHIP = '★ Favorites'/);
+});
+
+test('category navigation selects the matching chip; there is no category menu and no sidebar list', () => {
   const openSource = html.match(/function openToolCategory\(category\) \{[\s\S]*?\n        \}/)?.[0];
   assert.ok(openSource, 'category navigation action exists');
   assert.ok(searchOnly, 'search-only catalogue entries are declared');
@@ -62,21 +60,24 @@ test('category navigation selects the gallery filter; the sidebar no longer list
       { id: 'ergonomics_eyes', category: 'Ergonomics' },
     ],
     officekitReleaseAllowsTool: id => id !== 'network_dns',
+    toolGalleryCategory: '',
+    OFFICEKIT_TOOLS_CHIP_KEY: 'officekit.tools.chip',
   };
 
   const effects = [];
-  const categoryFilter = { value: '' };
   const search = { value: 'old query' };
-  context.document = { getElementById: id => id === 'tool-gallery-category' ? categoryFilter : id === 'tool-gallery-search' ? search : null };
+  context.document = { getElementById: id => id === 'tool-gallery-search' ? search : null };
+  context.officekitWriteToolsPreference = (key, value) => effects.push(`remember:${key}=${value}`);
   context.switchTab = tab => effects.push(tab);
   context.renderToolGallery = () => effects.push('render');
-  vm.runInNewContext(`${searchOnly}\n${openSource}`, context);
+  vm.runInNewContext(`${searchOnly}\n${openSource}\nthis.chip = () => toolGalleryCategory;`, context);
   // The ergonomics reminders are search entries only (UI item 18), so their category is not browsable.
   assert.equal(context.openToolCategory('Ergonomics'), false);
   assert.equal(context.openToolCategory('System'), true);
-  assert.equal(categoryFilter.value, 'System');
+  assert.equal(context.chip(), 'System');
   assert.equal(search.value, '');
-  assert.deepEqual(effects, ['tools', 'render']);
+  assert.deepEqual(effects, ['remember:officekit.tools.chip=System', 'tools', 'render']);
+  assert.equal(context.openToolCategory('Nonexistent'), false);
 });
 
 test('developer and network tools share the Developer & network category in search and gallery results', () => {
@@ -87,16 +88,18 @@ test('developer and network tools share the Developer & network category in sear
   assert.doesNotMatch(catalog, /"category": "(?:Developer & Data|Network)"/, 'the old category names are merged');
 });
 
-test('sidebar navigation merges history into Activity without hiding legacy tool destinations', () => {
+test('top bar navigation merges history into Activity and opens the old Home, Favorites and Recent routes on Tools', () => {
   const switchSource = html.match(/function switchTab\(tab\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(switchSource, 'shared tab switcher exists');
+  const routes = html.match(/const OFFICEKIT_TOOLS_SECTION_ROUTES = [^\n]*/)?.[0];
+  assert.ok(switchSource && routes, 'shared tab switcher and the old-route table exist');
   const visible = new Set();
   const selected = new Map();
-  const ids = ['tools', 'favorites', 'history', 'activity', 'statement', 'converter', 'calculators', 'unlocker', 'dictate', 'pricing'];
+  const sections = [];
+  const ids = ['tools', 'history', 'activity', 'statement', 'converter', 'calculators', 'unlocker', 'dictate', 'pricing'];
   const elements = new Map(ids.map(id => [`tab-${id}`, {
     classList: { add: () => visible.delete(id), remove: () => visible.add(id) },
   }]));
-  const buttons = ['tools', 'favorites', 'activity'].map(id => ({
+  const buttons = ['tools', 'activity'].map(id => ({
     dataset: { sidebarTab: id },
     setAttribute: (name, value) => selected.set(id, value),
     removeAttribute: name => selected.delete(id),
@@ -104,24 +107,30 @@ test('sidebar navigation merges history into Activity without hiding legacy tool
   const context = {
     officekitReleaseProfile: { profile: 'development', tool_ids: [] },
     officekitReleaseAllowsTab: () => true,
-    officekitSetSidebarCollapsed: () => {},
     officekitExtensionShellTabs: new Set(),
+    officekitShowToolsSection: section => sections.push(section),
+    loadToolGallery: () => {},
     document: {
       getElementById: id => elements.get(id) || null,
       querySelectorAll: selector => selector === '[data-sidebar-tab]' ? buttons : [],
     },
   };
-  vm.runInNewContext(switchSource, context);
+  vm.runInNewContext(`${routes}\n${switchSource}`, context);
 
   context.switchTab('history');
   assert.deepEqual([...visible], ['activity']);
   assert.equal(selected.get('activity'), 'page');
-  context.switchTab('favorites');
-  assert.deepEqual([...visible], ['favorites']);
-  assert.equal(selected.get('favorites'), 'page');
+  // Every old route lands on Tools, at the matching section.
+  for (const [route, section] of [['home', ''], ['tools', ''], ['favorites', 'favorites'], ['recents', 'recent']]) {
+    sections.length = 0;
+    context.switchTab(route);
+    assert.deepEqual([...visible], ['tools'], `${route} opens Tools`);
+    assert.equal(selected.get('tools'), 'page');
+    assert.deepEqual(sections, [section], `${route} section`);
+  }
   context.switchTab('converter');
   assert.deepEqual([...visible], ['converter']);
-  assert.equal(selected.get('tools'), 'page');
+  assert.equal(selected.get('tools'), 'page', 'a tool page keeps Tools selected in the bar');
 });
 
 test('gallery records only available tool opens and exposes store failures without blocking navigation', () => {
@@ -151,9 +160,10 @@ test('gallery records only available tool opens and exposes store failures witho
   assert.deepEqual(calls.recent, ['loan_emi']);
 });
 
-test('gallery cards open directly from their content without a redundant Open tool action', () => {
-  const cardSource = html.match(/function toolCardMarkup\(tool, compact = false\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(cardSource, 'shared gallery and personal-list card renderer exists');
+test('gallery tiles open directly from their content, with no Open Tool link, and show the star on hover', () => {
+  const cardSource = html.match(/function toolCardMarkup\(tool, options = \{\}\) \{[\s\S]*?\n        \}/)?.[0];
+  const favoriteIds = html.match(/function officekitToolsFavoriteIds\(\) \{[\s\S]*?\n        \}/)?.[0];
+  assert.ok(cardSource && favoriteIds, 'shared tile renderer exists');
   const context = {
     Object,
     OFFICEKIT_TOOL_DESTINATIONS: { loan_emi: { tab: 'calculators' } },
@@ -162,16 +172,23 @@ test('gallery cards open directly from their content without a redundant Open to
     toolGalleryView: 'gallery',
     officekitEscapeHtml: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;'),
   };
-  vm.runInNewContext(cardSource, context);
-  const markup = context.toolCardMarkup({
-    id: 'loan_emi', name: 'Loan & EMI', category: 'Calculators', desc: 'Estimate a payment', icon: 'fa-calculator',
-  });
+  vm.runInNewContext(`${favoriteIds}\n${cardSource}`, context);
+  const tool = { id: 'loan_emi', name: 'Loan & EMI', category: 'Calculators', desc: 'Estimate a payment', icon: 'fa-calculator' };
+  const markup = context.toolCardMarkup(tool);
 
   assert.match(markup, /<button[^>]*data-open-tool="loan_emi"[^>]*aria-label="Open Loan &amp; EMI"/);
   assert.match(markup, /data-card-tool="loan_emi"/);
-  assert.match(markup, /<button[^>]*data-open-tool="loan_emi"[^>]*>Open Tool →<\/button>/);
-  assert.doesNotMatch(markup, />Open tool</);
-  assert.match(markup, /data-favorite-tool="loan_emi"/);
+  assert.match(markup, /title="Estimate a payment"/, 'the description is the hover tooltip');
+  assert.doesNotMatch(markup, /Open Tool|>Open tool</);
+  assert.match(markup, /data-favorite-tool="loan_emi"[^>]*aria-pressed="false"/);
+  assert.doesNotMatch(markup, /ok-tool-tile__sub/, 'the grid tile has no description line');
+  // List view adds the description line; Recent replaces it with the hint.
+  assert.match(context.toolCardMarkup(tool, { describe: true }), /<span class="ok-tool-tile__sub" data-tool-kind="tool">Estimate a payment<\/span>/);
+  assert.match(context.toolCardMarkup(tool, { hint: '25,000 · 10 min ago' }), /data-tool-kind="hint">25,000 · 10 min ago</);
+  // A starred tool says so.
+  context.officekitRecordStore = { read: () => ({ ok: true, state: { favorites: ['loan_emi'] } }) };
+  assert.match(context.toolCardMarkup(tool), /aria-pressed="true"[^>]*class="[^"]*starred/);
+  assert.match(context.toolCardMarkup(tool), /aria-label="Remove from favorites: Loan &amp; EMI"/);
 });
 
 test('attachToolCardActions connects Open Tool button and card clicks to selectSearchTool while preserving favorite toggling', () => {
@@ -250,7 +267,7 @@ test('attachToolCardActions connects Open Tool button and card clicks to selectS
     },
     renderToolGallery: () => {},
     renderPersonalToolList: () => {},
-    document: { getElementById: () => null }
+    document: { getElementById: () => null, querySelectorAll: () => [] }
   };
   vm.runInNewContext(attachSource, context);
   context.attachToolCardActions(container);
@@ -320,7 +337,8 @@ test('gallery status uses singular grammar for one search result', async () => {
   ]);
   const context = {
     allToolsCache: [], allToolsLoaded: false, galleryToolsCache: [], toolGalleryRequest: 0,
-    officekitEscapeHtml: value => String(value), renderToolGallery() {}, renderSidebarCategories() {}, renderPersonalToolList() {},
+    toolGalleryCategory: '', OFFICEKIT_TOOLS_FAVORITES_CHIP: '★ Favorites',
+    officekitEscapeHtml: value => String(value), renderToolGallery() {}, renderPersonalToolList() {},
     document: { getElementById: id => elements.get(id) },
     officekitStartupFetch: async () => ({ ok: true, json: async () => ({ tools: [{ id: 'bank_statement' }] }) }),
   };

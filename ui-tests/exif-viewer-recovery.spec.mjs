@@ -5,7 +5,7 @@ test('EXIF Viewer keeps correctable image errors local and restores the complete
   await routeAuthenticatedApi(page);
   await page.goto('/');
   await waitForAppReady(page);
-  await page.getByRole('button', { name: 'All Tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
   await page.locator('#tool-gallery-results [data-open-tool="image_exif_view"]').click();
 
   const input = page.locator('#tab-image-tools input[type=file][data-slot=file]');

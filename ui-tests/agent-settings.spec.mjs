@@ -65,14 +65,13 @@ async function openSettings(page) {
   await expect(page.locator('[data-settings-pane="agents"]')).toBeVisible();
 }
 
-test('Settings opens from the sidebar and keeps its item selected', async ({ page }) => {
+test('Settings opens from the top bar and keeps its item selected', async ({ page }) => {
   await installFakeDesktop(page);
   await openSettings(page);
   await expect(page.locator('#settings-heading')).toHaveText('Settings');
   await expect(page.locator('[data-sidebar-tab="settings"]')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-sidebar-tab="tools"]')).not.toHaveAttribute('aria-current', 'page');
-  // Settings is a destination, not a tool: the rail stays open and no bottom bar is shown.
-  await expect(page.locator('#app-sidebar')).not.toHaveClass(/ok-collapsed/);
+  // Settings is a destination, not a tool: no bottom bar is shown.
   await expect(page.locator('#officekit-tool-actions')).toBeHidden();
   await expect(page.locator('#tab-settings #agents-copy')).toBeVisible();
   const order = await page.locator('[data-settings-pane="agents"] h2').allTextContents();

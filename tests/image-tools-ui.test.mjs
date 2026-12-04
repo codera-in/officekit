@@ -333,8 +333,8 @@ test('the print size and palette CSV helpers produce exact text', () => {
 test('every image tool is an ordinary gallery card from the shared tool-card component, not a special family card', () => {
   // One component renders every tool, so the image tools share the layout, icon, favourite star and Open Tool link.
   assert.doesNotMatch(indexHtml, /imageToolsCardMarkup|data-image-tools-card|data-image-tool-link/, 'the family card is gone');
-  const gallery = indexHtml.match(/const cardsFor = items => [^\n]*/)?.[0] || '';
-  assert.match(gallery, /items\.map\(item => toolCardMarkup\(item\)\)\.join\(''\)/, 'every item goes through toolCardMarkup');
+  const gallery = indexHtml.match(/const tilesFor = items => [^\n]*/)?.[0] || '';
+  assert.match(gallery, /items\.map\(item => toolCardMarkup\(item, \{ describe \}\)\)\.join\(''\)/, 'every item goes through toolCardMarkup');
   assert.doesNotMatch(gallery, /filter|image-tools/, 'no tool is pulled out of the grid');
   for (const id of IMAGE_IDS) {
     const destination = context.officekitToolDestination(id);

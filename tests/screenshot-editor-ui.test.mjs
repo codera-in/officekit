@@ -405,6 +405,9 @@ test('Tauri registers only the explicit native image clipboard permissions used 
   assert.match(rust, /\.plugin\(tauri_plugin_clipboard_manager::init\(\)\)/);
   assert.deepEqual(capability.permissions, [
     'core:event:default',
+    // The slim top bar is the title bar: it drags the window and zooms it on double-click.
+    'core:window:allow-start-dragging',
+    'core:window:allow-toggle-maximize',
     'clipboard-manager:allow-read-image',
     'clipboard-manager:allow-write-image',
   ]);

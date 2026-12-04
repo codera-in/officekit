@@ -25,10 +25,10 @@ test('navigation requested right after load opens its tool without waiting on an
   await expect(page.locator('#pdf-task-title')).toHaveText('Merge PDFs');
 });
 
-test('the merged Activity destination opens from the sidebar', async ({ context, page }) => {
+test('the merged Activity destination opens from the top bar', async ({ context, page }) => {
   await routeApi(context);
   await page.goto('/');
-  await page.locator('[data-sidebar-tab="favorites"]').click();
+  await page.evaluate(() => switchTab('favorites'));
   await page.locator('[data-sidebar-tab="activity"]').click();
   await expect(page.locator('#tab-activity')).toBeVisible();
   await expect(page.locator('[data-sidebar-tab="activity"]')).toHaveAttribute('aria-current', 'page');

@@ -149,5 +149,5 @@ test('the launcher opens a setting only for an id the list knows', () => {
 test('Mac feature cards say they open in Settings', () => {
   assert.match(html, /const macFeature = officekitToolDestination\(tool\.id\)\?\.tab === 'settings';/);
   assert.match(html, /'Mac feature · opens in Settings'/);
-  assert.match(html, /macFeature \? 'Open in Settings →' : 'Open Tool →'/);
+  assert.doesNotMatch(html, /Open Tool →|Open in Settings →/, 'the marketing links are gone; the whole tile opens the tool');
 });

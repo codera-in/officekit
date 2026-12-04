@@ -40,6 +40,7 @@ class FakeElement {
     };
   }
   get hidden() { return this.classes.has('hidden'); }
+  set hidden(value) { if (value) this.classes.add('hidden'); else this.classes.delete('hidden'); }
   // A DOM element has a first child once its markup is not empty; the notice guard reads it.
   get firstChild() { return this.innerHTML ? {} : null; }
   setAttribute(name, value) { this.attrs[name] = String(value); }
@@ -189,7 +190,8 @@ test('every lock state maps to its approved banner copy, tone and header badge w
     assert.doesNotMatch(slot, /<button/, 'the banner has no button and no dismiss');
     assert.equal(app.element('license-status-text').textContent, words[state]);
     assert.equal(app.element('license-badge-btn').dataset.licenseState, state);
-    assert.equal(app.element('update-check-button').hidden, true, `${state}: update button hidden`);
+    // The bar pill shows only when the licence needs attention (never while checking, never when active).
+    assert.equal(app.element('license-badge-btn').hidden, state === 'checking', `${state}: pill visibility`);
     assert.equal(app.element('update-badge-dot').hidden, true, `${state}: update dot hidden`);
     assert.equal(app.element('inapp-announcement-banner').hidden, false);
   }
@@ -203,10 +205,10 @@ test('active hides the notice slot again and restores the update button and the 
   app.context.officekitSetLicenseState('active');
   assert.equal(app.element('license-lock-notice').innerHTML, '');
   assert.equal(app.element('inapp-announcement-banner').hidden, true, 'with nothing to say the slot is hidden');
-  assert.equal(app.element('update-check-button').hidden, false);
+  assert.equal(app.element('license-badge-btn').hidden, true, 'an active licence needs no pill in the bar');
   assert.equal(app.element('license-status-text').textContent, 'Activated');
   assert.equal(app.element('license-badge-btn').attrs['aria-label'], 'OfficeKit activated. View license details.');
-  assert.match(app.element('license-badge-btn').className, /emerald/);
+  assert.match(app.element('license-badge-btn').className, /ok-topbar__pill--ok/);
 });
 
 const ACTIVE_STATUS = {
@@ -522,7 +524,6 @@ test('updates: an active launch checks straight away, and a web build with no br
   const web = loadLockApp();
   await web.context.officekitInitLicenseLock();
   assert.equal(web.log.updateChecks, 1);
-  assert.equal(web.element('update-check-button').hidden, false);
 });
 
 test('checkAppUpdates does nothing while the app is not active and fetches once it is', async () => {
@@ -606,7 +607,8 @@ test('real entry points call the guard: switchTab, selectSearchTool and openPdfT
   app.context.document.querySelectorAll = selector => selector === '[data-sidebar-tab]' ? [] : [];
   app.context.officekitSetSidebarCollapsed = () => {};
   app.context.loadToolGallery = () => {};
-  vm.runInContext(functionSource('switchTab'), app.context);
+  vm.runInContext(`${html.match(/const OFFICEKIT_TOOLS_SECTION_ROUTES = [^\n]*/)[0]}\n${functionSource('switchTab')}`, app.context);
+  app.context.officekitShowToolsSection = () => {};
   assert.equal(app.context.switchTab('settings'), false);
   assert.equal(app.element('license-activation-status').textContent, 'Activate OfficeKit to use Settings.');
   assert.deepEqual([...visible], [], 'the locked tab was not shown');
@@ -671,7 +673,7 @@ test('cards and search results show the chip and the locked label only for locke
   });
   const lookup = base.document.getElementById;
   base.document.getElementById = id => id === 'search-results-list' ? container : lookup(id);
-  vm.runInContext(`${destinations}\n${card}\n${results}`, base);
+  vm.runInContext(`${destinations}\n${functionSource('officekitToolsFavoriteIds')}\n${card}\n${results}`, base);
   const paid = { id: 'pdf_merge', name: 'Merge PDFs', category: 'PDF & Documents', icon: 'fa-file-pdf', desc: 'Combine' };
   const free = { id: 'loan_emi', name: 'Loan EMI', category: 'Calculators', icon: 'fa-calculator', desc: 'Pay' };
   const unavailable = { id: 'not_routed', name: 'Soon', category: 'Images', icon: 'fa-image', desc: '' };
@@ -1039,9 +1041,10 @@ test('the markup carries the live region, the update button id and no new contro
   // The always-on Air-Gapped Shield announcement is gone (owner decision 2026-12-01); the slot starts hidden.
   assert.doesNotMatch(html, /announcement-banner-content|Air-Gapped Shield|Zero Network Boundary|No sockets open/);
   assert.match(html, /<div id="inapp-announcement-banner" class="ok-apple-banner hidden">/);
-  assert.match(html, /<button id="update-check-button" data-officekit-click="checkAppUpdates\(true\)"/);
+  assert.doesNotMatch(html, /id="update-check-button"/, 'the bar has no update button; the ? menu carries the update entry');
   assert.match(html, /id="update-badge-dot"/);
-  assert.equal((html.match(/data-license-tool="/g) || []).length, 4, 'the four static Home quick-start buttons are marked');
+  assert.match(html, /id="officekit-help-update"[^>]*hidden data-officekit-click="openUpdateFromBanner\(\)"/);
+  assert.equal((html.match(/data-license-tool="/g) || []).length, 0, 'Home is gone, so no static quick-start buttons remain');
   assert.match(html, /void officekitInitLicenseLock\(\);/);
   assert.doesNotMatch(html, /\n\s+checkAppUpdates\(false\);/, 'startup no longer runs the update check unconditionally');
   const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
@@ -1049,5 +1052,5 @@ test('the markup carries the live region, the update button id and no new contro
     assert.ok(css.includes(selector), `${selector} is styled`);
   }
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.ok-lock-notice \.fa-spin \{ animation: none; \}/);
-  assert.match(css, /#app-sidebar\.ok-collapsed \.ok-lock-chip \{ display: none; \}/);
+  assert.match(css, /\.ok-topbar__icon \.ok-lock-chip \{ position: absolute;/, 'a locked bar icon shows a small dot, not the word');
 });

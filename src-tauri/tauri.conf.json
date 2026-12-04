@@ -18,7 +18,13 @@
         "minWidth": 1100,
         "minHeight": 760,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 14
+        }
       }
     ],
     "security": {
@@ -30,7 +36,7 @@
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "object-src": "'none'",
         "frame-src": "'self' blob:",
-        "script-src": "'self' 'sha256-XQpTlMl9RgGDH+vMCEqu/Uw7+tQvXgPrLsvRqfVKD5k=' 'sha256-2yFtsBwTE7umELxtOtChRtIBhOzonFLMh7eP1++2Cg4=' 'sha256-v8HA48hHu+XDw5v2dL68D2ZDg7ffL270BHUsBk2Lpds='",
+        "script-src": "'self' 'sha256-XQpTlMl9RgGDH+vMCEqu/Uw7+tQvXgPrLsvRqfVKD5k=' 'sha256-xI6Tqs6cU/2yfDRP/gHiqwbpBIaUFacpSYWMt8JxadQ=' 'sha256-4MHUyOkQSXWxmv1M06rrEQ1P3ES7qhd/nRY8aURwqhU='",
         "style-src": "'self' 'unsafe-inline'"
       }
     }

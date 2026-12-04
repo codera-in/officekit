@@ -26,15 +26,15 @@ test('beta exposes supported bank-statement and PDF password tools while blockin
   await expect(page.locator('#release-profile-badge')).toHaveAttribute('title', /9 PDF utilities/);
   await expect(page.locator('#release-profile-badge')).toHaveAttribute('title', /2 PDF password tools/);
   await expect(page.getByRole('button', { name: 'Activate', exact: true })).toHaveCount(0);
-  for (const selector of ['button[title="Check for Updates"]', 'button[title="Help & Bug Report"]', '#license-badge-btn']) await expect(page.locator(selector)).toBeHidden();
+  for (const selector of ['#officekit-help-update', '#license-badge-btn']) await expect(page.locator(selector)).toBeHidden();
   await expect(page.getByRole('button', { name: /Statements/ })).toBeVisible();
-  await page.locator('#tool-gallery-category').selectOption('System');
-  await expect(page.locator('#tool-gallery-category')).toHaveValue('System');
+  await page.locator('[data-tool-chip="System"]').click();
+  await expect(page.locator('[data-tool-chip="System"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tool-gallery-results')).toContainText('System Information');
-  await page.locator('#tool-gallery-category').selectOption('Audio & Dictation');
+  await page.locator('[data-tool-chip="Audio & Dictation"]').click();
   await expect(page.locator('#tool-gallery-results')).toContainText('Voice Transcription');
   await expect(page.locator('#tool-gallery-results')).toContainText('Meeting Notes');
-  await page.locator('#tool-gallery-category').selectOption('');
+  await page.locator('[data-tool-chip=""]').click();
   for (const query of ['PDF to CSV', 'PDF to XLSX']) {
     await page.locator('#tool-gallery-search').fill(query);
     await expect(page.locator('#tool-gallery-status')).toHaveText('2 tools');
@@ -64,7 +64,7 @@ test('beta exposes supported bank-statement and PDF password tools while blockin
   await expect(page.locator('#audio-tool-title')).toHaveText('Meeting Notes');
   await expect(page.locator('#dictation-hotkey-toggle')).toBeHidden();
   await expect(page.locator('#meeting-record-toggle')).toBeVisible();
-  await page.locator('#tool-gallery-category').selectOption('');
+  await page.locator('[data-tool-chip=""]').click();
   await page.locator('#tool-gallery-search').fill('Image Converter');
   await expect(page.locator('#tool-gallery-status')).toHaveText('1 tool');
   await expect(page.locator('#tool-gallery-results [data-open-tool="image_converter"]')).toBeVisible();
