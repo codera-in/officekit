@@ -202,12 +202,13 @@ test('the catalogue lists four Developer & network tools; Compare is also there;
   const html = read('index.html');
   const hidden = new Set([...html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set\(\[([^\]]+)\]\)/)[1].matchAll(/'([a-z0-9_]+)'/g)].map(match => match[1]));
   const inCategory = name => tools.filter(tool => !hidden.has(tool.id) && [tool.category, ...(tool.also_in || [])].includes(name)).map(tool => tool.id).sort();
-  assert.deepEqual(inCategory('Developer & network'), ['data_converter', 'developer_utilities', 'folder_compare', 'network_diagnostics']);
+  // Clipboard and Global Launcher stay listed as Mac features (items 4 and 15), opening in Settings.
+  assert.deepEqual(inCategory('Developer & network'), ['clipboard_manager', 'data_converter', 'developer_utilities', 'folder_compare', 'global_launcher', 'network_diagnostics']);
   assert.ok(inCategory('File Utilities').includes('folder_compare'));
   assert.equal(inCategory('Images').length, 5);
   assert.ok(inCategory('Images').includes('qr_generator'));
   assert.equal(tools.find(tool => tool.id === 'qr_generator').name, 'QR code');
-  for (const id of ['json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces', 'clipboard_manager', 'global_launcher']) {
+  for (const id of ['json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces']) {
     assert.ok(tools.some(tool => tool.id === id), `${id} stays as a search entry`);
     assert.ok(hidden.has(id), `${id} is hidden from browsing`);
   }

@@ -19,7 +19,7 @@
 .ok-ct-note { margin: 0; }
 .ok-ct-split { min-height: 0; }
 .ok-ct-split textarea.ok-ct-area { flex: 1; min-height: 190px; width: 100%; margin: 0; padding: 10px 12px; border: 0; outline: 0; resize: vertical; background: transparent; color: var(--ok-text); font: 12px/1.6 ui-monospace, Menlo, monospace; }
-.ok-ct-split textarea.ok-ct-area:focus-visible { outline: 2px solid var(--ok-focus, var(--ok-accent)); outline-offset: -2px; }
+.ok-ct-box { display: flex; flex: 1; min-width: 0; border: 1px solid var(--ok-control-line); border-radius: 8px; background: var(--ok-surface-raised); }
 .ok-ct-result { display: grid; gap: 8px; min-width: 0; }
 .ok-ct-count, .ok-ct-verdict { margin: 0; color: var(--ok-text); font-size: 13px; font-weight: 650; }
 .ok-ct-lines { max-height: 40vh; overflow: auto; padding: 8px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface-raised); }

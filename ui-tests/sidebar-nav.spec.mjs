@@ -28,5 +28,5 @@ test('existing favorites are kept and the starters are added after them', async 
     if (!localStorage.getItem('officekit.records.v1')) localStorage.setItem('officekit.records.v1', JSON.stringify({ version: 1, favorites: ['network_dns'], recents: [], savedResults: [] }));
   });
   await page.goto('/'); await waitForAppReady(page);
-  expect(await favorites(page)).toEqual(['network_dns', ...starters]);
+  expect(await favorites(page)).toEqual(['network_diagnostics', ...starters]); // network_dns was folded into Network diagnostics (UI item 21)
 });

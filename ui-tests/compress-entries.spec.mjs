@@ -34,6 +34,6 @@ test('Compress & Extract ZIP opens ZIP & archives and Compress Images opens imag
   // The six file tools (UI item 19): the old Archive tools screen is now ZIP & archives.
   await expect(page.locator('#file-tool-title')).toHaveText('ZIP & archives');
   expect(await page.evaluate(() => selectSearchTool('image_compress'))).toBe(true);
-  await expect(page.locator('#media-toolkit-panel')).toBeVisible();
-  await expect(page.locator('#media-toolkit-operation')).toHaveValue('image-optimize');
+  // The merged Images tool (UI item 20) opens with only the Compress step.
+  await expect(page.locator('#image-batch-title')).toBeVisible();
 });

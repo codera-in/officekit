@@ -64,7 +64,9 @@
     const area = el('textarea', 'ok-ct-area'); area.id = id; area.spellcheck = false; area.autocomplete = 'off'; area.value = state[key]; area.setAttribute('aria-label', `${label} text`); area.placeholder = key === 'original' ? 'Paste the original text' : 'Paste the changed text';
     area.addEventListener('input', () => { state[key] = area.value; schedule(); });
     clear.onclick = () => { area.value = ''; state[key] = ''; schedule(); area.focus(); };
-    wrap.append(ph, area);
+    // The wrapper draws the one shared border-only focus cue (ok-composite-field), as the live developer editors do.
+    const box = el('div', 'ok-composite-field ok-ct-box'); box.append(area);
+    wrap.append(ph, box);
     return wrap;
   }
   let timer = 0;

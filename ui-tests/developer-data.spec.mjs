@@ -362,12 +362,12 @@ test.describe('Developer & network category and old names', () => {
   test('lists four tools; Compare is also under Files; QR code is under Images', async ({ page }) => {
     await page.evaluate(() => switchTab('tools'));
     const browse = category => page.evaluate(name => officekitBrowsableTools(allToolsCache).filter(tool => officekitToolCategories(tool).includes(name)).map(tool => tool.name).sort(), category);
-    expect(await browse('Developer & network')).toEqual(['Compare', 'Developer utilities', 'Network diagnostics', 'Spreadsheet & Data Converter']);
+    expect(await browse('Developer & network')).toEqual(['Clipboard & Snippets Studio', 'Compare', 'Developer utilities', 'Global Launcher', 'Network diagnostics', 'Spreadsheet & Data Converter']);
     expect(await browse('File Utilities')).toContain('Compare');
     expect(await browse('Images')).toContain('QR code');
     expect(await browse('Images')).toHaveLength(5);
     await page.evaluate(() => selectCategoryPill('Developer & network'));
-    await expect(page.locator('#tool-gallery-results article')).toHaveCount(4);
+    await expect(page.locator('#tool-gallery-results article')).toHaveCount(6);
     await shot(page, 'category');
   });
 
