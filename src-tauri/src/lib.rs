@@ -327,6 +327,7 @@ mod menu_stats;
 mod panic_log;
 mod quick_pause;
 mod raw_audio;
+mod remove_background;
 mod speech_coach;
 mod speech_model;
 mod storage_auto;
@@ -6418,6 +6419,9 @@ pub fn run() {
                 menu_stats::menu_stats_adopt_legacy,
                 system_sensors::system_sensor_metrics,
                 color_sampler::color_sample_screen,
+                remove_background::remove_background_status,
+                remove_background::remove_background_analyze,
+                remove_background::remove_background_apply,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
                 app_settings::app_settings_save,
@@ -6580,6 +6584,9 @@ pub fn run() {
                 menu_stats::menu_stats_adopt_legacy,
                 system_sensors::system_sensor_metrics,
                 color_sampler::color_sample_screen,
+                remove_background::remove_background_status,
+                remove_background::remove_background_analyze,
+                remove_background::remove_background_apply,
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
                 app_settings::app_settings_save,

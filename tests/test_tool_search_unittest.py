@@ -257,7 +257,8 @@ class ToolSearchTests(unittest.TestCase):
         self.assertIn("file_split_join: { tab: 'workspace', fileTool: 'split_join' }", html)
 
     def test_screenshot_editor_is_searchable_and_routes_to_local_editor(self):
-        for query in ("paste screenshot", "blur screenshot", "redact screenshot", "crop screenshot"):
+        for query in ("paste screenshot", "blur screenshot", "redact screenshot", "crop screenshot",
+                      "remove background", "cut out", "transparent background"):
             self.assertIn("screenshot_editor", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("paste screenshot")}['screenshot_editor']
         self.assertIn("metadata-free", record["desc"].casefold())

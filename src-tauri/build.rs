@@ -39,6 +39,8 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-desktops-layout.swift");
     println!("cargo:rerun-if-changed=macos-color-sampler.swift");
     println!("cargo:rerun-if-changed=macos-storage-notify.swift");
+    println!("cargo:rerun-if-changed=macos-remove-background.swift");
+    println!("cargo:rerun-if-changed=macos-remove-background-logic.swift");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         compile_macos_dictation_bridge();
         // FluidAudio links Swift Concurrency dynamically. Resolve it from the
@@ -164,6 +166,8 @@ fn compile_macos_dictation_bridge() {
             "macos-desktops.swift",
             "macos-color-sampler.swift",
             "macos-storage-notify.swift",
+            "macos-remove-background-logic.swift",
+            "macos-remove-background.swift",
             "-o",
         ])
         .arg(&object)
@@ -189,4 +193,6 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=Quartz");
     println!("cargo:rustc-link-lib=framework=ApplicationServices");
     println!("cargo:rustc-link-lib=framework=UserNotifications");
+    println!("cargo:rustc-link-lib=framework=Vision");
+    println!("cargo:rustc-link-lib=framework=CoreImage");
 }

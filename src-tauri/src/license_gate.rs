@@ -876,6 +876,10 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("result_reveal", Exempt),
     // Color converter "Pick from screen": a free Converters tool (approved mock 2026-12-04).
     ("color_sample_screen", Exempt),
+    // Screenshot editor Remove background (Apple Vision, on this Mac): part of the paid Screenshot editor.
+    ("remove_background_status", Paid),
+    ("remove_background_analyze", Paid),
+    ("remove_background_apply", Paid),
     // Settings (agents panel).
     ("agent_helper_status", Paid),
     ("agent_settings_read", Paid),
@@ -2795,6 +2799,9 @@ mod tests {
             "capture_bar_settings_save",
             "capture_bar_screenshot_folder",
             "capture_bar_owns_clipboard",
+            "remove_background_status",
+            "remove_background_analyze",
+            "remove_background_apply",
         ] {
             assert_eq!(class_of(command), Some(Paid), "{command}");
         }

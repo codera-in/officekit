@@ -2072,6 +2072,7 @@
                 <button type="button" id="screenshot-tool-blur" data-screenshot-tool="blur" aria-label="Blur" aria-pressed="false" data-tip="Blur · B" class="screenshot-tool"><i class="fa-solid fa-droplet text-sm" aria-hidden="true"></i></button>
                 <button type="button" id="screenshot-tool-mask" data-screenshot-tool="mask" aria-label="Mask" aria-pressed="false" data-tip="Mask · M" class="screenshot-tool"><i class="fa-solid fa-shield-halved text-sm" aria-hidden="true"></i></button>
                 <button type="button" id="screenshot-tool-pixelate" data-screenshot-tool="pixelate" aria-label="Pixelate" aria-pressed="false" data-tip="Pixelate · X" class="screenshot-tool"><i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i></button>
+                              <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" data-tip="Remove background · ⇧R" class="screenshot-tool" disabled><i class="fa-solid fa-wand-magic-sparkles text-sm" aria-hidden="true"></i></button>
               </nav>
               <div class="flex min-w-0 flex-1 flex-col">
                 <div id="screenshot-options-bar" class="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden border-b border-[var(--ok-line)] px-3 text-xs text-[var(--ok-muted)]">
@@ -2129,6 +2130,13 @@
                     <span>Size</span>
                     <span id="screenshot-crop-size" class="tabular-nums text-[var(--ok-text)]">Drag over the image</span>
                   </span>
+                  <span id="screenshot-strip-background" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
+                    <span>Background</span>
+                    <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Background after removal">
+                      <button type="button" class="screenshot-seg" data-rbg-fill="none" aria-pressed="true" title="Transparent background">None</button><button type="button" class="screenshot-seg" data-rbg-fill="#FFFFFF" aria-pressed="false" title="White background">White</button><button type="button" class="screenshot-seg" data-rbg-fill="custom" aria-pressed="false" title="Choose a background colour">Colour</button>
+                    </span>
+                    <label class="ok-swatch ok-swatch--custom" title="Background colour"><span class="sr-only">Background colour</span><input id="screenshot-rbg-colour" type="color" value="#287bdd"></label>
+                  </span>
                   <span id="screenshot-strip-note" class="text-xs text-[var(--ok-muted)]" hidden>Strong blur</span>
                   <span id="screenshot-tool-hint" class="ml-auto min-w-0 truncate text-[var(--ok-muted)]"></span>
                   <span id="screenshot-strip-marklinks" class="relative ml-3 flex shrink-0 items-center gap-2 text-xs" hidden>
@@ -2181,11 +2189,17 @@
               <button type="button" id="screenshot-crop-cancel" class="link text-sm font-semibold text-[var(--ok-accent)] underline">Cancel</button>
               <button type="button" id="screenshot-crop-apply" class="min-h-10 rounded-lg px-4 text-sm font-semibold btn btn-primary">Apply crop</button>
             </div>
+            <!-- Shown only while Remove background is choosing subjects; Copy and Save step aside. -->
+            <div id="screenshot-subject-actions" class="flex items-center gap-3" hidden>
+              <button type="button" id="screenshot-rbg-cancel" class="link text-sm font-semibold text-[var(--ok-accent)] underline">Cancel</button>
+              <button type="button" id="screenshot-rbg-apply" class="min-h-10 rounded-lg px-4 text-sm font-semibold btn btn-primary">Remove background</button>
+            </div>
           </footer>
           <dialog id="screenshot-shortcuts" aria-labelledby="screenshot-shortcuts-title" class="m-auto w-full max-w-md rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-5 text-[var(--ok-text)] shadow-xl backdrop:bg-black/30">
             <h2 id="screenshot-shortcuts-title" class="text-base font-semibold">Keyboard shortcuts</h2>
             <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt><kbd>V</kbd> <kbd>P</kbd> <kbd>R</kbd> <kbd>A</kbd> <kbd>H</kbd> <kbd>T</kbd> <kbd>N</kbd> <kbd>E</kbd> <kbd>C</kbd> <kbd>B</kbd> <kbd>M</kbd> <kbd>X</kbd></dt><dd>Select, Pen, Shapes (R again cycles), Arrow, Highlight, Text, Stamps, Eraser, Crop, Blur, Mask, Pixelate</dd>
+              <dt><kbd>⇧</kbd> <kbd>R</kbd></dt><dd>Remove the background (click a subject to keep or drop it)</dd>
               <dt><kbd>Enter</kbd></dt><dd>Place a mark in the centre, or apply a crop</dd>
               <dt><kbd>Esc</kbd></dt><dd>Cancel a crop, or clear the selection</dd>
               <dt><kbd>Space</kbd> (hold)</dt><dd>Pan the image</dd>
@@ -6634,12 +6648,28 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return true;
         }
 
+        // Moves one step between the undo and redo stacks. A step is the mark list as it was, or a snapshot of the
+        // source image too when Remove background replaced it; either way the current state goes onto the other stack.
+        function officekitStepScreenshotHistory(from, to) {
+            const state = officekitScreenshot;
+            const entry = from.pop();
+            if (entry && !Array.isArray(entry) && entry.snapshot) {
+                to.push({ snapshot: true, original: state.original, bitmap: state.bitmap, operations: state.operations });
+                state.original = entry.original;
+                state.bitmap = entry.bitmap;
+                state.operations = entry.operations;
+                state.lastExport = null;
+            } else {
+                to.push(state.operations);
+                state.operations = entry;
+            }
+        }
+
         function officekitUndoScreenshot() {
             const state = officekitScreenshot;
             if (!state.undo.length) return;
             officekitClearScreenshotCrop?.();
-            state.redo.push(state.operations);
-            state.operations = state.undo.pop();
+            officekitStepScreenshotHistory(state.undo, state.redo);
             document.getElementById('screenshot-selection').hidden = true;
             officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
         }
@@ -6648,8 +6678,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const state = officekitScreenshot;
             if (!state.redo.length) return;
             officekitClearScreenshotCrop?.();
-            state.undo.push(state.operations);
-            state.operations = state.redo.pop();
+            officekitStepScreenshotHistory(state.redo, state.undo);
             document.getElementById('screenshot-selection').hidden = true;
             officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
         }
@@ -17328,6 +17357,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-storage.js"></script>
 <script src="./assets/officekit-storage-settings.js"></script>
 <script src="./assets/officekit-screenshot.js"></script>
+<script src="./assets/officekit-screenshot-remove-bg.js"></script>
 <script src="./assets/officekit-capture-bar.js"></script>
 <link rel="stylesheet" href="./assets/officekit-pdf-editor.css">
 <script src="./assets/officekit-pdf-editor.js"></script>

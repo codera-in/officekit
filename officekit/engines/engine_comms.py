@@ -206,7 +206,7 @@ TOOL_SEARCH_KEYWORDS = {
     "math_eval": ["scientific calculator", "math evaluator", "evaluate expression", "calculator expression", "sin cos tan", "square root calculator", "radians degrees calculator"],
     "units_convert": ["unit converter", "convert units", "km to miles", "kilometers to miles", "celsius fahrenheit", "bytes to megabytes", "unit conversion"],
     "image_exif_strip": ["photo metadata", "remove gps", "geolocation"],
-    "screenshot_editor": ["paste screenshot", "clipboard screenshot", "crop screenshot", "blur screenshot", "redact screenshot", "mask screenshot", "hide screenshot information", "annotate screenshot"],
+    "screenshot_editor": ["paste screenshot", "clipboard screenshot", "crop screenshot", "blur screenshot", "redact screenshot", "mask screenshot", "hide screenshot information", "annotate screenshot", "remove background", "remove bg", "cut out", "cutout", "transparent background", "background remover"],
     "password_generator": ["password", "password generator", "random password", "secure password", "strong password", "passphrase", "diceware", "memorable password", "generate password", "password creator"],
     "similar_images": ["similar image", "similar images", "find similar photos", "burst photos", "camera burst", "photo burst", "near duplicate photos", "visually similar", "almost identical images", "group burst shots"],
     "color_converter": ["color picker", "eyedropper", "pick color from screen", "contrast checker", "wcag contrast", "swiftui color", "color conversion", "color converter", "convert color", "hex to rgb", "hex to rgba", "hex to hsl", "hex to hsv", "rgb to hex", "rgba to hex", "hsl to hex", "hsv to rgb", "css color", "color code", "transparent color", "alpha color"],
