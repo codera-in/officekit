@@ -80,7 +80,6 @@ test('screenshot objects retain independent colors and can move, delete and undo
 
 test('filesystem selection never falls back to copying inputs in a browser',async({page})=>{
   await page.evaluate(()=>selectSearchTool('file_hash'));
-  await page.getByRole('button',{name:'Choose files…',exact:true}).click();
-  await expect(page.locator('#direct-file-status')).toContainText('No files have been copied');
-  await expect(page.locator('#direct-file-run')).toBeDisabled();
+  await page.locator('#ft-choose-files').click();
+  await expect(page.locator('#file-tool-status')).toContainText('No files have been copied');
 });

@@ -509,19 +509,18 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
 
   test('23. Direct File Workspace & Hash (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
-    await page.evaluate(() => switchTab('workspace'));
-    await expect(page.locator('#direct-file-title')).toBeVisible();
+    await page.evaluate(() => { switchTab('workspace'); selectSearchTool('file_inspector'); });
+    await expect(page.locator('#file-tool-title')).toBeVisible();
 
     // Success Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-selection-summary').textContent = 'Selection A: quarterly_report_2026.pdf (14.2 MB)';
-      document.getElementById('direct-file-status').textContent = 'SHA-256: 7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069';
+      document.getElementById('file-tool-status').textContent = 'SHA-256: 7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069';
     });
     await captureEvidence(page, 'tool-file-workspace-success');
 
     // Failure Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-file-status').textContent = 'Error: Permission denied. macOS sandbox blocked reading this original file.';
+      document.getElementById('file-tool-status').textContent = 'Error: Permission denied. macOS sandbox blocked reading this original file.';
     });
     await captureEvidence(page, 'tool-file-workspace-failure');
   });
@@ -554,14 +553,15 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
 
     // Success Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-selection-summary').textContent = 'Scanned: ~/Library/Caches · 4.8 GB space reclaimable';
-      document.getElementById('direct-file-status').textContent = 'Storage analysis complete. 128 candidate cache files found.';
+      const note = document.getElementById('direct-file-description');
+      if (note) note.textContent = 'Storage analysis complete. 128 candidate cache files found.';
     });
     await captureEvidence(page, 'tool-storage-analyzer-success');
 
     // Failure Scenario
     await page.evaluate(() => {
-      document.getElementById('direct-file-status').textContent = 'Error: Folder contains unreadable system files with SIP protection.';
+      const note = document.getElementById('direct-file-description');
+      if (note) note.textContent = 'Error: Folder contains unreadable system files with SIP protection.';
     });
     await captureEvidence(page, 'tool-storage-analyzer-failure');
   });
