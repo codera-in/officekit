@@ -104,10 +104,12 @@ test('the Close after menu is solid in light, picks with the mouse and saves thr
   const { alpha, listAlpha } = await backgroundAlpha(page);
   expect(alpha).toBe(1);
   expect(listAlpha).toBe(1);
-  // Opens just below the field, at least as wide as it.
+  // Opens below the field, or above it when the window is too short, never covering it; at least as wide as it.
   const field = await select.boundingBox();
   const box = await menu(page).boundingBox();
-  expect(box.y).toBeGreaterThanOrEqual(field.y + field.height);
+  const below = box.y >= field.y + field.height - 1;
+  const above = box.y + box.height <= field.y + 1;
+  expect(below || above).toBe(true);
   expect(box.width).toBeGreaterThanOrEqual(Math.floor(field.width));
   // The open menu adds no buttons to the screen.
   const pane = page.locator('[data-settings-pane="screenshots"]');
