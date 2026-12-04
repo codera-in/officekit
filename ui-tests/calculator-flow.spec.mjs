@@ -477,48 +477,41 @@ async function openGalleryTool(page, toolId) {
 
 test('release candidate JSON/YAML formatter downloads exact data and recovers from duplicate keys', async ({ page }) => {
   await openGalleryTool(page, 'devtools_format');
-  await expect(page.locator('#developer-tools-operation')).toHaveValue('format_json');
-  await page.locator('#developer-tools-input').fill('{"id":"001","count":2}');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/"001"/);
-  await expect(page.locator('#developer-tools-download')).toBeEnabled();
+  await expect(page.locator('#devlive-json-formatter-panel')).toBeVisible();
+  await page.locator('#devlive-json-input').fill('{"id":"001","count":2}');
+  await expect(page.locator('#devlive-json-output')).toContainText('"001"');
+  await expect(page.locator('#devlive-json-download')).toBeEnabled();
   const waiting = page.waitForEvent('download');
-  await page.locator('#developer-tools-download').click();
+  await page.locator('#devlive-json-download').click();
   const download = await waiting;
   expect(JSON.parse(await fs.readFile(await download.path(), 'utf8'))).toEqual({ id: '001', count: 2 });
-  await page.locator('#developer-tools-operation').selectOption('json_to_yaml');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/count: 2/);
-  const yaml = await page.locator('#developer-tools-output').inputValue();
-  await page.locator('#developer-tools-operation').selectOption('yaml_to_json');
-  await page.locator('#developer-tools-input').fill(yaml);
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/"001"/);
-  await page.locator('#developer-tools-operation').selectOption('format_json');
-  await page.locator('#developer-tools-input').fill('{"id":1}');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-download')).toBeEnabled();
-  await page.locator('#developer-tools-input').fill('{"id":1,"id":2}');
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-status')).not.toHaveText('Processing on this computer…');
-  await expect(page.locator('#developer-tools-output')).toHaveValue('');
-  await expect(page.locator('#developer-tools-download')).toBeDisabled();
+  await page.locator('[data-json-view="yaml"]').click();
+  await expect(page.locator('#devlive-json-output')).toContainText('count: 2');
+  await expect(page.locator('#devlive-json-download')).toHaveText('Download .yaml');
+  const yaml = await page.locator('#devlive-json-output').textContent();
+  await page.locator('[data-json-view="pretty"]').click();
+  await page.locator('#devlive-json-input').fill(yaml);
+  await expect(page.locator('#devlive-json-detected')).toContainText('YAML detected');
+  await expect(page.locator('#devlive-json-output')).toContainText('"001"');
+  await page.locator('#devlive-json-input').fill('{"id":1,"id":2}');
+  await expect(page.locator('#devlive-json-error')).toContainText('key "id" appears twice');
+  await expect(page.locator('#devlive-json-download')).toBeDisabled();
 });
 
 test('release candidate JWT opens inspection mode and never retains token content', async ({ page }) => {
   await openGalleryTool(page, 'jwt_inspector');
-  await expect(page.locator('#developer-tools-operation')).toHaveValue('decode_jwt');
-  await expect(page.locator('#developer-tools-secret-label')).toBeHidden();
+  await expect(page.locator('#devlive-jwt-inspector-panel')).toBeVisible();
   const token = `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')}.${Buffer.from('{"sub":"test-subject-9281"}').toString('base64url')}.eA`;
-  await page.locator('#developer-tools-input').fill(token);
-  await page.locator('#developer-tools-run').click();
-  await expect(page.locator('#developer-tools-output')).toHaveValue(/test-subject-9281/);
-  await expect(page.locator('#developer-tools-status')).toContainText('Signature not verified');
+  await page.locator('#devlive-jwt-input').fill(token);
+  await expect(page.locator('#devlive-jwt-claims')).toContainText('test-subject-9281');
+  await expect(page.locator('#devlive-jwt-sig-state')).toHaveText('Signature not checked.');
   const storage = await page.evaluate(() => JSON.stringify(localStorage));
   expect(storage).not.toContain(token);
   expect(storage).not.toContain('test-subject-9281');
-  await page.locator('#developer-tools-clear').click();
-  await expect(page.locator('#developer-tools-input')).toHaveValue('');
+  // Leaving the page clears the token.
+  await page.evaluate(() => switchTab('calculators'));
+  await page.evaluate(() => selectSearchTool('jwt_inspector'));
+  await expect(page.locator('#devlive-jwt-input')).toHaveValue('');
 });
 
 test('release candidate hashes opens hash mode and matches independent SHA-256', async ({ page }) => {
@@ -534,18 +527,16 @@ test('release candidate hashes opens hash mode and matches independent SHA-256',
 
 test('release candidate URL codec preserves Unicode and rejects malformed escapes', async ({ page }) => {
   await openGalleryTool(page, 'url_codec');
-  await page.locator('#url-codec-input').fill('café / தமிழ் & +');
-  await page.locator('#url-codec-run').click();
-  await expect(page.locator('#url-codec-output')).toHaveValue(encodeURIComponent('café / தமிழ் & +'));
-  const encoded = await page.locator('#url-codec-output').inputValue();
-  await page.locator('#url-codec-mode-decode').click();
-  await page.locator('#url-codec-input').fill(encoded);
-  await page.locator('#url-codec-run').click();
-  await expect(page.locator('#url-codec-output')).toHaveValue('café / தமிழ் & +');
-  await page.locator('#url-codec-input').fill('%GG');
-  await page.locator('#url-codec-run').click();
-  await expect(page.locator('#url-codec-output')).toHaveValue('');
-  await expect(page.locator('#url-codec-status')).toContainText('Check percent escapes');
+  await page.locator('#devlive-url-plain').fill('café / தமிழ் & +');
+  await expect(page.locator('#devlive-url-encoded')).toHaveValue(encodeURIComponent('café / தமிழ் & +'));
+  const encoded = await page.locator('#devlive-url-encoded').inputValue();
+  await page.locator('#devlive-url-plain').fill('');
+  await page.locator('#devlive-url-encoded').fill(encoded);
+  await expect(page.locator('#devlive-url-plain')).toHaveValue('café / தமிழ் & +');
+  await expect(page.locator('#devlive-url-copy')).toHaveText('Copy plain text');
+  await page.locator('#devlive-url-encoded').fill('%GG');
+  await expect(page.locator('#devlive-url-error')).toContainText('"%GG" at character 1 is not a valid escape');
+  await expect(page.locator('#devlive-url-copy')).toBeDisabled();
 });
 
 test('release candidate password and passphrase generation keeps secrets transient', async ({ page }) => {

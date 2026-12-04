@@ -46,7 +46,7 @@ GATE_EXEMPT_ROUTES = frozenset({
     ("GET", "/api/communications/banner"),
 })
 
-# Product-free routes: the whole Calculators, Converters and Developer & Data catalog categories
+# Product-free routes: the whole Calculators, Converters and Developer & network catalog categories
 # work without a licence, even with no entitlement, an expired one or a revoked one. The middleware
 # treats these like exempt routes, but they are a separate state so that "free by product decision"
 # is never confused with "needed to operate or activate the app". A route shared with a paid tool
@@ -88,7 +88,7 @@ FREE_ROUTES = frozenset({
     ("POST", "/api/calculator/gcd-lcm"),
     ("POST", "/api/calculator/statistics"),
     ("POST", "/api/calculator/geometry"),
-    # Developer & Data tools added with the developer slice: JSON Compare, Text Diff, Text Case,
+    # Developer & network tools added with the developer slice: JSON Compare, Text Diff, Text Case,
     # Text Metrics, Timestamp Converter, UUID Generator, QR Generator.
     ("POST", "/api/developer/json-diffs"),
     ("POST", "/api/developer/text-diffs"),
@@ -103,12 +103,12 @@ FREE_ROUTES = frozenset({
     ("POST", "/api/units/convert"),
     ("POST", "/api/units/conversions"),
     ("POST", "/api/colors/convert"),
-    # Developer & Data: JSON & YAML Formatter, URL Encoder & Decoder and Offline JWT Inspector
+    # Developer & network: JSON & YAML Formatter, URL Encoder & Decoder and Offline JWT Inspector
     # (all via devtools/process); Spreadsheet & Data Converter (the data half of the converter tab).
     ("POST", "/api/devtools/process"),
     ("POST", "/api/convert/data"),
     ("POST", "/api/convert/data/sheets"),
-    # Clipboard & Snippets Studio is catalogued under Developer & Data but is a paid tool (owner
+    # Clipboard & Snippets Studio is catalogued under Developer & network but is a paid tool (owner
     # decision 2026-10-22): its /api/clipboard routes are in ROUTE_FEATURES, not here.
 })
 

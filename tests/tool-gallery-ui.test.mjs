@@ -58,7 +58,7 @@ test('category navigation selects the gallery filter; the sidebar no longer list
     allToolsCache: [
       { id: 'pdf_merge', category: 'PDF & Documents' },
       { id: 'system_info', category: 'System' },
-      { id: 'network_dns', category: 'Network' },
+      { id: 'network_dns', category: 'Developer & network' },
       { id: 'ergonomics_eyes', category: 'Ergonomics' },
     ],
     officekitReleaseAllowsTool: id => id !== 'network_dns',
@@ -79,11 +79,12 @@ test('category navigation selects the gallery filter; the sidebar no longer list
   assert.deepEqual(effects, ['tools', 'render']);
 });
 
-test('developer tools share the Developer & Data category in search and gallery results', () => {
-  const developerTools = catalog.split('\n').filter(line => /"id": "(?:data_converter|devtools_format|url_codec|jwt_inspector)"/.test(line));
-  assert.equal(developerTools.length, 4);
-  assert.ok(developerTools.every(line => /"category": "Developer & Data"/.test(line)));
+test('developer and network tools share the Developer & network category in search and gallery results', () => {
+  const developerTools = catalog.split('\n').filter(line => /"id": "(?:data_converter|devtools_format|url_codec|jwt_inspector|network_dns|network_ping|network_interfaces)"/.test(line));
+  assert.equal(developerTools.length, 7);
+  assert.ok(developerTools.every(line => /"category": "Developer & network"/.test(line)));
   assert.doesNotMatch(catalog, /"category": "Developer Tools"/);
+  assert.doesNotMatch(catalog, /"category": "(?:Developer & Data|Network)"/, 'the old category names are merged');
 });
 
 test('sidebar navigation merges history into Activity without hiding legacy tool destinations', () => {

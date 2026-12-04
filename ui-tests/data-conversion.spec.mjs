@@ -3,6 +3,9 @@ import { expectGalleryMatchesCatalog } from './gallery-count.mjs';
 import fs from 'node:fs/promises';
 
 
+// Honour the configured test ports, like playwright.config.mjs.
+const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || '19873';
+const uiPort = process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874';
 let externalRequests;
 let pageErrors;
 
@@ -12,13 +15,13 @@ test.beforeEach(async ({ context, page }) => {
   page.on('pageerror', error => pageErrors.push(error.message));
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:19874') {
+    if (url.origin !== `http://127.0.0.1:${uiPort}`) {
       externalRequests.push(url.href);
       await route.abort();
     } else if (url.pathname.startsWith('/api/')) {
       const request = route.request();
       await route.continue({
-        url: `http://127.0.0.1:19873${url.pathname}${url.search}`,
+        url: `http://127.0.0.1:${apiPort}${url.pathname}${url.search}`,
         headers: {
           ...request.headers(),
           authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`,
@@ -39,8 +42,9 @@ test.afterEach(() => {
 });
 
 async function openConverter(page) {
-  // Tool search, not the gallery card: the card's text link is not shown at the compact width.
-  expect(await page.evaluate(id => selectSearchTool(id), 'data_converter')).toBe(true);
+  // The file converter on the Converter page still takes data files (null marker, worksheet choice). The
+  // catalogue entry now opens the live Spreadsheet & Data view, covered in developer-live.spec.mjs.
+  await page.evaluate(() => { switchTab('converter'); setConverterMode('convert'); });
   await expect(page.locator('#tab-converter')).toBeVisible();
 }
 

@@ -2349,6 +2349,7 @@ class NetworkLatencyResponse(BaseModel):
     min: float
     avg: float
     max: float
+    stddev: Optional[float] = PydanticField(default=None, ge=0, allow_inf_nan=False)
 
 
 class NetworkPingResponse(BaseModel):
@@ -2444,12 +2445,21 @@ class NetworkInterfaceEntry(BaseModel):
     addresses: List[NetworkInterfaceAddress] = PydanticField(max_length=32)
 
 
+class NetworkActiveConnection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    interface: StrictStr = PydanticField(min_length=1, max_length=128)
+    link_type: Literal["wifi", "wired", "unknown"]
+    router: Optional[StrictStr] = PydanticField(default=None, max_length=45)
+    dns_servers: List[StrictStr] = PydanticField(max_length=8)
+
+
 class NetworkInterfacesResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     include_addresses: StrictBool
     privacy_notice: StrictStr = PydanticField(max_length=160)
     interfaces: List[NetworkInterfaceEntry] = PydanticField(max_length=64)
     truncated: StrictBool
+    active: Optional[NetworkActiveConnection] = None
 
 
 class NetworkHealthRequest(BaseModel):

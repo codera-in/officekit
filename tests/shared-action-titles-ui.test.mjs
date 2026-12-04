@@ -10,7 +10,6 @@ test('shared action titles match the catalog names for mapped tool results', () 
     ["'Extract PDF Text','pdf_text_extract'", 'PDF text'],
     ["'Strip EXIF & GPS Metadata'", 'EXIF and GPS metadata'],
     ["'Resize Images'", 'image resize'],
-    ["'URL Encoder & Decoder'", 'URL codec'],
     ["'Spreadsheet & Data Converter','data_converter'", 'data conversion'],
     ["'Universal Image Converter'", 'image conversion'],
     ["toolId:'password_generator',title:'Password & Passphrase Generator'", 'password generation'],

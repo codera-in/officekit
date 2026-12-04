@@ -10,10 +10,11 @@ const functionSource = (name, prefix = '') => html.match(new RegExp(`${prefix}fu
 const destinations = html.match(/const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{[\s\S]*?\n        \}\);/)?.[0];
 const registry = [...catalogSource.matchAll(/\{"id": "([a-z][a-z0-9_]+)", "name": "([^"]+)", "category": "([^"]+)"/g)]
   .map(([, id, name, category]) => ({ id, name, category }));
-const FREE_CATEGORIES = ['Calculators', 'Unit Converters', 'Developer & Data'];
+const FREE_CATEGORIES = ['Calculators', 'Unit Converters', 'Developer & network'];
 // Sit in a free category but are paid by id: Clipboard & Snippets Studio (owner decision 2026-10-22) and
-// Global Launcher, whose native commands are all Paid.
-const PAID_BY_ID = ['clipboard_manager', 'global_launcher'];
+// Global Launcher, whose native commands are all Paid. The three Network diagnostics entries joined
+// "Developer & network" on 2026-12-04 and stay paid.
+const PAID_BY_ID = ['clipboard_manager', 'global_launcher', 'network_dns', 'network_ping', 'network_interfaces'];
 
 class FakeElement {
   constructor(id, log) {
@@ -735,7 +736,7 @@ test('Open Media Toolkit and the other paid converter modes are guarded; the fre
       assert.equal(app.element('license-activation-status').textContent, `Activate OfficeKit to use ${name}.`);
     }
     assert.equal(app.element('media-toolkit-panel').classes.has('hidden'), false, 'no panel was toggled by the held calls');
-    for (const freeMode of ['convert', 'url_codec', 'developer_tools']) {
+    for (const freeMode of ['convert', 'url_codec', 'developer_tools', 'json_formatter', 'jwt_inspector', 'data_convert']) {
       app.context.setConverterMode(freeMode);
       assert.equal(mode(), freeMode, `${state}: ${freeMode} stays open`);
     }

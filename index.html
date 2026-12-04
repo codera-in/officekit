@@ -1633,42 +1633,26 @@
           </div>
         </section>
 
-        <section id="tab-network" class="hidden space-y-6" aria-labelledby="network-heading">
-          <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-600">Network · user-triggered diagnostics</p><h1 id="network-heading" class="text-3xl font-extrabold tracking-tight text-slate-900">Network diagnostics</h1><p class="mt-1 max-w-3xl text-sm text-slate-600">DNS lookups and ping contact the host you enter. Interface details are read from this Mac only. No check runs until you choose it.</p></div>
-          <div id="network-sections" role="tablist" aria-label="Diagnostics" class="ok-segmented">
-            <button type="button" role="tab" id="network-tab-dns" data-network-section="dns" aria-selected="true" aria-controls="network-panel-dns" class="btn btn-ghost">DNS lookup</button>
-            <button type="button" role="tab" id="network-tab-ping" data-network-section="ping" aria-selected="false" aria-controls="network-panel-ping" class="btn btn-ghost">Ping</button>
-            <button type="button" role="tab" id="network-tab-interfaces" data-network-section="interfaces" aria-selected="false" aria-controls="network-panel-interfaces" class="btn btn-ghost">Interfaces</button>
-          </div>
-          <div class="grid gap-4 xl:grid-cols-2">
-            <section id="network-panel-dns" data-network-panel="dns" role="tabpanel" aria-labelledby="network-tab-dns" class="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 id="network-dns-heading" class="text-lg font-bold text-slate-900">DNS lookup</h2><p class="mt-1 text-sm text-slate-600">Query the system resolver, or enter a DNS server IP in advanced options.</p>
-              <form id="network-dns-form" class="mt-4 space-y-3" novalidate>
-                <label class="block text-sm font-semibold text-slate-700" for="network-dns-hostname">Hostname<input id="network-dns-hostname" required maxlength="1024" value="example.com" autocomplete="url" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal input "></label>
-                <label class="block text-sm font-semibold text-slate-700" for="network-dns-record-type">Record type<select id="network-dns-record-type" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal select "><option value="ALL">All record types</option><option value="A">A · IPv4 address</option><option value="AAAA">AAAA · IPv6 address</option><option value="CNAME">CNAME · alias</option><option value="NS">NS · name servers</option><option value="MX">MX · mail server</option><option value="TXT">TXT · text record</option><option value="SPF">SPF · who may send email</option><option value="DKIM">DKIM · email signing key</option></select></label>
-                <label id="network-dns-selector-field" hidden class="block text-sm font-semibold text-slate-700" for="network-dns-selector">DKIM selector<input id="network-dns-selector" maxlength="63" placeholder="For example google, selector1 or default" autocomplete="off" spellcheck="false" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal input "><span class="mt-1 block text-xs font-normal text-slate-600">Your mail provider names it. It is the part before ._domainkey in the DKIM record.</span></label>
-                <details class="rounded-lg border border-slate-200 px-3 py-2"><summary class="cursor-pointer text-sm font-semibold text-slate-700">Advanced · resolver and timeout</summary><div class="grid gap-3 py-2 sm:grid-cols-2"><label class="block text-xs font-semibold text-slate-600 sm:col-span-2" for="network-dns-resolver-preset">Public DNS server<select id="network-dns-resolver-preset" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal select "><option value="">System resolver</option><option value="1.1.1.1">Cloudflare · 1.1.1.1</option><option value="8.8.8.8">Google · 8.8.8.8</option><option value="208.67.222.222">OpenDNS · 208.67.222.222</option><option value="custom">Other · enter an IP below</option></select></label><label class="block text-xs font-semibold text-slate-600" for="network-dns-nameserver">DNS server IP (optional)<input id="network-dns-nameserver" maxlength="45" inputmode="url" placeholder="Use system resolver" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal input "></label><label class="block text-xs font-semibold text-slate-600" for="network-dns-timeout">Timeout · seconds<input id="network-dns-timeout" type="number" min="0.2" max="5" step="0.1" value="3" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal input "></label></div></details>
-                <button id="network-dns-run" type="submit" class="min-h-10 rounded-lg bg-sky-800 px-4 py-2 text-sm font-bold text-white hover:bg-sky-900 btn btn-ghost">Look up records</button>
-              </form>
-              <p id="network-dns-status" role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"></p><div id="network-dns-result" hidden class="mt-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-800"></div>
-            </section>
-            <section id="network-panel-ping" data-network-panel="ping" role="tabpanel" hidden aria-labelledby="network-tab-ping" class="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 id="network-ping-heading" class="text-lg font-bold text-slate-900">Ping</h2><p class="mt-1 text-sm text-slate-600">Measure ICMP replies, packet loss and latency. Available on macOS.</p>
-              <form id="network-ping-form" class="mt-4 space-y-3" novalidate>
-                <label class="block text-sm font-semibold text-slate-700" for="network-ping-target">Hostname or IP address<input id="network-ping-target" required maxlength="253" value="example.com" autocomplete="url" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal input "></label>
-                <div class="grid gap-3 sm:grid-cols-2"><label class="block text-sm font-semibold text-slate-700" for="network-ping-count">Packets · 1–10<input id="network-ping-count" type="number" min="1" max="10" step="1" value="4" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal input "></label><label class="block text-sm font-semibold text-slate-700" for="network-ping-timeout">Timeout · seconds<input id="network-ping-timeout" type="number" min="0.1" max="10" step="0.1" value="3" class="mt-1 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal input "></label></div>
-                <button id="network-ping-run" type="submit" class="min-h-10 rounded-lg bg-sky-800 px-4 py-2 text-sm font-bold text-white hover:bg-sky-900 btn btn-ghost">Run ping</button>
-              </form>
-              <p id="network-ping-status" role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"></p><div id="network-ping-result" hidden class="mt-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-800"></div>
-            </section>
-            <section id="network-panel-interfaces" data-network-panel="interfaces" role="tabpanel" hidden aria-labelledby="network-tab-interfaces" class="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 id="network-interfaces-heading" class="text-lg font-bold text-slate-900">Network interfaces</h2><p class="mt-1 text-sm text-slate-600">View interface names and connection state. MAC addresses are never shown.</p>
-              <label class="mt-4 flex items-start gap-3 text-sm text-slate-700" for="network-interfaces-show-addresses"><input id="network-interfaces-show-addresses" type="checkbox" class="mt-1 h-4 w-4 accent-sky-800 checkbox checkbox-primary"><span><span class="font-semibold">Show private IP addresses</span><span class="block text-xs text-slate-600">Off by default. Only sent to the local OfficeKit API when you press Refresh.</span></span></label>
-              <button id="network-interfaces-run" type="button" class="mt-4 min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 btn btn-outline">Refresh</button>
-              <p id="network-interfaces-status" role="status" aria-live="polite" class="mt-3 min-h-6 text-sm text-slate-700"></p><div id="network-interfaces-result" hidden class="mt-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-800"></div>
-            </section>
-            <aside class="rounded-xl border border-slate-200 bg-slate-50 p-5" aria-label="Network privacy details"><h2 class="text-base font-bold text-slate-900">What leaves this Mac?</h2><p class="mt-2 text-sm leading-6 text-slate-700">DNS and ping send the hostname or IP you enter to your configured resolver or the selected host. Interface checks read local connection details. OfficeKit does not upload these results or run background scans.</p><p class="mt-2 text-xs leading-5 text-slate-600">Ping is currently supported on macOS. Other platforms return an explicit unsupported message.</p></aside>
-          </div>
+        <section id="tab-network" class="hidden ok-devlive ok-net" aria-labelledby="network-heading">
+          <!-- Network diagnostics (approved mock developer-tools, 2026-12-04): one host field runs DNS and ping on Enter; This Mac loads on open. One button: Copy report / Copy all. -->
+          <div class="ok-devlive-head"><h1 id="network-heading">Network diagnostics</h1><details id="network-about" class="ok-devlive-about"><summary aria-label="What leaves this Mac">i</summary><div class="ok-devlive-pop" role="note"><p>DNS and ping send only the host you enter, to your resolver and to that host.</p><p>This Mac is read from this Mac. Nothing runs in the background and results are not uploaded or saved.</p><p>Ping works on macOS.</p></div></details><span class="ok-devlive-spacer"></span>
+            <div id="network-sections" role="tablist" aria-label="Diagnostics" class="ok-segmented ok-devlive-seg"><button type="button" role="tab" id="network-tab-host" class="ok-segment" data-network-section="host" aria-selected="true" aria-controls="network-panel-host" tabindex="0">Check a host</button><button type="button" role="tab" id="network-tab-mac" class="ok-segment" data-network-section="mac" aria-selected="false" aria-controls="network-panel-mac" tabindex="-1">This Mac</button></div></div>
+          <section id="network-panel-host" role="tabpanel" aria-labelledby="network-tab-host" class="ok-devlive-body">
+            <form id="network-host-form" class="ok-net-field" novalidate><label class="sr-only" for="network-host-input">Host name or IP address</label><input id="network-host-input" maxlength="253" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Host name or IP address, then press Enter" enterkeyhint="go"><kbd aria-hidden="true">↵</kbd></form>
+            <div class="ok-net-hint"><span id="network-recent-wrap" hidden>Recent: <span id="network-recent"></span> · </span><details id="network-options" class="ok-net-options"><summary class="ok-text-link">Options</summary><div class="ok-devlive-pop ok-net-options-pop" role="group" aria-label="Check options">
+              <label for="network-dns-record-type">Record types<select id="network-dns-record-type"><option value="ALL">All record types</option><option value="A">A · IPv4 address</option><option value="AAAA">AAAA · IPv6 address</option><option value="CNAME">CNAME · alias</option><option value="NS">NS · name servers</option><option value="MX">MX · mail server</option><option value="TXT">TXT · text record</option><option value="SPF">SPF · who may send email</option><option value="DKIM">DKIM · email signing key</option></select></label>
+              <label id="network-dns-selector-field" hidden for="network-dns-selector">DKIM selector<input id="network-dns-selector" maxlength="63" placeholder="For example google or selector1" autocomplete="off" spellcheck="false"><span class="ok-net-small">Your mail provider names it: the part before ._domainkey.</span></label>
+              <label for="network-dns-resolver-preset">Resolver<select id="network-dns-resolver-preset"><option value="">System resolver</option><option value="1.1.1.1">Cloudflare · 1.1.1.1</option><option value="8.8.8.8">Google · 8.8.8.8</option><option value="208.67.222.222">OpenDNS · 208.67.222.222</option><option value="custom">Other · enter an IP below</option></select></label>
+              <label for="network-dns-nameserver">DNS server IP<input id="network-dns-nameserver" maxlength="45" inputmode="url" placeholder="Use system resolver"></label>
+              <div class="ok-net-pair"><label for="network-ping-count">Ping count · 1–10<input id="network-ping-count" type="number" min="1" max="10" step="1" value="4"></label><label for="network-timeout">Timeout · seconds<input id="network-timeout" type="number" min="0.2" max="5" step="0.1" value="3"></label></div>
+            </div></details> <span class="ok-net-muted">(resolver, record types, count, timeout)</span></div>
+            <p id="network-first-use" class="ok-net-note" role="note" hidden>DNS and ping send only the host you enter to your resolver and that host. Nothing else leaves this Mac.</p>
+            <div id="network-host-result" class="ok-net-result" aria-live="polite"><p class="ok-net-empty">Type a host name or IP address and press Enter. DNS and a ping run together.</p></div>
+          </section>
+          <section id="network-panel-mac" role="tabpanel" aria-labelledby="network-tab-mac" class="ok-devlive-body" hidden>
+            <div id="network-mac-result" class="ok-net-result" aria-live="polite"><p class="ok-net-empty">Reading this Mac's network…</p></div>
+          </section>
+          <footer class="ok-action-dock" aria-label="Network diagnostics actions"><p id="network-status" role="status" aria-live="polite" class="ok-action-dock__status"></p><div class="ok-action-dock__controls"><button id="network-copy" type="button" class="btn btn-outline" disabled>Copy report</button></div></footer>
         </section>
 
         <section id="tab-system" class="hidden ok-sysov" aria-labelledby="system-heading">
@@ -2538,28 +2522,60 @@
                 <footer id="image-resize-action-dock" class="ok-action-dock mt-5" aria-label="Image resize actions"><p id="image-resize-status" role="status" aria-live="polite" class="ok-action-dock__status">Your originals remain unchanged. Image contents are not added to History.</p><div class="ok-action-dock__controls"><button type="button" id="image-resize-run" disabled class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 btn btn-primary">Resize &amp; download</button><button type="button" id="image-resize-download" hidden class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-ghost">Download output</button><button type="button" id="image-resize-clear" hidden class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 btn btn-ghost">Clear</button></div></footer>
             </section>
 
-            <section id="url-codec-panel" hidden class="max-w-2xl mx-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="url-codec-title">
-                <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700"><i class="fa-solid fa-lock mr-1"></i> Processed locally</p>
-                <h2 id="url-codec-title" class="mt-1 text-xl font-bold text-slate-900">URL encode / decode</h2>
-                <p class="mt-1 text-sm text-slate-600">Prepare text for a URL or read URL-encoded text. Input stays on this computer and is not saved to History.</p>
-                <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="URL operation">
-                    <button type="button" id="url-codec-mode-encode" aria-pressed="true" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white btn btn-primary">Encode</button>
-                    <button type="button" id="url-codec-mode-decode" aria-pressed="false" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 btn btn-outline">Decode</button>
-                </div>
-                <label for="url-codec-input" id="url-codec-input-label" class="mt-4 block text-sm font-semibold text-slate-800">Text to encode</label>
-                <textarea id="url-codec-input" maxlength="1048576" rows="6" spellcheck="false" class="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 font-mono text-sm focus:ring-2 focus:ring-indigo-500 textarea " placeholder="For example: Search &amp; filter / café"></textarea>
-                <p id="url-codec-count" class="mt-1 text-right text-xs text-slate-500">0 / 1,048,576 characters · 0 / 1 MiB UTF-8</p>
-                <div class="mt-4 flex flex-wrap gap-2">
-                    <button type="button" id="url-codec-run" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white btn btn-primary">Encode text</button>
-                    <button type="button" id="url-codec-copy" disabled class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50 btn btn-ghost">Copy result</button>
-                    <button type="button" id="url-codec-clear" class="ok-text-link">Clear</button>
-                </div>
-                <label for="url-codec-output" id="url-codec-output-label" class="mt-4 block text-sm font-semibold text-slate-800">Encoded result</label>
-                <textarea id="url-codec-output" readonly rows="6" class="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-sm textarea " placeholder="Your result appears here"></textarea>
-                <p id="url-codec-status" role="status" aria-live="polite" class="mt-2 min-h-6 text-sm text-slate-600"></p>
-                <p class="mt-2 text-xs leading-5 text-slate-500">OfficeKit encodes a URI component: reserved characters, spaces and slashes are escaped. Decoding rejects malformed percent escapes and invalid UTF-8.</p>
+
+            <!-- Live developer views (approved mock developer-tools, 2026-12-04): input left, output right, results as you type, Copy is the main action. Logic: assets/officekit-slice-developer.js. -->
+            <section id="devlive-json-formatter-panel" class="ok-devlive" hidden aria-labelledby="devlive-json-title" data-devlive="json_formatter">
+              <div class="ok-devlive-head"><h1 id="devlive-json-title">JSON &amp; YAML Formatter</h1><details class="ok-devlive-about"><summary aria-label="About JSON &amp; YAML Formatter">i</summary><div class="ok-devlive-pop" role="note"><p>Formats on this Mac as you type. Nothing is saved or sent anywhere.</p><p>JSON or YAML is detected for you. Key order and numbers are kept exactly as you wrote them.</p><p>⌘↵ copies, ⌘O opens a file, ⌘L puts the cursor in the input.</p><p><button type="button" class="ok-text-link" data-devlive-utilities="base64_encode">Base64, hashes and more: Developer utilities</button></p></div></details><span class="ok-devlive-spacer"></span>
+                <div class="ok-segmented ok-devlive-seg" role="tablist" aria-label="Output"><button type="button" role="tab" class="ok-segment" data-json-view="pretty" aria-selected="true" tabindex="0">Pretty</button><button type="button" role="tab" class="ok-segment" data-json-view="minify" aria-selected="false" tabindex="-1">Minify</button><button type="button" role="tab" class="ok-segment" data-json-view="yaml" aria-selected="false" tabindex="-1">To YAML</button></div>
+                <label class="sr-only" for="devlive-json-indent">Indent</label><select id="devlive-json-indent" class="ok-devlive-select"><option value="2">2 spaces</option><option value="4">4 spaces</option><option value="tab">Tabs</option></select></div>
+              <div class="ok-devlive-split">
+                <div class="ok-devlive-pane"><div class="ok-devlive-ph"><b>Input</b><span id="devlive-json-detected"></span><button type="button" id="devlive-json-open" class="ok-text-link">Open file…</button><input id="devlive-json-file" type="file" accept=".json,.yaml,.yml,application/json,text/yaml" hidden></div>
+                  <div class="ok-devlive-editor"><pre id="devlive-json-gutter" class="ok-devlive-gutter" aria-hidden="true">1</pre><div class="ok-devlive-lines"><div id="devlive-json-band" class="ok-devlive-band" hidden></div><textarea id="devlive-json-input" class="ok-devlive-text" wrap="off" spellcheck="false" autocomplete="off" maxlength="1048576" aria-label="JSON or YAML input" placeholder="Paste JSON or YAML"></textarea></div></div></div>
+                <div class="ok-devlive-pane"><div class="ok-devlive-ph"><b>Output</b><span id="devlive-json-valid"></span></div>
+                  <div id="devlive-json-out" class="ok-devlive-out"><pre id="devlive-json-out-gutter" class="ok-devlive-gutter" aria-hidden="true"></pre><pre id="devlive-json-output" class="ok-devlive-code" tabindex="0" aria-label="Formatted output"></pre></div>
+                  <div id="devlive-json-error" class="ok-devlive-error" role="alert" data-officekit-no-bug-report="true" hidden></div></div>
+              </div>
+              <footer class="ok-action-dock" aria-label="JSON &amp; YAML Formatter actions"><p id="devlive-json-status" role="status" aria-live="polite" class="ok-action-dock__status"></p><div class="ok-action-dock__controls"><button type="button" id="devlive-json-copy" class="btn btn-primary" disabled>Copy</button><button type="button" id="devlive-json-download" class="btn btn-outline" disabled>Download .json</button></div></footer>
             </section>
 
+            <section id="devlive-url-codec-panel" class="ok-devlive" hidden aria-labelledby="devlive-url-title" data-devlive="url_codec">
+              <div class="ok-devlive-head"><h1 id="devlive-url-title">URL Encoder &amp; Decoder</h1><details class="ok-devlive-about"><summary aria-label="About URL Encoder &amp; Decoder">i</summary><div class="ok-devlive-pop" role="note"><p>Type in either field and the other updates. Everything happens on this Mac and nothing is saved.</p><p>Component escapes every reserved character, for one query value or path part. Whole URL keeps the URL's structure (: / ? &amp; =) and escapes the rest.</p><p>⌘↵ copies, ⌘L puts the cursor in the plain text.</p></div></details><span class="ok-devlive-spacer"></span>
+                <div class="ok-segmented ok-devlive-seg" role="tablist" aria-label="What you are encoding"><button type="button" role="tab" class="ok-segment" data-url-mode="component" aria-selected="true" tabindex="0">Component</button><button type="button" role="tab" class="ok-segment" data-url-mode="url" aria-selected="false" tabindex="-1">Whole URL</button></div></div>
+              <div class="ok-devlive-body">
+                <div class="ok-devlive-field"><label for="devlive-url-plain">Plain text</label><textarea id="devlive-url-plain" spellcheck="false" autocomplete="off" maxlength="1048576" placeholder="For example: name=Ada Lovelace&amp;city=London, UK"></textarea></div>
+                <p class="ok-devlive-swap" aria-hidden="true">⇅ edit either side</p>
+                <div class="ok-devlive-field"><label for="devlive-url-encoded">Encoded</label><textarea id="devlive-url-encoded" spellcheck="false" autocomplete="off" maxlength="1048576" placeholder="For example: name%3DAda%20Lovelace%26city%3DLondon%2C%20UK" aria-describedby="devlive-url-error"></textarea></div>
+                <p id="devlive-url-error" class="ok-devlive-bad ok-devlive-hint" role="alert" data-officekit-no-bug-report="true" hidden></p>
+                <div id="devlive-url-parts" class="ok-devlive-card" hidden><h3>Parts <small id="devlive-url-parts-note"></small></h3><table class="ok-devlive-table"><tbody id="devlive-url-parts-body"></tbody></table></div>
+              </div>
+              <footer class="ok-action-dock" aria-label="URL Encoder &amp; Decoder actions"><p id="devlive-url-status" role="status" aria-live="polite" class="ok-action-dock__status">Copies the side you didn't type in</p><div class="ok-action-dock__controls"><button type="button" id="devlive-url-copy" class="btn btn-primary" disabled>Copy encoded</button></div></footer>
+            </section>
+
+            <section id="devlive-jwt-inspector-panel" class="ok-devlive" hidden aria-labelledby="devlive-jwt-title" data-devlive="jwt_inspector">
+              <div class="ok-devlive-head"><h1 id="devlive-jwt-title">Offline JWT Inspector</h1><details class="ok-devlive-about"><summary aria-label="About Offline JWT Inspector">i</summary><div class="ok-devlive-pop" role="note"><p>Decoded on this Mac. The token is never sent anywhere or saved, and it is cleared when you leave this page.</p><p>Decoding does not prove a token is genuine. Check the signature with a secret or public key to do that.</p><p>⌘↵ copies the payload, ⌘L puts the cursor in the token field.</p></div></details></div>
+              <div class="ok-devlive-body">
+                <div class="ok-devlive-field"><label for="devlive-jwt-input">Token</label><textarea id="devlive-jwt-input" spellcheck="false" autocomplete="off" maxlength="1048576" placeholder="Paste a token: header.payload.signature"></textarea></div>
+                <div id="devlive-jwt-colored" class="ok-jwt-token" aria-label="Token parts: header, payload and signature" hidden></div>
+                <p id="devlive-jwt-error" class="ok-devlive-bad ok-devlive-hint" role="alert" data-officekit-no-bug-report="true" hidden></p>
+                <div id="devlive-jwt-card" class="ok-devlive-card" hidden><h3><span id="devlive-jwt-dot" class="ok-devlive-dot" aria-hidden="true">●</span><span id="devlive-jwt-headline"></span> <small id="devlive-jwt-detail"></small></h3><table class="ok-devlive-table"><tbody id="devlive-jwt-claims"></tbody></table></div>
+                <div id="devlive-jwt-signature" class="ok-devlive-hint" hidden><span id="devlive-jwt-sig-state">Signature not checked.</span> <button type="button" id="devlive-jwt-check" class="ok-text-link">Check with a secret or public key…</button>
+                  <div id="devlive-jwt-key" class="ok-jwt-key ok-devlive-field" hidden><label for="devlive-jwt-key-input">Secret (HS256/384/512) or public key in PEM (RS, PS, ES). Used once on this Mac, never saved.</label><textarea id="devlive-jwt-key-input" spellcheck="false" autocomplete="off" maxlength="16384"></textarea></div></div>
+              </div>
+              <footer class="ok-action-dock" aria-label="Offline JWT Inspector actions"><p id="devlive-jwt-status" role="status" aria-live="polite" class="ok-action-dock__status">Decoded on this Mac</p><div class="ok-action-dock__controls"><button type="button" id="devlive-jwt-copy" class="btn btn-primary" disabled>Copy payload</button></div></footer>
+            </section>
+
+            <section id="devlive-data-convert-panel" class="ok-devlive" hidden aria-labelledby="devlive-data-title" data-devlive="data_convert">
+              <div class="ok-devlive-head"><h1 id="devlive-data-title">Spreadsheet &amp; Data Converter</h1><details class="ok-devlive-about"><summary aria-label="About Spreadsheet &amp; Data Converter">i</summary><div class="ok-devlive-pop" role="note"><p>Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download.</p><p>Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL.</p><p>⌘↵ copies, ⌘O opens a file, ⌘L puts the cursor in the input.</p></div></details><span class="ok-devlive-spacer"></span>
+                <label class="ok-devlive-hint" for="devlive-data-from">From</label><select id="devlive-data-from" class="ok-devlive-select"><option value="auto">Detect</option><option value="csv">CSV</option><option value="tsv">TSV</option><option value="json">JSON</option><option value="yaml">YAML</option><option value="xlsx" disabled>Excel</option><option value="xls" disabled>Excel 97–2004</option></select>
+                <label class="ok-devlive-hint" for="devlive-data-to">To</label><select id="devlive-data-to" class="ok-devlive-select"><option value="json">JSON</option><option value="csv">CSV</option><option value="tsv">TSV</option><option value="xlsx">Excel</option><option value="yaml">YAML</option><option value="html">HTML</option><option value="sql">SQL</option></select></div>
+              <div class="ok-devlive-split">
+                <div class="ok-devlive-pane"><div class="ok-devlive-ph"><b>Input</b><span id="devlive-data-detected"></span><button type="button" id="devlive-data-open" class="ok-text-link">Choose file…</button><input id="devlive-data-file" type="file" accept=".csv,.tsv,.tab,.txt,.xlsx,.xls,.json,.yaml,.yml" hidden></div>
+                  <div id="devlive-data-drop" class="ok-data-drop"><div id="devlive-data-file-row" class="ok-data-file" hidden><span id="devlive-data-file-name"></span><label class="sr-only" for="devlive-data-sheet">Worksheet</label><select id="devlive-data-sheet" class="ok-devlive-select" hidden></select><button type="button" id="devlive-data-clear-file" class="ok-text-link">Paste text instead</button></div><textarea id="devlive-data-input" class="ok-devlive-text" wrap="off" spellcheck="false" autocomplete="off" maxlength="1048576" aria-label="Data to convert" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here"></textarea></div></div>
+                <div class="ok-devlive-pane"><div class="ok-devlive-ph"><b>Preview</b><span id="devlive-data-valid"></span></div>
+                  <div id="devlive-data-preview" class="ok-devlive-out" tabindex="0" aria-label="Converted preview"><p class="ok-devlive-empty">The converted result appears here.</p></div></div>
+              </div>
+              <footer class="ok-action-dock" aria-label="Spreadsheet &amp; Data Converter actions"><p id="devlive-data-status" role="status" aria-live="polite" class="ok-action-dock__status"></p><div class="ok-action-dock__controls"><button type="button" id="devlive-data-download" class="btn btn-primary" disabled>Download</button><button type="button" id="devlive-data-copy" class="btn btn-outline" disabled>Copy</button></div></footer>
+            </section>
             <section id="developer-tools-panel" hidden class="ok-dev-workbench max-w-4xl mx-auto ok-dev-panel p-6" aria-labelledby="developer-tools-title">
                 <p class="text-xs font-semibold uppercase tracking-wide ok-dev-success"><i class="fa-solid fa-lock mr-1"></i> Local utility</p>
                 <h2 id="developer-tools-title" class="mt-1 ok-dev-title font-bold ok-dev-text">Developer utilities</h2>
@@ -7466,10 +7482,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (result.status === 'no_reply' && (result.packets_received !== 0 || result.packet_loss_percent !== 100)) return false;
                 if (result.status === 'partial_loss' && (result.packets_received <= 0 || result.packets_received >= result.packets_sent || Math.abs(result.packet_loss_percent - (100 * (result.packets_sent - result.packets_received) / result.packets_sent)) > 0.01)) return false;
                 if (result.latency_ms === null) return true;
-                return officekitNetworkExactKeys(result.latency_ms, ['min', 'avg', 'max']) && officekitNetworkFinite(result.latency_ms.min, 0, 1_000_000) && officekitNetworkFinite(result.latency_ms.avg, result.latency_ms.min, 1_000_000) && officekitNetworkFinite(result.latency_ms.max, result.latency_ms.avg, 1_000_000) && result.packets_received > 0;
+                const latencyKeys = Object.hasOwn(result.latency_ms || {}, 'stddev') ? ['min', 'avg', 'max', 'stddev'] : ['min', 'avg', 'max'];
+                if (latencyKeys.length === 4 && result.latency_ms.stddev !== null && !officekitNetworkFinite(result.latency_ms.stddev, 0, 1_000_000)) return false;
+                return officekitNetworkExactKeys(result.latency_ms, latencyKeys) && officekitNetworkFinite(result.latency_ms.min, 0, 1_000_000) && officekitNetworkFinite(result.latency_ms.avg, result.latency_ms.min, 1_000_000) && officekitNetworkFinite(result.latency_ms.max, result.latency_ms.avg, 1_000_000) && result.packets_received > 0;
             }
             if (kind === 'interfaces') {
-                if (!officekitNetworkExactKeys(result, ['include_addresses', 'privacy_notice', 'interfaces', 'truncated']) || result.include_addresses !== request.include_addresses || typeof result.privacy_notice !== 'string' || result.privacy_notice.length > 160 || !Array.isArray(result.interfaces) || result.interfaces.length > 64 || typeof result.truncated !== 'boolean') return false;
+                const interfaceKeys = Object.hasOwn(result || {}, 'active') ? ['include_addresses', 'privacy_notice', 'interfaces', 'truncated', 'active'] : ['include_addresses', 'privacy_notice', 'interfaces', 'truncated'];
+                if (result?.active != null && !(officekitNetworkExactKeys(result.active, ['interface', 'link_type', 'router', 'dns_servers']) && typeof result.active.interface === 'string' && result.active.interface.length > 0 && result.active.interface.length <= 128 &&
+                    ['wifi', 'wired', 'unknown'].includes(result.active.link_type) && (result.active.router === null || officekitNetworkValidIp(result.active.router)) &&
+                    Array.isArray(result.active.dns_servers) && result.active.dns_servers.length <= 8 && result.active.dns_servers.every(officekitNetworkValidIp) &&
+                    (request.include_addresses || (result.active.router === null && result.active.dns_servers.length === 0)))) return false;
+                if (!officekitNetworkExactKeys(result, interfaceKeys) || result.include_addresses !== request.include_addresses || typeof result.privacy_notice !== 'string' || result.privacy_notice.length > 160 || !Array.isArray(result.interfaces) || result.interfaces.length > 64 || typeof result.truncated !== 'boolean') return false;
                 return result.interfaces.every(item => officekitNetworkExactKeys(item, ['name', 'is_up', 'address_count', 'addresses_hidden', 'addresses']) && typeof item.name === 'string' && item.name.length > 0 && item.name.length <= 128 && (item.is_up === null || typeof item.is_up === 'boolean') && Number.isInteger(item.address_count) && item.address_count >= 0 && item.address_count <= 2048 && typeof item.addresses_hidden === 'boolean' && item.addresses_hidden === (!request.include_addresses && item.address_count > 0) && Array.isArray(item.addresses) && item.addresses.length <= 32 && item.addresses.length <= item.address_count && (request.include_addresses || item.addresses.length === 0) && item.addresses.every(address => officekitNetworkExactKeys(address, ['family', 'address', 'netmask', 'broadcast']) && ['IPv4', 'IPv6'].includes(address.family) && officekitNetworkAddressMatchesFamily(address.address, address.family, true) && (address.netmask === null || (typeof address.netmask === 'string' && address.netmask.length <= 128)) && (address.broadcast === null || (typeof address.broadcast === 'string' && address.broadcast.length <= 128))));
             }
             return false;
@@ -7583,161 +7606,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return null;
         }
 
-        function officekitRenderNetworkDns(outcomes) {
-            const container = document.getElementById('network-dns-result');
-            container.replaceChildren();
-            const items = Array.isArray(outcomes) ? outcomes : [{ status: 'fulfilled', value: outcomes }];
-            const fulfilled = items.filter(item => item.status === 'fulfilled');
-            const hostname = fulfilled[0]?.value.hostname || 'the selected hostname';
-            officekitNetworkRenderText(container, items.length > 1 ? `DNS records for ${hostname}` : `${fulfilled[0]?.value.record_type || 'DNS'} records for ${hostname}`, 'h3', 'font-semibold');
-            items.forEach((outcome, index) => {
-                const result = outcome.status === 'fulfilled' ? outcome.value : null;
-                const recordType = result?.record_type || (items.length === 1 ? 'DNS' : OFFICEKIT_DNS_RECORD_TYPES[index]);
-                const section = document.createElement('section');
-                section.className = 'mt-3 border-t border-slate-200 pt-3';
-                officekitNetworkRenderText(section, `${recordType} records`, 'h4', 'font-semibold');
-                if (!result) {
-                    officekitNetworkRenderText(section, 'Lookup failed for this record type. Other results are still shown.', 'p', 'mt-1 text-xs text-slate-600');
-                    container.append(section);
-                    return;
-                }
-                officekitNetworkRenderText(section, `${officekitNetworkStatusLabel('dns', result.status)} · ${result.duration_ms} ms`, 'p', 'mt-1 text-xs text-slate-600');
-                if (result.records.length) {
-                const list = document.createElement('ul');
-                list.className = 'mt-2 space-y-1 break-all font-mono text-xs';
-                result.records.forEach(record => officekitNetworkRenderText(list, typeof record === 'string' ? record : `${record.preference} · ${record.exchange}`, 'li'));
-                    section.append(list);
-                }
-                if (result.truncated) officekitNetworkRenderText(section, 'Only the first 100 records are shown.', 'p', 'mt-2 text-xs text-slate-600');
-                const explanation = ['success', 'no_records'].includes(result.status) ? officekitDnsExplain(recordType, result) : null;
-                if (explanation) {
-                    officekitNetworkRenderText(section, explanation.intro, 'p', 'mt-2 text-xs text-slate-700');
-                    const points = document.createElement('ul');
-                    points.className = 'mt-1 list-disc space-y-1 pl-5 text-xs text-slate-700';
-                    explanation.points.forEach(point => officekitNetworkRenderText(points, point, 'li', 'break-words'));
-                    section.append(points);
-                }
-                container.append(section);
-            });
-            container.hidden = false;
-            if(typeof officekitPublishComputedResult==='function')officekitPublishComputedResult(container,{outcomes:items.map(item=>item.status==='fulfilled'?item.value:{status:'failed'})},'DNS lookup','network_dns');
-        }
-
-        function officekitRenderNetworkPing(result) {
-            const container = document.getElementById('network-ping-result');
-            container.replaceChildren();
-            officekitNetworkRenderText(container, `${officekitNetworkStatusLabel('ping', result.status)} · ${result.target}`, 'h3', 'font-semibold');
-            if (result.packets_sent !== null) officekitNetworkRenderText(container, `Packets · ${result.packets_received} received of ${result.packets_sent} sent · ${result.packet_loss_percent}% loss`, 'p', 'mt-1');
-            if (result.latency_ms) officekitNetworkRenderText(container, `Latency · min ${result.latency_ms.min} ms · avg ${result.latency_ms.avg} ms · max ${result.latency_ms.max} ms`, 'p', 'mt-1');
-            if (result.packets_sent === null) officekitNetworkRenderText(container, 'No packet statistics were available; this is not a successful reachability check.', 'p', 'mt-1 text-xs text-slate-600');
-            container.hidden = false;
-            if(typeof officekitPublishComputedResult==='function')officekitPublishComputedResult(container,result,'Ping result','network_ping');
-        }
-
-        function officekitRenderNetworkInterfaces(result) {
-            const container = document.getElementById('network-interfaces-result');
-            container.replaceChildren();
-            officekitNetworkRenderText(container, result.privacy_notice, 'p', 'text-xs text-slate-600');
-            if (!result.interfaces.length) officekitNetworkRenderText(container, 'No network interfaces were reported.', 'p', 'mt-2');
-            result.interfaces.forEach(item => {
-                const card = document.createElement('section');
-                card.className = 'mt-3 rounded-md border border-slate-200 bg-white p-3';
-                const state = item.is_up === null ? 'State unavailable' : item.is_up ? 'Connected' : 'Inactive';
-                officekitNetworkRenderText(card, `${item.name} · ${state}`, 'h3', 'font-semibold');
-                if (item.addresses.length) item.addresses.forEach(address => {
-                    const details = [address.family, address.address, address.netmask ? `netmask ${address.netmask}` : '', address.broadcast ? `broadcast ${address.broadcast}` : ''].filter(Boolean).join(' · ');
-                    officekitNetworkRenderText(card, details, 'p', 'mt-1 break-all font-mono text-xs');
-                });
-                else officekitNetworkRenderText(card, item.addresses_hidden ? `${item.address_count} IP address(es) hidden` : `${item.address_count} IP address(es)`, 'p', 'mt-1 text-xs text-slate-600');
-                container.append(card);
-            });
-            if (result.truncated) officekitNetworkRenderText(container, 'The system reported more entries than OfficeKit can display; the list is truncated.', 'p', 'mt-2 text-xs text-slate-600');
-            container.hidden = false;
-            if(typeof officekitPublishComputedResult==='function')officekitPublishComputedResult(container,result,'Network interfaces','network_interfaces');
-        }
-
-        function officekitSelectNetworkSection(name) {
-            if (!['dns', 'ping', 'interfaces'].includes(name)) return false;
-            document.querySelectorAll('[data-network-section]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.networkSection === name)));
-            document.querySelectorAll('[data-network-panel]').forEach(panel => { panel.hidden = panel.dataset.networkPanel !== name; });
-            // Reading this Mac's interfaces sends nothing anywhere, so choosing the section is the request.
-            const run = document.getElementById('network-interfaces-run');
-            if (name === 'interfaces' && run && !run.disabled && document.getElementById('network-interfaces-result')?.hidden) run.click();
-            const tools = { dns: ['network_dns', 'DNS Lookup'], ping: ['network_ping', 'Ping Diagnostics'], interfaces: ['network_interfaces', 'Network Interfaces'] };
-            const [toolId, fallbackTitle] = tools[name];
-            globalThis.officekitActiveToolId = toolId;
-            globalThis.officekitActiveToolTitle = allToolsCache.find(tool => tool.id === toolId)?.name || fallbackTitle;
-            window.OfficeKitToolActions?.refresh?.();
-            return true;
-        }
-
-        function officekitNetworkSectionFor(elementId) {
-            return elementId === 'network-ping-target' ? 'ping' : elementId === 'network-interfaces-run' ? 'interfaces' : 'dns';
-        }
-
-        function officekitBindNetworkWorkbench() {
-            document.getElementById('network-sections')?.addEventListener('click', event => {
-                const tab = event.target.closest('[data-network-section]');
-                if (tab) officekitSelectNetworkSection(tab.dataset.networkSection);
-            });
-            const dnsForm = document.getElementById('network-dns-form');
-            const dnsType = document.getElementById('network-dns-record-type');
-            dnsType?.addEventListener('change', () => { document.getElementById('network-dns-selector-field').hidden = dnsType.value !== 'DKIM'; });
-            const dnsPreset = document.getElementById('network-dns-resolver-preset');
-            const dnsServer = document.getElementById('network-dns-nameserver');
-            // A preset only fills the IP box; typing another address switches the preset to "Other".
-            dnsPreset?.addEventListener('change', () => { if (dnsPreset.value !== 'custom') dnsServer.value = dnsPreset.value; else dnsServer.focus(); });
-            dnsServer?.addEventListener('input', () => { const match = [...dnsPreset.options].find(option => option.value === dnsServer.value.trim() && option.value !== 'custom'); dnsPreset.value = match ? match.value : dnsServer.value.trim() ? 'custom' : ''; });
-            dnsForm?.addEventListener('submit', async event => {
-                event.preventDefault();
-                const status = document.getElementById('network-dns-status');
-                const output = document.getElementById('network-dns-result');
-                const button = document.getElementById('network-dns-run');
-                const hostname = document.getElementById('network-dns-hostname').value.trim();
-                const recordType = document.getElementById('network-dns-record-type').value;
-                const nameserver = document.getElementById('network-dns-nameserver').value.trim();
-                const selector = document.getElementById('network-dns-selector').value.trim();
-                const timeout = Number(document.getElementById('network-dns-timeout').value);
-                if (recordType === 'DKIM' && !OFFICEKIT_DKIM_SELECTOR.test(selector)) { officekitOutcome.show(status, { state: 'error', text: 'Enter the DKIM selector from your mail provider (for example google or selector1).' }); return; }
-                if (!hostname || hostname.length > 253 || !['ALL', ...OFFICEKIT_DNS_SELECTABLE_TYPES].includes(recordType) || (nameserver && !officekitNetworkValidIp(nameserver)) || !officekitNetworkFinite(timeout, 0.2, 5)) { officekitOutcome.show(status, { state: 'error', text: 'Enter a valid hostname, optional DNS server IP, and timeout from 0.2 to 5 seconds.' }); return; }
-                button.disabled = true; output.hidden = true; officekitOutcome.show(status, { state: 'working', text: 'Querying DNS…' });
-                try {
-                    const outcomes = await officekitNetworkQueryDns({ hostname, recordType, nameserver, selector, timeoutSeconds: timeout });
-                    const succeeded = outcomes.filter(item => item.status === 'fulfilled').length;
-                    if (recordType !== 'ALL' && succeeded === 0) throw outcomes[0].reason;
-                    officekitRenderNetworkDns(outcomes);
-                    officekitOutcome.show(status, { state: 'success', text: outcomes.length > 1 ? `${succeeded} of ${outcomes.length} record types queried successfully.` : 'DNS query complete.' });
-                }
-                catch (error) { officekitOutcome.show(status, { state: 'error', text: error instanceof Error ? error.message : 'DNS lookup failed. Check the hostname and try again.' }); }
-                finally { button.disabled = false; }
-            });
-            document.getElementById('network-ping-form')?.addEventListener('submit', async event => {
-                event.preventDefault();
-                const status = document.getElementById('network-ping-status');
-                const output = document.getElementById('network-ping-result');
-                const button = document.getElementById('network-ping-run');
-                const target = document.getElementById('network-ping-target').value.trim();
-                const countValue = Number(document.getElementById('network-ping-count').value);
-                const timeout = Number(document.getElementById('network-ping-timeout').value);
-                if (!target || target.length > 253 || /[\s/:?#@]/.test(target) || !Number.isInteger(countValue) || countValue < 1 || countValue > 10 || !officekitNetworkFinite(timeout, 0.1, 10)) { officekitOutcome.show(status, { state: 'error', text: 'Enter a hostname or IP address, 1–10 packets, and timeout from 0.1 to 10 seconds.' }); return; }
-                button.disabled = true; output.hidden = true; officekitOutcome.show(status, { state: 'working', text: 'Running ping…' });
-                try { officekitRenderNetworkPing(await officekitNetworkRequest('ping', { target, count: countValue, timeout_seconds: timeout })); officekitOutcome.show(status, { state: 'info', text: 'Ping complete.' }); }
-                catch (error) { officekitOutcome.show(status, { state: 'error', text: error instanceof Error ? error.message : 'Ping could not be completed.' }); }
-                finally { button.disabled = false; }
-            });
-            document.getElementById('network-interfaces-run')?.addEventListener('click', async event => {
-                const button = event.currentTarget;
-                const status = document.getElementById('network-interfaces-status');
-                const output = document.getElementById('network-interfaces-result');
-                const includeAddresses = document.getElementById('network-interfaces-show-addresses').checked;
-                button.disabled = true; output.hidden = true; officekitOutcome.show(status, { state: 'working', text: 'Reading this Mac’s network interfaces…' });
-                try { officekitRenderNetworkInterfaces(await officekitNetworkRequest('interfaces', { include_addresses: includeAddresses })); officekitOutcome.show(status, { state: 'success', text: 'Interface list updated.' }); }
-                catch (error) { officekitOutcome.show(status, { state: 'error', text: error instanceof Error ? error.message : 'Network interfaces could not be read.' }); }
-                finally { button.disabled = false; }
-            });
-        }
-
-        officekitBindNetworkWorkbench();
+        // Network diagnostics page logic (Check a host, This Mac) lives in assets/officekit-slice-developer.js.
 
         // ==========================================
         // PDF Unlocker & Password Remover Logic
@@ -11847,13 +11716,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let imageMetadataOutput = null;
         let imageMetadataSelectedFile = null;
         function setConverterMode(mode) {
+            // Live, side-by-side developer views (approved mock developer-tools, 2026-12-04); their logic is in
+            // assets/officekit-slice-developer.js and each panel is #devlive-<mode with dashes>-panel.
+            const liveDeveloperModes = ['json_formatter', 'url_codec', 'jwt_inspector', 'data_convert'];
             const betaImageConversion = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_converter');
             const betaImageResize = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_resize');
             const betaImageMetadata = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_exif_strip');
-            if (officekitIsPrivateBeta() && !['url_codec', 'developer_tools'].includes(mode) && !(mode === 'media_toolkit' && officekitReleaseAllowsTool('media_toolkit')) && !(mode === 'convert' && betaImageConversion) && !(mode === 'image_resize' && betaImageResize) && !(mode === 'image_metadata' && betaImageMetadata)) mode = 'developer_tools';
+            if (officekitIsPrivateBeta() && !['url_codec', 'developer_tools', 'json_formatter', 'jwt_inspector'].includes(mode) && !(mode === 'media_toolkit' && officekitReleaseAllowsTool('media_toolkit')) && !(mode === 'convert' && betaImageConversion) && !(mode === 'image_resize' && betaImageResize) && !(mode === 'image_metadata' && betaImageMetadata)) mode = 'developer_tools';
             // Sub-navigation inside the mixed converter tab goes through the same licence guard as every other way in.
             if (typeof requireLicensedTool === 'function' && !requireLicensedTool({ converterMode: mode }, () => setConverterMode(mode))) return false;
-            converterMode = ['media_toolkit', 'image_metadata', 'image_resize', 'url_codec', 'developer_tools'].includes(mode) ? mode : 'convert';
+            converterMode = ['media_toolkit', 'image_metadata', 'image_resize', 'url_codec', 'developer_tools', ...liveDeveloperModes].includes(mode) ? mode : 'convert';
             if (converterMode !== 'convert') clearGenericImagePreview();
             else if (selectedGenericFile && officekitGetConversionPlan(selectedGenericFile.name).kind === 'image') void updateGenericImagePreview(selectedGenericFile);
             if (converterMode === 'convert' && betaImageConversion) {
@@ -11867,7 +11739,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('converter-action-dock').classList.toggle('hidden', converterMode !== 'convert');
             document.getElementById('image-metadata-panel').hidden = converterMode !== 'image_metadata';
             document.getElementById('image-resize-panel').hidden = converterMode !== 'image_resize';
-            document.getElementById('url-codec-panel').hidden = converterMode !== 'url_codec';
+            for (const liveMode of liveDeveloperModes) {
+                const livePanel = document.getElementById(`devlive-${liveMode.replaceAll('_', '-')}-panel`);
+                if (livePanel) livePanel.hidden = converterMode !== liveMode;
+            }
+            if (liveDeveloperModes.includes(converterMode)) window.OfficeKitDevLive?.open(converterMode);
             document.getElementById('developer-tools-panel').hidden = converterMode !== 'developer_tools';
             document.getElementById('developer-tools-action-dock').hidden = converterMode !== 'developer_tools';
             document.getElementById('converter-general-intro').classList.toggle('hidden', converterMode !== 'convert');
@@ -11984,47 +11860,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
         /* IMAGE RESIZE CLIENT END */
 
-        /* URL CODEC CLIENT START */
-        async function officekitProcessUrlText(content, operation, fetchImpl = fetch) {
-            if (typeof content !== 'string') throw new Error('Enter text to encode or decode.');
-            if (!['url_encode', 'url_decode'].includes(operation)) throw new Error('Choose URL encode or decode.');
-            if (content.length > 1_048_576) throw new Error('Text must not exceed 1 MiB.');
-            for (let index = 0; index < content.length; index += 1) {
-                const code = content.charCodeAt(index);
-                if (code >= 0xD800 && code <= 0xDBFF) {
-                    const next = content.charCodeAt(index + 1);
-                    if (!(next >= 0xDC00 && next <= 0xDFFF)) throw new Error('Text must contain valid Unicode.');
-                    index += 1;
-                } else if (code >= 0xDC00 && code <= 0xDFFF) throw new Error('Text must contain valid Unicode.');
-            }
-            const inputBytes = new TextEncoder().encode(content).length;
-            if (inputBytes > 1_048_576) throw new Error('Text must not exceed 1 MiB in UTF-8.');
-            const response = await fetchImpl(officekitApiUrl('/api/devtools/process'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ operation, content }),
-            });
-            let data;
-            try { data = await response.json(); } catch { throw new Error('OfficeKit returned an invalid URL conversion response.'); }
-            if (!response.ok) {
-                if (response.status === 422 && operation === 'url_decode') {
-                    const error = new Error('Check percent escapes, for example %20 for a space, then try again.');
-                    error.inputError = true;
-                    throw error;
-                }
-                throw new Error('Text could not be converted. Check the input and try again.');
-            }
-            const expectedKeys = ['result'];
-            if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length !== expectedKeys.length ||
-                Object.keys(data).some(key => !expectedKeys.includes(key)) || typeof data.result !== 'string') {
-                throw new Error('OfficeKit returned an invalid URL conversion response.');
-            }
-            const resultBytes = new TextEncoder().encode(data.result).length;
-            const resultLimit = operation === 'url_encode' ? 3_145_728 : 1_048_576;
-            if (resultBytes > resultLimit) throw new Error('OfficeKit returned a result outside the supported size limit.');
-            return data.result;
-        }
-        /* URL CODEC CLIENT END */
 
         /* DEVELOPER UTILITIES CLIENT START */
         function officekitHasValidUnicode(value) {
@@ -12253,97 +12088,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         });
         document.getElementById('image-resize-clear').addEventListener('click', clearImageResizeState);
 
-        let urlCodecOperation = 'url_encode';
-        function updateUrlCodecCount() {
-            const input = document.getElementById('url-codec-input').value;
-            const bytes = new TextEncoder().encode(input).length;
-            document.getElementById('url-codec-count').textContent = `${input.length.toLocaleString()} / 1,048,576 characters · ${bytes.toLocaleString()} / 1 MiB UTF-8`;
-        }
-        function setUrlCodecMode(operation) {
-            clearUrlCodecResult();
-            urlCodecOperation = operation === 'url_decode' ? 'url_decode' : 'url_encode';
-            const encode = urlCodecOperation === 'url_encode';
-            document.getElementById('url-codec-mode-encode').setAttribute('aria-pressed', String(encode));
-            document.getElementById('url-codec-mode-decode').setAttribute('aria-pressed', String(!encode));
-            document.getElementById('url-codec-mode-encode').className = encode ? 'rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white btn btn-primary' : 'rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 btn btn-outline';
-            document.getElementById('url-codec-mode-decode').className = !encode ? 'rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white btn btn-primary' : 'rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 btn btn-outline';
-            document.getElementById('url-codec-input-label').textContent = encode ? 'Text to encode' : 'Text to decode';
-            document.getElementById('url-codec-input').placeholder = encode ? 'For example: Search & filter / café' : 'For example: Search%20%26%20filter%20%2F%20caf%C3%A9';
-            document.getElementById('url-codec-run').textContent = encode ? 'Encode text' : 'Decode text';
-            document.getElementById('url-codec-output-label').textContent = encode ? 'Encoded result' : 'Decoded result';
-            officekitOutcome.show(document.getElementById('url-codec-status'), { state: 'info', text: '' });
-        }
-        function clearUrlCodecResult() {
-            const input = document.getElementById('url-codec-input');
-            const output = document.getElementById('url-codec-output');
-            const status = document.getElementById('url-codec-status');
-            output.value = '';
-            output.parentElement?.querySelector('.officekit-result-actions')?.remove();
-            document.getElementById('url-codec-copy').disabled = true;
-            input.removeAttribute('aria-invalid');
-            if (input.getAttribute('aria-describedby') === status.id) input.removeAttribute('aria-describedby');
-            delete status.dataset.officekitNoBugReport;
-            status.querySelector('.officekit-bug-report-cta')?.remove();
-            officekitOutcome.clear(status);
-            status.className = 'mt-2 min-h-6 text-sm text-slate-600';
-            if (typeof officekitUnregisterResultCapability === 'function') {
-                officekitUnregisterResultCapability('url_encode');
-                officekitUnregisterResultCapability('url_decode');
-            }
-        }
-        function clearUrlCodec() {
-            clearUrlCodecResult();
-            document.getElementById('url-codec-input').value = '';
-            document.getElementById('url-codec-output').value = '';
-            document.getElementById('url-codec-copy').disabled = true;
-            officekitOutcome.show(document.getElementById('url-codec-status'), { state: 'info', text: '' });
-            updateUrlCodecCount();
-        }
-        async function copyUrlCodecResult() {
-            try {
-                await navigator.clipboard.writeText(document.getElementById('url-codec-output').value);
-                officekitOutcome.show(document.getElementById('url-codec-status'), { state: 'success', text: 'Result copied to clipboard.' });
-                document.getElementById('url-codec-status').className = 'mt-2 min-h-6 text-sm text-slate-600';
-            } catch {
-                officekitOutcome.show(document.getElementById('url-codec-status'), { state: 'error', text: 'Clipboard access was denied. Select the result and copy it manually.' });
-                document.getElementById('url-codec-status').className = 'mt-2 min-h-6 text-sm text-amber-700';
-            }
-        }
-        async function runUrlCodec() {
-            const input = document.getElementById('url-codec-input');
-            const output = document.getElementById('url-codec-output');
-            const run = document.getElementById('url-codec-run');
-            const status = document.getElementById('url-codec-status');
-            clearUrlCodecResult();
-            run.disabled = true;
-            status.className = 'mt-2 min-h-6 text-sm text-slate-600';
-            officekitOutcome.show(status, { state: 'working', text: urlCodecOperation === 'url_encode' ? 'Encoding locally…' : 'Decoding locally…' });
-            try {
-                const result = await officekitProcessUrlText(input.value, urlCodecOperation);
-                output.value = result;
-                officekitPublishTextResult(output.parentElement,result,'URL Encoder & Decoder',urlCodecOperation);
-                document.getElementById('url-codec-copy').hidden=true;
-                document.getElementById('url-codec-copy').disabled = false;
-                officekitOutcome.show(status, { state: 'info', text: `${urlCodecOperation === 'url_encode' ? 'Encoded' : 'Decoded'} ${new TextEncoder().encode(result).length.toLocaleString()} UTF-8 bytes.` });
-            } catch (error) {
-                clearUrlCodecResult();
-                status.className = 'mt-2 min-h-6 text-sm text-rose-700';
-                if (error?.inputError) {
-                    input.setAttribute('aria-invalid', 'true');
-                    input.setAttribute('aria-describedby', status.id);
-                    status.dataset.officekitNoBugReport = 'true';
-                }
-                officekitOutcome.show(status, { state: 'error', text: error?.message || 'Text could not be converted. Check the input and try again.' });
-            } finally {
-                run.disabled = false;
-            }
-        }
-        document.getElementById('url-codec-mode-encode').addEventListener('click', () => setUrlCodecMode('url_encode'));
-        document.getElementById('url-codec-mode-decode').addEventListener('click', () => setUrlCodecMode('url_decode'));
-        document.getElementById('url-codec-input').addEventListener('input', () => { clearUrlCodecResult(); updateUrlCodecCount(); });
-        document.getElementById('url-codec-run').addEventListener('click', runUrlCodec);
-        document.getElementById('url-codec-clear').addEventListener('click', clearUrlCodec);
-        document.getElementById('url-codec-copy').addEventListener('click', copyUrlCodecResult);
 
         let developerToolsRunId = 0;
         let developerToolsDownloadUrl = null;
@@ -14437,7 +14181,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         const OFFICEKIT_LICENSE_CHECKING_WAIT_MS = 5_000;
         const OFFICEKIT_LICENSE_CHECKING_RETRY_MS = 250;
         // Catalog category names (officekit/engines/engine_comms.py), not the gallery pill labels.
-        const OFFICEKIT_FREE_TOOL_CATEGORIES = Object.freeze(['Calculators', 'Unit Converters', 'Developer & Data']);
+        const OFFICEKIT_FREE_TOOL_CATEGORIES = Object.freeze(['Calculators', 'Unit Converters', 'Developer & network']);
         // Tabs that only hold paid tools. 'converter' mixes free and paid tools, so selectSearchTool decides
         // per tool and passes `toolChecked` to switchTab; a direct switchTab('converter') is treated as paid.
         const OFFICEKIT_PAID_TAB_NAMES = Object.freeze({
@@ -14447,8 +14191,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             clipboard: 'Clipboard & Snippets Studio', 'global-launcher': 'Global Launcher',
         });
         const OFFICEKIT_PAID_TABS = Object.freeze(Object.keys(OFFICEKIT_PAID_TAB_NAMES));
-        // Tools that sit in a free catalog category but are paid by owner decision (2026-10-22: Clipboard & Snippets Studio).
-        const OFFICEKIT_PAID_TOOL_IDS = Object.freeze(['clipboard_manager', 'global_launcher']);
+        // Tools that sit in a free catalog category but are paid by owner decision (2026-10-22: Clipboard & Snippets Studio;
+        // 2026-12-04: Network diagnostics joined "Developer & network" and stays paid).
+        const OFFICEKIT_PAID_TOOL_IDS = Object.freeze(['clipboard_manager', 'global_launcher', 'network_dns', 'network_ping', 'network_interfaces']);
         // Sub-modes of the mixed 'converter' tab. media_toolkit, image_resize and image_metadata are paid tools;
         // convert (the free spreadsheet and data converter), url_codec and developer_tools are free.
         const OFFICEKIT_PAID_CONVERTER_MODES = Object.freeze({ media_toolkit: 'Media Toolkit', image_resize: 'Image Resize', image_metadata: 'Image Metadata Stripper' });
@@ -15257,12 +15002,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             pdf_editor: { tab: 'pdf-editor' },
             media_toolkit: { tab: 'converter', converterMode: 'media_toolkit' },
             image_converter: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-convert' },
-            data_converter: { tab: 'converter', focusId: 'generic-file-select-button', accept: '.csv,.tsv,.tab,.txt,.xlsx,.xls,.json,.yaml,.yml' },
+            data_converter: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input' },
             image_resize: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-resize' },
             image_exif_strip: { tab: 'converter', converterMode: 'media_toolkit', mediaKind: 'image', mediaOperation: 'image-strip-metadata' },
-            url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'url-codec-input' },
-            devtools_format: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'format_json', focusId: 'developer-tools-input' },
-            jwt_inspector: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'decode_jwt', focusId: 'developer-tools-input' },
+            url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' },
+            devtools_format: { tab: 'converter', converterMode: 'json_formatter', focusId: 'devlive-json-input' },
+            jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector', focusId: 'devlive-jwt-input' },
             crypto_hashes: { tab: 'converter', converterMode: 'developer_tools', developerOperation: 'hashes', focusId: 'developer-tools-input' },
             voice_transcription: { tab: 'dictate', audioView: 'voice', focusId: 'dictation-audio-file-button' },
             meeting_notes: { tab: 'dictate', audioView: 'meeting', focusId: 'meeting-record-toggle' },
@@ -15292,9 +15037,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             screenshot_editor: { tab: 'screenshot' },
             password_generator: { tab: 'password' },
             color_converter: { tab: 'color' },
-            network_dns: { tab: 'network', focusId: 'network-dns-hostname' },
-            network_ping: { tab: 'network', focusId: 'network-ping-target' },
-            network_interfaces: { tab: 'network', focusId: 'network-interfaces-run' },
+            // One Network diagnostics page (2026-12-04): DNS and ping open "Check a host", interfaces open "This Mac".
+            network_dns: { tab: 'network', focusId: 'network-host-input' },
+            network_ping: { tab: 'network', focusId: 'network-host-input' },
+            network_interfaces: { tab: 'network', focusId: 'network-tab-mac' },
             system_info: { tab: 'system' },
             system_resources: { tab: 'system' },
             // Mac features live in Settings since 2026-12-04; their catalogue entries open the category.
@@ -16530,6 +16276,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             } else if (tab === 'converter') {
                 category = category || 'Converters';
                 const mode = typeof converterMode !== 'undefined' ? converterMode : 'convert';
+                const liveTools = { json_formatter: ['devtools_format', 'JSON & YAML Formatter'], jwt_inspector: ['jwt_inspector', 'Offline JWT Inspector'], data_convert: ['data_converter', 'Spreadsheet & Data Converter'] };
+                if (liveTools[mode]) { toolId = toolId || liveTools[mode][0]; toolName = toolName || liveTools[mode][1]; }
                 toolId = toolId || (mode === 'developer_tools' ? 'devtools_format' : mode === 'image_resize' ? 'image_resize' : mode === 'image_metadata' ? 'image_exif_strip' : mode === 'url_codec' ? 'url_codec' : 'file_converter');
                 toolName = toolName || (mode === 'developer_tools' ? 'Developer Tools' : mode === 'image_resize' ? 'Image Resizer' : mode === 'image_metadata' ? 'Image Metadata Stripper' : mode === 'url_codec' ? 'URL Codec' : 'File Converter');
                 metadata['Converter mode'] = mode;
@@ -16591,7 +16339,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const col = document.getElementById('color-input')?.value;
                 if (col) metadata['Color input'] = col;
             } else if (tab === 'network') {
-                category = category || 'Network';
+                category = category || 'Developer & network';
                 toolId = toolId || 'network_diagnostics';
                 toolName = toolName || 'Network Diagnostics';
             } else if (tab === 'system') {

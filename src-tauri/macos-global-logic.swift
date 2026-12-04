@@ -258,7 +258,7 @@ func globalPickerApplicationPath(fromIcon icon: String) -> String? {
 
 private let globalToolCategoryTints: [String: String] = [
     "PDF & Documents": "red", "Images": "orange", "Finance & Documents": "green",
-    "Calculators": "blue", "Unit Converters": "blue", "Developer & Data": "purple",
+    "Calculators": "blue", "Unit Converters": "blue", "Developer & network": "purple",
     "Audio & Dictation": "pink", "File Utilities": "yellow", "Storage & Cleanup": "yellow",
     "Network": "teal", "System": "gray", "Ergonomics": "green",
 ]

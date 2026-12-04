@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-04 | DESIGN_SYSTEM.md | 1.9.41 → 1.9.42 | Developer tools instant and compact: four live side-by-side developer views, one Network diagnostics page (host field and This Mac on open, one Copy button), and the Developer & network gallery group. |
+| 2026-12-04 | docs/TESTING.md | 1.12.430 → 1.12.431 | Network diagnostics as one page (Enter runs DNS then ping, This Mac on open) and the live developer views test plan. |
+| 2026-12-04 | API-CONTRACT.md | 1.108.0 → 1.109.0 | Network diagnostics "This Mac": `POST /api/network/interfaces` adds nullable `active` (default-route interface, link type, and with the address opt-in its router and DNS servers), read locally; `POST /api/network/ping` `latency_ms` adds `stddev` (jitter). |
 | 2026-12-04 | API-CONTRACT.md | 1.107.0 → 1.108.0 | Storage analyser (UI/UX item 9): last-check, summary, reveal and thumbnail routes; scan scope, skip folders, folder and background; grouped candidates with duplicate and similar-photo sets; last-copy 409; native automatic-check commands. |
 | 2026-12-04 | API-CONTRACT.md | 1.106.0 → 1.107.0 | Instant converters: `POST /api/units/conversions` (one field, every related unit) and the licence-exempt native `color_sample_screen` (macOS colour sampler). |
 | 2026-12-04 | API-CONTRACT.md | 1.105.1 → 1.106.0 | System overview: `GET /api/system/info` adds nullable `model_name`; `GET /api/system/processes` accepts `sort_by=energy` (CPU % plus GPU %). |

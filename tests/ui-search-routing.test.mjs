@@ -112,18 +112,24 @@ test('scientific and unit converter searches open their exact calculator panels'
   }
 });
 
-test('URL encode and decode searches open the local URI-component workbench', () => {
-  assert.match(html, /url_codec: \{ tab: 'converter', converterMode: 'url_codec', focusId: 'url-codec-input' \}/);
+test('URL encode and decode searches open the live two-field URL view', () => {
+  assert.match(html, /url_codec: \{ tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' \}/);
   assert.match(html, /setConverterMode\(destination\.converterMode\)/);
 });
 
-test('each developer catalogue destination selects its actual operation', () => {
-  for (const [id, operation] of [['devtools_format', 'format_json'], ['jwt_inspector', 'decode_jwt'], ['crypto_hashes', 'hashes']]) {
+test('each developer catalogue destination opens its live view or its actual operation', () => {
+  for (const [id, mode, focusId] of [['devtools_format', 'json_formatter', 'devlive-json-input'], ['jwt_inspector', 'jwt_inspector', 'devlive-jwt-input'], ['url_codec', 'url_codec', 'devlive-url-plain'], ['data_converter', 'data_convert', 'devlive-data-input']]) {
     const { context, calls } = loadSelector();
     assert.equal(context.selectSearchTool(id), true);
-    assert.deepEqual(calls.developerOperations, [operation]);
-    assert.equal(calls.developerUpdates, 1);
+    assert.deepEqual(calls.tabs, ['converter']);
+    assert.deepEqual(calls.converterModes, [mode]);
+    assert.deepEqual(calls.developerOperations, [], `${id} no longer picks a Developer utilities operation`);
+    assert.equal(calls.focused.at(-1), focusId);
   }
+  const { context, calls } = loadSelector();
+  assert.equal(context.selectSearchTool('crypto_hashes'), true);
+  assert.deepEqual(calls.developerOperations, ['hashes']);
+  assert.equal(calls.developerUpdates, 1);
 });
 
 test('voice transcription and meeting notes searches open their separate audio views', () => {
@@ -142,14 +148,13 @@ test('business calculator searches open their exact calculator forms', () => {
   }
 });
 
-test('converter search selects the relevant accepted file formats and focuses file selection', () => {
+test('spreadsheet and data search opens the live data converter, not the generic file picker', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('data_converter'), true);
   assert.deepEqual(calls.tabs, ['converter']);
-  assert.deepEqual(calls.focused, ['generic-file-select-button']);
-  assert.match(calls.accepted, /\.csv/);
-  assert.match(calls.accepted, /\.xlsx/);
-  assert.doesNotMatch(calls.accepted, /\.jpg/);
+  assert.deepEqual(calls.converterModes, ['data_convert']);
+  assert.deepEqual(calls.focused, ['devlive-data-input']);
+  assert.equal(calls.accepted, null);
 });
 
 test('image metadata search opens the shared media cleanup operation', () => {
@@ -459,12 +464,12 @@ test('global search exposes retry after catalog failures and recovers with norma
   assert.match(container.className, /max-h-96 overflow-y-auto/);
 });
 
-test('network diagnostic searches open the shared workbench and focus the exact task', () => {
+test('network diagnostic searches open the one Network diagnostics page and focus the exact task', () => {
   const { context, calls } = loadSelector();
   for (const [id, focusId] of [
-    ['network_dns', 'network-dns-hostname'],
-    ['network_ping', 'network-ping-target'],
-    ['network_interfaces', 'network-interfaces-run'],
+    ['network_dns', 'network-host-input'],
+    ['network_ping', 'network-host-input'],
+    ['network_interfaces', 'network-tab-mac'],
   ]) {
     assert.equal(context.selectSearchTool(id), true);
     assert.equal(calls.tabs.at(-1), 'network');

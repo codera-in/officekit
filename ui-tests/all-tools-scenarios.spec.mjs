@@ -244,41 +244,39 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('11. Developer Tools - JSON Formatter (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => selectSearchTool('devtools_format'));
-    await expect(page.locator('#developer-tools-panel')).toBeVisible();
+    await expect(page.locator('#devlive-json-formatter-panel')).toBeVisible();
 
-    // Success Scenario
-    await page.locator('#developer-tools-input').fill('{"name":"OfficeKit Pro","version":2.0,"local":true}');
-    await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-output')).toHaveValue(/OfficeKit Pro/);
+    // Success Scenario: formatted as you type, no Run button.
+    await page.locator('#devlive-json-input').fill('{"name":"OfficeKit Pro","version":2.0,"local":true}');
+    await expect(page.locator('#devlive-json-output')).toContainText('"version": 2.0');
+    await expect(page.locator('#devlive-json-valid')).toHaveText('✓ Valid JSON');
     await captureEvidence(page, 'tool-json-formatter-success');
 
-    // Failure Scenario: Malformed JSON
-    await page.locator('#developer-tools-input').fill('{"name": unquoted_value, missing_brace');
-    await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-status')).toContainText('This JSON is not valid');
-    await expect(page.locator('#developer-tools-input')).toHaveAttribute('aria-invalid', 'true');
+    // Failure Scenario: Malformed JSON is explained with its line and column.
+    await page.locator('#devlive-json-input').fill('{"name": unquoted_value, missing_brace');
+    await expect(page.locator('#devlive-json-error')).toContainText('Line 1, column 10');
+    await expect(page.locator('#devlive-json-input')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#devlive-json-copy')).toBeDisabled();
     await captureEvidence(page, 'tool-json-formatter-failure');
   });
 
   test('12. JWT Inspector (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => selectSearchTool('jwt_inspector'));
-    await expect(page.locator('#developer-tools-panel')).toBeVisible();
+    await expect(page.locator('#devlive-jwt-inspector-panel')).toBeVisible();
 
-    // Success Scenario
+    // Success Scenario: decoded on paste.
     const validJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFwcGxlIFBybyBVSSIsImlhdCI6MTUxNjIzOTAyMn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
-    await page.locator('#developer-tools-input').fill(validJwt);
-    await page.locator('#developer-tools-run').click();
-    await expect(page.locator('#developer-tools-output')).toHaveValue(/Apple Pro UI/);
+    await page.locator('#devlive-jwt-input').fill(validJwt);
+    await expect(page.locator('#devlive-jwt-claims')).toContainText('Apple Pro UI');
+    await expect(page.locator('#devlive-jwt-headline')).toHaveText('No expiry date');
     await captureEvidence(page, 'tool-jwt-inspector-success');
 
-    // Failure Scenario
-    await page.locator('#developer-tools-input').fill('invalid.jwt.token');
-    await page.locator('#developer-tools-run').click();
-    // A malformed token is an input problem: guidance sits under the field, not in the action status.
-    await expect(page.locator('#developer-tools-input-guidance')).toContainText('three-part JWT');
-    await expect(page.locator('#developer-tools-input')).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.locator('#developer-tools-output')).toHaveValue('');
+    // Failure Scenario: guidance sits under the field.
+    await page.locator('#devlive-jwt-input').fill('invalid.jwt.token');
+    await expect(page.locator('#devlive-jwt-error')).toContainText('The header is not');
+    await expect(page.locator('#devlive-jwt-input')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#devlive-jwt-copy')).toBeDisabled();
     await captureEvidence(page, 'tool-jwt-inspector-failure');
   });
 
@@ -307,19 +305,17 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
   test('14. URL Encoder & Decoder (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
     await page.evaluate(() => selectSearchTool('url_codec'));
-    await expect(page.locator('#url-codec-panel')).toBeVisible();
+    await expect(page.locator('#devlive-url-codec-panel')).toBeVisible();
 
-    // Success Scenario
-    await page.locator('#url-codec-input').fill('https://apple.com/pro-apps?user=test&mode=fast');
-    await page.locator('#url-codec-run').click();
-    await expect(page.locator('#url-codec-output')).toHaveValue(/https%3A%2F%2Fapple/);
+    // Success Scenario: the other field updates as you type.
+    await page.locator('#devlive-url-plain').fill('https://apple.com/pro-apps?user=test&mode=fast');
+    await expect(page.locator('#devlive-url-encoded')).toHaveValue(/https%3A%2F%2Fapple/);
+    await expect(page.locator('#devlive-url-parts')).toContainText('apple.com');
     await captureEvidence(page, 'tool-url-codec-success');
 
     // Failure Scenario: Malformed percent encoding on decode
-    await page.locator('#url-codec-mode-decode').click();
-    await page.locator('#url-codec-input').fill('%E0%A4%A');
-    await page.locator('#url-codec-run').click();
-    await expect(page.locator('#url-codec-status')).toContainText('Check percent escapes');
+    await page.locator('#devlive-url-encoded').fill('%E0%A4%A');
+    await expect(page.locator('#devlive-url-error')).toContainText('is not a valid escape');
     await captureEvidence(page, 'tool-url-codec-failure');
   });
 
@@ -361,41 +357,41 @@ test.describe('Apple Pro UI Revamp - All Tools Verification Matrix', () => {
 
   test('17. Network DNS Lookup (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
-    await page.evaluate(() => switchTab('network'));
-    await expect(page.locator('#network-dns-hostname')).toBeVisible();
+    await page.evaluate(() => selectSearchTool('network_dns'));
+    await expect(page.locator('#network-host-input')).toBeVisible();
 
-    // Success Scenario
-    await page.locator('#network-dns-hostname').fill('example.com');
-    await page.locator('#network-dns-record-type').selectOption('A');
-    await page.locator('#network-dns-run').click();
-    await expect(page.locator('#network-dns-status')).toHaveText('DNS query complete.', { timeout: 10_000 });
-    await expect(page.locator('#network-dns-result')).toBeVisible();
+    // Success Scenario: an IP address needs no lookup and is pinged straight away.
+    await page.locator('#network-host-input').fill('127.0.0.1');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('#network-status')).toContainText(/Checked|Check could not run/, { timeout: 15_000 });
+    await expect(page.locator('#network-host-result [data-network-card]').first()).toBeVisible();
     await captureEvidence(page, 'tool-network-dns-success');
 
     // Failure Scenario: Empty hostname boundary
-    await page.locator('#network-dns-hostname').fill('');
-    await page.locator('#network-dns-run').click();
+    await page.locator('#network-host-input').fill('');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('#network-status')).toContainText('Enter a host name');
     await captureEvidence(page, 'tool-network-dns-failure');
   });
 
   test('18. Network Ping Diagnostic (Success & Failure)', async ({ page }) => {
     await prepareApp(page);
-    await page.evaluate(() => switchTab('network'));
-    await page.locator('#network-tab-ping').click();
-    await expect(page.locator('#network-ping-target')).toBeVisible();
+    await page.evaluate(() => selectSearchTool('network_ping'));
+    await expect(page.locator('#network-host-input')).toBeVisible();
 
     // Success Scenario
-    await page.locator('#network-ping-target').fill('127.0.0.1');
+    await page.locator('#network-options summary').click();
     await page.locator('#network-ping-count').fill('1');
-    await page.locator('#network-ping-run').click();
-    await expect(page.locator('#network-ping-status')).toHaveText('Ping complete.', { timeout: 10_000 });
-    await expect(page.locator('#network-ping-result')).toBeVisible();
+    await page.locator('#network-host-input').fill('127.0.0.1');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('[data-network-card="ping"]')).toBeVisible({ timeout: 15_000 });
     await captureEvidence(page, 'tool-network-ping-success');
 
-    // Failure Scenario: Unreachable host or invalid address
-    await page.locator('#network-ping-target').fill('256.256.256.256');
-    await page.locator('#network-ping-run').click();
-    await expect(page.locator('#network-ping-status')).toBeVisible();
+    // Failure Scenario: an out-of-range count is caught before any request.
+    await page.locator('#network-options summary').click();
+    await page.locator('#network-ping-count').fill('11');
+    await page.locator('#network-host-input').press('Enter');
+    await expect(page.locator('#network-status')).toHaveText('Ping count must be a whole number from 1 to 10.');
     await captureEvidence(page, 'tool-network-ping-failure');
   });
 

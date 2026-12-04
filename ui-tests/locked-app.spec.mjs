@@ -207,7 +207,7 @@ test('locked app: Open Media Toolkit in the free converter opens the activation 
   await expect(open).toBeVisible();
   await page.keyboard.press('Escape');
   await page.evaluate(() => { setConverterMode('url_codec'); });
-  await expect(page.locator('#url-codec-panel')).toBeVisible();
+  await expect(page.locator('#devlive-url-codec-panel')).toBeVisible();
   await expect(page.locator('#license-modal')).toBeHidden();
   expect(problems).toEqual([]);
 });

@@ -81,7 +81,7 @@ class ToolSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIn(tool_id, self.ids(query))
         self.assertNotIn('pdf_text_extract', self.ids('PDF OCR'))
-        for query in ('minify json', 'unlock DOCX', 'QBO', 'remove duplicate files automatically'):
+        for query in ('unlock DOCX', 'QBO', 'remove duplicate files automatically'):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(query), [])
 
@@ -148,7 +148,7 @@ class ToolSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertIn("url_codec", self.ids(query))
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'url-codec-input' }", html)
+        self.assertIn("url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' }", html)
 
     def test_financial_utility_queries_find_their_calculator_forms(self):
         queries = {
@@ -221,8 +221,10 @@ class ToolSearchTests(unittest.TestCase):
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
         html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        for tool_id in ("devtools_format", "jwt_inspector", "crypto_hashes"):
-            self.assertIn(f"{tool_id}: {{ tab: 'converter', converterMode: 'developer_tools'", html)
+        # JSON & YAML and the JWT inspector open their live views (item 11); hashes stay in the workbench.
+        self.assertIn("devtools_format: { tab: 'converter', converterMode: 'json_formatter'", html)
+        self.assertIn("jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector'", html)
+        self.assertIn("crypto_hashes: { tab: 'converter', converterMode: 'developer_tools'", html)
 
     def test_workspace_checksum_and_file_type_search_open_the_shared_local_workspace(self):
         for tool_id, terms in {
@@ -424,8 +426,9 @@ class ToolSearchTests(unittest.TestCase):
 
 
 class AdvertisedDeveloperScopeTests(unittest.TestCase):
-    def test_unavailable_minify_operation_is_not_advertised_or_routed(self):
-        self.assertEqual(CommsEngine.search_tools("minify json"), [])
+    def test_minify_is_advertised_now_the_live_formatter_has_a_minify_view(self):
+        # The live JSON & YAML view (item 11) has Pretty, Minify and To YAML tabs.
+        self.assertIn("devtools_format", [tool["id"] for tool in CommsEngine.search_tools("minify json")])
         formatter = next(tool for tool in CommsEngine.search_tools("format json") if tool["id"] == "devtools_format")
         self.assertIn("Base64", formatter["desc"])
 

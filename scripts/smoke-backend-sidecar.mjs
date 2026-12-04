@@ -731,7 +731,11 @@ export function isNetworkInterfacesResponse(status, payload, expectedIncludeAddr
   return status === 200 && payload?.include_addresses === expectedIncludeAddresses &&
     payload?.privacy_notice === expectedNotice &&
     Array.isArray(payload.interfaces) && payload.interfaces.length <= 64 &&
-    typeof payload.truncated === 'boolean' && payload.interfaces.every(interfaceInfo =>
+    typeof payload.truncated === 'boolean' &&
+    (payload.active == null || (typeof payload.active.interface === 'string' && ['wifi', 'wired', 'unknown'].includes(payload.active.link_type) &&
+      Array.isArray(payload.active.dns_servers) && payload.active.dns_servers.length <= 8 &&
+      (expectedIncludeAddresses || (payload.active.router === null && payload.active.dns_servers.length === 0)))) &&
+    payload.interfaces.every(interfaceInfo =>
       typeof interfaceInfo?.name === 'string' && interfaceInfo.name.length > 0 &&
       (interfaceInfo.is_up === null || typeof interfaceInfo.is_up === 'boolean') &&
       Number.isSafeInteger(interfaceInfo.address_count) && interfaceInfo.address_count >= 0 &&
