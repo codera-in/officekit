@@ -24,7 +24,9 @@ test('the app opens on one Tools page: heading, chips, Recent, Favorites and eve
   }
   assert.doesNotMatch(html, /data-sidebar-tab="(?:home|favorites|recents)"/);
   assert.match(html, /id="officekit-activity-history"/);
-  assert.match(html, /<h1 id="tools-heading">Tools<\/h1>/);
+  // The visible title is gone (approved 2026-12-05); the heading stays for screen readers.
+  assert.match(html, /<h1 id="tools-heading" class="ok-visually-hidden">Tools<\/h1>/);
+  assert.match(html, /<p class="ok-tools-sub">Everything runs on this Mac<\/p>/);
   for (const id of ['tool-gallery-chips', 'tools-recent', 'tool-gallery-recent', 'tools-favorites', 'tool-gallery-favorites', 'tool-gallery-results', 'tool-gallery-status']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
