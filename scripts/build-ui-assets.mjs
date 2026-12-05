@@ -89,6 +89,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-clipboard.js'), path.join(stage, 'officekit-clipboard.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-global-desktop.js'), path.join(stage, 'officekit-global-desktop.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-outcome.js'), path.join(stage, 'officekit-outcome.js')),
+      copyFile(path.join(resolvedRoot, 'assets', 'officekit-tools-glance.js'), path.join(stage, 'officekit-tools-glance.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-section-nav.js'), path.join(stage, 'officekit-section-nav.js')),
       ...['officekit-date-picker.js', 'officekit-date-picker.css', 'officekit-select.js', 'officekit-select.css'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['calculators', 'developer', 'files', 'image', 'pdf-tools', 'invoices'].flatMap(slice => ['js', 'css'].map(extension => copyFile(path.join(resolvedRoot, 'assets', `officekit-slice-${slice}.${extension}`), path.join(stage, `officekit-slice-${slice}.${extension}`)))),
