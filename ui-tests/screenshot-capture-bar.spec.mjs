@@ -8,7 +8,7 @@ const SETTINGS = {
   enabled: true,
   sources: { shortcut: true, folder: true, clipboard: false },
   autoAction: { kind: 'convert', format: 'webp' },
-  closeAfterSeconds: 6,
+  closeAfterSeconds: 30,
   keepOriginalsDays: 7,
   corner: 'bottom-right',
   trimCopiedText: false,
@@ -278,9 +278,9 @@ test('auto-compress saves off', async ({ page }) => {
 test('choosing a close delay saves closeAfterSeconds', async ({ page }) => {
   await mockTauri(page);
   await openSettings(page);
-  await section(page).getByRole('combobox', { name: 'Close the preview after' }).selectOption({ label: '3 seconds' });
-  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('3');
-  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 3 } }]);
+  await section(page).getByRole('combobox', { name: 'Close the preview after' }).selectOption({ label: '1 minute' });
+  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('60');
+  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 60 } }]);
 });
 
 test('choosing Never until dismissed saves closeAfterSeconds 0', async ({ page }) => {

@@ -10,9 +10,13 @@ use uuid::Uuid;
 pub const FILE: &str = "capture-bar.json";
 const MAX_BYTES: u64 = 16 * 1024;
 const VERSION: u32 = 1;
-const CLOSE_CHOICES: [u32; 4] = [0, 3, 6, 10];
+// Seconds a ready preview stays open: 30 s, 1, 2 and 5 minutes, or 0 for Never (approved 2026-12-05; the 3, 6 and 10 second
+// choices were too short to read a preview).
+const CLOSE_CHOICES: [u32; 5] = [0, 30, 60, 120, 300];
+// The short choices an older settings file may still hold; they move to the shortest new choice when it loads.
+const RETIRED_CLOSE_CHOICES: [u32; 3] = [3, 6, 10];
 const KEEP_CHOICES: [u32; 3] = [1, 7, 30];
-const CLOSE_MESSAGE: &str = "Choose 3, 6 or 10 seconds, or Never";
+const CLOSE_MESSAGE: &str = "Choose 30 seconds, 1, 2 or 5 minutes, or Never";
 const KEEP_MESSAGE: &str = "Keep originals for 1, 7 or 30 days";
 const VERSION_MESSAGE: &str = "Unsupported capture bar settings version";
 const SAVE_MESSAGE: &str = "Could not save capture bar settings";
@@ -80,7 +84,7 @@ impl Default for CaptureBarSettings {
             enabled: false,
             sources: Sources::default(),
             auto_action: AutoAction::default(),
-            close_after_seconds: 6,
+            close_after_seconds: 30,
             keep_originals_days: 7,
             corner: Corner::default(),
             trim_copied_text: false,
@@ -203,6 +207,13 @@ pub fn load(dir: &Path) -> CaptureBarSettings {
     std::fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<CaptureBarSettings>(&bytes).ok())
+        .map(|mut stored| {
+            // A retired short delay keeps the user's choice of "auto-close" but moves it to the shortest new one.
+            if RETIRED_CLOSE_CHOICES.contains(&stored.close_after_seconds) {
+                stored.close_after_seconds = 30;
+            }
+            stored
+        })
         .filter(CaptureBarSettings::is_valid)
         .unwrap_or_default()
 }
@@ -254,7 +265,7 @@ mod tests {
         assert_eq!(s.sources, Sources::default());
         assert!(!s.sources.shortcut && !s.sources.folder && !s.sources.clipboard);
         assert_eq!(s.auto_action, AutoAction::Compress);
-        assert_eq!(s.close_after_seconds, 6);
+        assert_eq!(s.close_after_seconds, 30);
         assert_eq!(s.keep_originals_days, 7);
         assert_eq!(s.corner, Corner::BottomRight);
         assert!(!s.trim_copied_text);
@@ -265,13 +276,13 @@ mod tests {
         let mut s = CaptureBarSettings::default();
         s.apply(update(
             r#"{"enabled":true,"sources":{"folder":true},"autoAction":{"kind":"off"},
-                "closeAfterSeconds":10,"keepOriginalsDays":30,"corner":"top-left",
+                "closeAfterSeconds":120,"keepOriginalsDays":30,"corner":"top-left",
                 "trimCopiedText":true}"#,
         ))
         .unwrap();
         assert!(s.enabled && s.sources.folder && !s.sources.shortcut);
         assert_eq!(s.auto_action, AutoAction::Off);
-        assert_eq!(s.close_after_seconds, 10);
+        assert_eq!(s.close_after_seconds, 120);
         assert_eq!(s.keep_originals_days, 30);
         assert_eq!(s.corner, Corner::TopLeft);
         assert!(s.trim_copied_text);
@@ -284,7 +295,7 @@ mod tests {
         let err = s
             .apply(update(r#"{"enabled":true,"closeAfterSeconds":5}"#))
             .unwrap_err();
-        assert_eq!(err, "Choose 3, 6 or 10 seconds, or Never");
+        assert_eq!(err, "Choose 30 seconds, 1, 2 or 5 minutes, or Never");
         assert_eq!(s, before, "no field changed");
     }
 
@@ -315,9 +326,10 @@ mod tests {
     fn every_allowed_close_delay_is_accepted_and_maps_to_milliseconds() {
         for (seconds, ms) in [
             (0, None),
-            (3, Some(3_000)),
-            (6, Some(6_000)),
-            (10, Some(10_000)),
+            (30, Some(30_000)),
+            (60, Some(60_000)),
+            (120, Some(120_000)),
+            (300, Some(300_000)),
         ] {
             let mut s = CaptureBarSettings::default();
             s.apply(CaptureBarSettingsUpdate {
@@ -427,7 +439,7 @@ mod tests {
     #[test]
     fn close_after_ms_is_none_for_never() {
         let mut s = CaptureBarSettings::default();
-        assert_eq!(s.close_after_ms(), Some(6_000));
+        assert_eq!(s.close_after_ms(), Some(30_000));
         s.close_after_seconds = 0;
         assert_eq!(s.close_after_ms(), None);
     }
@@ -443,6 +455,26 @@ mod tests {
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_retired_short_delay_moves_to_thirty_seconds_and_keeps_the_rest_of_the_file() {
+        for retired in [3, 6, 10] {
+            let dir = scratch(&format!("retired-{retired}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let stored = CaptureBarSettings {
+                enabled: true,
+                close_after_seconds: retired,
+                keep_originals_days: 30,
+                ..CaptureBarSettings::default()
+            };
+            std::fs::write(dir.join(FILE), serde_json::to_vec(&stored).unwrap()).unwrap();
+            let loaded = load(&dir);
+            assert_eq!(loaded.close_after_seconds, 30, "{retired} seconds moves to 30");
+            assert!(loaded.enabled, "the other settings are kept");
+            assert_eq!(loaded.keep_originals_days, 30);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
