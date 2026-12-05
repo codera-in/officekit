@@ -925,6 +925,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("quick_controls_pause_all", Paid),
     ("quick_controls_resume_all", Paid),
     ("quick_controls_open_settings", Paid),
+    ("quick_controls_open_setting", Paid),
     ("speech_coach_status", Paid),
     ("speech_coach_configure", Paid),
     ("speech_coach_set_enabled", Paid),

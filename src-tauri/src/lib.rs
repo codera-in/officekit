@@ -4324,6 +4324,51 @@ fn quick_controls_open_settings(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "Settings could not be opened".to_string())
 }
 
+/// Opens Settings at one row, for example Window Manager's shortcuts, from a Quick controls "Shortcuts" link.
+/// The setting id is checked first; the page then finds that row in its settings index.
+#[tauri::command]
+fn quick_controls_open_setting(app: tauri::AppHandle, setting_id: String) -> Result<(), String> {
+    if !valid_setting_id(&setting_id) {
+        return Err("That setting is not available.".to_string());
+    }
+    show_main_window(&app);
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+    app.emit("launcher-open-setting", serde_json::json!({ "settingId": setting_id }))
+        .map_err(|_| "Settings could not be opened".to_string())
+}
+
+/// Setting ids are short lowercase words joined by dots or dashes, such as "windows.layouts".
+fn valid_setting_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 80
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-')
+}
+
+#[cfg(test)]
+mod quick_controls_setting_tests {
+    use super::valid_setting_id;
+
+    #[test]
+    fn accepts_settings_index_ids() {
+        assert!(valid_setting_id("windows.layouts"));
+        assert!(valid_setting_id("general.crash-restart"));
+    }
+
+    #[test]
+    fn rejects_empty_long_and_unsafe_ids() {
+        assert!(!valid_setting_id(""));
+        assert!(!valid_setting_id(&"a".repeat(81)));
+        assert!(!valid_setting_id("windows layouts"));
+        assert!(!valid_setting_id("../etc/passwd"));
+        assert!(!valid_setting_id("Windows.Layouts"));
+        assert!(!valid_setting_id("<script>"));
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_paste_text(text: String) -> Result<(), String> {
@@ -6508,7 +6553,8 @@ pub fn run() {
                 quick_controls_disable_all,
                 quick_controls_pause_all,
                 quick_controls_resume_all,
-                quick_controls_open_settings
+                quick_controls_open_settings,
+                quick_controls_open_setting
             ],
         )))
     } else {
@@ -6617,7 +6663,8 @@ pub fn run() {
                 quick_controls_disable_all,
                 quick_controls_pause_all,
                 quick_controls_resume_all,
-                quick_controls_open_settings
+                quick_controls_open_settings,
+                quick_controls_open_setting
             ],
         )))
     };

@@ -202,6 +202,17 @@
     });
   });
 
+  // "Shortcuts" on a row opens Settings at that row, so the bindings are one click away (Window Manager, 2026-12-05).
+  // The link sits beside the switch, so it never toggles the feature.
+  document.querySelectorAll('[data-open-setting]').forEach(link => link.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    void runLink(link, async () => {
+      try { await invoke('quick_controls_open_setting', { settingId: link.dataset.openSetting }); }
+      catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+    });
+  }));
+
   settingsLink.addEventListener('click', event => {
     event.preventDefault();
     void runLink(settingsLink, async () => {
