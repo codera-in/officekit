@@ -61,7 +61,8 @@ test('the bar is 40 px tall and the overlay title bar leaves room for the window
   const window = tauri.app.windows[0];
   assert.equal(window.titleBarStyle, 'Overlay');
   assert.equal(window.hiddenTitle, true);
-  assert.deepEqual(window.trafficLightPosition, { x: 14, y: 14 });
+  // The lights are centred on the 40 px bar (measured with Loupe, 2026-12-05): y 14 sat 8 px high.
+  assert.deepEqual(window.trafficLightPosition, { x: 14, y: 22 });
   const capability = JSON.parse(fs.readFileSync('src-tauri/capabilities/default.json', 'utf8'));
   assert.ok(capability.permissions.includes('core:window:allow-start-dragging'), 'the bar can drag the window');
   assert.ok(capability.permissions.includes('core:window:allow-toggle-maximize'), 'double-click zooms the window');
