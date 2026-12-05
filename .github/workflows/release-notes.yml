@@ -1,0 +1,57 @@
+# Release notes (approved 2026-12-05, item 6). When any release is published, this workflow reads the PRs merged
+# since the previous published release, writes the release body, and uploads one cumulative releases.json to the
+# newest release. The app and the website read https://github.com/codera-in/officekit/releases/latest/download/releases.json.
+# It changes nothing else and never runs on pull requests.
+name: Release notes
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to refresh, for example v1.0.154'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    name: Publish release notes
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out the repository with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then
+            echo "The tag must look like vX.Y.Z" >&2
+            exit 1
+          fi
+
+      - name: Build the notes
+        run: node scripts/release-notes.mjs "$TAG" --out "$RUNNER_TEMP/notes"
+
+      - name: Write the release body
+        run: |
+          if [ -s "$RUNNER_TEMP/notes/release-body.md" ]; then
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes/release-body.md"
+          fi
+
+      - name: Upload the feed to the newest release
+        run: |
+          newest=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          gh release upload "$newest" "$RUNNER_TEMP/notes/releases.json" --clobber

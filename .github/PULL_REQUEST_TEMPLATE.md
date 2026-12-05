@@ -12,6 +12,13 @@
 <!-- Key decisions, areas/files touched, anything the human reviewer should know
      (new endpoints, schema changes, notable trade-offs, deferred work). -->
 
+## Release notes
+
+<!-- What users will notice, one line each. Start each line with New:, Improved: or Fixed:.
+     These lines become the What's new list in the app and on the website. Write "none" for internal work. -->
+
+- New: <!-- or none -->
+
 ## Review — se-harness review board
 
 - **Feature:** `<feature-slug>` · **Rounds:** N · **Status:** closed | accepted-risk
