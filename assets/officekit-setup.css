@@ -119,3 +119,13 @@
 :root[data-theme="dark"] .ok-search-row__icon, :root[data-theme="dark"] .ok-gallery-settings { border-color: rgba(255, 255, 255, .1); }
 :root[data-theme="dark"] .ok-gallery-settings { background: rgba(255, 255, 255, .04); }
 :root[data-theme="dark"] .ok-search-row__badge { color: #9cc3ff; background: rgba(79, 140, 255, .2); }
+/* Onboarding shortcut list (approved 2026-12-05): one list, click a key chip to record a new key. */
+.ok-setup-list { display: grid; gap: 8px; }
+.ok-setup-rowwrap { display: grid; gap: 4px; }
+.ok-setup-rowwrap .ok-setup-row { cursor: default; display: flex; align-items: center; gap: 10px; }
+.ok-setup-rowwrap .ok-setup-copy { flex: 1; min-width: 0; }
+button.ok-setup-key { min-height: 26px; background: transparent; cursor: pointer; font-family: var(--ok-font-mono, ui-monospace, monospace); }
+button.ok-setup-key:focus-visible { outline: 2px solid var(--ok-focus, #86c8eb); outline-offset: 2px; }
+button.ok-setup-key.is-recording { font-family: inherit; border-color: var(--ok-accent, #86c8eb); color: var(--ok-accent, #86c8eb); }
+.ok-setup-error { margin: 0 4px; font-size: 12px; color: var(--ok-error, #c62828); }
+.ok-setup-login { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; cursor: pointer; }
