@@ -12,15 +12,19 @@ const gate = fs.readFileSync('src-tauri/src/license_gate.rs', 'utf8');
 
 function windowManagerRow() {
   const start = quick.indexOf('data-tool="windowManager"');
-  const end = quick.indexOf('</label>', start);
+  const end = quick.indexOf('</div>', start);
   return quick.slice(start, end);
 }
 
-test('the Window Manager row has a Shortcuts link beside its switch', () => {
+test('option D: the name and chevron open Settings, and only the switch toggles', () => {
   const row = windowManagerRow();
-  assert.match(row, /<a href="#" class="quick-link quick-control-shortcuts" data-open-setting="windows\.layouts"/);
-  // The link is not a button and sits outside the switch's own label text, so it never toggles the feature.
-  assert.match(row, /<input class="toggle[^"]*" type="checkbox"/);
+  // The row is a plain container, not a label, so tapping the name cannot flip the switch.
+  assert.match(quick, /<div class="quick-control-row" data-tool="windowManager"[^>]*>/);
+  assert.match(row, /<button type="button" class="quick-control-open" data-open-setting="windows\.layouts"/);
+  assert.match(row, /<i class="fa-solid fa-chevron-right quick-control-chevron"/);
+  // The switch has its own label around only the input.
+  assert.match(row, /<label class="quick-control-switch-wrap"[^>]*>\s*<input class="toggle[^"]*" type="checkbox" aria-label="Enable Window Manager"/);
+  assert.doesNotMatch(row, /quick-link quick-control-shortcuts/);
 });
 
 test('the link targets a row that the settings index really has', () => {

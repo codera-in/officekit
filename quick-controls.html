@@ -25,6 +25,12 @@
     .quick-group { display: grid; }
     .quick-group-label { margin: 5px 0 1px; color: var(--ok-muted); font-size: 10px; line-height: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     .quick-control-row { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; }
+    /* Window Manager row (option D): the name and chevron open Settings; the switch alone toggles. */
+    .quick-control-open { all: unset; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; border-radius: 6px; }
+    .quick-control-open:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
+    .quick-control-open:hover .quick-control-chevron { color: var(--ok-text); }
+    .quick-control-chevron { flex: none; color: var(--ok-muted); font-size: 10px; margin-right: 4px; }
+    .quick-control-switch-wrap { flex: none; display: inline-flex; cursor: pointer; }
     .quick-control-row[hidden] { display: none; }
     .quick-control-icon { display: grid; width: 20px; flex: none; place-items: center; color: var(--ok-muted); font-size: 12px; }
     .quick-control-row[data-enabled="true"] .quick-control-icon { color: var(--ok-text); }
@@ -79,9 +85,16 @@
       </section>
       <section class="quick-group" aria-labelledby="quick-desktop-heading">
         <h2 id="quick-desktop-heading" class="quick-group-label">Desktop</h2>
-        <label class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-window-restore"></i></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><a href="#" class="quick-link quick-control-shortcuts" data-open-setting="windows.layouts" title="Change the window shortcuts in Settings">Shortcuts</a><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Window Manager" aria-describedby="quick-control-desc-window-manager"><span id="quick-control-desc-window-manager" class="sr-only">Enable or disable Window Manager shortcuts; saved bindings are kept.</span>
-        </label>
+        <!-- Approved option D (2026-12-05): tapping the name or the chevron opens Settings › Windows; only the switch toggles. -->
+        <div class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept. Tap the name to change them in Settings.">
+          <button type="button" class="quick-control-open" data-open-setting="windows.layouts" aria-label="Window Manager: change shortcuts in Settings" title="Change the window shortcuts in Settings">
+            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-window-restore"></i></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><i class="fa-solid fa-chevron-right quick-control-chevron" aria-hidden="true"></i>
+          </button>
+          <label class="quick-control-switch-wrap" title="Enable or disable Window Manager shortcuts; saved bindings are kept.">
+            <input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Window Manager" aria-describedby="quick-control-desc-window-manager">
+          </label>
+          <span id="quick-control-desc-window-manager" class="sr-only">Enable or disable Window Manager shortcuts; saved bindings are kept.</span>
+        </div>
         <label class="quick-control-row" data-tool="clipboardHistory" title="Pause or resume saving what you copy; saved items stay.">
           <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-clipboard"></i></span><span class="quick-control-copy"><strong>Clipboard history</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Clipboard history" aria-describedby="quick-control-desc-clipboardhistory"><span id="quick-control-desc-clipboardhistory" class="sr-only">Pause or resume saving what you copy. Items already saved stay.</span>
         </label>
