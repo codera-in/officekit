@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OfficeKit - The Private All-in-One Office & Financial Toolkit</title>
     <script src="./assets/officekit-outcome.js"></script>
+    <script src="./assets/officekit-tools-glance.js"></script>
     <script src="./assets/officekit-formatters.js"></script>
     <script>
         (() => {
@@ -1585,6 +1586,7 @@
               <button type="button" data-gallery-view="list" data-officekit-click="setToolGalleryView('list')" class="ok-segment" aria-pressed="false">List</button>
             </div>
           </div>
+          <div id="tools-glance" class="ok-glance" role="group" aria-label="At a glance" hidden></div>
           <div id="tool-gallery-chips" class="ok-chips" role="group" aria-label="Filter tools by category"></div>
           <label class="ok-visually-hidden" for="tool-gallery-search">Filter tools<input id="tool-gallery-search" class="w-full" autocomplete="off"></label>
 
@@ -15225,6 +15227,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const shown = query ? tools.length : officekitBrowsableTools(tools).length;
                 officekitOutcome.show(status, { state: 'info', text: `${shown} ${shown === 1 ? 'tool' : 'tools'}` });
                 if (typeof officekitDecorateLockableControls === 'function') officekitDecorateLockableControls();
+                // Live numbers load when the page opens. A failed read shows a dash, never an error on the page.
+                void globalThis.OfficeKitToolsGlance?.render(document.getElementById('tools-glance'), {
+                    labelOf: status => (typeof dictationHotkeyLabel === 'function' ? dictationHotkeyLabel(status.key, status.custom_binding) : ''),
+                });
             } catch (error) {
                 if (sequence !== toolGalleryRequest) return;
                 officekitOutcome.show(status, { state: 'error', text: 'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.' });
@@ -15475,6 +15481,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (favorites && firstRun) favorites.hidden = true;
             const end = document.getElementById('tools-end');
             if (end) end.hidden = true;
+            // The live row shows on the plain All view only, like Recent and Favorites.
+            const glance = document.getElementById('tools-glance');
+            if (glance) glance.hidden = !showHead;
             // Browsing leaves out search-only entries (the ergonomics reminders); a search still finds them.
             let tools = favoritesOnly ? [] : (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || officekitToolCategories(tool).includes(category));
             if (!tools.length && category && query && galleryToolsCache.length > 0) {
@@ -15615,6 +15624,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (query.length > 0 && toolGalleryCategory) selectCategoryPill('');
                 clearTimeout(window.officekitGallerySearchTimer);
                 window.officekitGallerySearchTimer = setTimeout(loadToolGallery, 180);
+            });
+            // Each "at a glance" tile opens its tool (the same route as a tool tile).
+            document.getElementById('tools-glance')?.addEventListener('click', event => {
+                const tile = event.target instanceof Element ? event.target.closest('[data-glance-tool]') : null;
+                if (tile) selectSearchTool(tile.dataset.glanceTool);
             });
             document.getElementById('tool-gallery-chips')?.addEventListener('click', event => {
                 const chip = event.target instanceof Element ? event.target.closest('[data-tool-chip]') : null;

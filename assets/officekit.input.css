@@ -1433,6 +1433,20 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 .ok-tools-welcome p { margin: 0; color: var(--ok-muted); font-size: var(--ok-text-sm); line-height: 1.55; }
 .ok-tools-welcome__hint { margin-top: 10px !important; font-size: var(--ok-text-xs) !important; }
 .ok-tool-tiles--suggested { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* At a glance (approved 2026-12-05): four live tiles; each tile opens its tool. */
+.ok-glance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ok-glance[hidden] { display: none; }
+.ok-app .ok-glance__tile { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--ok-line); border-radius: 14px; background: var(--ok-surface); color: var(--ok-text); text-align: left; cursor: pointer; }
+.ok-app .ok-glance__tile:hover, .ok-app .ok-glance__tile:focus-visible { border-color: var(--ok-control-line); background: var(--ok-accent-wash); }
+.ok-glance__head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--ok-text-xs); font-weight: 600; color: var(--ok-muted); }
+.ok-glance__icon { font-size: 11px; }
+.ok-glance__go { margin-left: auto; font-size: 10px; opacity: .6; }
+.ok-glance__value { font-size: 22px; font-weight: 750; letter-spacing: -.01em; white-space: nowrap; }
+.ok-glance__value small { font-size: 13px; font-weight: 500; color: var(--ok-muted); }
+.ok-glance__meter { display: block; height: 6px; border-radius: 99px; background: var(--ok-line); overflow: hidden; }
+.ok-glance__meter i { display: block; height: 100%; border-radius: 99px; background: var(--ok-accent); }
+.ok-glance__sub { overflow: hidden; color: var(--ok-muted); font-size: var(--ok-text-xs); text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .ok-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ok-tools-end { margin: 4px 0 8px; text-align: center; color: var(--ok-muted); font-size: var(--ok-text-sm); }
 .ok-tool-tile__grip { display: grid; place-items: center; width: 20px; height: 28px; flex: none; color: var(--ok-muted); opacity: .5; cursor: grab; font-size: 11px; }
 .ok-tool-tile[data-favorite-draggable]:hover .ok-tool-tile__grip { opacity: 1; }
