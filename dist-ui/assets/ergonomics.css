@@ -99,3 +99,24 @@ html:has(.ergonomics-overlay) { background:transparent !important; }
 @media(prefers-reduced-motion:reduce) { .ergonomics-spinner, .ergonomics-calendar-loading i { animation:none; } }
 @media(max-width:480px) { .ergonomics-calendar-list { grid-template-columns:1fr; } }
 @media(max-width:760px) { .ergonomics-grid { grid-template-columns:1fr; } }
+
+/* Reminder card (approved 2026-12-05): the mascot sits inside one card. A grab bar on top drags it anywhere. */
+.ergonomics-companion { padding:var(--ok-space-2); }
+.ergonomics-bubble { max-height:100%; padding:var(--ok-space-3) var(--ok-space-4) var(--ok-space-3); }
+.ergonomics-grip { display:block; width:36px; height:4px; margin:0 auto var(--ok-space-2); border-radius:99px; background:var(--ok-control-line); opacity:.6; cursor:grab; }
+.ergonomics-grip:active { cursor:grabbing; }
+.ergonomics-card { display:grid; grid-template-columns:84px minmax(0,1fr); gap:var(--ok-space-2) var(--ok-space-3); align-items:start; }
+#companion-character.ergonomics-mascot { flex:none; width:84px; height:84px; }
+.ergonomics-text { min-width:0; }
+.ergonomics-text h1 { margin:0 var(--ok-space-4) var(--ok-space-1) 0; font-size:var(--ok-text-base); }
+.ergonomics-text > p { margin:var(--ok-space-1) 0; }
+.ergonomics-bubble .ergonomics-actions { margin-top:var(--ok-space-2); gap:var(--ok-space-2); }
+.ergonomics-more { min-width:32px; padding:0 var(--ok-space-2); font-size:var(--ok-text-base); line-height:1; }
+.ergonomics-menu { display:grid; gap:2px; margin-top:var(--ok-space-2); padding:4px; border:1px solid var(--ok-line); border-radius:var(--ok-radius-control); background:var(--ok-surface-raised); }
+.ergonomics-menu[hidden] { display:none; }
+.ergonomics-menu button { display:block; width:100%; min-height:30px; padding:0 var(--ok-space-2); border:0; border-radius:6px; background:transparent; color:var(--ok-text); font:inherit; font-size:var(--ok-text-sm); text-align:left; cursor:pointer; }
+.ergonomics-menu button:hover, .ergonomics-menu button:focus-visible { background:var(--ok-accent-wash); outline:none; }
+.ergonomics-menu button[hidden] { display:none; }
+.ergonomics-bubble .ergonomics-meeting-countdown { margin:0; }
+.ergonomics-companion[hidden] { display:none; }
+@media(prefers-reduced-motion:reduce) { .ergonomics-grip { transition:none; } }

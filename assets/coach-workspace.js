@@ -197,6 +197,18 @@
   });
 
   el('ws-clear').addEventListener('click', () => { void clearWorkspace(); });
+  // Clear and Auto-clear live in the ⋯ menu (approved 2026-12-05), so the footer keeps two buttons.
+  const setMoreMenu = open => {
+    el('ws-menu').hidden = !open;
+    el('ws-more').setAttribute('aria-expanded', String(open));
+  };
+  el('ws-more').addEventListener('click', () => setMoreMenu(el('ws-menu').hidden));
+  document.addEventListener('click', event => {
+    if (!event.target.closest('#ws-more, #ws-menu')) setMoreMenu(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !el('ws-menu').hidden) setMoreMenu(false);
+  });
 
   el('ws-auto-clear').addEventListener('change', event => {
     try { window.localStorage.setItem(AUTO_CLEAR_KEY, event.currentTarget.value); } catch { /* The choice still applies until the workspace closes. */ }

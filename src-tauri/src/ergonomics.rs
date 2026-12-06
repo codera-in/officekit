@@ -1,5 +1,6 @@
 //! Opt-in reminders. The pure clock-driven core never calls the window or motion bridges.
 use crate::call_detect;
+use crate::companion_position;
 use crate::headphone_motion::{self, MotionSnapshot};
 use crate::meeting_calendar::{self, CalendarCore, CalendarSnapshot, MeetingSettings};
 use chrono::Timelike;
@@ -672,6 +673,40 @@ fn authorize_quick_controls<R: TauriRuntime>(
         Err("This action is only available from OfficeKit Quick Controls".into())
     }
 }
+/// The reminder card: a 380 x 240 pt window holding the mascot and the text (approved 2026-12-05).
+const COMPANION_WIDTH: f64 = 380.0;
+const COMPANION_HEIGHT: f64 = 240.0;
+/// The corner the card was last placed under; saved positions are only written and used for it.
+static COMPANION_CORNER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static COMPANION_MOVE_SAVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Saves where the card is dragged to, once per run, so the next reminder opens there.
+fn track_companion_position<R: TauriRuntime>(window: &tauri::WebviewWindow<R>, app: &AppHandle<R>) {
+    use std::sync::atomic::Ordering;
+    if COMPANION_MOVE_SAVER.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Ok(dir) = app.path().app_data_dir() else {
+        return;
+    };
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Moved(position) = event {
+            let corner = COMPANION_CORNER.lock().map(|c| c.clone()).unwrap_or_default();
+            if corner.is_empty() {
+                return;
+            }
+            let _ = companion_position::save(
+                &dir,
+                &companion_position::SavedPosition {
+                    x: position.x,
+                    y: position.y,
+                    corner,
+                },
+            );
+        }
+    });
+}
+
 fn corner_position(
     corner: &str,
     x: i32,
@@ -680,8 +715,8 @@ fn corner_position(
     height: u32,
     scale: f64,
 ) -> (i32, i32) {
-    let window_width = (300.0 * scale).round() as i64;
-    let window_height = (460.0 * scale).round() as i64;
+    let window_width = (COMPANION_WIDTH * scale).round() as i64;
+    let window_height = (COMPANION_HEIGHT * scale).round() as i64;
     let inset = (16.0 * scale).round() as i64;
     let dx = if corner.ends_with("right") {
         (i64::from(width) - window_width - inset).max(0)
@@ -912,7 +947,7 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
             tauri::WebviewUrl::App("assets/ergonomics-companion.html".into()),
         )
         .title("OfficeKit companion")
-        .inner_size(300.0, 460.0)
+        .inner_size(COMPANION_WIDTH, COMPANION_HEIGHT)
         .transparent(true)
         .shadow(false)
         .decorations(false)
@@ -930,6 +965,7 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         .build()
         .map_err(|_| "Cannot create reminder companion")?,
     };
+    track_companion_position(&w, app);
     start_companion_pointer_loop(app);
     let monitor = w
         .current_monitor()
@@ -939,14 +975,37 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
             .map_err(|_| "Cannot locate primary display")?);
     if let Some(m) = monitor {
         let a = m.work_area();
-        let (x, y) = corner_position(
-            &s.settings.corner,
-            a.position.x,
-            a.position.y,
-            a.size.width,
-            a.size.height,
-            m.scale_factor(),
-        );
+        let scale = m.scale_factor();
+        if let Ok(mut corner) = COMPANION_CORNER.lock() {
+            *corner = s.settings.corner.clone();
+        }
+        // A spot the card was dragged to is used only if it still sits on a screen and the corner has not changed.
+        let width = (COMPANION_WIDTH * scale).round() as u32;
+        let height = (COMPANION_HEIGHT * scale).round() as u32;
+        let screens: Vec<(i32, i32, u32, u32)> = w
+            .available_monitors()
+            .unwrap_or_default()
+            .iter()
+            .map(|screen| (screen.position().x, screen.position().y, screen.size().width, screen.size().height))
+            .collect();
+        let saved = app
+            .path()
+            .app_data_dir()
+            .ok()
+            .and_then(|dir| companion_position::load(&dir))
+            .filter(|saved| saved.corner == s.settings.corner)
+            .filter(|saved| companion_position::fits_on_screen(saved.x, saved.y, width, height, &screens));
+        let (x, y) = match saved {
+            Some(saved) => (saved.x, saved.y),
+            None => corner_position(
+                &s.settings.corner,
+                a.position.x,
+                a.position.y,
+                a.size.width,
+                a.size.height,
+                scale,
+            ),
+        };
         w.set_position(tauri::PhysicalPosition::new(x, y))
             .map_err(|_| "Cannot position reminder companion")?;
     }
@@ -1450,7 +1509,7 @@ pub async fn ergonomics_reminder_action<R: TauriRuntime>(
             // Like Record, the reminder is finished once Coach me has done its one job.
             "done".to_string()
         }
-        "record" | "open-calendar" => {
+        "record" | "open-calendar" | "join" => {
             let selected = current(&state)?;
             let allowed = selected.prompt.as_ref().is_some_and(|p| {
                 p.id == reminder_id
@@ -1466,6 +1525,27 @@ pub async fn ergonomics_reminder_action<R: TauriRuntime>(
             }
             if action == "record" {
                 start_recording(&app)?;
+            } else if action == "join" {
+                // Join opens the meeting's link only when it is on an approved meeting host; otherwise Calendar.
+                let link = {
+                    let core = state
+                        .core
+                        .lock()
+                        .map_err(|_| "Reminder scheduler unavailable")?;
+                    let calendar = state
+                        .calendar
+                        .lock()
+                        .map_err(|_| "Calendar reminders unavailable")?;
+                    calendar
+                        .snapshot(&core.settings.meetings, wall_now())
+                        .selected_event
+                        .and_then(|event| event.video_url)
+                        .filter(|url| meeting_calendar::meeting_link_allowed(url))
+                };
+                match link {
+                    Some(url) => open_meeting_link(&url)?,
+                    None => open_calendar()?,
+                }
             } else {
                 open_calendar()?;
             }
@@ -1488,6 +1568,26 @@ fn coach_is_offered(prompt: Option<&Prompt>, reminder_id: &str) -> bool {
     prompt
         .is_some_and(|p| p.id == reminder_id && !p.preview && (p.kind == "call" || p.record_offer))
 }
+/// Opens a meeting's video link in the default browser or app. The link is checked again here, not only before.
+fn open_meeting_link(url: &str) -> Result<(), String> {
+    if !meeting_calendar::meeting_link_allowed(url) {
+        return Err("This meeting has no link OfficeKit can open".into());
+    }
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        return std::process::Command::new("/usr/bin/open")
+            .arg(url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "The meeting link could not be opened".into());
+    }
+    #[cfg(not(all(target_os = "macos", not(test))))]
+    {
+        let _ = url;
+        Ok(())
+    }
+}
+
 /// Opens the Calendar app. OfficeKit's own window is not involved.
 fn open_calendar() -> Result<(), String> {
     #[cfg(all(target_os = "macos", not(test)))]
@@ -1718,6 +1818,8 @@ mod tests {
                     title: "PRIVATE MEETING".into(),
                     calendar_title: "Work".into(),
                     start: wall + 100,
+                    end: None,
+                    video_url: None,
                 }],
             },
             wall,
@@ -1736,6 +1838,8 @@ mod tests {
                     title: "Later".into(),
                     calendar_title: "Work".into(),
                     start: wall + seconds,
+                    end: None,
+                    video_url: None,
                 }],
             },
             wall,
@@ -1791,6 +1895,7 @@ mod tests {
             "skip",
             "dismiss",
             "open-calendar",
+            "join",
             "pause",
         ] {
             assert!(
@@ -2455,17 +2560,18 @@ mod tests {
             corner_position("top-left", -1920, 40, 1920, 1080, 2.0),
             (-1888, 72)
         );
+        // The card is 380 x 240 pt: 760 x 480 physical at scale 2, with a 32 px inset.
         assert_eq!(
             corner_position("top-right", -1920, 40, 1920, 1080, 2.0),
-            (-632, 72)
+            (-792, 72)
         );
         assert_eq!(
             corner_position("bottom-left", -1920, 40, 1920, 1080, 2.0),
-            (-1888, 168)
+            (-1888, 608)
         );
         assert_eq!(
             corner_position("bottom-right", -1920, 40, 1920, 1080, 2.0),
-            (-632, 168)
+            (-792, 608)
         );
         assert_eq!(corner_position("bottom-right", 0, 0, 100, 100, 1.0), (0, 0));
     }

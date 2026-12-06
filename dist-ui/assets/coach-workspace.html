@@ -10,30 +10,38 @@
 <body>
   <main id="coach-workspace" class="ws" aria-labelledby="ws-title">
     <header data-tauri-drag-region title="Drag to move, including to another display">
-      <h1 id="ws-title" data-tauri-drag-region><span class="grip" aria-hidden="true" data-tauri-drag-region>⋮⋮</span> Live Workspace</h1>
-      <span class="priv" data-tauri-drag-region>🔒 Private · hidden from screen sharing</span>
+      <span class="grip" aria-hidden="true" data-tauri-drag-region>&#8942;&#8942;</span>
       <div class="bars" id="ws-bars" aria-hidden="true" data-tauri-drag-region><b></b><b></b><b></b><b></b><b></b></div>
+      <h1 id="ws-title" data-tauri-drag-region>Live Workspace</h1>
+      <span class="priv" data-tauri-drag-region><span aria-hidden="true">&#128274;</span> Private</span>
     </header>
-    <p class="state" id="ws-state" role="status" aria-live="polite">Listening · speak naturally</p>
+    <div class="status-row">
+      <p class="state" id="ws-state" role="status" aria-live="polite">Listening · speak naturally</p>
+      <p class="pace" id="ws-pace" hidden></p>
+    </div>
     <p class="warn" id="ws-warning" hidden><span id="ws-warning-text"></span> <a href="#" id="ws-apple-link" hidden>Turn on Apple Intelligence</a></p>
-    <p class="pace" id="ws-pace" hidden></p>
     <div class="box" id="ws-box" aria-label="Live transcript" tabindex="0"></div>
     <div class="sec"><span>Improvements</span><span id="ws-count">0</span></div>
     <ul class="list" id="ws-list" aria-label="Improvements"></ul>
     <p class="note" id="ws-note">Stays on this Mac · cleared when you press Clear or close</p>
     <div class="bar">
-      <label class="auto-clear-control" for="ws-auto-clear">Auto-clear
-        <select id="ws-auto-clear" aria-label="Auto-clear">
-          <option value="2" selected>2 min</option>
-          <option value="5">5 min</option>
-          <option value="10">10 min</option>
-          <option value="0">Off</option>
-        </select>
-      </label>
+      <div class="more-wrap">
+        <button type="button" class="btn icon" id="ws-more" aria-haspopup="menu" aria-expanded="false" aria-label="More options">&#8943;</button>
+        <div class="menu" id="ws-menu" role="menu" hidden>
+          <button type="button" role="menuitem" class="btn menu-item" id="ws-clear" hidden>Clear now</button>
+          <label class="auto-clear-control" for="ws-auto-clear">Auto-clear
+            <select id="ws-auto-clear" aria-label="Auto-clear">
+              <option value="2" selected>After 2 min</option>
+              <option value="5">After 5 min</option>
+              <option value="10">After 10 min</option>
+              <option value="0">Off</option>
+            </select>
+          </label>
+        </div>
+      </div>
       <span class="sp" id="ws-summary" role="status" aria-live="polite"></span>
-      <button type="button" class="btn" id="ws-clear" hidden>Clear</button>
-      <button type="button" class="btn primary" id="ws-copy" disabled>Copy</button>
       <button type="button" class="btn" id="ws-done">Done</button>
+      <button type="button" class="btn primary" id="ws-copy" disabled>Copy corrected</button>
     </div>
   </main>
 </body>

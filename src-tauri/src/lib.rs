@@ -327,6 +327,7 @@ mod menu_stats;
 mod panic_log;
 mod quick_pause;
 mod raw_audio;
+mod companion_position;
 mod release_feed;
 mod remove_background;
 mod speech_coach;

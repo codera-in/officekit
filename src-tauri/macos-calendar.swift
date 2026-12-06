@@ -54,9 +54,14 @@ func officekitCalendarSnapshot(_ enabled: Bool) -> UnsafeMutablePointer<CChar>? 
             let start = event.startDate.timeIntervalSince1970
             guard start.isFinite && start >= 0 else { return nil }
             let occurrence = (event.occurrenceDate ?? event.startDate).timeIntervalSince1970
-            return ["id": "\(identifier)|\(Int64(occurrence))", "calendarId": calendar.calendarIdentifier,
+            var row: [String: Any] = ["id": "\(identifier)|\(Int64(occurrence))", "calendarId": calendar.calendarIdentifier,
                     "title": String((event.title ?? "Untitled meeting").prefix(512)),
                     "calendarTitle": String(calendar.title.prefix(512)), "start": UInt64(start)]
+            let end = event.endDate.timeIntervalSince1970
+            if end.isFinite && end >= start { row["end"] = UInt64(end) }
+            // Join (2026-12-05): the first meeting link in the event, on an approved meeting host. Rust checks it again.
+            if let link = meetingVideoLink(event) { row["videoUrl"] = link }
+            return row
         }
         return ["status": "allowed", "calendars": calendars.map { ["id": $0.calendarIdentifier, "title": String($0.title.prefix(512))] }, "events": rows]
     }
@@ -66,3 +71,21 @@ func officekitCalendarSnapshot(_ enabled: Bool) -> UnsafeMutablePointer<CChar>? 
 
 @_cdecl("officekit_calendar_free")
 func officekitCalendarFree(_ pointer: UnsafeMutablePointer<CChar>?) { free(pointer) }
+
+/// The first link in the event's URL, location or notes whose host is an approved meeting host (https only).
+/// The list matches meeting_calendar::meeting_link_allowed in Rust, which checks the link again before opening it.
+private let officekitMeetingHosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com"]
+
+private func meetingVideoLink(_ event: EKEvent) -> String? {
+    let texts = [event.url?.absoluteString, event.location, event.notes].compactMap { $0 }
+    for text in texts {
+        guard let regex = try? NSRegularExpression(pattern: "https://[^\\s<>\"']{1,2000}") else { continue }
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text) else { continue }
+            let link = String(text[range])
+            let host = link.dropFirst("https://".count).prefix { $0 != "/" && $0 != "?" && $0 != "#" }.lowercased()
+            if officekitMeetingHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return link }
+        }
+    }
+    return nil
+}

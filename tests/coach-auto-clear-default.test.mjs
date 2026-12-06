@@ -8,7 +8,7 @@ const html = fs.readFileSync('assets/coach-workspace.html', 'utf8');
 
 test('the menu lists 2, 5 and 10 minutes, then Off, with 2 minutes selected', () => {
   const options = [...html.matchAll(/<option value="(\d+)"( selected)?>([^<]+)<\/option>/g)].map(([, value, selected, label]) => ({ value, label, selected: Boolean(selected) }));
-  assert.deepEqual(options.map(option => option.label), ['2 min', '5 min', '10 min', 'Off']);
+  assert.deepEqual(options.map(option => option.label), ['After 2 min', 'After 5 min', 'After 10 min', 'Off']);
   assert.deepEqual(options.filter(option => option.selected).map(option => option.value), ['2']);
 });
 
