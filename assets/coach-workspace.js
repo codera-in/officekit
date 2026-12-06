@@ -129,11 +129,13 @@
     syncAutoClear(snapshot);
   };
 
+  // Auto-clear starts at 2 minutes (approved 2026-12-05). A choice someone already saved is kept; only a missing value uses the default.
+  const AUTO_CLEAR_DEFAULT = '2';
   const savedAutoClearMinutes = () => {
     try {
       const value = window.localStorage.getItem(AUTO_CLEAR_KEY);
-      return ['0', '5', '10'].includes(value) ? value : '0';
-    } catch { return '0'; }
+      return ['0', '2', '5', '10'].includes(value) ? value : AUTO_CLEAR_DEFAULT;
+    } catch { return AUTO_CLEAR_DEFAULT; }
   };
   el('ws-auto-clear').value = savedAutoClearMinutes();
 
