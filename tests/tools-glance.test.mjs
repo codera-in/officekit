@@ -64,6 +64,12 @@ test('clipboard counts clips copied since local midnight and shows when the last
     { value: '2', unit: 'clips today', sub: 'Last copied 4 min ago' });
 });
 
+test('clipboard reads the epoch-second created_at the history returns, as well as date strings', () => {
+  const epochSeconds = Math.floor((NOW - 4 * MIN) / 1000);
+  assert.deepEqual(plain(glance.formatClipboard([{ created_at: epochSeconds }], NOW, MIDNIGHT)),
+    { value: '1', unit: 'clip today', sub: 'Last copied 4 min ago' });
+});
+
 test('clipboard uses singular wording for one clip, and an empty history reads as nothing copied yet', () => {
   assert.equal(glance.formatClipboard([{ created_at: new Date(NOW - MIN).toISOString() }], NOW, MIDNIGHT).unit, 'clip today');
   assert.deepEqual(plain(glance.formatClipboard([], NOW, MIDNIGHT)), { value: '0', unit: 'clips today', sub: 'Nothing copied yet' });
@@ -119,7 +125,7 @@ test('render fills all four tiles from the live data it is given', async () => {
     invoke: async command => (command === 'dictation_hotkey_status' ? { state: 'ready', key: 'right_option' } : null),
     fetchJson: async path => {
       if (path === '/api/system/metrics') return { storage_percent: 50, memory_percent: 30, cpu_percent: 12, volume_label: 'Data' };
-      if (path === '/api/clipboard/clips') return { clips: [{ created_at: new Date().toISOString() }] };
+      if (path === '/api/clipboard/history?limit=100&include_images=false') return { clips: [{ created_at: new Date().toISOString() }] };
       throw new Error(`unexpected ${path}`);
     },
     labelOf: () => 'Right ⌥',

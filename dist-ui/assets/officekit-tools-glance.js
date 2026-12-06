@@ -39,7 +39,9 @@
   // Only counts and times are shown; the copied text never appears on this page.
   function formatClipboard(clips, now, startOfToday = startOfDay(now)) {
     if (!Array.isArray(clips)) return null;
-    const times = clips.map(clip => Date.parse(clip?.created_at ?? clip?.createdAt)).filter(Number.isFinite);
+    // The history stores created_at as epoch seconds; a date string is accepted too.
+    const toMillis = value => (typeof value === 'number' ? value * 1000 : Date.parse(value));
+    const times = clips.map(clip => toMillis(clip?.created_at ?? clip?.createdAt)).filter(Number.isFinite);
     if (!times.length) return { value: '0', unit: 'clips today', sub: 'Nothing copied yet' };
     const today = times.filter(time => time >= startOfToday).length;
     const latest = Math.max(...times);
@@ -84,7 +86,8 @@
   async function load(invoke, fetchJson, labelOf) {
     const [metrics, clips, dictation] = await Promise.all([
       fetchJson('/api/system/metrics').catch(() => null),
-      fetchJson('/api/clipboard/clips').catch(() => null),
+      // The history list is the GET route; /api/clipboard/clips is POST-only and would answer 405 here.
+      fetchJson('/api/clipboard/history?limit=100&include_images=false').catch(() => null),
       invoke ? invoke('dictation_hotkey_status').catch(() => null) : Promise.resolve(null),
     ]);
     const now = Date.now();

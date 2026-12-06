@@ -20,7 +20,8 @@ test('option D: the name and chevron open Settings, and only the switch toggles'
   const row = windowManagerRow();
   // The row is a plain container, not a label, so tapping the name cannot flip the switch.
   assert.match(quick, /<div class="quick-control-row" data-tool="windowManager"[^>]*>/);
-  assert.match(row, /<button type="button" class="quick-control-open" data-open-setting="windows\.layouts"/);
+  // A link, not a button: the Quick controls spec expects no buttons on the page.
+  assert.match(row, /<a href="#" class="quick-control-open" data-open-setting="windows\.layouts"/);
   assert.match(row, /<i class="fa-solid fa-chevron-right quick-control-chevron"/);
   // The switch has its own label around only the input.
   assert.match(row, /<label class="quick-control-switch-wrap"[^>]*>\s*<input class="toggle[^"]*" type="checkbox" aria-label="Enable Window Manager"/);
