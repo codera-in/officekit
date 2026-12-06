@@ -6,6 +6,7 @@
     <title>OfficeKit - The Private All-in-One Office & Financial Toolkit</title>
     <script src="./assets/officekit-outcome.js"></script>
     <script src="./assets/officekit-tools-glance.js"></script>
+    <script src="./assets/officekit-release-feed.js"></script>
     <script src="./assets/officekit-formatters.js"></script>
     <script>
         (() => {
@@ -1050,7 +1051,7 @@
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
           <span class="ok-update-banner__icon" aria-hidden="true"><i class="fa-solid fa-arrow-up"></i></span>
-          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" class="ok-text-link" data-officekit-click="openUpdateFromBanner()">What's new</button></p>
+          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" class="ok-text-link" data-officekit-click="openWhatsNew()">What's new</button></p>
           <button type="button" id="update-banner-open" class="btn btn-primary btn-sm" data-officekit-click="openUpdateFromBanner()">Update…</button>
           <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
@@ -7257,7 +7258,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let fileWorkspaceArtifactName = null;
 
         const OFFICEKIT_DELEGATED_ACTIONS = new Set([
-            'officekitFocusGlobalSearch', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
+            'officekitFocusGlobalSearch', 'openWhatsNew', 'closeWhatsNew', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
@@ -16227,6 +16228,41 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             void officekitUpdateRefresh();
         }
 
+        // What's new: the feed from the latest release, shown newest first. Only versions newer than the installed one.
+        // A failed load says so in the dialog; it never blocks anything else.
+        async function officekitInstalledVersion() {
+            try { return await officekitUpdateInvoke('app_version'); } catch (error) { return ''; }
+        }
+
+        async function openWhatsNew() {
+            const dialog = document.getElementById('whatsnew-dialog');
+            const list = document.getElementById('whatsnew-list');
+            const status = document.getElementById('whatsnew-status');
+            if (!dialog || !list || !status) return;
+            dialog.classList.remove('hidden');
+            list.replaceChildren();
+            status.textContent = 'Loading…';
+            try {
+                const text = await officekitUpdateInvoke('release_feed_fetch');
+                const feed = globalThis.OfficeKitReleaseFeed?.parseFeed(text);
+                if (!feed) { status.textContent = "What's new could not be read."; return; }
+                const entries = globalThis.OfficeKitReleaseFeed.newerThan(feed, await officekitInstalledVersion());
+                status.textContent = entries.length ? '' : "You're up to date.";
+                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries);
+            } catch (error) {
+                status.textContent = typeof error === 'string' && error ? error : "What's new could not be loaded.";
+            }
+        }
+
+        // The Quick controls update row opens this list in the main window.
+        window.__TAURI__?.event?.listen?.('release-feed-open', () => { void openWhatsNew(); });
+
+        function closeWhatsNew(event) {
+            // A click on the dark backdrop closes it; a click inside the dialog does not.
+            if (event && event.target !== event.currentTarget) return;
+            document.getElementById('whatsnew-dialog')?.classList.add('hidden');
+        }
+
         function closeUpdateDialog(event) {
             // A click on the dark backdrop closes it; a click inside the dialog does not.
             if (event && event.target !== this) return;
@@ -17007,6 +17043,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
     </script>
 
     <!-- Apple-style Diagnostic Crash Reporter Modal Dialog -->
+    <div id="whatsnew-dialog" data-officekit-click="closeWhatsNew(event)" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="whatsnew-title">
+        <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl ok-whatsnew">
+            <div class="flex items-start justify-between gap-3">
+                <h2 id="whatsnew-title" class="text-base font-bold text-slate-900">What's new in OfficeKit</h2>
+                <button type="button" class="ok-update-banner__close" aria-label="Close What's new" data-officekit-click="closeWhatsNew()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            <p id="whatsnew-status" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600"></p>
+            <div id="whatsnew-list" class="ok-whatsnew__list mt-3 max-h-96 space-y-3 overflow-auto"></div>
+        </div>
+    </div>
+
     <div id="update-dialog" data-officekit-click="closeUpdateDialog(event)" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
         <div id="update-dialog-body" aria-live="polite" class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-3"></div>
     </div>

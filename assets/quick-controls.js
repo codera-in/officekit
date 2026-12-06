@@ -213,6 +213,27 @@
     });
   }));
 
+  // The update row (approved 2026-12-05): shown only when the latest release is newer than this build.
+  // Its "What's new" opens the list in the main window; the row is hidden when the check fails.
+  async function refreshUpdateRow() {
+    const row = document.getElementById('quick-update-row');
+    if (!row || !invoke || !window.OfficeKitReleaseFeed) return;
+    try {
+      const installed = await invoke('app_version');
+      const feed = window.OfficeKitReleaseFeed.parseFeed(await invoke('release_feed_fetch'));
+      const newer = feed ? window.OfficeKitReleaseFeed.newerThan(feed, installed) : [];
+      row.hidden = newer.length === 0;
+      if (newer.length) document.getElementById('quick-update-text').textContent = `OfficeKit ${newer[0].version} is available`;
+    } catch {
+      row.hidden = true;
+    }
+  }
+  document.getElementById('quick-update-open')?.addEventListener('click', event => {
+    event.preventDefault();
+    void invoke('quick_controls_open_whats_new').catch(() => {});
+  });
+  void refreshUpdateRow();
+
   settingsLink.addEventListener('click', event => {
     event.preventDefault();
     void runLink(settingsLink, async () => {

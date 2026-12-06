@@ -22,6 +22,10 @@
     .quick-link[aria-disabled="true"] { opacity: .5; pointer-events: none; }
     #quick-pause-note { margin: 0 0 2px; color: var(--ok-muted); font-size: 11px; }
     #quick-pause-note[hidden] { display: none; }
+    /* Update row (approved 2026-12-05): one accent line under the title when a newer release exists. */
+    .quick-update { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; padding: 8px 10px; border-radius: 10px; background: rgb(79 140 255 / 14%); font-size: 12.5px; }
+    .quick-update[hidden] { display: none; }
+    .quick-update span { flex: 1; min-width: 0; font-weight: 600; }
     .quick-group { display: grid; }
     .quick-group-label { margin: 5px 0 1px; color: var(--ok-muted); font-size: 10px; line-height: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     .quick-control-row { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; }
@@ -68,6 +72,10 @@
         <a id="quick-controls-pause-all" class="quick-link" href="#" title="Turn every tool off for an hour; they come back on by themselves.">Pause all for 1 hour</a>
       </header>
       <p id="quick-pause-note" hidden></p>
+      <div id="quick-update-row" class="quick-update" hidden>
+        <span id="quick-update-text"></span>
+        <button type="button" id="quick-update-open" class="quick-link">What's new</button>
+      </div>
       <section class="quick-group" aria-labelledby="quick-speech-heading">
         <h2 id="quick-speech-heading" class="quick-group-label">Speech</h2>
         <label class="quick-control-row" data-tool="speechToText" title="Enable or disable the global speech-to-text shortcut.">
@@ -148,6 +156,7 @@
       <p id="quick-control-status" role="status" aria-live="polite"></p>
     </div>
   </main>
+  <script src="assets/officekit-release-feed.js"></script>
   <script src="assets/quick-controls.js"></script>
 </body>
 </html>

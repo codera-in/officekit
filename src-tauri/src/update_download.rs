@@ -191,7 +191,7 @@ pub fn stream_and_verify<R: Read, W: Write>(
 
 /// Fetch `url`, following at most [`MAX_REDIRECTS`] redirects that stay on allowed hosts, and return the
 /// final response. `allowed` decides each hop (the app passes the host allow-list; tests pass a local one).
-fn open_following_redirects(
+pub(crate) fn open_following_redirects(
     agent: &ureq::Agent,
     url: &str,
     allowed: &dyn Fn(&str) -> bool,

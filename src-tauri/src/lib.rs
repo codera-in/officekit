@@ -327,6 +327,7 @@ mod menu_stats;
 mod panic_log;
 mod quick_pause;
 mod raw_audio;
+mod release_feed;
 mod remove_background;
 mod speech_coach;
 mod speech_model;
@@ -4339,6 +4340,32 @@ fn quick_controls_open_setting(app: tauri::AppHandle, setting_id: String) -> Res
         .map_err(|_| "Settings could not be opened".to_string())
 }
 
+/// Opens the main window's What's new list from the Quick controls update row.
+#[tauri::command]
+fn quick_controls_open_whats_new(app: tauri::AppHandle) -> Result<(), String> {
+    show_main_window(&app);
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+    app.emit("release-feed-open", serde_json::json!({}))
+        .map_err(|_| "What's new could not be opened".to_string())
+}
+
+/// This build's version, so What's new can show only the versions newer than it.
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// The What's new feed as text. The webview checks its shape before it shows anything.
+#[tauri::command]
+async fn release_feed_fetch() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(release_feed::fetch_feed)
+        .await
+        .map_err(|_| "What's new could not be loaded.".to_string())?
+        .map_err(|error| error.message().to_string())
+}
+
 /// Setting ids are short lowercase words joined by dots or dashes, such as "windows.layouts".
 fn valid_setting_id(id: &str) -> bool {
     !id.is_empty()
@@ -6554,7 +6581,10 @@ pub fn run() {
                 quick_controls_pause_all,
                 quick_controls_resume_all,
                 quick_controls_open_settings,
-                quick_controls_open_setting
+                quick_controls_open_setting,
+                release_feed_fetch,
+                app_version,
+                quick_controls_open_whats_new
             ],
         )))
     } else {
@@ -6664,7 +6694,10 @@ pub fn run() {
                 quick_controls_pause_all,
                 quick_controls_resume_all,
                 quick_controls_open_settings,
-                quick_controls_open_setting
+                quick_controls_open_setting,
+                release_feed_fetch,
+                app_version,
+                quick_controls_open_whats_new
             ],
         )))
     };

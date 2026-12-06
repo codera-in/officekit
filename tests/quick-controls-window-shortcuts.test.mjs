@@ -46,7 +46,7 @@ test('the main window listens for the deep-link event the native command emits',
 test('the native command validates the id, is registered once per handler list, and is on the license gate', () => {
   assert.match(lib, /fn quick_controls_open_setting\(app: tauri::AppHandle, setting_id: String\)/);
   assert.match(lib, /if !valid_setting_id\(&setting_id\)/);
-  const registrations = lib.match(/quick_controls_open_setting\n/g) || [];
+  const registrations = lib.match(/quick_controls_open_setting,?\n/g) || [];
   assert.ok(registrations.length >= 2, 'registered in both command lists');
   assert.match(gate, /\("quick_controls_open_setting", Paid\),/);
 });
