@@ -7258,7 +7258,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let fileWorkspaceArtifactName = null;
 
         const OFFICEKIT_DELEGATED_ACTIONS = new Set([
-            'officekitFocusGlobalSearch', 'openWhatsNew', 'closeWhatsNew', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
+            'officekitFocusGlobalSearch', 'openWhatsNew', 'closeWhatsNew', 'installUpdateAndRestart', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
@@ -16184,9 +16184,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     tone: 'ok',
                     title: `OfficeKit ${status.version} is ready to install`,
                     subtitle: 'Downloaded to your Downloads folder and checked against the published checksum.',
-                    hint: 'Open the installer, quit OfficeKit, then drag OfficeKit to Applications to replace this version.',
+                    hint: 'OfficeKit will close, replace itself in Applications and open again. It takes a few seconds.',
                     link: { label: 'Show in Finder', action: 'openUpdateInstaller(true)' },
-                    actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Open installer', action: 'openUpdateInstaller(false)', primary: true }]
+                    actions: [{ label: 'Later', action: 'closeUpdateDialog()' }, { label: 'Install and restart', action: 'installUpdateAndRestart(false)', primary: true }]
                 });
             } else if (status.state === 'failed') {
                 officekitUpdateRender({
@@ -16295,6 +16295,31 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function cancelUpdateDownload() {
             try { await officekitUpdateInvoke('update_download_cancel'); } catch (error) { /* the next poll shows the real state */ }
             officekitUpdateStartPolling();
+        }
+
+        // Install and restart (approved 2026-12-05). Waits while dictation is recording; when this folder cannot be
+        // replaced in place, the dialog offers "Open installer and quit" instead.
+        const OFFICEKIT_NOT_WRITABLE = 'OfficeKit cannot replace itself here.';
+        async function installUpdateAndRestart(fallback) {
+            if (!fallback) {
+                try {
+                    const hotkey = await officekitUpdateInvoke('dictation_hotkey_status');
+                    if (hotkey?.state === 'recording') {
+                        officekitUpdateRender({ tone: 'warn', title: 'Finish what is running first', subtitle: 'Dictation is recording. Stop it, then install.', actions: [OFFICEKIT_UPDATE_CLOSE] });
+                        return;
+                    }
+                } catch (error) { /* not in the desktop shell: nothing is recording here */ }
+            }
+            try {
+                await officekitUpdateInvoke('update_install_and_restart', { fallback: fallback === true });
+            } catch (error) {
+                const message = typeof error === 'string' && error ? error : 'The update could not be installed. Nothing was changed.';
+                if (message.startsWith(OFFICEKIT_NOT_WRITABLE)) {
+                    officekitUpdateRender({ tone: 'warn', title: "OfficeKit can't replace itself here", subtitle: message, actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Open installer and quit', action: 'installUpdateAndRestart(true)', primary: true }] });
+                    return;
+                }
+                officekitUpdateShowStatus({ state: 'failed', message });
+            }
         }
 
         async function openUpdateInstaller(reveal) {

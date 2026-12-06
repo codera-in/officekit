@@ -929,6 +929,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("release_feed_fetch", Paid),
     ("app_version", Exempt),
     ("quick_controls_open_whats_new", Paid),
+    ("update_install_and_restart", Paid),
     ("speech_coach_status", Paid),
     ("speech_coach_configure", Paid),
     ("speech_coach_set_enabled", Paid),
