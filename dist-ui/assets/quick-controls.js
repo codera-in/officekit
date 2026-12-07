@@ -202,6 +202,38 @@
     });
   });
 
+  // "Shortcuts" on a row opens Settings at that row, so the bindings are one click away (Window Manager, 2026-12-05).
+  // The link sits beside the switch, so it never toggles the feature.
+  document.querySelectorAll('[data-open-setting]').forEach(link => link.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    void runLink(link, async () => {
+      try { await invoke('quick_controls_open_setting', { settingId: link.dataset.openSetting }); }
+      catch (error) { statusNode.textContent = errorText(error, 'Settings could not be opened.'); }
+    });
+  }));
+
+  // The update row (approved 2026-12-05): shown only when the latest release is newer than this build.
+  // Its "What's new" opens the list in the main window; the row is hidden when the check fails.
+  async function refreshUpdateRow() {
+    const row = document.getElementById('quick-update-row');
+    if (!row || !invoke || !window.OfficeKitReleaseFeed) return;
+    try {
+      const installed = await invoke('app_version');
+      const feed = window.OfficeKitReleaseFeed.parseFeed(await invoke('release_feed_fetch'));
+      const newer = feed ? window.OfficeKitReleaseFeed.newerThan(feed, installed) : [];
+      row.hidden = newer.length === 0;
+      if (newer.length) document.getElementById('quick-update-text').textContent = `OfficeKit ${newer[0].version} is available`;
+    } catch {
+      row.hidden = true;
+    }
+  }
+  document.getElementById('quick-update-open')?.addEventListener('click', event => {
+    event.preventDefault();
+    void invoke('quick_controls_open_whats_new').catch(() => {});
+  });
+  void refreshUpdateRow();
+
   settingsLink.addEventListener('click', event => {
     event.preventDefault();
     void runLink(settingsLink, async () => {

@@ -43,7 +43,8 @@ private enum CaptureBarMetrics {
     static let stackGap: CGFloat = 8
     static let previewSize = NSSize(width: 220, height: 138)
     static let olderSize = NSSize(width: 176, height: 110)
-    static let detailSize = NSSize(width: 300, height: 310)
+    // 340 pt: the format and compression rows fit between the details and the Copy and Edit buttons (2026-12-05).
+    static let detailSize = NSSize(width: 300, height: 340)
     static let timerHeight: CGFloat = 3
     static let fadeDuration = 0.2
     static let growDuration = 0.15
@@ -119,6 +120,26 @@ private final class CaptureBarPick: NSObject {
 
     @objc func runAction() {
         CaptureBarController.shared.perform(cardId: cardId, action: action)
+    }
+}
+
+/// One segmented control on the card (format or compression). Each segment sends its own action, the same actions the
+/// right-click menu sends, so the card and the menu cannot disagree (post-screenshot popup, approved 2026-12-05).
+private final class CaptureBarSegmentPick: NSObject {
+    var cardId = ""
+    let actions: [String]
+    var onChoose: ((Int) -> Void)?
+
+    init(actions: [String]) {
+        self.actions = actions
+        super.init()
+    }
+
+    @objc func chose(_ sender: NSSegmentedControl) {
+        let index = sender.selectedSegment
+        guard index >= 0, index < actions.count else { return }
+        onChoose?(index)
+        CaptureBarController.shared.perform(cardId: cardId, action: actions[index])
     }
 }
 
@@ -217,6 +238,14 @@ private final class CaptureBarContentView: NSView {
     private let closeButton = captureBarButton("×", fill: nil, size: 15, color: 0x8c8c96)
     private let copyButton = captureBarButton("Copy", fill: 0x4f8cff, size: 12, color: 0xffffff)
     private let editButton = captureBarButton("Edit", fill: 0x26262e, size: 12, color: 0xf1f1f4)
+    private let formatControl = NSSegmentedControl(labels: ["PNG", "JPEG", "WebP", "AVIF", "HEIC"], trackingMode: .selectOne, target: nil, action: nil)
+    private let compressionControl = NSSegmentedControl(labels: ["Lossless", "Balanced", "Smallest"], trackingMode: .selectOne, target: nil, action: nil)
+    private let restoreButton = captureBarButton("Restore original", fill: nil, size: 11, color: 0x7fb0ff)
+    private let formatPick = CaptureBarSegmentPick(actions: ["convert:png", "convert:jpeg", "convert:webp", "convert:avif", "convert:heic"])
+    private let compressionPick = CaptureBarSegmentPick(actions: ["compression:lossless", "compression:balanced", "compression:smallest"])
+    private let pickRestore = CaptureBarPick(cardId: "", action: "restore")
+    /// The compression the person last chose; a new card starts with it. It is not stored on disk.
+    private var compressionChoice = "balanced"
     private let pickClose = CaptureBarPick(cardId: "", action: "dismiss")
     private let pickCopy = CaptureBarPick(cardId: "", action: "copy")
     private let pickEdit = CaptureBarPick(cardId: "", action: "edit")
@@ -280,6 +309,25 @@ private final class CaptureBarContentView: NSView {
         detail.addSubview(dimsLabel)
         detail.addSubview(copyButton)
         detail.addSubview(editButton)
+        detail.addSubview(formatControl)
+        detail.addSubview(compressionControl)
+        detail.addSubview(restoreButton)
+        formatControl.segmentStyle = .rounded
+        compressionControl.segmentStyle = .rounded
+        formatControl.controlSize = .small
+        compressionControl.controlSize = .small
+        formatControl.target = formatPick
+        formatControl.action = #selector(CaptureBarSegmentPick.chose(_:))
+        compressionControl.target = compressionPick
+        compressionControl.action = #selector(CaptureBarSegmentPick.chose(_:))
+        compressionPick.onChoose = { [weak self] index in
+            self?.compressionChoice = ["lossless", "balanced", "smallest"][index]
+        }
+        restoreButton.target = pickRestore
+        restoreButton.action = #selector(CaptureBarPick.runAction)
+        // The rows say what they change, so a VoiceOver user hears a format and a compression, not two bare segments.
+        formatControl.setAccessibilityLabel("Format")
+        compressionControl.setAccessibilityLabel("Compression")
         divider.wantsLayer = true
         divider.layer?.backgroundColor = captureBarColor(0xffffff, alpha: 0.1).cgColor
         detail.addSubview(divider)
@@ -303,29 +351,14 @@ private final class CaptureBarContentView: NSView {
         editButton.action = #selector(CaptureBarPick.runAction)
     }
 
+    /// One line on the card (approved 2026-12-05). The shortcuts still work; the right-click menu lists them all.
     private func captureBarLegend() -> NSAttributedString {
-        let items: [(key: String, label: String)] = [
-            ("⌘C", "Copy"), ("⌘S", "Save as"), ("⌘E", "Edit"), ("⌘K", "Crop"),
-            ("⌘A", "Aggressive"), ("⌘Z", "Restore"), ("Space", "Quick Look"), ("⌘⌫", "Dismiss"),
-        ]
-        let keyAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: captureBarColor(0xe3e3e8),
-        ]
-        let labelAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: captureBarColor(0xa3a3ad),
-        ]
-        let text = NSMutableAttributedString()
-        for (index, item) in items.enumerated() {
-            if index > 0 {
-                text.append(NSAttributedString(string: "   ", attributes: labelAttributes))
-            }
-            text.append(NSAttributedString(string: item.key + " ", attributes: keyAttributes))
-            text.append(NSAttributedString(string: item.label, attributes: labelAttributes))
-        }
-        return text
+        return NSAttributedString(
+            string: "⌘C copy · ⌘E edit · right-click for more",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: captureBarColor(0xa3a3ad)]
+        )
     }
+
 
     // MARK: Events
 
@@ -388,6 +421,7 @@ private final class CaptureBarContentView: NSView {
         nameLabel.stringValue = card.name
         badgeLabel.stringValue = card.format.uppercased()
         sizeLabel.attributedStringValue = detailSizeText(card)
+        applyControls(card)
         // A failed or "Already optimal" card says why on the hover card too.
         if let message = card.message, !message.isEmpty, card.state == "failed" || card.state == "optimal" {
             dimsLabel.stringValue = card.dims.isEmpty ? message : message + " · " + card.dims
@@ -430,6 +464,27 @@ private final class CaptureBarContentView: NSView {
             self.copyFeedback = nil
             self.applyCopyFeedback(relayout: true)
         }
+    }
+
+    /// Shows the card's current format and compression on the two rows. Busy cards lock both rows, and Lossless is
+    /// offered only for formats that can be re-encoded exactly.
+    private func applyControls(_ card: CaptureBarCard) {
+        let formats = ["png", "jpeg", "webp", "avif", "heic"]
+        formatPick.cardId = card.id
+        compressionPick.cardId = card.id
+        pickRestore.cardId = card.id
+        formatControl.selectedSegment = formats.firstIndex(of: card.currentFormat.lowercased()) ?? -1
+        let compressions = ["lossless", "balanced", "smallest"]
+        compressionControl.selectedSegment = compressions.firstIndex(of: compressionChoice) ?? 1
+        compressionControl.setEnabled(card.losslessAvailable, forSegment: 0)
+        if !card.losslessAvailable && compressionChoice == "lossless" {
+            compressionControl.selectedSegment = 1
+        }
+        let busy = card.state == "compressing"
+        formatControl.isEnabled = !busy
+        compressionControl.isEnabled = !busy
+        restoreButton.isHidden = card.originalPath == nil
+        restoreButton.isEnabled = !busy
     }
 
     private func applyCopyFeedback(relayout: Bool) {
@@ -568,11 +623,14 @@ private final class CaptureBarContentView: NSView {
         let badgeWidth = badgeLabel.frame.width + 8
         place(badgeLabel, x: 10, top: 188, width: badgeWidth, height: 14)
         place(sizeLabel, x: 10 + badgeWidth + 6, top: 188, width: 280 - badgeWidth - 6, height: 14)
-        place(dimsLabel, x: 10, top: 204, width: 280, height: 14)
-        place(copyButton, x: 10, top: 224, width: 136, height: 26)
-        place(editButton, x: 154, top: 224, width: 136, height: 26)
-        place(divider, x: 10, top: 258, width: 280, height: 1)
-        place(legendLabel, x: 10, top: 266, width: 280, height: 34)
+        place(dimsLabel, x: 10, top: 204, width: 176, height: 14)
+        place(restoreButton, x: 190, top: 202, width: 100, height: 18)
+        place(formatControl, x: 10, top: 224, width: 280, height: 22)
+        place(compressionControl, x: 10, top: 252, width: 280, height: 22)
+        place(copyButton, x: 10, top: 282, width: 136, height: 26)
+        place(editButton, x: 154, top: 282, width: 136, height: 26)
+        place(divider, x: 10, top: 318, width: 280, height: 1)
+        place(legendLabel, x: 10, top: 324, width: 280, height: 14)
     }
 }
 

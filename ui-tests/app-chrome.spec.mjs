@@ -93,7 +93,7 @@ test('the ? menu lists the tour, shortcuts, report a problem, appearance, versio
   await page.keyboard.press('Escape');
   await expect(menu(page)).toBeHidden();
   await page.locator('#officekit-help-button').click();
-  await page.locator('#tool-gallery-status').click();
+  await page.locator('.ok-tools-sub').click();
   await expect(menu(page)).toBeHidden();
 });
 

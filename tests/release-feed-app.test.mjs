@@ -1,0 +1,109 @@
+// What's new in the app (approved 2026-12-05, item 6): the feed check, the version filter, the text-only renderer,
+// and the wiring on the main window and the Quick controls row.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+import { buildFeed } from '../scripts/release-notes.mjs';
+
+const source = fs.readFileSync('assets/officekit-release-feed.js', 'utf8');
+const index = fs.readFileSync('index.html', 'utf8');
+const quick = fs.readFileSync('quick-controls.html', 'utf8');
+const quickJs = fs.readFileSync('assets/quick-controls.js', 'utf8');
+const lib = fs.readFileSync('src-tauri/src/lib.rs', 'utf8');
+const gate = fs.readFileSync('src-tauri/src/license_gate.rs', 'utf8');
+const build = fs.readFileSync('scripts/build-ui-assets.mjs', 'utf8');
+
+function feedApi() {
+  const context = { window: {}, console };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  return context.window.OfficeKitReleaseFeed;
+}
+const feed = feedApi();
+const toPlain = value => JSON.parse(JSON.stringify(value));
+
+// A minimal DOM stand-in: createElement, append, replaceChildren, and the text it holds. No innerHTML anywhere.
+function fakeDocument() {
+  const make = tag => ({
+    tag, children: [], textContent: '', className: '',
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = [...nodes]; },
+  });
+  return { createElement: make };
+}
+
+test('a feed built by the publisher passes the app check, and a malformed one does not', () => {
+  const built = JSON.parse(JSON.stringify(buildFeed([
+    { version: '1.0.154', date: '2026-12-05', pullRequests: [{ title: 'feat: a', body: '## Release notes\n- New: One line' }] },
+  ])));
+  assert.equal(feed.isValidFeed(built), true);
+  assert.notEqual(feed.parseFeed(JSON.stringify(built)), null);
+  assert.equal(feed.parseFeed('not json'), null);
+  assert.equal(feed.parseFeed('{"schema":2,"versions":[]}'), null);
+  assert.equal(feed.parseFeed(`{"schema":1,"versions":[{"version":"1.0.1","date":"2026-12-05","new":["${'x'.repeat(201)}"],"improved":[],"fixed":[]}]}`), null);
+  assert.equal(feed.parseFeed('x'.repeat(256 * 1024 + 1)), null, 'an oversized feed is refused before parsing');
+});
+
+test('versions compare by number, so 1.0.10 is newer than 1.0.9', () => {
+  assert.ok(feed.compareVersions('1.0.10', '1.0.9') > 0);
+  assert.equal(feed.compareVersions('1.0.154', '1.0.154'), 0);
+  assert.ok(feed.compareVersions('1.0.153', '1.0.154') < 0);
+});
+
+test('only the versions newer than the installed one are shown, newest first', () => {
+  const sample = {
+    schema: 1,
+    versions: [
+      { version: '1.0.154', date: '2026-12-05', new: ['a'], improved: [], fixed: [] },
+      { version: '1.0.153', date: '2026-12-05', new: ['b'], improved: [], fixed: [] },
+      { version: '1.0.152', date: '2026-12-04', new: ['c'], improved: [], fixed: [] },
+    ],
+  };
+  assert.deepEqual(toPlain(feed.newerThan(sample, '1.0.152')).map(entry => entry.version), ['1.0.154', '1.0.153']);
+  assert.deepEqual(toPlain(feed.newerThan(sample, '1.0.154')), []);
+  assert.deepEqual(toPlain(feed.newerThan(sample, '')).map(entry => entry.version), ['1.0.154', '1.0.153', '1.0.152']);
+});
+
+test('feed text is written with text nodes only, so nothing from a release can become markup', () => {
+  const hostile = '<img src=x onerror=alert(1)>';
+  const entry = { version: '1.0.154', date: '2026-12-05', new: [hostile], improved: [], fixed: [] };
+  const container = fakeDocument().createElement('div');
+  const count = feed.renderEntries(container, [entry], fakeDocument());
+  assert.equal(count, 1);
+  // The block is heading, group label, then the list of lines.
+  const item = container.children[0].children[2].children[0];
+  assert.equal(item.tag, 'li');
+  assert.equal(item.textContent, hostile);
+  assert.equal(item.innerHTML, undefined);
+  assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML/, 'the feed module never writes markup');
+});
+
+test('the main window has a What\'s new list that loads the feed through Rust and checks it first', () => {
+  assert.match(index, /<div id="whatsnew-dialog"[^>]*role="dialog"/);
+  assert.match(index, /<div id="whatsnew-list"/);
+  assert.match(index, /data-officekit-click="openWhatsNew\(\)">What's new<\/button>/);
+  const body = index.slice(index.indexOf('async function openWhatsNew()'), index.indexOf('function closeWhatsNew'));
+  assert.match(body, /officekitUpdateInvoke\('release_feed_fetch'\)/);
+  assert.match(body, /OfficeKitReleaseFeed\?\.parseFeed\(text\)/);
+  assert.match(body, /newerThan\(feed, await officekitInstalledVersion\(\)\)/);
+  assert.match(index, /window\.__TAURI__\?\.event\?\.listen\?\.\('release-feed-open'/);
+});
+
+test('the Quick controls update row shows only when a newer release exists, and opens the main window\'s list', () => {
+  assert.match(quick, /<div id="quick-update-row" class="quick-update" hidden>/);
+  assert.match(quick, /<button type="button" id="quick-update-open" class="quick-link">What's new<\/button>/);
+  assert.match(quickJs, /row\.hidden = newer\.length === 0;/);
+  assert.match(quickJs, /OfficeKit \$\{newer\[0\]\.version\} is available/);
+  assert.match(quickJs, /invoke\('quick_controls_open_whats_new'\)/);
+});
+
+test('the native commands are registered and gated, and the feed host is the approved one', () => {
+  assert.match(lib, /fn release_feed_fetch\(\)/);
+  assert.match(lib, /fn app_version\(\)/);
+  assert.match(lib, /fn quick_controls_open_whats_new\(/);
+  assert.match(gate, /\("release_feed_fetch", Paid\)/);
+  assert.match(gate, /\("app_version", Exempt\)/);
+  assert.match(gate, /\("quick_controls_open_whats_new", Paid\)/);
+  assert.match(build, /officekit-release-feed\.js/);
+});

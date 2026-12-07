@@ -36,13 +36,42 @@
   ];
 
   // Tools switched on in step 3. Only the first three need a permission before they work.
+  // Approved 2026-12-05 (docs/ui-research/2026-12-05-tools-landing-and-workspaces.md): one list, click a shortcut to change it.
+  // Launcher and clipboard history are separate rows with their own key; the app keeps one switch for both
+  // (group 'desktop'). Window layouts show their key only; their modifier is changed in Settings.
   const TOOLS = [
-    // One switch in the app: the launcher, clipboard history and snippets share the desktop setting.
-    { id: 'desktop', label: 'Launcher, clipboard history and snippets', note: 'Find apps and tools · save what you copy · expand ;keywords', key: '⌃⌥Space · ⌘⌥V', needs: 'accessibility', on: true },
-    { id: 'windows', label: 'Window layouts', note: 'Halves, corners, maximize', key: '⌃⌥←', needs: 'accessibility', on: true },
-    { id: 'dictation', label: 'Speech to text shortcut', note: 'Hold a key to dictate anywhere', key: 'Left ⌥', needs: 'microphone', on: false },
-    { id: 'login', label: 'Open at login', note: 'So these are always ready', key: '', needs: null, on: true },
+    { id: 'desktop', label: 'Launcher', note: 'Find apps and tools', action: 'launcher.open', needs: 'accessibility', on: true, group: 'desktop' },
+    { id: 'clipboard', label: 'Clipboard history', note: 'Save what you copy · expand ;keywords', action: 'clipboard.history', needs: 'accessibility', on: true, group: 'desktop' },
+    { id: 'windows', label: 'Window layouts', note: 'Halves, corners, maximize', needs: 'accessibility', on: true },
+    { id: 'dictation', label: 'Speech to text', note: 'Hold to dictate', needs: 'microphone', on: false, dictation: true },
+    { id: 'login', label: 'Open OfficeKit at login', note: '', needs: null, on: true, checkbox: true },
   ];
+  const tool = id => TOOLS.find(entry => entry.id === id);
+
+  // The modifier keys the speech to text shortcut can hold. The browser can't see the Fn key, so Fn is set in Settings.
+  const DICTATION_MODIFIER_KEYS = Object.freeze({
+    AltLeft: 'left_option', AltRight: 'right_option', ControlLeft: 'left_control', ControlRight: 'right_control',
+    MetaLeft: 'left_command', MetaRight: 'right_command', ShiftLeft: 'left_shift', ShiftRight: 'right_shift',
+  });
+  const MODIFIER_KEYS = ['Meta', 'Control', 'Alt', 'Shift'];
+
+  // Turns one key press into the shortcut the native side stores ({keyCode, modifierMask}), the same shape
+  // the Settings recorder saves. Modifiers alone keep waiting; Escape cancels. `codes` maps key codes to macOS key codes.
+  function shortcutFromEvent(event, codes) {
+    if (event.code === 'Escape') return { cancel: true };
+    if (MODIFIER_KEYS.includes(event.key)) return { pending: true };
+    const keyCode = codes[event.code];
+    if (!Number.isInteger(keyCode)) return { error: 'That key is not supported. Try a letter, number or F-key.' };
+    const modifierMask = (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+    return { shortcut: { keyCode, modifierMask } };
+  }
+
+  // A held modifier key is the speech to text key; any other press keeps waiting, and Escape cancels.
+  function dictationKeyFromEvent(event) {
+    if (event.code === 'Escape') return { cancel: true };
+    const key = DICTATION_MODIFIER_KEYS[event.code];
+    return key ? { key } : { pending: true };
+  }
 
   // The same models as the Speech model card. Sizes are the download, not the disk use.
   const MODELS = [
@@ -57,7 +86,8 @@
   ];
   const DEFAULT_MODEL = 'parakeet_v3';
 
-  const state = { step: 0, modelChoice: DEFAULT_MODEL, access: {}, tools: {}, model: null, busy: false, timer: null, root: null, invoke: null };
+  // recording: the action whose key is being pressed; shortcutErrors: the last clash or failure per row.
+  const state = { step: 0, modelChoice: DEFAULT_MODEL, access: {}, tools: {}, model: null, busy: false, timer: null, root: null, invoke: null, recording: null, shortcutErrors: {} };
 
   const invoke = () => global.__TAURI__?.core?.invoke;
   const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -212,18 +242,18 @@
     const on = id => !!state.tools[id];
     const granted = id => state.access[id] === 'granted';
     // A tool whose permission was skipped stays off; its page offers the Allow button later.
-    const allowed = tool => on(tool.id) && (!tool.needs || granted(tool.needs));
+    const allowed = entry => on(entry.id) && (!entry.needs || granted(entry.needs));
     try {
       const status = await invoke()('global_desktop_status');
       const settings = {
         ...status.settings,
-        enabled: allowed(TOOLS[0]),
-        windowsEnabled: allowed(TOOLS[1]),
+        enabled: allowed(tool('desktop')),
+        windowsEnabled: allowed(tool('windows')),
         openAtLogin: on('login'),
       };
       await invoke()('global_desktop_configure', { settings });
     } catch (_) {}
-    await setDictationShortcut(allowed(TOOLS[2]));
+    await setDictationShortcut(allowed(tool('dictation')));
   }
 
   // Same calls the Speech to text page makes, plus its saved "restore on launch" flag.
@@ -264,8 +294,8 @@
       settings,
       hotkeyState: hotkey?.state || 'disabled',
       pending: !hotkeyOn && dictationWished(),
-      on: { desktop: !!settings?.enabled, windows: !!settings?.windowsEnabled, login: !!settings?.openAtLogin, dictation: hotkeyOn || dictationWished() },
-      keys: { desktop: keysOf(['launcher.open', 'clipboard.history']), windows: keysOf(['window.left-half']), dictation: hotkeyLabel },
+      on: { desktop: !!settings?.enabled, clipboard: !!settings?.enabled, windows: !!settings?.windowsEnabled, login: !!settings?.openAtLogin, dictation: hotkeyOn || dictationWished() },
+      keys: { desktop: keysOf(['launcher.open']), clipboard: keysOf(['clipboard.history']), windows: keysOf(['window.left-half']), dictation: hotkeyLabel },
     };
   }
 
@@ -335,19 +365,37 @@
       <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="next">Skip for now</button><button type="button" class="btn btn-primary" data-setup="next">Continue</button></div>`;
   }
 
-  function toolRow(tool) {
-    const missing = tool.needs && state.access[tool.needs] !== 'granted';
-    const note = missing ? `Needs ${permissionById(tool.needs).label} · allow it in the previous step` : tool.note;
-    const checked = !!state.tools[tool.id] && !missing;
-    return `<label class="ok-setup-row"><span class="ok-setup-copy"><strong>${tool.label}</strong><small class="${missing ? 'warn' : ''}">${escapeText(note)}</small></span>${state.keys?.[tool.id] ? `<span class="ok-setup-key">${escapeText(state.keys[tool.id])}</span>` : ''}<input class="toggle" type="checkbox" data-tool="${tool.id}" aria-label="${escapeText(tool.label)}"${checked ? ' checked' : ''}${missing ? ' disabled' : ''}></label>`;
+  // The key chip is a button that records a new key when clicked; a row without an action shows its key only.
+  function keyChip(entry) {
+    if (entry.dictation) {
+      const recording = state.recording === 'dictation';
+      const label = recording ? 'Press a modifier key… (Esc to cancel)' : (state.keys?.dictation || 'Set key');
+      return `<button type="button" class="ok-setup-key${recording ? ' is-recording' : ''}" data-record="dictation" aria-label="Change the speech to text key">${escapeText(label)}</button>`;
+    }
+    if (!entry.action) return state.keys?.[entry.id] ? `<span class="ok-setup-key">${escapeText(state.keys[entry.id])}</span>` : '';
+    const recording = state.recording === entry.action;
+    const label = recording ? 'Press keys… (Esc to cancel)' : (state.keys?.[entry.id] || 'Set key');
+    return `<button type="button" class="ok-setup-key${recording ? ' is-recording' : ''}" data-record="${escapeText(entry.action)}" aria-label="Change the ${escapeText(entry.label)} shortcut">${escapeText(label)}</button>`;
+  }
+
+  function toolRow(entry) {
+    if (entry.checkbox) {
+      return `<label class="ok-setup-login"><input class="checkbox" type="checkbox" data-tool="${entry.id}"${state.tools[entry.id] ? ' checked' : ''}> ${escapeText(entry.label)}</label>`;
+    }
+    const missing = entry.needs && state.access[entry.needs] !== 'granted';
+    const note = missing ? `Needs ${permissionById(entry.needs).label} · allow it in the previous step` : entry.note;
+    const checked = !!state.tools[entry.id] && !missing;
+    const error = state.shortcutErrors[entry.id];
+    return `<div class="ok-setup-rowwrap"><div class="ok-setup-row"><span class="ok-setup-copy"><strong>${escapeText(entry.label)}</strong><small class="${missing ? 'warn' : ''}">${escapeText(note)}</small></span>${keyChip(entry)}<input class="toggle" type="checkbox" data-tool="${entry.id}" aria-label="${escapeText(entry.label)}"${checked ? ' checked' : ''}${missing ? ' disabled' : ''}></div>${error ? `<p class="ok-setup-error" role="alert">${escapeText(error)}</p>` : ''}</div>`;
   }
 
   function renderTools() {
     return `
       ${stepsBar()}
       <h2 id="ok-setup-title">Choose what runs in the background</h2>
-      <p>These work in every app. You can change them any time in Settings.</p>
-      ${TOOLS.map(toolRow).join('')}
+      <p>These work in every app. Click a shortcut to change it, here or later in Settings.</p>
+      <div class="ok-setup-list">${TOOLS.filter(entry => !entry.checkbox).map(toolRow).join('')}</div>
+      ${TOOLS.filter(entry => entry.checkbox).map(toolRow).join('')}
       <div class="ok-setup-actions"><button type="button" class="btn btn-primary" data-setup="apply">Continue</button></div>`;
   }
 
@@ -376,7 +424,7 @@
   // A selector for the focused control, built from the data attributes the dialog gives its controls.
   function focusSelector(element, dialog) {
     if (!element || element === global.document.body || !dialog.contains(element)) return null;
-    for (const name of ['data-setup', 'data-tool', 'data-model']) {
+    for (const name of ['data-setup', 'data-tool', 'data-model', 'data-record']) {
       const value = element.getAttribute?.(name);
       if (value === null || value === undefined) continue;
       const permission = element.getAttribute('data-permission');
@@ -404,10 +452,85 @@
   }
 
   function onKey(event) {
+    // While a key is being recorded, Escape cancels the recording (onRecordKey) instead of closing the dialog.
+    if (state.recording) return;
     if (event.key === 'Escape') { markDone(); close(); }
   }
 
+  // Starts recording a new key for a shortcut row. The next key press is saved; Escape cancels.
+  function beginRecording(action) {
+    state.recording = action;
+    for (const id of Object.keys(state.shortcutErrors)) state.shortcutErrors[id] = '';
+    global.document.addEventListener('keydown', onRecordKey, true);
+    render();
+    return true;
+  }
+
+  function endRecording() {
+    state.recording = null;
+    global.document.removeEventListener('keydown', onRecordKey, true);
+    render();
+  }
+
+  function setRowError(action, message) {
+    const entry = TOOLS.find(item => item.action === action || (action === 'dictation' && item.dictation));
+    if (entry) state.shortcutErrors[entry.id] = message || '';
+  }
+
+  async function refreshKeys() {
+    const actual = await readTools();
+    state.keys = actual.keys;
+    state.settings = actual.settings;
+  }
+
+  async function saveShortcut(action, shortcut) {
+    endRecording();
+    try {
+      const status = await invoke()('global_desktop_status');
+      const settings = { ...status.settings, shortcuts: { ...status.settings.shortcuts, [action]: shortcut } };
+      await invoke()('global_desktop_configure', { settings });
+      setRowError(action, '');
+      await refreshKeys();
+    } catch (error) {
+      // A clash comes back from the native side as a sentence ("Spotlight uses ⌘Space…"); it is shown under the row.
+      setRowError(action, typeof error === 'string' && error ? error : 'That shortcut could not be saved. Nothing was changed.');
+    }
+    render();
+  }
+
+  async function recordDictation(event) {
+    const result = dictationKeyFromEvent(event);
+    if (result.pending) return;
+    endRecording();
+    if (result.cancel) return;
+    try {
+      await invoke()('dictation_hotkey_configure', { key: result.key });
+      setRowError('dictation', '');
+      await refreshKeys();
+    } catch (error) {
+      setRowError('dictation', typeof error === 'string' && error ? error : 'That key could not be set. Nothing was changed.');
+    }
+    render();
+  }
+
+  // Captures the key press for the row being recorded. Modifiers alone keep waiting.
+  async function onRecordKey(event) {
+    const action = state.recording;
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action === 'dictation') { await recordDictation(event); return; }
+    const codes = typeof macDictationKeyCodes === 'undefined' ? {} : macDictationKeyCodes;
+    const result = shortcutFromEvent(event, codes);
+    if (result.pending) return;
+    if (result.cancel) { endRecording(); return; }
+    if (result.error) { setRowError(action, result.error); endRecording(); return; }
+    await saveShortcut(action, result.shortcut);
+  }
+
   async function onClick(event) {
+    const record = event.target.closest('[data-record]');
+    if (record) { event.preventDefault(); beginRecording(record.dataset.record); return; }
     const target = event.target.closest('[data-setup]');
     if (!target) return;
     event.preventDefault();
@@ -430,7 +553,15 @@
 
   function onChange(event) {
     const input = event.target.closest('[data-tool]');
-    if (input) state.tools[input.dataset.tool] = input.checked;
+    if (input) {
+      const entry = tool(input.dataset.tool);
+      // Launcher and clipboard history share one switch in the app, so both rows move together.
+      if (entry?.group) {
+        for (const other of TOOLS) if (other.group === entry.group) state.tools[other.id] = input.checked;
+        render();
+      }
+      state.tools[input.dataset.tool] = input.checked;
+    }
     const model = event.target.closest('[data-model]');
     if (model && MODELS.some(entry => entry.id === model.dataset.model)) {
       state.modelChoice = model.dataset.model;
@@ -519,6 +650,9 @@
     readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
+    // Shortcut recording (item 4): exported for the tests; the dialog drives these through clicks and key presses.
+    beginRecording, recordKey: onRecordKey, shortcutFromEvent, dictationKeyFromEvent,
+    recording: () => state.recording, shortcutErrors: () => ({ ...state.shortcutErrors }),
   };
   global.openFirstRunSetup = () => open();
   if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', start);

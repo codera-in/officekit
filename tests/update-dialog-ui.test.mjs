@@ -190,12 +190,13 @@ test('a download that cannot start shows the reason and Try again', async () => 
   assert.deepEqual(app.labels(), ['Close', 'Try again']);
 });
 
-test('a finished download offers Open installer and a Show in Finder link, never a path', async () => {
+test('a finished download offers Install and restart and a Show in Finder link, never a path', async () => {
   const ready = { state: 'ready', version: '1.0.124', file_name: 'OfficeKit_1.0.124_aarch64.dmg' };
   const app = load({ invoke: () => ready, fetchResult: answer(AVAILABLE) });
   await app.context.checkAppUpdates(true);
   assert.equal(app.title(), 'OfficeKit 1.0.124 is ready to install');
-  assert.deepEqual(app.labels(), ['Close', 'Open installer']);
+  // Install and restart (approved 2026-12-05, item 5); the installer stays one click away through Show in Finder.
+  assert.deepEqual(app.labels(), ['Later', 'Install and restart']);
   assert.equal(app.link().text, 'Show in Finder');
   assert.equal(app.link().getAttribute('data-officekit-click'), 'openUpdateInstaller(true)');
   assert.doesNotMatch(app.body.textContent, /\/Users\//);

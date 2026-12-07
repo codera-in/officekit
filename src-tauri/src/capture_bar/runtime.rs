@@ -1519,19 +1519,19 @@ mod tests {
             ..Default::default()
         }));
         assert!(!changed(CaptureBarSettingsUpdate {
-            close_after_seconds: Some(10),
+            close_after_seconds: Some(120),
             ..Default::default()
         }));
         let (next, _) = next_settings(
             &current,
             CaptureBarSettingsUpdate {
-                close_after_seconds: Some(10),
+                close_after_seconds: Some(120),
                 ..Default::default()
             },
             |_| Ok(()),
         )
         .unwrap();
-        assert_eq!(next.close_after_seconds, 10);
+        assert_eq!(next.close_after_seconds, 120);
     }
 
     #[test]

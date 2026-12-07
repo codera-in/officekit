@@ -8,7 +8,7 @@ const SETTINGS = {
   enabled: true,
   sources: { shortcut: true, folder: true, clipboard: false },
   autoAction: { kind: 'convert', format: 'webp' },
-  closeAfterSeconds: 6,
+  closeAfterSeconds: 30,
   keepOriginalsDays: 7,
   corner: 'bottom-right',
   trimCopiedText: false,
@@ -116,7 +116,7 @@ test('the Capture bar section renders its nine rows with the saved values', asyn
   await expect(section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' })).not.toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).toHaveCount(0);
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue('convert:webp');
-  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('6');
+  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('30');
   await expect(section(page).getByRole('combobox', { name: 'Keep originals' })).toHaveValue('7');
   await expect(section(page).getByRole('button', { name: 'Bottom right' })).toHaveAttribute('aria-pressed', 'true');
   await expect(section(page).getByRole('button', { name: 'Top left' })).toHaveAttribute('aria-pressed', 'false');
@@ -278,9 +278,9 @@ test('auto-compress saves off', async ({ page }) => {
 test('choosing a close delay saves closeAfterSeconds', async ({ page }) => {
   await mockTauri(page);
   await openSettings(page);
-  await section(page).getByRole('combobox', { name: 'Close the preview after' }).selectOption({ label: '3 seconds' });
-  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('3');
-  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 3 } }]);
+  await section(page).getByRole('combobox', { name: 'Close the preview after' }).selectOption({ label: '1 minute' });
+  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('60');
+  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 60 } }]);
 });
 
 test('choosing Never until dismissed saves closeAfterSeconds 0', async ({ page }) => {

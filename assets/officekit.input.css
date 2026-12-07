@@ -1417,7 +1417,41 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 .ok-tools-section-title { margin: 0; color: var(--ok-muted); font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 .ok-tools-section-note { font-weight: 500; letter-spacing: 0; text-transform: none; }
 .ok-tools-empty { margin: 0; padding: 4px 0; color: var(--ok-muted); font-size: var(--ok-text-sm); }
-.ok-tool-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
+.ok-tool-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* Tools page, approved mock tools-landing-finish (2026-12-05): one row of chips that scrolls sideways, and the
+   tool sections as panels. Recent and Favorites share the same card style. */
+#tool-gallery-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+#tool-gallery-chips::-webkit-scrollbar { display: none; }
+#tool-gallery-chips .ok-chip { flex: none; }
+.ok-app:has(#tab-tools:not(.hidden)) { background: var(--ok-bg); background-attachment: scroll; }
+.ok-tools-sub { margin: 0; color: var(--ok-muted); font-size: var(--ok-text-sm); }
+.ok-tools-head .ok-tools-sub { margin-right: auto; }
+.ok-tools-groups > .ok-tools-section { padding: 12px 14px; border: 1px solid var(--ok-line); border-radius: 14px; background: var(--ok-surface); }
+.ok-tools-welcome { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 20px; align-items: center; padding: 20px 22px; border: 1px solid var(--ok-line); border-radius: 16px; background: var(--ok-surface); }
+.ok-tools-welcome[hidden] { display: none; }
+.ok-tools-welcome h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; color: var(--ok-text); }
+.ok-tools-welcome p { margin: 0; color: var(--ok-muted); font-size: var(--ok-text-sm); line-height: 1.55; }
+.ok-tools-welcome__hint { margin-top: 10px !important; font-size: var(--ok-text-xs) !important; }
+.ok-tool-tiles--suggested { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* At a glance (approved 2026-12-05): four live tiles; each tile opens its tool. */
+.ok-glance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ok-glance[hidden] { display: none; }
+.ok-app .ok-glance__tile { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--ok-line); border-radius: 14px; background: var(--ok-surface); color: var(--ok-text); text-align: left; cursor: pointer; }
+.ok-app .ok-glance__tile:hover, .ok-app .ok-glance__tile:focus-visible { border-color: var(--ok-control-line); background: var(--ok-accent-wash); }
+.ok-glance__head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--ok-text-xs); font-weight: 600; color: var(--ok-muted); }
+.ok-glance__icon { font-size: 11px; }
+.ok-glance__go { margin-left: auto; font-size: 10px; opacity: .6; }
+.ok-glance__value { font-size: 22px; font-weight: 750; letter-spacing: -.01em; white-space: nowrap; }
+.ok-glance__value small { font-size: 13px; font-weight: 500; color: var(--ok-muted); }
+.ok-glance__meter { display: block; height: 6px; border-radius: 99px; background: var(--ok-line); overflow: hidden; }
+.ok-glance__meter i { display: block; height: 100%; border-radius: 99px; background: var(--ok-accent); }
+.ok-glance__sub { overflow: hidden; color: var(--ok-muted); font-size: var(--ok-text-xs); text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .ok-glance { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ok-tools-end { margin: 4px 0 8px; text-align: center; color: var(--ok-muted); font-size: var(--ok-text-sm); }
+.ok-tool-tile__grip { display: grid; place-items: center; width: 20px; height: 28px; flex: none; color: var(--ok-muted); opacity: .5; cursor: grab; font-size: 11px; }
+.ok-tool-tile[data-favorite-draggable]:hover .ok-tool-tile__grip { opacity: 1; }
+@media (max-width: 1100px) { .ok-tool-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .ok-tools-welcome { grid-template-columns: minmax(0, 1fr); } .ok-tool-tiles--suggested { grid-template-columns: minmax(0, 1fr); } }
 .ok-tool-tiles--recent { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .ok-tool-tiles--list { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1100px) { .ok-tool-tiles--recent { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

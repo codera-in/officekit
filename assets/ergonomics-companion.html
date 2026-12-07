@@ -11,23 +11,34 @@
 <body class="ergonomics-overlay">
   <main id="ergonomics-companion" class="ergonomics-companion" data-corner="bottom-right" hidden>
     <section class="card card-border ergonomics-bubble" aria-labelledby="companion-title">
-      <h1 id="companion-title">A little moment for you</h1>
-      <p id="companion-copy"></p>
-      <p id="companion-cue" class="ergonomics-cue" hidden></p>
-      <p id="companion-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
-      <div id="companion-dots" class="ergonomics-dots" aria-hidden="true" hidden></div>
-      <p id="companion-countdown" aria-live="off"></p>
-      <div class="ergonomics-actions">
-        <button type="button" class="btn" id="companion-primary">Done</button>
-        <button type="button" class="btn" id="companion-coach" hidden>Coach me</button>
-        <button type="button" class="btn btn-ghost" id="companion-snooze">Snooze</button>
-        <button type="button" class="btn btn-ghost" id="companion-replay" hidden>Replay</button>
+      <!-- Drag anywhere: the grab bar moves the card, and where it is left is remembered (approved 2026-12-05). -->
+      <span class="ergonomics-grip" data-tauri-drag-region title="Drag to move" aria-hidden="true"></span>
+      <div class="ergonomics-card">
+        <canvas id="companion-character" class="ergonomics-mascot" width="400" height="400" role="img" aria-label="Friendly reminder companion"></canvas>
+        <div class="ergonomics-text">
+          <h1 id="companion-title">A little moment for you</h1>
+          <p id="companion-copy"></p>
+          <p id="companion-cue" class="ergonomics-cue" hidden></p>
+          <p id="companion-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+          <div id="companion-dots" class="ergonomics-dots" aria-hidden="true" hidden></div>
+          <p id="companion-countdown" aria-live="off"></p>
+          <div class="ergonomics-actions">
+            <button type="button" class="btn btn-primary" id="companion-primary">Done</button>
+            <button type="button" class="btn" id="companion-coach" hidden>Coach me</button>
+            <button type="button" class="btn btn-ghost" id="companion-snooze">Snooze</button>
+            <!-- "Not now" / "Hide this meeting" is a quiet text link beside the buttons (approved mock). -->
+            <button type="button" class="ergonomics-link" id="companion-later" hidden>Not now</button>
+            <!-- ⋯ is a row action, like ✕: it is not one of the card's counted buttons. -->
+            <button type="button" class="ergonomics-more ergonomics-row-action" id="companion-more" aria-haspopup="menu" aria-expanded="false" aria-label="More options">&#8943;</button>
+          </div>
+          <div id="companion-menu" class="ergonomics-menu" role="menu" hidden>
+            <button type="button" role="menuitem" id="companion-replay" hidden>Replay</button>
+            <button type="button" role="menuitem" id="companion-pause">Pause all · 1 hour</button>
+          </div>
+          <p id="companion-feedback" role="status" aria-live="polite"></p>
+        </div>
       </div>
-      <button type="button" class="ergonomics-link" id="companion-later" hidden>Not now</button>
-      <button type="button" class="ergonomics-link" id="companion-pause">Pause all · 1 hour</button>
-      <p id="companion-feedback" role="status" aria-live="polite"></p>
     </section>
-    <canvas id="companion-character" width="400" height="400" role="img" aria-label="Friendly reminder companion"></canvas>
   </main>
   <!-- Outside the fading bubble so the close button stays fully visible while a reminder fades in. -->
   <button type="button" class="ergonomics-close" id="companion-close" aria-label="Close reminder" title="Close (Esc)" hidden>✕</button>

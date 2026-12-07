@@ -13,7 +13,7 @@ const SETTINGS = {
   enabled: true,
   sources: { shortcut: true, folder: true, clipboard: false },
   autoAction: { kind: 'compress' },
-  closeAfterSeconds: 6,
+  closeAfterSeconds: 30,
   keepOriginalsDays: 7,
   corner: 'bottom-right',
   trimCopiedText: false,
@@ -99,8 +99,8 @@ test('the Close after menu is solid in light, picks with the mouse and saves thr
   await expect(menu(page)).toBeVisible();
   await expect(select).toHaveAttribute('aria-expanded', 'true');
   await expect(listbox(page)).toHaveAttribute('aria-label', 'Close the preview after');
-  await expect(listbox(page).getByRole('option')).toHaveText(['✓6 seconds', '3 seconds', '10 seconds', 'Never — until dismissed']);
-  await expect(listbox(page).getByRole('option', { name: '6 seconds' })).toHaveAttribute('aria-selected', 'true');
+  await expect(listbox(page).getByRole('option')).toHaveText(['✓30 seconds', '1 minute', '2 minutes', '5 minutes', 'Never — until dismissed']);
+  await expect(listbox(page).getByRole('option', { name: '30 seconds' })).toHaveAttribute('aria-selected', 'true');
   const { alpha, listAlpha } = await backgroundAlpha(page);
   expect(alpha).toBe(1);
   expect(listAlpha).toBe(1);
@@ -115,13 +115,13 @@ test('the Close after menu is solid in light, picks with the mouse and saves thr
   const pane = page.locator('[data-settings-pane="screenshots"]');
   expect(await pane.locator('.btn:visible:not(.ok-row-action):not(.ok-text-link):not(.ok-segment)').count()).toBeLessThanOrEqual(BUTTON_LIMIT);
   expect(await menu(page).locator('button').count()).toBe(0);
-  await listbox(page).getByRole('option', { name: '6 seconds' }).hover();
+  await listbox(page).getByRole('option', { name: '30 seconds' }).hover();
   await shot(page, 'close-after-light');
-  await listbox(page).getByRole('option', { name: '10 seconds' }).click();
+  await listbox(page).getByRole('option', { name: '2 minutes' }).click();
   await expect(menu(page)).toHaveCount(0);
-  await expect(select).toHaveValue('10');
+  await expect(select).toHaveValue('120');
   await expect(select).toBeFocused();
-  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 10 } }]);
+  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 120 } }]);
 });
 
 test('the menu is solid in dark too, with an opaque surface', async ({ page }) => {
@@ -133,7 +133,7 @@ test('the menu is solid in dark too, with an opaque surface', async ({ page }) =
   expect(alpha).toBe(1);
   expect(listAlpha).toBe(1);
   expect(color).not.toBe('rgb(255, 255, 255)');
-  await listbox(page).getByRole('option', { name: '6 seconds' }).hover();
+  await listbox(page).getByRole('option', { name: '30 seconds' }).hover();
   await shot(page, 'close-after-dark');
   await page.keyboard.press('Escape');
   await expect(menu(page)).toHaveCount(0);
@@ -145,20 +145,20 @@ test('keyboard path: open, move, type-ahead, pick with Return, Esc restores focu
   await page.keyboard.press('ArrowDown');
   await expect(menu(page)).toBeVisible();
   const active = () => page.evaluate(() => window.OfficeKitSelect._activeOption()?.label);
-  expect(await active()).toBe('6 seconds');
+  expect(await active()).toBe('30 seconds');
   await expect(select).toHaveAttribute('aria-activedescendant', /ok-select-\d+-o0/);
   await page.keyboard.press('ArrowDown');
-  expect(await active()).toBe('3 seconds');
+  expect(await active()).toBe('1 minute');
   await page.keyboard.press('End');
   expect(await active()).toBe('Never — until dismissed');
   await page.keyboard.press('Home');
-  expect(await active()).toBe('6 seconds');
+  expect(await active()).toBe('30 seconds');
   await page.keyboard.press('1');
-  expect(await active()).toBe('10 seconds');
+  expect(await active()).toBe('1 minute');
   await page.keyboard.press('Escape');
   await expect(menu(page)).toHaveCount(0);
   await expect(select).toBeFocused();
-  await expect(select).toHaveValue('6');
+  await expect(select).toHaveValue('30');
   expect(await saveCalls(page)).toEqual([]);
   // Space opens, arrow moves, Return picks and fires the real change event.
   await page.keyboard.press(' ');
@@ -166,8 +166,8 @@ test('keyboard path: open, move, type-ahead, pick with Return, Esc restores focu
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(menu(page)).toHaveCount(0);
-  await expect(select).toHaveValue('3');
-  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 3 } }]);
+  await expect(select).toHaveValue('60');
+  expect(await saveCalls(page)).toEqual([{ update: { closeAfterSeconds: 60 } }]);
 });
 
 test('closes on outside click and on scroll; selectOption on the real select keeps working', async ({ page }) => {

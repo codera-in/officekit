@@ -74,6 +74,41 @@ pub struct Event {
     pub title: String,
     pub calendar_title: String,
     pub start: u64,
+    /// When the meeting ends, in seconds since 1970, when the calendar gives one.
+    #[serde(default)]
+    pub end: Option<u64>,
+    /// The meeting's video link (Join), only when it is on an approved meeting host. See `meeting_link_allowed`.
+    #[serde(default)]
+    pub video_url: Option<String>,
+}
+
+/// Hosts a Join button may open. Anything else is refused, so a calendar entry cannot send the person anywhere else.
+const MEETING_HOSTS: [&str; 6] = [
+    "zoom.us",
+    "meet.google.com",
+    "teams.microsoft.com",
+    "teams.live.com",
+    "webex.com",
+    "whereby.com",
+];
+
+/// A video link OfficeKit will open: https, no credentials, no port, and a host from the approved list or one of its
+/// subdomains.
+pub fn meeting_link_allowed(url: &str) -> bool {
+    if url.len() > 2048 || url.bytes().any(|byte| byte.is_ascii_control() || byte == b' ') {
+        return false;
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || authority.contains(':') {
+        return false;
+    }
+    let host = authority.to_ascii_lowercase();
+    MEETING_HOSTS
+        .iter()
+        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -216,6 +251,8 @@ impl CalendarCore {
                     calendar_title: "Sample calendar".into(),
                     // Preview runs all three animation phases within 20 seconds.
                     start: self.preview_until.unwrap() - 8,
+                    end: None,
+                    video_url: Some("https://zoom.us/j/preview".into()),
                 }),
             };
         }
@@ -347,6 +384,8 @@ mod tests {
             title: "Meeting".into(),
             calendar_title: "Work".into(),
             start,
+            end: None,
+            video_url: None,
         }
     }
     fn ready(events: Vec<Event>) -> CalendarCore {
@@ -503,5 +542,27 @@ mod tests {
         invalid.events.push(event("a", 1100));
         c.replace(invalid, 1000);
         assert!(c.snapshot(&s, 1000).selected_event.is_none());
+    }
+
+    #[test]
+    fn join_opens_only_approved_meeting_hosts_over_https() {
+        assert!(meeting_link_allowed("https://zoom.us/j/123456789"));
+        assert!(meeting_link_allowed("https://us02web.zoom.us/j/1?pwd=x"));
+        assert!(meeting_link_allowed("https://meet.google.com/abc-defg-hij"));
+        assert!(meeting_link_allowed("https://teams.microsoft.com/l/meetup-join/x"));
+        assert!(meeting_link_allowed("https://ZOOM.US/j/1"));
+    }
+
+    #[test]
+    fn join_refuses_other_hosts_schemes_and_tricks() {
+        assert!(!meeting_link_allowed("http://zoom.us/j/1"), "plain http");
+        assert!(!meeting_link_allowed("https://zoom.us.evil.example/j/1"), "lookalike host");
+        assert!(!meeting_link_allowed("https://evilzoom.us/j/1"), "suffix without a dot");
+        assert!(!meeting_link_allowed("https://user@zoom.us/j/1"), "credentials");
+        assert!(!meeting_link_allowed("https://zoom.us:8443/j/1"), "explicit port");
+        assert!(!meeting_link_allowed("javascript:alert(1)"));
+        assert!(!meeting_link_allowed("https://example.com/zoom.us"));
+        assert!(!meeting_link_allowed("https://zoom.us/j/1\nhttps://evil.example"), "line break");
+        assert!(!meeting_link_allowed(""));
     }
 }

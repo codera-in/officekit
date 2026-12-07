@@ -12,7 +12,8 @@
   const SAVE_FALLBACK = 'That change could not be saved. Nothing was changed.';
 
   const CONVERT_FORMATS = [['jpeg', 'JPEG'], ['webp', 'WebP'], ['avif', 'AVIF'], ['heic', 'HEIC']];
-  const CLOSE_OPTIONS = [[6, '6 seconds'], [3, '3 seconds'], [10, '10 seconds'], [0, 'Never — until dismissed']];
+  // Seconds a ready preview stays open (approved 2026-12-05): 3, 6 and 10 seconds were too short to read.
+  const CLOSE_OPTIONS = [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [0, 'Never — until dismissed']];
   const KEEP_OPTIONS = [[7, '7 days'], [1, '1 day'], [30, '30 days']];
   const CORNERS = [['top-left', '↖', 'Top left'], ['top-right', '↗', 'Top right'], ['bottom-left', '↙', 'Bottom left'], ['bottom-right', '↘', 'Bottom right']];
 

@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OfficeKit - The Private All-in-One Office & Financial Toolkit</title>
     <script src="./assets/officekit-outcome.js"></script>
+    <script src="./assets/officekit-tools-glance.js"></script>
+    <script src="./assets/officekit-release-feed.js"></script>
     <script src="./assets/officekit-formatters.js"></script>
     <script>
         (() => {
@@ -1049,7 +1051,7 @@
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
           <span class="ok-update-banner__icon" aria-hidden="true"><i class="fa-solid fa-arrow-up"></i></span>
-          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" class="ok-text-link" data-officekit-click="openUpdateFromBanner()">What's new</button></p>
+          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" class="ok-text-link" data-officekit-click="openWhatsNew()">What's new</button></p>
           <button type="button" id="update-banner-open" class="btn btn-primary btn-sm" data-officekit-click="openUpdateFromBanner()">Update…</button>
           <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
@@ -1577,25 +1579,36 @@
         <!-- One Tools page (item 15): Recent, Favorites and every tool as a compact row, by category. It replaces Home, All Tools, Favorites and Recent tools. -->
         <section id="tab-tools" class="space-y-5" aria-labelledby="tools-heading">
           <div class="ok-tools-head">
-            <h1 id="tools-heading">Tools</h1>
-            <p id="tool-gallery-status" role="status" class="ok-tools-count">Loading tools…</p>
+            <h1 id="tools-heading" class="ok-visually-hidden">Tools</h1>
+            <p class="ok-tools-sub">Everything runs on this Mac</p>
+            <p id="tool-gallery-status" role="status" class="ok-visually-hidden">Loading tools…</p>
             <div class="ok-segmented ok-tools-view" role="group" aria-label="Tool layout">
               <button type="button" data-gallery-view="gallery" data-officekit-click="setToolGalleryView('gallery')" class="ok-segment" aria-pressed="true">Grid</button>
               <button type="button" data-gallery-view="list" data-officekit-click="setToolGalleryView('list')" class="ok-segment" aria-pressed="false">List</button>
             </div>
           </div>
+          <div id="tools-glance" class="ok-glance" role="group" aria-label="At a glance" hidden></div>
           <div id="tool-gallery-chips" class="ok-chips" role="group" aria-label="Filter tools by category"></div>
           <label class="ok-visually-hidden" for="tool-gallery-search">Filter tools<input id="tool-gallery-search" class="w-full" autocomplete="off"></label>
 
+          <section id="tools-welcome" class="ok-tools-welcome" aria-labelledby="tools-welcome-heading" hidden>
+            <div>
+              <h2 id="tools-welcome-heading">Welcome to OfficeKit</h2>
+              <p>Everyday tools for PDFs, images, audio, numbers and your Mac. Everything runs on this Mac, and your files never leave it.</p>
+              <p class="ok-tools-welcome__hint">Tools you open show up here. Star one to keep it in Favorites.</p>
+            </div>
+            <div id="tool-gallery-suggested" class="ok-tool-tiles ok-tool-tiles--suggested"></div>
+          </section>
           <section id="tools-recent" class="ok-tools-section" aria-labelledby="tools-recent-heading" hidden>
             <h2 id="tools-recent-heading" class="ok-tools-section-title">Recent</h2>
             <div id="tool-gallery-recent" class="ok-tool-tiles ok-tool-tiles--recent"></div>
           </section>
           <section id="tools-favorites" class="ok-tools-section" aria-labelledby="tools-favorites-heading">
-            <h2 id="tools-favorites-heading" class="ok-tools-section-title">Favorites <span class="ok-tools-section-note">· drag to reorder</span></h2>
+            <h2 id="tools-favorites-heading" class="ok-tools-section-title">Favorites</h2>
             <div id="tool-gallery-favorites" class="ok-tool-tiles"></div>
           </section>
           <div id="tool-gallery-results" class="ok-tools-groups"></div>
+          <p id="tools-end" class="ok-tools-end" hidden>That's everything · <button type="button" class="ok-text-link" data-officekit-click="officekitFocusGlobalSearch()">Can't find a tool? Search ⌘K</button></p>
         </section>
         <section id="tab-history" class="hidden space-y-6"><div><h1 class="text-3xl font-extrabold tracking-tight text-slate-900">History</h1><p class="mt-1 text-sm text-slate-500">Recent tools and saved results on this device.</p></div><section aria-labelledby="saved-results-heading" class="space-y-3"><div><h2 id="saved-results-heading" class="text-xl font-bold text-slate-800">Saved results</h2><p class="text-xs text-slate-500">Saved calculator snapshots and meeting notes stay only in this device's local storage. Reopening never recalculates or regenerates the saved result.</p></div><div id="saved-result-list" class="space-y-3"></div><section id="saved-result-detail" hidden class="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm" aria-live="polite"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="saved-result-detail-title" class="text-lg font-bold text-slate-900"></h3><p id="saved-result-detail-meta" class="text-xs text-slate-500"></p></div><button type="button" id="saved-result-detail-close" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold btn btn-ghost">Close</button></div><div id="saved-result-detail-content" class="ok-saved-result"></div><div class="mt-3 flex flex-wrap gap-2"><button type="button" id="saved-result-detail-export" class="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white btn btn-primary">Export original</button><button type="button" id="saved-result-detail-reuse" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold btn btn-ghost">Reuse inputs</button></div></section></section><section aria-labelledby="recent-tools-heading" class="space-y-3"><div class="flex items-center justify-between gap-3"><h2 id="recent-tools-heading" class="text-xl font-bold text-slate-800">Recent tools</h2><button type="button" id="clear-recent-history" data-officekit-click="clearRecentToolHistory()" class="ok-text-link">Clear history</button></div><div id="recent-tool-results" class="space-y-3"></div></section></section>
 
@@ -7245,7 +7258,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let fileWorkspaceArtifactName = null;
 
         const OFFICEKIT_DELEGATED_ACTIONS = new Set([
-            'officekitOpenCaptureBarSettings', 'addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
+            'officekitFocusGlobalSearch', 'openWhatsNew', 'closeWhatsNew', 'installUpdateAndRestart', 'officekitOpenCaptureBarSettings','addDictationDictionaryEntry', 'chooseDictationDictionaryImport', 'exportDictationDictionary', 'importDictationDictionaryFile', 'beginDictationHotkeyCapture', 'checkAppUpdates', 'clearDictationHistory', 'clearDictationTranscript', 'clearPasswordSecret',
             'clearLicenseEmailInvalid', 'clearRecentToolHistory', 'closeCrashModal', 'crashNoticeDismiss', 'crashNoticeSend', 'crashNoticeSetRestart', 'closeLicenseModal', 'closeLicenseDetails', 'copyLicenseDetails', 'openLicenseBadge', 'openLicenseDeactivate', 'closeLicenseDeactivate', 'submitLicenseDeactivate', 'closeSupportModal', 'showSupportTab', 'closeSttOverlay', 'configureDictationHotkey', 'copyCrashLog', 'copyDictationTranslation', 'copyMeetingMarkdown',
             'copyPasswordSecret', 'dismissAppFeedbackToast', 'downloadDictationTranslation', 'executeGenericConversion', 'executePdfProtect',
             'executePdfUnlock', 'exportStatement', 'filterGlobalTools', 'generatePasswordSecret',
@@ -15215,6 +15228,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const shown = query ? tools.length : officekitBrowsableTools(tools).length;
                 officekitOutcome.show(status, { state: 'info', text: `${shown} ${shown === 1 ? 'tool' : 'tools'}` });
                 if (typeof officekitDecorateLockableControls === 'function') officekitDecorateLockableControls();
+                // Live numbers load when the page opens. A failed read shows a dash, never an error on the page.
+                void globalThis.OfficeKitToolsGlance?.render(document.getElementById('tools-glance'), {
+                    labelOf: status => (typeof dictationHotkeyLabel === 'function' ? dictationHotkeyLabel(status.key, status.custom_binding) : ''),
+                });
             } catch (error) {
                 if (sequence !== toolGalleryRequest) return;
                 officekitOutcome.show(status, { state: 'error', text: 'The tool catalog could not be loaded. Check that OfficeKit is ready, then try again.' });
@@ -15222,11 +15239,33 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
-        // Every count on screen comes from the catalogue this build actually offers.
+        // The search bar names what it searches, not how many tools there are (approved 2026-12-05: no tool count on screen).
         function officekitRefreshToolCounts() {
-            const total = officekitBrowsableTools(allToolsCache).length;
             const hint = document.getElementById('topbar-search-hint');
-            if (hint) hint.textContent = total ? `Search ${total} tools, settings and tasks` : 'Search tools, settings and tasks';
+            if (hint) hint.textContent = 'Search tools, settings and tasks';
+        }
+
+        // Opens the global search (⌘K) from the end-of-page line.
+        function officekitFocusGlobalSearch() {
+            document.getElementById('global-search-trigger')?.click();
+        }
+
+        // Recent or favourites exist: the first-run welcome gives way to the lists.
+        function officekitHasPersonalTools() {
+            if (officekitToolsFavoriteIds().length) return true;
+            const loaded = officekitRecordStore?.read();
+            return Boolean(loaded?.ok && loaded.state.recents.length);
+        }
+
+        // Three starting points for a first run: a dictation tool, a PDF tool and the storage cleaner.
+        const OFFICEKIT_WELCOME_TOOL_IDS = ['voice_transcription', 'pdf_editor', 'storage_analyzer'];
+
+        function officekitRenderWelcome() {
+            const container = document.getElementById('tool-gallery-suggested');
+            if (!container) return;
+            const tools = OFFICEKIT_WELCOME_TOOL_IDS.map(id => allToolsCache.find(tool => tool.id === id)).filter(Boolean);
+            container.innerHTML = tools.map(tool => toolCardMarkup(tool, { describe: true })).join('');
+            attachToolCardActions(container);
         }
 
         function officekitToolsCategoryCounts() {
@@ -15352,6 +15391,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 <span class="ok-tool-tile__icon ${tone}"><i class="fa-solid ${officekitEscapeHtml(tool.icon)}" aria-hidden="true"></i></span>
                 <span class="ok-tool-tile__text"><span class="ok-tool-tile__name"><span class="ok-tool-tile__label">${officekitEscapeHtml(tool.name)}</span>${lockChip}</span>${sub ? `<span class="ok-tool-tile__sub" data-tool-kind="${subKind}">${officekitEscapeHtml(sub)}</span>` : ''}</span>
               </button>
+              ${reorder ? '<span class="ok-tool-tile__grip" aria-hidden="true" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></span>' : ''}
               ${favoriteControl}
             </article>`;
         }
@@ -15435,6 +15475,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (showHead) officekitRenderRecentTiles(allToolsCache); else if (recent) recent.hidden = true;
             if (favorites) favorites.hidden = !(showHead || favoritesOnly) || Boolean(query);
             if (favorites && !favorites.hidden) officekitRenderFavoriteTiles(allToolsCache);
+            // First run (nothing opened, nothing starred): the welcome panel stands in for the empty lists.
+            const welcome = document.getElementById('tools-welcome');
+            const firstRun = showHead && !officekitHasPersonalTools();
+            if (welcome) { welcome.hidden = !firstRun; if (firstRun) officekitRenderWelcome(); }
+            if (favorites && firstRun) favorites.hidden = true;
+            const end = document.getElementById('tools-end');
+            if (end) end.hidden = true;
+            // The live row shows on the plain All view only, like Recent and Favorites.
+            const glance = document.getElementById('tools-glance');
+            if (glance) glance.hidden = !showHead;
             // Browsing leaves out search-only entries (the ergonomics reminders); a search still finds them.
             let tools = favoritesOnly ? [] : (query ? galleryToolsCache : officekitBrowsableTools(galleryToolsCache)).filter(tool => !category || officekitToolCategories(tool).includes(category));
             if (!tools.length && category && query && galleryToolsCache.length > 0) {
@@ -15476,6 +15526,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             container.innerHTML = settingsHtml + orderedGroups.map(([name, items]) => `<section class="ok-tools-section" data-tool-group="${officekitEscapeHtml(name)}"><h2 class="ok-tools-section-title">${officekitEscapeHtml(name)} <span class="ok-tools-section-note">${items.length}</span></h2><div class="ok-tool-tiles${describe ? ' ok-tool-tiles--list' : ''}">${tilesFor(items)}</div></section>`).join('');
             bindSettings();
             attachToolCardActions(container);
+            if (end && !query && !category) end.hidden = false;
             officekitScrollToolsSection();
         }
 
@@ -15574,6 +15625,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (query.length > 0 && toolGalleryCategory) selectCategoryPill('');
                 clearTimeout(window.officekitGallerySearchTimer);
                 window.officekitGallerySearchTimer = setTimeout(loadToolGallery, 180);
+            });
+            // Each "at a glance" tile opens its tool (the same route as a tool tile).
+            document.getElementById('tools-glance')?.addEventListener('click', event => {
+                const tile = event.target instanceof Element ? event.target.closest('[data-glance-tool]') : null;
+                if (tile) selectSearchTool(tile.dataset.glanceTool);
             });
             document.getElementById('tool-gallery-chips')?.addEventListener('click', event => {
                 const chip = event.target instanceof Element ? event.target.closest('[data-tool-chip]') : null;
@@ -16128,9 +16184,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     tone: 'ok',
                     title: `OfficeKit ${status.version} is ready to install`,
                     subtitle: 'Downloaded to your Downloads folder and checked against the published checksum.',
-                    hint: 'Open the installer, quit OfficeKit, then drag OfficeKit to Applications to replace this version.',
+                    hint: 'OfficeKit will close, replace itself in Applications and open again. It takes a few seconds.',
                     link: { label: 'Show in Finder', action: 'openUpdateInstaller(true)' },
-                    actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Open installer', action: 'openUpdateInstaller(false)', primary: true }]
+                    actions: [{ label: 'Later', action: 'closeUpdateDialog()' }, { label: 'Install and restart', action: 'installUpdateAndRestart(false)', primary: true }]
                 });
             } else if (status.state === 'failed') {
                 officekitUpdateRender({
@@ -16172,6 +16228,41 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             void officekitUpdateRefresh();
         }
 
+        // What's new: the feed from the latest release, shown newest first. Only versions newer than the installed one.
+        // A failed load says so in the dialog; it never blocks anything else.
+        async function officekitInstalledVersion() {
+            try { return await officekitUpdateInvoke('app_version'); } catch (error) { return ''; }
+        }
+
+        async function openWhatsNew() {
+            const dialog = document.getElementById('whatsnew-dialog');
+            const list = document.getElementById('whatsnew-list');
+            const status = document.getElementById('whatsnew-status');
+            if (!dialog || !list || !status) return;
+            dialog.classList.remove('hidden');
+            list.replaceChildren();
+            status.textContent = 'Loading…';
+            try {
+                const text = await officekitUpdateInvoke('release_feed_fetch');
+                const feed = globalThis.OfficeKitReleaseFeed?.parseFeed(text);
+                if (!feed) { status.textContent = "What's new could not be read."; return; }
+                const entries = globalThis.OfficeKitReleaseFeed.newerThan(feed, await officekitInstalledVersion());
+                status.textContent = entries.length ? '' : "You're up to date.";
+                globalThis.OfficeKitReleaseFeed.renderEntries(list, entries);
+            } catch (error) {
+                status.textContent = typeof error === 'string' && error ? error : "What's new could not be loaded.";
+            }
+        }
+
+        // The Quick controls update row opens this list in the main window.
+        window.__TAURI__?.event?.listen?.('release-feed-open', () => { void openWhatsNew(); });
+
+        function closeWhatsNew(event) {
+            // A click on the dark backdrop closes it; a click inside the dialog does not.
+            if (event && event.target !== event.currentTarget) return;
+            document.getElementById('whatsnew-dialog')?.classList.add('hidden');
+        }
+
         function closeUpdateDialog(event) {
             // A click on the dark backdrop closes it; a click inside the dialog does not.
             if (event && event.target !== this) return;
@@ -16204,6 +16295,31 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function cancelUpdateDownload() {
             try { await officekitUpdateInvoke('update_download_cancel'); } catch (error) { /* the next poll shows the real state */ }
             officekitUpdateStartPolling();
+        }
+
+        // Install and restart (approved 2026-12-05). Waits while dictation is recording; when this folder cannot be
+        // replaced in place, the dialog offers "Open installer and quit" instead.
+        const OFFICEKIT_NOT_WRITABLE = 'OfficeKit cannot replace itself here.';
+        async function installUpdateAndRestart(fallback) {
+            if (!fallback) {
+                try {
+                    const hotkey = await officekitUpdateInvoke('dictation_hotkey_status');
+                    if (hotkey?.state === 'recording') {
+                        officekitUpdateRender({ tone: 'warn', title: 'Finish what is running first', subtitle: 'Dictation is recording. Stop it, then install.', actions: [OFFICEKIT_UPDATE_CLOSE] });
+                        return;
+                    }
+                } catch (error) { /* not in the desktop shell: nothing is recording here */ }
+            }
+            try {
+                await officekitUpdateInvoke('update_install_and_restart', { fallback: fallback === true });
+            } catch (error) {
+                const message = typeof error === 'string' && error ? error : 'The update could not be installed. Nothing was changed.';
+                if (message.startsWith(OFFICEKIT_NOT_WRITABLE)) {
+                    officekitUpdateRender({ tone: 'warn', title: "OfficeKit can't replace itself here", subtitle: message, actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Open installer and quit', action: 'installUpdateAndRestart(true)', primary: true }] });
+                    return;
+                }
+                officekitUpdateShowStatus({ state: 'failed', message });
+            }
         }
 
         async function openUpdateInstaller(reveal) {
@@ -16952,6 +17068,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
     </script>
 
     <!-- Apple-style Diagnostic Crash Reporter Modal Dialog -->
+    <div id="whatsnew-dialog" data-officekit-click="closeWhatsNew(event)" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="whatsnew-title">
+        <div class="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl ok-whatsnew">
+            <div class="flex items-start justify-between gap-3">
+                <h2 id="whatsnew-title" class="text-base font-bold text-slate-900">What's new in OfficeKit</h2>
+                <button type="button" class="ok-update-banner__close" aria-label="Close What's new" data-officekit-click="closeWhatsNew()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            <p id="whatsnew-status" role="status" aria-live="polite" class="mt-2 text-sm text-slate-600"></p>
+            <div id="whatsnew-list" class="ok-whatsnew__list mt-3 max-h-96 space-y-3 overflow-auto"></div>
+        </div>
+    </div>
+
     <div id="update-dialog" data-officekit-click="closeUpdateDialog(event)" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
         <div id="update-dialog-body" aria-live="polite" class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-3"></div>
     </div>

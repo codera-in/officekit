@@ -176,7 +176,10 @@
     el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : `${Math.floor(prompt.remainingSeconds/60)}:${String(prompt.remainingSeconds%60).padStart(2,'0')}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
     el('countdown').classList.toggle('ergonomics-meeting-countdown',meeting);
     const starts = prompt.phase === 'ready' && ['break','eyes'].includes(prompt.kind);
-    el('primary').textContent = call ? 'Record this call' : meeting ? prompt.preview ? 'Close preview' : prompt.recordOffer ? 'Record this meeting' : 'Open Calendar' : starts ? prompt.kind === 'break' ? 'Start break' : 'Start eye rest' : 'Done';
+    // Join (approved 2026-12-05): once a meeting with an approved video link is starting, Join is the main button.
+    const join = joinAvailable(meeting && !prompt.recordOffer && !prompt.preview && prompt.phase === 'starting' ? event : null);
+    el('primary').textContent = call ? 'Record this call' : meeting ? prompt.preview ? 'Close preview' : prompt.recordOffer ? 'Record this meeting' : join ? 'Join' : 'Open Calendar' : starts ? prompt.kind === 'break' ? 'Start break' : 'Start eye rest' : 'Done';
+    root.dataset.join = String(Boolean(join));
     // A teaser is only a preview of what is coming: nothing on it can be pressed until the reminder is due.
     // While a break counts down the close button is the way out, so there is no End early.
     el('primary').hidden = teaser || (meeting && prompt.preview) || prompt.phase === 'active';
@@ -190,6 +193,8 @@
     // A quiet way out that only hides the reminder: for a meeting it is the old "Hide this meeting".
     el('later').hidden = teaser || !!prompt.preview || !(meeting || call);
     el('later').textContent = meeting && !prompt.recordOffer ? 'Hide this meeting' : 'Not now';
+    // The ⋯ button only appears when its menu has something in it.
+    el('more').hidden = ![el('replay'), el('pause')].some(item => !item.hidden);
     if (!prompt.preview) { root.style.transition = still() ? 'none' : 'opacity 1s linear'; root.style.opacity = String(fadeLevel()); }
     if (!previous || previous.id !== prompt.id) {
       if (prompt.preview) previewFade();
@@ -203,6 +208,8 @@
   }
   async function action(actionName) {
     if (busy || !prompt) return;
+    el('menu').hidden = true;
+    el('more').setAttribute('aria-expanded', 'false');
     const reminderId = prompt.id;
     busy = true; buttons();
     try {
@@ -214,15 +221,27 @@
     }
     finally { busy = false; buttons(); }
   }
+  // Only a link on an approved meeting host is offered; Rust checks it again before anything opens.
+  const MEETING_LINK = /^https:\/\/([a-z0-9-]+\.)*(zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com)(\/|\?|#|$)/i;
+  function joinAvailable(event) {
+    return Boolean(event && typeof event.videoUrl === 'string' && MEETING_LINK.test(event.videoUrl));
+  }
   el('primary').addEventListener('click',()=>{
     if (!prompt) return;
-    const meetingAction = prompt.recordOffer ? 'record' : 'open-calendar';
+    const meetingAction = prompt.recordOffer ? 'record' : (root.dataset.join === 'true' ? 'join' : 'open-calendar');
     void action(prompt.kind === 'call' ? 'record' : prompt.kind === 'meeting' && !prompt.preview ? meetingAction : prompt.phase === 'ready' && ['break','eyes'].includes(prompt.kind) ? 'start' : prompt.preview ? 'close-preview' : 'done');
   });
   el('later').addEventListener('click',()=>{ if (prompt) void action(prompt.kind === 'call' ? 'dismiss' : 'done'); });
   el('coach').addEventListener('click',()=>void action('coach'));
   el('snooze').addEventListener('click',()=>void action('snooze'));
   el('pause').addEventListener('click',()=>void action('pause'));
+  // The ⋯ menu holds the rare choices (Replay, Pause all), so the card keeps at most two buttons in view.
+  function setMenu(open) {
+    el('menu').hidden = !open;
+    el('more').setAttribute('aria-expanded', String(open));
+  }
+  el('more').addEventListener('click',()=>setMenu(el('menu').hidden));
+  document.addEventListener('click',event=>{ if (!event.target.closest('#companion-more, #companion-menu')) setMenu(false); });
   // The close button ends the reminder without snoozing: a preview just closes, a meeting is hidden, and
   // anything else is dismissed so the next one comes at its normal interval.
   const closeAction = () => prompt.preview ? 'close-preview' : prompt.kind === 'meeting' ? 'done' : 'dismiss';

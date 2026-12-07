@@ -327,6 +327,8 @@ mod menu_stats;
 mod panic_log;
 mod quick_pause;
 mod raw_audio;
+mod companion_position;
+mod release_feed;
 mod remove_background;
 mod speech_coach;
 mod speech_model;
@@ -337,6 +339,7 @@ mod system_sensors;
 #[cfg(test)]
 mod test_keys;
 mod update_download;
+mod update_install;
 mod window_manager;
 mod window_runtime;
 mod workspace_native;
@@ -4324,6 +4327,112 @@ fn quick_controls_open_settings(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|_| "Settings could not be opened".to_string())
 }
 
+/// Opens Settings at one row, for example Window Manager's shortcuts, from a Quick controls "Shortcuts" link.
+/// The setting id is checked first; the page then finds that row in its settings index.
+#[tauri::command]
+fn quick_controls_open_setting(app: tauri::AppHandle, setting_id: String) -> Result<(), String> {
+    if !valid_setting_id(&setting_id) {
+        return Err("That setting is not available.".to_string());
+    }
+    show_main_window(&app);
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+    app.emit("launcher-open-setting", serde_json::json!({ "settingId": setting_id }))
+        .map_err(|_| "Settings could not be opened".to_string())
+}
+
+/// Installs the verified update and restarts. Only the verified installer from the download state is used; the
+/// webview never supplies a path. If this folder cannot be written, the error says so and the caller offers the
+/// installer instead.
+#[tauri::command]
+fn update_install_and_restart(
+    app: tauri::AppHandle,
+    state: State<'_, update_download::UpdateDownloadState>,
+    fallback: bool,
+) -> Result<(), String> {
+    let image = state
+        .ready_path()
+        .ok_or_else(|| "There is no verified update to install.".to_string())?;
+    if fallback {
+        // The person chose to install by hand: open the verified image, then quit so the copy can be replaced.
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("/usr/bin/open")
+                .arg(&image)
+                .spawn()
+                .map_err(|_| "The installer could not be opened.".to_string())?;
+        }
+        app.exit(0);
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|_| "OfficeKit could not find itself.".to_string())?;
+    let current_app = update_install::bundle_from_exe(&exe)
+        .ok_or_else(|| "OfficeKit is not running from an app bundle.".to_string())?;
+    let work_dir = std::env::temp_dir().join(format!("officekit-install-{}", std::process::id()));
+    std::fs::create_dir_all(&work_dir).map_err(|_| "OfficeKit could not prepare the update.".to_string())?;
+    update_install::prepare_and_start(&image, &current_app, &work_dir, std::process::id())
+        .map_err(|error| error.message().to_string())?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Opens the main window's What's new list from the Quick controls update row.
+#[tauri::command]
+fn quick_controls_open_whats_new(app: tauri::AppHandle) -> Result<(), String> {
+    show_main_window(&app);
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+    app.emit("release-feed-open", serde_json::json!({}))
+        .map_err(|_| "What's new could not be opened".to_string())
+}
+
+/// This build's version, so What's new can show only the versions newer than it.
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// The What's new feed as text. The webview checks its shape before it shows anything.
+#[tauri::command]
+async fn release_feed_fetch() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(release_feed::fetch_feed)
+        .await
+        .map_err(|_| "What's new could not be loaded.".to_string())?
+        .map_err(|error| error.message().to_string())
+}
+
+/// Setting ids are short lowercase words joined by dots or dashes, such as "windows.layouts".
+fn valid_setting_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 80
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-')
+}
+
+#[cfg(test)]
+mod quick_controls_setting_tests {
+    use super::valid_setting_id;
+
+    #[test]
+    fn accepts_settings_index_ids() {
+        assert!(valid_setting_id("windows.layouts"));
+        assert!(valid_setting_id("general.crash-restart"));
+    }
+
+    #[test]
+    fn rejects_empty_long_and_unsafe_ids() {
+        assert!(!valid_setting_id(""));
+        assert!(!valid_setting_id(&"a".repeat(81)));
+        assert!(!valid_setting_id("windows layouts"));
+        assert!(!valid_setting_id("../etc/passwd"));
+        assert!(!valid_setting_id("Windows.Layouts"));
+        assert!(!valid_setting_id("<script>"));
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_paste_text(text: String) -> Result<(), String> {
@@ -6508,7 +6617,12 @@ pub fn run() {
                 quick_controls_disable_all,
                 quick_controls_pause_all,
                 quick_controls_resume_all,
-                quick_controls_open_settings
+                quick_controls_open_settings,
+                quick_controls_open_setting,
+                release_feed_fetch,
+                app_version,
+                quick_controls_open_whats_new,
+                update_install_and_restart
             ],
         )))
     } else {
@@ -6617,7 +6731,12 @@ pub fn run() {
                 quick_controls_disable_all,
                 quick_controls_pause_all,
                 quick_controls_resume_all,
-                quick_controls_open_settings
+                quick_controls_open_settings,
+                quick_controls_open_setting,
+                release_feed_fetch,
+                app_version,
+                quick_controls_open_whats_new,
+                update_install_and_restart
             ],
         )))
     };

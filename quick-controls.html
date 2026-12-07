@@ -22,9 +22,19 @@
     .quick-link[aria-disabled="true"] { opacity: .5; pointer-events: none; }
     #quick-pause-note { margin: 0 0 2px; color: var(--ok-muted); font-size: 11px; }
     #quick-pause-note[hidden] { display: none; }
+    /* Update row (approved 2026-12-05): one accent line under the title when a newer release exists. */
+    .quick-update { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; padding: 8px 10px; border-radius: 10px; background: rgb(79 140 255 / 14%); font-size: 12.5px; }
+    .quick-update[hidden] { display: none; }
+    .quick-update span { flex: 1; min-width: 0; font-weight: 600; }
     .quick-group { display: grid; }
     .quick-group-label { margin: 5px 0 1px; color: var(--ok-muted); font-size: 10px; line-height: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     .quick-control-row { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; }
+    /* Window Manager row (option D): the name and chevron open Settings; the switch alone toggles. */
+    .quick-control-open { all: unset; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; border-radius: 6px; }
+    .quick-control-open:focus-visible { outline: 2px solid var(--ok-accent); outline-offset: 2px; }
+    .quick-control-open:hover .quick-control-chevron { color: var(--ok-text); }
+    .quick-control-chevron { flex: none; color: var(--ok-muted); font-size: 10px; margin-right: 4px; }
+    .quick-control-switch-wrap { flex: none; display: inline-flex; cursor: pointer; }
     .quick-control-row[hidden] { display: none; }
     .quick-control-icon { display: grid; width: 20px; flex: none; place-items: center; color: var(--ok-muted); font-size: 12px; }
     .quick-control-row[data-enabled="true"] .quick-control-icon { color: var(--ok-text); }
@@ -62,6 +72,10 @@
         <a id="quick-controls-pause-all" class="quick-link" href="#" title="Turn every tool off for an hour; they come back on by themselves.">Pause all for 1 hour</a>
       </header>
       <p id="quick-pause-note" hidden></p>
+      <div id="quick-update-row" class="quick-update" hidden>
+        <span id="quick-update-text"></span>
+        <button type="button" id="quick-update-open" class="quick-link">What's new</button>
+      </div>
       <section class="quick-group" aria-labelledby="quick-speech-heading">
         <h2 id="quick-speech-heading" class="quick-group-label">Speech</h2>
         <label class="quick-control-row" data-tool="speechToText" title="Enable or disable the global speech-to-text shortcut.">
@@ -79,9 +93,16 @@
       </section>
       <section class="quick-group" aria-labelledby="quick-desktop-heading">
         <h2 id="quick-desktop-heading" class="quick-group-label">Desktop</h2>
-        <label class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept.">
-          <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-window-restore"></i></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Window Manager" aria-describedby="quick-control-desc-window-manager"><span id="quick-control-desc-window-manager" class="sr-only">Enable or disable Window Manager shortcuts; saved bindings are kept.</span>
-        </label>
+        <!-- Approved option D (2026-12-05): tapping the name or the chevron opens Settings › Windows; only the switch toggles. -->
+        <div class="quick-control-row" data-tool="windowManager" title="Enable or disable Window Manager shortcuts; saved bindings are kept. Tap the name to change them in Settings.">
+          <a href="#" class="quick-control-open" data-open-setting="windows.layouts" aria-label="Window Manager: change shortcuts in Settings" title="Change the window shortcuts in Settings">
+            <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-window-restore"></i></span><span class="quick-control-copy"><strong>Window Manager</strong><small data-state></small></span><i class="fa-solid fa-chevron-right quick-control-chevron" aria-hidden="true"></i>
+          </a>
+          <label class="quick-control-switch-wrap" title="Enable or disable Window Manager shortcuts; saved bindings are kept.">
+            <input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Window Manager" aria-describedby="quick-control-desc-window-manager">
+          </label>
+          <span id="quick-control-desc-window-manager" class="sr-only">Enable or disable Window Manager shortcuts; saved bindings are kept.</span>
+        </div>
         <label class="quick-control-row" data-tool="clipboardHistory" title="Pause or resume saving what you copy; saved items stay.">
           <span class="quick-control-icon" aria-hidden="true"><i class="fa-solid fa-clipboard"></i></span><span class="quick-control-copy"><strong>Clipboard history</strong><small data-state></small></span><input class="toggle toggle-success toggle-sm quick-control-switch" type="checkbox" aria-label="Enable Clipboard history" aria-describedby="quick-control-desc-clipboardhistory"><span id="quick-control-desc-clipboardhistory" class="sr-only">Pause or resume saving what you copy. Items already saved stay.</span>
         </label>
@@ -135,6 +156,7 @@
       <p id="quick-control-status" role="status" aria-live="polite"></p>
     </div>
   </main>
+  <script src="assets/officekit-release-feed.js"></script>
   <script src="assets/quick-controls.js"></script>
 </body>
 </html>

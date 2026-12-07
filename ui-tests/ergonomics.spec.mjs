@@ -305,7 +305,7 @@ test('no pose draws the feet of the pose above it at the top of the mascot',asyn
 test('meeting preview shows all poses and reduced motion freezes its character',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'preview',kind:'meeting',phase:'ready',remainingSeconds:12,preview:true},calendar:{status:'preview',calendars:[],selectedEvent:{id:'preview',title:'Sample meeting',calendarTitle:'Sample',start:Math.floor(Date.now()/1000)+12},preview:true}});
   await expect(page.getByRole('button',{name:'Close reminder',exact:true})).toHaveCount(1);
-  expect(await page.locator('body button:not(.ergonomics-link):visible').count()).toBeLessThanOrEqual(3);
+  expect(await page.locator('body button:not(.ergonomics-link):not(.ergonomics-row-action):visible').count()).toBeLessThanOrEqual(3);
   const seen=new Set();
   await expect.poll(async()=>{seen.add(Math.floor(Number(await page.locator('#companion-character').getAttribute('data-frame'))/4));return seen.size;},{timeout:6000,intervals:[100]}).toBe(4);
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -409,6 +409,9 @@ test('companion actions use the current prompt identity and native countdown pha
 
 test('Pause all uses the native global-action contract with an empty reminder ID',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'reminder-pause',kind:'water',phase:'ready',remainingSeconds:null,preview:false}});
+  await expect(page.locator('#companion-pause')).toBeHidden();
+  await page.locator('#companion-more').click();
+  await expect(page.locator('#companion-more')).toHaveAttribute('aria-expanded','true');
   await page.locator('#companion-pause').click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'',action:'pause'}});
   await expect(page.locator('#companion-feedback')).not.toContainText('Could not update');
@@ -429,7 +432,7 @@ test('an eye-rest preview has an explicit Close button and at most three buttons
   await mount(page,{companion:true,prompt:{id:'preview-2',kind:'eyes',phase:'ready',remainingSeconds:null,preview:true}});
   await expect(page.locator('#companion-close')).toBeVisible();
   await expect(page.locator('#companion-pause')).toBeHidden();
-  expect(await page.locator('body button:not(.ergonomics-link):visible').count()).toBeLessThanOrEqual(3);
+  expect(await page.locator('body button:not(.ergonomics-link):not(.ergonomics-row-action):visible').count()).toBeLessThanOrEqual(3);
   await page.locator('#companion-close').click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'',action:'close-preview'}});
 });
@@ -441,8 +444,10 @@ test('the close button dismisses a live reminder without snoozing, and Escape do
   const bubble = await page.locator('.ergonomics-bubble').boundingBox();
   expect(box.x + box.width).toBeLessThanOrEqual(bubble.x + bubble.width);
   expect(box.y).toBeGreaterThanOrEqual(bubble.y);
-  expect(await page.locator('body button:not(.ergonomics-link):visible').count()).toBe(3);
-  expect(await page.locator('#companion-pause').evaluate(node=>node.classList.contains('ergonomics-link'))).toBe(true);
+  expect(await page.locator('body button:not(.ergonomics-link):not(.ergonomics-row-action):visible').count()).toBe(3);
+  // Pause all is tucked into the ⋯ menu, which is a row action rather than a counted button.
+  await expect(page.locator('#companion-pause')).toBeHidden();
+  await expect(page.locator('#companion-more')).toHaveClass(/ergonomics-row-action/);
   await page.locator('#companion-close').click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'live-1',action:'dismiss'}});
   await expect(page.locator('#ergonomics-companion')).toBeHidden();
@@ -506,7 +511,7 @@ test('an eye rest in progress animates poses that match each exercise instructio
   await expect(page.locator('#companion-cue')).toHaveText('Look far away');
   await expect(page.locator('#companion-countdown')).toContainText('step 1 of 3');
   await expect(page.locator('#companion-announcement')).toContainText('Step 1 of 3: Look far away');
-  expect(await page.locator('body button:not(.ergonomics-link):visible').count()).toBe(2);
+  expect(await page.locator('body button:not(.ergonomics-link):not(.ergonomics-row-action):visible').count()).toBe(2);
   expect(await page.locator('.ergonomics-bubble').evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(0);
 });
 
@@ -565,7 +570,7 @@ test('all companion controls fit the native window at every corner and reminder 
       document.dispatchEvent(new Event('visibilitychange'));
     },{kind,phase,corner});
     await expect(page.locator('#ergonomics-companion')).toHaveAttribute('data-corner',corner);
-    const bounds = await page.locator('#companion-primary,#companion-snooze,#companion-pause').evaluateAll(elements=>elements.filter(el=>!el.hidden).map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};}));
+    const bounds = await page.locator('#companion-primary,#companion-snooze,#companion-more').evaluateAll(elements=>elements.filter(el=>!el.hidden).map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};}));
     for (const rect of bounds) {
       expect(rect.x).toBeGreaterThanOrEqual(0);
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -595,7 +600,7 @@ test('a break in progress loops a guided stretch routine with a named step, dots
     await expect(page.locator('#companion-countdown')).toContainText(`step ${step} of 4`);
   }
   await expect(page.locator('#companion-announcement')).toContainText('Step 1 of 4: Reach up high');
-  expect(await page.locator('body button:not(.ergonomics-link):visible').count()).toBe(2);
+  expect(await page.locator('body button:not(.ergonomics-link):not(.ergonomics-row-action):visible').count()).toBe(2);
   expect(await page.locator('.ergonomics-bubble').evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThanOrEqual(0);
 });
 
@@ -634,7 +639,7 @@ test('companion controls follow a predictable keyboard focus order',async({page}
   await page.keyboard.press('Tab');
   await expect(page.locator('#companion-snooze')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-pause')).toBeFocused();
+  await expect(page.locator('#companion-more')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.locator('#companion-close')).toBeFocused();
 });
