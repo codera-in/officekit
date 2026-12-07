@@ -43,7 +43,11 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 .more-wrap { position:relative; }
 .menu { position:absolute; left:0; bottom:calc(100% + 6px); z-index:5; display:grid; gap:4px; min-width:190px; padding:6px; border:1px solid rgba(255,255,255,.14); border-radius:10px; background:var(--ok-surface-raised); box-shadow:0 10px 26px rgba(0,0,0,.4); }
 .menu[hidden] { display:none; }
-.menu .btn.menu-item { text-align:left; }
+.menu .menu-item { height:30px; padding:0 8px; border:0; border-radius:7px; background:transparent; color:var(--ok-text); font:500 12.5px -apple-system,system-ui,sans-serif; text-align:left; cursor:pointer; }
+.menu .menu-item:hover, .menu .menu-item:focus-visible { background:var(--ok-accent-wash); outline:none; }
+.row-act { width:30px; height:30px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--ok-muted); font-size:16px; line-height:1; cursor:pointer; }
+.row-act:hover, .row-act[aria-expanded="true"] { background:var(--ok-line); color:var(--ok-text); }
+.row-act:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
 .auto-clear-control { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 6px; color:var(--ok-muted); font-size:12px; white-space:nowrap; }
 .auto-clear-control select { height:30px; padding:0 6px; border:1px solid var(--ok-line); border-radius:8px; background:var(--ok-surface); color:var(--ok-text); font:12px -apple-system,system-ui,sans-serif; }
 .auto-clear-control select:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }

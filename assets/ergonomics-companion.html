@@ -26,11 +26,13 @@
             <button type="button" class="btn btn-primary" id="companion-primary">Done</button>
             <button type="button" class="btn" id="companion-coach" hidden>Coach me</button>
             <button type="button" class="btn btn-ghost" id="companion-snooze">Snooze</button>
-            <button type="button" class="btn btn-ghost ergonomics-more" id="companion-more" aria-haspopup="menu" aria-expanded="false" aria-label="More options">&#8943;</button>
+            <!-- "Not now" / "Hide this meeting" is a quiet text link beside the buttons (approved mock). -->
+            <button type="button" class="ergonomics-link" id="companion-later" hidden>Not now</button>
+            <!-- ⋯ is a row action, like ✕: it is not one of the card's counted buttons. -->
+            <button type="button" class="ergonomics-more ergonomics-row-action" id="companion-more" aria-haspopup="menu" aria-expanded="false" aria-label="More options">&#8943;</button>
           </div>
           <div id="companion-menu" class="ergonomics-menu" role="menu" hidden>
             <button type="button" role="menuitem" id="companion-replay" hidden>Replay</button>
-            <button type="button" role="menuitem" id="companion-later" hidden>Not now</button>
             <button type="button" role="menuitem" id="companion-pause">Pause all · 1 hour</button>
           </div>
           <p id="companion-feedback" role="status" aria-live="polite"></p>

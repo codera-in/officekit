@@ -74,6 +74,13 @@ async function openWorkspace(page, snapshot, extra = {}) {
   await page.goto('/assets/coach-workspace.html');
 }
 
+// ⋯ is a row action (approved mock): it is not one of the counted buttons.
+const countedButtons = page => page.locator('button:visible:not(.row-act):not(.dismiss)');
+async function openMore(page) {
+  await page.locator('#ws-more').click();
+  await expect(page.locator('#ws-more')).toHaveAttribute('aria-expanded', 'true');
+}
+
 test('just opened: explains what will happen, nothing to fix, copy disabled, two buttons', async ({ page }) => {
   await openWorkspace(page, empty);
   await expect(page.getByRole('heading', { name: 'Live Workspace' })).toBeVisible();
@@ -81,11 +88,12 @@ test('just opened: explains what will happen, nothing to fix, copy disabled, two
   await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak. Improvements appear below.');
   await expect(page.locator('#ws-count')).toHaveText('0');
   await expect(page.locator('#ws-list')).toContainText('Nothing to fix yet.');
-  await expect(page.getByRole('button')).toHaveCount(2);
+  await expect(countedButtons(page)).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Done' })).toBeEnabled();
-  await expect(page.getByLabel('Auto-clear')).toHaveValue('0');
-  await expect(page.getByText('Stays on this Mac · cleared when you press Clear or close')).toBeVisible();
+  // Auto-clear starts at 2 minutes (approved 2026-12-05).
+  await expect(page.getByLabel('Auto-clear')).toHaveValue('2');
+  await expect(page.getByText('Stays on this Mac · cleared by Clear, selected timer or close')).toBeVisible();
 });
 
 test('each fix shows the rule behind it with an example, and a fix with no rule shows none', async ({ page }) => {
@@ -102,11 +110,11 @@ test('each fix shows the rule behind it with an example, and a fix with no rule 
   await expect(rows.nth(2)).toContainText('A wording slip');
   // Rules make each row taller, so the list must still show two whole fixes and the window must not scroll.
   const layout = await page.evaluate(() => ({ list: document.getElementById('ws-list').clientHeight, doc: document.documentElement.scrollHeight, view: window.innerHeight, second: document.querySelectorAll('#ws-list .row')[1].getBoundingClientRect().bottom, listBottom: document.getElementById('ws-list').getBoundingClientRect().bottom }));
-  expect(layout.list).toBeGreaterThanOrEqual(260);
+  expect(layout.list).toBeGreaterThanOrEqual(220);
   expect(layout.doc).toBeLessThanOrEqual(layout.view);
   expect(layout.second).toBeLessThanOrEqual(layout.listBottom + 1);
-  // Teaching the rule adds no control: the card keeps its Clear, Copy and Done buttons.
-  await expect(page.locator('body .btn:not([hidden])')).toHaveCount(3);
+  // Teaching the rule adds no control: the card keeps its Done and Copy buttons.
+  await expect(page.locator('body .btn:not([hidden])')).toHaveCount(2);
   // Dismissing still works from a row that carries a rule.
   await rows.nth(1).getByRole('link', { name: /Not a mistake/ }).click();
   await expect(rows).toHaveCount(2);
@@ -115,13 +123,11 @@ test('each fix shows the rule behind it with an example, and a fix with no rule 
 test('Auto-clear remembers the selected delay and clears only after its timer fires', async ({ page }) => {
   await openWorkspace(page, withFixes, { captureLongTimers: true });
   const autoClear = page.getByLabel('Auto-clear');
-  const autoClearBox = await autoClear.boundingBox();
-  const clearBox = await page.getByRole('button', { name: 'Clear' }).boundingBox();
-  expect(autoClearBox.x).toBeLessThan(clearBox.x);
-  expect(await autoClear.evaluate(element => getComputedStyle(element).height)).toBe('44px');
-  await page.setViewportSize({ width: 1000, height: 640 });
-  expect(await autoClear.evaluate(element => getComputedStyle(element).height)).toBe('40px');
-  await page.setViewportSize({ width: 420, height: 640 });
+  // Clear now and Auto-clear sit together in the ⋯ menu.
+  await expect(autoClear).toBeHidden();
+  await openMore(page);
+  await expect(page.getByRole('menuitem', { name: 'Clear now' })).toBeVisible();
+  await expect(autoClear).toBeVisible();
   await autoClear.selectOption('5');
   await page.reload();
   await expect(page.getByLabel('Auto-clear')).toHaveValue('5');
@@ -147,12 +153,13 @@ test('the header says the panel is private and drags the whole window, and Not a
   const header = page.locator('.ws header');
   await expect(header).toHaveAttribute('data-tauri-drag-region', '');
   await expect(header).toHaveAttribute('title', 'Drag to move, including to another display');
-  await expect(header.getByText('Private · hidden from screen sharing')).toBeVisible();
+  await expect(header.locator('.priv')).toHaveText(/Private/);
+  await expect(header.locator('.priv')).toHaveAttribute('title', 'Private · hidden from screen sharing');
   await expect(header.locator('.grip')).toBeVisible();
   const dismiss = page.getByRole('link', { name: /Not a mistake: buyed/ });
   await expect(dismiss).toHaveCSS('text-decoration-line', 'none');
   await expect(dismiss).toHaveCSS('font-weight', '400');
-  await expect(page.getByRole('button')).toHaveCount(3);
+  await expect(countedButtons(page)).toHaveCount(2);
 });
 
 test('each correction appears only in Improvements while the transcript stays a clean record', async ({ page }) => {
@@ -168,7 +175,7 @@ test('each correction appears only in Improvements while the transcript stays a 
     await expect(page.locator('.row .fix').first()).toHaveText('buyed → bought');
     await expect(page.locator('.row .pill').first()).toHaveText('Grammar');
     await expect(page.locator('#ws-summary')).toHaveText('2 fixes');
-    await expect(page.getByRole('button')).toHaveCount(3);
+    await expect(countedButtons(page)).toHaveCount(2);
     await expect(page.getByRole('link', { name: /Not a mistake/ })).toHaveCount(2);
   }
 });
@@ -206,7 +213,7 @@ test('grammar checks unavailable never shows zero mistakes', async ({ page }) =>
   await expect(page.locator('#ws-list')).toContainText('Not checked.');
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toHaveAttribute('title', 'Copy the text');
-  await expect(page.getByRole('button')).toHaveCount(3);
+  await expect(countedButtons(page)).toHaveCount(2);
 });
 
 for (const [status, text, link] of [
@@ -221,7 +228,7 @@ for (const [status, text, link] of [
     else await expect(page.locator('#ws-warning')).toBeHidden();
     await expect(page.getByRole('link', { name: 'Turn on Apple Intelligence' })).toBeVisible({ visible: link });
     await expect(page.locator('#ws-count')).toHaveText('2');
-    await expect(page.getByRole('button')).toHaveCount(3);
+    await expect(countedButtons(page)).toHaveCount(2);
   });
 }
 
@@ -239,24 +246,26 @@ test('the pad has a fixed height, scrolls, and follows the newest words', async 
   await expect(box).toHaveCSS('overflow-y', 'auto');
   await expect(box).toContainText('word199');
   await expect.poll(() => box.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 24)).toBe(true);
-  expect(await box.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(150);
+  expect(await box.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(130);
   await box.evaluate(el => { el.scrollTop = 0; });
   await page.waitForTimeout(1200);
   expect(await box.evaluate(el => el.scrollTop)).toBe(0);
 });
 
-test('Clear appears with text, empties the pad and keeps the panel open', async ({ page }) => {
+test('Clear now appears in the ⋯ menu with text, empties the pad and keeps the panel open', async ({ page }) => {
   await openWorkspace(page, withFixes);
-  const clear = page.getByRole('button', { name: 'Clear' });
+  const clear = page.getByRole('menuitem', { name: 'Clear now' });
+  await expect(clear).toBeHidden();
+  await openMore(page);
   await expect(clear).toBeVisible();
-  await expect(page.getByRole('button')).toHaveCount(3);
+  await expect(countedButtons(page)).toHaveCount(2);
   await clear.click();
   await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak');
   await expect(page.locator('#ws-count')).toHaveText('0');
   await expect(clear).toBeHidden();
   const calls = await page.evaluate(() => window.__calls.filter(c => c.command === 'coach_workspace_clear').length);
   expect(calls).toBe(1);
-  await expect(page.getByRole('button')).toHaveCount(2);
+  await expect(countedButtons(page)).toHaveCount(2);
 });
 
 test('spoken text is shown as text, never as markup', async ({ page }) => {

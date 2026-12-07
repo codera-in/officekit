@@ -28,17 +28,19 @@ test('the app opens on Tools with its heading, chips and every tool in rows by c
   await expect(page.locator('#tab-tools')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Tools' })).toBeVisible();
   await expect(page.locator('[data-sidebar-tab="tools"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('#tool-gallery-status')).toContainText(/\d+ tools/);
+  // No tool count on screen (approved 2026-12-05); the count stays only for screen readers.
+  await expect(page.locator('#tool-gallery-status')).toHaveClass(/ok-visually-hidden/);
   // One chip per category plus All and Favorites, with All pressed.
   await expect(page.locator('[data-tool-chip=""]')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.locator('.ok-chip').count()).toBeGreaterThan(5);
-  // Category groups, each tool a compact row (3 per row), with the old marketing removed.
+  // Category groups, each tool a compact card (4 per row on a wide window), with the old marketing removed.
   expect(await page.locator('#tool-gallery-results [data-tool-group]').count()).toBeGreaterThan(5);
   await expect(page.getByText('Open Tool →')).toHaveCount(0);
   await expect(page.getByText('View all →')).toHaveCount(0);
   await expect(page.getByText('Browse all tools →')).toHaveCount(0);
   const columns = await page.locator('#tool-gallery-results .ok-tool-tiles').first().evaluate(grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
-  expect(columns).toBe(3);
+  // Four across on a wide window, three at 1100 px or less.
+  expect(columns).toBe(page.viewportSize().width > 1100 ? 4 : 3);
 });
 
 test('the page shows no counted buttons', async ({ page }) => {

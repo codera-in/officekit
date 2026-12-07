@@ -194,7 +194,7 @@
     el('later').hidden = teaser || !!prompt.preview || !(meeting || call);
     el('later').textContent = meeting && !prompt.recordOffer ? 'Hide this meeting' : 'Not now';
     // The ⋯ button only appears when its menu has something in it.
-    el('more').hidden = ![el('replay'), el('later'), el('pause')].some(item => !item.hidden);
+    el('more').hidden = ![el('replay'), el('pause')].some(item => !item.hidden);
     if (!prompt.preview) { root.style.transition = still() ? 'none' : 'opacity 1s linear'; root.style.opacity = String(fadeLevel()); }
     if (!previous || previous.id !== prompt.id) {
       if (prompt.preview) previewFade();
@@ -235,7 +235,7 @@
   el('coach').addEventListener('click',()=>void action('coach'));
   el('snooze').addEventListener('click',()=>void action('snooze'));
   el('pause').addEventListener('click',()=>void action('pause'));
-  // The ⋯ menu holds the rare choices (Replay, Not now, Pause all), so the card keeps at most two buttons in view.
+  // The ⋯ menu holds the rare choices (Replay, Pause all), so the card keeps at most two buttons in view.
   function setMenu(open) {
     el('menu').hidden = !open;
     el('more').setAttribute('aria-expanded', String(open));

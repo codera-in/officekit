@@ -111,7 +111,9 @@ html:has(.ergonomics-overlay) { background:transparent !important; }
 .ergonomics-text h1 { margin:0 var(--ok-space-4) var(--ok-space-1) 0; font-size:var(--ok-text-base); }
 .ergonomics-text > p { margin:var(--ok-space-1) 0; }
 .ergonomics-bubble .ergonomics-actions { margin-top:var(--ok-space-2); gap:var(--ok-space-2); }
-.ergonomics-more { min-width:32px; padding:0 var(--ok-space-2); font-size:var(--ok-text-base); line-height:1; }
+.ergonomics-more { width:28px; height:28px; margin-left:auto; padding:0; border:0; border-radius:7px; background:transparent; color:var(--ok-muted); font:inherit; font-size:var(--ok-text-base); line-height:1; cursor:pointer; }
+.ergonomics-more:hover, .ergonomics-more:focus-visible, .ergonomics-more[aria-expanded="true"] { background:var(--ok-line); color:var(--ok-text); }
+.ergonomics-more[hidden] { display:none; }
 .ergonomics-menu { display:grid; gap:2px; margin-top:var(--ok-space-2); padding:4px; border:1px solid var(--ok-line); border-radius:var(--ok-radius-control); background:var(--ok-surface-raised); }
 .ergonomics-menu[hidden] { display:none; }
 .ergonomics-menu button { display:block; width:100%; min-height:30px; padding:0 var(--ok-space-2); border:0; border-radius:6px; background:transparent; color:var(--ok-text); font:inherit; font-size:var(--ok-text-sm); text-align:left; cursor:pointer; }

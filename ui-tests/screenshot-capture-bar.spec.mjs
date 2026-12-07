@@ -116,7 +116,7 @@ test('the Capture bar section renders its nine rows with the saved values', asyn
   await expect(section(page).getByRole('checkbox', { name: 'Images copied to the clipboard' })).not.toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'Trim copied text' })).toHaveCount(0);
   await expect(section(page).getByRole('combobox', { name: 'Auto-compress' })).toHaveValue('convert:webp');
-  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('6');
+  await expect(section(page).getByRole('combobox', { name: 'Close the preview after' })).toHaveValue('30');
   await expect(section(page).getByRole('combobox', { name: 'Keep originals' })).toHaveValue('7');
   await expect(section(page).getByRole('button', { name: 'Bottom right' })).toHaveAttribute('aria-pressed', 'true');
   await expect(section(page).getByRole('button', { name: 'Top left' })).toHaveAttribute('aria-pressed', 'false');

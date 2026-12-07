@@ -76,7 +76,9 @@
     const tools = state.tools;
     if (!tools?.settings) return NOT_IN_BROWSER;
     // The same switch as "Use OfficeKit from any app" in Clipboard & snippets: the launcher needs it on.
-    return toolRow('desktop', 'Use OfficeKit from any app', 'Turns on the launcher, clipboard history and snippets', tools.keys.desktop, tools.on.desktop, 'accessibility', false);
+    // One switch covers the launcher and clipboard history, so the row shows both keys (setup lists them apart).
+    const keys = [tools.keys.desktop, tools.keys.clipboard].filter(Boolean).join(' · ');
+    return toolRow('desktop', 'Use OfficeKit from any app', 'Turns on the launcher, clipboard history and snippets', keys, tools.on.desktop, 'accessibility', false);
   }
 
   function windowsRows() {

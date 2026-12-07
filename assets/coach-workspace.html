@@ -13,7 +13,7 @@
       <span class="grip" aria-hidden="true" data-tauri-drag-region>&#8942;&#8942;</span>
       <div class="bars" id="ws-bars" aria-hidden="true" data-tauri-drag-region><b></b><b></b><b></b><b></b><b></b></div>
       <h1 id="ws-title" data-tauri-drag-region>Live Workspace</h1>
-      <span class="priv" data-tauri-drag-region><span aria-hidden="true">&#128274;</span> Private</span>
+      <span class="priv" data-tauri-drag-region title="Private · hidden from screen sharing"><span aria-hidden="true">&#128274;</span> Private</span>
     </header>
     <div class="status-row">
       <p class="state" id="ws-state" role="status" aria-live="polite">Listening · speak naturally</p>
@@ -26,9 +26,9 @@
     <p class="note" id="ws-note">Stays on this Mac · cleared when you press Clear or close</p>
     <div class="bar">
       <div class="more-wrap">
-        <button type="button" class="btn icon" id="ws-more" aria-haspopup="menu" aria-expanded="false" aria-label="More options">&#8943;</button>
+        <button type="button" class="row-act" id="ws-more" aria-haspopup="menu" aria-expanded="false" aria-label="More options">&#8943;</button>
         <div class="menu" id="ws-menu" role="menu" hidden>
-          <button type="button" role="menuitem" class="btn menu-item" id="ws-clear" hidden>Clear now</button>
+          <button type="button" role="menuitem" class="menu-item" id="ws-clear" hidden>Clear now</button>
           <label class="auto-clear-control" for="ws-auto-clear">Auto-clear
             <select id="ws-auto-clear" aria-label="Auto-clear">
               <option value="2" selected>After 2 min</option>

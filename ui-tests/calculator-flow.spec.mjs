@@ -587,8 +587,10 @@ test('every tool count on screen matches the catalogue this build offers', async
   // The old Home and sidebar counters are gone; the chip, the heading count and the search hint remain.
   await expect(page.locator('#catalog-capability-count, [data-tool-count], #all-capabilities-count')).toHaveCount(0);
   await expect(page.locator('[data-tool-chip=""]')).toContainText(String(total));
+  // The heading count is for screen readers only, and the search hint names no number (approved 2026-12-05).
   await expect(page.locator('#tool-gallery-status')).toHaveText(`${total} tools`);
-  await expect(page.locator('#global-search-trigger')).toContainText(`Search ${total} tools`);
+  await expect(page.locator('#tool-gallery-status')).toHaveClass(/ok-visually-hidden/);
+  await expect(page.locator('#global-search-trigger')).not.toContainText(/\d+ tools/);
   await expect(page.locator('#tab-tools')).not.toContainText('124');
 });
 
