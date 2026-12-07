@@ -22,7 +22,9 @@ pub enum FeedError {
 impl FeedError {
     pub fn message(&self) -> &'static str {
         match self {
-            FeedError::Network => "What's new could not be loaded. Check your connection and try again.",
+            FeedError::Network => {
+                "What's new could not be loaded. Check your connection and try again."
+            }
             FeedError::NotAllowed => "What's new was not loaded from an approved address.",
             FeedError::TooLarge => "What's new was too large to show.",
             FeedError::NotText => "What's new could not be read.",
@@ -61,7 +63,11 @@ pub fn fetch_feed_from(url: &str) -> Result<String, FeedError> {
     if response.status().as_u16() != 200 {
         return Err(FeedError::Network);
     }
-    let reader = response.into_body().into_with_config().limit(MAX_FEED_BYTES + 1).reader();
+    let reader = response
+        .into_body()
+        .into_with_config()
+        .limit(MAX_FEED_BYTES + 1)
+        .reader();
     read_limited(reader)
 }
 
@@ -86,7 +92,10 @@ mod tests {
             fetch_feed_from("https://example.com/releases.json"),
             Err(FeedError::NotAllowed)
         );
-        assert_eq!(fetch_feed_from("http://github.com/x.json"), Err(FeedError::NotAllowed));
+        assert_eq!(
+            fetch_feed_from("http://github.com/x.json"),
+            Err(FeedError::NotAllowed)
+        );
     }
 
     #[test]
@@ -105,12 +114,20 @@ mod tests {
 
     #[test]
     fn refuses_bytes_that_are_not_utf8() {
-        assert_eq!(read_limited([0xff, 0xfe].as_slice()), Err(FeedError::NotText));
+        assert_eq!(
+            read_limited([0xff, 0xfe].as_slice()),
+            Err(FeedError::NotText)
+        );
     }
 
     #[test]
     fn every_error_has_a_sentence_for_the_person() {
-        for error in [FeedError::Network, FeedError::NotAllowed, FeedError::TooLarge, FeedError::NotText] {
+        for error in [
+            FeedError::Network,
+            FeedError::NotAllowed,
+            FeedError::TooLarge,
+            FeedError::NotText,
+        ] {
             assert!(error.message().ends_with('.'));
         }
     }

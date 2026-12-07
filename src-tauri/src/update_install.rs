@@ -32,7 +32,10 @@ impl InstallError {
 
 /// Quotes one path for /bin/sh: wrapped in single quotes, with embedded quotes closed and reopened.
 pub fn sh_quote(value: &str) -> Result<String, InstallError> {
-    if value.bytes().any(|byte| byte == b'\n' || byte == b'\r' || byte == 0) {
+    if value
+        .bytes()
+        .any(|byte| byte == b'\n' || byte == b'\r' || byte == 0)
+    {
         return Err(InstallError::UnsafePath);
     }
     Ok(format!("'{}'", value.replace('\'', "'\\''")))
@@ -55,7 +58,13 @@ pub fn can_replace_in_place(current_app: &Path) -> bool {
 
 /// The helper script. It waits for `pid` to exit, copies the new app beside the old one, swaps them, and
 /// restores the old app if the swap fails. It then detaches the image and opens the new app.
-pub fn helper_script(pid: u32, mount: &str, current_app: &str, new_app: &str, image: &str) -> Result<String, InstallError> {
+pub fn helper_script(
+    pid: u32,
+    mount: &str,
+    current_app: &str,
+    new_app: &str,
+    image: &str,
+) -> Result<String, InstallError> {
     let mount = sh_quote(mount)?;
     let current = sh_quote(current_app)?;
     let new_copy = sh_quote(&format!("{current_app}.new"))?;
@@ -88,7 +97,14 @@ rm -f "$0"
 pub fn mount_image(image: &Path, mount: &Path) -> Result<PathBuf, InstallError> {
     std::fs::create_dir_all(mount).map_err(|_| InstallError::Mount)?;
     let status = Command::new("/usr/bin/hdiutil")
-        .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-noverify", "-mountpoint"])
+        .args([
+            "attach",
+            "-nobrowse",
+            "-readonly",
+            "-noautoopen",
+            "-noverify",
+            "-mountpoint",
+        ])
         .arg(mount)
         .arg(image)
         .status()
@@ -97,7 +113,11 @@ pub fn mount_image(image: &Path, mount: &Path) -> Result<PathBuf, InstallError> 
         return Err(InstallError::Mount);
     }
     let app = mount.join(APP_NAME);
-    if app.is_dir() { Ok(app) } else { Err(InstallError::Unverified) }
+    if app.is_dir() {
+        Ok(app)
+    } else {
+        Err(InstallError::Unverified)
+    }
 }
 
 /// The app inside the image must pass the same signature check the release pipeline runs.
@@ -107,18 +127,30 @@ pub fn verify_signature(app: &Path) -> Result<(), InstallError> {
         .arg(app)
         .status()
         .map_err(|_| InstallError::Unverified)?;
-    if status.success() { Ok(()) } else { Err(InstallError::Unverified) }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(InstallError::Unverified)
+    }
 }
 
 /// Everything before the app quits: verify, write the helper, and start it detached. The caller then quits.
-pub fn prepare_and_start(image: &Path, current_app: &Path, work_dir: &Path, pid: u32) -> Result<(), InstallError> {
+pub fn prepare_and_start(
+    image: &Path,
+    current_app: &Path,
+    work_dir: &Path,
+    pid: u32,
+) -> Result<(), InstallError> {
     if !can_replace_in_place(current_app) {
         return Err(InstallError::NotWritable);
     }
     let mount = work_dir.join("mount");
     let new_app = mount_image(image, &mount)?;
     if let Err(error) = verify_signature(&new_app) {
-        let _ = Command::new("/usr/bin/hdiutil").args(["detach", "-quiet"]).arg(&mount).status();
+        let _ = Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-quiet"])
+            .arg(&mount)
+            .status();
         return Err(error);
     }
     let script = helper_script(
@@ -151,7 +183,9 @@ mod tests {
     #[test]
     fn finds_the_app_folder_above_the_executable() {
         assert_eq!(
-            bundle_from_exe(Path::new("/Applications/OfficeKit.app/Contents/MacOS/officekit")),
+            bundle_from_exe(Path::new(
+                "/Applications/OfficeKit.app/Contents/MacOS/officekit"
+            )),
             Some(PathBuf::from("/Applications/OfficeKit.app"))
         );
         assert_eq!(bundle_from_exe(Path::new("/usr/local/bin/officekit")), None);
@@ -159,7 +193,10 @@ mod tests {
 
     #[test]
     fn quotes_a_plain_path() {
-        assert_eq!(sh_quote("/Applications/OfficeKit.app").unwrap(), "'/Applications/OfficeKit.app'");
+        assert_eq!(
+            sh_quote("/Applications/OfficeKit.app").unwrap(),
+            "'/Applications/OfficeKit.app'"
+        );
     }
 
     #[test]
@@ -177,7 +214,14 @@ mod tests {
 
     #[test]
     fn the_helper_waits_for_the_app_to_quit_before_touching_it() {
-        let script = helper_script(4242, "/tmp/m", "/Applications/OfficeKit.app", "/tmp/m/OfficeKit.app", "/tmp/u.dmg").unwrap();
+        let script = helper_script(
+            4242,
+            "/tmp/m",
+            "/Applications/OfficeKit.app",
+            "/tmp/m/OfficeKit.app",
+            "/tmp/u.dmg",
+        )
+        .unwrap();
         assert!(script.contains("pid=4242"));
         assert!(script.contains("while kill -0 \"$pid\""));
         let wait = script.find("while kill").unwrap();
@@ -187,12 +231,28 @@ mod tests {
 
     #[test]
     fn the_helper_copies_then_swaps_then_restores_on_failure() {
-        let script = helper_script(1, "/tmp/m", "/Applications/OfficeKit.app", "/tmp/m/OfficeKit.app", "/tmp/u.dmg").unwrap();
-        let copy = script.find("ditto '/tmp/m/OfficeKit.app' '/Applications/OfficeKit.app.new'").unwrap();
-        let move_old = script.find("mv '/Applications/OfficeKit.app' '/Applications/OfficeKit.app.old'").unwrap();
-        let move_new = script.find("if mv '/Applications/OfficeKit.app.new' '/Applications/OfficeKit.app'").unwrap();
+        let script = helper_script(
+            1,
+            "/tmp/m",
+            "/Applications/OfficeKit.app",
+            "/tmp/m/OfficeKit.app",
+            "/tmp/u.dmg",
+        )
+        .unwrap();
+        let copy = script
+            .find("ditto '/tmp/m/OfficeKit.app' '/Applications/OfficeKit.app.new'")
+            .unwrap();
+        let move_old = script
+            .find("mv '/Applications/OfficeKit.app' '/Applications/OfficeKit.app.old'")
+            .unwrap();
+        let move_new = script
+            .find("if mv '/Applications/OfficeKit.app.new' '/Applications/OfficeKit.app'")
+            .unwrap();
         assert!(copy < move_old && move_old < move_new);
-        assert!(script.contains("mv '/Applications/OfficeKit.app.old' '/Applications/OfficeKit.app'"), "restores the old app on failure");
+        assert!(
+            script.contains("mv '/Applications/OfficeKit.app.old' '/Applications/OfficeKit.app'"),
+            "restores the old app on failure"
+        );
         assert!(script.contains("open '/Applications/OfficeKit.app'"));
         assert!(script.contains("rm -f \"$0\""), "removes itself");
     }
@@ -200,19 +260,35 @@ mod tests {
     #[test]
     fn a_path_with_quotes_cannot_inject_a_command_into_the_helper() {
         let evil = "/tmp/x'; rm -rf ~; echo '";
-        let script = helper_script(1, "/tmp/m", evil, "/tmp/m/OfficeKit.app", "/tmp/u.dmg").unwrap();
+        let script =
+            helper_script(1, "/tmp/m", evil, "/tmp/m/OfficeKit.app", "/tmp/u.dmg").unwrap();
         // The text appears only in its quoted form: every quote in the path is closed and reopened, so the shell
         // reads the whole path as one word.
         assert!(script.contains("'/tmp/x'\\''; rm -rf ~; echo '\\'''"));
-        assert!(!script.contains("rm -rf ~;'"), "no unquoted copy of the command");
+        assert!(
+            !script.contains("rm -rf ~;'"),
+            "no unquoted copy of the command"
+        );
     }
 
     #[test]
     fn the_generated_script_is_valid_shell() {
-        let script = helper_script(7, "/tmp/m", "/Applications/Office's Kit.app", "/tmp/m/OfficeKit.app", "/tmp/u.dmg").unwrap();
-        let path = std::env::temp_dir().join(format!("officekit-helper-test-{}.sh", std::process::id()));
+        let script = helper_script(
+            7,
+            "/tmp/m",
+            "/Applications/Office's Kit.app",
+            "/tmp/m/OfficeKit.app",
+            "/tmp/u.dmg",
+        )
+        .unwrap();
+        let path =
+            std::env::temp_dir().join(format!("officekit-helper-test-{}.sh", std::process::id()));
         std::fs::write(&path, &script).unwrap();
-        let status = Command::new("/bin/sh").arg("-n").arg(&path).status().unwrap();
+        let status = Command::new("/bin/sh")
+            .arg("-n")
+            .arg(&path)
+            .status()
+            .unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(status.success(), "sh -n accepts the helper");
     }
@@ -226,7 +302,13 @@ mod tests {
 
     #[test]
     fn every_error_has_a_sentence_for_the_person() {
-        for error in [InstallError::NotWritable, InstallError::UnsafePath, InstallError::Unverified, InstallError::Mount, InstallError::Helper] {
+        for error in [
+            InstallError::NotWritable,
+            InstallError::UnsafePath,
+            InstallError::Unverified,
+            InstallError::Mount,
+            InstallError::Helper,
+        ] {
             assert!(error.message().ends_with('.'));
         }
     }

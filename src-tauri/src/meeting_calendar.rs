@@ -95,7 +95,11 @@ const MEETING_HOSTS: [&str; 6] = [
 /// A video link OfficeKit will open: https, no credentials, no port, and a host from the approved list or one of its
 /// subdomains.
 pub fn meeting_link_allowed(url: &str) -> bool {
-    if url.len() > 2048 || url.bytes().any(|byte| byte.is_ascii_control() || byte == b' ') {
+    if url.len() > 2048
+        || url
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
         return false;
     }
     let Some(rest) = url.strip_prefix("https://") else {
@@ -549,20 +553,37 @@ mod tests {
         assert!(meeting_link_allowed("https://zoom.us/j/123456789"));
         assert!(meeting_link_allowed("https://us02web.zoom.us/j/1?pwd=x"));
         assert!(meeting_link_allowed("https://meet.google.com/abc-defg-hij"));
-        assert!(meeting_link_allowed("https://teams.microsoft.com/l/meetup-join/x"));
+        assert!(meeting_link_allowed(
+            "https://teams.microsoft.com/l/meetup-join/x"
+        ));
         assert!(meeting_link_allowed("https://ZOOM.US/j/1"));
     }
 
     #[test]
     fn join_refuses_other_hosts_schemes_and_tricks() {
         assert!(!meeting_link_allowed("http://zoom.us/j/1"), "plain http");
-        assert!(!meeting_link_allowed("https://zoom.us.evil.example/j/1"), "lookalike host");
-        assert!(!meeting_link_allowed("https://evilzoom.us/j/1"), "suffix without a dot");
-        assert!(!meeting_link_allowed("https://user@zoom.us/j/1"), "credentials");
-        assert!(!meeting_link_allowed("https://zoom.us:8443/j/1"), "explicit port");
+        assert!(
+            !meeting_link_allowed("https://zoom.us.evil.example/j/1"),
+            "lookalike host"
+        );
+        assert!(
+            !meeting_link_allowed("https://evilzoom.us/j/1"),
+            "suffix without a dot"
+        );
+        assert!(
+            !meeting_link_allowed("https://user@zoom.us/j/1"),
+            "credentials"
+        );
+        assert!(
+            !meeting_link_allowed("https://zoom.us:8443/j/1"),
+            "explicit port"
+        );
         assert!(!meeting_link_allowed("javascript:alert(1)"));
         assert!(!meeting_link_allowed("https://example.com/zoom.us"));
-        assert!(!meeting_link_allowed("https://zoom.us/j/1\nhttps://evil.example"), "line break");
+        assert!(
+            !meeting_link_allowed("https://zoom.us/j/1\nhttps://evil.example"),
+            "line break"
+        );
         assert!(!meeting_link_allowed(""));
     }
 }
