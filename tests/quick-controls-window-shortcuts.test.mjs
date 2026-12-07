@@ -41,7 +41,8 @@ test('clicking the link asks the native side to open that setting, and never tog
 
 test('the main window listens for the deep-link event the native command emits', () => {
   assert.match(globalDesktop, /window\.__TAURI__\?\.event\?\.listen\?\.\('launcher-open-setting'/);
-  assert.match(lib, /app\.emit\("launcher-open-setting", serde_json::json!\(\{ "settingId": setting_id \}\)\)/);
+  // Whitespace-tolerant: rustfmt may split the call across lines.
+  assert.match(lib, /app\.emit\(\s*"launcher-open-setting",\s*serde_json::json!\(\{ "settingId": setting_id \}\),?\s*\)/);
 });
 
 test('the native command validates the id, is registered once per handler list, and is on the license gate', () => {
