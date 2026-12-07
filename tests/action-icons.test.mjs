@@ -42,6 +42,20 @@ test('decorate leaves text links and segmented options alone', () => {
   assert.deepEqual([...classes], ['ok-text-link']);
 });
 
+test('window layout rows are not decorated: "Previous screen" stays a plain row, not an arrow pill', () => {
+  const classes = new Set(['ok-snap-apply']);
+  const button = {
+    matches: selector => selector === 'button',
+    closest: selector => (selector.split(',').map(part => part.trim()).includes('.ok-snap-row') ? {} : null),
+    textContent: 'Previous screen',
+    querySelector: () => null,
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+    prepend: () => assert.fail('no icon is added to a window layout row'),
+  };
+  context.OfficeKitActionIcons.decorate(button);
+  assert.deepEqual([...classes], ['ok-snap-apply']);
+});
+
 test('every action icon exists in the bundled Font Awesome version', () => {
   const css = fs.readFileSync('node_modules/@fortawesome/fontawesome-free/css/all.css', 'utf8');
   const names = [...source.matchAll(/, '([a-z][a-z-]+)'\]/g)].map(match => match[1]);

@@ -48,11 +48,10 @@ test('window layout menu drives fullscreen, monitor movement, and drag snap pref
   await expect(page.getByRole('checkbox', { name: 'Snap while dragging' })).not.toBeChecked();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Shortcuts…' }).click();
   const layoutBounds = await page.locator('#officekit-window-snap').boundingBox();
   expect(layoutBounds.x).toBeGreaterThanOrEqual(0);
   expect(layoutBounds.x + layoutBounds.width).toBeLessThanOrEqual(390);
-  const compactTargetHeights = await page.locator('#officekit-window-snap ul.menu button').evaluateAll(buttons => buttons.filter(button => button.offsetParent !== null).map(button => button.getBoundingClientRect().height));
+  const compactTargetHeights = await page.locator('#officekit-window-snap ul.menu button.ok-snap-apply').evaluateAll(buttons => buttons.filter(button => button.offsetParent !== null).map(button => button.getBoundingClientRect().height));
   expect(compactTargetHeights.length).toBeGreaterThan(10);
   expect(compactTargetHeights.every(height => height >= 32)).toBe(true);
   // The page scrolls vertically only: nothing pushes it sideways at phone width.
@@ -80,7 +79,7 @@ test('edge preview reports the layout while the window is dragged near a screen 
   await expect(preview).toBeHidden();
 });
 
-test('shortcut editor saves custom keys and resets to Rectangle defaults', async ({ page }) => {
+test('shortcut pills record a new key in place, refuse a used key, and reset to Rectangle defaults', async ({ page }) => {
   await page.addInitScript(() => {
     window.__TAURI__ = { core: { invoke: async () => {} } };
     localStorage.removeItem('officekit.window-snap-shortcuts');
@@ -90,12 +89,42 @@ test('shortcut editor saves custom keys and resets to Rectangle defaults', async
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
 
   await openLayout(page);
-  await page.getByRole('button', { name: 'Shortcuts…' }).click();
+  const card = page.locator('#officekit-window-snap');
+  const pill = id => card.locator(`[data-snap-shortcut="${id}"]`);
+  const hint = page.locator('#window-snap-recording-status');
   const modifier = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌃⌥' : 'Ctrl+Alt+');
-  await page.locator('#window-snap-shortcut-rows > div').filter({ hasText: 'Left half' }).getByRole('button', { name: 'Change' }).click();
-  await page.keyboard.press('Control+Alt+L');
-  await expect(page.locator('#window-snap-shortcut-rows')).toContainText(`${modifier}L`);
+
+  // Button limit (AGENTS.md): the pills are row actions and Reset is a text link, so the card counts 0 buttons.
+  const counted = await card.locator('.btn').evaluateAll(nodes => nodes.filter(node => node.offsetParent !== null
+    && !/\b(ok-text-link|ok-segment|ok-row-action|link)\b/.test(node.className) && !node.hasAttribute('aria-pressed')).length);
+  expect(counted).toBe(0);
+  await expect(card.getByRole('button', { name: 'Shortcuts…' })).toHaveCount(0);
+  await expect(pill('left-half')).toHaveCSS('font-size', '12px');
+  expect((await pill('left-half').boundingBox()).height).toBeGreaterThanOrEqual(28);
+
+  // A bare key is enough; the modifier stays.
+  await pill('left-half').click();
+  await expect(pill('left-half')).toHaveText('Press a key…');
+  await expect(hint).toBeVisible();
+  await page.keyboard.press('l');
+  await expect(pill('left-half')).toHaveText(`${modifier}L`);
+  await expect(hint).toBeHidden();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('officekit.window-snap-shortcuts'))['left-half'])).toBe('l');
+
+  // A key another layout uses is refused, never swapped; Esc keeps the old key.
+  await pill('top-left').click();
+  await page.keyboard.press('k');
+  await expect(hint).toContainText(`${modifier}K is Bottom-right’s shortcut`);
+  await expect(pill('bottom-right')).toHaveClass(/is-conflict/);
+  await page.keyboard.press('Escape');
+  await expect(pill('top-left')).toHaveText(`${modifier}U`);
+  await expect(pill('bottom-right')).not.toHaveClass(/is-conflict/);
+  await expect(hint).toBeHidden();
+
+  // Clicking elsewhere cancels too, and clicking the row name still applies the layout.
+  await pill('center').click();
+  await card.locator('h2').click();
+  await expect(pill('center')).toHaveText(`${modifier}C`);
 
   await page.getByRole('button', { name: 'Reset to Rectangle shortcuts' }).click();
   const rectangleDefaults = {
@@ -115,7 +144,7 @@ test('shortcut editor saves custom keys and resets to Rectangle defaults', async
     'Next screen': `${modifier}⇧→`,
   };
   for (const [label, shortcut] of Object.entries(rectangleDefaults)) {
-    await expect(page.locator('#window-snap-shortcut-rows > div').filter({ hasText: label }).locator('kbd')).toHaveText(shortcut);
+    await expect(card.locator('li.ok-snap-row').filter({ hasText: label }).locator('.ok-snap-pill')).toHaveText(shortcut);
   }
   await expect.poll(() => page.evaluate(() => localStorage.getItem('officekit.window-snap-shortcuts'))).toBeNull();
 });

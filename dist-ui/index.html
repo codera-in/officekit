@@ -1445,41 +1445,37 @@
               <section id="officekit-window-snap" class="ok-gs-card ok-settings-card ok-window-layout" aria-labelledby="window-layout-heading">
                     <div class="ok-gs-head"><h2 id="window-layout-heading">Window layout</h2></div>
                     <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
-                        <li><button type="button" data-officekit-click="applyWindowSnap('left-half')" class="justify-between"><span>Left half</span><kbd data-snap-shortcut="left-half" class="kbd kbd-xs">⌃⌥←</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('right-half')" class="justify-between"><span>Right half</span><kbd data-snap-shortcut="right-half" class="kbd kbd-xs">⌃⌥→</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('top-half')" class="justify-between"><span>Top half</span><kbd data-snap-shortcut="top-half" class="kbd kbd-xs">⌃⌥↑</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('bottom-half')" class="justify-between"><span>Bottom half</span><kbd data-snap-shortcut="bottom-half" class="kbd kbd-xs">⌃⌥↓</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('top-left')" class="justify-between"><span>Top-left</span><kbd data-snap-shortcut="top-left" class="kbd kbd-xs">⌃⌥U</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('top-right')" class="justify-between"><span>Top-right</span><kbd data-snap-shortcut="top-right" class="kbd kbd-xs">⌃⌥I</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('bottom-left')" class="justify-between"><span>Bottom-left</span><kbd data-snap-shortcut="bottom-left" class="kbd kbd-xs">⌃⌥J</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('bottom-right')" class="justify-between"><span>Bottom-right</span><kbd data-snap-shortcut="bottom-right" class="kbd kbd-xs">⌃⌥K</kbd></button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('left-half')" class="ok-snap-apply"><span>Left half</span></button><button type="button" data-snap-shortcut="left-half" data-officekit-click="recordWindowSnapShortcut('left-half')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥←</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('right-half')" class="ok-snap-apply"><span>Right half</span></button><button type="button" data-snap-shortcut="right-half" data-officekit-click="recordWindowSnapShortcut('right-half')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥→</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('top-half')" class="ok-snap-apply"><span>Top half</span></button><button type="button" data-snap-shortcut="top-half" data-officekit-click="recordWindowSnapShortcut('top-half')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥↑</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('bottom-half')" class="ok-snap-apply"><span>Bottom half</span></button><button type="button" data-snap-shortcut="bottom-half" data-officekit-click="recordWindowSnapShortcut('bottom-half')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥↓</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('top-left')" class="ok-snap-apply"><span>Top-left</span></button><button type="button" data-snap-shortcut="top-left" data-officekit-click="recordWindowSnapShortcut('top-left')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥U</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('top-right')" class="ok-snap-apply"><span>Top-right</span></button><button type="button" data-snap-shortcut="top-right" data-officekit-click="recordWindowSnapShortcut('top-right')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥I</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('bottom-left')" class="ok-snap-apply"><span>Bottom-left</span></button><button type="button" data-snap-shortcut="bottom-left" data-officekit-click="recordWindowSnapShortcut('bottom-left')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥J</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('bottom-right')" class="ok-snap-apply"><span>Bottom-right</span></button><button type="button" data-snap-shortcut="bottom-right" data-officekit-click="recordWindowSnapShortcut('bottom-right')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥K</button></li>
                     </ul>
                     <div class="my-2 border-t border-base-300"></div>
                     <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
-                        <li><button type="button" data-officekit-click="applyWindowSnap('center')" class="justify-between"><span>Center</span><kbd data-snap-shortcut="center" class="kbd kbd-xs">⌃⌥C</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('maximize')" class="justify-between"><span>Maximize</span><kbd data-snap-shortcut="maximize" class="kbd kbd-xs">⌃⌥↩</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('restore')" class="justify-between"><span>Restore</span><kbd data-snap-shortcut="restore" class="kbd kbd-xs">⌃⌥⌫</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('toggle-fullscreen')" class="justify-between"><span>Fullscreen</span><kbd data-snap-shortcut="toggle-fullscreen" class="kbd kbd-xs">⌃⌥F</kbd></button></li>
-                        <li><button type="button" data-officekit-click="toggleWindowSnapShortcutEditor()" class="justify-start">Shortcuts…</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('center')" class="ok-snap-apply"><span>Center</span></button><button type="button" data-snap-shortcut="center" data-officekit-click="recordWindowSnapShortcut('center')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥C</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('maximize')" class="ok-snap-apply"><span>Maximize</span></button><button type="button" data-snap-shortcut="maximize" data-officekit-click="recordWindowSnapShortcut('maximize')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥↩</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('restore')" class="ok-snap-apply"><span>Restore</span></button><button type="button" data-snap-shortcut="restore" data-officekit-click="recordWindowSnapShortcut('restore')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥⌫</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('toggle-fullscreen')" class="ok-snap-apply"><span>Fullscreen</span></button><button type="button" data-snap-shortcut="toggle-fullscreen" data-officekit-click="recordWindowSnapShortcut('toggle-fullscreen')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥F</button></li>
                     </ul>
                     <div class="my-2 border-t border-base-300"></div>
                     <h3 class="px-1 pb-1 text-xs font-bold text-base-content/80">Move to screen</h3>
                     <ul class="menu menu-sm grid grid-cols-2 gap-1 p-0">
-                        <li><button type="button" data-officekit-click="applyWindowSnap('move-previous-monitor')" class="justify-between"><span>Previous screen</span><kbd data-snap-shortcut="move-previous-monitor" class="kbd kbd-xs">⌃⌥⇧←</kbd></button></li>
-                        <li><button type="button" data-officekit-click="applyWindowSnap('move-next-monitor')" class="justify-between"><span>Next screen</span><kbd data-snap-shortcut="move-next-monitor" class="kbd kbd-xs">⌃⌥⇧→</kbd></button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('move-previous-monitor')" class="ok-snap-apply"><span>Previous screen</span></button><button type="button" data-snap-shortcut="move-previous-monitor" data-officekit-click="recordWindowSnapShortcut('move-previous-monitor')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥⇧←</button></li>
+                        <li class="ok-snap-row"><button type="button" data-officekit-click="applyWindowSnap('move-next-monitor')" class="ok-snap-apply"><span>Next screen</span></button><button type="button" data-snap-shortcut="move-next-monitor" data-officekit-click="recordWindowSnapShortcut('move-next-monitor')" class="ok-snap-pill ok-row-action" title="Change shortcut">⌃⌥⇧→</button></li>
                     </ul>
+                    <!-- Approved 2026-12-07: click a pill to record its key; this hint moves under the list being edited. -->
+                    <p id="window-snap-recording-status" role="status" aria-live="polite" class="ok-snap-hint hidden"></p>
+                    <p class="px-1 pt-1"><button type="button" data-officekit-click="resetWindowSnapShortcuts()" class="ok-text-link link text-xs">Reset to Rectangle shortcuts</button></p>
                     <div class="my-2 border-t border-base-300"></div>
                     <label for="window-snap-edge-toggle" class="flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2 py-2 text-xs">
                         <span><span class="block font-semibold">Snap while dragging</span><span class="mt-1 block text-base-content/60">Pause near a screen edge to preview and apply a layout.</span></span>
                         <input id="window-snap-edge-toggle" type="checkbox" class="toggle toggle-primary toggle-sm shrink-0" aria-label="Snap while dragging">
                     </label>
                     <p id="officekit-window-snap-preview" role="status" aria-live="polite" class="hidden mt-1 rounded-lg bg-indigo-500/10 px-2.5 py-2 text-xs font-medium text-indigo-700 dark:text-indigo-300"></p>
-                    <div id="window-snap-shortcut-editor" class="hidden mt-2 border-t border-base-300 pt-2">
-                        <p class="px-1 text-xs font-bold">Change shortcuts</p>
-                        <div id="window-snap-shortcut-rows" class="mt-1 max-h-52 space-y-1 overflow-y-auto"></div>
-                        <p id="window-snap-recording-status" role="status" aria-live="polite" class="mt-2 px-1 text-xs text-base-content/70">Shortcuts work while OfficeKit is focused. Use Control+Option on Mac or Control+Alt elsewhere. Fullscreen and screen movement use OfficeKit shortcuts.</p>
-                        <button type="button" data-officekit-click="resetWindowSnapShortcuts()" class="btn btn-ghost btn-xs mt-2 ok-text-link">Reset to Rectangle shortcuts</button>
-                    </div>
                     <p id="officekit-window-snap-status" role="status" aria-live="polite" class="hidden mt-2 rounded-lg bg-base-200 px-2.5 py-2 text-xs text-base-content"></p>
                     <section id="global-windows-section" class="mt-3 border-t border-base-300 pt-3" aria-labelledby="global-windows-heading">
                         <h3 id="global-windows-heading" class="px-1 pb-1 text-xs font-bold text-base-content/80">Windows in every app</h3>
@@ -7268,7 +7264,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'reportCrashBug', 'reportToastBug', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
             'saveMeetingNotes', 'setAudioToolView', 'setPasswordMode', 'setToolGalleryView', 'startAppTour', 'openFirstRunSetup', 'submitLicenseActivation', 'submitSupportTicket',
             'switchCalc', 'switchTab', 'syncPasswordLength', 'toggleDictationHotkey', 'toggleSttOverlay', 'downloadMeetingMarkdown',
-            'applyWindowSnap', 'toggleWindowSnapShortcutEditor', 'recordWindowSnapShortcut', 'resetWindowSnapShortcuts',
+            'applyWindowSnap', 'recordWindowSnapShortcut', 'resetWindowSnapShortcuts',
 'requestDictationMicrophone', 'refreshDictationPermission', 'refreshDictationModelInventory', 'deleteDictationModel', 'confirmDeleteDictationModel', 'retryNativeDictationEvents', 'runCompoundCalc', 'runEmiCalc', 'runFreelanceCalc', 'runVatCalc',
             'closeUpdateDialog', 'startUpdateDownload', 'cancelUpdateDownload', 'openUpdateInstaller', 'openUpdateFromBanner', 'dismissUpdateBanner',
             'saveMeetingNotes', 'setAudioToolView', 'setPasswordMode', 'setToolGalleryView', 'submitLicenseActivation', 'submitSupportTicket',
@@ -15769,38 +15765,40 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return `${modifier}${keyLabel}`;
         }
 
+        // The pill next to each layout shows its shortcut; clicking it records a new key in place (approved 2026-12-07).
+        let windowSnapConflictAction = null;
         function renderWindowSnapShortcuts() {
             const shortcuts = readWindowSnapShortcuts();
             document.querySelectorAll('[data-snap-shortcut]').forEach(element => {
-                const key = shortcuts[element.dataset.snapShortcut];
-                const label = WINDOW_SNAP_ACTIONS.find(action => action.id === element.dataset.snapShortcut)?.label;
                 const action = WINDOW_SNAP_ACTIONS.find(item => item.id === element.dataset.snapShortcut);
-                if (key) element.textContent = windowSnapShortcutLabel(key, action?.shift);
-                if (label) element.setAttribute('aria-label', `${label}: ${windowSnapShortcutLabel(key, action?.shift)}`);
+                if (!action) return;
+                const recording = windowSnapRecordingAction === action.id;
+                const label = windowSnapShortcutLabel(shortcuts[action.id], action.shift);
+                element.textContent = recording && !windowSnapConflictAction ? 'Press a key…' : label;
+                element.classList.toggle('is-recording', recording);
+                element.classList.toggle('is-conflict', windowSnapConflictAction === action.id || (recording && Boolean(windowSnapConflictAction)));
+                element.setAttribute('aria-pressed', String(recording));
+                element.setAttribute('aria-label', recording ? `${action.label}: press a key` : `${action.label}: ${label}. Change shortcut`);
             });
-            const rows = document.getElementById('window-snap-shortcut-rows');
-            if (!rows) return;
-            rows.replaceChildren();
-            for (const action of WINDOW_SNAP_ACTIONS) {
-                const row = document.createElement('div');
-                row.className = 'flex items-center justify-between gap-2 rounded-lg px-2 py-1';
-                const label = document.createElement('span');
-                label.className = 'min-w-0 truncate text-xs';
-                label.textContent = action.label;
-                const controls = document.createElement('div');
-                controls.className = 'flex shrink-0 items-center gap-2';
-                const key = document.createElement('kbd');
-                key.className = 'kbd kbd-xs';
-                key.textContent = windowSnapShortcutLabel(shortcuts[action.id], action.shift);
-                const record = document.createElement('button');
-                record.type = 'button';
-                record.className = 'btn btn-ghost btn-xs';
-                record.textContent = 'Change';
-                record.setAttribute('data-officekit-click', `recordWindowSnapShortcut('${action.id}')`);
-                controls.append(key, record);
-                row.append(label, controls);
-                rows.appendChild(row);
-            }
+        }
+
+        function setWindowSnapRecordingHint(message, warn = false) {
+            const hint = document.getElementById('window-snap-recording-status');
+            if (!hint) return;
+            hint.textContent = message || '';
+            hint.classList.toggle('hidden', !message);
+            hint.classList.toggle('is-warn', Boolean(message) && warn);
+            // The hint sits under the list that holds the row being changed.
+            const pill = windowSnapRecordingAction && document.querySelector(`[data-snap-shortcut="${windowSnapRecordingAction}"]`);
+            const list = pill?.closest('ul');
+            if (message && list && list.nextElementSibling !== hint) list.after(hint);
+        }
+
+        function stopWindowSnapRecording() {
+            windowSnapRecordingAction = null;
+            windowSnapConflictAction = null;
+            setWindowSnapRecordingHint('');
+            renderWindowSnapShortcuts();
         }
 
         function setWindowSnapStatus(message, isError = false) {
@@ -15826,60 +15824,53 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
-        function toggleWindowSnapShortcutEditor() {
-            const editor = document.getElementById('window-snap-shortcut-editor');
-            if (!editor) return;
-            const opening = editor.classList.contains('hidden');
-            editor.classList.toggle('hidden', !opening);
-            if (opening) renderWindowSnapShortcuts();
+        function windowSnapModifierLabel(action) {
+            return windowSnapShortcutLabel('', action?.shift);
         }
 
+        // Clicking a pill starts recording its key; clicking it again (or Esc, or clicking elsewhere) cancels.
         function recordWindowSnapShortcut(action) {
-            if (!WINDOW_SNAP_ACTIONS.some(item => item.id === action)) return;
-            windowSnapRecordingAction = action;
             const actionConfig = WINDOW_SNAP_ACTIONS.find(item => item.id === action);
-            const label = actionConfig?.label || 'shortcut';
-            const status = document.getElementById('window-snap-recording-status');
-            const modifier = /Mac|iPhone|iPad/.test(navigator.userAgent) ? `Control+Option${actionConfig?.shift ? '+Shift' : ''}` : `Control+Alt${actionConfig?.shift ? '+Shift' : ''}`;
-            if (status) officekitOutcome.show(status, { state: 'info', text: `Press ${modifier} and a key for ${label}. Escape cancels.` });
+            if (!actionConfig) return;
+            if (windowSnapRecordingAction === action) { stopWindowSnapRecording(); return; }
+            windowSnapRecordingAction = action;
+            windowSnapConflictAction = null;
+            renderWindowSnapShortcuts();
+            setWindowSnapRecordingHint(`Press a letter or arrow to use with ${windowSnapModifierLabel(actionConfig)} · Esc cancels.`);
         }
 
         function resetWindowSnapShortcuts() {
             windowSnapShortcuts = Object.fromEntries(WINDOW_SNAP_ACTIONS.map(action => [action.id, RECTANGLE_WINDOW_SNAP_SHORTCUTS[action.id] || action.key]));
-            windowSnapRecordingAction = null;
             try { window.localStorage.removeItem(WINDOW_SNAP_SHORTCUT_KEY); } catch (_) {}
-            renderWindowSnapShortcuts();
-            const status = document.getElementById('window-snap-recording-status');
-            if (status) officekitOutcome.show(status, { state: 'error', text: 'Shortcuts reset to Rectangle defaults.' });
+            stopWindowSnapRecording();
         }
 
         function handleWindowSnapKeydown(event) {
             if (windowSnapRecordingAction) {
                 if (event.key === 'Escape') {
-                    windowSnapRecordingAction = null;
-                    const status = document.getElementById('window-snap-recording-status');
-                    if (status) officekitOutcome.show(status, { state: 'info', text: 'Shortcut recording cancelled.' });
+                    stopWindowSnapRecording();
                     event.preventDefault();
                     return true;
                 }
+                // The key alone is enough; the modifier (⌃⌥, plus ⇧ for screens) stays as it is. ⌘ combinations pass through.
+                if (event.metaKey) return false;
                 const recordingAction = WINDOW_SNAP_ACTIONS.find(item => item.id === windowSnapRecordingAction);
-                if (!(event.ctrlKey && event.altKey) || event.metaKey || event.shiftKey !== Boolean(recordingAction?.shift)) return false;
                 const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
                 if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Backspace', ...'abcdefghijklmnopqrstuvwxyz'].includes(key)) return false;
+                event.preventDefault();
                 const shortcuts = readWindowSnapShortcuts();
-                if (WINDOW_SNAP_ACTIONS.some(action => action.id !== windowSnapRecordingAction && shortcuts[action.id] === key && Boolean(action.shift) === Boolean(recordingAction?.shift))) {
-                    const status = document.getElementById('window-snap-recording-status');
-                    if (status) officekitOutcome.show(status, { state: 'error', text: 'That shortcut is already assigned. Choose another key.' });
-                    event.preventDefault();
+                const owner = WINDOW_SNAP_ACTIONS.find(action => action.id !== windowSnapRecordingAction && shortcuts[action.id] === key && Boolean(action.shift) === Boolean(recordingAction?.shift));
+                if (owner) {
+                    windowSnapConflictAction = owner.id;
+                    renderWindowSnapShortcuts();
+                    const recordingPill = document.querySelector(`[data-snap-shortcut="${recordingAction.id}"]`);
+                    if (recordingPill) recordingPill.textContent = windowSnapShortcutLabel(key, recordingAction.shift);
+                    setWindowSnapRecordingHint(`${windowSnapShortcutLabel(key, owner.shift)} is ${owner.label}’s shortcut. Press another key, or Esc to keep ${windowSnapShortcutLabel(shortcuts[recordingAction.id], recordingAction.shift)}.`, true);
                     return true;
                 }
                 shortcuts[windowSnapRecordingAction] = key;
-                windowSnapRecordingAction = null;
                 try { window.localStorage.setItem(WINDOW_SNAP_SHORTCUT_KEY, JSON.stringify(shortcuts)); } catch (_) {}
-                renderWindowSnapShortcuts();
-                const status = document.getElementById('window-snap-recording-status');
-                if (status) officekitOutcome.show(status, { state: 'error', text: 'Shortcut saved on this device.' });
-                event.preventDefault();
+                stopWindowSnapRecording();
                 return true;
             }
             if (!(event.ctrlKey && event.altKey) || event.metaKey) return false;
@@ -15892,6 +15883,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             void applyWindowSnap(match.id);
             return true;
         }
+
+        // Clicking anywhere but a shortcut pill cancels a recording in progress.
+        document.addEventListener('click', event => {
+            if (windowSnapRecordingAction && !event.target?.closest?.('[data-snap-shortcut]')) stopWindowSnapRecording();
+        }, true);
 
         async function setWindowSnapEdgeEnabled(enabled) {
             try { window.localStorage.setItem(WINDOW_SNAP_EDGE_KEY, String(enabled)); } catch (_) {}

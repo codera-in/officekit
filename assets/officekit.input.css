@@ -1490,3 +1490,25 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 .ok-window-layout ul.menu { display: grid; width: 100%; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 12px; }
 .ok-app .ok-window-layout .menu button { min-height: 32px; }
 .ok-window-layout .ok-gs-head { margin-bottom: 8px; }
+/* Each row: the layout name applies it, the pill beside it shows and edits the shortcut (approved 2026-12-07). */
+.ok-app .ok-window-layout .menu li.ok-snap-row { flex-direction: row; align-items: center; gap: 8px; }
+.ok-app .ok-window-layout .menu li.ok-snap-row > .ok-snap-apply { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+/* Four per row (halves, then corners), as in the approved mock; two across when the pane is narrow. */
+.ok-window-layout ul.menu:has(> li.ok-snap-row) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1180px) { .ok-window-layout ul.menu:has(> li.ok-snap-row) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .ok-window-layout ul.menu:has(> li.ok-snap-row) { grid-template-columns: minmax(0, 1fr); } }
+.ok-app .ok-window-layout .menu li.ok-snap-row > .ok-snap-pill {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0;
+  min-width: 64px; min-height: 28px; padding: 0 10px; border-radius: 7px;
+  font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--color-base-content); background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 22%, transparent);
+}
+.ok-app .ok-window-layout .menu li.ok-snap-row > .ok-snap-pill:hover { border-color: var(--color-primary); }
+.ok-app .ok-window-layout .menu li.ok-snap-row > .ok-snap-pill.is-recording {
+  border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 25%, transparent);
+  font-family: inherit; color: var(--color-primary);
+}
+.ok-app .ok-window-layout .menu li.ok-snap-row > .ok-snap-pill.is-conflict { border-color: var(--color-warning); }
+.ok-window-layout .ok-snap-hint { margin: 6px 4px 0; font-size: 12px; color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
+.ok-window-layout .ok-snap-hint.is-warn { color: var(--color-warning); }
