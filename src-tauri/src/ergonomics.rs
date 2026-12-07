@@ -678,7 +678,8 @@ const COMPANION_WIDTH: f64 = 380.0;
 const COMPANION_HEIGHT: f64 = 240.0;
 /// The corner the card was last placed under; saved positions are only written and used for it.
 static COMPANION_CORNER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-static COMPANION_MOVE_SAVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COMPANION_MOVE_SAVER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Saves where the card is dragged to, once per run, so the next reminder opens there.
 fn track_companion_position<R: TauriRuntime>(window: &tauri::WebviewWindow<R>, app: &AppHandle<R>) {
@@ -691,7 +692,10 @@ fn track_companion_position<R: TauriRuntime>(window: &tauri::WebviewWindow<R>, a
     };
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::Moved(position) = event {
-            let corner = COMPANION_CORNER.lock().map(|c| c.clone()).unwrap_or_default();
+            let corner = COMPANION_CORNER
+                .lock()
+                .map(|c| c.clone())
+                .unwrap_or_default();
             if corner.is_empty() {
                 return;
             }
@@ -986,7 +990,14 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
             .available_monitors()
             .unwrap_or_default()
             .iter()
-            .map(|screen| (screen.position().x, screen.position().y, screen.size().width, screen.size().height))
+            .map(|screen| {
+                (
+                    screen.position().x,
+                    screen.position().y,
+                    screen.size().width,
+                    screen.size().height,
+                )
+            })
             .collect();
         let saved = app
             .path()
@@ -994,7 +1005,9 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
             .ok()
             .and_then(|dir| companion_position::load(&dir))
             .filter(|saved| saved.corner == s.settings.corner)
-            .filter(|saved| companion_position::fits_on_screen(saved.x, saved.y, width, height, &screens));
+            .filter(|saved| {
+                companion_position::fits_on_screen(saved.x, saved.y, width, height, &screens)
+            });
         let (x, y) = match saved {
             Some(saved) => (saved.x, saved.y),
             None => corner_position(

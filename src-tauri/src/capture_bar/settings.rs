@@ -470,7 +470,10 @@ mod tests {
             };
             std::fs::write(dir.join(FILE), serde_json::to_vec(&stored).unwrap()).unwrap();
             let loaded = load(&dir);
-            assert_eq!(loaded.close_after_seconds, 30, "{retired} seconds moves to 30");
+            assert_eq!(
+                loaded.close_after_seconds, 30,
+                "{retired} seconds moves to 30"
+            );
             assert!(loaded.enabled, "the other settings are kept");
             assert_eq!(loaded.keep_originals_days, 30);
             let _ = std::fs::remove_dir_all(&dir);

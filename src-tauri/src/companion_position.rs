@@ -28,21 +28,35 @@ pub fn load(dir: &Path) -> Option<SavedPosition> {
     }
     let text = std::fs::read_to_string(&path).ok()?;
     let saved: SavedPosition = serde_json::from_str(&text).ok()?;
-    let corner_ok = matches!(saved.corner.as_str(), "top-left" | "top-right" | "bottom-left" | "bottom-right");
-    if corner_ok { Some(saved) } else { None }
+    let corner_ok = matches!(
+        saved.corner.as_str(),
+        "top-left" | "top-right" | "bottom-left" | "bottom-right"
+    );
+    if corner_ok {
+        Some(saved)
+    } else {
+        None
+    }
 }
 
 /// Writes the spot through a temporary file, so a crash never leaves a half-written file behind.
 pub fn save(dir: &Path, saved: &SavedPosition) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let text = serde_json::to_string(saved).map_err(|error| std::io::Error::other(error.to_string()))?;
+    let text =
+        serde_json::to_string(saved).map_err(|error| std::io::Error::other(error.to_string()))?;
     let temp = dir.join(format!("{FILE}.tmp"));
     std::fs::write(&temp, text)?;
     std::fs::rename(&temp, path_in(dir))
 }
 
 /// Whether a window of `width` x `height` at (`x`, `y`) overlaps any screen in `screens` (x, y, width, height).
-pub fn fits_on_screen(x: i32, y: i32, width: u32, height: u32, screens: &[(i32, i32, u32, u32)]) -> bool {
+pub fn fits_on_screen(
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    screens: &[(i32, i32, u32, u32)],
+) -> bool {
     let right = x.saturating_add(width as i32);
     let bottom = y.saturating_add(height as i32);
     screens.iter().any(|&(sx, sy, sw, sh)| {
@@ -63,7 +77,11 @@ mod tests {
     #[test]
     fn a_saved_spot_round_trips() {
         let dir = scratch("round-trip");
-        let saved = SavedPosition { x: 1200, y: 80, corner: "bottom-right".into() };
+        let saved = SavedPosition {
+            x: 1200,
+            y: 80,
+            corner: "bottom-right".into(),
+        };
         save(&dir, &saved).unwrap();
         assert_eq!(load(&dir), Some(saved));
         let _ = std::fs::remove_dir_all(&dir);
@@ -97,7 +115,19 @@ mod tests {
 
     #[test]
     fn extreme_coordinates_do_not_overflow() {
-        assert!(!fits_on_screen(i32::MAX, i32::MAX, 380, 240, &[(0, 0, 1440, 900)]));
-        assert!(!fits_on_screen(i32::MIN, i32::MIN, 380, 240, &[(0, 0, 1440, 900)]));
+        assert!(!fits_on_screen(
+            i32::MAX,
+            i32::MAX,
+            380,
+            240,
+            &[(0, 0, 1440, 900)]
+        ));
+        assert!(!fits_on_screen(
+            i32::MIN,
+            i32::MIN,
+            380,
+            240,
+            &[(0, 0, 1440, 900)]
+        ));
     }
 }

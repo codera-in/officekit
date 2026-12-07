@@ -302,6 +302,7 @@ mod coach_grammar;
 mod coach_rules;
 mod coach_workspace;
 mod color_sampler;
+mod companion_position;
 mod crash_restart;
 mod desktops;
 mod dictation;
@@ -327,7 +328,6 @@ mod menu_stats;
 mod panic_log;
 mod quick_pause;
 mod raw_audio;
-mod companion_position;
 mod release_feed;
 mod remove_background;
 mod speech_coach;
@@ -4338,8 +4338,11 @@ fn quick_controls_open_setting(app: tauri::AppHandle, setting_id: String) -> Res
     if let Some(window) = app.get_webview_window("quick-controls") {
         let _ = window.hide();
     }
-    app.emit("launcher-open-setting", serde_json::json!({ "settingId": setting_id }))
-        .map_err(|_| "Settings could not be opened".to_string())
+    app.emit(
+        "launcher-open-setting",
+        serde_json::json!({ "settingId": setting_id }),
+    )
+    .map_err(|_| "Settings could not be opened".to_string())
 }
 
 /// Installs the verified update and restarts. Only the verified installer from the download state is used; the
@@ -4366,11 +4369,13 @@ fn update_install_and_restart(
         app.exit(0);
         return Ok(());
     }
-    let exe = std::env::current_exe().map_err(|_| "OfficeKit could not find itself.".to_string())?;
+    let exe =
+        std::env::current_exe().map_err(|_| "OfficeKit could not find itself.".to_string())?;
     let current_app = update_install::bundle_from_exe(&exe)
         .ok_or_else(|| "OfficeKit is not running from an app bundle.".to_string())?;
     let work_dir = std::env::temp_dir().join(format!("officekit-install-{}", std::process::id()));
-    std::fs::create_dir_all(&work_dir).map_err(|_| "OfficeKit could not prepare the update.".to_string())?;
+    std::fs::create_dir_all(&work_dir)
+        .map_err(|_| "OfficeKit could not prepare the update.".to_string())?;
     update_install::prepare_and_start(&image, &current_app, &work_dir, std::process::id())
         .map_err(|error| error.message().to_string())?;
     app.exit(0);
@@ -4407,9 +4412,9 @@ async fn release_feed_fetch() -> Result<String, String> {
 fn valid_setting_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 80
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-')
+        && id.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-'
+        })
 }
 
 #[cfg(test)]
