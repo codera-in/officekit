@@ -20,6 +20,8 @@ export const SUBMISSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 export const APP_NAME = 'OfficeKit.app';
 export const DEFAULT_ROOT = path.join(os.homedir(), 'officekit-releases');
 const MAX_LOG_ISSUES = 20;
+// The runner is a Mac someone also uses: every staged OfficeKit.app macOS sees is offered in Finder's Open With.
+export const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 
 export function releaseDirectory(tag, root = DEFAULT_ROOT) {
   if (typeof tag !== 'string' || !TAG_PATTERN.test(tag)) {
@@ -109,6 +111,8 @@ export function stage({ tag, appPath, root = DEFAULT_ROOT, run = defaultRun, for
   }
   fs.rmSync(directory, { recursive: true, force: true });
   fs.mkdirSync(directory, { recursive: true });
+  // Keep Spotlight from indexing (and so registering) the staged app while Apple reviews it.
+  fs.writeFileSync(path.join(directory, '.metadata_never_index'), '');
   run('ditto', [appPath, path.join(directory, APP_NAME)]);
   run('codesign', ['--verify', '--deep', '--strict', path.join(directory, APP_NAME)]);
   const state = { stage: 'built', tag, stagedAt: now().toISOString() };
@@ -184,6 +188,10 @@ export function finish({ tag, version, repoRoot, root = DEFAULT_ROOT, run = defa
   run('hdiutil', ['verify', dmg]);
   const next = { ...state, stage: 'finished', dmg, finishedAt: now().toISOString() };
   writeState(directory, next);
+  // The DMG now carries the stapled app, and a finished release is never finished again, so the staged
+  // copy is no longer needed. Unregister it (best effort) and remove it so Open With lists one OfficeKit.
+  try { run(LSREGISTER, ['-u', app]); } catch {}
+  fs.rmSync(app, { recursive: true, force: true });
   return next;
 }
 

@@ -8,6 +8,7 @@ import {
   credentials,
   dmgFileName,
   finish,
+  LSREGISTER,
   notarytoolArguments,
   parseSubmissionId,
   readState,
@@ -38,6 +39,8 @@ function sandbox() {
   const calls = [];
   const run = outputs => (command, args) => {
     calls.push([command, ...args]);
+    // Copy like ditto does, so the staged app really exists and its removal can be checked.
+    if (command === 'ditto' && args.length === 2) fs.cpSync(args[0], args[1], { recursive: true });
     for (const [needle, output] of Object.entries(outputs || {})) {
       if ([command, ...args].join(' ').includes(needle)) return output;
     }
@@ -189,6 +192,30 @@ test('finishing staples before the DMG exists, signs the DMG and refuses a misma
   assert.equal(state.stage, 'finished');
   assert.equal(path.basename(state.dmg), 'OfficeKit_1.0.93_aarch64.dmg');
   assert.ok(state.dmg.startsWith(path.join(repoRoot, 'src-tauri/target/release/bundle/dmg')));
+  // The staged copy is done once the DMG exists: it is unregistered and removed so Finder's
+  // Open With does not list one OfficeKit per past release; state.json stays.
+  const directory = path.join(box.root, TAG);
+  const unregisterAt = box.calls.findIndex(call => call[0] === LSREGISTER && call[1] === '-u' && call[2] === path.join(directory, 'OfficeKit.app'));
+  assert.ok(unregisterAt > signAt, 'the staged app is unregistered after the DMG is signed');
+  assert.ok(!fs.existsSync(path.join(directory, 'OfficeKit.app')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(directory, 'state.json'), 'utf8')).stage, 'finished');
+  box.cleanup();
+});
+
+test('a failed unregister does not fail a finished release', () => {
+  const box = sandbox();
+  const repoRoot = path.join(box.base, 'repo');
+  fs.mkdirSync(repoRoot);
+  stage({ tag: TAG, appPath: box.app, root: box.root, run: box.run() });
+  assert.ok(fs.existsSync(path.join(box.root, TAG, '.metadata_never_index')), 'Spotlight is asked not to index the staged app');
+  submit({ tag: TAG, root: box.root, environment: box.environment, run: box.run({ 'notarytool submit': JSON.stringify({ id: ID }) }) });
+  const run = (command, args) => {
+    if (command === LSREGISTER) throw new Error('lsregister failed');
+    return box.run()(command, args);
+  };
+  const state = finish({ tag: TAG, version: '1.0.93', repoRoot, root: box.root, run, environment: box.environment, machine: 'arm64' });
+  assert.equal(state.stage, 'finished');
+  assert.ok(!fs.existsSync(path.join(box.root, TAG, 'OfficeKit.app')));
   box.cleanup();
 });
 
