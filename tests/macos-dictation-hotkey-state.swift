@@ -178,6 +178,12 @@ struct MacOSDictationHotkeyStateTests {
         require(!dictationCoachPanelMayShow(coachEnabled: true, overlayVisible: true, hiddenByUser: true), "After the close button the coach HUD stays hidden for the rest of the session (a meeting keeps recording)")
         require(dictationCoachPanelMayShow(coachEnabled: true, overlayVisible: true, hiddenByUser: false), "The coach HUD shows while coaching")
         require(!dictationCoachPanelMayShow(coachEnabled: true, overlayVisible: false, hiddenByUser: false) && !dictationCoachPanelMayShow(coachEnabled: false, overlayVisible: true, hiddenByUser: false), "Turned off in Settings or not coaching: no HUD")
+        // The menu bar row that hides or shows the coach box (approved 2026-12-07).
+        require(dictationCoachMenuRow(coachEnabled: false, overlayVisible: true, hiddenByUser: false) == 0, "No coach session: no menu row")
+        require(dictationCoachMenuRow(coachEnabled: true, overlayVisible: true, hiddenByUser: false) == 1, "The box is showing: the row hides it")
+        require(dictationCoachMenuRow(coachEnabled: true, overlayVisible: true, hiddenByUser: true) == 2, "The box was hidden: the row shows it again")
+        require(dictationCoachMenuRow(coachEnabled: true, overlayVisible: false, hiddenByUser: false) == 0, "The box is off in Settings: the menu offers nothing it cannot show")
+        require(dictationCoachMenuRow(coachEnabled: false, overlayVisible: true, hiddenByUser: true) == 0, "A hidden flag left from a session that ended shows no row")
         if #available(macOS 13.0, *) {
             // System audio for a meeting: the stream must not render full-size screen frames it never uses.
             let audioOnly = dictationSystemAudioStreamConfiguration()

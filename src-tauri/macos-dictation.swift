@@ -166,6 +166,13 @@ func dictationCoachPanelMayShow(coachEnabled: Bool, overlayVisible: Bool, hidden
     coachEnabled && overlayVisible && !hiddenByUser
 }
 
+/// The menu bar row for the coach box, as the code Rust reads: 0 no row (no coach session, or the box is
+/// off in Settings), 1 "Hide Speech Coach", 2 "Show Speech Coach".
+func dictationCoachMenuRow(coachEnabled: Bool, overlayVisible: Bool, hiddenByUser: Bool) -> Int32 {
+    guard coachEnabled && overlayVisible else { return 0 }
+    return hiddenByUser ? 2 : 1
+}
+
 /// The five level bars sit next to the title; they step left while the close button is shown.
 func dictationCoachLevelBarsOriginX(closeButtonVisible: Bool) -> CGFloat {
     closeButtonVisible ? 290 : 313
@@ -408,6 +415,8 @@ private final class OfficeKitDictationOverlay: NSObject {
     private var coachCloseButton: PointerButton?
     /// Set by the host: ends the Listen In session when the panel's close button is pressed.
     var coachCloseCallback: (@convention(c) () -> Void)?
+    /// Set by the host: told the menu bar row's code (`dictationCoachMenuRow`) whenever it may have changed.
+    var coachMenuCallback: (@convention(c) (Int32) -> Void)?
     private var lastMeterUpdate = Date.distantPast
     private var lastLevelLog = Date.distantPast
     private var coachEnabled = false
@@ -444,6 +453,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         let showDictation = visible && dictationVisible
         let value = generation
         lock.unlock()
+        notifyCoachMenu()
         DispatchQueue.main.async {
             if placementChanged { self.savedOrigin = nil }
             if !visible { self.panel?.orderOut(nil) }
@@ -473,6 +483,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         coachHiddenByUser = false
         let value = generation
         lock.unlock()
+        notifyCoachMenu()
         DispatchQueue.main.async { self.coachHasPaceReading = false }
         if !keepDictation {
             showCoachPanel("Speech Coach · Listening", generation: value)
@@ -499,6 +510,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         let shouldHide = !dictationVisible
         if shouldHide { active = false }
         lock.unlock()
+        notifyCoachMenu()
         DispatchQueue.main.async {
             self.coachHasPaceReading = false
             self.coachLabel?.isHidden = true
@@ -642,7 +654,33 @@ private final class OfficeKitDictationOverlay: NSObject {
         if coachOnly { coachHiddenByUser = true }
         lock.unlock()
         if coachOnly { panel?.orderOut(nil) }
+        notifyCoachMenu()
         coachCloseCallback?()
+    }
+
+    /// The menu bar row: "Hide Speech Coach" does what the box's close button does; "Show Speech Coach"
+    /// brings the box back where it was dragged. Main thread only.
+    func toggleCoachFromMenu() {
+        lock.lock()
+        let row = dictationCoachMenuRow(coachEnabled: coachEnabled, overlayVisible: overlayVisible, hiddenByUser: coachHiddenByUser)
+        if row == 2 { coachHiddenByUser = false }
+        lock.unlock()
+        switch row {
+        case 1:
+            closeCoachPanel()
+        case 2:
+            showCoachPanel("Speech Coach · Listening", generation: current())
+            notifyCoachMenu()
+        default:
+            break
+        }
+    }
+
+    private func notifyCoachMenu() {
+        lock.lock()
+        let row = dictationCoachMenuRow(coachEnabled: coachEnabled, overlayVisible: overlayVisible, hiddenByUser: coachHiddenByUser)
+        lock.unlock()
+        coachMenuCallback?(row)
     }
 
     @objc func cancel() {
@@ -1790,6 +1828,17 @@ public func officekitDictationCoachStartForMeeting() -> Int32 {
 @_cdecl("officekit_dictation_coach_set_close_callback")
 public func officekitDictationCoachSetCloseCallback(_ callback: @escaping @convention(c) () -> Void) {
     OfficeKitDictationOverlay.shared.coachCloseCallback = callback
+}
+
+@_cdecl("officekit_dictation_coach_set_menu_callback")
+public func officekitDictationCoachSetMenuCallback(_ callback: @escaping @convention(c) (Int32) -> Void) {
+    OfficeKitDictationOverlay.shared.coachMenuCallback = callback
+}
+
+/// The menu bar's Show / Hide Speech Coach row was clicked. Runs on the main thread, after the menu closes.
+@_cdecl("officekit_dictation_coach_menu_toggle")
+public func officekitDictationCoachMenuToggle() {
+    DispatchQueue.main.async { OfficeKitDictationOverlay.shared.toggleCoachFromMenu() }
 }
 
 @_cdecl("officekit_dictation_coach_stop")

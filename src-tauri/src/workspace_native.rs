@@ -581,6 +581,81 @@ struct QuickAccessState(
 const CLIPBOARD_PAUSED_LABEL: &str = "● Clipboard paused";
 static TRAY_CLIPBOARD_PAUSED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// The menu id of the Show / Hide Speech Coach row. Rust handles it; it is not sent to the webview.
+pub(crate) const COACH_MENU_ID: &str = "speech-coach";
+/// The Speech Coach row's last code from Swift (`CoachMenuRow::from_code`).
+static TRAY_COACH_ROW: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// The menu-bar row that hides or shows the Speech Coach box while a coach session runs
+/// (approved 2026-12-07). Swift sends 0, 1 or 2 (`dictationCoachMenuRow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CoachMenuRow {
+    None,
+    Hide,
+    Show,
+}
+
+impl CoachMenuRow {
+    pub(crate) fn from_code(code: i32) -> Self {
+        match code {
+            1 => Self::Hide,
+            2 => Self::Show,
+            _ => Self::None,
+        }
+    }
+
+    fn label(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Hide => Some("Hide Speech Coach"),
+            Self::Show => Some("Show Speech Coach"),
+        }
+    }
+}
+
+/// One row of the menu-bar menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuickAccessRow {
+    Item {
+        id: &'static str,
+        label: &'static str,
+        enabled: bool,
+    },
+    Separator,
+}
+
+/// The menu-bar menu's rows, top to bottom: the paused row while capture is paused, Transcribe, the
+/// Speech Coach row during a coach session, then the fixed rows. Plain, so the order is tested.
+fn quick_access_rows(paused: bool, coach: CoachMenuRow) -> Vec<QuickAccessRow> {
+    let item = |id, label| QuickAccessRow::Item {
+        id,
+        label,
+        enabled: true,
+    };
+    let mut rows = Vec::new();
+    if paused {
+        rows.push(QuickAccessRow::Item {
+            id: "clipboard-paused",
+            label: CLIPBOARD_PAUSED_LABEL,
+            enabled: false,
+        });
+        rows.push(QuickAccessRow::Separator);
+    }
+    rows.push(QuickAccessRow::Item {
+        id: "transcribe",
+        label: "Transcribe · Start / Stop",
+        enabled: super::dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")),
+    });
+    if let Some(label) = coach.label() {
+        rows.push(item(COACH_MENU_ID, label));
+        rows.push(QuickAccessRow::Separator);
+    }
+    rows.push(item("screenshot", "Capture screenshot"));
+    rows.push(item("system-stats", "System stats"));
+    rows.push(item("open", "Open OfficeKit"));
+    rows.push(item("quit", "Quit OfficeKit"));
+    rows
+}
 const AUDIO_FILE_EXTENSIONS: &[&str] = &["wav", "mp3", "m4a", "aiff", "aif", "flac", "caf"];
 const MAX_MEDIA_AUDIO_SELECTION: usize = 30;
 const MAX_COPY_BYTES: usize = 8 * 1024 * 1024;
@@ -2244,16 +2319,18 @@ mod result_reveal_tests {
     }
 }
 
-/// Builds the quick-access menu, with the paused row first while capture is paused. Returns the
-/// menu and its transcribe row, which the recording state updates.
+/// Builds the quick-access menu from `quick_access_rows`. Returns the menu and its transcribe row,
+/// which the recording state updates.
 fn quick_access_menu(
     app: &tauri::AppHandle,
     paused: bool,
+    coach: CoachMenuRow,
 ) -> tauri::Result<(
     tauri::menu::Menu<tauri::Wry>,
     tauri::menu::MenuItem<tauri::Wry>,
 )> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    // Made first so the caller always gets it back; no panic on this main-thread path.
     let transcribe = MenuItem::with_id(
         app,
         "transcribe",
@@ -2261,48 +2338,26 @@ fn quick_access_menu(
         super::dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")),
         None::<&str>,
     )?;
-    let mut rows: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
-    if paused {
-        rows.push(Box::new(MenuItem::with_id(
-            app,
-            "clipboard-paused",
-            CLIPBOARD_PAUSED_LABEL,
-            false,
-            None::<&str>,
-        )?));
-        rows.push(Box::new(PredefinedMenuItem::separator(app)?));
+    let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
+    for row in quick_access_rows(paused, coach) {
+        match row {
+            QuickAccessRow::Separator => items.push(Box::new(PredefinedMenuItem::separator(app)?)),
+            QuickAccessRow::Item {
+                id: "transcribe", ..
+            } => items.push(Box::new(transcribe.clone())),
+            QuickAccessRow::Item { id, label, enabled } => {
+                items.push(Box::new(MenuItem::with_id(
+                    app,
+                    id,
+                    label,
+                    enabled,
+                    None::<&str>,
+                )?));
+            }
+        }
     }
-    rows.push(Box::new(transcribe.clone()));
-    rows.push(Box::new(MenuItem::with_id(
-        app,
-        "screenshot",
-        "Capture screenshot",
-        true,
-        None::<&str>,
-    )?));
-    rows.push(Box::new(MenuItem::with_id(
-        app,
-        "system-stats",
-        "System stats",
-        true,
-        None::<&str>,
-    )?));
-    rows.push(Box::new(MenuItem::with_id(
-        app,
-        "open",
-        "Open OfficeKit",
-        true,
-        None::<&str>,
-    )?));
-    rows.push(Box::new(MenuItem::with_id(
-        app,
-        "quit",
-        "Quit OfficeKit",
-        true,
-        None::<&str>,
-    )?));
     let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
-        rows.iter().map(|row| row.as_ref()).collect();
+        items.iter().map(|row| row.as_ref()).collect();
     let menu = Menu::with_items(app, &refs)?;
     Ok((menu, transcribe))
 }
@@ -2315,11 +2370,29 @@ pub fn set_clipboard_paused_menu(app: &tauri::AppHandle, paused: bool) {
         return;
     }
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || rebuild_clipboard_paused_menu(&handle, paused));
+    let _ = app.run_on_main_thread(move || rebuild_quick_access_menu(&handle));
 }
 
-fn rebuild_clipboard_paused_menu(app: &tauri::AppHandle, paused: bool) {
-    let Ok((menu, transcribe)) = quick_access_menu(app, paused) else {
+/// Shows, flips or removes the Speech Coach row (code from Swift). Rebuilds the menu only on a change.
+pub fn set_coach_menu_row(app: &tauri::AppHandle, code: i32) {
+    use std::sync::atomic::Ordering;
+    let code = match CoachMenuRow::from_code(code) {
+        CoachMenuRow::None => 0,
+        CoachMenuRow::Hide => 1,
+        CoachMenuRow::Show => 2,
+    };
+    if TRAY_COACH_ROW.swap(code, Ordering::Relaxed) == code {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || rebuild_quick_access_menu(&handle));
+}
+
+fn rebuild_quick_access_menu(app: &tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    let paused = TRAY_CLIPBOARD_PAUSED.load(Ordering::Relaxed);
+    let coach = CoachMenuRow::from_code(TRAY_COACH_ROW.load(Ordering::Relaxed));
+    let Ok((menu, transcribe)) = quick_access_menu(app, paused, coach) else {
         return;
     };
     let recording = app
@@ -2368,7 +2441,7 @@ fn fit_quick_controls(window: &tauri::WebviewWindow) {
 }
 
 pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let (menu, transcribe) = quick_access_menu(app, false)?;
+    let (menu, transcribe) = quick_access_menu(app, false, CoachMenuRow::None)?;
     app.manage(QuickAccessState(
         std::sync::Mutex::new(transcribe),
         std::sync::Mutex::new((false, String::new())),
@@ -2453,6 +2526,10 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         })
         .on_menu_event(|app, event| {
             let action = event.id.as_ref();
+            if action == COACH_MENU_ID {
+                super::toggle_coach_panel_from_menu();
+                return;
+            }
             if matches!(action, "system-stats" | "open") {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
@@ -2484,6 +2561,66 @@ pub fn show_quick_controls(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(rows: &[QuickAccessRow]) -> Vec<&'static str> {
+        rows.iter()
+            .map(|row| match row {
+                QuickAccessRow::Item { id, .. } => *id,
+                QuickAccessRow::Separator => "—",
+            })
+            .collect()
+    }
+
+    fn label_of(rows: &[QuickAccessRow], wanted: &str) -> Option<&'static str> {
+        rows.iter().find_map(|row| match row {
+            QuickAccessRow::Item { id, label, .. } if *id == wanted => Some(*label),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_menu_has_no_speech_coach_row_when_nothing_is_coaching() {
+        let rows = quick_access_rows(false, CoachMenuRow::None);
+        assert_eq!(
+            ids(&rows),
+            ["transcribe", "screenshot", "system-stats", "open", "quit"]
+        );
+    }
+
+    #[test]
+    fn the_speech_coach_row_sits_under_transcribe_and_flips_its_label() {
+        let showing = quick_access_rows(false, CoachMenuRow::Hide);
+        assert_eq!(
+            ids(&showing),
+            [
+                "transcribe",
+                COACH_MENU_ID,
+                "—",
+                "screenshot",
+                "system-stats",
+                "open",
+                "quit"
+            ]
+        );
+        assert_eq!(label_of(&showing, COACH_MENU_ID), Some("Hide Speech Coach"));
+        let hidden = quick_access_rows(false, CoachMenuRow::Show);
+        assert_eq!(label_of(&hidden, COACH_MENU_ID), Some("Show Speech Coach"));
+        // With capture paused, the paused row and its separator stay first.
+        let paused = quick_access_rows(true, CoachMenuRow::Show);
+        assert_eq!(
+            ids(&paused)[..4],
+            ["clipboard-paused", "—", "transcribe", COACH_MENU_ID]
+        );
+    }
+
+    #[test]
+    fn coach_menu_codes_from_swift_map_to_rows_and_unknown_codes_show_nothing() {
+        assert_eq!(CoachMenuRow::from_code(0), CoachMenuRow::None);
+        assert_eq!(CoachMenuRow::from_code(1), CoachMenuRow::Hide);
+        assert_eq!(CoachMenuRow::from_code(2), CoachMenuRow::Show);
+        assert_eq!(CoachMenuRow::from_code(7), CoachMenuRow::None);
+        assert_eq!(CoachMenuRow::from_code(-1), CoachMenuRow::None);
+    }
 
     #[test]
     fn quick_controls_height_fits_short_screens() {
