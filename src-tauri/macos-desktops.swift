@@ -968,12 +968,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func goToFullscreen(_ uuid: String) {
         guard model?.available == true else { return }
         guard licensedCallback?() == 0 else { return }
-        if desktopsGoToFullscreen(uuid) == 0 {
+        let code = desktopsGoToFullscreen(uuid)
+        if code == 0 {
             closePopover()
         } else {
             // The list is read first: a new model clears drawerError, so the line is set after it.
             refreshFromLauncher()
-            drawerError = "Couldn't find that app's full-screen window. The list has been refreshed."
+            drawerError = code == 7
+                ? "Turn on Move left/right a space (⌃← ⌃→) in Keyboard Shortcuts › Mission Control to reach this app."
+                : "Couldn't find that app's full-screen window. The list has been refreshed."
             rebuildDrawer()
         }
     }
@@ -1276,35 +1279,58 @@ private func desktopsPressControlDigit(_ index: Int) -> Int32 {
     return 0
 }
 
-/// Goes to full-screen space `uuid`: reads the space list again to find its owner, then raises that app's
-/// full-screen window through Accessibility and activates the app; macOS switches to the window's space.
-/// Returns the code `desktopsFullscreenGoToOutcome` gives. Main thread only (AppKit and the space list).
+/// Goes to full-screen space `uuid`: reads the space list again to find its owner, then takes the route
+/// `desktopsFullscreenRoute` picks (raise the window, activate the app, or walk there with ⌃←/⌃→).
+/// Returns 0 on success, 2 without Accessibility, 6 when the space or app is gone, 7 when the walk needs
+/// a Move a space shortcut that is off. Main thread only (AppKit and the space list).
 private func desktopsGoToFullscreen(_ uuid: String) -> Int32 {
     let displays = DesktopsReader.snapshot()?.displays ?? []
-    return desktopsFullscreenGoToOutcome(
-        trusted: AXIsProcessTrusted(),
-        owner: desktopsFullscreenOwner(uuid: uuid, in: displays),
-        raiseWindow: desktopsRaiseFullscreenWindow
-    )
-}
-
-private func desktopsRaiseFullscreenWindow(_ owner: Int) -> Bool {
-    guard let pid = desktopsOwnerPID(owner), let app = NSRunningApplication(processIdentifier: pid) else { return false }
+    guard AXIsProcessTrusted() else { return 2 }
+    guard let owner = desktopsFullscreenOwner(uuid: uuid, in: displays),
+          let display = displays.first(where: { $0.spaces.contains { $0.uuid.caseInsensitiveCompare(uuid) == .orderedSame } }),
+          let pid = desktopsOwnerPID(owner), let app = NSRunningApplication(processIdentifier: pid) else { return 6 }
+    // Accessibility lists only the windows on the current Space, so from another desktop the full-screen
+    // window is usually not in this list. The route falls back to activating the app or walking to its Space.
     let element = AXUIElementCreateApplication(pid)
     var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
-          let windows = value as? [AXUIElement] else { return false }
+    let windows = AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success
+        ? (value as? [AXUIElement]) ?? [] : []
     let flags: [Bool?] = windows.map { window in
         var full: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &full) == .success else { return nil }
         return (full as? Bool) ?? (full as? NSNumber)?.boolValue
     }
-    guard let index = desktopsFullscreenWindowIndex(flags) else { return false }
-    let window = windows[index]
-    AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-    guard AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success else { return false }
-    app.activate(options: [])
-    return true
+    let route = desktopsFullscreenRoute(
+        spaces: display.spaces,
+        target: uuid,
+        fullscreenWindowIndex: desktopsFullscreenWindowIndex(flags),
+        currentSpaceWindowCount: windows.count,
+        arrows: desktopsSpaceArrowShortcuts(DesktopsReader.hotkeys())
+    )
+    switch route {
+    case .raise(let index):
+        let window = windows[index]
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        guard AXUIElementPerformAction(window, kAXRaiseAction as CFString) == .success else { return 6 }
+        app.activate(options: [])
+        return 0
+    case .activate:
+        return app.activate(options: []) ? 0 : 6
+    case .step(let right, let count):
+        let keyCode = CGKeyCode(right ? desktopsRightArrowKeyCode : desktopsLeftArrowKeyCode)
+        for _ in 0..<count {
+            for keyDown in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: keyDown) else { return 6 }
+                event.flags = [.maskControl, .maskSecondaryFn]
+                event.post(tap: .cghidEventTap)
+            }
+        }
+        return 0
+    case .needsArrowKeys:
+        return 7
+    case .notFound:
+        return 6
+    }
 }
 
 // MARK: - Exports called from Rust
@@ -1379,9 +1405,9 @@ public func officekitDesktopsGoTo(_ index: Int32) -> Int32 {
     desktopsPressControlDigit(Int(index))
 }
 
-/// Goes to the full-screen app that owns space `uuid` (UTF-8, at most 64 bytes). Returns 0 when its
-/// window was raised, 2 without Accessibility access, 1 for an invalid UUID and 6 when the space or
-/// its full-screen window is not found.
+/// Goes to the full-screen app that owns space `uuid` (UTF-8, at most 64 bytes). Returns 0 on success,
+/// 2 without Accessibility access, 1 for an invalid UUID, 6 when the space or its app is gone and 7 when
+/// the Move left/right a space shortcut it needs is off.
 @_cdecl("officekit_desktops_go_to_fullscreen")
 public func officekitDesktopsGoToFullscreen(_ bytes: UnsafePointer<UInt8>?, _ length: UInt64) -> Int32 {
     guard let bytes, length > 0, length <= 64,

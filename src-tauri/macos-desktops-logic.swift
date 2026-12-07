@@ -281,17 +281,76 @@ func desktopsFullscreenOwner(uuid: String, in displays: [DesktopDisplay]) -> Int
         .ownerProcessID
 }
 
-/// The code `officekit_desktops_go_to_fullscreen` returns: 2 without Accessibility access, 6 when the
-/// space or its full-screen window is not found, 0 once the window was raised.
-func desktopsFullscreenGoToOutcome(trusted: Bool, owner: Int?, raiseWindow: (Int) -> Bool) -> Int32 {
-    guard trusted else { return 2 }
-    guard let owner else { return 6 }
-    return raiseWindow(owner) ? 0 : 6
-}
-
 /// Of an app's windows, the one to raise: the first that reports itself as full screen.
 func desktopsFullscreenWindowIndex(_ fullScreenFlags: [Bool?]) -> Int? {
     fullScreenFlags.firstIndex { $0 == true }
+}
+
+/// Whether "Move left a space" (⌃←) and "Move right a space" (⌃→) are on. Go to presses them to reach a
+/// full-screen Space it cannot raise directly.
+struct DesktopsSpaceArrows: Equatable {
+    let left: Bool
+    let right: Bool
+}
+
+/// The symbolic hotkey ids, key codes and modifier for ⌃← and ⌃→. Arrow keys carry the function-key flag too.
+let desktopsMoveLeftSpaceKey = 79
+let desktopsMoveRightSpaceKey = 81
+let desktopsLeftArrowKeyCode = 123
+let desktopsRightArrowKeyCode = 124
+let desktopsControlArrowModifierParameter = 8_650_752
+
+/// Reads ⌃← and ⌃→ from `AppleSymbolicHotKeys`. Unlike ⌃N, these are on by default, so a missing entry is on.
+/// Turned off, or rebound to anything but ⌃arrow, is off: Go to will not press a key that does something else.
+func desktopsSpaceArrowShortcuts(_ plist: Any?) -> DesktopsSpaceArrows {
+    let hotkeys = plist as? [String: Any]
+    func isOn(_ id: Int, keyCode: Int) -> Bool {
+        guard let entry = hotkeys?[String(id)] as? [String: Any] else { return true }
+        guard (entry["enabled"] as? Bool) == true else { return false }
+        let value = entry["value"] as? [String: Any]
+        guard let parameters = (value?["parameters"] as? [Any])?.compactMap({ $0 as? Int }) else { return true }
+        return parameters.count == 3 && parameters[1] == keyCode && parameters[2] == desktopsControlArrowModifierParameter
+    }
+    return DesktopsSpaceArrows(left: isOn(desktopsMoveLeftSpaceKey, keyCode: desktopsLeftArrowKeyCode),
+                               right: isOn(desktopsMoveRightSpaceKey, keyCode: desktopsRightArrowKeyCode))
+}
+
+/// How Go to reaches a full-screen app's Space.
+enum DesktopsFullscreenRoute: Equatable {
+    /// Accessibility lists the full-screen window: raise it (the window at this index).
+    case raise(Int)
+    /// Activate the app. With no window on this desktop, macOS switches to the Space that holds its window.
+    case activate
+    /// Press ⌃→ (right) or ⌃← `count` times to walk to the Space.
+    case step(right: Bool, count: Int)
+    /// The shortcut the walk needs is off or rebound.
+    case needsArrowKeys
+    /// The Space is no longer in the list.
+    case notFound
+}
+
+/// Picks the route. Accessibility only lists windows on the current Space, so the full-screen window is
+/// usually missing when Go to is pressed from another desktop; `currentSpaceWindowCount` is how many windows it
+/// did list. `spaces` is the target's display in Mission Control order.
+func desktopsFullscreenRoute(
+    spaces: [DesktopSpace],
+    target: String,
+    fullscreenWindowIndex: Int?,
+    currentSpaceWindowCount: Int,
+    arrows: DesktopsSpaceArrows
+) -> DesktopsFullscreenRoute {
+    guard let targetPosition = spaces.firstIndex(where: { $0.kind == .fullscreen && $0.uuid.caseInsensitiveCompare(target) == .orderedSame }) else {
+        return .notFound
+    }
+    if let fullscreenWindowIndex { return .raise(fullscreenWindowIndex) }
+    // No window of the app on this desktop: activating it is a single switch to its Space.
+    guard currentSpaceWindowCount > 0, let currentPosition = spaces.firstIndex(where: \.current), currentPosition != targetPosition else {
+        return .activate
+    }
+    // A window here too: activating would stay here, so walk to the Space instead.
+    let right = targetPosition > currentPosition
+    guard right ? arrows.right : arrows.left else { return .needsArrowKeys }
+    return .step(right: right, count: abs(targetPosition - currentPosition))
 }
 
 /// The drawer's subtitle for one display: "1 desktop", "3 desktops · 1 full-screen app".

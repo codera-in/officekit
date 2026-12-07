@@ -274,14 +274,35 @@ struct MacOSDesktopsLogicTests {
         require(desktopsFullscreenOwner(uuid: uuidFull.lowercased(), in: fullDisplays) == 555, "The UUID matches in either case")
         require(desktopsFullscreenOwner(uuid: uuidA, in: fullDisplays) == nil, "A user desktop has no full-screen owner")
         require(desktopsFullscreenOwner(uuid: "00000000-0000-4000-8000-000000000000", in: fullDisplays) == nil, "A space that closed is not found")
-        var raised: [Int] = []
-        require(desktopsFullscreenGoToOutcome(trusted: false, owner: 555, raiseWindow: { raised.append($0); return true }) == 2, "Without Accessibility nothing is raised")
-        require(raised.isEmpty, "No window is touched without Accessibility")
-        require(desktopsFullscreenGoToOutcome(trusted: true, owner: nil, raiseWindow: { _ in true }) == 6, "An unknown space reports not found")
-        require(desktopsFullscreenGoToOutcome(trusted: true, owner: 555, raiseWindow: { _ in false }) == 6, "A missing window reports not found")
-        require(desktopsFullscreenGoToOutcome(trusted: true, owner: 555, raiseWindow: { raised.append($0); return true }) == 0 && raised == [555], "The owner's window is raised")
         require(desktopsFullscreenWindowIndex([false, nil, true, true]) == 2, "The first full-screen window is raised")
         require(desktopsFullscreenWindowIndex([false, nil]) == nil, "No full-screen window means not found")
+
+        // Go to a full-screen app from another desktop. Accessibility lists only the current Space's windows,
+        // so the full-screen window is usually missing from it; the route must not depend on seeing it.
+        let fsSpaces = [
+            DesktopSpace(uuid: "D1", index: 1, globalIndex: 1, kind: .user, current: true, ownerProcessID: nil),
+            DesktopSpace(uuid: "D2", index: 2, globalIndex: 2, kind: .user, current: false, ownerProcessID: nil),
+            DesktopSpace(uuid: "FS", index: 3, globalIndex: 3, kind: .fullscreen, current: false, ownerProcessID: 555),
+        ]
+        let arrowsOn = DesktopsSpaceArrows(left: true, right: true)
+        require(desktopsFullscreenRoute(spaces: fsSpaces, target: "FS", fullscreenWindowIndex: 1, currentSpaceWindowCount: 2, arrows: arrowsOn) == .raise(1), "A listed full-screen window is raised directly")
+        require(desktopsFullscreenRoute(spaces: fsSpaces, target: "FS", fullscreenWindowIndex: nil, currentSpaceWindowCount: 0, arrows: arrowsOn) == .activate, "An app with no window on this desktop is activated; macOS switches to its full-screen Space (the reported bug)")
+        require(desktopsFullscreenRoute(spaces: fsSpaces, target: "fs", fullscreenWindowIndex: nil, currentSpaceWindowCount: 1, arrows: arrowsOn) == .step(right: true, count: 2), "With a window here too, Go to steps right to the full-screen Space (uuid case ignored)")
+        let fromRight = [DesktopSpace(uuid: "D1", index: 1, globalIndex: 1, kind: .user, current: false, ownerProcessID: nil), DesktopSpace(uuid: "FS", index: 2, globalIndex: 2, kind: .fullscreen, current: false, ownerProcessID: 555),
+                         DesktopSpace(uuid: "D2", index: 3, globalIndex: 3, kind: .user, current: true, ownerProcessID: nil)]
+        require(desktopsFullscreenRoute(spaces: fromRight, target: "FS", fullscreenWindowIndex: nil, currentSpaceWindowCount: 1, arrows: arrowsOn) == .step(right: false, count: 1), "It steps left when the full-screen Space is to the left")
+        require(desktopsFullscreenRoute(spaces: fsSpaces, target: "FS", fullscreenWindowIndex: nil, currentSpaceWindowCount: 1, arrows: DesktopsSpaceArrows(left: true, right: false)) == .needsArrowKeys, "Without the shortcut it needs, Go to says which shortcut to turn on")
+        require(desktopsFullscreenRoute(spaces: fsSpaces, target: "gone", fullscreenWindowIndex: nil, currentSpaceWindowCount: 0, arrows: arrowsOn) == .notFound, "A Space that has closed is not found")
+        let onTarget = fsSpaces.map { DesktopSpace(uuid: $0.uuid, index: $0.index, globalIndex: $0.globalIndex, kind: $0.kind, current: $0.uuid == "FS", ownerProcessID: $0.ownerProcessID) }
+        require(desktopsFullscreenRoute(spaces: onTarget, target: "FS", fullscreenWindowIndex: nil, currentSpaceWindowCount: 0, arrows: arrowsOn) == .activate, "Already on that Space: the app is just brought forward")
+        let noCurrent = fsSpaces.map { DesktopSpace(uuid: $0.uuid, index: $0.index, globalIndex: $0.globalIndex, kind: $0.kind, current: false, ownerProcessID: $0.ownerProcessID) }
+        require(desktopsFullscreenRoute(spaces: noCurrent, target: "FS", fullscreenWindowIndex: nil, currentSpaceWindowCount: 1, arrows: arrowsOn) == .activate, "No current Space on that display (another display is active): activate")
+
+        // ⌃← and ⌃→ ("Move left/right a space") are on unless turned off or rebound; a missing entry is macOS's default, on.
+        require(desktopsSpaceArrowShortcuts(nil) == DesktopsSpaceArrows(left: true, right: true), "No saved shortcuts: macOS defaults, both on")
+        require(desktopsSpaceArrowShortcuts(["79": ["enabled": false], "81": ["enabled": true, "value": ["parameters": [65535, 124, 8650752]]]]) == DesktopsSpaceArrows(left: false, right: true), "A turned-off shortcut is off")
+        require(desktopsSpaceArrowShortcuts(["79": ["enabled": true, "value": ["parameters": [65535, 123, 1572864]]]]).left == false, "A rebound shortcut is not ⌃←, so it is not pressed")
+        require(desktopsSpaceArrowShortcuts(["79": ["enabled": true, "value": ["parameters": [65535, 123, 8650752]]]]).left, "Enabled ⌃← is on")
 
         // Header counts with the right plural.
         require(desktopsCountSubtitle(userCount: 1, fullscreenCount: 1) == "1 desktop · 1 full-screen app", "Singular desktop and app")
