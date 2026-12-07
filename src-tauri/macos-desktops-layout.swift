@@ -45,3 +45,16 @@ func desktopsWrapDrawer(_ stack: NSStackView, width: CGFloat, visibleScreenHeigh
     ])
     return scroll
 }
+
+/// Pins `view` to all four edges of `container`, adding it to the container first. Constraints between
+/// views with no common ancestor throw an Objective-C exception, which unwinds into Rust and aborts the app.
+func desktopsPin(_ view: NSView, to container: NSView) {
+    if view.superview !== container { container.addSubview(view) }
+    view.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+        view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+        view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        view.topAnchor.constraint(equalTo: container.topAnchor),
+        view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+    ])
+}

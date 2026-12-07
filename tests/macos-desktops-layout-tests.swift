@@ -35,6 +35,17 @@ struct MacOSDesktopsLayoutTests {
         require(capped.fittingSize.height == 600 - desktopsDrawerScreenMargin, "A long drawer is capped to the screen and scrolls")
         require((capped.documentView?.fittingSize.height ?? 0) > capped.fittingSize.height, "The capped drawer's content is taller than its window")
 
+        // A row pinned to a container it is not yet in: constraints between views with no common ancestor
+        // throw an Objective-C exception, which aborted the app when the drawer opened (v1.0.145). Without
+        // the fix this run ends in that exception instead of reaching the checks.
+        let row = NSView()
+        let container = NSView()
+        desktopsPin(row, to: container)
+        require(row.superview === container, "Pinning adds the row to its container first")
+        require(container.constraints.count == 4, "The row is pinned on all four edges")
+        desktopsPin(row, to: container)
+        require(container.subviews.count == 1, "Pinning again does not add the row twice")
+
         print("macOS desktops layout tests passed: \(passed)")
     }
 

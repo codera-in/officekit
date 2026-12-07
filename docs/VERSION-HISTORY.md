@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-07 | docs/PITFALLS.md | 1.0.14 → 1.0.15 | Local file (git-ignored); IDs continue from P-277. P-278 Finder "Open with" before startup aborted the app; P-279 and P-280 record the two Objective-C exception crashes fixed in #40 and #25, each with its regression test. |
 | 2026-12-04 | API-CONTRACT.md | 1.109.0 → 1.110.0 | PDF and image result states: `POST /api/pdf/password-checks` for Unlock PDF and native `result_reveal` (Show in Finder after a save). |
 | 2026-12-04 | DESIGN_SYSTEM.md | 1.9.41 → 1.9.42 | Developer tools instant and compact: four live side-by-side developer views, one Network diagnostics page (host field and This Mac on open, one Copy button), and the Developer & network gallery group. |
 | 2026-12-04 | docs/TESTING.md | 1.12.430 → 1.12.431 | Network diagnostics as one page (Enter runs DNS then ping, This Mac on open) and the live developer views test plan. |
