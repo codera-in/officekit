@@ -75,7 +75,8 @@ async function openWorkspace(page, snapshot, extra = {}) {
 }
 
 // ⋯ is a row action (approved mock): it is not one of the counted buttons.
-const countedButtons = page => page.locator('button:visible:not(.row-act):not(.dismiss)');
+// Items inside an open ⋯ menu are menu entries, not page buttons.
+const countedButtons = page => page.locator('button:visible:not(.row-act):not(.dismiss):not([role="menuitem"])');
 async function openMore(page) {
   await page.locator('#ws-more').click();
   await expect(page.locator('#ws-more')).toHaveAttribute('aria-expanded', 'true');
@@ -110,7 +111,7 @@ test('each fix shows the rule behind it with an example, and a fix with no rule 
   await expect(rows.nth(2)).toContainText('A wording slip');
   // Rules make each row taller, so the list must still show two whole fixes and the window must not scroll.
   const layout = await page.evaluate(() => ({ list: document.getElementById('ws-list').clientHeight, doc: document.documentElement.scrollHeight, view: window.innerHeight, second: document.querySelectorAll('#ws-list .row')[1].getBoundingClientRect().bottom, listBottom: document.getElementById('ws-list').getBoundingClientRect().bottom }));
-  expect(layout.list).toBeGreaterThanOrEqual(220);
+  expect(layout.list).toBeGreaterThanOrEqual(250);
   expect(layout.doc).toBeLessThanOrEqual(layout.view);
   expect(layout.second).toBeLessThanOrEqual(layout.listBottom + 1);
   // Teaching the rule adds no control: the card keeps its Done and Copy buttons.

@@ -25,7 +25,7 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 .box { margin:6px 12px 0; background:var(--ok-surface-raised); border:1px solid var(--ok-line); border-radius:12px; padding:10px 12px; font-size:14px; line-height:1.65; height:130px; overflow-y:auto; overflow-wrap:anywhere; }
 .box .empty, .empty { color:var(--ok-muted); font-size:13px; }
 .sec { padding:12px 14px 4px; display:flex; justify-content:space-between; font-size:12px; font-weight:650; color:var(--ok-muted); }
-.list { list-style:none; margin:0 12px; padding:0; display:grid; gap:6px; max-height:230px; overflow-y:auto; }
+.list { list-style:none; margin:0 12px; padding:0; display:grid; gap:6px; max-height:264px; overflow-y:auto; }
 .row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:9px 10px; border:1px solid var(--ok-line); border-radius:12px; background:var(--ok-surface-raised); font-size:13px; }
 .row .fix { font-weight:600; overflow-wrap:anywhere; } .row .fix s { color:var(--ok-error); font-weight:500; } .row .fix em { color:var(--ok-success); font-style:normal; }
 .row .why { grid-column:1; font-size:11px; color:var(--ok-muted); }
