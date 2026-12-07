@@ -9,6 +9,21 @@ class ToolSearchTests(unittest.TestCase):
     def ids(self, query):
         return [tool["id"] for tool in CommsEngine.search_tools(query)]
 
+    def test_typing_pdf_editor_letter_by_letter_never_empties_the_list(self):
+        # Owner report 2026-12-07: "pdf e" showed "No matching tools found" because a one-letter word
+        # never matched by prefix. The last word is still being typed, so it matches from its first letter.
+        query = "pdf editor"
+        for end in range(1, len(query) + 1):
+            typed = query[:end]
+            if not typed.strip():
+                continue
+            with self.subTest(typed=typed):
+                self.assertIn("pdf_editor", self.ids(typed))
+        self.assertIn("pdf_editor", self.ids("e"), "a first letter already lists tools")
+        # Earlier words keep the two-letter minimum: a stray single letter does not widen the search.
+        self.assertEqual(self.ids("e pdfzz"), [])
+        self.assertNotIn("pdf_merge", self.ids("pdf e"), "the typed letter still narrows the PDF tools")
+
     def test_restore_from_trash_is_found_by_its_restore_phrases(self):
         # S06: the Restore from Trash entry answers to the words people use for putting trash back.
         for query in ("restore", "put back", "undelete", "recover from trash"):

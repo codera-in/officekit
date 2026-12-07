@@ -315,14 +315,22 @@ def _expanded_search_token(token: str) -> frozenset[str]:
     return frozenset({token})
 
 
-def _search_term_matches(token: str, group: frozenset[str], indexed_terms: set[str]) -> bool:
+# The shortest word that matches by prefix. The last word of a query is still being typed, so it
+# matches from its first letter; "pdf e" must keep the PDF editor listed (owner report 2026-12-07).
+MIN_SEARCH_PREFIX = 2
+MIN_TYPED_WORD_PREFIX = 1
+
+
+def _search_term_matches(
+    token: str, group: frozenset[str], indexed_terms: set[str], min_prefix: int = MIN_SEARCH_PREFIX
+) -> bool:
     if group & indexed_terms:
         return True
-    return len(token) >= 2 and any(term.startswith(token) for term in indexed_terms)
+    return _search_term_prefix_matches(token, indexed_terms, min_prefix)
 
 
-def _search_term_prefix_matches(token: str, terms: set[str]) -> bool:
-    return len(token) >= 2 and any(term.startswith(token) for term in terms)
+def _search_term_prefix_matches(token: str, terms: set[str], min_prefix: int = MIN_SEARCH_PREFIX) -> bool:
+    return len(token) >= min_prefix and any(term.startswith(token) for term in terms)
 
 
 def _tool_search_record(tool: Dict[str, Any]) -> Dict[str, Any]:
@@ -627,6 +635,8 @@ class CommsEngine:
         to_index = raw_query_words.index("to") if "to" in raw_query_words else -1
         source_format_terms = set(raw_query_words[:to_index]) if to_index >= 0 else set()
         required_groups = [_expanded_search_token(token) for token in tokens]
+        # Every word but the last needs two letters to match by prefix; the last is still being typed.
+        prefix_minimums = [MIN_SEARCH_PREFIX] * (len(tokens) - 1) + [MIN_TYPED_WORD_PREFIX]
 
         ranked = []
         for registry_index, tool in enumerate(TOOL_REGISTRY):
@@ -651,11 +661,14 @@ class CommsEngine:
             keyword_tokens = _search_tokens(" ".join(record["keywords"]))
             all_tokens = name_tokens | category_tokens | description_tokens | keyword_tokens | _search_tokens(tool["id"])
 
-            if not all(_search_term_matches(token, group, all_tokens) for token, group in zip(tokens, required_groups)):
+            if not all(
+                _search_term_matches(token, group, all_tokens, minimum)
+                for token, group, minimum in zip(tokens, required_groups, prefix_minimums)
+            ):
                 continue
 
             score = 0
-            for token, group in zip(tokens, required_groups):
+            for token, group, minimum in zip(tokens, required_groups, prefix_minimums):
                 if token in name_tokens:
                     score += 20
                 elif token in category_tokens:
@@ -672,13 +685,13 @@ class CommsEngine:
                     score += 3
                 elif group & keyword_tokens:
                     score += 2
-                elif _search_term_prefix_matches(token, name_tokens):
+                elif _search_term_prefix_matches(token, name_tokens, minimum):
                     score += 10
-                elif _search_term_prefix_matches(token, category_tokens):
+                elif _search_term_prefix_matches(token, category_tokens, minimum):
                     score += 8
-                elif _search_term_prefix_matches(token, description_tokens):
+                elif _search_term_prefix_matches(token, description_tokens, minimum):
                     score += 6
-                elif _search_term_prefix_matches(token, keyword_tokens):
+                elif _search_term_prefix_matches(token, keyword_tokens, minimum):
                     score += 5
                 else:
                     score += 1

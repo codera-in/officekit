@@ -139,6 +139,39 @@ test('render fills all four tiles from the live data it is given', async () => {
   assert.match(container.innerHTML, /Hold Right ⌥ to dictate/);
 });
 
+test('without a fetchJson option the row asks the local API through officekitApiUrl, as the desktop webview needs', async () => {
+  // In the desktop app the page is not served from the API's origin: a bare "/api/…" fails, so every tile read a dash.
+  const requested = [];
+  const context = vm.createContext({
+    console, Date, Promise, Math, Number, Array, Object, String, JSON, Set, Map, Error,
+    officekitApiUrl: path => `http://127.0.0.1:8000${path}`,
+    fetch: async url => {
+      requested.push(url);
+      const body = url.includes('/api/system/metrics') ? { storage_percent: 40, memory_percent: 50, cpu_percent: 10 } : { clips: [] };
+      return { ok: true, json: async () => body };
+    },
+  });
+  vm.runInContext(source, context);
+  const container = { innerHTML: '' };
+  const data = await context.OfficeKitToolsGlance.render(container, { invoke: null });
+  assert.ok(requested.length === 2 && requested.every(url => url.startsWith('http://127.0.0.1:8000/api/')), requested.join(', '));
+  assert.equal(data.storage.value, '40%');
+  assert.equal(data['cpu-memory'].value, '50%');
+  assert.equal(data.clipboard.value, '0');
+});
+
+test('without officekitApiUrl (the browser build) the row keeps the same-origin path', async () => {
+  const requested = [];
+  const context = vm.createContext({
+    console, Date, Promise, Math, Number, Array, Object, String, JSON, Set, Map, Error,
+    fetch: async url => { requested.push(url); return { ok: false }; },
+  });
+  vm.runInContext(source, context);
+  const data = await context.OfficeKitToolsGlance.render({ innerHTML: '' }, { invoke: null });
+  assert.ok(requested.every(url => url.startsWith('/api/')));
+  assert.equal(data.storage, null, 'a failed read still shows a dash');
+});
+
 test('render with no container does nothing', async () => {
   assert.equal(await glance.render(null), null);
 });

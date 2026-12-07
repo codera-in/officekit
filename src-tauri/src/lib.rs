@@ -252,6 +252,8 @@ unsafe extern "C" {
     fn officekit_dictation_coach_start_for_dictation() -> i32;
     fn officekit_dictation_coach_start_for_meeting() -> i32;
     fn officekit_dictation_coach_set_close_callback(callback: extern "C" fn());
+    fn officekit_dictation_coach_set_menu_callback(callback: extern "C" fn(i32));
+    fn officekit_dictation_coach_menu_toggle();
     fn officekit_dictation_coach_drain_window(
         destination: *mut f32,
         capacity: u64,
@@ -3041,6 +3043,22 @@ extern "C" fn on_coach_panel_close() {
         }
         coach_workspace::close_window(&app);
     });
+}
+
+/// Swift says the menu bar's Speech Coach row may have changed (0 none, 1 Hide, 2 Show).
+#[cfg(target_os = "macos")]
+extern "C" fn on_coach_menu_row(code: i32) {
+    if let Some(app) = COACH_PANEL_APP.get() {
+        workspace_native::set_coach_menu_row(app, code);
+    }
+}
+
+/// The menu bar's Show / Hide Speech Coach row. Swift does the work on the main thread.
+pub(crate) fn toggle_coach_panel_from_menu() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        officekit_dictation_coach_menu_toggle()
+    };
 }
 
 #[cfg(target_os = "macos")]
@@ -6345,6 +6363,7 @@ pub fn run() {
         {
             let _ = COACH_PANEL_APP.set(app.handle().clone());
             unsafe { officekit_dictation_coach_set_close_callback(on_coach_panel_close) };
+            unsafe { officekit_dictation_coach_set_menu_callback(on_coach_menu_row) };
         }
         app.manage(coach_runtime);
         start_raw_audio_sweeper(app.handle());

@@ -236,6 +236,8 @@ pub enum GoToRefusal {
     OutOfRange,
     /// The full-screen app's window could not be found (it may have left full screen).
     Fullscreen,
+    /// Reaching the full-screen app needs "Move left/right a space" (⌃← / ⌃→), which is off or rebound.
+    SpaceArrowsOff,
 }
 
 impl GoToRefusal {
@@ -250,6 +252,7 @@ impl GoToRefusal {
             4 => Err(Self::ShortcutOff),
             5 => Err(Self::ShortcutChanged),
             6 => Err(Self::Fullscreen),
+            7 => Err(Self::SpaceArrowsOff),
             _ => Err(Self::Unavailable),
         }
     }
@@ -283,6 +286,11 @@ impl GoToRefusal {
                 "OfficeKit could not find that app's full-screen window. It may have left full screen.",
                 None,
             ),
+            Self::SpaceArrowsOff => (
+                "desktop-shortcut",
+                "Reaching this full-screen app needs the Move left a space and Move right a space shortcuts (Control with an arrow). Turn them on in Keyboard settings, which is opening.",
+                Some("keyboard"),
+            ),
             Self::Unavailable => (
                 "desktop-unavailable",
                 "OfficeKit could not go to that desktop.",
@@ -298,6 +306,9 @@ impl GoToRefusal {
             Self::ShortcutOff => "Shortcut off · Return opens Keyboard settings".into(),
             Self::ShortcutChanged => "Shortcut changed · Return opens Keyboard settings".into(),
             Self::OutOfRange => format!("Desktop {index} · no shortcut past desktop 9"),
+            Self::SpaceArrowsOff => {
+                "Move a space shortcut off · Return opens Keyboard settings".into()
+            }
             Self::Unavailable | Self::Fullscreen => "Unavailable".into(),
         }
     }
@@ -2530,6 +2541,14 @@ mod tests {
         assert_eq!(GoToRefusal::from_code(3), Err(OutOfRange));
         assert_eq!(GoToRefusal::from_code(4), Err(ShortcutOff));
         assert_eq!(GoToRefusal::from_code(5), Err(ShortcutChanged));
+        assert_eq!(GoToRefusal::from_code(7), Err(SpaceArrowsOff));
+        let (code, message, pane) = SpaceArrowsOff.notice();
+        assert_eq!((code, pane), ("desktop-shortcut", Some("keyboard")));
+        assert!(message.contains("Move left a space") && message.contains("Move right a space"));
+        assert_eq!(
+            SpaceArrowsOff.subtitle(3),
+            "Move a space shortcut off · Return opens Keyboard settings"
+        );
         assert_eq!(GoToRefusal::from_code(99), Err(Unavailable));
         assert_eq!(GoToRefusal::from_code(-1), Err(Unavailable));
     }
