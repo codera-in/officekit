@@ -6131,6 +6131,92 @@ where
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// The most files kept while startup is still running. More than this in one launch is dropped.
+const MAX_PENDING_OPENED_FILES: usize = 256;
+
+/// Files macOS asked OfficeKit to open before startup finished. Managed on the builder, so it exists
+/// before setup runs; setup hands them to the file intake once the backend is healthy.
+#[derive(Default)]
+struct PendingOpenedFiles(Mutex<Vec<std::path::PathBuf>>);
+
+impl PendingOpenedFiles {
+    fn push(&self, paths: Vec<std::path::PathBuf>) {
+        if let Ok(mut pending) = self.0.lock() {
+            let room = MAX_PENDING_OPENED_FILES.saturating_sub(pending.len());
+            pending.extend(paths.into_iter().take(room));
+        }
+    }
+
+    fn take(&self) -> Vec<std::path::PathBuf> {
+        self.0
+            .lock()
+            .map(|mut pending| std::mem::take(&mut *pending))
+            .unwrap_or_default()
+    }
+}
+
+/// Files macOS asked OfficeKit to open (Finder "Open with", a file dropped on the Dock icon): registers
+/// them with the backend as a read grant and hands the selection to the file-intake queue.
+///
+/// On a cold launch macOS sends the files before startup has run, so nothing here may assume the
+/// backend exists: until it does, the files wait in `PendingOpenedFiles` (a panic in this macOS
+/// callback cannot unwind and aborts the app).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn open_files_from_finder<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    paths: Vec<std::path::PathBuf>,
+) {
+    let ready = (
+        app.try_state::<BackendApiAddress>(),
+        app.try_state::<BackendApiToken>(),
+        app.try_state::<workspace_native::NativeGrantToken>(),
+        app.try_state::<workspace_native::FileIntakeQueue>(),
+    );
+    let (Some(address), Some(api_token), Some(native_token), Some(_)) = ready else {
+        if let Some(pending) = app.try_state::<PendingOpenedFiles>() {
+            pending.push(paths);
+        }
+        return;
+    };
+    let address = address.0;
+    let api_token = api_token.0.clone();
+    let native_token = native_token.0.clone();
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result =
+            workspace_native::register_file_intake(paths, address, &native_token, &api_token);
+        match result {
+            Ok(selection) => {
+                let id = selection
+                    .get("id")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                let queued = app_handle
+                    .state::<workspace_native::FileIntakeQueue>()
+                    .push_with_source(selection, "open_with");
+                let _ = app_handle.emit(
+                    if queued.is_ok() {
+                        "officekit-file-intake"
+                    } else {
+                        "officekit-file-intake-error"
+                    },
+                    if queued.is_ok() {
+                        serde_json::json!({"selectionId":id})
+                    } else {
+                        serde_json::json!({"message":queued.unwrap_err()})
+                    },
+                );
+            }
+            Err(error) => {
+                let _ = app_handle.emit(
+                    "officekit-file-intake-error",
+                    serde_json::json!({"message":error}),
+                );
+            }
+        }
+    });
+}
+
 pub fn run() {
     panic_log::install();
     crash_restart::startup();
@@ -6436,6 +6522,11 @@ pub fn run() {
                         }
                     }
                 });
+                // Files Finder sent before startup finished are opened now that the backend answers.
+                let waiting = app.state::<PendingOpenedFiles>().take();
+                if !waiting.is_empty() {
+                    open_files_from_finder(app.handle(), waiting);
+                }
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(100));
@@ -6451,6 +6542,8 @@ pub fn run() {
     // unclassified commands are rejected with `license_required` unless the licence is Active.
     let guard_gate = gate.clone();
     let builder = builder.manage(gate);
+    // Before setup: Finder can hand OfficeKit files before startup has run (see `open_files_from_finder`).
+    let builder = builder.manage(PendingOpenedFiles::default());
     let builder = if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
         builder.invoke_handler(restrict_companion_invoke(license_guarded(
             guard_gate,
@@ -6760,47 +6853,7 @@ pub fn run() {
                     .filter_map(|url| url.to_file_path().ok())
                     .collect::<Vec<_>>();
                 if !paths.is_empty() {
-                    let app_handle = app.clone();
-                    let address = app.state::<BackendApiAddress>().0;
-                    let api_token = app.state::<BackendApiToken>().0.clone();
-                    let native_token = app.state::<workspace_native::NativeGrantToken>().0.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let result = workspace_native::register_file_intake(
-                            paths,
-                            address,
-                            &native_token,
-                            &api_token,
-                        );
-                        match result {
-                            Ok(selection) => {
-                                let id = selection
-                                    .get("id")
-                                    .cloned()
-                                    .unwrap_or(serde_json::Value::Null);
-                                let queued = app_handle
-                                    .state::<workspace_native::FileIntakeQueue>()
-                                    .push_with_source(selection, "open_with");
-                                let _ = app_handle.emit(
-                                    if queued.is_ok() {
-                                        "officekit-file-intake"
-                                    } else {
-                                        "officekit-file-intake-error"
-                                    },
-                                    if queued.is_ok() {
-                                        serde_json::json!({"selectionId":id})
-                                    } else {
-                                        serde_json::json!({"message":queued.unwrap_err()})
-                                    },
-                                );
-                            }
-                            Err(error) => {
-                                let _ = app_handle.emit(
-                                    "officekit-file-intake-error",
-                                    serde_json::json!({"message":error}),
-                                );
-                            }
-                        }
-                    });
+                    open_files_from_finder(app, paths);
                 }
             }
             #[cfg(target_os = "macos")]
@@ -6865,6 +6918,39 @@ where
 mod tests {
     use super::battery_in_power_report;
     use super::cleanup_dictation_text_with;
+
+    // Opening a file with OfficeKit from Finder while it is not running: macOS sends the file before
+    // startup has stored the backend address. Reading it then panicked inside a macOS callback, which
+    // cannot unwind, so the app aborted ("state() called before manage()" in panic.log).
+    #[test]
+    fn a_file_opened_before_startup_finishes_waits_instead_of_aborting() {
+        use tauri::Manager;
+        let app = tauri::test::mock_builder()
+            .manage(super::PendingOpenedFiles::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app");
+        let file = std::path::PathBuf::from("/tmp/opened-before-startup.pdf");
+        super::open_files_from_finder(app.handle(), vec![file.clone()]);
+        assert_eq!(
+            app.state::<super::PendingOpenedFiles>().take(),
+            vec![file],
+            "the file is kept for when the backend is ready"
+        );
+        assert!(
+            app.state::<super::PendingOpenedFiles>().take().is_empty(),
+            "taking empties the queue"
+        );
+    }
+
+    #[test]
+    fn files_waiting_for_startup_are_bounded() {
+        let pending = super::PendingOpenedFiles::default();
+        let many = (0..super::MAX_PENDING_OPENED_FILES + 5)
+            .map(|index| std::path::PathBuf::from(format!("/tmp/f{index}")))
+            .collect::<Vec<_>>();
+        pending.push(many);
+        assert_eq!(pending.take().len(), super::MAX_PENDING_OPENED_FILES);
+    }
 
     #[test]
     fn a_power_report_with_an_internal_battery_means_a_laptop() {
