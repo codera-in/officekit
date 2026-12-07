@@ -1,4 +1,4 @@
-// "At a glance" row on the Tools page (approved 2026-12-05, item 2 of design/mocks/ui-batch-2026-12.html).
+// "At a glance" row on the Tools page (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

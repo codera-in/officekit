@@ -36,7 +36,7 @@
   ];
 
   // Tools switched on in step 3. Only the first three need a permission before they work.
-  // Approved 2026-12-05 (design/mocks/ui-batch-2026-12.html, item 4): one list, click a shortcut to change it.
+  // Approved 2026-12-05 (docs/ui-research/2026-12-05-tools-landing-and-workspaces.md): one list, click a shortcut to change it.
   // Launcher and clipboard history are separate rows with their own key; the app keeps one switch for both
   // (group 'desktop'). Window layouts show their key only; their modifier is changed in Settings.
   const TOOLS = [

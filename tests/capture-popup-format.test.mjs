@@ -1,4 +1,4 @@
-// Post-screenshot popup: format and compression on the card (approved 2026-12-05, design/mocks/ui-batch-2026-12.html item 8).
+// Post-screenshot popup: format and compression on the card (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

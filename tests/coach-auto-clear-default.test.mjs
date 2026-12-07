@@ -1,4 +1,4 @@
-// Live Workspace auto-clear starts at 2 minutes (approved 2026-12-05, design/mocks/ui-batch-2026-12.html item 7).
+// Live Workspace auto-clear starts at 2 minutes (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

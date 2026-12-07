@@ -1,4 +1,4 @@
-// Onboarding "Choose what runs in the background" (approved 2026-12-05, item 4 of design/mocks/ui-batch-2026-12.html).
+// Onboarding "Choose what runs in the background" (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

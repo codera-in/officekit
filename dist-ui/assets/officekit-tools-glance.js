@@ -1,4 +1,4 @@
-/* "At a glance" row on the Tools page (approved 2026-12-05, design/mocks/ui-batch-2026-12.html, item 2).
+/* "At a glance" row on the Tools page (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md).
    Four live tiles: storage, CPU and memory, clipboard, dictation. Each tile opens its tool. The data loads once
    when the page opens; nothing is sent anywhere. The formatting functions are pure so the tests can run them. */
 (function (global) {

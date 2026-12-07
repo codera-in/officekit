@@ -1,4 +1,4 @@
-/* Live Workspace (approved 2026-12-05, design/mocks/ui-batch-2026-12.html item 7): the app's colours, one status line
+/* Live Workspace (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md): the app's colours, one status line
    with a pace meter, improvements as cards, and a footer with Copy corrected and Done. */
 :root { --ok-bg:#0e1721; --ok-surface:#1c2a39; --ok-surface-raised:#233344; --ok-line:rgba(192,211,226,.16); --ok-text:#eef4f8; --ok-muted:#afbdc9; --ok-accent:#86c8eb; --ok-accent-wash:#234154; --ok-on-accent:#173246; --ok-success:#91d5ad; --ok-warning:#f1c777; --ok-error:#ffacb4; --ok-success-wash:#213e31; --ok-warning-wash:#463b24; --ok-focus:#86c8eb; }
 * { box-sizing:border-box; }
