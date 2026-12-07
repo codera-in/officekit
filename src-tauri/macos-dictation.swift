@@ -150,6 +150,22 @@ func dictationCancelLayout(inCorner: Bool) -> (cancel: CGRect, escHint: CGRect, 
         : (CGRect(x: 8, y: 6, width: 40, height: 40), CGRect(x: 56, y: 14, width: 40, height: 22), 328)
 }
 
+/// The HUD's size; a dragged position is kept only while the whole panel fits on a screen.
+let dictationOverlaySize = CGSize(width: 360, height: 116)
+
+/// Where the HUD sits: where the person last dragged it, or the Settings placement when it was never
+/// dragged or that spot is no longer fully on a display.
+func dictationOverlayOrigin(preset: CGPoint, saved: CGPoint?, screens: [CGRect]) -> CGPoint {
+    guard let saved else { return preset }
+    let rect = CGRect(origin: saved, size: dictationOverlaySize)
+    return screens.contains(where: { $0.contains(rect) }) ? saved : preset
+}
+
+/// The coach HUD shows while coaching unless Settings hides it or the person closed it this session.
+func dictationCoachPanelMayShow(coachEnabled: Bool, overlayVisible: Bool, hiddenByUser: Bool) -> Bool {
+    coachEnabled && overlayVisible && !hiddenByUser
+}
+
 /// The five level bars sit next to the title; they step left while the close button is shown.
 func dictationCoachLevelBarsOriginX(closeButtonVisible: Bool) -> CGFloat {
     closeButtonVisible ? 290 : 313
@@ -397,16 +413,39 @@ private final class OfficeKitDictationOverlay: NSObject {
     private var coachEnabled = false
     private var overlayVisible = true
     private var placementCode: Int32 = 0
+    /// The close button hid the coach HUD; it stays hidden until this coach session ends. A meeting keeps recording.
+    private var coachHiddenByUser = false
+    private var configured = false
+    /// True while positionPanel moves the panel, so only a drag by the person is remembered.
+    private var movingProgrammatically = false
+    private static let savedOriginKey = "OfficeKitDictationOverlayOrigin"
+
+    private var savedOrigin: CGPoint? {
+        get {
+            guard let values = UserDefaults.standard.array(forKey: Self.savedOriginKey) as? [Double], values.count == 2,
+                  values.allSatisfy(\.isFinite) else { return nil }
+            return CGPoint(x: values[0], y: values[1])
+        }
+        set {
+            if let newValue { UserDefaults.standard.set([Double(newValue.x), Double(newValue.y)], forKey: Self.savedOriginKey) }
+            else { UserDefaults.standard.removeObject(forKey: Self.savedOriginKey) }
+        }
+    }
 
     func configure(placement: Int32, visible: Bool) {
         lock.lock()
-        placementCode = min(5, max(0, placement))
+        let newPlacement = min(5, max(0, placement))
+        // Choosing a new placement in Settings (not the first configure at launch) drops the dragged spot.
+        let placementChanged = configured && newPlacement != placementCode
+        configured = true
+        placementCode = newPlacement
         overlayVisible = visible
-        let showCoach = visible && coachEnabled && !dictationVisible
+        let showCoach = dictationCoachPanelMayShow(coachEnabled: coachEnabled, overlayVisible: visible, hiddenByUser: coachHiddenByUser) && !dictationVisible
         let showDictation = visible && dictationVisible
         let value = generation
         lock.unlock()
         DispatchQueue.main.async {
+            if placementChanged { self.savedOrigin = nil }
             if !visible { self.panel?.orderOut(nil) }
             else if showCoach { self.showCoachPanel("Speech Coach · Listening", generation: self.current()) }
             else if showDictation {
@@ -431,6 +470,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             targetPID = nil
         }
         coachEnabled = true
+        coachHiddenByUser = false
         let value = generation
         lock.unlock()
         DispatchQueue.main.async { self.coachHasPaceReading = false }
@@ -455,6 +495,7 @@ private final class OfficeKitDictationOverlay: NSObject {
     func endCoach() {
         lock.lock()
         coachEnabled = false
+        coachHiddenByUser = false
         let shouldHide = !dictationVisible
         if shouldHide { active = false }
         lock.unlock()
@@ -593,7 +634,14 @@ private final class OfficeKitDictationOverlay: NSObject {
         return value == generation && (dictationVisible || coachEnabled) && !cancelled
     }
 
+    /// Hides the coach HUD for the rest of this session, then ends Listen In if that is what is running.
+    /// During a meeting recording the recording keeps going; the HUD returns with the next session.
     @objc func closeCoachPanel() {
+        lock.lock()
+        let coachOnly = coachEnabled && !dictationVisible
+        if coachOnly { coachHiddenByUser = true }
+        lock.unlock()
+        if coachOnly { panel?.orderOut(nil) }
         coachCloseCallback?()
     }
 
@@ -656,6 +704,11 @@ private final class OfficeKitDictationOverlay: NSObject {
                 panel.backgroundColor = .clear
                 panel.hasShadow = true
                 panel.hidesOnDeactivate = false
+                // Drag anywhere on the HUD to move it off the controls of the app underneath (e.g. a meeting's toolbar).
+                panel.isMovable = true
+                panel.isMovableByWindowBackground = true
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(self.panelDidMove(_:)), name: NSWindow.didMoveNotification, object: panel)
                 let content = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 116))
                 content.wantsLayer = true
                 content.layer?.backgroundColor = NSColor(calibratedRed: 0.09, green: 0.09, blue: 0.13, alpha: 0.97).cgColor
@@ -756,8 +809,8 @@ private final class OfficeKitDictationOverlay: NSObject {
                 close.frame = NSRect(x: 328, y: 85, width: 24, height: 24)
                 close.bezelStyle = .circular
                 close.contentTintColor = NSColor(calibratedWhite: 0.91, alpha: 1)
-                close.setAccessibilityLabel("Stop Speech Coach")
-                close.toolTip = "Stop Listen In"
+                close.setAccessibilityLabel("Hide Speech Coach")
+                close.toolTip = "Hide · a meeting keeps recording"
                 content.addSubview(close)
                 self.coachCloseButton = close
                 panel.contentView = content
@@ -773,7 +826,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             if self.coachEnabled { self.coachLabel?.stringValue = Self.coachIdleText }
             self.cancelButton?.isHidden = self.coachEnabled && !self.dictationVisible
             self.applyChrome()
-            guard self.overlayVisible else { return }
+            guard self.overlayVisible, !(self.coachHiddenByUser && !self.dictationVisible) else { return }
             self.positionPanel()
             self.panel?.orderFrontRegardless()
         }
@@ -782,7 +835,8 @@ private final class OfficeKitDictationOverlay: NSObject {
     private func showCoachPanel(_ text: String, generation value: UInt64) {
         DispatchQueue.main.async {
             self.lock.lock()
-            let shouldShow = self.coachEnabled && self.overlayVisible
+            let shouldShow = dictationCoachPanelMayShow(
+                coachEnabled: self.coachEnabled, overlayVisible: self.overlayVisible, hiddenByUser: self.coachHiddenByUser)
             self.lock.unlock()
             guard shouldShow else { return }
             if self.panel == nil { self.show(text, generation: value); return }
@@ -839,7 +893,17 @@ private final class OfficeKitDictationOverlay: NSObject {
         default: x = frame.midX - 180
         }
         let y = position >= 3 ? frame.minY + 24 : frame.maxY - 140
-        panel?.setFrameOrigin(NSPoint(x: x, y: y))
+        let origin = dictationOverlayOrigin(
+            preset: CGPoint(x: x, y: y), saved: savedOrigin, screens: NSScreen.screens.map(\.visibleFrame))
+        movingProgrammatically = true
+        panel?.setFrameOrigin(origin)
+        movingProgrammatically = false
+    }
+
+    /// Main thread. The person dragged the HUD: keep it there for this and later sessions.
+    @objc private func panelDidMove(_ notification: Notification) {
+        guard !movingProgrammatically, let panel else { return }
+        savedOrigin = panel.frame.origin
     }
 }
 
@@ -1046,6 +1110,21 @@ func dictationNativeKeyCode(for keyID: Int32) -> UInt16? {
     }
 }
 
+/// The stream settings for a meeting's system audio. ScreenCaptureKit renders video frames even when only
+/// audio is read, so the frames are kept 2 × 2 and at most one a second: no full-size frames for nothing.
+@available(macOS 13.0, *)
+func dictationSystemAudioStreamConfiguration() -> SCStreamConfiguration {
+    let config = SCStreamConfiguration()
+    config.capturesAudio = true
+    config.sampleRate = 16000
+    config.channelCount = 1
+    config.excludesCurrentProcessAudio = true
+    config.width = 2
+    config.height = 2
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+    return config
+}
+
 @available(macOS 13.0, *)
 private final class OfficeKitSystemAudioCapture: NSObject, SCStreamOutput {
     private var stream: SCStream?
@@ -1058,11 +1137,7 @@ private final class OfficeKitSystemAudioCapture: NSObject, SCStreamOutput {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let display = content.displays.first else { return }
                 let filter = SCContentFilter(display: display, excludingWindows: [])
-                let config = SCStreamConfiguration()
-                config.capturesAudio = true
-                config.sampleRate = 16000
-                config.channelCount = 1
-                config.excludesCurrentProcessAudio = true
+                let config = dictationSystemAudioStreamConfiguration()
                 let scStream = SCStream(filter: filter, configuration: config, delegate: nil)
                 try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: self.queue)
                 try await scStream.startCapture()
