@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import plistlib
@@ -26,6 +27,11 @@ _VM_STAT_PAGE_SIZE = re.compile(r"page size of (\d+) bytes")
 _CPU_FIELDS = ("user", "nice", "system", "idle")
 IOREG_PATH = "/usr/sbin/ioreg"
 PMSET_PATH = "/usr/bin/pmset"
+SYSTEM_PROFILER_PATH = "/usr/sbin/system_profiler"
+# system_profiler takes about a second and battery health changes over months: read it at most this often.
+REPORTED_CAPACITY_CACHE_SECONDS = 30 * 60
+REPORTED_CAPACITY_KEY = "sppower_battery_health_maximum_capacity"
+_reported_capacity_cache: dict = {}
 
 
 def data_volume_path(isdir=os.path.isdir) -> str:
@@ -214,13 +220,56 @@ def _bounded_number(value, low: float, high: float, digits: int = 1) -> float | 
     return round(float(value), digits)
 
 
-def _battery_integer(record: dict, keys: tuple[str, ...], nested: dict) -> int | None:
-    for source in (record, nested):
-        for key in keys:
+def _battery_integer(record: dict, keys: tuple[str, ...], nested: dict, minimum: int = 0) -> int | None:
+    """The first key that holds an integer of at least `minimum`, looking in both records before the next key,
+    so a preferred key in BatteryData wins over a fallback key on the outer record."""
+    for key in keys:
+        for source in (record, nested):
             value = source.get(key)
-            if type(value) is int and value >= 0:
+            if type(value) is int and value >= minimum:
                 return value
     return None
+
+
+# On Apple Silicon the outer MaxCapacity is a percentage (100), not mAh; no real battery holds 100 mAh or less.
+MIN_CAPACITY_MAH = 101
+
+
+def _find_reported_capacity(value, depth: int = 0) -> int | None:
+    """The "87%" macOS shows as Maximum Capacity, found anywhere in system_profiler's power report."""
+    if depth > 6:
+        return None
+    if isinstance(value, dict):
+        text = value.get(REPORTED_CAPACITY_KEY)
+        match = re.fullmatch(r"\s*(\d{1,3})\s*%?\s*", text) if isinstance(text, str) else None
+        if match and 1 <= int(match.group(1)) <= 100:
+            return int(match.group(1))
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return None
+    for child in children:
+        found = _find_reported_capacity(child, depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+def macos_reported_max_capacity(run=subprocess.run, now=time.monotonic) -> int | None:
+    """The Maximum Capacity System Settings shows. ioreg does not carry it, and full charge over design capacity
+    differs from it by a few points, so it is read from system_profiler. Cached for the real command only."""
+    cached = run is subprocess.run and _reported_capacity_cache.get("at") is not None
+    if cached and now() - _reported_capacity_cache["at"] < REPORTED_CAPACITY_CACHE_SECONDS:
+        return _reported_capacity_cache["value"]
+    try:
+        output = run([SYSTEM_PROFILER_PATH, "SPPowerDataType", "-json"], capture_output=True, text=True, timeout=5, check=True).stdout
+        value = _find_reported_capacity(json.loads(output))
+    except Exception:
+        value = None
+    if run is subprocess.run:
+        _reported_capacity_cache.update(at=now(), value=value)
+    return value
 
 
 def macos_battery_metrics(run=subprocess.run) -> dict | None:
@@ -250,11 +299,17 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
     if percent is None and source is None:
         return None
 
-    full = _battery_integer(record, ("AppleRawMaxCapacity", "NominalChargeCapacity", "FullChargeCapacity", "MaxCapacity"), nested)
-    designed = _battery_integer(record, ("DesignCapacity",), nested)
+    full = _battery_integer(
+        record, ("AppleRawMaxCapacity", "NominalChargeCapacity", "FullChargeCapacity", "MaxCapacity"), nested, MIN_CAPACITY_MAH
+    )
+    designed = _battery_integer(record, ("DesignCapacity",), nested, MIN_CAPACITY_MAH)
     cycles = _battery_integer(record, ("CycleCount",), {})
+    # The Maximum Capacity System Settings shows, when macOS reports it; otherwise full charge over design capacity.
+    reported = _battery_integer(record, ("MaximumCapacityPercent",), nested, 1) or macos_reported_max_capacity(run)
     health = None
-    if full is not None and designed is not None and designed > 0:
+    if reported is not None and reported <= 100:
+        health = float(reported)
+    elif full is not None and designed is not None:
         health = min(100.0, round(full / designed * 100, 1))
     condition = record.get("BatteryHealth") or record.get("Condition")
     if not isinstance(condition, str) or not condition or len(condition) > 40:

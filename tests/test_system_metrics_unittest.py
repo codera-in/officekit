@@ -1,14 +1,20 @@
+import json
 import plistlib
+import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from officekit.engines import engine_system_metrics
 from officekit.engines.engine_system_metrics import (
+    REPORTED_CAPACITY_CACHE_SECONDS,
+    SYSTEM_PROFILER_PATH,
     SystemMetricsService,
     _ioreg_records,
     macos_battery_metrics,
+    macos_reported_max_capacity,
     macos_gpu_metrics,
     system_battery_metrics,
     system_sensor_metrics,
@@ -123,6 +129,78 @@ def test_macos_battery_reads_nested_capacity_fields(monkeypatch):
     assert result["full_charge_capacity_mah"] == 4500
     assert result["designed_capacity_mah"] == 5000
     assert result["health_percent"] == 90.0
+
+
+def _battery_on_battery_power(record, profiler=None):
+    def run(command, **_kwargs):
+        if command[0].endswith("ioreg"):
+            return SimpleNamespace(stdout=plistlib.dumps([record]))
+        if command[0].endswith("system_profiler"):
+            if profiler is None:
+                raise OSError("no system_profiler")
+            return SimpleNamespace(stdout=json.dumps(profiler))
+        return SimpleNamespace(stdout="Now drawing from 'Battery Power'\n44%; discharging\n")
+
+    return macos_battery_metrics(run)
+
+
+# The reporting Mac (2026-12-07): ioreg's outer MaxCapacity is a percentage; the mAh values sit in BatteryData.
+APPLE_SILICON_RECORD = {
+    "MaxCapacity": 100,
+    "CurrentCapacity": 44,
+    "CycleCount": 209,
+    "BatteryData": {"AppleRawMaxCapacity": 5099, "NominalChargeCapacity": 5243, "DesignCapacity": 5760, "MaxCapacity": 100},
+}
+POWER_REPORT = {"SPPowerDataType": [{"_name": "spbattery_information", "sppower_battery_health_info": {
+    "sppower_battery_cycle_count": 209, "sppower_battery_health": "Good", "sppower_battery_health_maximum_capacity": "87%"}}]}
+
+
+def test_apple_silicon_max_capacity_percent_is_not_read_as_milliamp_hours(monkeypatch):
+    # Reported 2026-12-07: System overview said "health 2%" while System Settings said Maximum Capacity 87%.
+    monkeypatch.setattr(sys, "platform", "darwin")
+    result = _battery_on_battery_power(APPLE_SILICON_RECORD)
+    assert result["full_charge_capacity_mah"] == 5099
+    assert result["designed_capacity_mah"] == 5760
+    assert result["health_percent"] == 88.5, "without system_profiler, full charge over design capacity"
+
+
+def test_battery_health_matches_the_maximum_capacity_system_settings_shows(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert _battery_on_battery_power(APPLE_SILICON_RECORD, POWER_REPORT)["health_percent"] == 87.0
+    for bad in ({"SPPowerDataType": []}, {"sppower_battery_health_maximum_capacity": "140%"}, ["87%"], "not a report"):
+        assert _battery_on_battery_power(APPLE_SILICON_RECORD, bad)["health_percent"] == 88.5
+
+
+def test_the_reported_maximum_capacity_is_read_at_most_every_half_hour(monkeypatch):
+    calls = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command[0])
+        return SimpleNamespace(stdout=json.dumps(POWER_REPORT))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(engine_system_metrics, "_reported_capacity_cache", {})
+    # Read at 0 (stored at 0), again at 60 s (cached), again past 30 minutes (read and stored again).
+    clock = iter([0, 60, REPORTED_CAPACITY_CACHE_SECONDS + 1, REPORTED_CAPACITY_CACHE_SECONDS + 1])
+    assert [macos_reported_max_capacity(subprocess.run, now=lambda: next(clock)) for _ in range(3)] == [87, 87, 87]
+    assert calls == [SYSTEM_PROFILER_PATH, SYSTEM_PROFILER_PATH], "the second read within 30 minutes is cached"
+
+
+def test_battery_health_prefers_the_maximum_capacity_percent_macos_reports(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    record = {
+        "MaxCapacity": 100,
+        "BatteryData": {"MaximumCapacityPercent": 87, "AppleRawMaxCapacity": 4100, "DesignCapacity": 4563},
+    }
+    assert _battery_on_battery_power(record)["health_percent"] == 87.0
+
+
+def test_a_percent_only_max_capacity_gives_no_health_rather_than_a_wrong_one(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    record = {"MaxCapacity": 100, "DesignCapacity": 4563, "CycleCount": 209}
+    result = _battery_on_battery_power(record)
+    assert result["full_charge_capacity_mah"] is None
+    assert result["health_percent"] is None
 
 
 def test_macos_battery_optional_sources_and_condition_states(monkeypatch):
