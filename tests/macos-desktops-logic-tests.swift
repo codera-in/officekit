@@ -277,6 +277,24 @@ struct MacOSDesktopsLogicTests {
         require(desktopsFullscreenWindowIndex([false, nil, true, true]) == 2, "The first full-screen window is raised")
         require(desktopsFullscreenWindowIndex([false, nil]) == nil, "No full-screen window means not found")
 
+        // New desktop: Mission Control's + is found by role and description, and the new desktop by its UUID.
+        require(desktopsIsAddDesktopButton(role: "AXButton", description: "add desktop"), "Mission Control's + is the add desktop button")
+        require(desktopsIsAddDesktopButton(role: "AXButton", description: "Add Desktop"), "The description matches in any case")
+        require(!desktopsIsAddDesktopButton(role: "AXGroup", description: "add desktop"), "Only a button is pressed")
+        require(!desktopsIsAddDesktopButton(role: "AXButton", description: "Desktop 2"), "A desktop thumbnail is not the + button")
+        require(desktopsMissionControlIsOpen(childRoles: ["AXList", "AXGroup"]), "The Dock shows a group while Mission Control is open")
+        require(!desktopsMissionControlIsOpen(childRoles: ["AXList"]), "The Dock alone is just its list")
+        let beforeAdd: Set<String> = ["U1", "F1"]
+        let afterAdd = [
+            DesktopSpace(uuid: "U1", index: 1, globalIndex: 1, kind: .user, current: true, ownerProcessID: nil),
+            DesktopSpace(uuid: "U2", index: 2, globalIndex: 2, kind: .user, current: false, ownerProcessID: nil),
+            DesktopSpace(uuid: "F1", index: 0, globalIndex: 0, kind: .fullscreen, current: false, ownerProcessID: 9),
+        ]
+        require(desktopsNewSpaceUUID(before: beforeAdd, after: afterAdd) == "U2", "The desktop that was not there before is the new one")
+        require(desktopsNewSpaceUUID(before: ["U1", "U2", "F1"], after: afterAdd) == nil, "No new desktop when the list did not grow")
+        let newFullscreen = afterAdd + [DesktopSpace(uuid: "F2", index: 0, globalIndex: 0, kind: .fullscreen, current: false, ownerProcessID: 4)]
+        require(desktopsNewSpaceUUID(before: ["U1", "U2", "F1"], after: newFullscreen) == nil, "An app going full screen is not a new desktop")
+
         // Go to a full-screen app from another desktop. Accessibility lists only the current Space's windows,
         // so the full-screen window is usually missing from it; the route must not depend on seeing it.
         let fsSpaces = [

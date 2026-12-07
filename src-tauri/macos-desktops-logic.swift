@@ -286,6 +286,32 @@ func desktopsFullscreenWindowIndex(_ fullScreenFlags: [Bool?]) -> Int? {
     fullScreenFlags.firstIndex { $0 == true }
 }
 
+/// The Accessibility description macOS gives Mission Control's + button (in the Dock process).
+let desktopsAddDesktopButtonDescription = "add desktop"
+/// How long New desktop waits for Mission Control to show its + button: tries × interval.
+let desktopsAddDesktopTries = 15
+let desktopsAddDesktopPollSeconds = 0.1
+/// Nodes and depth the Dock's Accessibility tree is searched to, so a changed tree cannot stall the drawer.
+let desktopsAddDesktopMaxNodes = 2_000
+let desktopsAddDesktopMaxDepth = 8
+
+/// True for Mission Control's + button. Role and description, in any case.
+func desktopsIsAddDesktopButton(role: String, description: String) -> Bool {
+    role == "AXButton" && description.lowercased() == desktopsAddDesktopButtonDescription
+}
+
+/// Whether Mission Control is showing, from the roles of the Dock's top-level elements: the Dock alone is
+/// one list; Mission Control adds a group. Used so Escape is pressed only to close Mission Control.
+func desktopsMissionControlIsOpen(childRoles: [String]) -> Bool {
+    childRoles.contains("AXGroup")
+}
+
+/// The user desktop in `after` that was not in `before`: the one New desktop added. A new full-screen app
+/// is not counted.
+func desktopsNewSpaceUUID(before: Set<String>, after: [DesktopSpace]) -> String? {
+    after.first { $0.kind == .user && !before.contains($0.uuid) }?.uuid
+}
+
 /// Whether "Move left a space" (⌃←) and "Move right a space" (⌃→) are on. Go to presses them to reach a
 /// full-screen Space it cannot raise directly.
 struct DesktopsSpaceArrows: Equatable {

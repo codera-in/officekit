@@ -533,6 +533,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private var pendingColors: [String: String] = [:]
     /// Shown under the list when Rust refuses a rename or colour. Cleared by the next model or action.
     private var drawerError: String?
+    /// The desktop New desktop just added: outlined, with a hint to name it, until the drawer closes.
+    private var newDesktopUUID: String?
+    /// True while New desktop is pressing Mission Control's +, so a second click waits for the first.
+    private var addingDesktop = false
 
     // MARK: Lifecycle
 
@@ -572,6 +576,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         model = nil
         pendingColors = [:]
         drawerError = nil
+        newDesktopUUID = nil
         displayIdentifiers = []
         lastCurrentSpaces = [:]
         lastReport = nil
@@ -746,6 +751,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         drawerController = nil
         editingUUID = nil
         carriedName = nil
+        // Mission Control can close the drawer while New desktop runs; the outline is kept for its reopen.
+        if !addingDesktop { newDesktopUUID = nil }
     }
 
     /// The colour a desktop shows: a pick made while editing, until Rust's next push confirms it.
@@ -814,6 +821,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                     stack.addArrangedSubview(row)
                 }
             }
+            stack.addArrangedSubview(newDesktopLink(enabled: model.accessibility))
             if let drawerError {
                 stack.addArrangedSubview(wrapped(drawerError, color: .systemRed))
             }
@@ -892,8 +900,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         nameStack.orientation = .vertical
         nameStack.alignment = .leading
         nameStack.spacing = 0
+        let isNew = space.uuid == newDesktopUUID && space.kind == .user
         if space.kind == .fullscreen {
             nameStack.addArrangedSubview(label("Full-screen app", size: 10, color: .secondaryLabelColor))
+        } else if isNew && !space.current {
+            nameStack.addArrangedSubview(label("New · double-click to name it", size: 10, color: .secondaryLabelColor))
         } else if space.current {
             nameStack.addArrangedSubview(label("Current desktop", size: 10, color: .secondaryLabelColor))
         }
@@ -918,6 +929,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
+        if isNew && !space.current {
+            let outlined = DesktopNewOutlineView()
+            pin(row, to: outlined)
+            return outlined
+        }
         guard space.current else { return row }
         let tinted = NSView()
         tinted.wantsLayer = true
@@ -978,6 +994,55 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                 ? "Turn on Move left/right a space (⌃← ⌃→) in Keyboard Shortcuts › Mission Control to reach this app."
                 : "Couldn't find that app's full-screen window. The list has been refreshed."
             rebuildDrawer()
+        }
+    }
+
+    /// The "+ New desktop" text link under the list. Without Accessibility it is greyed out and says why.
+    private func newDesktopLink(enabled: Bool) -> NSView {
+        let link = ClosureButton(title: addingDesktop ? "Adding a desktop…" : "New desktop", handler: { [weak self] in self?.addDesktop() })
+        link.isBordered = false
+        link.font = .systemFont(ofSize: 12)
+        link.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+        link.imagePosition = .imageLeading
+        link.alignment = .left
+        link.contentTintColor = enabled ? .controlAccentColor : .tertiaryLabelColor
+        link.isEnabled = enabled && !addingDesktop
+        link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs Accessibility access"
+        link.setAccessibilityLabel("New desktop")
+        let row = NSStackView(views: [link])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        return row
+    }
+
+    /// New desktop: presses Mission Control's +, then reads the list again and outlines the desktop that
+    /// appeared. Mission Control can close the drawer, so it is opened again on the result.
+    private func addDesktop() {
+        guard model?.available == true, !addingDesktop else { return }
+        guard licensedCallback?() == 0 else { return }
+        let before = Set((DesktopsReader.snapshot()?.displays ?? []).flatMap { $0.spaces.map(\.uuid) })
+        addingDesktop = true
+        drawerError = nil
+        rebuildDrawer()
+        desktopsPressAddDesktop { [weak self] pressed in
+            // The new Space reaches the space list a moment after Mission Control closes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard let self, self.running else { return }
+                self.addingDesktop = false
+                let spaces = (DesktopsReader.snapshot()?.displays ?? []).flatMap(\.spaces)
+                let added = pressed ? desktopsNewSpaceUUID(before: before, after: spaces) : nil
+                // The list is read first: a new model clears drawerError, so the line is set after it.
+                self.refreshFromLauncher()
+                self.newDesktopUUID = added
+                if added == nil {
+                    self.drawerError = "Couldn't add a desktop. Open Mission Control and press + at the top right."
+                }
+                if self.popover?.isShown == true {
+                    self.rebuildDrawer()
+                } else {
+                    self.toggle(nil)
+                }
+            }
         }
     }
 
@@ -1277,6 +1342,86 @@ private func desktopsPressControlDigit(_ index: Int) -> Int32 {
         event.post(tap: .cghidEventTap)
     }
     return 0
+}
+
+private func desktopsAXAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+private func desktopsAXChildren(_ element: AXUIElement) -> [AXUIElement] {
+    (desktopsAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+}
+
+/// Mission Control's + button in the Dock's Accessibility tree, searched breadth first within the limits.
+private func desktopsFindAddDesktopButton(in dock: AXUIElement) -> AXUIElement? {
+    var queue: [(AXUIElement, Int)] = [(dock, 0)]
+    var visited = 0
+    while !queue.isEmpty, visited < desktopsAddDesktopMaxNodes {
+        let (element, depth) = queue.removeFirst()
+        visited += 1
+        let role = desktopsAXAttribute(element, kAXRoleAttribute) as? String ?? ""
+        let description = desktopsAXAttribute(element, kAXDescriptionAttribute) as? String ?? ""
+        if desktopsIsAddDesktopButton(role: role, description: description) { return element }
+        if depth < desktopsAddDesktopMaxDepth {
+            queue.append(contentsOf: desktopsAXChildren(element).map { ($0, depth + 1) })
+        }
+    }
+    return nil
+}
+
+private func desktopsPressEscape() {
+    for keyDown in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: keyDown)?.post(tap: .cghidEventTap)
+    }
+}
+
+/// Adds a desktop the way a person does: opens Mission Control, presses its + and closes it again.
+/// `done(true)` once + was pressed; `done(false)` when Mission Control or its + did not appear in time.
+/// Escape is pressed only while Mission Control is showing, so it never reaches another app.
+/// Main thread only.
+private func desktopsPressAddDesktop(_ done: @escaping (Bool) -> Void) {
+    guard AXIsProcessTrusted(),
+          let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+        done(false)
+        return
+    }
+    let dock = AXUIElementCreateApplication(dockApp.processIdentifier)
+    let missionControlOpen = {
+        desktopsMissionControlIsOpen(childRoles: desktopsAXChildren(dock).map {
+            desktopsAXAttribute($0, kAXRoleAttribute) as? String ?? ""
+        })
+    }
+    NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+    func attempt(_ triesLeft: Int) {
+        if let button = desktopsFindAddDesktopButton(in: dock),
+           AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
+            // Mission Control animates the new thumbnail in before it closes cleanly.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if missionControlOpen() { desktopsPressEscape() }
+                done(true)
+            }
+            return
+        }
+        guard triesLeft > 1 else {
+            if missionControlOpen() { desktopsPressEscape() }
+            done(false)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + desktopsAddDesktopPollSeconds) { attempt(triesLeft - 1) }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + desktopsAddDesktopPollSeconds) { attempt(desktopsAddDesktopTries) }
+}
+
+/// Draws the dashed accent outline round the desktop New desktop just added.
+private final class DesktopNewOutlineView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+        path.setLineDash([3, 2], count: 2, phase: 0)
+        path.lineWidth = 1
+        NSColor.controlAccentColor.setStroke()
+        path.stroke()
+    }
 }
 
 /// Goes to full-screen space `uuid`: reads the space list again to find its owner, then takes the route
