@@ -103,7 +103,10 @@
   function render(container, options = {}) {
     if (!container) return Promise.resolve(null);
     const invoke = options.invoke ?? global.__TAURI__?.core?.invoke;
-    const fetchJson = options.fetchJson ?? (path => global.fetch(path).then(response => { if (!response.ok) throw new Error('unavailable'); return response.json(); }));
+    // The desktop webview is not served from the API's origin: a bare "/api/…" fails there (every tile read a dash),
+    // so requests go through officekitApiUrl, which the authenticated fetch wrapper recognises.
+    const apiUrl = path => (typeof global.officekitApiUrl === 'function' ? global.officekitApiUrl(path) : path);
+    const fetchJson = options.fetchJson ?? (path => global.fetch(apiUrl(path)).then(response => { if (!response.ok) throw new Error('unavailable'); return response.json(); }));
     container.innerHTML = TILES.map(tile => tileMarkup(tile, null)).join('');
     return load(invoke, fetchJson, options.labelOf).then(data => {
       container.innerHTML = TILES.map(tile => tileMarkup(tile, data[tile.id])).join('');
