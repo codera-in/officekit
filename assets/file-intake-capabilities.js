@@ -60,6 +60,16 @@
     ['pii_redaction', 'Find & mask personal information', 'Review detected sensitive values before creating a masked copy.'],
   ], ['txt', 'md', 'csv', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff', 'bmp', 'gif', 'docx', 'xlsx', 'pptx'], 'Privacy', 'upload');
 
+  // Words people search with that a tool's label and description do not say ("remove" should find Unlock PDF).
+  const SEARCH_ALIASES = Object.freeze({
+    pdf_unlock: 'remove password, decrypt, unprotect, unlock password',
+    pdf_protect: 'add password, encrypt, lock',
+    pdf_delete_pages: 'delete pages, remove pages',
+    pdf_merge: 'combine, join',
+    pdf_compress: 'reduce size, shrink, smaller',
+  });
+  const matchesQuery = (tool, query) => `${tool.label} ${tool.description} ${tool.group} ${SEARCH_ALIASES[tool.id] || ''}`.toLowerCase().includes(query);
+
   // A name with no dot (or only a leading one, like .gitignore) has no extension; it is not its own extension.
   const fileExt = (name) => { const text = String(name || ''), dot = text.lastIndexOf('.'); return dot > 0 ? text.slice(dot + 1).toLowerCase() : ''; };
   const state = { batches: [], current: null, selectedTool: null, files: [], activeFiles: [], handoff: false };
@@ -134,7 +144,7 @@
   function renderOptions() {
     const tools = compatible(state.activeFiles);
     const query = byId('file-intake-search').value.trim().toLowerCase();
-    const visible = tools.filter((tool) => `${tool.label} ${tool.description} ${tool.group}`.toLowerCase().includes(query));
+    const visible = tools.filter((tool) => matchesQuery(tool, query));
     if (state.selectedTool && !visible.some((tool) => tool.id === state.selectedTool.id)) {
       state.selectedTool = null;
     }
@@ -402,7 +412,11 @@
   });
   // Keep current (and Esc) leave the new file waiting; Replace swaps to it and discards the old selection.
   byId('file-intake-replace-dialog').addEventListener('close', (event) => { if (event.target.returnValue === 'replace') replaceCurrent(); event.target.returnValue = ''; });
-  window.OfficeKitFileIntake = Object.freeze({ open: openSelection, refresh: nextBatch, leave });
+  const matchingTools = (names, query) => {
+    const text = String(query || '').trim().toLowerCase();
+    return compatible(names.map((name) => ({ name }))).filter((tool) => matchesQuery(tool, text));
+  };
+  window.OfficeKitFileIntake = Object.freeze({ open: openSelection, refresh: nextBatch, leave, matchingTools });
   // One image dropped while the empty Screenshot editor is showing opens in the editor, not the tool choice (SE-1).
   // It goes through the same input and change path as Annotate image. Anything else returns false and takes the usual route.
   // The selection content endpoint always answers application/octet-stream, and the editor accepts only image
