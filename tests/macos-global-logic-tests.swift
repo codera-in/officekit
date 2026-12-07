@@ -54,6 +54,14 @@ struct MacOSGlobalLogicTests {
         let readOnlyJSON = Data("{\"items\":[],\"chips\":[{\"id\":\"dictation\",\"label\":\"Dictation\"}],\"readOnlyChips\":[\"dictation\"]}".utf8)
         require(globalPickerContent(fromJSON: readOnlyJSON)?.readOnlyChips == ["dictation"], "Read-only chips decode from the panel JSON")
         require(globalPickerFilter(items, query: "INVOICE").map(\.id) == ["a"], "Filter ignores case")
+        // The Finder selection row sits with the tools and is found by "finder" or a file name.
+        let finderRow = GlobalPickerItem(id: "finder-selection", title: "Use 2 files selected in Finder", subtitle: "invoice.pdf, scan.pdf · PDF · 2 files · 3.4 MB", badge: "Finder", kind: globalPickerFinderKind, pinned: false, icon: "finder-selection")
+        require(globalPickerFilter([finderRow], query: "", chip: "tool").count == 1, "The Finder row shows under Tools")
+        require(globalPickerFilter([finderRow], query: "", chip: "snippet").isEmpty, "The Finder row stays off Snippets")
+        require(globalPickerFilter([finderRow], query: "scan").count == 1, "Typing a selected file name keeps the Finder row")
+        require(globalPickerFilter([finderRow], query: "finder").count == 1, "Typing finder keeps the Finder row")
+        require(globalPickerFilter([finderRow], query: "zip").isEmpty, "Other text hides the Finder row")
+        require(globalPickerCanOpen(kind: globalPickerFinderKind), "The Finder row opens")
         // Mac apps and Mac tools match in any letter case, and an app wins a tie with an OfficeKit tool.
         let keychain = GlobalPickerItem(id: "app-keychain", title: "Keychain Access", subtitle: "/System/Library/CoreServices/Applications/Keychain Access.app", badge: "", kind: "app", pinned: false, icon: "")
         let finderTool = GlobalPickerItem(id: "command-open-trash", title: "Open Trash", subtitle: "Finder", badge: "bin", kind: "command", pinned: false, icon: "")
@@ -175,6 +183,10 @@ struct MacOSGlobalLogicTests {
         require(pdf.symbol == "doc.zipper" && pdf.tint == "red", "A catalog icon maps to its symbol and category colour")
         let unknownIcon = globalToolGlyph(fromIcon: "tool|fa-nope|Images")
         require(unknownIcon.symbol == "wrench.and.screwdriver.fill" && unknownIcon.tint == "orange", "An unknown icon keeps the wrench in the category colour")
+        // The launcher drop list's group icons (file_intake_catalogue.rs group_icon) each have a symbol.
+        for icon in ["fa-file-pdf", "fa-file-invoice", "fa-image", "fa-table", "fa-toolbox", "fa-file-zipper", "fa-user-shield", "fa-photo-film"] {
+            require(globalToolGlyph(fromIcon: "tool|\(icon)|Images").symbol != "wrench.and.screwdriver.fill" || icon == "fa-toolbox", "\(icon) has its own symbol")
+        }
         let unknownCategory = globalToolGlyph(fromIcon: "tool|fa-key|Something new")
         require(unknownCategory.symbol == "key.fill" && unknownCategory.tint == "indigo", "An unknown category falls back to indigo")
         require(globalToolGlyph(fromIcon: "tool").tint == "indigo", "The plain tool icon is the indigo wrench")
@@ -457,6 +469,17 @@ struct MacOSGlobalLogicTests {
         require(globalPickerFilter(mixed, query: "", chip: "app").map(\.id) == ["app-notes", "command-open-trash"], "Apps chip keeps Finder commands but not window layouts")
         require(globalPickerFilter(mixed, query: "", chip: "tool").map(\.id) == ["command-window-left-half", "tool-pdf"], "Tools chip lists window layouts")
         require(globalPickerFilter(mixed, query: "", chip: "all").count == 4, "All chip lists everything")
+
+        // Dropping files on the launcher (approved mock 2026-12-07)
+        let dropJSON = Data(#"{"style":"launcher","title":"Tools for these files","chips":[],"items":[{"id":"drop-0","title":"Merge PDFs","kind":"tool"},{"id":"drop-1","title":"Compress PDF","kind":"tool-unavailable","subtitle":"Takes 1 file · drop just one to use it"}],"drop":{"names":"invoice.pdf, scan.pdf","meta":"PDF · 2 files · 3.4 MB"}}"#.utf8)
+        let dropList = globalPickerContent(fromJSON: dropJSON)
+        require(dropList?.drop == GlobalPickerDrop(names: "invoice.pdf, scan.pdf", meta: "PDF · 2 files · 3.4 MB"), "A drop list carries its summary line")
+        require(globalPickerContent(fromJSON: Data(#"{"items":[]}"#.utf8))?.drop == nil, "The normal launcher has no drop line")
+        require(globalPickerContent(fromJSON: Data(#"{"items":[],"drop":"x"}"#.utf8))?.drop == nil, "A malformed drop line is ignored")
+        require(globalPickerCanOpen(kind: "tool") && !globalPickerCanOpen(kind: "tool-unavailable"), "Dimmed drop rows cannot be opened")
+        let unavailableFirst = [dropList!.items[1], dropList!.items[0]]
+        require(globalPickerDropOrder(unavailableFirst).map(\.id) == ["drop-0", "drop-1"], "Rows that fit stay above dimmed ones")
+        require(globalPickerFilter(dropList!.items, query: "takes 1 file", ranked: true).map(\.id) == ["drop-1"], "The drop list filters on the reason too")
 
         print("macos-global-logic: all tests passed")
     }

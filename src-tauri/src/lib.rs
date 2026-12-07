@@ -314,6 +314,7 @@ mod ergonomics_access;
 #[cfg(test)]
 #[path = "../../tests/ergonomics-access.rs"]
 mod ergonomics_access_tests;
+mod file_intake_catalogue;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;

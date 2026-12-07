@@ -158,6 +158,178 @@ pub enum PanelEntry {
     Setting {
         id: String,
     },
+    /// A tool in the launcher's list for the Finder selection, by catalogue key (`pdf_merge`,
+    /// `media_toolkit:<operation>`). Enter opens it in the window with those files.
+    DropTool {
+        key: String,
+    },
+    /// The files selected in Finder when the launcher opened over it: Enter lists the tools for them.
+    FinderSelection {
+        paths: Vec<std::path::PathBuf>,
+    },
+}
+
+/// The launcher row for the Finder selection (approved mock 2026-12-07).
+const FINDER_ROW_ID: &str = "finder-selection";
+/// How long the launcher waits for Finder's answer before leaving the row out.
+const FINDER_SELECTION_TIMEOUT: Duration = Duration::from_millis(500);
+/// Asks Finder which items are selected: the count, then up to 31 POSIX paths, one per line. Finder errors
+/// when nothing can be selected (no window, the sidebar has focus), which reads as nothing selected.
+/// Fixed text; nothing from the panel or the files is placed in it.
+const FINDER_SELECTION_SCRIPT: &str = "tell application \"Finder\"
+try
+set sel to (get selection)
+on error
+return \"0\"
+end try
+set out to (count of sel) as text
+repeat with n from 1 to (count of sel)
+if n > 31 then exit repeat
+try
+set out to out & linefeed & POSIX path of ((item n of sel) as alias)
+end try
+end repeat
+return out
+end tell";
+
+/// One selected Finder item, as the row describes it.
+#[derive(Clone, Debug, PartialEq)]
+struct FinderItem {
+    name: String,
+    size_bytes: u64,
+    is_file: bool,
+}
+
+/// Finder's answer: how many items are selected and the absolute paths it listed (at most 31).
+/// Nothing selected, or an answer that is not a count and paths, reads as None.
+fn parse_finder_selection(answer: &str) -> Option<(usize, Vec<std::path::PathBuf>)> {
+    let mut lines = answer.trim_end_matches('\n').split('\n');
+    let total: usize = lines.next()?.trim().parse().ok()?;
+    let paths: Vec<std::path::PathBuf> = lines
+        .filter(|line| line.starts_with('/'))
+        .take(MAX_DROPPED_PATHS)
+        .map(std::path::PathBuf::from)
+        .collect();
+    (total > 0 && !paths.is_empty()).then_some((total, paths))
+}
+
+/// The first launcher row for a Finder selection: "Use 2 files selected in Finder", with the names, type and
+/// size under it, or "includes a folder" when one is selected (Enter then shows the drop message for folders).
+fn finder_selection_row(total: usize, items: &[FinderItem]) -> Value {
+    let all_files = items.iter().all(|item| item.is_file);
+    let noun = match (total, all_files) {
+        (1, true) => "file",
+        (1, false) => "item",
+        (_, true) => "files",
+        _ => "items",
+    };
+    let subtitle = if all_files {
+        let files: Vec<crate::file_intake_catalogue::DroppedFile> = items
+            .iter()
+            .map(|item| crate::file_intake_catalogue::DroppedFile {
+                name: item.name.clone(),
+                size_bytes: item.size_bytes,
+            })
+            .collect();
+        let (names, meta) = crate::file_intake_catalogue::drop_summary(&files);
+        format!("{names} · {meta}")
+    } else {
+        let names = items
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("{names} · includes a folder")
+    };
+    json!({
+        "id": FINDER_ROW_ID,
+        "title": format!("Use {total} {noun} selected in Finder"),
+        "subtitle": subtitle,
+        "badge": "Finder",
+        "kind": "finder",
+        "icon": "finder-selection",
+    })
+}
+
+/// Runs the fixed Finder script, waiting at most `FINDER_SELECTION_TIMEOUT`. A slow Finder, or the one-time
+/// macOS permission question, never holds the launcher up: the script is left to finish on its own.
+fn read_finder_selection() -> Option<String> {
+    let mut child = std::process::Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(FINDER_SELECTION_SCRIPT)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + FINDER_SELECTION_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut answer = String::new();
+                child.stdout.take()?.read_to_string(&mut answer).ok()?;
+                return status.success().then_some(answer);
+            }
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(15))
+            }
+            _ => {
+                // Reap it whenever it ends (an answered permission question, a busy Finder).
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return None;
+            }
+        }
+    }
+}
+
+/// Row ids in the drop list start with this, so they never collide with launcher rows.
+const DROP_ROW_PREFIX: &str = "drop-";
+
+/// The launcher's list for the files selected in Finder (approved mock 2026-12-07): a summary line, the tools that
+/// can take the files, then the ones the count or size rules out. Only the rows that fit can be opened.
+fn drop_panel(
+    files: &[crate::file_intake_catalogue::DroppedFile],
+    choices: &[crate::file_intake_catalogue::DropChoice],
+) -> (Value, HashMap<String, PanelEntry>) {
+    let (names, meta) = crate::file_intake_catalogue::drop_summary(files);
+    let mut entries = HashMap::new();
+    // At most the 32 catalogue tools and 64 media operations, well under the panel's 1000 rows.
+    let items: Vec<Value> = choices
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let id = format!("{DROP_ROW_PREFIX}{index}");
+            let (icon, category) = crate::file_intake_catalogue::group_icon(&choice.tool.group);
+            if choice.unmet.is_none() {
+                entries.insert(
+                    id.clone(),
+                    PanelEntry::DropTool {
+                        key: choice.tool.key.clone(),
+                    },
+                );
+            }
+            json!({
+                "id": id,
+                "title": choice.tool.label,
+                "subtitle": choice.unmet.clone().unwrap_or_else(|| choice.tool.description.clone()),
+                "badge": choice.tool.group,
+                "kind": if choice.unmet.is_none() { "tool" } else { "tool-unavailable" },
+                "icon": tool_icon(Some(icon), category),
+            })
+        })
+        .collect();
+    let panel = json!({
+        "style": "launcher",
+        "title": "Tools for these files",
+        "placeholder": "Filter tools",
+        "chips": [],
+        // A sum or password row has no place in a list of tools for files.
+        "quickResults": {"calculator": false, "uuid": false, "password": false},
+        "items": items,
+        "drop": {"names": names, "meta": meta},
+    });
+    (panel, entries)
 }
 
 /// The shared settings list (also used by ⌘K and the tool catalogue in the web view). The file is a
@@ -1060,7 +1232,10 @@ mod native {
         fn officekit_global_panel_set_callback(callback: extern "C" fn(*const u8, u64, i32));
         fn officekit_global_panel_show(bytes: *const u8, length: u64) -> i32;
         fn officekit_global_panel_update(bytes: *const u8, length: u64) -> i32;
+        fn officekit_global_panel_show_drop(bytes: *const u8, length: u64) -> i32;
+        fn officekit_global_panel_drop_notice(bytes: *const u8, length: u64);
         fn officekit_global_panel_target_pid() -> i32;
+        fn officekit_global_panel_target_is_finder() -> i32;
         fn officekit_global_clipboard_set_callback(
             callback: extern "C" fn(i32, *const u8, u64, *const u8, u64, *const u8, u64),
         );
@@ -1103,8 +1278,17 @@ mod native {
     pub fn panel_update(json: &[u8]) -> bool {
         unsafe { officekit_global_panel_update(json.as_ptr(), json.len() as u64) == 0 }
     }
+    pub fn panel_show_drop(json: &[u8]) -> bool {
+        unsafe { officekit_global_panel_show_drop(json.as_ptr(), json.len() as u64) == 0 }
+    }
+    pub fn panel_drop_notice(message: &str) {
+        unsafe { officekit_global_panel_drop_notice(message.as_ptr(), message.len() as u64) }
+    }
     pub fn panel_target_pid() -> i32 {
         unsafe { officekit_global_panel_target_pid() }
+    }
+    pub fn panel_target_is_finder() -> bool {
+        unsafe { officekit_global_panel_target_is_finder() == 1 }
     }
     pub fn capture_start(skip_json: &[u8]) -> i32 {
         unsafe { officekit_global_clipboard_start(skip_json.as_ptr(), skip_json.len() as u64) }
@@ -1174,8 +1358,15 @@ mod native {
     pub fn panel_update(_json: &[u8]) -> bool {
         false
     }
+    pub fn panel_show_drop(_json: &[u8]) -> bool {
+        false
+    }
+    pub fn panel_drop_notice(_message: &str) {}
     pub fn panel_target_pid() -> i32 {
         0
+    }
+    pub fn panel_target_is_finder() -> bool {
+        false
     }
     pub fn capture_start(_skip_json: &[u8]) -> i32 {
         3
@@ -1204,7 +1395,15 @@ mod native {
 
 enum Event {
     Action(String),
-    Panel { id: String, action: i32 },
+    Panel {
+        id: String,
+        action: i32,
+    },
+    /// Finder's selection, read for the launcher's `opened`-th opening.
+    FinderSelection {
+        opened: u64,
+        answer: String,
+    },
     Capture(Captured),
     Keyword(String),
     Refresh,
@@ -1296,6 +1495,9 @@ extern "C" fn on_panel_event(bytes: *const u8, length: u64, action: i32) {
         }
     }
 }
+
+/// Paths read from a Finder selection, at most: one more than a batch may hold, so "at most 30" is still reported.
+const MAX_DROPPED_PATHS: usize = 31;
 
 extern "C" fn on_capture(
     kind: i32,
@@ -1417,6 +1619,12 @@ struct Worker {
     keywords: HashMap<String, String>,
     /// Launcher rows opened this session, newest first. Kept in memory only.
     recent: Vec<String>,
+    /// The Finder selection last listed in the launcher, checked; handed to the window when a tool is chosen.
+    dropped: Vec<std::path::PathBuf>,
+    /// Counts launcher openings, so a late Finder answer is matched to the opening it was asked for.
+    launcher_opens: u64,
+    /// The launcher content last shown, which the Finder selection row is added to.
+    launcher_panel: Option<Value>,
 }
 
 fn now_seconds() -> f64 {
@@ -1434,6 +1642,9 @@ impl Worker {
             entries: HashMap::new(),
             keywords: HashMap::new(),
             recent: Vec::new(),
+            dropped: Vec::new(),
+            launcher_opens: 0,
+            launcher_panel: None,
         }
     }
 
@@ -1444,6 +1655,9 @@ impl Worker {
             match event {
                 Event::Action(action) => self.open_panel(&action),
                 Event::Panel { id, action } => self.handle_panel(&id, action),
+                Event::FinderSelection { opened, answer } => {
+                    self.add_finder_selection(opened, &answer)
+                }
                 Event::Capture(captured) => {
                     self.store_capture(captured);
                     QUEUED_CAPTURES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
@@ -1622,11 +1836,61 @@ impl Worker {
         match built {
             Ok((panel, entries)) => {
                 self.entries = entries;
+                self.launcher_opens += 1;
                 if let Ok(bytes) = serde_json::to_vec(&panel) {
-                    native::panel_show(&bytes);
+                    let shown = native::panel_show(&bytes);
+                    // Over Finder, ask it in the background which files are selected (approved mock 2026-12-07).
+                    // Finder is never asked when the launcher opens over another app.
+                    if shown && self.mode == PanelMode::Launcher && native::panel_target_is_finder()
+                    {
+                        let opened = self.launcher_opens;
+                        std::thread::spawn(move || {
+                            if let Some(answer) = read_finder_selection() {
+                                send(Event::FinderSelection { opened, answer });
+                            }
+                        });
+                    }
                 }
+                self.launcher_panel = Some(panel);
             }
             Err(message) => self.notice("store-unavailable", &message),
+        }
+    }
+
+    /// Finder's answer for the launcher it was asked for: the "Use N files selected in Finder" row goes first.
+    /// An answer for an earlier opening, or after another panel took its place, is dropped.
+    fn add_finder_selection(&mut self, opened: u64, answer: &str) {
+        if opened != self.launcher_opens || self.mode != PanelMode::Launcher {
+            return;
+        }
+        let (Some((total, paths)), Some(mut panel)) =
+            (parse_finder_selection(answer), self.launcher_panel.clone())
+        else {
+            return;
+        };
+        let items: Vec<FinderItem> = paths
+            .iter()
+            .map(|path| {
+                let meta = std::fs::symlink_metadata(path).ok();
+                FinderItem {
+                    name: path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    size_bytes: meta.as_ref().map(|meta| meta.len()).unwrap_or(0),
+                    is_file: meta.is_some_and(|meta| meta.file_type().is_file()),
+                }
+            })
+            .collect();
+        if let Some(rows) = panel["items"].as_array_mut() {
+            rows.insert(0, finder_selection_row(total, &items));
+        }
+        self.entries.insert(
+            FINDER_ROW_ID.to_string(),
+            PanelEntry::FinderSelection { paths },
+        );
+        if let Ok(bytes) = serde_json::to_vec(&panel) {
+            native::panel_update(&bytes);
         }
     }
 
@@ -1702,7 +1966,96 @@ impl Worker {
                 remember_launch(&mut self.recent, id);
                 self.run_native(&action);
             }
+            (PanelEntry::DropTool { key }, 0 | 1) => self.open_dropped(&key),
+            // The same list a drop shows, with the same checks (a folder gets the drop message).
+            (PanelEntry::FinderSelection { paths }, 0 | 1) => self.show_drop(paths),
             _ => {}
+        }
+    }
+
+    /// The files selected in Finder: the window's drop checks, then the tools that fit them. Only names, sizes and
+    /// the count are read. A selection that fails the checks keeps the normal launcher with the message above it.
+    fn show_drop(&mut self, paths: Vec<std::path::PathBuf>) {
+        // Only the launcher takes files; the clipboard and snippets panels refuse the drag before it gets here.
+        if self.mode != PanelMode::Launcher {
+            return;
+        }
+        let paths = match crate::workspace_native::validate_dropped_files(paths) {
+            Ok(paths) => paths,
+            Err(message) => {
+                native::panel_drop_notice(&message);
+                return;
+            }
+        };
+        let files: Vec<crate::file_intake_catalogue::DroppedFile> = paths
+            .iter()
+            .map(|path| crate::file_intake_catalogue::DroppedFile {
+                name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                size_bytes: std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0),
+            })
+            .collect();
+        let mut tools = crate::file_intake_catalogue::catalogue().to_vec();
+        if let Some(capabilities) = self
+            .sidecar()
+            .and_then(|sidecar| sidecar.ok("GET", "/api/media-capabilities", None).ok())
+        {
+            tools.extend(crate::file_intake_catalogue::media_tools(&capabilities));
+        }
+        let choices = crate::file_intake_catalogue::drop_choices(&files, &tools);
+        let (panel, entries) = drop_panel(&files, &choices);
+        // The launcher's own rows stay: Esc in the panel goes back to them without asking again.
+        self.entries
+            .retain(|id, _| !id.starts_with(DROP_ROW_PREFIX));
+        self.entries.extend(entries);
+        self.dropped = paths;
+        if let Ok(bytes) = serde_json::to_vec(&panel) {
+            native::panel_show_drop(&bytes);
+        }
+    }
+
+    /// Opens the chosen tool in the window with the selected files, through the same file intake as a window drop.
+    fn open_dropped(&mut self, key: &str) {
+        let paths = std::mem::take(&mut self.dropped);
+        self.entries
+            .retain(|id, _| !id.starts_with(DROP_ROW_PREFIX));
+        if let Some(window) = self.app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        let result = (|| {
+            let sidecar = self
+                .sidecar()
+                .ok_or("OfficeKit is still starting. Try again in a moment.")?;
+            let grant = self
+                .app
+                .try_state::<crate::workspace_native::NativeGrantToken>()
+                .ok_or("OfficeKit is still starting. Try again in a moment.")?
+                .0
+                .clone();
+            let selection = crate::workspace_native::register_file_intake(
+                paths,
+                sidecar.address,
+                &grant,
+                &sidecar.token,
+            )?;
+            self.app
+                .try_state::<crate::workspace_native::FileIntakeQueue>()
+                .ok_or("OfficeKit is still starting. Try again in a moment.")?
+                .push_launcher_choice(selection, key)
+        })();
+        match result {
+            Ok(()) => {
+                let _ = self.app.emit("officekit-file-intake", json!({}));
+            }
+            Err(message) => {
+                let _ = self
+                    .app
+                    .emit("officekit-file-intake-error", json!({ "message": message }));
+            }
         }
     }
 
@@ -2312,6 +2665,115 @@ mod tests {
         }
         assert_eq!(command_script("empty-trash; rm -rf ~"), None);
         assert_eq!(command_script(""), None);
+    }
+
+    #[test]
+    fn a_launcher_drop_lists_the_tools_that_fit_and_only_those_can_be_opened() {
+        use crate::file_intake_catalogue::{catalogue, drop_choices, DroppedFile};
+        let files = vec![
+            DroppedFile {
+                name: "invoice.pdf".into(),
+                size_bytes: 1_700_000,
+            },
+            DroppedFile {
+                name: "scan.pdf".into(),
+                size_bytes: 1_700_000,
+            },
+        ];
+        let choices = drop_choices(&files, catalogue());
+        let (panel, entries) = drop_panel(&files, &choices);
+        assert_eq!(panel["style"], "launcher");
+        assert_eq!(panel["title"], "Tools for these files");
+        assert_eq!(panel["placeholder"], "Filter tools");
+        assert_eq!(
+            panel["drop"],
+            json!({"names": "invoice.pdf, scan.pdf", "meta": "PDF · 2 files · 3.4 MB"})
+        );
+        assert_eq!(panel["chips"], json!([]));
+        assert_eq!(
+            panel["quickResults"]["calculator"], false,
+            "no sums in a list of tools"
+        );
+        let items = panel["items"].as_array().unwrap();
+        assert_eq!(items.len(), choices.len());
+        assert_eq!(items[0]["title"], "Merge PDFs");
+        assert_eq!(items[0]["kind"], "tool");
+        assert_eq!(items[0]["icon"], "tool|fa-file-pdf|PDF & Documents");
+        assert_eq!(
+            entries.get("drop-0"),
+            Some(&PanelEntry::DropTool {
+                key: "pdf_merge".into()
+            })
+        );
+        let compress = items
+            .iter()
+            .find(|item| item["title"] == "Compress PDF")
+            .unwrap();
+        assert_eq!(compress["kind"], "tool-unavailable");
+        assert_eq!(
+            compress["subtitle"],
+            "Takes 1 file · drop just one to use it"
+        );
+        let compress_id = compress["id"].as_str().unwrap();
+        assert!(compress_id.starts_with(DROP_ROW_PREFIX) && valid_id(compress_id));
+        assert!(
+            !entries.contains_key(compress_id),
+            "a dimmed row has nothing to open"
+        );
+        assert!(entries.keys().all(|id| id.starts_with(DROP_ROW_PREFIX)));
+    }
+
+    #[test]
+    fn finders_answer_reads_as_a_count_and_absolute_paths_or_as_nothing_selected() {
+        let (total, paths) =
+            parse_finder_selection("2\n/Users/me/invoice.pdf\n/Users/me/scan.pdf\n").unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(paths[1], std::path::PathBuf::from("/Users/me/scan.pdf"));
+        // Finder lists at most 31 of a larger selection; the count still says how many there are.
+        let many = std::iter::once("45".to_string())
+            .chain((0..31).map(|n| format!("/Users/me/{n}.pdf")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (total, paths) = parse_finder_selection(&many).unwrap();
+        assert_eq!((total, paths.len()), (45, MAX_DROPPED_PATHS));
+        assert_eq!(parse_finder_selection("0"), None, "nothing selected");
+        assert_eq!(parse_finder_selection("1\nrelative.pdf"), None);
+        assert_eq!(parse_finder_selection("Finder got an error"), None);
+        assert_eq!(parse_finder_selection(""), None);
+    }
+
+    #[test]
+    fn the_finder_row_names_the_files_and_says_when_a_folder_is_selected() {
+        let pdf = |name: &str, size_bytes| FinderItem {
+            name: name.to_string(),
+            size_bytes,
+            is_file: true,
+        };
+        let row = finder_selection_row(
+            2,
+            &[pdf("invoice.pdf", 1_400_000), pdf("scan.pdf", 2_000_000)],
+        );
+        assert_eq!(row["id"], FINDER_ROW_ID);
+        assert_eq!(row["kind"], "finder");
+        assert_eq!(row["title"], "Use 2 files selected in Finder");
+        assert_eq!(
+            row["subtitle"],
+            "invoice.pdf, scan.pdf · PDF · 2 files · 3.4 MB"
+        );
+
+        assert_eq!(
+            finder_selection_row(1, &[pdf("a.pdf", 10)])["title"],
+            "Use 1 file selected in Finder"
+        );
+
+        let folder = FinderItem {
+            name: "Receipts".to_string(),
+            size_bytes: 0,
+            is_file: false,
+        };
+        let row = finder_selection_row(2, &[pdf("a.pdf", 10), folder]);
+        assert_eq!(row["title"], "Use 2 items selected in Finder");
+        assert_eq!(row["subtitle"], "a.pdf, Receipts · includes a folder");
     }
 
     #[test]
