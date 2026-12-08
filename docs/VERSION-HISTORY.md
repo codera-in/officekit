@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-08 | API-CONTRACT.md | 1.112.3 → 1.112.4 | Merge with main: `OFFICEKIT_PARENT_PID` on the shell-to-sidecar launch (main 1.110.1), kept with this branch’s contract. |
+| 2026-12-08 | docs/TESTING.md | 1.12.432 → 1.12.433 | Merge with main: dictation overlay “No sound” and sidecar exit on app close, kept with the tools batch 1 test map. |
 | 2026-12-08 | API-CONTRACT.md | 1.112.2 → 1.112.3 | Review round 2: `lead` order is the launcher panel’s only. |
 | 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.1 → 1.0.2 | Review round 2: new search entries; quit guard as built (ARCH-7). |
 | 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.2 → 1.0.3 | Review round 2: quit guard in the file map (ARCH-7). |
@@ -2431,3 +2433,6 @@
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.155 → 1.199.156 | UI item 20: catalogue counts after the merge (117 entries, 55 pending-tool slice entries). |
 | 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.216 → 1.0.217 | UI item 21: `developer_utilities` and `network_diagnostics` added to the pending developer tools. |
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.156 → 1.199.157 | UI item 21: catalogue counts after the merge (119 entries, 57 pending-tool slice entries). |
+| 2026-12-08 | docs/TESTING.md | 1.12.431 → 1.12.432 | Dictation overlay says "No sound" / "Only silence" from the named input; backend sidecar exits when the app is gone. |
+| 2026-12-08 | API-CONTRACT.md | 1.110.0 → 1.110.1 | `OFFICEKIT_PARENT_PID` in the shell-to-sidecar launch environment (macOS). |
+| 2026-12-08 | docs/TEST-PLAN.md | 1.0.29 → 1.0.30 | Test map row for the dictation no-sound overlay and the sidecar parent watch. |
