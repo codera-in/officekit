@@ -1959,6 +1959,38 @@ public func officekitCallInputBundles(_ buffer: UnsafeMutablePointer<CChar>?, _ 
     return Int32(bytes.count)
 }
 
+/// Writes the name of the Mac's current default input device (UTF-8, no terminator needed by the caller).
+/// Returns the byte count written, or 0 when there is no input or its name cannot be read.
+@_cdecl("officekit_dictation_default_input_name")
+public func officekitDictationDefaultInputName(_ buffer: UnsafeMutablePointer<UInt8>?, _ capacity: Int32) -> Int32 {
+    guard let buffer, capacity > 0 else { return 0 }
+    var address = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    var device = AudioDeviceID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+    guard dictationAudioInputDeviceIsUsable(status: status, device: device) else { return 0 }
+    var nameAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioObjectPropertyName,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    var name: Unmanaged<CFString>?
+    var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(device, &nameAddress, 0, nil, &nameSize, &name) == noErr,
+          let value = name?.takeRetainedValue() else { return 0 }
+    // Cut on a character boundary so the bytes stay valid UTF-8.
+    var bytes: [UInt8] = []
+    for character in (value as String) {
+        let encoded = Array(String(character).utf8)
+        guard bytes.count + encoded.count <= Int(capacity) else { break }
+        bytes.append(contentsOf: encoded)
+    }
+    for (index, byte) in bytes.enumerated() { buffer[index] = byte }
+    return Int32(bytes.count)
+}
+
 @_cdecl("officekit_dictation_voice_activity_age_seconds")
 public func officekitDictationVoiceActivityAgeSeconds() -> Double {
     OfficeKitAudioCapture.shared.voiceActivityAgeSeconds()

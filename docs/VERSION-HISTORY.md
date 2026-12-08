@@ -2407,3 +2407,4 @@
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.155 → 1.199.156 | UI item 20: catalogue counts after the merge (117 entries, 55 pending-tool slice entries). |
 | 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.216 → 1.0.217 | UI item 21: `developer_utilities` and `network_diagnostics` added to the pending developer tools. |
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.156 → 1.199.157 | UI item 21: catalogue counts after the merge (119 entries, 57 pending-tool slice entries). |
+| 2026-12-08 | docs/TESTING.md | 1.12.431 → 1.12.432 | Dictation overlay says "No sound" / "Only silence" from the named input; backend sidecar exits when the app is gone. |
