@@ -22,7 +22,7 @@ test('Tools shows at most four deduplicated recents',async({page})=>{
 });
 
 test('every allowed registry tool opens its exact workspace and reordered unlock phrases match',async({page})=>{
-  const routes=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(tool=>!OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id)&&tool.id!=='image_exif_strip').map(tool=>({id:tool.id,destination:officekitToolDestination(tool.id)?.tab}));});
+  const routes=await page.evaluate(async()=>{await loadToolGallery();return allToolsCache.filter(tool=>!tool.search_only&&tool.id!=='image_exif_strip').map(tool=>({id:tool.id,destination:officekitToolDestination(tool.id)?.tab}));});
   expect(routes.length).toBeGreaterThan(0);
   for(const route of routes){expect(route.destination,route.id).toBeTruthy();expect(await page.evaluate(id=>selectSearchTool(id),route.id),route.id).toBe(true);await expect(page.locator(`#tab-${route.destination}`),route.id).toBeVisible();}
   for(const query of ['PDF unlock','unlock PDF','unlock PDFs','unlock unlock pdf']){

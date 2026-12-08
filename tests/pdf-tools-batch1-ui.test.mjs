@@ -132,15 +132,14 @@ test('every picker entry has a copy entry, and Inspect PDF keeps its ID with the
 });
 
 test('search-only IDs are in the catalogue but not browsed; the eight new tools are browsed', () => {
-  const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set\(\[([^\]]+)\]\)/)[1];
-  const catalogue = loadToolCatalog().tools.map(tool => tool.id);
+  const tools = new Map(loadToolCatalog().tools.map(tool => [tool.id, tool]));
   for (const id of SEARCH_ONLY) {
-    assert.ok(catalogue.includes(id), `${id} is searchable`);
-    assert.match(searchOnly, new RegExp(`'${id}'`), `${id} is search-only`);
+    assert.ok(tools.has(id), `${id} is searchable`);
+    assert.equal(tools.get(id).search_only, true, `${id} is search-only`);
   }
   for (const [, [id]] of Object.entries(NEW_OPERATIONS)) {
-    assert.ok(catalogue.includes(id), `${id} is in the catalogue`);
-    assert.doesNotMatch(searchOnly, new RegExp(`'${id}'`), `${id} is browsable`);
+    assert.ok(tools.has(id), `${id} is in the catalogue`);
+    assert.equal(tools.get(id).search_only, undefined, `${id} is browsable`);
   }
 });
 
@@ -193,6 +192,28 @@ test('interleave and compare send two named parts in the chosen order; compare a
   assert.equal(image.endpoint, '/api/pdf/comparisons/page-images');
   assert.deepEqual({ ...optionsOf(image.form) }, { old_page: 2, new_page: 3, dpi: 100 });
   assert.throws(() => slice.buildPageImageRequest([a, b], 0, 1), /1 to 2,000/);
+});
+
+test('Compare Visual: a newer page image request aborts the previous one, which never shows', async () => {
+  const { slice } = loadSlice();
+  const files = [pdfFile('old.pdf'), pdfFile('new.pdf')];
+  const signals = [];
+  const pending = [];
+  const fetchImpl = (url, init) => new Promise((resolve, reject) => {
+    signals.push(init.signal);
+    init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    pending.push(resolve);
+  });
+  const host = new FakeNode('div');
+  const first = slice.loadPageImage(files, 1, 1, host, fetchImpl);
+  const second = slice.loadPageImage(files, 2, 2, host, fetchImpl);
+  assert.equal(signals[0].aborted, true, 'the first request is aborted');
+  assert.equal(signals[1].aborted, false);
+  await first;
+  assert.match(host.textContent, /Rendering the pages/, 'the aborted request changes nothing on screen');
+  pending[1]({ ok: true, headers: { get: () => 'image/png' }, blob: async () => new Blob([new Uint8Array([137, 80, 78, 71])]) });
+  await second;
+  assert.match(host.textContent, /Old page 2 · new page 2/);
 });
 
 test('two-file tasks keep the first file as Old/A, and a third file starts the pair over', () => {
@@ -265,6 +286,10 @@ test('Documents to PDF sends either the file or the pasted text with its format'
   assert.equal(pasted.form.get('text'), '<h1>Hi</h1>');
   assert.equal(pasted.form.get('source_format'), 'html');
   assert.equal(pasted.name, 'document.pdf');
+  assert.equal(optionsOf(pasted.form).title, undefined, 'the screen sends no title');
+  // The Markdown view reuses this request with its download name as the title.
+  const titled = slice.buildRequest('documents', [], { ...slice.state('documents'), text: '# Hi', sourceFormat: 'markdown', title: 'Notes' });
+  assert.equal(optionsOf(titled.form).title, 'Notes');
   assert.equal(slice.acceptFiles('documents', [], [pdfFile('x.pdf')]).error, 'Choose a non-empty .md, .markdown, .txt, .html or .htm file.');
   assert.match(slice.acceptFor('documents'), /\.markdown/);
   const preview = slice.buildPreviewRequest('documents', [], slice.state('documents'), 1);
@@ -481,7 +506,7 @@ test('launcher presets reach the slice through the tool-preset event and set onl
   const applied = [];
   slice.onPresetApplied(tool => applied.push(tool));
   const destinations = registrations[0].destinations;
-  const fire = id => dispatch('officekit:tool-preset', { toolId: id, preset: destinations[id].preset });
+  const fire = id => dispatch('officekit:tool-preset', { toolId: id, slice: 'pdf_tools', pdfTool: destinations[id].pdfTool, preset: destinations[id].preset });
   fire('pdf_odd_even_pages');
   assert.equal(slice.coreState('split').parity, 'odd');
   fire('pdf_delete_blank_pages');
@@ -495,14 +520,18 @@ test('launcher presets reach the slice through the tool-preset event and set onl
   fire('pdf_restrict_permissions');
   assert.equal(slice.coreState('protect').mode, 'restrict');
   assert.deepEqual(applied, ['split', 'delete-pages', 'reorder-pages', 'header-footer', 'protect']);
-  dispatch('officekit:tool-preset', { toolId: 'pdf_split', preset: { parity: 'prime', tab: 'pdf' } });
-  dispatch('officekit:tool-preset', { toolId: 'image_rotate', preset: { parity: 'even' } });
+  dispatch('officekit:tool-preset', { toolId: 'pdf_split', slice: 'pdf_tools', pdfTool: 'split', preset: { parity: 'prime', tab: 'pdf' } });
+  dispatch('officekit:tool-preset', { toolId: 'image_rotate', slice: 'image', preset: { parity: 'even' } });
+  dispatch('officekit:tool-preset', { toolId: 'pdf_like_core_id', preset: { parity: 'even' } });
   assert.equal(slice.coreState('split').parity, 'odd', 'unknown values and other slices are ignored');
   assert.equal(applied.length, 5);
 });
 
 test('index.html redraws the open PDF screen when a preset lands, and reverses the first page load once', () => {
-  assert.match(html, /window\.OfficeKitPdfSlice\?\.onPresetApplied\(tool => \{\s*if \(tool !== activePdfTool\) return;/);
+  assert.match(html, /window\.OfficeKitPdfSlice\?\.onPresetApplied\(tool => \{\s*if \(tool !== activePdfTool\) return;\s*pdfFoldedChanged\(\);\s*\}\);/, 'the host only redraws');
+  // A preset and a click on the Delete pages mode share one path: the selection restarts and blank mode rescans.
+  assert.match(html, /renderDeleteMode\(container, \{ onChange: pdfFoldedChanged,/);
+  assert.match(html, /function pdfFoldedChanged\(\) \{\s*if \(activePdfTool === 'delete-pages'\) \{ pdfDeletedPages = new Set\(\); syncPdfBlankSelection\(\); \}[\s\S]*?void loadPdfBlankPages\(\);\s*\}/);
   assert.match(html, /if \(activePdfTool === 'reorder-pages' && window\.OfficeKitPdfSlice\?\.takeReverseOnLoad\(\)\) pdfPageOrder\.reverse\(\);/);
 });
 

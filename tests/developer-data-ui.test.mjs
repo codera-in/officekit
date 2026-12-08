@@ -200,8 +200,7 @@ test('an SVG code takes the chosen colour and a logo goes in the middle', () => 
 
 test('the catalogue lists four Developer & network tools; Compare is also there; QR code is under Images', () => {
   const tools = loadToolCatalog().tools;
-  const html = read('index.html');
-  const hidden = new Set([...html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set\(\[([^\]]+)\]\)/)[1].matchAll(/'([a-z0-9_]+)'/g)].map(match => match[1]));
+  const hidden = new Set(tools.filter(tool => tool.search_only).map(tool => tool.id));
   const inCategory = name => tools.filter(tool => !hidden.has(tool.id) && [tool.category, ...(tool.also_in || [])].includes(name)).map(tool => tool.id).sort();
   // Clipboard and Global Launcher stay listed as Mac features (items 4 and 15), opening in Settings.
   // Tools batch 1 (TB-8) adds the Lines and Find views as browse entries; the folded text tools are search entries.

@@ -25,7 +25,11 @@ export const SLICE_KEYS = Object.freeze(['calculators', 'developer', 'files', 'i
 
 export const sliceAssetPath = (slice, extension = 'js') => `assets/officekit-slice-${slice.replace('_', '-')}.${extension}`;
 
+// Each match is [line, id, tab, rest of the line]; used for slice blocks and index.html's OFFICEKIT_TOOL_DESTINATIONS.
+export function parseDestinationLines(block) {
+  return [...String(block || '').matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$/gm)];
+}
+
 export function parseSliceDestinations(source) {
-  const block = source.match(/destinations: \{\n([\s\S]*?)\n\s*\},?\n/)?.[1] || '';
-  return [...block.matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$/gm)];
+  return parseDestinationLines(source.match(/destinations: \{\n([\s\S]*?)\n\s*\},?\n/)?.[1]);
 }

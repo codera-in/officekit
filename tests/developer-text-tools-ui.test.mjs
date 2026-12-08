@@ -182,12 +182,12 @@ test('an invalid pattern is explained under the find field without the pattern t
 test('a launcher preset opens Find in the right mode', () => {
   const { views, context, doc } = load();
   views.open('dev_find');
-  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_find_replace', preset: { mode: 'replace' } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_find_replace', slice: 'developer', converterMode: 'dev_find', preset: { mode: 'replace' } } });
   assert.equal(doc.getElementById('devlive-find-mode-replace').getAttribute('aria-selected'), 'true');
-  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_extract_phones', preset: { mode: 'extract', kind: 'phones' } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_extract_phones', slice: 'developer', converterMode: 'dev_find', preset: { mode: 'extract', kind: 'phones' } } });
   assert.equal(doc.getElementById('devlive-find-kind').value, 'phones');
   assert.equal(doc.getElementById('devlive-find-mode-extract').getAttribute('aria-selected'), 'true');
-  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_find', preset: { kind: 'not-a-kind', unknown: true } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_find', slice: 'developer', converterMode: 'dev_find', preset: { kind: 'not-a-kind', unknown: true } } });
   assert.equal(doc.getElementById('devlive-find-kind').value, 'phones', 'unknown values are ignored');
 });
 
@@ -214,14 +214,14 @@ test('Text keeps one button, adds five transformation rows and the placeholder l
   const rows = doc.getElementById('devlive-text-transform-rows').querySelectorAll('tr');
   assert.deepEqual(rows.map(row => row.children[0].textContent), ['Slug', 'Without HTML tags', 'Straight quotes', 'Smart quotes', 'Single spaces']);
   assert.equal(rows[0].children[1].textContent, 'hello-world');
-  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_slug', preset: { row: 'slug' } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_slug', slice: 'developer', converterMode: 'dev_text', preset: { row: 'slug' } } });
   assert.equal(rows[0].dataset.highlight, 'true');
 });
 
 test('the placeholder preset focuses the insert link instead of typing for the person', () => {
   const { views, context, doc } = load();
   views.open('dev_text');
-  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_placeholder', preset: { placeholder: true } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_placeholder', slice: 'developer', converterMode: 'dev_text', preset: { placeholder: true } } });
   assert.equal(doc.getElementById('devlive-text-insert-placeholder').focused, 1);
   assert.equal(doc.getElementById('devlive-text-input').value, '');
   assert.equal(views.PLACEHOLDER_PARAGRAPHS.length, 10);

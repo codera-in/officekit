@@ -272,10 +272,10 @@ test('registers the Invoices destination and production open wires native access
   };
   vm.runInNewContext(source, context, { filename: file.pathname });
   const preset = listeners['officekit:tool-preset'];
-  preset({ detail: { toolId: 'invoice_receipt', preset: { newKind: 'receipt' } } });
+  preset({ detail: { toolId: 'invoice_receipt', slice: 'invoices', preset: { newKind: 'receipt' } } });
   const opening = context.registered.openView('documents');
-  preset({ detail: { toolId: 'pdf_split', preset: { newKind: 'receipt' } } });
-  preset({ detail: { toolId: 'invoice_receipt', preset: { newKind: 'receipt' } } });
+  preset({ detail: { toolId: 'pdf_split', slice: 'pdf_tools', preset: { newKind: 'receipt' } } });
+  preset({ detail: { toolId: 'invoice_receipt', slice: 'invoices', preset: { newKind: 'receipt' } } });
   await opening;
   await context.window.OfficeKitInvoices.open('documents');
   assert.equal(opened.length, 1, 'one screen for the whole session');

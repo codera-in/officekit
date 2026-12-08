@@ -6,6 +6,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { FakeDocument, allElements, countedButtons } from './helpers/fake-dom.mjs';
+import { loadToolCatalog } from '../scripts/tool-catalog.mjs';
 
 const assert = { ...strictAssert, deepEqual: (actual, expected, message) => strictAssert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected, message) };
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,6 +14,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const sliceSource = read('assets/officekit-slice-developer.js');
 const viewsSource = read('assets/officekit-dev-views.js');
 const markdownSource = read('assets/officekit-markdown-view.js');
+const pdfSliceSource = read('assets/officekit-slice-pdf-tools.js');
 
 class FakeFormData {
   constructor() { this.entries = []; }
@@ -22,6 +24,8 @@ class FakeFormData {
 
 const ok = body => ({ ok: true, status: 200, json: async () => body, blob: async () => new Blob(['%PDF']) });
 const failed = (status, body) => ({ ok: false, status, json: async () => body });
+// A PDF the PDF slice accepts: its content type and the %PDF- signature.
+const pdfOk = (contentType = 'application/pdf', bytes = '%PDF-1.7\n') => ({ ok: true, status: 200, headers: { get: name => (name === 'content-type' ? contentType : null) }, blob: async () => new Blob([bytes]) });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 const RENDERED = {
@@ -81,7 +85,8 @@ function load({ responses = [] } = {}) {
   vm.createContext(context);
   vm.runInContext(sliceSource, context, { filename: 'officekit-slice-developer.js' });
   vm.runInContext(viewsSource, context, { filename: 'officekit-dev-views.js' });
-  vm.runInContext(markdownSource, context, { filename: 'officekit-markdown-view.js' });
+    vm.runInContext(markdownSource, context, { filename: 'officekit-markdown-view.js' });
+  vm.runInContext(pdfSliceSource, context, { filename: 'officekit-slice-pdf-tools.js' });
   const fire = (type, init = {}) => { const event = { type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...init }; for (const handler of windowListeners[type] || []) handler(event); return event; };
   return { context, doc, view: context.OfficeKitMarkdownView, views: context.OfficeKitDevViews, fire };
 }
@@ -103,8 +108,8 @@ test('requests and helpers follow the contract', () => {
   assert.deepEqual(view.renderRequest('# A', true, ''), { path: '/api/developer/markdown-renderings', body: { markdown: '# A', full_page: true } });
   assert.deepEqual(view.convertRequest('<p>x</p>'), { path: '/api/developer/markdown-conversions', body: { html: '<p>x</p>' } });
   assert.deepEqual(view.tocRequest('x', 1, '2-3'), { path: '/api/developer/markdown-tocs', body: { markdown: 'x', cursor: 1, levels: '2-3' } });
-  assert.deepEqual(view.pdfOptions({ page: 'letter', marginMm: '30', pageNumbers: false, toc: true, title: 'T' }), { page: 'letter', margin_mm: 30, font_size: 11, page_numbers: false, toc: true, title: 'T' });
-  assert.deepEqual(view.pdfOptions(), { page: 'a4', margin_mm: 20, font_size: 11, page_numbers: true, toc: false });
+  assert.deepEqual(view.pdfOptions({ page: 'letter', marginMm: '30', pageNumbers: false, toc: true, title: 'T' }), { page: 'letter', marginMm: 30, fontSize: 11, pageNumbers: false, toc: true, title: 'T' });
+  assert.deepEqual(view.pdfOptions(), { page: 'a4', marginMm: 20, fontSize: 11, pageNumbers: true, toc: false });
   assert.equal(view.lineOffset('a\nbb\nc', 3), 5);
   assert.equal(view.lineOffset('a', 9), 1);
   assert.equal(view.codePointOffset('😀ab', 3), 2);
@@ -183,7 +188,7 @@ test('the bar has exactly three buttons and the Download dialog two', async () =
 });
 
 test('Download writes an HTML page or a PDF with the chosen options', async () => {
-  const { byId, type, context } = await openView({ responses: [ok(RENDERED), ok({ ...RENDERED, html: '<!doctype html>' }), ok(null), failed(422, { code: 'unsupported_script', detail: 'x' }), failed(403, { detail: 'Needs a licence.' }), failed(500, {})] });
+  const { byId, type, context } = await openView({ responses: [ok(RENDERED), ok({ ...RENDERED, html: '<!doctype html>' }), pdfOk(), failed(422, { code: 'unsupported_script', detail: 'The document uses characters the bundled font can\'t draw.' }), failed(403, { detail: 'Needs a licence.' }), failed(500, {}), pdfOk('text/html'), pdfOk('application/pdf', '<html>')] });
   await type('# Title');
   byId('devlive-md-download').click();
   byId('devlive-md-download-name').value = 'My notes';
@@ -205,12 +210,14 @@ test('Download writes an HTML page or a PDF with the chosen options', async () =
   assert.equal(form.body.get('source_format'), 'markdown');
   assert.deepEqual(JSON.parse(form.body.get('options')), { page: 'letter', margin_mm: 20, font_size: 11, page_numbers: true, toc: true });
   assert.deepEqual(context.saved, ['My notes.html', 'Untitled.pdf']);
-  for (const message of [/characters the bundled font/, /Needs a licence/, /could not be made/]) {
+  // Refusals show the route's fixed message; a server failure, the wrong content type or bytes that are not a PDF are never saved.
+  for (const message of [/characters the bundled font/, /Needs a licence/, /could not be made/, /did not return a valid file/, /did not return a valid file/]) {
     byId('devlive-md-download').click();
     byId('devlive-md-dialog-download').click();
     await flush();
     assert.match(byId('devlive-md-status').textContent, message);
   }
+  assert.deepEqual(context.saved, ['My notes.html', 'Untitled.pdf'], 'nothing else was saved');
 });
 
 test('⌘-click opens a link through the native command only with the modifier and a safe address', async () => {
@@ -382,7 +389,7 @@ test('opening a file checks its type, size and encoding, and asks before replaci
 
 test('presets open the HTML tab, Paste HTML or the outline', async () => {
   const { byId, views, context } = await openView();
-  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'markdown_to_html', preset: { view: 'html' } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'markdown_to_html', slice: 'developer', converterMode: 'dev_markdown', preset: { view: 'html' } } });
   assert.equal(byId('devlive-md-tab-html').getAttribute('aria-selected'), 'true');
   views.applyPreset({ paste: true });
   assert.equal(byId('devlive-md-paste').hidden, false);
@@ -413,6 +420,9 @@ test('the Markdown view sits after Find in the strip and every catalogue entry h
   }
   const html = read('index.html');
   assert.match(html, /<script src="\.\/assets\/officekit-markdown-view\.js"><\/script>/);
-  assert.match(html, /const batchOneDevModes = \['dev_lines', 'dev_find', 'dev_markdown'\];/);
-  assert.match(html, /'markdown_to_html', 'html_to_markdown', 'markdown_toc'\]\);/);
+  // The converter accepts the view's mode because setConverterMode reads the dev views' VIEWS list.
+  assert.match(html, /const batchOneDevModes = \(window\.OfficeKitDevViews\?\.VIEWS \|\| \[\]\)\.filter\(view => view\.tool/);
+  const searchOnly = loadToolCatalog().tools.filter(tool => tool.search_only).map(tool => tool.id);
+  for (const id of ['markdown_to_html', 'html_to_markdown', 'markdown_toc']) assert.ok(searchOnly.includes(id), `${id} is search-only`);
+  assert.equal(searchOnly.includes('markdown_editor'), false, 'the Markdown editor is browsed');
 });

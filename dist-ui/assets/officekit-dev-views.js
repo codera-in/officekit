@@ -628,7 +628,7 @@
   }
 
   // ---------------------------------------------------------------- launcher presets (TB-11)
-  // The shell sends {toolId, preset} after it opens a view; only the keys a view knows are applied.
+  // The shell sends {toolId, slice, converterMode, preset} after it opens a view; only the keys a view knows are applied.
   function applyPreset(preset) {
     if (!preset || typeof preset !== 'object') return;
     if (currentMode === 'dev_find' && byId('devlive-dev-find-panel')) {
@@ -642,7 +642,11 @@
     }
     if (currentMode === 'dev_markdown') global.OfficeKitMarkdownView?.applyPreset(preset);
   }
-  global.addEventListener?.('officekit:tool-preset', event => applyPreset(event?.detail?.preset));
+  // Only presets for one of these views (by the destination's converterMode) are ours.
+  global.addEventListener?.('officekit:tool-preset', event => {
+    const detail = event?.detail;
+    if (VIEWS.some(view => view.mode === detail?.converterMode)) applyPreset(detail.preset);
+  });
 
   // ---------------------------------------------------------------- UUID
   const uu = { version: 4, count: 5, uuids: [], token: 0 };
