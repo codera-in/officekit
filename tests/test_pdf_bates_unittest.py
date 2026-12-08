@@ -52,6 +52,7 @@ class BatesTests(unittest.TestCase):
             first = text_of(bundle.read("first-bates.pdf"))
             second = text_of(bundle.read("second-bates.pdf"))
             rows = list(csv.reader(io.StringIO(bundle.read("bates-index.csv").decode("utf-8"))))
+        self.assertEqual((len(first), len(second)), (2, 3))
         self.assertEqual([("ACME-00000" + str(n)) in text for n, text in zip((1, 2), first)], [True, True])
         self.assertTrue(all(f"ACME-00000{n}" in text for n, text in zip((3, 4, 5), second)))
         self.assertEqual(rows, [["file", "first", "last", "pages"],
@@ -72,6 +73,18 @@ class BatesTests(unittest.TestCase):
         self.assertEqual(names[:2], ["=cmd|calc-bates.pdf", "=cmd|calc-bates-2.pdf"])
         self.assertTrue(all(not name.startswith(("/", "..")) for name in names))
         self.assertEqual(rows[1][0], "'=cmd|calc-bates.pdf")
+
+    def test_index_csv_neutralises_formula_leading_labels(self):
+        for marker in ("=", "+", "-", "@"):
+            with self.subTest(marker=marker):
+                data, _ = PdfBandStampEngine.bates([("a.pdf", doc(2))], spec(prefix=marker + "A", digits=2))
+                with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                    rows = list(csv.reader(io.StringIO(bundle.read("bates-index.csv").decode("utf-8"))))
+                    stamped = text_of(bundle.read("a-bates.pdf"))
+                self.assertEqual(rows[1][1:3], [f"'{marker}A01", f"'{marker}A02"])
+                self.assertEqual(len(stamped), 2)
+                self.assertIn(f"{marker}A01", stamped[0])
+                self.assertNotIn("'", stamped[0], "only the CSV is guarded, not the page")
 
     def test_options_are_validated(self):
         for bad in (dict(prefix="x" * 33), dict(digits=13), dict(start=-1), dict(position="middle"),

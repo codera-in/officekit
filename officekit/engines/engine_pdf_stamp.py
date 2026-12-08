@@ -722,8 +722,8 @@ class PdfBandStampEngine:
                     output, _, _ = PdfStampEngine._stamp_pdf(source, list(range(pages)),
                                                              cls._bates_drawer(spec, number))
                     bundle.writestr(name, output)
-                    writer.writerow([sanitize_spreadsheet_text(name), cls.bates_label(spec, number),
-                                     cls.bates_label(spec, number + pages - 1), pages])
+                    first, final = (cls.bates_label(spec, value) for value in (number, number + pages - 1))
+                    writer.writerow([*map(sanitize_spreadsheet_text, (name, first, final)), pages])
                     number += pages
                 bundle.writestr("bates-index.csv", rows.getvalue().encode("utf-8"))
         return archive.getvalue(), last
