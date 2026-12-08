@@ -35,7 +35,7 @@ TOOLS = [
     {"id": "pdf_from_documents", "name": "Documents to PDF", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents", "icon": "fa-file-arrow-up"},
     # Tools batch 1: search-only ("search_only": True); each opens an existing screen with a preset.
-    {"id": "pdf_odd_even_pages", "search_only": True, "name": "Odd or Even PDF Pages", "category": "PDF & Documents", "tab": "pdf",
+    {"id": "pdf_odd_even_pages", "search_only": True, "name": "Odd PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Save the odd or even pages of a PDF as a new PDF", "icon": "fa-scissors"},
     {"id": "pdf_even_pages", "search_only": True, "name": "Even PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Save the even pages of a PDF as a new PDF", "icon": "fa-scissors"},

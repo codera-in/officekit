@@ -298,17 +298,19 @@ test('each line operation search entry opens Lines with its option set, and noth
     const { views, context, doc } = load();
     views.open('dev_lines');
     doc.getElementById('devlive-lines-input').value = 'b\n\na\na';
-    const before = { sort: doc.getElementById('devlive-lines-sort').value, then: doc.getElementById('devlive-lines-then').value };
     context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_lines', slice: 'developer', converterMode: 'dev_lines', preset } });
     assert.equal(isSet(doc), true, JSON.stringify(preset));
-    assert.equal(doc.getElementById('devlive-lines-dedupe').checked, preset.dedupe === true, 'other controls keep their value');
-    assert.equal(doc.getElementById('devlive-lines-sort').value, preset.sort || before.sort);
-    assert.equal(doc.getElementById('devlive-lines-then').value, preset.then || before.then);
+    // Each entry does only its own step: the other options are at their defaults.
+    assert.equal(doc.getElementById('devlive-lines-dedupe').checked, preset.dedupe === true, 'other checkboxes are at their defaults');
+    assert.equal(doc.getElementById('devlive-lines-sort').value, preset.sort || 'none');
+    assert.equal(doc.getElementById('devlive-lines-then').value, preset.then || 'keep');
   }
   const { views, context, doc } = load();
   views.open('dev_lines');
-  const before = { sort: doc.getElementById('devlive-lines-sort').value, then: doc.getElementById('devlive-lines-then').value };
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_lines', slice: 'developer', converterMode: 'dev_lines', preset: { sort: 'asc' } } });
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_lines', slice: 'developer', converterMode: 'dev_lines', preset: { then: 'reverse' } } });
+  assert.equal(doc.getElementById('devlive-lines-sort').value, 'none', 'a later entry clears the earlier sort');
   context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_lines', slice: 'developer', converterMode: 'dev_lines', preset: { sort: 'bogus', then: 'sideways' } } });
-  assert.equal(doc.getElementById('devlive-lines-sort').value, before.sort, 'an unknown sort is ignored');
-  assert.equal(doc.getElementById('devlive-lines-then').value, before.then, 'an unknown order is ignored');
+  assert.equal(doc.getElementById('devlive-lines-sort').value, 'none', 'an unknown sort is ignored');
+  assert.equal(doc.getElementById('devlive-lines-then').value, 'keep', 'an unknown order is ignored');
 });

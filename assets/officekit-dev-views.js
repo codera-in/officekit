@@ -631,6 +631,10 @@
 
   // ---------------------------------------------------------------- launcher presets (TB-11)
   function applyLinePreset(preset) {
+    // Each search entry does exactly what it names: start from the defaults, then apply the preset.
+    for (const id of ['devlive-lines-trim', 'devlive-lines-empty', 'devlive-lines-dedupe']) byId(id).checked = false;
+    byId('devlive-lines-sort').value = 'none';
+    byId('devlive-lines-then').value = 'keep';
     for (const [key, id] of [['trim', 'devlive-lines-trim'], ['removeEmpty', 'devlive-lines-empty'], ['dedupe', 'devlive-lines-dedupe']]) {
       if (preset[key] === true) byId(id).checked = true;
     }
