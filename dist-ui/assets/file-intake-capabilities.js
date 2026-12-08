@@ -36,7 +36,18 @@
     ['pdf_resize_pages', 'Resize pages', 'Change page dimensions while preserving content.'],
     ['pdf_grayscale', 'Convert to grayscale', 'Create a grayscale PDF copy.'],
     ['pdf_flatten', 'Flatten PDF', 'Flatten supported annotations and form elements.'],
+    // Tools batch 1 (TB-11): the new single-PDF tools are offered for a selected PDF too.
+    ['pdf_n_up', 'Pages per sheet (N-up)', 'Print 2, 4, 6 or 9 pages on each sheet.'],
+    ['pdf_booklet', 'Make a booklet', 'Reorder pages to fold and staple into a booklet.'],
+    ['pdf_crop_margins', 'Crop margins', 'Trim empty margins from every page.'],
+    ['pdf_header_footer', 'Header & footer', 'Add page numbers, a date or text to the top and bottom.'],
   ], pdf, 'PDF', 'upload');
+  add([['pdf_bates', 'Bates numbering', 'Number every page across the selected PDFs.']], pdf, 'PDF', 'upload', 1, 50);
+  add([
+    ['pdf_compare', 'Compare PDFs', 'See what changed between two versions of a PDF.'],
+    ['pdf_interleave', 'Interleave PDFs', 'Merge front and back scans page by page.'],
+  ], pdf, 'PDF', 'upload', 2, 2);
+  add([['pdf_from_documents', 'Documents to PDF', 'Turn Markdown, text or HTML into a PDF.']], ['md', 'markdown', 'txt', 'html', 'htm'], 'PDF', 'upload');
   add([['bank_statement', 'Extract statement data', 'Extract transactions to a spreadsheet with balance checks.']], ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'csv', 'tsv'], 'Statements', 'upload');
   add([['pdf_merge', 'Merge PDFs', 'Combine the selected PDFs in the chosen order.']], pdf, 'PDF', 'upload', 2, 30);
   add([['image_converter', 'Convert SVG image', 'Convert SVG to a supported image format or PDF.']], ['svg'], 'Images', 'upload');
@@ -261,7 +272,7 @@
           if (files.length !== 1 || typeof officekitPiiSelectFile !== 'function') throw new Error('Choose one file for the privacy review.');
           officekitPiiSelectFile(files[0]);
         } else {
-          const inputId = tool.id === 'bank_statement' ? 'statement-file-input' : tool.id === 'screenshot_editor' ? 'screenshot-file-input' : tool.extensions.includes('pdf') ? 'pdf-workbench-file-input' : 'generic-file-input';
+          const inputId = tool.id === 'bank_statement' ? 'statement-file-input' : tool.id === 'screenshot_editor' ? 'screenshot-file-input' : (tool.extensions.includes('pdf') || tool.group === 'PDF') ? 'pdf-workbench-file-input' : 'generic-file-input';
           const input = byId(inputId);
           if (!input) throw new Error('This tool is not ready to receive the selected file.');
           const transfer = new DataTransfer();

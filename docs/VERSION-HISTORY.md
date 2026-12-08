@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-08 | API-CONTRACT.md | 1.111.0 → 1.112.0 | Tools batch 1 as built: document-PDF router, extra error codes and fields, data-table `Location` read from the body, launcher Finder-selection rows. |
+| 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.0 → 1.0.1 | As built: `document_pdfs.py` router; launcher Finder-selection list. |
+| 2026-12-08 | docs/TESTING.md | 1.12.431 → 1.12.432 | Tools batch 1 test map (TB-1 … TB-11) and the installed checks still open. |
 | 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.217 → 1.0.221 | Tools batch 1 (TB-1 … TB-11): development-only rows for the new PDF entries, Lines, Find, Markdown and their text search entries, the data-table search entries and the Invoices document-type entries (four build branches merged into one version). |
 | 2026-12-08 | docs/TOOL-GUIDE.md | 1.199.157 → 1.199.160 | Tools batch 1: catalogue counts regenerated with `node scripts/tool-counts.mjs` after all batch 1 entries merged. |
 | 2026-12-08 | docs/invoices/API-CONTRACT.md | 1.3.0 → 1.3.1 | Tools batch 1 build (LLD step 6): further error codes (`source_required`, `contact_role_mismatch`, `CREDIT_EXISTS`, `PAYMENT_UNAVAILABLE`, packing-slip `conversion_not_allowed`, `not_payable`), read-only `source_number`, `source_payment_id` and expense `totals.categories`, statuses, and the invoice launcher presets. |

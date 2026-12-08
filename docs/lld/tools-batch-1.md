@@ -1,6 +1,6 @@
 # Tools batch 1 — LLD
 
-**Version:** 1.0.0 · 2026-12-08 · File-by-file plan for the agreed HLD (se-plan stage 5).
+**Version:** 1.0.1 · 2026-12-08 · As built: the four build branches merged; documents-to-PDF routes moved to `officekit/routes/document_pdfs.py` (the Markdown work owns them, the PDF work owns the picker entry); the launcher's Finder-selection list gained the new PDF tools. Earlier: 1.0.0 · File-by-file plan for the agreed HLD (se-plan stage 5).
 
 Inputs: HLD `docs/hld/tools-batch-1.md` 1.0.1 (agreed), contract `API-CONTRACT.md` 1.111.0 → "Tools batch 1", `docs/invoices/API-CONTRACT.md` 1.3.0, approved UI `docs/ui-research/2026-12-08-tools-batch-1.md`, acceptance TB-1 … TB-11 in `docs/PRD.md`.
 
@@ -60,7 +60,7 @@ Each commit leaves `npm test` green. The single PR is raised after step 7 and `/
 | `officekit/engines/engine_markdown.py` (new) | Typed block model (dataclasses mirroring the contract `Block`/`Span` unions); `parse_markdown(text) -> list[Block]`; `parse_html(html) -> (list[Block], Removed)`; `to_html(blocks, full_page, title) -> str`; `to_markdown(blocks) -> str`; `outline(blocks) -> list[Heading]`; `insert_toc(markdown, cursor, levels) -> (str, action)`; `word_count`; constants `MAX_MARKDOWN_BYTES`, `MAX_BLOCKS = 50_000`, `MAX_NESTING = 16`, `SAFE_LINK_SCHEMES = ("http","https","mailto")`, `TOC_START = "<!-- toc -->"`, `TOC_END = "<!-- /toc -->"`, `WORDS_PER_MINUTE = 200` | C:POST /api/developer/markdown-renderings, markdown-conversions, markdown-tocs |
 | `officekit/engines/engine_document_pdf.py` (new) | `render_document_pdf(blocks \| text, options) -> bytes` with ReportLab platypus, Noto Sans via `_bundled_font_path`, Courier for Latin-1 code, `TableOfContents` + `multiBuild` when `toc`, footer page numbers; `render_preview(…, page) -> png` through pypdfium2 of the same bytes; constants `MAX_DOCUMENT_PAGES = 2_000`, `PREVIEW_LONG_EDGE = 800` | C:POST /api/pdf/document-pdfs, /previews |
 | `officekit/routes/developer.py` | Three Markdown routes + DTOs; `Block` response models as Pydantic discriminated unions (OpenAPI-describable) | same |
-| `officekit/routes/pdf_layout.py` (new router, also used in step 4) | `document-pdfs` routes: multipart `file` xor `text`, extension → `source_format`, 415 for other types | same |
+| `officekit/routes/document_pdfs.py` (new router; as built, replacing the planned home in `pdf_layout.py`) | `document-pdfs` routes: multipart `file` xor `text`, extension → `source_format`, 415 for other types | same |
 | `officekit/routes/__init__.py` | Add `pdf_layout` to `SLICES` | |
 | `officekit/engines/engine_license_gate.py` | Classify the five routes | |
 | `assets/officekit-markdown-view.js` (new) | Markdown view: textarea, file bar (name, unsaved dot, words, reading time), drop + `Open file…` link (`.md`, `.markdown`, `.txt`, 4 MiB), Paste HTML toggle + `Use in editor`, tabs Preview (DOM from blocks, `textContent` only, links as spans with `title`, ⌘-click → `invoke('external_link_open')`), HTML (text), Outline (click → `setSelectionRange`, insert TOC); shortcuts ⌘B/⌘I/⌘K/⌘⇧7/⌘⇧8; bar Copy / Download… (dialog: HTML page or PDF, page, numbers, TOC, name) / Save .md (`officekitDownloadResultBlob`); unsaved guard registered with the window close path; draft kept in memory | TB-9 |

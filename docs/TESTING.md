@@ -1,6 +1,6 @@
 # OfficeKit testing and release guidelines
 
-**Version:** 1.12.431 · Network diagnostics is one page (one host field, This Mac on open) and four developer tools are live; see "Network diagnostics" and "Live developer views", 2026-12-04. Earlier: 1.12.430 · Screenshot Editor refresh checklist (1440 × 900 and 1100 × 800) and the shortcut picker in Settings › General, 2026-11-29. Earlier: 1.12.429 · `node scripts/run-macos-capture-bar-tests.mjs` (part of `npm test`) checks the capture bar hover rule that stopped the card flickering under a still pointer.
+**Version:** 1.12.432 · Tools batch 1 test map (TB-1 … TB-11); see "Tools batch 1", 2026-12-08. Earlier: 1.12.431 · Network diagnostics is one page (one host field, This Mac on open) and four developer tools are live; see "Network diagnostics" and "Live developer views", 2026-12-04. Earlier: 1.12.430 · Screenshot Editor refresh checklist (1440 × 900 and 1100 × 800) and the shortcut picker in Settings › General, 2026-11-29. Earlier: 1.12.429 · `node scripts/run-macos-capture-bar-tests.mjs` (part of `npm test`) checks the capture bar hover rule that stopped the card flickering under a still pointer.
 
 Licence gate (S3 review round 1, 2026-10-22): `tests/test_license_gate_unittest.py` asserts that the 401 and licence-gate 403 responses carry `Access-Control-Allow-Origin` for trusted desktop origins only (CORS is the outermost middleware), that Clipboard & Snippets Studio routes are gated, that every tool in a free catalog category is tied to its backend routes, and that OpenAPI describes `/api/release`, `/api/license/status` and the entitlement push. `tests/sidecar-smoke.test.mjs` parses `engine_license_gate.py` so the packaged-sidecar smoke always probes a gated route as "locked" and a free route as 200. `tests/release-license-config.test.mjs` covers `scripts/check-release-license-config.mjs`, which the release workflow runs before the Tauri build (empty keyring or wrong API base URL fails the release). `npm run start:python` (`desktop_main.py`) has no native grant token, so it runs locked: gated routes answer 403 and the entitlement routes 401; use `npm run dev` for a licensed development run. Not covered: a real packaged locked sidecar over CORS from the webview.
 
@@ -922,3 +922,18 @@ HEIC/HEIF acceptance: on macOS, `tests/test_media_optimizer_unittest.py` verifie
 Earlier Media Toolkit verification snapshot on 2026-10-19: the last `npm test` run passed 624 Node checks (623 passed, one skipped), 42 macOS hotkey checks, and 1,905 Python tests (four skipped, 1,668 subtests). A fresh signed Apple Silicon DMG built successfully and `npm run test:macos-dmg` passed, including the packaged 26-operation catalog, image downscale, PDF uncrop, isolated CLI settings persistence and clear, and source preservation. Focused CLI, settings, PDF, MCP, and capability suites pass; `git diff --check` is clean.
 
 Media Toolkit browser acceptance on 2026-10-19: `npx playwright test ui-tests/media-toolkit.spec.mjs --project=desktop-webkit --project=compact-webkit` passed all 32 cases across desktop and compact layouts. The checks include the 27-operation catalog, automation, clipboard opt-in, folder grants, saved pipelines, result size reporting and the audio selection handoff. The complete `npm run test:ui` run was stopped after 61 tests; `ui-tests/action-icons.spec.mjs` reported horizontal overflow for the unrelated `bank_statement` screen at 900 px in light theme, and the following CSP-navigation case was interrupted. The full UI suite is therefore not verified green.
+
+## Tools batch 1
+
+Design: `docs/hld/tools-batch-1.md`, `docs/lld/tools-batch-1.md`. Every new tool is development-only (not in `release-profile.json`).
+
+| Acceptance | Python | Node |
+| --- | --- | --- |
+| TB-1 … TB-3 PDF layout, stamps, compare, folded options | `tests/test_pdf_layout_unittest.py`, `test_pdf_stamp_header_footer_unittest.py`, `test_pdf_bates_unittest.py`, `test_pdf_compare_unittest.py`, PDF security and inspect tests | `tests/pdf-tools-batch1-ui.test.mjs`, `pdf-tools-ui.test.mjs` |
+| TB-4, TB-9 Documents to PDF, Markdown | `tests/test_markdown_engine_unittest.py`, `test_document_pdf_unittest.py`, `test_markdown_routes_unittest.py` | `tests/markdown-view-ui.test.mjs` |
+| TB-5, TB-6 business documents, amount in words | `tests/test_invoices_kinds_unittest.py`, `test_invoices_words_unittest.py`, 1.2.1 library fixture in `test_invoices_storage.py` | `tests/invoices-ui.test.mjs` |
+| TB-7 Clean & explore | `tests/test_data_tables_unittest.py`, `test_data_tables_routes_unittest.py` | `tests/data-workbench-ui.test.mjs` |
+| TB-8 Lines, Find, Text rows | `tests/test_text_tools_unittest.py`, `test_developer_text_routes_unittest.py` | `tests/developer-text-tools-ui.test.mjs` |
+| TB-10, TB-11 search, launcher, presets | `tests/test_tool_search_unittest.py`, `test_license_gate_unittest.py` | `tests/ui-search-routing.test.mjs`, `file-intake-search.test.mjs` |
+
+Native: `src-tauri/src/external_link.rs` unit tests (`cargo test external_link`) cover the http, https and mailto allowlist. Installed-app checks still open before any of these joins the release profile: ⌘-click links, the Markdown quit guard, a 50,000-row table with expiry re-upload, the 1 s pattern limit on the packaged sidecar, and Bates and booklet output printed on paper.

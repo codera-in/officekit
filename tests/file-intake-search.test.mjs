@@ -28,6 +28,21 @@ test('password and decrypt find Unlock PDF, case and spacing do not matter', () 
   assert.ok(ids(intake, ['a.pdf'], 'add password').includes('pdf_protect'));
 });
 
+test('tools batch 1: selected PDFs and documents offer the new PDF tools in the launcher', () => {
+  const intake = loadIntake();
+  const forPdf = ids(intake, ['a.pdf'], '');
+  for (const id of ['pdf_n_up', 'pdf_booklet', 'pdf_crop_margins', 'pdf_header_footer', 'pdf_bates', 'pdf_compare', 'pdf_interleave']) {
+    assert.ok(forPdf.includes(id), id);
+  }
+  assert.ok(ids(intake, ['old.pdf', 'new.pdf'], 'compare').includes('pdf_compare'));
+  assert.ok(ids(intake, ['a.pdf'], 'booklet').includes('pdf_booklet'));
+  for (const name of ['notes.md', 'readme.markdown', 'page.html', 'plain.txt']) {
+    assert.ok(ids(intake, [name], '').includes('pdf_from_documents'), name);
+  }
+  assert.ok(!forPdf.includes('pdf_from_documents'), 'a PDF is not a document source');
+  assert.ok(!ids(intake, ['photo.png'], '').some(id => id.startsWith('pdf_') && id !== 'pdf_from_documents'), 'images do not offer PDF page tools');
+});
+
 test('an empty query lists every compatible tool and no files list none', () => {
   const intake = loadIntake();
   assert.equal(ids(intake, ['a.pdf'], '').length, ids(intake, ['a.pdf'], '   ').length);
