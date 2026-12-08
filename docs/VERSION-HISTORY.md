@@ -1,5 +1,14 @@
 # Version history
 
+| 2026-12-08 | docs/lld/tools-batch-1.md | — → 1.0.0 | se-plan stage 5: file-by-file plan in seven checkpoint commits, shared interfaces, error mapping, test hooks and pitfalls mapping for tools batch 1. |
+| 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.0 → 1.0.1 | Owner agreed the HLD and its four technical choices (in-memory data tables, `external_link_open`, split `parity`, `clients` resource kept). |
+| 2026-12-08 | docs/hld/tools-batch-1.md | — → 1.0.0 | se-plan stage 4: HLD for tools batch 1 (scope, reuse, contract shape, invoice data model, engines, UI integration, launcher presets, security, pitfalls, tests, release boundary). |
+| 2026-12-08 | docs/ui-research/2026-12-08-tools-batch-1.md | — → new | Durable record of the five approved tools batch 1 mocks; the temporary mock HTML was removed. |
+| 2026-12-08 | API-CONTRACT.md | 1.110.0 → 1.111.0 | se-architect (se-plan stage 4): Tools batch 1 routes — PDF layout, stamps, comparisons and document PDFs; split `parity`, protect modes, richer inspections; developer text and Markdown routes; in-memory data tables; catalogue presets for the launcher. |
+| 2026-12-08 | docs/invoices/API-CONTRACT.md | 1.2.1 → 1.3.0 | se-architect (se-plan stage 4): six document kinds behind a rule table, numbering prefixes, contact roles, credit-note and receipt conversions, `credited` totals, amount in words. |
+| 2026-12-08 | docs/PRD.md | 1.0.49 → 1.0.50 | Tools batch 1 TB-11 (owner request): every new tool and folded capability is a global launcher result through the shared catalogue, opening its host tool with the option preset. |
+| 2026-12-08 | docs/ARCHITECTURE.md | 1.2.6 → 1.2.7 | Tools batch 1 ADR: extend existing tools in place, one Python Markdown parser returning a block tree, mock all then one PR. |
+| 2026-12-08 | docs/PRD.md | 1.0.48 → 1.0.49 | Tools batch 1 acceptance criteria TB-1 … TB-10: PDF page layout, stamps, compare and inspect, documents to PDF; business document kinds and amount in words; CSV workbench; text line tools; Markdown editor; discovery and counts. |
 | 2026-12-07 | docs/PITFALLS.md | 1.0.14 → 1.0.15 | Local file (git-ignored); IDs continue from P-277. P-278 Finder "Open with" before startup aborted the app; P-279 and P-280 record the two Objective-C exception crashes fixed in #40 and #25, each with its regression test. |
 | 2026-12-04 | API-CONTRACT.md | 1.109.0 → 1.110.0 | PDF and image result states: `POST /api/pdf/password-checks` for Unlock PDF and native `result_reveal` (Show in Finder after a save). |
 | 2026-12-04 | DESIGN_SYSTEM.md | 1.9.41 → 1.9.42 | Developer tools instant and compact: four live side-by-side developer views, one Network diagnostics page (host field and This Mac on open, one Copy button), and the Developer & network gallery group. |
