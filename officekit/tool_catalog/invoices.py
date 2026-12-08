@@ -6,7 +6,7 @@
 _INVOICES = {"category": "Finance & Documents", "tab": "invoices", "icon": "fa-file-invoice-dollar"}
 
 TOOLS = [
-    {"id": "invoice_manager", "name": "Invoices", "category": "Finance & Documents", "tab": "invoices", "desc": "Create branded invoices and quotes with independent business profiles, configurable currencies, saved clients/items, payments and folder-based data", "icon": "fa-file-invoice-dollar"},
+    {"id": "invoice_manager", "name": "Invoices", "category": "Finance & Documents", "tab": "invoices", "desc": "Create branded invoices, quotes, receipts, credit notes, purchase orders, packing slips and expense reports with business profiles, currencies, saved contacts and items, payments and folder-based data", "icon": "fa-file-invoice-dollar"},
     {"id": "invoice_proforma", "name": "Proforma invoice", **_INVOICES, "desc": "Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice"},
     {"id": "invoice_receipt", "name": "Receipt", **_INVOICES, "desc": "Start a cash-sale receipt in Invoices, or make one from a recorded payment"},
     {"id": "invoice_credit_note", "name": "Credit note", **_INVOICES, "desc": "Credit part or all of an issued invoice, capped at its balance, with a printed reason"},
