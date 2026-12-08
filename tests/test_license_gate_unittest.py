@@ -288,7 +288,23 @@ FREE_DEVELOPER_ROUTES = DATA_TABLE_ROUTES | {
     ("GET", "/api/developer/time-zones"),
     ("POST", "/api/developer/uuids"),
     ("POST", "/api/developer/qr-codes"),
+    # Tools batch 1 (TB-8).
+    ("POST", "/api/developer/text-transformations"),
+    ("POST", "/api/developer/line-operations"),
+    ("POST", "/api/developer/text-replacements"),
+    ("POST", "/api/developer/text-extractions"),
+    # Tools batch 1 (TB-9).
+    ("POST", "/api/developer/markdown-renderings"),
+    ("POST", "/api/developer/markdown-conversions"),
+    ("POST", "/api/developer/markdown-tocs"),
 }
+MARKDOWN_ROUTES = {
+    ("POST", "/api/developer/markdown-renderings"),
+    ("POST", "/api/developer/markdown-conversions"),
+    ("POST", "/api/developer/markdown-tocs"),
+}
+TEXT_TRANSFORM_ROUTES = {("POST", "/api/developer/text-transformations")}
+TEXT_FIND_ROUTES = {("POST", "/api/developer/text-replacements"), ("POST", "/api/developer/text-extractions")}
 
 # Owner decision 2026-10-22: Clipboard & Snippets Studio is a paid tool even though the catalog files
 # it under "Developer & network"; every /api/clipboard route is gated.
@@ -318,6 +334,9 @@ CLIPBOARD_ROUTES = {
 SHARED_WITH_PAID_ROUTES = {
     ("POST", "/api/crypto/hashes"),
     ("POST", "/api/export/result"),
+    # The Markdown view's PDF download shares the paid PDF tools' document route.
+    ("POST", "/api/pdf/document-pdfs"),
+    ("POST", "/api/pdf/document-pdfs/previews"),
 }
 
 # Free categories (catalog names) and, per tool in them, the backend routes the tool calls. A tool
@@ -382,7 +401,29 @@ TOOL_ROUTES = {
         ("POST", "/api/developer/text-case-conversions"),
         ("POST", "/api/developer/text-analyses"),
         ("POST", "/api/developer/uuids"),
+        *TEXT_TRANSFORM_ROUTES,
+        ("POST", "/api/developer/line-operations"),
+        *TEXT_FIND_ROUTES,
+        *MARKDOWN_ROUTES,
     },
+    # Tools batch 1 (TB-8): Lines and Find views, and the search entries that open them with a preset.
+    "text_lines": {("POST", "/api/developer/line-operations")},
+    "text_find": TEXT_FIND_ROUTES,
+    "text_find_replace": {("POST", "/api/developer/text-replacements")},
+    "text_extract_emails": {("POST", "/api/developer/text-extractions")},
+    "text_extract_links": {("POST", "/api/developer/text-extractions")},
+    "text_extract_phones": {("POST", "/api/developer/text-extractions")},
+    "text_slug": TEXT_TRANSFORM_ROUTES,
+    "text_strip_html": TEXT_TRANSFORM_ROUTES,
+    "text_smart_quotes": TEXT_TRANSFORM_ROUTES,
+    # Placeholder text is a fixed string in the page: no route.
+    "text_placeholder": set(),
+    # Tools batch 1 (TB-9): the Markdown view and the search entries that open it with a preset. The
+    # free Markdown routes only; its PDF download is a gated shared route (SHARED_WITH_PAID_ROUTES).
+    "markdown_editor": MARKDOWN_ROUTES,
+    "markdown_to_html": {("POST", "/api/developer/markdown-renderings")},
+    "html_to_markdown": {("POST", "/api/developer/markdown-conversions")},
+    "markdown_toc": {("POST", "/api/developer/markdown-tocs")},
     # Network diagnostics: the single catalogue entry for the three network_* names, still paid.
     "network_diagnostics": {("POST", "/api/network/dns"), ("POST", "/api/network/ping"), ("POST", "/api/network/interfaces")},
     # Global Launcher: a native desktop page, paid by tool id like the clipboard studio; it calls no

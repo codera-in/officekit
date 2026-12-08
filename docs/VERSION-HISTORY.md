@@ -1,6 +1,7 @@
 # Version history
 
-| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.217 → 1.0.218 | Tools batch 1: the seven Invoices search entries (`invoice_proforma` … `invoice_amount_in_words`) are held back with `invoice_manager`. |
+| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.217 → 1.0.221 | Tools batch 1 (TB-1 … TB-11): development-only rows for the new PDF entries, Lines, Find, Markdown and their text search entries, the data-table search entries and the Invoices document-type entries (four build branches merged into one version). |
+| 2026-12-08 | docs/TOOL-GUIDE.md | 1.199.157 → 1.199.160 | Tools batch 1: catalogue counts regenerated with `node scripts/tool-counts.mjs` after all batch 1 entries merged. |
 | 2026-12-08 | docs/invoices/API-CONTRACT.md | 1.3.0 → 1.3.1 | Tools batch 1 build (LLD step 6): further error codes (`source_required`, `contact_role_mismatch`, `CREDIT_EXISTS`, `PAYMENT_UNAVAILABLE`, packing-slip `conversion_not_allowed`, `not_payable`), read-only `source_number`, `source_payment_id` and expense `totals.categories`, statuses, and the invoice launcher presets. |
 | 2026-12-08 | docs/lld/tools-batch-1.md | — → 1.0.0 | se-plan stage 5: file-by-file plan in seven checkpoint commits, shared interfaces, error mapping, test hooks and pitfalls mapping for tools batch 1. |
 | 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.0 → 1.0.1 | Owner agreed the HLD and its four technical choices (in-memory data tables, `external_link_open`, split `parity`, `clients` resource kept). |
@@ -2418,5 +2419,3 @@
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.155 → 1.199.156 | UI item 20: catalogue counts after the merge (117 entries, 55 pending-tool slice entries). |
 | 2026-12-04 | docs/FIRST-MAC-RELEASE.md | 1.0.216 → 1.0.217 | UI item 21: `developer_utilities` and `network_diagnostics` added to the pending developer tools. |
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.156 → 1.199.157 | UI item 21: catalogue counts after the merge (119 entries, 57 pending-tool slice entries). |
-| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.218 → 1.0.219 | Tools batch 1: fourteen PDF entries added to the pending PDF tools (merged after the invoice entries). |
-| 2026-12-08 | docs/TOOL-GUIDE.md | 1.199.157 → 1.199.158 | Tools batch 1: catalogue counts (133 entries, 71 pending-tool slice entries). |

@@ -24,10 +24,31 @@
     { key: 'hash', label: 'Hash', mode: 'developer_tools', operation: 'hashes' },
     { key: 'timestamp', label: 'Timestamp', mode: 'dev_timestamp', tool: 'timestamp_converter' },
     { key: 'text', label: 'Text', mode: 'dev_text', tool: 'text_metrics' },
+    { key: 'lines', label: 'Lines', mode: 'dev_lines', tool: 'text_lines' },
+    { key: 'find', label: 'Find', mode: 'dev_find', tool: 'text_find' },
+    { key: 'markdown', label: 'Markdown', mode: 'dev_markdown', tool: 'markdown_editor' },
     { key: 'uuid', label: 'UUID', mode: 'dev_uuid', tool: 'uuid_generator' },
   ]);
   const MODE_PANEL = Object.freeze({ json_formatter: 'devlive-json-formatter-panel', url_codec: 'devlive-url-codec-panel', jwt_inspector: 'devlive-jwt-inspector-panel', developer_tools: 'developer-tools-panel',
-    dev_timestamp: 'devlive-dev-timestamp-panel', dev_text: 'devlive-dev-text-panel', dev_uuid: 'devlive-dev-uuid-panel' });
+    dev_timestamp: 'devlive-dev-timestamp-panel', dev_text: 'devlive-dev-text-panel', dev_uuid: 'devlive-dev-uuid-panel', dev_lines: 'devlive-dev-lines-panel', dev_find: 'devlive-dev-find-panel', dev_markdown: 'devlive-dev-markdown-panel' });
+  // Tools batch 1 (TB-8): the Text view's transformation rows, Lines and Find.
+  const TRANSFORM_ROWS = Object.freeze([['slug', 'Slug'], ['strip_html', 'Without HTML tags'], ['straight_quotes', 'Straight quotes'], ['smart_quotes', 'Smart quotes'], ['single_spaces', 'Single spaces']]);
+  const PLACEHOLDER_COUNTS = Object.freeze([1, 3, 5, 10]);
+  const PLACEHOLDER_DEFAULT = 3;
+  const PLACEHOLDER_BASE = Object.freeze([
+    'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.',
+    'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
+    'Curabitur pretium tincidunt lacus. Nulla gravida orci a odio. Nullam varius, turpis et commodo pharetra, est eros bibendum elit, nec luctus magna felis sollicitudin mauris. Integer in mauris eu nibh euismod gravida.',
+    'Praesent dapibus, neque id cursus faucibus, tortor neque egestas augue, eu vulputate magna eros eu erat. Aliquam erat volutpat. Nam dui mi, tincidunt quis, accumsan porttitor, facilisis luctus, metus.',
+    'Phasellus ultrices nulla quis nibh. Quisque a lectus. Donec consectetuer ligula vulputate sem tristique cursus. Nam nulla quam, gravida non, commodo a, sodales sit amet, nisi.',
+  ]);
+  // Ten fixed paragraphs, so the same choice always inserts the same text.
+  const PLACEHOLDER_PARAGRAPHS = Object.freeze(Array.from({ length: 10 }, (_, index) => PLACEHOLDER_BASE[index % PLACEHOLDER_BASE.length]));
+  const LINE_SORTS = Object.freeze([['none', 'Off'], ['asc', 'A to Z'], ['desc', 'Z to A'], ['natural', 'Natural'], ['length', 'By length']]);
+  const LINE_THENS = Object.freeze([['keep', 'Keep'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle']]);
+  const EXTRACT_KINDS = Object.freeze([['emails', 'Emails'], ['links', 'Links'], ['phones', 'Phone numbers'], ['numbers', 'Numbers'], ['tags', 'Hashtags & mentions'], ['pattern', 'My pattern']]);
+  // Highlighting the matches is skipped above this size; the result and the count still show.
+  const MAX_HIGHLIGHT_CHARS = 200000;
 
   const slice = () => global.OfficeKitDeveloperSlice;
   const byId = id => doc.getElementById(id);
@@ -149,6 +170,9 @@
   }
   function showError(id, message) { const node = byId(id); if (!node) return; node.hidden = !message; node.textContent = message || ''; }
 
+  // The shared pieces other view files build with, so every view has the same head, dock and status line.
+  const parts = Object.freeze({ el, button, link, head, note, dock, setStatus, copy, saveFile, select, showError, errorLine: id => errorLine(id) });
+
   // ---------------------------------------------------------------- the strip
   // The converter mode lives in index.html; setConverterMode tells this file through open().
   let currentMode = '';
@@ -167,7 +191,7 @@
       byId('developer-tools-input')?.focus();
     }
     syncStrip();
-    const focus = { json: 'devlive-json-input', url: 'devlive-url-plain', jwt: 'devlive-jwt-input', timestamp: 'devlive-timestamp-input', text: 'devlive-text-input' }[key];
+    const focus = { json: 'devlive-json-input', url: 'devlive-url-plain', jwt: 'devlive-jwt-input', timestamp: 'devlive-timestamp-input', text: 'devlive-text-input', lines: 'devlive-lines-input', find: 'devlive-find-input', markdown: 'devlive-md-input' }[key];
     if (focus) byId(focus)?.focus();
   }
   function buildStrip() {
@@ -314,7 +338,7 @@
   }
 
   // ---------------------------------------------------------------- Text
-  const tx = { token: 0, counts: null, cases: {}, locale: 'root' };
+  const tx = { token: 0, counts: null, cases: {}, transforms: {}, highlight: '', locale: 'root' };
   function buildText(panel) {
     panel.setAttribute('aria-labelledby', 'devlive-text-title');
     const locale = select('devlive-text-locale', LOCALES, 'Language for casing', 'ok-devlive-select');
@@ -327,25 +351,44 @@
     const ct = el('table', 'ok-devlive-table'); const cb = el('tbody'); cb.id = 'devlive-text-count-rows'; ct.append(cb); counts.append(ct);
     const cases = el('div', 'ok-devlive-card'); cases.id = 'devlive-text-cases'; cases.hidden = true;
     const kt = el('table', 'ok-devlive-table'); const kb = el('tbody'); kb.id = 'devlive-text-case-rows'; kt.append(kb); cases.append(kt);
+    const transforms = el('div', 'ok-devlive-card'); transforms.id = 'devlive-text-transforms'; transforms.hidden = true;
+    const tt = el('table', 'ok-devlive-table'); const tb = el('tbody'); tb.id = 'devlive-text-transform-rows'; tt.append(tb); transforms.append(tt);
     const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = 'devlive-text-error'; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
-    const pane = el('div', 'ok-devlive-body'); pane.append(counts, cases);
+    // Empty state: placeholder text is a fixed string in this file, so nothing is requested.
+    const empty = el('p', 'ok-devlive-hint'); empty.id = 'devlive-text-placeholder';
+    const paragraphs = select('devlive-text-paragraphs', PLACEHOLDER_COUNTS.map(n => [n, n === 1 ? '1 paragraph' : `${n} paragraphs`]), 'How many paragraphs'); paragraphs.value = String(PLACEHOLDER_DEFAULT);
+    empty.append(link('Insert placeholder text', 'devlive-text-insert-placeholder', insertPlaceholder), el('span', '', ' '), paragraphs);
+    field.append(empty);
+    const pane = el('div', 'ok-devlive-body'); pane.append(counts, cases, transforms);
     const split = el('div', 'ok-dev-text-split'); split.append(field, pane);
     const body = el('div', 'ok-devlive-body'); body.append(split, err);
     panel.append(head('Developer utilities', 'devlive-text-title', about), body,
       dock('Text actions', 'devlive-text-status', [Object.assign(button('Copy counts', 'devlive-text-copy'), { disabled: true, onclick: () => tx.counts && copy(slice().analysisLines(tx.counts), 'devlive-text-status', 'Counts copied.') })]));
     area.addEventListener('input', debounce(runText));
   }
+  function insertPlaceholder() {
+    const area = byId('devlive-text-input');
+    if (!area) return;
+    const count = Number(byId('devlive-text-paragraphs')?.value) || PLACEHOLDER_DEFAULT;
+    area.value = PLACEHOLDER_PARAGRAPHS.slice(0, count).join('\n\n');
+    area.focus();
+    runText();
+  }
   async function runText() {
     const token = ++tx.token;
     const text = byId('devlive-text-input').value;
     const copyButton = byId('devlive-text-copy');
-    if (!text) { tx.counts = null; byId('devlive-text-counts').hidden = true; byId('devlive-text-cases').hidden = true; copyButton.disabled = true; showError('devlive-text-error', ''); setStatus('devlive-text-status', ''); return; }
+    byId('devlive-text-placeholder').hidden = Boolean(text);
+    if (!text) { tx.counts = null; byId('devlive-text-counts').hidden = true; byId('devlive-text-cases').hidden = true; byId('devlive-text-transforms').hidden = true; copyButton.disabled = true; showError('devlive-text-error', ''); setStatus('devlive-text-status', ''); return; }
     try {
       const analysisRequest = slice().textAnalysisRequest(text);
       const requests = CASES.map(([style]) => { const r = slice().textCaseRequest({ text, style, locale: tx.locale }); return slice().postJson(r.path, r.body, slice().MESSAGES.textInput).then(data => [style, String(slice().expectObject(data).result ?? '')]); });
-      const [analysis, ...pairs] = await Promise.all([slice().postJson(analysisRequest.path, analysisRequest.body, slice().MESSAGES.textInput), ...requests]);
+      const transformRequests = TRANSFORM_ROWS.map(([kind]) => { const r = slice().textTransformRequest({ text, transform: kind }); return slice().postJson(r.path, r.body, slice().MESSAGES.textInput).then(data => [kind, slice().expectTextTransform(data).result]); });
+      const [analysis, ...pairs] = await Promise.all([slice().postJson(analysisRequest.path, analysisRequest.body, slice().MESSAGES.textInput), ...requests, ...transformRequests]);
       if (token !== tx.token) return;
-      tx.counts = slice().expectObject(analysis); tx.cases = Object.fromEntries(pairs);
+      tx.counts = slice().expectObject(analysis);
+      tx.cases = Object.fromEntries(pairs.slice(0, CASES.length));
+      tx.transforms = Object.fromEntries(pairs.slice(CASES.length));
       showError('devlive-text-error', '');
       renderText();
       copyButton.disabled = false;
@@ -355,19 +398,251 @@
       showError('devlive-text-error', error?.message || slice().MESSAGES.textInput);
     }
   }
+  function valueRow(label, value, key) {
+    const flat = value.replace(/\s*\n\s*/g, ' ↵ ');
+    const tr = el('tr'); const preview = el('td', 'mono ok-dev-case-val', flat.length > 120 ? `${flat.slice(0, 120)}…` : flat);
+    const act = el('td', 'act'); const copyLink = el('button', 'ok-row-action', 'Copy'); copyLink.type = 'button'; copyLink.setAttribute('aria-label', `Copy ${label}`);
+    copyLink.onclick = () => copy(value, 'devlive-text-status', `${label} copied.`); act.append(copyLink);
+    tr.append(el('td', 'key', label), preview, act);
+    if (key) tr.dataset.transform = key;
+    if (key && key === tx.highlight) tr.dataset.highlight = 'true';
+    return tr;
+  }
   function renderText() {
     const cb = byId('devlive-text-count-rows'); cb.replaceChildren();
     for (const [label, value] of countRows(tx.counts)) { const tr = el('tr'); tr.append(el('td', 'key', label), el('td', 'mono', value)); cb.append(tr); }
     const kb = byId('devlive-text-case-rows'); kb.replaceChildren();
-    for (const [, label, value] of caseRows(tx.cases)) {
-      const flat = value.replace(/\s*\n\s*/g, ' ↵ ');
-      const tr = el('tr'); const preview = el('td', 'mono ok-dev-case-val', flat.length > 120 ? `${flat.slice(0, 120)}…` : flat);
-      const act = el('td', 'act'); const copyLink = el('button', 'ok-row-action', 'Copy'); copyLink.type = 'button'; copyLink.setAttribute('aria-label', `Copy ${label}`);
-      copyLink.onclick = () => copy(value, 'devlive-text-status', `${label} copied.`); act.append(copyLink);
-      tr.append(el('td', 'key', label), preview, act); kb.append(tr);
-    }
-    byId('devlive-text-counts').hidden = false; byId('devlive-text-cases').hidden = false;
+    for (const [, label, value] of caseRows(tx.cases)) kb.append(valueRow(label, value));
+    const tb = byId('devlive-text-transform-rows'); tb.replaceChildren();
+    for (const [key, label] of TRANSFORM_ROWS) tb.append(valueRow(label, String(tx.transforms?.[key] ?? ''), key));
+    byId('devlive-text-counts').hidden = false; byId('devlive-text-cases').hidden = false; byId('devlive-text-transforms').hidden = false;
   }
+  // A launcher preset marks one transformation row; it stays marked until another preset arrives.
+  function highlightTransform(key) {
+    if (!TRANSFORM_ROWS.some(([name]) => name === key)) return;
+    tx.highlight = key;
+    for (const row of byId('devlive-text-transform-rows')?.querySelectorAll('tr') || []) {
+      if (row.dataset.transform === key) { row.dataset.highlight = 'true'; row.scrollIntoView?.({ block: 'nearest' }); } else delete row.dataset.highlight;
+    }
+  }
+
+  // ---------------------------------------------------------------- Lines
+  const ln = { token: 0, data: null };
+  function lineOptions() {
+    return {
+      trim: Boolean(byId('devlive-lines-trim')?.checked),
+      removeEmpty: Boolean(byId('devlive-lines-empty')?.checked),
+      dedupe: Boolean(byId('devlive-lines-dedupe')?.checked),
+      ignoreCase: Boolean(byId('devlive-lines-ignore-case')?.checked),
+      sort: byId('devlive-lines-sort')?.value || 'none',
+      then: byId('devlive-lines-then')?.value || 'keep',
+    };
+  }
+  // The engine always applies the steps in this order; the line says so in words.
+  function appliedSteps(options) {
+    const steps = [];
+    if (options.trim) steps.push('trim');
+    if (options.removeEmpty) steps.push('remove empty');
+    if (options.dedupe) steps.push(options.ignoreCase ? 'remove duplicates (ignore case)' : 'remove duplicates');
+    const sortWords = { asc: 'sort A to Z', desc: 'sort Z to A', natural: 'sort naturally', length: 'sort by length' };
+    if (sortWords[options.sort]) steps.push(sortWords[options.sort]);
+    if (options.then === 'reverse' || options.then === 'shuffle') steps.push(options.then);
+    return steps.length ? `Applied: ${steps.join(' → ')}` : 'Nothing applied yet. Choose an option.';
+  }
+  function checkbox(id, label, onchange, checked = false) {
+    const wrap = el('label', 'ok-devlive-hint ok-dev-check');
+    const box = el('input'); box.type = 'checkbox'; box.id = id; box.checked = checked;
+    box.addEventListener('change', onchange);
+    wrap.append(box, el('span', '', ` ${label}`));
+    return wrap;
+  }
+  function textField(id, label, placeholder) {
+    const area = el('textarea'); area.id = id; area.spellcheck = false; area.maxLength = 1048576; area.placeholder = placeholder;
+    const field = el('div', 'ok-devlive-field'); const fl = el('label', '', label); fl.setAttribute('for', id); field.append(fl, area);
+    return [field, area];
+  }
+  function errorLine(id) {
+    const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = id; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
+    return err;
+  }
+  function buildLines(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-lines-title');
+    const run = debounce(runLines);
+    const rerun = () => { syncLineOptions(); runLines(); };
+    const options = el('div', 'ok-devlive-head ok-dev-lines-options');
+    const ignore = checkbox('devlive-lines-ignore-case', 'ignore case', rerun); ignore.id = 'devlive-lines-ignore-case-wrap'; ignore.hidden = true;
+    const sortWrap = el('label', 'ok-devlive-hint', 'Sort '); const sort = select('devlive-lines-sort', LINE_SORTS, 'Sort lines'); sort.addEventListener('change', rerun); sortWrap.append(sort);
+    const thenWrap = el('label', 'ok-devlive-hint', 'then '); const then = select('devlive-lines-then', LINE_THENS, 'Then'); then.addEventListener('change', rerun); thenWrap.append(then);
+    options.append(checkbox('devlive-lines-trim', 'Trim spaces', rerun), checkbox('devlive-lines-empty', 'Remove empty lines', rerun), checkbox('devlive-lines-dedupe', 'Remove duplicates', rerun), ignore, sortWrap, thenWrap);
+    const applied = el('p', 'ok-devlive-hint'); applied.id = 'devlive-lines-applied'; applied.textContent = appliedSteps(lineOptions());
+    const [field, area] = textField('devlive-lines-input', 'Lines', 'Type or paste lines');
+    const result = el('pre', 'ok-devlive-code ok-dev-lines-result'); result.id = 'devlive-lines-result'; result.tabIndex = 0; result.setAttribute('aria-label', 'Result');
+    const resultField = el('div', 'ok-devlive-field'); resultField.append(el('p', 'ok-devlive-hint', 'Result'), result);
+    const split = el('div', 'ok-dev-text-split'); split.append(field, resultField);
+    const body = el('div', 'ok-devlive-body'); body.append(applied, split, errorLine('devlive-lines-error'));
+    const download = Object.assign(button('Download .txt', 'devlive-lines-download', 'btn btn-secondary'), { disabled: true, onclick: () => ln.data && saveFile(new Blob([`${ln.data.result}\n`], { type: 'text/plain;charset=utf-8' }), 'lines.txt', 'devlive-lines-status') });
+    const copyButton = Object.assign(button('Copy result', 'devlive-lines-copy'), { disabled: true, onclick: () => ln.data && copy(ln.data.result, 'devlive-lines-status', 'Result copied.') });
+    panel.append(head('Developer utilities', 'devlive-lines-title', [note('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved.')]), options, body,
+      dock('Lines actions', 'devlive-lines-status', [download, copyButton]));
+    area.addEventListener('input', run);
+  }
+  function syncLineOptions() {
+    const wrap = byId('devlive-lines-ignore-case-wrap');
+    if (wrap) wrap.hidden = !byId('devlive-lines-dedupe')?.checked && (byId('devlive-lines-sort')?.value || 'none') === 'none';
+    const applied = byId('devlive-lines-applied');
+    if (applied) applied.textContent = appliedSteps(lineOptions());
+  }
+  async function runLines() {
+    const token = ++ln.token;
+    const text = byId('devlive-lines-input').value;
+    const result = byId('devlive-lines-result');
+    ln.data = null; byId('devlive-lines-copy').disabled = true; byId('devlive-lines-download').disabled = true;
+    if (!text) { result.textContent = ''; showError('devlive-lines-error', ''); setStatus('devlive-lines-status', ''); return; }
+    try {
+      const request = slice().lineOperationsRequest({ text, ...lineOptions() });
+      const data = slice().expectLineOperations(await slice().postJson(request.path, request.body, slice().MESSAGES.textInput));
+      if (token !== ln.token) return;
+      ln.data = data; result.textContent = data.result;
+      showError('devlive-lines-error', '');
+      byId('devlive-lines-copy').disabled = false; byId('devlive-lines-download').disabled = false;
+      const removed = [data.removed_empty ? `${data.removed_empty.toLocaleString('en-US')} empty` : '', data.removed_duplicates ? `${data.removed_duplicates.toLocaleString('en-US')} duplicate${data.removed_duplicates === 1 ? '' : 's'}` : ''].filter(Boolean);
+      setStatus('devlive-lines-status', `${data.lines_in.toLocaleString('en-US')} lines in, ${data.lines_out.toLocaleString('en-US')} out${removed.length ? ` · removed ${removed.join(' and ')}` : ''}`);
+    } catch (error) {
+      if (token !== ln.token) return;
+      result.textContent = '';
+      showError('devlive-lines-error', error?.message || slice().MESSAGES.textInput);
+    }
+  }
+
+  // ---------------------------------------------------------------- Find
+  const fd = { token: 0, mode: 'replace', replaced: null, extracted: null };
+  function findTab(mode, label) {
+    const tab = el('button', 'ok-segment', label); tab.type = 'button'; tab.id = `devlive-find-mode-${mode}`; tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(mode === fd.mode));
+    tab.onclick = () => setFindMode(mode);
+    return tab;
+  }
+  function buildFind(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-find-title');
+    const run = debounce(runFind);
+    const tabs = el('div', 'ok-segmented ok-devlive-seg'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Find mode');
+    tabs.append(findTab('replace', 'Replace'), findTab('extract', 'Extract'));
+    const query = el('input', 'ok-devlive-select'); query.id = 'devlive-find-query'; query.type = 'text'; query.autocomplete = 'off'; query.spellcheck = false; query.maxLength = 4096; query.placeholder = 'Find'; query.setAttribute('aria-label', 'Find');
+    const replacement = el('input', 'ok-devlive-select'); replacement.id = 'devlive-find-replacement'; replacement.type = 'text'; replacement.autocomplete = 'off'; replacement.spellcheck = false; replacement.maxLength = 4096; replacement.placeholder = 'Replace with ($1 for a group)'; replacement.setAttribute('aria-label', 'Replace with');
+    query.addEventListener('input', run); replacement.addEventListener('input', run);
+    const replaceRow = el('div', 'ok-devlive-head ok-dev-find-row'); replaceRow.id = 'devlive-find-replace-options';
+    replaceRow.append(query, replacement, checkbox('devlive-find-pattern-toggle', 'Pattern', runFind), checkbox('devlive-find-match-case', 'Match case', runFind), checkbox('devlive-find-whole-words', 'Whole words', runFind));
+    const kind = select('devlive-find-kind', EXTRACT_KINDS, 'What to extract'); kind.addEventListener('change', () => { syncFindFields(); runFind(); });
+    const pattern = el('input', 'ok-devlive-select'); pattern.id = 'devlive-find-pattern'; pattern.type = 'text'; pattern.autocomplete = 'off'; pattern.spellcheck = false; pattern.maxLength = 4096; pattern.placeholder = 'Pattern, for example \\d{4}'; pattern.setAttribute('aria-label', 'Pattern'); pattern.hidden = true;
+    pattern.addEventListener('input', run);
+    const extractRow = el('div', 'ok-devlive-head ok-dev-find-row'); extractRow.id = 'devlive-find-extract-options'; extractRow.hidden = true;
+    extractRow.append(kind, pattern, checkbox('devlive-find-unique', 'Remove duplicates', runFind, true), checkbox('devlive-find-sort', 'Sort', runFind));
+    const fieldError = errorLine('devlive-find-error');
+    const [field, area] = textField('devlive-find-input', 'Text', 'Type or paste text');
+    area.addEventListener('input', run);
+    const count = el('p', 'ok-devlive-hint'); count.id = 'devlive-find-count';
+    const marks = el('pre', 'ok-devlive-code ok-dev-find-marks'); marks.id = 'devlive-find-marks'; marks.setAttribute('aria-label', 'Matches');
+    const result = el('pre', 'ok-devlive-code'); result.id = 'devlive-find-result'; result.tabIndex = 0; result.setAttribute('aria-label', 'Result');
+    const replaceOut = el('div', 'ok-devlive-body'); replaceOut.id = 'devlive-find-replace-out'; replaceOut.append(el('p', 'ok-devlive-hint', 'Matches'), marks, el('p', 'ok-devlive-hint', 'Result'), result);
+    const list = el('pre', 'ok-devlive-code'); list.id = 'devlive-find-list'; list.tabIndex = 0; list.setAttribute('aria-label', 'Found items');
+    const extractOut = el('div', 'ok-devlive-body'); extractOut.id = 'devlive-find-extract-out'; extractOut.hidden = true; extractOut.append(list);
+    const out = el('div', 'ok-devlive-field'); out.append(count, replaceOut, extractOut);
+    const split = el('div', 'ok-dev-text-split'); split.append(field, out);
+    const hint = el('p', 'ok-devlive-hint', 'Patterns stop after 1 second; text up to 1 MiB.');
+    const body = el('div', 'ok-devlive-body'); body.append(tabs, replaceRow, extractRow, fieldError, split, hint);
+    const download = Object.assign(button('Download .txt', 'devlive-find-download', 'btn btn-secondary'), { disabled: true, onclick: () => { const text = findOutput(); if (text !== null) saveFile(new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' }), fd.mode === 'replace' ? 'replaced.txt' : 'extracted.txt', 'devlive-find-status'); } });
+    const copyButton = Object.assign(button('Copy result', 'devlive-find-copy'), { disabled: true, onclick: () => { const text = findOutput(); if (text !== null) copy(text, 'devlive-find-status', fd.mode === 'replace' ? 'Result copied.' : 'List copied.'); } });
+    panel.append(head('Developer utilities', 'devlive-find-title', [note('Replace words or a pattern, or list every email, link, phone number, number or tag in a text. Runs on this Mac; nothing is saved.')]), body,
+      dock('Find actions', 'devlive-find-status', [download, copyButton]));
+  }
+  function findOutput() {
+    if (fd.mode === 'replace') return fd.replaced ? fd.replaced.result : null;
+    return fd.extracted ? fd.extracted.items.join('\n') : null;
+  }
+  function setFindMode(mode) {
+    if (mode !== 'replace' && mode !== 'extract') return;
+    fd.mode = mode;
+    for (const key of ['replace', 'extract']) byId(`devlive-find-mode-${key}`)?.setAttribute('aria-selected', String(key === mode));
+    syncFindFields();
+    runFind();
+  }
+  function syncFindFields() {
+    const replace = fd.mode === 'replace';
+    byId('devlive-find-replace-options').hidden = !replace; byId('devlive-find-replace-out').hidden = !replace;
+    byId('devlive-find-extract-options').hidden = replace; byId('devlive-find-extract-out').hidden = replace;
+    byId('devlive-find-pattern').hidden = byId('devlive-find-kind').value !== 'pattern';
+    byId('devlive-find-copy').textContent = replace ? 'Copy result' : 'Copy list';
+  }
+  // The matched parts of the text as <mark> elements, built from code-point offsets with textContent only.
+  function markNodes(text, spans) {
+    const points = Array.from(text);
+    const nodes = [];
+    let cursor = 0;
+    for (const span of spans) {
+      if (span.start < cursor || span.end > points.length) break;
+      if (span.start > cursor) nodes.push(doc.createTextNode(points.slice(cursor, span.start).join('')));
+      nodes.push(el('mark', 'ok-dev-find-mark', points.slice(span.start, span.end).join('')));
+      cursor = span.end;
+    }
+    if (cursor < points.length) nodes.push(doc.createTextNode(points.slice(cursor).join('')));
+    return nodes;
+  }
+  function clearFind() {
+    fd.replaced = null; fd.extracted = null;
+    byId('devlive-find-copy').disabled = true; byId('devlive-find-download').disabled = true;
+    byId('devlive-find-result').textContent = ''; byId('devlive-find-marks').textContent = ''; byId('devlive-find-list').textContent = ''; byId('devlive-find-count').textContent = '';
+  }
+  async function runFind() {
+    const token = ++fd.token;
+    const text = byId('devlive-find-input').value;
+    clearFind();
+    showError('devlive-find-error', '');
+    if (!text) { setStatus('devlive-find-status', ''); return; }
+    try {
+      if (fd.mode === 'replace') {
+        const find = byId('devlive-find-query').value;
+        if (!find) { setStatus('devlive-find-status', ''); return; }
+        const request = slice().textReplaceRequest({ text, find, replace: byId('devlive-find-replacement').value, pattern: byId('devlive-find-pattern-toggle').checked, matchCase: byId('devlive-find-match-case').checked, wholeWords: byId('devlive-find-whole-words').checked });
+        const data = slice().expectTextReplace(await slice().postJson(request.path, request.body, slice().MESSAGES.textInput));
+        if (token !== fd.token) return;
+        fd.replaced = data;
+        byId('devlive-find-result').textContent = data.result;
+        if (text.length <= MAX_HIGHLIGHT_CHARS) byId('devlive-find-marks').replaceChildren(...markNodes(text, data.spans));
+        byId('devlive-find-count').textContent = `${data.matches.toLocaleString('en-US')} match${data.matches === 1 ? '' : 'es'} on ${data.lines_with_matches.toLocaleString('en-US')} line${data.lines_with_matches === 1 ? '' : 's'}${data.spans_truncated ? ' · the first 10,000 are highlighted' : ''}`;
+      } else {
+        const kind = byId('devlive-find-kind').value;
+        if (kind === 'pattern' && !byId('devlive-find-pattern').value) { setStatus('devlive-find-status', ''); return; }
+        const request = slice().textExtractRequest({ text, kind, pattern: byId('devlive-find-pattern').value, unique: byId('devlive-find-unique').checked, sort: byId('devlive-find-sort').checked });
+        const data = slice().expectTextExtract(await slice().postJson(request.path, request.body, slice().MESSAGES.textInput));
+        if (token !== fd.token) return;
+        fd.extracted = data;
+        byId('devlive-find-list').textContent = data.items.join('\n');
+        byId('devlive-find-count').textContent = `${data.total.toLocaleString('en-US')} found, ${data.unique_count.toLocaleString('en-US')} unique`;
+      }
+      byId('devlive-find-copy').disabled = false; byId('devlive-find-download').disabled = false;
+      setStatus('devlive-find-status', 'Done on this Mac');
+    } catch (error) {
+      if (token !== fd.token) return;
+      showError('devlive-find-error', error?.message || slice().MESSAGES.textInput);
+    }
+  }
+
+  // ---------------------------------------------------------------- launcher presets (TB-11)
+  // The shell sends {toolId, preset} after it opens a view; only the keys a view knows are applied.
+  function applyPreset(preset) {
+    if (!preset || typeof preset !== 'object') return;
+    if (currentMode === 'dev_find' && byId('devlive-dev-find-panel')) {
+      if (preset.kind && EXTRACT_KINDS.some(([value]) => value === preset.kind)) byId('devlive-find-kind').value = preset.kind;
+      if (preset.mode === 'replace' || preset.mode === 'extract') setFindMode(preset.mode);
+      else if (preset.kind) { syncFindFields(); runFind(); }
+    }
+    if (currentMode === 'dev_text' && byId('devlive-dev-text-panel')) {
+      if (typeof preset.row === 'string') highlightTransform(preset.row);
+      if (preset.placeholder === true) byId('devlive-text-insert-placeholder')?.focus();
+    }
+    if (currentMode === 'dev_markdown') global.OfficeKitMarkdownView?.applyPreset(preset);
+  }
+  global.addEventListener?.('officekit:tool-preset', event => applyPreset(event?.detail?.preset));
 
   // ---------------------------------------------------------------- UUID
   const uu = { version: 4, count: 5, uuids: [], token: 0 };
@@ -422,7 +697,10 @@
   }
 
   // ---------------------------------------------------------------- opening
-  const PANELS = { dev_timestamp: ['devlive-dev-timestamp-panel', buildTimestamp], dev_text: ['devlive-dev-text-panel', buildText], dev_uuid: ['devlive-dev-uuid-panel', buildUuid] };
+  const PANELS = { dev_timestamp: ['devlive-dev-timestamp-panel', buildTimestamp], dev_text: ['devlive-dev-text-panel', buildText], dev_uuid: ['devlive-dev-uuid-panel', buildUuid],
+    dev_lines: ['devlive-dev-lines-panel', buildLines], dev_find: ['devlive-dev-find-panel', buildFind],
+    // The Markdown view is its own file (assets/officekit-markdown-view.js), looked up when the view opens.
+    dev_markdown: ['devlive-dev-markdown-panel', panel => global.OfficeKitMarkdownView?.build(panel, parts)] };
   function open(mode) {
     currentMode = mode;
     hideOthers(mode);
@@ -435,7 +713,7 @@
     }
     syncStrip();
   }
-  // Hides the three views when another converter mode shows.
+  // Hides these views when another converter mode shows.
   function hideOthers(mode) { for (const [key, [id]] of Object.entries(PANELS)) { const panel = byId(id); if (panel && key !== mode) panel.hidden = true; } }
   doc.addEventListener('keydown', event => {
     if (currentMode !== 'dev_uuid' || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'r') return;
@@ -444,5 +722,6 @@
     event.preventDefault(); generateUuids();
   });
 
-  global.OfficeKitDevViews = Object.freeze({ open, hideOthers, syncStrip, VIEWS, detectTimestamp, loadZones, saveZones, zoneChunks, relativeText, zoneRowText, uuidOptions, caseRows, countRows, MAX_ZONES, ZONES_KEY });
+  global.OfficeKitDevViews = Object.freeze({ open, hideOthers, syncStrip, VIEWS, detectTimestamp, loadZones, saveZones, zoneChunks, relativeText, zoneRowText, uuidOptions, caseRows, countRows, MAX_ZONES, ZONES_KEY,
+    appliedSteps, applyPreset, PLACEHOLDER_PARAGRAPHS, TRANSFORM_ROWS });
 })(window);

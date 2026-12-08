@@ -26,6 +26,24 @@ TOOLS = [
     {"id": "data_duplicates", "name": "Find duplicate rows", "category": "Developer & network", "tab": "converter", "desc": "Spreadsheet & Data Converter, Clean & explore: find rows that repeat on every column or chosen columns and remove them, keeping the first", "icon": "fa-clone"},
     {"id": "data_validate", "name": "Validate table data", "category": "Developer & network", "tab": "converter", "desc": "Spreadsheet & Data Converter, Rules: required, unique, number and date ranges, lists, email, URL, phone and patterns, with the failing rows", "icon": "fa-list-check"},
     {"id": "data_chart", "name": "Chart a table", "category": "Developer & network", "tab": "converter", "desc": "Spreadsheet & Data Converter, Chart: a bar or line chart of a column summed, counted or averaged by group; copy it or save SVG or PNG", "icon": "fa-chart-column"},
+    # Tools batch 1 (TB-8): Lines and Find are views of Developer utilities and browse entries; the rest are
+    # search entries only (hidden from browsing in index.html) that open their view with a preset.
+    {"id": "text_lines", "name": "Sort & clean lines", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle", "icon": "fa-arrow-down-a-z"},
+    {"id": "text_find", "name": "Find, replace & extract", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag", "icon": "fa-magnifying-glass"},
+    {"id": "text_find_replace", "name": "Find and replace", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups", "icon": "fa-right-left"},
+    {"id": "text_extract_emails", "name": "Extract email addresses", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: list every email address in a text, without duplicates", "icon": "fa-at"},
+    {"id": "text_extract_links", "name": "Extract links", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: list every web link in a text, without duplicates", "icon": "fa-link"},
+    {"id": "text_extract_phones", "name": "Extract phone numbers", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: list every phone number of 7 to 15 digits in a text", "icon": "fa-phone"},
+    {"id": "text_slug", "name": "Slug from text", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name", "icon": "fa-link-slash"},
+    {"id": "text_strip_html", "name": "Remove HTML tags", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run", "icon": "fa-code"},
+    {"id": "text_smart_quotes", "name": "Smart & straight quotes", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces", "icon": "fa-quote-left"},
+    {"id": "text_placeholder", "name": "Placeholder text", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text", "icon": "fa-paragraph"},
+    # Tools batch 1 (TB-9): the Markdown view is a browse entry; the other three are search entries that
+    # open it on the HTML tab, with Paste HTML on, or on the Outline tab.
+    {"id": "markdown_editor", "name": "Markdown editor", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document", "icon": "fa-pen-to-square"},
+    {"id": "markdown_to_html", "name": "Markdown to HTML", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page", "icon": "fa-file-code"},
+    {"id": "html_to_markdown", "name": "HTML to Markdown", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed", "icon": "fa-file-lines"},
+    {"id": "markdown_toc", "name": "Markdown table of contents", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: insert or update a linked table of contents from the headings", "icon": "fa-list-ol"},
 ]
 
 KEYWORDS = {
@@ -43,4 +61,18 @@ KEYWORDS = {
     "data_duplicates": ["duplicate rows", "remove duplicates", "dedupe csv", "find duplicates", "duplicate records"],
     "data_validate": ["validate csv", "data validation", "check data", "validation rules", "invalid rows", "check emails"],
     "data_chart": ["chart csv", "bar chart", "line chart", "graph data", "plot csv", "chart from spreadsheet"],
+    "text_lines": ["sort lines", "remove duplicate lines", "dedupe lines", "remove empty lines", "natural sort", "shuffle lines", "reverse lines", "trim lines", "unique lines"],
+    "text_find": ["find text", "regex tester", "regular expression", "find matches", "extract from text", "search text pattern"],
+    "text_find_replace": ["find and replace", "replace text", "regex replace", "search and replace", "replace all"],
+    "text_extract_emails": ["extract emails", "email extractor", "find email addresses", "list emails"],
+    "text_extract_links": ["extract links", "url extractor", "find urls", "list links"],
+    "text_extract_phones": ["extract phone numbers", "phone number extractor", "find phone numbers", "list phone numbers"],
+    "text_slug": ["slug", "slugify", "url slug", "text to slug", "permalink"],
+    "text_strip_html": ["strip html", "remove html tags", "html to text", "plain text from html"],
+    "text_smart_quotes": ["smart quotes", "curly quotes", "straight quotes", "single spaces", "remove double spaces"],
+    "text_placeholder": ["placeholder text", "lorem ipsum", "dummy text", "filler text"],
+    "markdown_editor": ["markdown", "markdown editor", "markdown preview", "md editor", "write markdown", "readme editor"],
+    "markdown_to_html": ["markdown to html", "md to html", "render markdown", "convert markdown"],
+    "html_to_markdown": ["html to markdown", "html to md", "convert html to markdown"],
+    "markdown_toc": ["table of contents", "markdown toc", "toc generator", "headings outline"],
 }

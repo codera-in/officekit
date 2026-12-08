@@ -98,6 +98,16 @@ FREE_ROUTES = frozenset({
     ("GET", "/api/developer/time-zones"),
     ("POST", "/api/developer/uuids"),
     ("POST", "/api/developer/qr-codes"),
+    # Tools batch 1 (TB-8): Developer utilities Text, Lines and Find.
+    ("POST", "/api/developer/text-transformations"),
+    ("POST", "/api/developer/line-operations"),
+    ("POST", "/api/developer/text-replacements"),
+    ("POST", "/api/developer/text-extractions"),
+    # Tools batch 1 (TB-9): the Markdown view. Its PDF download uses /api/pdf/document-pdfs, which is
+    # shared with the paid PDF tools and stays gated.
+    ("POST", "/api/developer/markdown-renderings"),
+    ("POST", "/api/developer/markdown-conversions"),
+    ("POST", "/api/developer/markdown-tocs"),
     # Converters: Unit Converter (units catalog and convert), Color Converter.
     ("GET", "/api/units/catalog"),
     ("POST", "/api/units/convert"),
@@ -206,6 +216,9 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/pdf/comparisons"): None,
     ("POST", "/api/pdf/comparisons/page-images"): None,
     ("POST", "/api/pdf/comparison-reports"): None,
+    # Tools batch 1 (TB-9): documents to PDF, shared by the PDF tools and the Markdown view's download.
+    ("POST", "/api/pdf/document-pdfs"): None,
+    ("POST", "/api/pdf/document-pdfs/previews"): None,
     ("POST", "/api/image/metadata"): None,
     ("POST", "/api/image/resize"): None,
     ("POST", "/api/images/resize"): None,
