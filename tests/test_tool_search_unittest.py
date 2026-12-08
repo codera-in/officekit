@@ -205,6 +205,14 @@ class ToolSearchTests(unittest.TestCase):
         ]:
             self.assertEqual(self.ids(query)[0], tool_id, query)
 
+    def test_folded_capabilities_named_in_the_requirements_are_found(self):
+        for query, tool_id in [
+            ("pdf inspector", "pdf_inspect"), ("missing values", "data_clean_explore"),
+            ("fill missing values", "data_clean_explore"), ("hashtags", "text_find"),
+        ]:
+            with self.subTest(query=query):
+                self.assertIn(tool_id, self.ids(query)[:3])
+
     def test_search_records_carry_the_search_only_flag_like_also_in(self):
         records = {tool["id"]: tool for tool in CommsEngine.search_tools("")}
         self.assertIs(records["pdf_odd_even_pages"]["search_only"], True)

@@ -73,5 +73,5 @@ KEYWORDS = {
     "pdf_reverse_pages": ["reverse pdf", "reverse page order", "flip page order", "back to front pdf"],
     "pdf_date_stamp": ["date stamp pdf", "stamp date on pdf", "add date to pdf", "pdf date"],
     "pdf_restrict_permissions": ["restrict pdf", "pdf permissions", "prevent printing pdf", "prevent copying pdf", "owner password"],
-    "pdf_inspect": ["pdf fonts", "embedded fonts", "pdf attachments", "pdf javascript", "pdf security info"],
+    "pdf_inspect": ["pdf inspector", "pdf fonts", "embedded fonts", "pdf attachments", "pdf javascript", "pdf security info"],
 }
