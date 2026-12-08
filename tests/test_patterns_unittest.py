@@ -65,3 +65,32 @@ def test_both_tools_share_limits_and_messages():
     assert tt.PHONE_MIN_DIGITS == dt.PHONE_MIN_DIGITS == patterns.PHONE_MIN_DIGITS
     assert tt.PatternInvalid is dt.PatternInvalid is PatternInvalid
     assert str(PatternTimeout()) == patterns.PATTERN_TIMEOUT_MESSAGE
+
+
+def test_the_remaining_budget_reaches_every_matcher_call():
+    # Without it a catastrophic pattern never returns, so the slow-pattern tests would hang, not fail.
+    seen = []
+
+    class Matcher:
+        flags = 0
+
+        def finditer(self, text, timeout=None):
+            seen.append(timeout)
+            return []
+
+        def sub(self, replacement, text, timeout=None):
+            seen.append(timeout)
+            return text
+
+    budget = PatternBudget(1.0, clock=lambda: 0.0)
+    budget.find_all(Matcher(), "a")
+    budget.sub(Matcher(), "b", "a")
+    assert seen == [1.0, 1.0]
+
+
+def test_a_reverse_pattern_is_measured_from_the_end_it_scans_from():
+    # Scanned right to left, the first match settles only the tail, so later deletions still count.
+    compiled = compile_pattern("(?r)(x)|y")
+    assert PatternBudget().sub(compiled, "$1$1", "yyyyx", limit=5) == "xx"
+    with pytest.raises(patterns.OutputTooLong):
+        PatternBudget().sub(compiled, "$1$1", "xxx", limit=5)
