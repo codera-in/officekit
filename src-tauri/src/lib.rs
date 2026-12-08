@@ -331,6 +331,7 @@ mod meeting_calendar;
 mod menu_stats;
 mod panic_log;
 mod quick_pause;
+mod quit_guard;
 mod raw_audio;
 mod release_feed;
 mod remove_background;
@@ -6355,7 +6356,12 @@ pub fn run() {
             });
         }
     });
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(quit_guard::app_menu);
+    let builder =
+        builder.on_menu_event(|app, event| quit_guard::on_menu_event(app, event.id().as_ref()));
     let builder = builder.setup(|app| {
+        quit_guard::listen(app.handle());
         let coach_directory = app.path().app_data_dir()?;
         let coach_runtime = speech_coach::CoachRuntime::load(coach_directory);
         // Restoring only lets the coach join a dictation; no microphone engine is started at
