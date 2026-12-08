@@ -1,6 +1,6 @@
 {
   "$schema": "se-harness/rules.schema",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "mode": "full",
   "repo": {
     "type": "fullstack",
@@ -22,6 +22,7 @@
   },
   "testing": {
     "tdd": true,
+    "gate": "npm test",
     "coverage": {
       "backend": 0,
       "frontendLogicTarget": 0
