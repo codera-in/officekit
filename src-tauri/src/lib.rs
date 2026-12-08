@@ -1443,11 +1443,16 @@ fn overlay_input_label(input_name: Option<&str>) -> String {
     if clean.is_empty() {
         return "the microphone".to_string();
     }
-    let mut label: String = clean.chars().take(OVERLAY_INPUT_NAME_MAX_CHARS).collect();
-    if clean.chars().count() > OVERLAY_INPUT_NAME_MAX_CHARS {
-        label = format!("{}…", label.trim_end());
+    let mut characters = clean.chars();
+    let label: String = characters
+        .by_ref()
+        .take(OVERLAY_INPUT_NAME_MAX_CHARS)
+        .collect();
+    if characters.next().is_some() {
+        format!("“{}…”", label.trim_end())
+    } else {
+        format!("“{label}”")
     }
-    format!("“{label}”")
 }
 
 /// What the overlay says when a held-key dictation ends without text (approved mock 2026-12-08).
@@ -1478,9 +1483,7 @@ fn default_input_name() -> Option<String> {
     let written =
         unsafe { officekit_dictation_default_input_name(buffer.as_mut_ptr(), buffer.len() as i32) };
     let written = usize::try_from(written).ok()?.min(buffer.len());
-    std::str::from_utf8(&buffer[..written])
-        .ok()
-        .map(str::to_string)
+    Some(String::from_utf8_lossy(&buffer[..written]).into_owned())
 }
 
 /// Why a dictation attempt produced no text, for the history. Message wording decides the
@@ -1490,6 +1493,7 @@ fn attempt_failure_kind(message: &str) -> &'static str {
         "no-speech"
     } else if message.starts_with("Audio capture")
         || message.starts_with("No audio was captured")
+        || message.starts_with("No audio reached OfficeKit")
         || message.starts_with("Dictation exceeded")
         || message.starts_with("Dictation is not recording")
     {
@@ -4871,12 +4875,19 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
                     }
                     Err(error) => {
                         // Say why on the overlay the person is looking at; the app window is usually closed.
-                        let silent_capture = runtime.0.lock().ok().is_some_and(|current| {
-                            current
-                                .last_failure_capture
-                                .as_ref()
-                                .is_some_and(|capture| capture.level_db.is_none())
-                        });
+                        // One lock: the payload takes the capture numbers the silence check reads.
+                        let (silent_capture, failure) = runtime
+                            .0
+                            .lock()
+                            .ok()
+                            .map(|mut current| {
+                                let silent = current
+                                    .last_failure_capture
+                                    .as_ref()
+                                    .is_some_and(|capture| capture.level_db.is_none());
+                                (silent, Some(attempt_failure_payload(&mut current, &error)))
+                            })
+                            .unwrap_or((false, None));
                         let input_name = default_input_name();
                         match overlay_stop_failure_text(
                             &error,
@@ -4892,11 +4903,6 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
                             },
                             None => unsafe { officekit_dictation_overlay_finish(generation) },
                         }
-                        let failure = runtime
-                            .0
-                            .lock()
-                            .ok()
-                            .map(|mut current| attempt_failure_payload(&mut current, &error));
                         if let Some(failure) = failure {
                             let _ = app.emit("dictation-attempt-failed", failure);
                         }
@@ -6525,9 +6531,13 @@ pub fn run() {
                 "OFFICEKIT_RELEASE_PROFILE",
                 env!("OFFICEKIT_RELEASE_PROFILE"),
             )
-            .env("OFFICEKIT_API_PORT", address.port().to_string())
-            // The sidecar exits on its own when this process is gone without a clean shutdown.
-            .env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
+            .env("OFFICEKIT_API_PORT", address.port().to_string());
+        // The sidecar exits on its own when this process is gone without a clean shutdown. macOS only:
+        // its sidecar is a PyInstaller --onedir build exec'd directly, so the app is its parent; the
+        // --onefile builds elsewhere run under a bootloader parent and would exit at once.
+        #[cfg(target_os = "macos")]
+        let backend_command =
+            backend_command.env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
         #[cfg(debug_assertions)]
         let backend_command = {
             let candidate = format!(
@@ -7868,6 +7878,10 @@ mod tests {
             ("No speech was recognized. Try again.", "no-speech"),
             ("Audio capture failed; please try again", "capture-error"),
             ("No audio was captured; please try again", "capture-error"),
+            (
+                "No audio reached OfficeKit from the microphone. Check the input device.",
+                "capture-error",
+            ),
             ("Dictation exceeded the five-minute limit", "capture-error"),
             ("Local transcription failed", "model-error"),
             ("The local speech model is not ready", "model-error"),

@@ -56,8 +56,6 @@ def start_parent_watch(environment=None):
     parent_pid = sidecar_parent_pid(environment)
     if parent_pid is None:
         return None
-    if os.getppid() != parent_pid:
-        os._exit(0)
     watcher = threading.Thread(target=watch_parent, args=(parent_pid,), name="officekit-parent-watch", daemon=True)
     watcher.start()
     return watcher

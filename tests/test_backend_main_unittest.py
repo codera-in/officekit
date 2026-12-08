@@ -53,15 +53,6 @@ def test_parent_watch_is_not_started_without_the_app_pid():
     assert backend_main.start_parent_watch({}) is None
 
 
-def test_parent_watch_exits_at_once_when_started_after_the_app_is_gone(monkeypatch):
-    exits = []
-    monkeypatch.setattr(backend_main.os, "getppid", lambda: 1)
-    monkeypatch.setattr(backend_main.os, "_exit", exits.append)
-    monkeypatch.setattr(backend_main, "watch_parent", lambda *args: None)
-    backend_main.start_parent_watch({"OFFICEKIT_PARENT_PID": "700"})
-    assert exits == [0]
-
-
 def test_parent_watch_runs_as_a_daemon_thread_for_the_current_parent():
     import os
 
