@@ -314,6 +314,7 @@ mod ergonomics_access;
 #[cfg(test)]
 #[path = "../../tests/ergonomics-access.rs"]
 mod ergonomics_access_tests;
+mod external_link;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;
@@ -6583,6 +6584,7 @@ pub fn run() {
                 open_cloudflare_speed_test,
                 open_checkout_page,
                 open_license_reset_page,
+                external_link::external_link_open,
                 update_download_start,
                 update_download_status,
                 update_download_cancel,
@@ -6753,6 +6755,7 @@ pub fn run() {
                 open_cloudflare_speed_test,
                 open_checkout_page,
                 open_license_reset_page,
+                external_link::external_link_open,
                 update_download_start,
                 update_download_status,
                 update_download_cancel,

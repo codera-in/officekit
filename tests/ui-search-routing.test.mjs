@@ -17,20 +17,21 @@ const searchFetcher = html.match(/async function fetchToolSearchResults\(query =
 const searchPrompt = html.match(/function renderSearchPrompt\(\) \{[\s\S]*?\n        \}/)?.[0];
 const registryToolIds = loadToolCatalog().tools.map(tool => tool.id);
 const destinationRecords = [
-  ...(destinations || '').matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'([^}]*)\},?$/gm),
+  ...(destinations || '').matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$/gm),
   ...sliceSources.flatMap(parseSliceDestinations),
 ];
 
 function loadSelector() {
   assert.ok(destinations, 'exact stable-ID destination map exists');
   assert.ok(selector, 'search selection handler exists');
-  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], settingsRows: [], invoiceViews: [], closes: 0 };
+  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], settingsRows: [], invoiceViews: [], presets: [], closes: 0 };
   const context = {
     Object,
     officekitReleaseProfile: { profile: 'development', tool_ids: [] }, // Unit tests exercise routed tools after startup verification.
     officekitReleaseAllowsTool: () => true, // Full development profile; beta is tested separately.
     officekitIsPrivateBeta: () => false,
-    window: { __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, officekitOpenSettings: (category, row) => calls.settingsRows.push([category, row]), OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    window: { dispatchEvent: event => calls.presets.push([event.type, event.detail]), __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, officekitOpenSettings: (category, row) => calls.settingsRows.push([category, row]), OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
     OFFICEKIT_TOOL_DESTINATIONS: undefined,
     closeGlobalSearchModal: () => { calls.closes += 1; },
     switchTab: (tab) => calls.tabs.push(tab),
@@ -86,6 +87,46 @@ test('slice destinations open their registered view after switching tab', () => 
   assert.equal(context.selectSearchTool('image_demo'), true);
   assert.deepEqual(calls.tabs, ['image-tools']);
   assert.deepEqual(opened, ['rotate']);
+});
+
+test('a destination preset reaches the host tool after it opens, and the slice opener receives the destination', () => {
+  const opened = [];
+  const presets = [];
+  const context = {
+    Object,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    officekitReleaseProfile: { profile: 'development', tool_ids: [] },
+    officekitReleaseAllowsTool: () => true,
+    officekitIsPrivateBeta: () => false,
+    window: { dispatchEvent: event => presets.push([event.type, event.detail]), __TAURI__: { core: { invoke: () => {} } } },
+    closeGlobalSearchModal: () => {},
+    switchTab: () => {},
+    setConverterMode: () => {},
+    document: { getElementById: () => null },
+  };
+  vm.runInNewContext(`${destinations}\n${extensionHook}\n${selector}`, context);
+  context.window.OfficeKitExtensions.register({
+    slice: 'image',
+    destinations: {
+      image_preset_demo: { tab: 'image-tools', sliceView: 'rotate', preset: { angle: 90 } },
+      image_plain_demo: { tab: 'image-tools', sliceView: 'rotate' },
+    },
+    openView: (view, destination) => opened.push([view, destination.preset?.angle ?? null]),
+  });
+  assert.equal(context.selectSearchTool('image_preset_demo'), true);
+  assert.equal(context.selectSearchTool('image_plain_demo'), true);
+  assert.deepEqual(opened, [['rotate', 90], ['rotate', null]]);
+  assert.equal(presets.length, 1, 'only a destination with a preset dispatches one');
+  assert.equal(presets[0][0], 'officekit:tool-preset');
+  assert.equal(presets[0][1].toolId, 'image_preset_demo');
+  assert.equal(presets[0][1].preset.angle, 90);
+  assert.ok(Object.isFrozen(presets[0][1].preset), 'hosts cannot change the shared preset');
+});
+
+test('destinations whose preset holds a nested object still parse as one destination line', () => {
+  const [match] = parseSliceDestinations("destinations: {\n    demo_tool: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'odd' } },\n  },\n");
+  assert.equal(match[1], 'demo_tool');
+  assert.match(match[3], /preset: \{ parity: 'odd' \}/);
 });
 
 test('calculator search opens the matching calculator instead of the default tab', () => {

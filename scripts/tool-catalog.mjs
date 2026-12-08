@@ -27,5 +27,5 @@ export const sliceAssetPath = (slice, extension = 'js') => `assets/officekit-sli
 
 export function parseSliceDestinations(source) {
   const block = source.match(/destinations: \{\n([\s\S]*?)\n\s*\},?\n/)?.[1] || '';
-  return [...block.matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'([^}]*)\},?$/gm)];
+  return [...block.matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$/gm)];
 }

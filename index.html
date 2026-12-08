@@ -3232,7 +3232,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return OFFICEKIT_TOOL_DESTINATIONS[id] || officekitExtensionDestinations.get(id);
         }
         function officekitOpenExtensionView(destination) {
-            officekitExtensionViewOpeners.get(destination.slice)?.(destination.sliceView);
+            officekitExtensionViewOpeners.get(destination.slice)?.(destination.sliceView, destination);
+        }
+        // Tools batch 1 (TB-11): a launcher or search result may open a tool with an option preset
+        // (for example Split with odd pages). The host tool listens and applies the keys it knows.
+        function officekitApplyToolPreset(toolId, preset) {
+            if (!preset || typeof preset !== 'object') return;
+            window.dispatchEvent(new CustomEvent('officekit:tool-preset', { detail: Object.freeze({ toolId, preset: Object.freeze({ ...preset }) }) }));
         }
         window.OfficeKitExtensions = Object.freeze({ register: officekitRegisterExtension });
         // officekit-extensions:end
@@ -15679,6 +15685,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (destination.accept) document.getElementById('generic-file-input').accept = destination.accept;
             if (destination.tab === 'network' && typeof officekitSelectNetworkSection === 'function') officekitSelectNetworkSection(officekitNetworkSectionFor(destination.focusId));
             if (destination.sliceView) officekitOpenExtensionView(destination);
+            if (destination.preset) officekitApplyToolPreset(canonicalId, destination.preset);
             if (destination.focusId) document.getElementById(destination.focusId)?.focus();
             if (destination.scrollId) document.getElementById(destination.scrollId)?.scrollIntoView?.({ block: 'start' });
             globalThis.officekitActiveToolId = canonicalId;
