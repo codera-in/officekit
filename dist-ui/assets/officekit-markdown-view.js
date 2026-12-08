@@ -249,7 +249,7 @@
     const name = String(file.name || '');
     if (!FILE_EXTENSIONS.some(ext => name.toLowerCase().endsWith(ext))) { status(MESSAGES.fileType, true); return; }
     if (file.size > MAX_FILE_BYTES) { status(MESSAGES.fileSize, true); return; }
-    if (hasUnsavedChanges() && draft() && !global.confirm?.(`${MESSAGES.unsaved} Open ${name} anyway?`)) return;
+    if (hasUnsavedChanges() && draft() && !(await askReplace(name))) return;
     let text;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
     catch (_) { status(MESSAGES.fileRead, true); return; }
@@ -258,6 +258,26 @@
     setPaste(false);
     status(`Opened ${name}.`);
     render();
+  }
+  // In-app, not window.confirm: in the desktop app that returns a promise, which reads as "yes".
+  function askReplace(name) {
+    byId('devlive-md-replace')?.close();
+    const dialog = el('dialog', 'modal ok-md-dialog'); dialog.id = 'devlive-md-replace';
+    dialog.setAttribute('aria-labelledby', 'devlive-md-replace-title');
+    const title = el('h2', '', 'Replace the draft?'); title.id = 'devlive-md-replace-title';
+    const cancel = el('button', 'btn btn-secondary', 'Cancel'); cancel.type = 'button'; cancel.id = 'devlive-md-replace-cancel';
+    const open = el('button', 'btn btn-primary', 'Open file'); open.type = 'button'; open.id = 'devlive-md-replace-open';
+    const actions = el('div', 'ok-md-dialog-actions'); actions.append(cancel, open);
+    const card = el('div', 'modal-box ok-md-dialog-card'); card.append(title, el('p', '', `${MESSAGES.unsaved} Open ${name} anyway?`), actions);
+    dialog.append(card); global.document.body.append(dialog);
+    return new Promise(resolve => {
+      let replace = false;
+      cancel.onclick = () => dialog.close();
+      open.onclick = () => { replace = true; dialog.close(); };
+      dialog.addEventListener('close', () => { dialog.remove(); resolve(replace); });
+      dialog.showModal();
+      cancel.focus();
+    });
   }
   function wrapSelection(before, after = before, placeholder = '') {
     const area = editor();

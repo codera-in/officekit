@@ -66,7 +66,7 @@ function load({ responses = [] } = {}) {
     fetchCalls: [],
     invoked: [],
     confirms: [],
-    confirm: message => { context.confirms.push(message); return false; },
+    confirm: async message => { context.confirms.push(message); return false; },
     __TAURI__: { core: { invoke: async (command, args) => { context.invoked.push([command, args]); } } },
     officekitCopyResultText: async text => { context.copied.push(text); },
     officekitDownloadResultBlob: async (blob, name) => { context.saved.push(name); },
@@ -472,12 +472,29 @@ test('opening a file checks its type, size and encoding, and asks before replaci
   assert.equal(drop.dataset.dragging, undefined);
   drop.dispatch('drop', { dataTransfer: { files: [file('other.md', '# Other')] } });
   await flush();
-  assert.equal(context.confirms.length, 1);
-  assert.equal(byId('devlive-md-input').value, '# Changed');
+  const ask = byId('devlive-md-replace');
+  assert.equal(ask.open, true, 'asks in an in-app dialog');
+  assert.match(ask.textContent, /not saved.*other\.md/);
+  assert.equal(countedButtons(ask).length, 2);
+  byId('devlive-md-replace-cancel').click();
+  await flush();
+  assert.equal(byId('devlive-md-input').value, '# Changed', 'Cancel keeps the draft');
+  drop.dispatch('drop', { dataTransfer: { files: [file('other.md', '# Other')] } });
+  await flush();
+  byId('devlive-md-replace').close(); // Escape
+  await flush();
+  assert.equal(byId('devlive-md-input').value, '# Changed', 'Escape keeps the draft');
+  drop.dispatch('drop', { dataTransfer: { files: [file('other.md', '# Other')] } });
+  await flush();
+  byId('devlive-md-replace-open').click();
+  await flush();
+  assert.equal(byId('devlive-md-input').value, '# Other', 'Open replaces it');
+  assert.equal(context.confirms.length, 0, 'window.confirm is not used');
+  await type('# Changed');
   byId('devlive-md-open').click();
   byId('devlive-md-save').click();
   await flush();
-  assert.deepEqual(context.saved, ['Notes.md']);
+  assert.deepEqual(context.saved, ['other.md']);
   picker.files = []; picker.dispatch('change'); await flush();
 });
 
