@@ -146,3 +146,23 @@ def test_quote_conversion_route(api_world):
     post(api_world, "/documents/" + quote["id"] + "/transitions", {"action": "accept"})
     converted = post(api_world, "/document-conversions", {"source_quote_id": quote["id"], "idempotency_key": m.new_id()})
     assert converted["documents"][0]["totals"]["total"] == "100.00"
+
+
+def test_document_kinds_conversions_and_kind_errors_over_the_router(api_world):
+    client, libraries, root, _ = api_world
+    business = post(api_world, "/businesses", {"name": "Studio"})
+    saved_client = post(api_world, "/clients", {"business_id": business["id"], "name": "Client", "roles": ["client", "supplier"]})
+    base = {"business_id": business["id"], "client_id": saved_client["id"], "issue_date": "2026-10-25", "lines": [{"description": "Work", "rate": "100"}]}
+    wrong = client.post(root + "/documents", json={"expected_revision": revision(api_world), **base, "reason": "Not an invoice field"})
+    assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "field_not_allowed_for_kind"
+    assert "Not an invoice field" not in wrong.text
+    invoice = post(api_world, "/documents", base)
+    post(api_world, "/documents/" + invoice["id"] + "/transitions", {"action": "issue"})
+    payment = post(api_world, "/documents/" + invoice["id"] + "/payments", {"amount": "40", "date": "2026-10-26", "idempotency_key": m.new_id()})
+    receipt = post(api_world, "/document-conversions", {"source_document_id": invoice["id"], "kind": "receipt", "payment_id": payment["payments"][0]["id"], "idempotency_key": m.new_id()})
+    assert receipt["documents"][0]["number"] == "REC-001"
+    note = post(api_world, "/documents", {**base, "kind": "credit_note", "source_document_id": invoice["id"], "lines": [{"description": "Credit", "rate": "70"}]})
+    refused = client.post(root + "/documents/" + note["id"] + "/transitions", json={"expected_revision": revision(api_world), "action": "issue"})
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "credit_exceeds_balance"
+    assert client.get(root + "/documents", params={"kind": "receipt"}).json()["items"][0]["kind"] == "receipt"
+    assert client.get(root + "/documents", params={"kind": "unknown"}).status_code == 422
