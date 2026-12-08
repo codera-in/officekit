@@ -45,7 +45,9 @@ function fakeApi() {
     const taxes = tax.rows.map(row => ({ label: row.label, rate: row.rate, amount: money(Math.round(subtotal * Number(row.rate) / 100)) }));
     const discount = body.discount.kind === 'fixed' ? cents(body.discount.value) : body.discount.kind === 'percent' ? Math.round(subtotal * Number(body.discount.value) / 100) : 0;
     const total = subtotal - discount + taxes.reduce((sum, row) => sum + cents(row.amount), 0);
-    return { state: 'draft', status: 'Draft', number: 'DRAFT', paid: '0.00', archive_status: 'ready', ...previous, business_id: body.business_id, kind: body.kind, draft: body, business, client: db.clients.find(item => item.id === body.client_id), currency, tax_profile: tax, template: business.templates[0], totals: { subtotal: money(subtotal), discount: money(discount), taxes, total: money(total), lines: lines.map(value => ({ total: money(value) })) }, balance: money(total - cents(previous.paid || '0')), updated_at: '2026-12-04T09:00:00Z' };
+    const totals = { subtotal: money(subtotal), discount: money(discount), taxes, total: money(total), lines: lines.map(value => ({ total: money(value) })) };
+    if (body.kind === 'expense_report') totals.categories = body.lines.map((line, index) => ({ category: line.category || 'Uncategorised', total: totals.lines[index].total }));
+    return { state: 'draft', status: 'Draft', number: 'DRAFT', paid: '0.00', credited: '0.00', archive_status: 'ready', source_number: '', source_payment_id: null, ...previous, business_id: body.business_id, kind: body.kind, draft: body, business, client: db.clients.find(item => item.id === body.client_id), currency, tax_profile: tax, template: business.templates[0], totals, balance: money(total - cents(previous.paid || '0')), updated_at: '2026-12-04T09:00:00Z' };
   }
   async function fetch(path, options) {
     const body = options.body ? JSON.parse(options.body) : null;
@@ -68,8 +70,14 @@ function fakeApi() {
     if (resource === 'recurring-draft-batches') return respond({ created_document_ids: [], approval_required: [], library_revision: bump() });
     if (resource === 'assets') return options.method === 'GET' ? respond(blob('image/png')) : respond({ id: `asset-${++sequence}`, library_revision: bump() });
     if (resource === 'document-conversions') {
-      const quote = db.documents.find(item => item.id === clean.source_quote_id);
-      const created = { ...documentRecord({ ...quote.draft, kind: 'invoice', due_date: '2026-12-18', valid_until: null }), id: `doc-${++sequence}` };
+      const source = db.documents.find(item => item.id === clean.source_document_id);
+      if (clean.kind === 'receipt') {
+        const payment = db.payments[source.id].find(item => item.id === clean.payment_id);
+        const receipt = { ...documentRecord({ ...source.draft, kind: 'receipt', due_date: null, paid_on: payment.date, lines: [{ ...source.draft.lines[0], quantity: '1', rate: payment.amount }] }), id: `doc-${++sequence}`, state: 'issued', status: 'Paid', number: 'REC-001', source_payment_id: payment.id, source_number: source.number };
+        db.documents.unshift(receipt); return respond({ documents: [receipt], library_revision: bump() });
+      }
+      const kind = { proforma: 'proforma', packing_slip: 'packing_slip' }[clean.kind] || 'invoice';
+      const created = { ...documentRecord({ ...source.draft, kind, due_date: kind === 'invoice' ? '2026-12-18' : null, valid_until: kind === 'proforma' ? '2026-12-30' : null }), id: `doc-${++sequence}`, source_number: source.number };
       db.documents.unshift(created); return respond({ documents: [created], library_revision: bump() });
     }
     if (resource === 'documents' && action) {
@@ -80,7 +88,14 @@ function fakeApi() {
       if (action === 'transitions') {
         const states = { issue: ['issued', record.kind === 'invoice' ? 'Issued' : 'Issued'], void: ['void', 'Void'], accept: ['accepted', 'Accepted'], decline: ['declined', 'Declined'] };
         [record.state, record.status] = states[clean.action];
-        if (clean.action === 'issue') record.number = record.kind === 'invoice' ? 'INV-001' : 'QUO-001';
+        if (clean.action === 'issue') record.number = `${{ invoice: 'INV', quote: 'QUO', proforma: 'PRO', receipt: 'REC', credit_note: 'CN', purchase_order: 'PO', packing_slip: 'PS', expense_report: 'EXP' }[record.kind]}-001`;
+        // A credit note reduces its invoice's balance once issued and gives it back when voided.
+        const source = record.kind === 'credit_note' && db.documents.find(item => item.id === record.draft.source_document_id);
+        if (source && clean.action !== 'accept') {
+          const sign = clean.action === 'issue' ? 1 : -1;
+          source.credited = money(cents(source.credited) + sign * cents(record.totals.total)); source.balance = money(cents(source.balance) - sign * cents(record.totals.total));
+          record.source_number = source.number;
+        }
         return respond({ ...record, library_revision: bump() });
       }
       if (action === 'payments') {
@@ -176,8 +191,13 @@ function harness({ today = '2026-12-04', storage: customStorage } = {}) {
   return h;
 }
 
+async function newDoc(h, label = 'Invoice') {
+  await h.click('New document ▾');
+  await h.click(label);
+}
+
 async function draftInvoice(h) {
-  await h.click('New invoice');
+  await newDoc(h);
   const billTo = await h.type('Bill to', 'Fab');
   await billTo.fire('keydown', { key: 'Enter' });
   const name = await h.type('Item 1', 'con');
@@ -233,16 +253,30 @@ test('pure helpers format money and dates without doing money arithmetic', () =>
 test('registers the Invoices destination and production open wires native access lazily', async () => {
   const h = harness();
   assert.equal(h.registration.slice, 'invoices');
-  assert.deepEqual(JSON.parse(JSON.stringify(h.registration.destinations)), { invoice_manager: { tab: 'invoices', sliceView: 'documents' } });
+  const kinds = ['proforma', 'receipt', 'credit_note', 'purchase_order', 'packing_slip', 'expense_report'];
+  assert.deepEqual(JSON.parse(JSON.stringify(h.registration.destinations)), {
+    invoice_manager: { tab: 'invoices', sliceView: 'documents' },
+    ...Object.fromEntries(kinds.map(kind => [`invoice_${kind}`, { tab: 'invoices', sliceView: 'documents', preset: { newKind: kind } }])),
+    invoice_amount_in_words: { tab: 'invoices', sliceView: 'documents', preset: { setting: 'amount_in_words' } },
+  });
+  // Preset keys must not collide with the shell's own destination keys.
+  const shellKeys = ['tab', 'calculator', 'converterMode', 'pdfTool', 'fileTool', 'settingsRow', 'focusId'];
+  Object.values(h.registration.destinations).forEach(item => Object.keys(item.preset || {}).forEach(key => assert.ok(!shellKeys.includes(key), key)));
   const opened = []; const main = { append: node => opened.push(node) };
   const element = () => ({ dataset: {}, style: {}, children: [], append() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {}, set textContent(value) {} });
+  const listeners = {};
   const context = {
     document: { createElement: element, getElementById: () => main, activeElement: null },
     crypto: { randomUUID: () => 'uuid' }, URL: { createObjectURL: () => 'blob:', revokeObjectURL() {} }, officekitApiUrl: path => `http://api${path}`, setTimeout, clearTimeout,
-    window: { OfficeKitExtensions: { register: value => { context.registered = value; } }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, location: {}, fetch: async () => ({ ok: true, json: async () => ({ items: [] }) }) },
+    window: { addEventListener: (type, listener) => { listeners[type] = listener; }, OfficeKitExtensions: { register: value => { context.registered = value; } }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, location: {}, fetch: async () => ({ ok: true, json: async () => ({ items: [] }) }) },
   };
   vm.runInNewContext(source, context, { filename: file.pathname });
-  await context.registered.openView('documents');
+  const preset = listeners['officekit:tool-preset'];
+  preset({ detail: { toolId: 'invoice_receipt', preset: { newKind: 'receipt' } } });
+  const opening = context.registered.openView('documents');
+  preset({ detail: { toolId: 'pdf_split', preset: { newKind: 'receipt' } } });
+  preset({ detail: { toolId: 'invoice_receipt', preset: { newKind: 'receipt' } } });
+  await opening;
   await context.window.OfficeKitInvoices.open('documents');
   assert.equal(opened.length, 1, 'one screen for the whole session');
 });
@@ -291,9 +325,9 @@ test('the profile wizard needs a name, validates tax, and lands on an empty home
   assert.equal(business.default_tax_profile_id, business.tax_profiles[0].id);
   assert.equal(business.profile_name, 'Acme Studio');
   assert.match(h.text(), /Business profile saved/);
-  assert.match(h.text(), /No invoices yet/);
-  assert.deepEqual(h.buttons(), ['New invoice']);
-  assert.deepEqual(['Documents', 'Clients', 'Items', 'Recurring', 'Reports'].map(name => h.control(name).attributes.role), ['tab', 'tab', 'tab', 'tab', 'tab']);
+  assert.match(h.text(), /No documents yet/);
+  assert.deepEqual(h.buttons(), ['New document ▾']);
+  assert.deepEqual(['Documents', 'Contacts', 'Items', 'Recurring', 'Reports'].map(name => h.control(name).attributes.role), ['tab', 'tab', 'tab', 'tab', 'tab']);
   await h.click('All tools ›');
   assert.equal(h.toolsOpened, 1);
 });
@@ -301,7 +335,7 @@ test('the profile wizard needs a name, validates tax, and lands on an empty home
 test('the editor autosaves after a pause and shows server totals and the live preview', async () => {
   const h = harness();
   await h.setUp();
-  await h.click('New invoice');
+  await newDoc(h);
   assert.match(h.wb.state.saveState.text, /Choose who to bill/);
   assert.deepEqual(h.buttons(), ['Download PDF', 'Issue invoice']);
   const billTo = await h.type('Bill to', 'Fab');
@@ -399,12 +433,12 @@ test('editor details: lines, discount, due dates, options, kinds and invalid inp
   await h.click('Issued 10 Dec');
   assert.equal(h.wb.state.panel, '');
   // Switching to a quote moves the due date to Valid until, and back.
-  await h.click('Quote');
+  await h.type('Document type', 'quote');
   assert.equal(h.wb.state.editor.valid_until, '2026-12-10');
   assert.deepEqual(h.buttons(), ['Download PDF', 'Issue quote']);
-  await h.click('Quote');
+  await h.type('Document type', 'quote');
   await h.type('Valid until', '7');
-  await h.click('Invoice');
+  await h.type('Document type', 'invoice');
   assert.equal(h.wb.state.editor.due_date, '2026-12-17');
   await h.tick();
   assert.equal(h.api.requests.at(-2).body.notes, 'Thanks');
@@ -413,7 +447,7 @@ test('editor details: lines, discount, due dates, options, kinds and invalid inp
 test('a new client can be created from Bill to; issue needs a client', async () => {
   const h = harness();
   await h.setUp({ client: false });
-  await h.click('New invoice');
+  await newDoc(h);
   await h.click('Issue invoice');
   assert.match(h.text(), /Choose who to bill first/);
   assert.equal(h.doc.activeElement.attributes['aria-label'], 'Bill to');
@@ -526,7 +560,7 @@ test('home tiles, chips and search filter the document list', async () => {
   await h.click('Invoices ›');
   assert.match(h.text(), /Outstanding\$342\.50/);
   assert.match(h.text(), /Drafts to review1Not issued yet/);
-  assert.match(h.text(), /DraftFabrikam—18 Dec\$442\.50—DraftIssue/);
+  assert.match(h.text(), /DraftInvoiceFabrikam—18 Dec\$442\.50—DraftIssue/);
   await h.click('Drafts 1');
   assert.match(h.text(), /Fabrikam/);
   await h.click('Paid');
@@ -563,7 +597,7 @@ test('quotes can be accepted, declined and converted to full or deposit invoices
   const h = harness();
   await h.setUp();
   await draftInvoice(h);
-  await h.click('Quote');
+  await h.type('Document type', 'quote');
   await h.tick();
   await h.click('Issue quote');
   assert.match(h.text(), /QUO-001 · Fabrikam/);
@@ -580,14 +614,14 @@ test('quotes can be accepted, declined and converted to full or deposit invoices
   assert.ok(h.api.requests.some(item => item.body?.action === 'accept'));
   // A second quote: decline it.
   await h.click('Invoices ›');
-  await h.click('New invoice');
+  await newDoc(h);
   await draftQuoteAgain(h);
   await h.click('Decline');
   assert.match(h.text(), /Declined/);
   assert.deepEqual(h.buttons(), ['Download PDF', 'Email…']);
   // A third: accept, then convert in full.
   await h.click('Invoices ›');
-  await h.click('New invoice');
+  await newDoc(h);
   await draftQuoteAgain(h);
   await h.click('Accept');
   await h.click('Convert to invoice');
@@ -599,7 +633,7 @@ async function draftQuoteAgain(h) {
   await billTo.fire('keydown', { key: 'Enter' });
   await h.type('Item 1', 'Design');
   await h.type('Rate 1', '50');
-  await h.click('Quote');
+  await h.type('Document type', 'quote');
   await h.tick();
   await h.click('Issue quote');
 }
@@ -607,10 +641,10 @@ async function draftQuoteAgain(h) {
 test('clients and items save as you type and offer one New invoice button', async () => {
   const h = harness();
   await h.setUp({ client: false, item: false });
-  await h.click('Clients');
-  assert.match(h.text(), /Choose a client, or add one/);
+  await h.click('Contacts');
+  assert.match(h.text(), /Choose a contact, or add one/);
   assert.deepEqual(h.buttons(), []);
-  await h.click('+ New client');
+  await h.click('+ New contact');
   await h.tick();
   assert.equal(h.wb.state.saveState.text, 'Add a name to save.');
   await h.type('Name', 'Fabrikam');
@@ -632,9 +666,9 @@ test('clients and items save as you type and offer one New invoice button', asyn
   await h.tick();
   assert.equal(h.api.db.clients[0].terms_days, 30);
   await h.click('Fewer details');
-  await h.type('Find a client', 'zzz');
+  await h.type('Find a contact', 'zzz');
   assert.ok(!h.has('Fabrikam Ltd'));
-  await h.type('Find a client', 'fab');
+  await h.type('Find a contact', 'fab');
   await h.click('Fabrikam Ltd');
   assert.match(h.text(), /Nothing yet/);
   await h.click('New invoice for Fabrikam Ltd');
@@ -669,10 +703,10 @@ test('a client with invoices shows its outstanding balance and related documents
   await draftInvoice(h);
   await h.click('Issue invoice');
   await h.click('Invoices ›');
-  await h.click('Clients');
+  await h.click('Contacts');
   assert.match(h.text(), /\$342\.50 due/);
   await h.row('Fabrikam');
-  assert.match(h.text(), /Invoices · \$342\.50 outstanding/);
+  assert.match(h.text(), /Documents · \$342\.50 outstanding/);
   assert.match(h.text(), /INV-0014 Dec\$442\.50/);
   await h.all().find(node => node.tagName === 'TR' && node.className === 'ok-inv-row').fire('click');
   assert.equal(h.wb.state.view, 'issued');
@@ -912,7 +946,7 @@ test('a conflicting save keeps the local draft and Reload brings back the saved 
 test('conflicts and failures in clients, settings and requests are reported in place', async () => {
   const h = harness();
   await h.setUp();
-  await h.click('Clients');
+  await h.click('Contacts');
   await h.row('Fabrikam');
   h.api.library.revision += 1;
   await h.type('Name', 'Fabrikam 2');
@@ -978,8 +1012,8 @@ test('invalid server responses and cursor cycles fail loudly', async () => {
   h.api.fail('GET', /\/lib$/, 200, null);
   await assert.rejects(h.wb.refresh(), /invalid invoice response/);
   h.api.fail('POST', /\/clients$/, 200, { id: 'x' });
-  await h.click('Clients');
-  await h.click('+ New client');
+  await h.click('Contacts');
+  await h.click('+ New contact');
   await h.type('Name', 'Bad');
   await h.tick();
   assert.match(h.wb.state.saveState.text, /invalid library revision/);
@@ -1005,7 +1039,7 @@ test('home tiles fall back to dashes when the summary fails; a busy screen ignor
 test('draft recovery survives reloads and storage failures stay local', async () => {
   const h = harness();
   await h.setUp();
-  await h.click('New invoice');
+  await newDoc(h);
   await h.type('Item 1', 'Unsaved work');
   const kept = JSON.parse(h.saved.get('officekit.invoice-draft.v1'));
   assert.equal(kept.editor.lines[0].description, 'Unsaved work');
@@ -1022,7 +1056,7 @@ test('draft recovery survives reloads and storage failures stay local', async ()
   const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } };
   const locked = harness({ storage: broken });
   await locked.setUp();
-  await locked.click('New invoice');
+  await newDoc(locked);
   assert.match(locked.text(), /Draft recovery storage is unavailable/);
   await draftInvoiceNamed(locked);
   assert.equal(locked.wb.state.saveState.text, 'Draft saved · just now');
@@ -1155,11 +1189,11 @@ test('remaining editor and issued branches: one-off lines, quotes, overdue and e
   await h.wb.refresh();
   h.wb.persistDraft();
   assert.equal(h.saved.has('officekit.invoice-draft.v1'), false, 'nothing to keep without a draft');
-  await h.click('New invoice');
+  await newDoc(h);
   await h.click('Download PDF');
   assert.match(h.text(), /Choose who to bill first/);
-  await h.click('Quote');
-  await h.click('Invoice');
+  await h.type('Document type', 'quote');
+  await h.type('Document type', 'invoice');
   const billTo = await h.type('Bill to', 'Fab');
   await billTo.fire('keydown', { key: 'Escape' });
   await billTo.fire('keydown', { key: 'Escape' });
@@ -1187,7 +1221,7 @@ test('remaining editor and issued branches: one-off lines, quotes, overdue and e
   await h.type('Rate 1', '100');
   await h.control('Rate 1', 'INPUT').fire('keydown', { key: 'Enter' });
   assert.equal(h.wb.state.editor.lines.length, 2, 'Return on a filled last line adds a row');
-  await h.click('Quote');
+  await h.type('Document type', 'quote');
   await h.type('Valid until', 'date');
   assert.ok(h.has('Valid until date', 'INPUT'));
   await h.tick();
@@ -1242,7 +1276,7 @@ test('remaining catalogue, recurring, reports and settings branches', async () =
   await h.click('Resume Consulting hour');
   assert.match(h.text(), /Ended/);
   // Clients: a cleared name is not saved; a client tax profile is named; drafts list as Draft.
-  await h.click('Clients');
+  await h.click('Contacts');
   await h.row('Fabrikam');
   assert.match(h.text(), /DraftNothing|Draft4 Dec/);
   await h.click('More details');
@@ -1341,13 +1375,14 @@ test('production open uses the desktop bridge, timers, downloads and the shared 
   assert.ok(find('Finish'), screen().textContent);
   await find('Finish').fire('click');
   api.db.clients.push({ id: 'c1', business_id: api.db.businesses[0].id, name: 'Fabrikam', email: 'ap@fabrikam.test', terms_days: 14, archived: false });
-  await find('Clients').fire('click');
+  await find('Contacts').fire('click');
   await find('Documents').fire('click');
   await find('All tools ›').fire('click');
   fresh.window.switchTab = view => switched.push(view);
   await find('All tools ›').fire('click');
   assert.deepEqual(switched, ['tools']);
-  await find('New invoice').fire('click');
+  await find('New document ▾').fire('click');
+  await find('Invoice').fire('click');
   const billTo = find('Bill to'); billTo.value = 'Fab'; await billTo.fire('input'); await billTo.fire('keydown', { key: 'Enter' });
   const line = find('Item 1'); line.value = 'Work'; await line.fire('input');
   const rate = find('Rate 1'); rate.value = '10'; await rate.fire('input');
@@ -1360,4 +1395,328 @@ test('production open uses the desktop bridge, timers, downloads and the shared 
   assert.match(fresh.window.location.href, /^mailto:/);
   await find('Invoices ›').fire('click');
   assert.ok(revoked.includes('blob:real'));
+});
+
+// ---- Tools batch 1 (TB-03/TB-04): document types, contact roles, amount in words, launcher presets ----
+const pick = async h => { await h.all().filter(node => node.attributes.role === 'option')[0].fire('mousedown'); };
+const issuedCopy = (h, base, extra) => ({ ...base, state: 'issued', status: 'Issued', ...extra, draft: { ...base.draft, ...extra.draft } });
+
+test('New document menu groups every type, ⌘N starts an invoice, and the list shows type, credits and purchasing', async () => {
+  const empty = harness();
+  await empty.wb.open();
+  await empty.wb.screen.fire('keydown', { key: 'n', metaKey: true });
+  assert.equal(empty.wb.state.editor, null, '⌘N needs a business');
+  const h = harness();
+  await h.setUp();
+  assert.deepEqual(h.buttons(), ['New document ▾']);
+  await h.click('New document ▾');
+  const menu = h.all().find(node => node.attributes.role === 'menu');
+  assert.equal(menu.textContent, 'SellInvoice⌘NQuoteProforma invoiceReceipt — cash saleCredit noteBuy & shipPurchase orderPacking slipSpendExpense report');
+  assert.equal(h.control('New document ▾').attributes['aria-expanded'], 'true');
+  assert.deepEqual(h.buttons(), ['New document ▾'], 'menu items are links, not counted buttons');
+  await h.click('New document ▾');
+  assert.ok(!h.all().some(node => node.attributes.role === 'menu'));
+  await h.wb.screen.fire('keydown', { key: 'k', metaKey: true });
+  await h.wb.screen.fire('keydown', { key: 'n' });
+  assert.equal(h.wb.state.view, 'documents');
+  await h.wb.screen.fire('keydown', { key: 'n', ctrlKey: true });
+  assert.equal(h.wb.state.editor.kind, 'invoice');
+  await h.wb.screen.fire('keydown', { key: 'n', metaKey: true });
+  assert.equal(h.wb.state.view, 'editor', 'only the documents list takes ⌘N');
+  await h.click('Invoices ›');
+  await draftInvoice(h);
+  await h.click('Invoices ›');
+  const base = h.api.db.documents[0];
+  h.api.db.documents.push(
+    issuedCopy(h, base, { id: 'cn', kind: 'credit_note', number: 'CN-001', draft: { kind: 'credit_note', due_date: null } }),
+    issuedCopy(h, base, { id: 'po', kind: 'purchase_order', number: 'PO-001', draft: { kind: 'purchase_order', due_date: null, deliver_by: '2026-12-20' } }),
+    issuedCopy(h, base, { id: 'ps', kind: 'packing_slip', number: 'PS-001', draft: { kind: 'packing_slip', due_date: null, ship_date: '2026-12-05' } }),
+    issuedCopy(h, base, { id: 'rec', kind: 'receipt', status: 'Paid', number: 'REC-001', draft: { kind: 'receipt', due_date: null, paid_on: '2026-12-04' } }),
+    issuedCopy(h, base, { id: 'pro', kind: 'proforma', number: 'PRO-001', draft: { kind: 'proforma', due_date: null, valid_until: '2026-12-30' } }),
+    issuedCopy(h, base, { id: 'paid', kind: 'invoice', status: 'Credited', number: 'INV-009', balance: '0.00', draft: {} }),
+  );
+  await h.wb.refresh(); h.wb.render();
+  assert.match(h.text(), /NumberTypeClientIssuedDueAmountBalanceStatus/);
+  assert.match(h.text(), /PS-001Packing slipFabrikam4 Dec———IssuedOpen/);
+  assert.match(h.text(), /PRO-001Proforma invoiceFabrikam4 Decvalid to 30 Dec\$442\.50—IssuedConvert/);
+  assert.match(h.text(), /INV-009InvoiceFabrikam4 Dec18 Dec\$442\.50\$0\.00Credited/);
+  await h.click('Credits 1');
+  assert.match(h.text(), /CN-001Credit note/);
+  assert.doesNotMatch(h.text(), /PO-001/);
+  await h.click('Purchasing 2');
+  assert.match(h.text(), /PO-001Purchase order.*PS-001Packing slip/);
+  await h.click('Paid');
+  assert.match(h.text(), /REC-001Receipt.*INV-009/);
+  await h.click('All');
+  await h.type('Find documents', 'packing');
+  assert.match(h.text(), /PS-001/);
+  assert.doesNotMatch(h.text(), /PO-001/);
+});
+
+test('the Type menu swaps fields per type: suppliers on orders, quantities on slips, a period and categories on expenses', async () => {
+  const h = harness();
+  await h.setUp();
+  await newDoc(h, 'Purchase order');
+  assert.equal(h.wb.state.editor.kind, 'purchase_order');
+  assert.match(h.wb.state.saveState.text, /Choose a supplier/);
+  assert.deepEqual(h.buttons(), ['Download PDF', 'Issue purchase order']);
+  // Fabrikam is a client, so a purchase order offers to add a supplier instead.
+  await h.type('Supplier', 'Fab');
+  assert.deepEqual(h.all().filter(node => node.attributes.role === 'option').map(node => node.textContent), ['+ New supplier "Fab"']);
+  await pick(h);
+  assert.deepEqual(h.api.db.clients[0].roles, ['supplier']);
+  await h.type('Deliver by', '2026-12-24');
+  await h.type('Deliver by', '');
+  assert.equal(h.wb.state.editor.deliver_by, '2026-12-04', 'a cleared date falls back to the issue date');
+  await h.type('Item 1', 'Paper');
+  await h.type('Rate 1', '5');
+  await h.tick();
+  const saved = h.api.requests.filter(item => item.path.endsWith('/documents')).at(-1).body;
+  assert.deepEqual([saved.kind, saved.deliver_by, saved.due_date, saved.lines[0].ordered_quantity, saved.lines[0].category], ['purchase_order', '2026-12-04', null, null, '']);
+  // Packing slip: quantities only, no totals.
+  await h.type('Document type', 'packing_slip');
+  assert.equal(h.wb.state.editor.ship_date, '2026-12-04', 'the second date carries across');
+  assert.equal(h.wb.state.editor.lines[0].ordered_quantity, '1');
+  assert.match(h.text(), /ItemOrderedIn this box/);
+  assert.doesNotMatch(h.text(), /Subtotal|Total/);
+  assert.ok(h.has('Customer', 'INPUT'));
+  await h.type('Ship to', '1 Dock Rd');
+  await h.type('Ordered 1', '');
+  await h.tick();
+  assert.equal(h.api.requests.filter(item => item.path.includes('/documents')).at(-1).body.lines[0].ordered_quantity, null, 'an empty Ordered cell saves');
+  assert.equal(h.wb.state.editor.lines[0].ordered_quantity, null);
+  await h.type('Ordered 1', 'x');
+  assert.equal(h.control('Ordered 1', 'INPUT').attributes['aria-invalid'], 'true');
+  await h.type('Ordered 1', '4');
+  assert.equal(h.control('Ordered 1', 'INPUT').attributes['aria-invalid'], undefined);
+  await h.type('In this box 1', '');
+  assert.equal(h.wb.state.editor.lines[0].quantity, '');
+  await h.type('In this box 1', '2');
+  h.wb.render();
+  await h.click('Copy lines from an invoice or purchase order…');
+  assert.match(h.text(), /No issued invoices or purchase orders yet/);
+  await h.click('Copy lines from an invoice or purchase order…');
+  // Expense report: period, dated and categorised lines, subtotals by category.
+  await h.type('Document type', 'expense_report');
+  assert.deepEqual([h.wb.state.editor.period_start, h.wb.state.editor.period_end, h.wb.state.editor.ship_date, h.wb.state.editor.lines[0].ordered_quantity], ['2026-12-01', '2026-12-31', null, null]);
+  assert.match(h.text(), /DescriptionDateCategoryAmount/);
+  assert.ok(h.has('Submitted to', 'INPUT'));
+  await h.type('Category 1', 'Fuel');
+  await h.type('Category 1', '');
+  assert.equal(h.wb.state.editor.lines[0].category, '');
+  await h.type('Category 1', 'Travel');
+  await h.type('Date 1', '2026-12-02');
+  await h.type('Date 1', '');
+  assert.equal(h.wb.state.editor.lines[0].date, null);
+  await h.type('Period to', '');
+  assert.equal(h.wb.state.editor.period_end, '2026-12-04');
+  await h.type('Period from', '2026-12-02');
+  await h.check('Reimbursed', true);
+  await h.type('Amount 1', '12');
+  await h.tick();
+  assert.match(h.text(), /Travel\$12\.00.*Subtotal/);
+  const expense = h.api.requests.filter(item => item.path.includes('/documents')).at(-1).body;
+  assert.deepEqual([expense.reimbursed, expense.period_start, expense.lines[0].category, expense.lines[0].rate], [true, '2026-12-02', 'Travel', '12']);
+  // Receipt: Paid on and a payment method; then back to an invoice clears every kind field.
+  await h.type('Document type', 'receipt');
+  assert.equal(h.wb.state.editor.lines[0].category, '');
+  assert.ok(h.has('Received from', 'INPUT'));
+  await h.type('Payment method', 'Cash');
+  assert.deepEqual(h.buttons(), ['Download PDF', 'Issue receipt']);
+  await h.type('Document type', 'proforma');
+  assert.ok(h.has('Valid until', 'SELECT'));
+  await h.type('Document type', 'invoice');
+  assert.deepEqual([h.wb.state.editor.payment_method_label, h.wb.state.editor.reimbursed, h.wb.state.editor.valid_until], ['', false, null]);
+});
+
+test('an issued invoice offers a credit note, a receipt per payment, and shows Credited', async () => {
+  const h = harness();
+  await h.setUp();
+  await draftInvoice(h);
+  await h.click('Issue invoice');
+  const invoice = h.wb.state.editor;
+  assert.ok(h.has('Credit note…'));
+  await h.click('Record $442.50');
+  assert.ok(!h.has('Credit note…'), 'nothing left to credit once paid');
+  assert.match(h.text(), /Bank transferReceiptCorrect…/);
+  await h.click('Receipt for payment of $442.50');
+  assert.match(h.text(), /REC-001 · Fabrikam/);
+  assert.match(h.wb.state.message, /Receipt REC-001 for the payment/);
+  assert.match(h.text(), /From INV-001/);
+  assert.match(h.text(), /Paid on 4 Dec/);
+  assert.ok(!h.has('Repeat monthly…') && !h.has('Credit note…'));
+  assert.deepEqual(h.buttons(), ['Download PDF', 'Email…']);
+  await h.wb.openDocument(invoice); h.wb.render();
+  assert.match(h.text(), /Receipt REC-001Correct…/);
+  await h.click('Receipt for payment of $442.50');
+  assert.equal(h.wb.state.editor.number, 'REC-001');
+  // A second invoice, part paid, credited.
+  await h.click('Invoices ›');
+  await draftInvoice(h);
+  await h.click('Issue invoice');
+  await h.type('Amount', '100');
+  await h.click('Record $100.00');
+  const second = h.wb.state.editor;
+  await h.click('Credit note…');
+  assert.equal(h.wb.state.editor.kind, 'credit_note');
+  assert.match(h.wb.state.message, /Credit note for INV-001\. Up to \$342\.50 can be credited/);
+  assert.match(h.text(), /Up to \$342\.50, the balance of INV-001/);
+  await h.type('Reason (printed)', 'Returned goods');
+  await h.type('Quantity 1', '1');
+  await h.tick();
+  assert.deepEqual(h.buttons(), ['Download PDF', 'Issue credit note']);
+  await h.click('Issue credit note');
+  assert.match(h.text(), /CN-001 · Fabrikam/);
+  assert.match(h.text(), /Credit for INV-001 · Returned goods/);
+  await h.click('Duplicate');
+  assert.equal(h.wb.state.editor.reason, 'Returned goods');
+  await h.wb.openDocument(second); h.wb.render();
+  assert.match(h.text(), /Total\$442\.50Credited\$147\.50Paid\$100\.00Balance\$195\.00/);
+  const credit = h.api.db.documents.find(item => item.kind === 'credit_note' && item.state === 'issued');
+  await h.wb.openDocument(credit); h.wb.render();
+  await h.click('Void…');
+  await h.click('Void credit note');
+  assert.match(h.text(), /Void/);
+  assert.equal(h.api.db.documents.find(item => item.id === second.id).credited, '0.00');
+});
+
+test('a credit note started from the menu picks an issued invoice; quotes, proformas and orders convert onward', async () => {
+  const h = harness();
+  await h.setUp();
+  await draftInvoice(h);
+  await h.click('Issue invoice');
+  await h.click('Invoices ›');
+  await newDoc(h, 'Credit note');
+  assert.match(h.wb.state.saveState.text, /Choose the invoice this credit note is for/);
+  await h.click('Download PDF');
+  assert.match(h.text(), /Choose who to bill first/);
+  await h.type('For invoice', h.api.db.documents[0].id);
+  assert.equal(h.wb.state.editor.client_id, 'client-1');
+  await h.type('For invoice', '');
+  assert.deepEqual([h.wb.state.editor.source_document_id, h.wb.state.editor.client_id], [null, '']);
+  // Quote → proforma → invoice.
+  await h.click('Invoices ›');
+  await newDoc(h, 'Quote');
+  await h.type('Bill to', 'Fab');
+  await pick(h);
+  await h.type('Item 1', 'Design');
+  await h.type('Rate 1', '50');
+  await h.tick();
+  await h.click('Issue quote');
+  await h.click('Proforma invoice');
+  assert.equal(h.wb.state.editor.kind, 'proforma');
+  assert.match(h.wb.state.message, /Proforma invoice drafted from the quote/);
+  await h.tick();
+  await h.click('Issue proforma invoice');
+  assert.match(h.text(), /Valid until 30 Dec/);
+  assert.deepEqual(h.buttons(), ['Download PDF', 'Email…', 'Convert to invoice']);
+  await h.click('Convert to invoice');
+  assert.match(h.wb.state.message, /Invoice drafted from the proforma invoice/);
+  // Purchase order → packing slip, then copy lines into a slip by hand.
+  await h.click('Invoices ›');
+  await newDoc(h, 'Purchase order');
+  await h.type('Supplier', 'Fab');
+  await pick(h);
+  await h.type('Item 1', 'Paper');
+  await h.type('Rate 1', '5');
+  await h.tick();
+  await h.click('Issue purchase order');
+  assert.match(h.text(), /Deliver by 18 Dec/);
+  assert.deepEqual(h.buttons(), ['Download PDF', 'Email…', 'Create packing slip']);
+  const order = h.wb.state.editor;
+  await h.click('Create packing slip');
+  assert.match(h.wb.state.message, /Packing slip drafted from the purchase order/);
+  await h.tick();
+  await h.click('Issue packing slip');
+  assert.match(h.text(), /PS-001 · Fab/);
+  assert.match(h.text(), /From PO-001/);
+  assert.doesNotMatch(h.text(), /Total/, 'a packing slip has no money tiles');
+  await h.click('Invoices ›');
+  await newDoc(h, 'Packing slip');
+  await h.click('Copy lines from an invoice or purchase order…');
+  await h.click(`PO-001 · ${order.client.name}`);
+  assert.deepEqual([h.wb.state.editor.source_document_id, h.wb.state.editor.lines[0].ordered_quantity, h.wb.state.editor.lines[0].rate], [order.id, '1', '0']);
+  await h.wb.openDocument(order); h.wb.render();
+  await h.click('Void…');
+  await h.click('Void purchase order');
+  assert.match(h.text(), /Deliver by 18 DecVoid/);
+});
+
+test('contacts are clients, suppliers or both; a supplier starts a purchase order', async () => {
+  const h = harness();
+  await h.setUp();
+  h.api.db.clients.push({ id: 'client-2', business_id: h.wb.state.businessId, name: 'Northwind', email: '', address: '', contact: '', customer_reference: '', terms_days: 14, tax_profile_id: null, archived: false, roles: ['supplier'] });
+  await h.wb.refresh();
+  await h.click('Contacts');
+  assert.match(h.text(), /Choose a contact, or add one/);
+  assert.match(h.text(), /NorthwindSupplier/);
+  await h.row('Fabrikam');
+  assert.equal(h.field('Role').value, 'client');
+  assert.deepEqual(h.buttons(), ['New invoice for Fabrikam']);
+  await h.type('Role', 'supplier');
+  await h.tick();
+  assert.deepEqual(h.api.db.clients[0].roles, ['supplier']);
+  h.wb.render();
+  assert.deepEqual(h.buttons(), ['New purchase order for Fabrikam']);
+  await h.type('Role', 'both');
+  await h.tick();
+  assert.deepEqual(h.api.db.clients[0].roles, ['client', 'supplier']);
+  h.wb.render();
+  assert.equal(h.field('Role').value, 'both');
+  await h.type('Role', 'supplier');
+  await h.tick();
+  await h.click('New purchase order for Fabrikam');
+  assert.equal(h.wb.state.editor.kind, 'purchase_order');
+  await h.click('Invoices ›');
+  await newDoc(h, 'Packing slip');
+  await h.type('Customer', 'Fab');
+  assert.deepEqual(h.all().filter(node => node.attributes.role === 'option').map(node => node.textContent), ['Fabrikamap@fabrikam.test', '+ New contact "Fab"'], 'any contact can receive a slip');
+  await h.click('Invoices ›');
+  await h.click('Contacts');
+  await h.click('+ New contact');
+  assert.equal(h.field('Role').value, 'client');
+});
+
+test('settings add amount in words and the other prefixes; launcher presets open a type or the setting', async () => {
+  const h = harness();
+  assert.equal(await h.wb.applyPreset({ newKind: 'receipt' }), undefined, 'no business yet: dropped');
+  await h.setUp();
+  await h.click('Invoice settings');
+  await h.click('Invoice design');
+  assert.equal(h.field('Amount in words').value, 'off');
+  await h.type('Amount in words', 'indian');
+  h.wb.render();
+  assert.equal(h.field('Amount in words').value, 'indian');
+  await h.tick();
+  assert.deepEqual(h.api.db.businesses[0].templates[0].amount_in_words, { enabled: true, wording: 'indian' });
+  await h.type('Amount in words', 'off');
+  await h.tick();
+  assert.deepEqual(h.api.db.businesses[0].templates[0].amount_in_words, { enabled: false, wording: 'indian' });
+  h.api.db.businesses[0].templates[0].amount_in_words = undefined;
+  h.api.db.businesses[0].numbering = { invoice_prefix: 'INV-', quote_prefix: 'QUO-', estimate_prefix: 'EST-', next_counter: 1, padding: 3, reset: 'never' };
+  await h.wb.refresh();
+  await h.wb.navigate('settings'); h.wb.render();
+  assert.equal(h.field('Amount in words').value, 'off', 'a 1.2.1 design reads as off');
+  await h.click('Numbering');
+  await h.click('Prefixes for other document types');
+  assert.equal(h.field('Credit note prefix').value, 'CN-', 'a 1.2.1 profile shows the default prefixes');
+  await h.type('Purchase order prefix', 'ORD-');
+  await h.tick();
+  assert.equal(h.api.db.businesses[0].numbering.purchase_order_prefix, 'ORD-');
+  await h.click('Fewer prefixes');
+  assert.ok(!h.has('Credit note prefix', 'INPUT'));
+  // Presets from the launcher.
+  await h.wb.applyPreset({ newKind: 'expense_report' });
+  assert.equal(h.wb.state.editor.kind, 'expense_report');
+  await h.wb.applyPreset({ setting: 'amount_in_words' });
+  assert.deepEqual([h.wb.state.view, h.wb.state.section], ['settings', 'design']);
+  assert.equal(h.doc.activeElement, h.field('Amount in words'));
+  await h.wb.applyPreset({ newKind: 'toString' });
+  await h.wb.applyPreset({ other: true });
+  assert.equal(h.wb.state.view, 'settings');
+  // A preset that arrives while the view is opening waits for the load.
+  const opening = h.wb.open('documents');
+  await h.wb.applyPreset({ newKind: 'credit_note' });
+  await opening;
+  assert.equal(h.wb.state.editor.kind, 'credit_note');
 });

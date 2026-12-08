@@ -23,7 +23,7 @@ test('first-release audit categorizes every real catalogue entry exactly once', 
   assert.match(audit, /`pdf_text_extract`/);
   assert.match(audit, /`pdf_delete_pages`/);
   assert.match(audit, /`pdf_reorder_pages`/);
-  const holds = audit.split('## Hold back: 12 catalogue entries')[1].split('## Promotion')[0];
+  const holds = audit.split('## Hold back: 19 catalogue entries')[1].split('## Promotion')[0];
   assert.doesNotMatch(holds, /`bank_statement`/);
   assert.match(holds, /`media_toolkit`/);
   assert.match(holds, /`invoice_manager`/);
