@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 
 from officekit.engines.engine_uploads import RequestBodyLimitMiddleware
 from officekit.routes import developer
-from officekit.routes.developer import BODY_LIMITS, FIXED_MESSAGES
+from officekit.routes.developer import BODY_LIMITS, FIXED_ERRORS
+
+FIXED_MESSAGES = {path: error["detail"] for path, error in FIXED_ERRORS.items()}
 
 MARKER = "ZZ-ECHO-MARKER-7431"
 

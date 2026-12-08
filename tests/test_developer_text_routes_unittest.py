@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from officekit.engines import engine_text_tools
 from officekit.engines.engine_uploads import RequestBodyLimitMiddleware
 from officekit.routes import developer
-from officekit.routes.developer import BODY_LIMITS, FIXED_CODES, FIXED_MESSAGES
+from officekit.routes.developer import BODY_LIMITS, FIXED_ERRORS
 
 MARKER = "ZZ-ECHO-MARKER-7431"
 TEXT_PATHS = (
@@ -29,15 +29,14 @@ def client():
 def assert_fixed(response, path):
     assert response.status_code == 422
     assert response.json() == {"detail": developer.TEXT_TOOL_ERROR, "code": "text_invalid"}
-    assert FIXED_MESSAGES[path] == developer.TEXT_TOOL_ERROR
-    assert FIXED_CODES[path] == "text_invalid"
+    assert FIXED_ERRORS[path] == {"detail": developer.TEXT_TOOL_ERROR, "code": "text_invalid"}
     assert MARKER not in response.text
 
 
 def test_text_routes_have_caps_messages_and_codes():
     for path in TEXT_PATHS:
         assert BODY_LIMITS[path] == 8 * 1024 * 1024
-        assert FIXED_MESSAGES[path] == developer.TEXT_TOOL_ERROR
+        assert FIXED_ERRORS[path] == {"detail": developer.TEXT_TOOL_ERROR, "code": "text_invalid"}
 
 
 def test_text_transformations(client):

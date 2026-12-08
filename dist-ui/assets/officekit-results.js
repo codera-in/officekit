@@ -11,6 +11,17 @@
   const humanLabel = key => String(key).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, character => character.toUpperCase());
   const valueText = value => value === null || value === undefined ? 'Unavailable' : typeof value === 'object' ? JSON.stringify(value) : String(value);
   const cellText = value => valueText(value).replace(/[\t\r\n]+/g, ' ');
+  // The one CSV/TSV formula guard for the page (the server's is engine_spreadsheet_safety.py). A text
+  // cell gets a leading apostrophe, so spreadsheets keep it as text, when it starts with a control or
+  // format character (tab, CR, NUL, U+200B…) or when its first character after any run of whitespace and
+  // format characters is = + - or @. A lone "-" is left alone. Anything that is not text is returned as is.
+  function csvFormulaGuard(value) {
+    if (typeof value !== 'string' || !value) return value;
+    const visible = value.replace(/^[\s\p{Cf}]+/u, '');
+    const formula = /^[=+\-@]/.test(visible) && visible !== '-';
+    const control = /^[\p{Cc}\p{Cf}]/u.test(value);
+    return formula || control ? `'${value}` : value;
+  }
   function tableText(rows, unitFor = () => null) {
     const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
     return [keys.map(key => `${humanLabel(key)}${unitFor(key) ? ` (${unitFor(key)})` : ''}`).join('\t'), ...rows.map(row => keys.map(key => cellText(row[key])).join('\t'))].join('\n');
@@ -78,8 +89,7 @@
     rows = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value])));
     const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
     const csvCell = value => {
-      let text = valueText(value);
-      if (typeof value === 'string' && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+      const text = typeof value === 'string' ? csvFormulaGuard(value) : valueText(value);
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     return [
@@ -256,7 +266,7 @@
   Object.assign(window, {
     officekitCopyResultText: copyText, officekitDownloadResultBlob: downloadBlob,
     officekitResultSnapshotText: snapshotText, officekitResultTableFormats: tableFormats,
-    officekitCsvToTsv: csvToTsv, officekitUnregisterResultCapability: toolId => capabilities.delete(toolId),
+    officekitCsvToTsv: csvToTsv, officekitCsvFormulaGuard: csvFormulaGuard, officekitUnregisterResultCapability: toolId => capabilities.delete(toolId),
     officekitRegisterResultCapability: registerCapability, officekitGetResultCapability: toolId => capabilities.get(toolId),
     officekitMountResultActions: mountActions,
   });

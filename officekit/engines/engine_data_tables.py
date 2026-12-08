@@ -29,6 +29,16 @@ import regex
 
 from officekit.engines.engine_conversion_errors import ConversionInputError
 from officekit.engines.engine_file_converter import FileConverterEngine
+from officekit.engines.engine_patterns import (  # noqa: F401 - PatternInvalid/PatternTimeout re-exported
+    MAX_PATTERN_CHARS,
+    PATTERN_TIMEOUT_S,
+    PHONE_MAX_DIGITS,
+    PHONE_MIN_DIGITS,
+    PatternBudget,
+    PatternInvalid,
+    PatternTimeout,
+    compile_pattern,
+)
 
 MAX_DATA_TABLES = 3
 DATA_TABLE_IDLE_S = 1_800
@@ -43,14 +53,13 @@ MIN_SPLIT_COLUMNS = 2
 MAX_MERGE_COLUMNS = 5
 MIN_MERGE_COLUMNS = 2
 MAX_ONE_OF_VALUES = 200
-MAX_PATTERN_CHARS = 4_096
-PATTERN_TIMEOUT_S = 1.0
 MEAN_DECIMALS = Decimal("0.000001")
 MAX_NUMBER_EXPONENT = 100
-PHONE_MIN_DIGITS = 7
-PHONE_MAX_DIGITS = 15
 BLANK_LABEL = "(blank)"
+DERIVED_CACHE_ENTRIES = 8
 SOURCE_FORMATS = frozenset({"csv", "txt", "tsv", "tab", "xlsx", "xls", "json", "yaml", "yml"})
+# Delimited sources are read as text, so no cell can hold a nested JSON/YAML value.
+TEXT_SOURCE_FORMATS = frozenset({"csv", "txt", "tsv", "tab"})
 TARGET_FORMATS = ("csv", "tsv", "xlsx", "json", "yaml", "html", "sql")
 COLUMN_TYPES = ("text", "number", "date")
 
@@ -84,18 +93,6 @@ class TableExpired(LookupError):
     """The table id is unknown or the table was dropped (idle, evicted or app restarted)."""
 
     code = "table_expired"
-
-
-class PatternInvalid(DataTableInputError):
-    code = "pattern_invalid"
-
-    def __init__(self, position: int | None):
-        super().__init__("pattern_invalid")
-        self.position = position
-
-
-class PatternTimeout(DataTableInputError):
-    code = "pattern_timeout"
 
 
 class NotNumeric(DataTableInputError):
@@ -175,7 +172,8 @@ def load_table(content: bytes, source_ext: str, sheet_name: str | None = None, n
     if source_ext not in SOURCE_FORMATS:
         raise ConversionInputError()
     frame = FileConverterEngine.read_table(content, source_ext, sheet_name=sheet_name, null_token=null_token, infer_types=False)
-    frame = FileConverterEngine._serialize_nested_tabular_values(frame)
+    if source_ext not in TEXT_SOURCE_FORMATS:
+        frame = FileConverterEngine._serialize_nested_tabular_values(frame)
     if len(frame.columns) == 0:
         raise ConversionInputError()
     columns = _unique_names(list(frame.columns))
@@ -261,53 +259,11 @@ def _typed_key(kind: str) -> Callable:
 # ---------------------------------------------------------------- patterns
 
 
-class _PatternBudget:
-    """Compiles user patterns and spends one ``PATTERN_TIMEOUT_S`` budget across all rows."""
-
-    def __init__(self, timeout_s: float, clock: Callable[[], float] = time.monotonic):
-        self.timeout_s = timeout_s
-        self.clock = clock
-        self.deadline: float | None = None
-
-    def compile(self, pattern: str):
-        if not isinstance(pattern, str) or not pattern or len(pattern) > MAX_PATTERN_CHARS:
-            raise DataTableInputError("pattern")
-        try:
-            return regex.compile(pattern, regex.VERSION1)
-        except regex.error as error:
-            raise PatternInvalid(getattr(error, "pos", None)) from None
-        except (ValueError, OverflowError, RecursionError):
-            raise PatternInvalid(None) from None
-
-    def remaining(self) -> float:
-        now = self.clock()
-        if self.deadline is None:
-            self.deadline = now + self.timeout_s
-        left = self.deadline - now
-        if left <= 0:
-            raise PatternTimeout("pattern_timeout")
-        return left
-
-    def call(self, method, *args):
-        try:
-            return method(*args, timeout=self.remaining())
-        except TimeoutError:
-            raise PatternTimeout("pattern_timeout") from None
-
-
-DOLLAR_GROUP = regex.compile(r"\$(\d{1,2})|\$\$")
-
-
-def _expand_dollars(template: str, match) -> str:
-    def group(token):
-        if token.group(0) == "$$":
-            return "$"
-        index = int(token.group(1))
-        if index > len(match.groups()):
-            return token.group(0)
-        return match.group(index) or ""
-
-    return DOLLAR_GROUP.sub(group, template)
+def _compile(pattern: str):
+    """Compile a cell pattern (VERSION1 syntax); one ``PatternBudget`` per request runs it."""
+    if not isinstance(pattern, str) or not pattern or len(pattern) > MAX_PATTERN_CHARS:
+        raise DataTableInputError("pattern")
+    return compile_pattern(pattern, regex.VERSION1)
 
 
 # ---------------------------------------------------------------- conditions and rules
@@ -443,7 +399,7 @@ def _phone_like(text: str) -> bool:
     return bool(PHONE_SHAPE.fullmatch(text)) and PHONE_MIN_DIGITS <= digits <= PHONE_MAX_DIGITS
 
 
-def _rule_failures(frame: Table, rule: Rule, patterns: _PatternBudget) -> list[int]:
+def _rule_failures(frame: Table, rule: Rule, patterns: PatternBudget) -> list[int]:
     """Row positions (0-based, in ``frame``) that fail ``rule``. Blank cells only fail ``required``."""
     position = frame.index(rule.column)
     cells = [row[position] for row in frame.rows]
@@ -453,7 +409,7 @@ def _rule_failures(frame: Table, rule: Rule, patterns: _PatternBudget) -> list[i
         counts = Counter(value.strip() for value in cells if not is_blank(value))
         return [i for i, value in enumerate(cells) if not is_blank(value) and counts[value.strip()] > 1]
     if rule.kind == "pattern":
-        compiled = patterns.compile(rule.pattern)
+        compiled = _compile(rule.pattern)
         return [i for i, value in enumerate(cells) if not is_blank(value) and patterns.call(compiled.fullmatch, value.strip()) is None]
 
     def bounded(typed, low, high):
@@ -739,7 +695,7 @@ def _keep(frame: Table, keep: Sequence[int]) -> Table:
     return Table(frame.columns, [frame.rows[i] for i in keep], [frame.row_ids[i] for i in keep])
 
 
-def _apply_one(frame: Table, step: Step, patterns: _PatternBudget) -> tuple[Table, int, int]:
+def _apply_one(frame: Table, step: Step, patterns: PatternBudget) -> tuple[Table, int, int]:
     if isinstance(step, Trim):
         positions = range(len(frame.columns)) if step.columns == "all" else [frame.index(c) for c in step.columns]
         targets = set(positions)
@@ -771,8 +727,8 @@ def _apply_one(frame: Table, step: Step, patterns: _PatternBudget) -> tuple[Tabl
         return (*_map_column(frame, step.column, lambda _value: next(iterator)), 0)
     if isinstance(step, Replace):
         if step.pattern:
-            compiled = patterns.compile(step.find)
-            change = lambda v: patterns.call(compiled.sub, lambda m: _expand_dollars(step.replace, m), v) if isinstance(v, str) else v  # noqa: E731
+            compiled = _compile(step.find)
+            change = lambda v: patterns.sub(compiled, step.replace, v) if isinstance(v, str) else v  # noqa: E731
         else:
             change = lambda v: v.replace(step.find, step.replace) if isinstance(v, str) else v  # noqa: E731
         return (*_map_column(frame, step.column, change), 0)
@@ -811,7 +767,7 @@ def apply_steps(source: Table, steps: Sequence[Step], pattern_timeout_s: float |
     """Replay ``steps`` on a copy of ``source``; return the table, changed rows and failures per step."""
     if len(steps) > MAX_STEPS:
         raise DataTableInputError("steps")
-    patterns = _PatternBudget(PATTERN_TIMEOUT_S if pattern_timeout_s is None else pattern_timeout_s)
+    patterns = PatternBudget(PATTERN_TIMEOUT_S if pattern_timeout_s is None else pattern_timeout_s)
     frame, counts, failures = source, [], []
     for step in steps:
         frame, changed, failed = _apply_one(frame, step, patterns)
@@ -825,6 +781,58 @@ def steps_key(steps: Sequence[Step]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+class Derived:
+    """A table after the client's steps, plus whole-table results kept for later requests.
+
+    The store keeps one per table, keyed by the steps, so a new step list starts afresh. Column
+    stats, blank and duplicate marks, rule failures and filtered or sorted views are computed on
+    first use and reused, so scrolling a view only slices.
+    """
+
+    def __init__(self, table: Table, counts: list[int], failures: list[int]):
+        self.table = table
+        self.counts = counts
+        self.failures = failures
+        self._lock = threading.Lock()
+        self._memo: dict[str, OrderedDict] = {}
+
+    def _remember(self, kind: str, key, compute: Callable):
+        with self._lock:
+            entries = self._memo.setdefault(kind, OrderedDict())
+            if key in entries:
+                entries.move_to_end(key)
+                return entries[key]
+        value = compute()
+        with self._lock:
+            entries[key] = value
+            while len(entries) > DERIVED_CACHE_ENTRIES:
+                entries.popitem(last=False)
+        return value
+
+    def column_stats(self) -> list[dict]:
+        return self._remember("stats", None, lambda: _column_stats(self.table))
+
+    def blanks(self) -> set[int]:
+        rows = self.table.rows
+        return self._remember("blanks", None, lambda: {i for i, row in enumerate(rows) if any(is_blank(value) for value in row)})
+
+    def duplicates(self, keys: Sequence[str] | None) -> set[int]:
+        return self._remember("duplicates", tuple(keys) if keys else None, lambda: set(_dedupe_positions(self.table, keys)))
+
+    def rule_failures(self, rules: Sequence[Rule]) -> tuple[list[int], set[int]]:
+        if len(rules) > MAX_RULES:
+            raise DataTableInputError("rules")
+        return self._remember("rules", tuple(rules), lambda: _check_rules(self.table, rules, PatternBudget(PATTERN_TIMEOUT_S)))
+
+    def shown(self, key, compute: Callable[[], Table]) -> Table:
+        return self._remember("views", key, compute)
+
+
+def derive(source: Table, steps: Sequence[Step], pattern_timeout_s: float | None = None) -> Derived:
+    """``apply_steps`` wrapped for the derived results (the store caches one per steps)."""
+    return Derived(*apply_steps(source, steps, pattern_timeout_s))
+
+
 # ---------------------------------------------------------------- store
 
 
@@ -833,7 +841,7 @@ class StoredTable:
     name: str
     table: Table
     last_used: float
-    cache: tuple[str, tuple] | None = None
+    cache: tuple[str, Derived] | None = None
 
 
 class TableStore:
@@ -876,16 +884,17 @@ class TableStore:
             self._tables.move_to_end(table_id)
             return stored
 
-    def derived(self, table_id: str, steps: Sequence[Step]) -> tuple[Table, list[int], list[int]]:
+    def derived(self, table_id: str, steps: Sequence[Step]) -> tuple[StoredTable, Derived]:
+        """The stored table and its ``Derived`` for ``steps`` (reused while the steps are unchanged)."""
         stored = self.get(table_id)
         key = steps_key(steps)
         cached = stored.cache
         if cached is not None and cached[0] == key:
-            return cached[1]
-        result = apply_steps(stored.table, steps)
+            return stored, cached[1]
+        result = derive(stored.table, steps)
         with self._lock:
             stored.cache = (key, result)
-        return result
+        return stored, result
 
     def delete(self, table_id: str) -> None:
         with self._lock:
@@ -899,13 +908,6 @@ class TableStore:
 # ---------------------------------------------------------------- derived results
 
 
-Applied = tuple[Table, list[int], list[int]]
-
-
-def _applied(source: Table, steps: Sequence[Step], applied: Applied | None) -> Applied:
-    return applied if applied is not None else apply_steps(source, steps)
-
-
 def _column_stats(frame: Table) -> list[dict]:
     stats = []
     for position, name in enumerate(frame.columns):
@@ -915,7 +917,7 @@ def _column_stats(frame: Table) -> list[dict]:
     return stats
 
 
-def _check_rules(frame: Table, rules: Sequence[Rule], patterns: _PatternBudget) -> tuple[list[int], set[int]]:
+def _check_rules(frame: Table, rules: Sequence[Rule], patterns: PatternBudget) -> tuple[list[int], set[int]]:
     if len(rules) > MAX_RULES:
         raise DataTableInputError("rules")
     per_rule, failing = [], set()
@@ -927,8 +929,7 @@ def _check_rules(frame: Table, rules: Sequence[Rule], patterns: _PatternBudget) 
 
 
 def view(
-    source: Table,
-    steps: Sequence[Step],
+    applied: Derived,
     *,
     filter: Sequence[Condition] | None = None,
     sort: tuple[str, str] | None = None,
@@ -937,33 +938,34 @@ def view(
     rules: Sequence[Rule] | None = None,
     offset: int = 0,
     limit: int = MAX_VIEW_LIMIT,
-    applied: Applied | None = None,
 ) -> dict:
     if not isinstance(offset, int) or offset < 0 or not isinstance(limit, int) or not 1 <= limit <= MAX_VIEW_LIMIT:
         raise DataTableInputError("page")
     if highlight not in ("none", "duplicates", "blanks", "rule_failures") or (highlight == "rule_failures" and not rules):
         raise DataTableInputError("highlight")
-    frame, counts, failures = _applied(source, steps, applied)
-    duplicates = set(_dedupe_positions(frame, duplicate_keys))
-    blanks = {i for i, row in enumerate(frame.rows) if any(is_blank(value) for value in row)}
-    rule_failing = None
-    if rules:
-        _, rule_failing = _check_rules(frame, rules, _PatternBudget(PATTERN_TIMEOUT_S))
+    frame = applied.table
+    duplicates = applied.duplicates(duplicate_keys)
+    blanks = applied.blanks()
+    rule_failing = applied.rule_failures(rules)[1] if rules else None
     marked = {"duplicates": duplicates, "blanks": blanks, "rule_failures": rule_failing}.get(highlight)
-    shown = _keep(frame, sorted(marked)) if marked is not None else frame
-    shown = filter_rows(shown, filter)
-    if sort is not None:
-        shown = sort_rows(shown, sort[0], sort[1])
+
+    def shown_rows() -> Table:
+        shown = _keep(frame, sorted(marked)) if marked is not None else frame
+        shown = filter_rows(shown, filter)
+        return sort_rows(shown, sort[0], sort[1]) if sort is not None else shown
+
+    view_key = (highlight, tuple(duplicate_keys or ()), tuple(rules or ()), tuple(filter or ()), sort)
+    shown = applied.shown(view_key, shown_rows)
     page = slice(offset, offset + limit)
     return {
-        "columns": _column_stats(frame),
+        "columns": applied.column_stats(),
         "rows": [list(row) for row in shown.rows[page]],
         "row_numbers": shown.row_ids[page],
         "total_rows": len(frame.rows),
         "matching_rows": len(shown.rows),
         "offset": offset,
-        "step_counts": counts,
-        "step_failures": failures,
+        "step_counts": applied.counts,
+        "step_failures": applied.failures,
         "marks": {"duplicates": len(duplicates), "blanks": len(blanks), "rule_failures": None if rule_failing is None else len(rule_failing)},
     }
 
@@ -972,10 +974,10 @@ def _number_text(number: Decimal) -> str:
     return canonical_number(number.quantize(MEAN_DECIMALS, rounding=ROUND_HALF_UP))
 
 
-def profile(source: Table, steps: Sequence[Step], applied: Applied | None = None) -> dict:
-    frame = _applied(source, steps, applied)[0]
+def profile(applied: Derived) -> dict:
+    frame = applied.table
     columns = []
-    for stats, position in zip(_column_stats(frame), range(len(frame.columns))):
+    for stats, position in zip(applied.column_stats(), range(len(frame.columns))):
         populated = [row[position].strip() for row in frame.rows if not is_blank(row[position])]
         key = _typed_key(stats["type"])
         entry = dict(stats)
@@ -993,11 +995,11 @@ def profile(source: Table, steps: Sequence[Step], applied: Applied | None = None
     return {"columns": columns}
 
 
-def rule_check(source: Table, steps: Sequence[Step], rules: Sequence[Rule], applied: Applied | None = None) -> dict:
+def rule_check(applied: Derived, rules: Sequence[Rule]) -> dict:
     if not rules:
         raise DataTableInputError("rules")
-    frame = _applied(source, steps, applied)[0]
-    per_rule, failing = _check_rules(frame, rules, _PatternBudget(PATTERN_TIMEOUT_S))
+    frame = applied.table
+    per_rule, failing = applied.rule_failures(rules)
     ordered = sorted(failing)
     return {
         "rules": [{"index": index, "failing": count} for index, count in enumerate(per_rule)],
@@ -1007,19 +1009,17 @@ def rule_check(source: Table, steps: Sequence[Step], rules: Sequence[Rule], appl
 
 
 def chart(
-    source: Table,
-    steps: Sequence[Step],
+    applied: Derived,
     *,
     kind: str,
     group_by: str,
     agg: str,
     column: str | None = None,
     filter: Sequence[Condition] | None = None,
-    applied: Applied | None = None,
 ) -> dict:
     if kind not in ("bar", "line") or agg not in ("sum", "count", "mean") or (agg != "count" and not column):
         raise DataTableInputError("chart")
-    frame = filter_rows(_applied(source, steps, applied)[0], filter)
+    frame = filter_rows(applied.table, filter)
     group_position = frame.index(group_by)
     value_position = frame.index(column) if agg != "count" else None
     groups: dict[str, list[Decimal]] = {}
@@ -1062,22 +1062,21 @@ def to_dataframe(frame: Table):
 
 
 def export(
-    source: Table,
-    steps: Sequence[Step],
+    applied: Derived,
     *,
     target_format: str,
     filter: Sequence[Condition] | None = None,
     sort: tuple[str, str] | None = None,
     null_token: str | None = None,
-    applied: Applied | None = None,
 ) -> tuple[bytes, str, str]:
     target = (target_format or "").lower()
     if target not in TARGET_FORMATS:
         raise ConversionInputError()
-    frame = filter_rows(_applied(source, steps, applied)[0], filter)
+    frame = filter_rows(applied.table, filter)
     if sort is not None:
         frame = sort_rows(frame, sort[0], sort[1])
-    content, mime = FileConverterEngine.write_table(to_dataframe(frame), target, null_token=null_token)
+    # Every cell is text or None (see ``load_table``), so no nested value needs serialising.
+    content, mime = FileConverterEngine.write_table(to_dataframe(frame), target, null_token=null_token, all_text=True)
     return content, mime, target
 
 

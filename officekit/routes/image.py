@@ -15,10 +15,8 @@ import os
 import re
 from typing import Annotated, Literal, Optional, Union
 
-from fastapi import APIRouter, Body, File, Form, Request, UploadFile
-from fastapi.exceptions import RequestValidationError
+from fastapi import APIRouter, Body, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
-from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from officekit.engines.engine_conversion_errors import ConversionInputError
@@ -41,6 +39,7 @@ from officekit.engines.engine_image_tools import (
     RenditionOp,
 )
 from officekit.engines.engine_uploads import UploadTooLargeError, read_bounded_upload
+from officekit.routes.coded_errors import coded_route
 from officekit.routes.common import MAX_API_UPLOAD_BYTES, MAX_MULTIPART_OVERHEAD_BYTES
 
 MIB = 1024 * 1024
@@ -87,20 +86,9 @@ def _binary(media_types: tuple[str, ...], headers: tuple[tuple[str, str], ...] =
     }}
 
 
-class _CodedValidationRoute(APIRoute):
-    """Framework 422s on these routes carry the stable code too. Other routes are unchanged."""
-
-    def get_route_handler(self):
-        handler = super().get_route_handler()
-
-        async def coded_handler(request: Request):
-            try:
-                return await handler(request)
-            except RequestValidationError:
-                # The detail is fixed and the rejected input is never echoed (see app.py validation handler).
-                return _error_response(422, VALIDATION_DETAIL, "INVALID_OPTIONS")
-
-        return coded_handler
+# Framework 422s on these routes carry the stable code too. The detail is fixed and the rejected
+# input is never echoed (see app.py validation handler).
+_CodedValidationRoute = coded_route({}, invalid={"detail": VALIDATION_DETAIL, "code": "INVALID_OPTIONS"})
 
 
 router = APIRouter(route_class=_CodedValidationRoute)

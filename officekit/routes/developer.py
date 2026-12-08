@@ -8,15 +8,14 @@ per route, and neither DTO nor engine detail is echoed (P-013).
 from typing import Annotated, Literal
 
 from fastapi import APIRouter
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from officekit.engines import engine_developer, engine_markdown, engine_text_tools
 from officekit.engines.engine_developer import DeveloperInputError
 from officekit.engines.engine_markdown import MarkdownInputError
-from officekit.engines.engine_text_tools import PatternInvalid, PatternTimeout, TextToolInputError
+from officekit.engines.engine_patterns import PATTERN_INVALID_MESSAGE, PATTERN_TIMEOUT_MESSAGE, PatternInvalid, PatternTimeout
+from officekit.engines.engine_text_tools import TextToolInputError
+from officekit.routes.coded_errors import INVALID, coded_error, coded_route
 
 # Pre-filter by code points. The engine enforces the contract limit of 1,048,576
 # UTF-8 bytes (`DevToolsEngine._text_bytes`); any text over this many code points is
@@ -53,39 +52,36 @@ MARKDOWN_TOC_PATH = "/api/developer/markdown-tocs"
 MAX_MARKDOWN_CHARS = engine_markdown.MAX_MARKDOWN_BYTES
 MAX_TITLE_CHARS = 200
 
-TEXT_TOOL_ERROR = "Text input is invalid or exceeds supported limits."
-PATTERN_ERROR = "The pattern is not valid."
-PATTERN_TIMEOUT_ERROR = "The pattern took too long. Simplify it and try again."
+TEXT_TOOL_ERROR = TextToolInputError.public_message
+PATTERN_ERROR = PATTERN_INVALID_MESSAGE
+PATTERN_TIMEOUT_ERROR = PATTERN_TIMEOUT_MESSAGE
 TEXT_TOOL_CODE = "text_invalid"
 MARKDOWN_ERROR = engine_markdown.MarkdownInputError.public_message
 MARKDOWN_CODE = "markdown_invalid"
+TEXT_INPUT_ERROR = "Text input is invalid or exceeds supported limits."
 
-FIXED_MESSAGES = {
-    JSON_DIFF_PATH: "JSON comparison input is invalid or exceeds supported limits.",
-    TEXT_DIFF_PATH: "Text comparison input is invalid, too different, or exceeds supported limits.",
-    TEXT_CASE_PATH: "Text input is invalid or exceeds supported limits.",
-    TEXT_ANALYSIS_PATH: "Text input is invalid or exceeds supported limits.",
-    TIMESTAMP_PATH: "Timestamp input is invalid, ambiguous or out of range.",
-    UUIDS_PATH: "UUID request is invalid or exceeds the batch limit.",
-    QR_PATH: "QR payload is empty, invalid or too long for this error-correction level.",
-    TEXT_TRANSFORM_PATH: TEXT_TOOL_ERROR,
-    LINE_OPERATIONS_PATH: TEXT_TOOL_ERROR,
-    TEXT_REPLACE_PATH: TEXT_TOOL_ERROR,
-    TEXT_EXTRACT_PATH: TEXT_TOOL_ERROR,
-    MARKDOWN_RENDER_PATH: MARKDOWN_ERROR,
-    MARKDOWN_CONVERT_PATH: MARKDOWN_ERROR,
-    MARKDOWN_TOC_PATH: MARKDOWN_ERROR,
-}
 
-# Routes added from tools batch 1 also return a stable ``code`` with the fixed message.
-FIXED_CODES = {
-    TEXT_TRANSFORM_PATH: TEXT_TOOL_CODE,
-    LINE_OPERATIONS_PATH: TEXT_TOOL_CODE,
-    TEXT_REPLACE_PATH: TEXT_TOOL_CODE,
-    TEXT_EXTRACT_PATH: TEXT_TOOL_CODE,
-    MARKDOWN_RENDER_PATH: MARKDOWN_CODE,
-    MARKDOWN_CONVERT_PATH: MARKDOWN_CODE,
-    MARKDOWN_TOC_PATH: MARKDOWN_CODE,
+def _fixed(detail: str, code: str | None = None) -> dict:
+    return {"detail": detail, "code": code}
+
+
+# One fixed 422 per POST path. Routes added from tools batch 1 also carry a stable ``code``;
+# the older ones answer ``{"detail"}`` alone.
+FIXED_ERRORS = {
+    JSON_DIFF_PATH: _fixed("JSON comparison input is invalid or exceeds supported limits."),
+    TEXT_DIFF_PATH: _fixed("Text comparison input is invalid, too different, or exceeds supported limits."),
+    TEXT_CASE_PATH: _fixed(TEXT_INPUT_ERROR),
+    TEXT_ANALYSIS_PATH: _fixed(TEXT_INPUT_ERROR),
+    TIMESTAMP_PATH: _fixed("Timestamp input is invalid, ambiguous or out of range."),
+    UUIDS_PATH: _fixed("UUID request is invalid or exceeds the batch limit."),
+    QR_PATH: _fixed("QR payload is empty, invalid or too long for this error-correction level."),
+    TEXT_TRANSFORM_PATH: _fixed(TEXT_TOOL_ERROR, TEXT_TOOL_CODE),
+    LINE_OPERATIONS_PATH: _fixed(TEXT_TOOL_ERROR, TEXT_TOOL_CODE),
+    TEXT_REPLACE_PATH: _fixed(TEXT_TOOL_ERROR, TEXT_TOOL_CODE),
+    TEXT_EXTRACT_PATH: _fixed(TEXT_TOOL_ERROR, TEXT_TOOL_CODE),
+    MARKDOWN_RENDER_PATH: _fixed(MARKDOWN_ERROR, MARKDOWN_CODE),
+    MARKDOWN_CONVERT_PATH: _fixed(MARKDOWN_ERROR, MARKDOWN_CODE),
+    MARKDOWN_TOC_PATH: _fixed(MARKDOWN_ERROR, MARKDOWN_CODE),
 }
 
 BODY_LIMITS = {
@@ -109,29 +105,17 @@ BODY_LIMITS = {
 EXPOSE_HEADERS = ()
 
 
-class _FixedMessageRoute(APIRoute):
-    """Replace validation and engine-input failures with this route's fixed 422 message."""
-
-    def get_route_handler(self):
-        handler = super().get_route_handler()
-        message = FIXED_MESSAGES.get(self.path)
-        if message is None:
-            return handler
-        content = {"detail": message}
-        if self.path in FIXED_CODES:
-            content["code"] = FIXED_CODES[self.path]
-
-        async def fixed_message_handler(request):
-            try:
-                return await handler(request)
-            except (RequestValidationError, DeveloperInputError, TextToolInputError, MarkdownInputError):
-                return JSONResponse(status_code=422, content=content)
-            except PatternInvalid as error:
-                return JSONResponse(status_code=422, content={"detail": PATTERN_ERROR, "code": "pattern_invalid", "position": error.position})
-            except PatternTimeout:
-                return JSONResponse(status_code=422, content={"detail": PATTERN_TIMEOUT_ERROR, "code": "pattern_timeout"})
-
-        return fixed_message_handler
+# Validation and engine-input failures answer with the route's fixed 422 from ``FIXED_ERRORS``.
+_FixedMessageRoute = coded_route(
+    {
+        DeveloperInputError: INVALID,
+        TextToolInputError: INVALID,
+        MarkdownInputError: INVALID,
+        PatternInvalid: lambda error: coded_error(422, PATTERN_ERROR, "pattern_invalid", position=error.position),
+        PatternTimeout: (422, PATTERN_TIMEOUT_ERROR, "pattern_timeout"),
+    },
+    invalid_by_path=FIXED_ERRORS,
+)
 
 
 class _StrictModel(BaseModel):

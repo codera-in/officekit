@@ -10,9 +10,7 @@ import os
 from typing import Literal
 
 from fastapi import APIRouter, File, Form, UploadFile
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -21,6 +19,7 @@ from officekit.engines import engine_document_pdf
 from officekit.engines.engine_document_pdf import DocumentOptions, DocumentPdfError
 from officekit.engines.engine_file_responses import content_disposition_attachment
 from officekit.engines.engine_uploads import UploadTooLargeError, read_bounded_upload
+from officekit.routes.coded_errors import coded_error, coded_route
 from officekit.routes.common import MAX_MULTIPART_OVERHEAD_BYTES, MAX_OPTIONS_BYTES, parse_options
 
 DOCUMENT_PDF_PATH = "/api/pdf/document-pdfs"
@@ -50,7 +49,7 @@ _PART_TOO_LARGE_MARKER = "maximum size"
 
 
 def _refusal(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"detail": message, "code": code})
+    return coded_error(status, message, code)
 
 
 def _invalid() -> JSONResponse:
@@ -63,30 +62,22 @@ class _Refused(Exception):
         self.response = _refusal(status, code, message)
 
 
-class _DocumentRoute(APIRoute):
-    """Fixed messages and codes for every refusal on these routes."""
+def _multipart_refusal(error: HTTPException) -> JSONResponse | None:
+    # Starlette refuses a multipart text field over 1 MiB before the handler runs.
+    if error.status_code == 400 and _PART_TOO_LARGE_MARKER in str(error.detail):
+        return _refusal(413, TOO_LARGE_CODE, TOO_LARGE_MESSAGE)
+    return _invalid() if error.status_code == 400 else None
 
-    def get_route_handler(self):
-        handler = super().get_route_handler()
 
-        async def document_handler(request):
-            try:
-                return await handler(request)
-            except _Refused as refused:
-                return refused.response
-            except DocumentPdfError as error:
-                return _refusal(422, error.code, error.message)
-            except RequestValidationError:
-                return _invalid()
-            except HTTPException as error:
-                # Starlette refuses a multipart text field over 1 MiB before the handler runs.
-                if error.status_code == 400 and _PART_TOO_LARGE_MARKER in str(error.detail):
-                    return _refusal(413, TOO_LARGE_CODE, TOO_LARGE_MESSAGE)
-                if error.status_code == 400:
-                    return _invalid()
-                raise
-
-        return document_handler
+# Fixed messages and codes for every refusal on these routes.
+_DocumentRoute = coded_route(
+    {
+        _Refused: lambda refused: refused.response,
+        DocumentPdfError: lambda error: _refusal(422, error.code, error.message),
+        HTTPException: _multipart_refusal,
+    },
+    invalid={"detail": engine_document_pdf.MESSAGES[INVALID_CODE], "code": INVALID_CODE},
+)
 
 
 class DocumentPdfOptions(BaseModel):

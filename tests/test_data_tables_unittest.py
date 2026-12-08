@@ -56,6 +56,19 @@ class LoadTests(unittest.TestCase):
         tsv = table("a\tb\n01\tx\n", "tsv")
         self.assertEqual(tsv.rows, [("01", "x")])
 
+    def test_text_sources_skip_the_nested_value_pass_and_keep_cell_text(self):
+        from unittest import mock
+
+        serialize = dt.FileConverterEngine._serialize_nested_tabular_values
+        with mock.patch.object(dt.FileConverterEngine, "_serialize_nested_tabular_values", side_effect=serialize) as spy:
+            loaded = table('a,b\n"[1, 2]","{""k"": 1}"\n')
+            self.assertEqual(spy.call_count, 0)
+            dt.export(dt.derive(loaded, []), target_format="csv")
+            self.assertEqual(spy.call_count, 0)
+            table(json.dumps([{"a": [1]}]), "json")
+            self.assertEqual(spy.call_count, 1)
+        self.assertEqual(loaded.rows, [("[1, 2]", '{"k": 1}')])
+
     def test_null_token_is_decoded_on_upload(self):
         loaded = dt.load_table(b"a,b\nNULL,x\n", "csv", null_token="NULL")
         self.assertEqual(loaded.rows, [(None, "x")])
@@ -130,11 +143,35 @@ class StoreTests(unittest.TestCase):
         store = dt.TableStore(clock=FakeClock())
         table_id = store.add("x", table())
         steps = [dt.step_from_mapping({"op": "trim", "columns": "all"})]
-        first = store.derived(table_id, steps)
-        second = store.derived(table_id, steps)
+        stored, first = store.derived(table_id, steps)
+        self.assertIs(stored, store.get(table_id))
+        second = store.derived(table_id, steps)[1]
         self.assertIs(first, second)
-        third = store.derived(table_id, [])
+        third = store.derived(table_id, [])[1]
         self.assertIsNot(first, third)
+
+    def test_whole_table_results_are_cached_until_the_steps_change(self):
+        store = dt.TableStore(clock=FakeClock())
+        table_id = store.add("x", table())
+        steps = [dt.step_from_mapping({"op": "trim", "columns": "all"})]
+        applied = store.derived(table_id, steps)[1]
+        rules = [dt.rule_from_mapping({"column": "city", "kind": "required"})]
+        self.assertIs(applied.column_stats(), applied.column_stats())
+        self.assertIs(applied.blanks(), applied.blanks())
+        self.assertIs(applied.duplicates(["city"]), applied.duplicates(["city"]))
+        self.assertIsNot(applied.duplicates(["city"]), applied.duplicates(None))
+        self.assertIs(applied.rule_failures(rules), applied.rule_failures(rules))
+        first_page = dt.view(applied, sort=("id", "desc"), offset=0, limit=2)
+        second_page = dt.view(applied, sort=("id", "desc"), offset=2, limit=2)
+        self.assertEqual(first_page["row_numbers"] + second_page["row_numbers"], [3, 2, 1, 4])
+        self.assertIsNot(store.derived(table_id, [])[1].column_stats(), applied.column_stats())
+
+    def test_derived_caches_stay_bounded(self):
+        applied = dt.derive(table(), [])
+        for column in ("id", "name", "city", "amount", "joined") * 3:
+            for other in ("id", "name"):
+                applied.duplicates([column, other])
+        self.assertLessEqual(len(applied._memo["duplicates"]), dt.DERIVED_CACHE_ENTRIES)
 
 
 class StepTests(unittest.TestCase):
@@ -302,7 +339,7 @@ class StepTests(unittest.TestCase):
         with self.assertRaises(dt.ColumnInvalid):
             run([{"op": "delete", "column": "a"}], table("a\n1\n"))
         with self.assertRaises(dt.DataTableInputError):
-            dt.view(table(), [], highlight="sparkles")
+            dt.view(dt.derive(table(), []), highlight="sparkles")
         self.assertIsNone(dt.as_date("05/02/2024", "ymd"))
         with self.assertRaises(ConversionInputError):
             dt.load_table(b"[]", "json")
@@ -310,7 +347,7 @@ class StepTests(unittest.TestCase):
             dt.apply_steps(table(), [dt.step_from_mapping({"op": "replace", "column": "city", "find": "x" * (dt.MAX_PATTERN_CHARS + 1), "replace": "", "pattern": True})])
 
     def test_chart_skips_blank_values(self):
-        result = dt.chart(table("g,v\na,1\na,\n"), [], kind="bar", group_by="g", agg="mean", column="v")
+        result = dt.chart(dt.derive(table("g,v\na,1\na,\n"), []), kind="bar", group_by="g", agg="mean", column="v")
         self.assertEqual(result["series"], [{"label": "a", "value": 1.0}])
 
     def test_step_limits_and_unknown_ops(self):
@@ -354,7 +391,7 @@ class FilterAndSortTests(unittest.TestCase):
 
 class ViewTests(unittest.TestCase):
     def test_view_paginates_after_filter_and_sort_and_reports_counts(self):
-        result = dt.view(table(), [dt.step_from_mapping({"op": "trim", "columns": "all"})], filter=[dt.condition_from_mapping({"column": "city", "op": "not_blank"})], sort=("id", "desc"), offset=1, limit=1)
+        result = dt.view(dt.derive(table(), [dt.step_from_mapping({"op": "trim", "columns": "all"})]), filter=[dt.condition_from_mapping({"column": "city", "op": "not_blank"})], sort=("id", "desc"), offset=1, limit=1)
         self.assertEqual(result["total_rows"], 4)
         self.assertEqual(result["matching_rows"], 3)
         self.assertEqual(result["row_numbers"], [1])
@@ -366,31 +403,31 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(result["marks"], {"duplicates": 1, "blanks": 2, "rule_failures": None})
 
     def test_highlight_duplicates_shows_rows_a_dedupe_would_remove(self):
-        result = dt.view(table(), [], highlight="duplicates", limit=500)
+        result = dt.view(dt.derive(table(), []), highlight="duplicates", limit=500)
         self.assertEqual(result["row_numbers"], [4])
-        keyed = dt.view(table(), [], highlight="duplicates", duplicate_keys=["city"], limit=500)
+        keyed = dt.view(dt.derive(table(), []), highlight="duplicates", duplicate_keys=["city"], limit=500)
         self.assertEqual(keyed["row_numbers"], [4])
         self.assertEqual(keyed["marks"]["duplicates"], 1)
 
     def test_highlight_blanks_and_rule_failures(self):
-        self.assertEqual(dt.view(table(), [], highlight="blanks")["row_numbers"], [2, 3])
+        self.assertEqual(dt.view(dt.derive(table(), []), highlight="blanks")["row_numbers"], [2, 3])
         rules = [dt.rule_from_mapping({"column": "amount", "kind": "number_range", "min": 0, "max": 15})]
-        result = dt.view(table(), [], highlight="rule_failures", rules=rules)
+        result = dt.view(dt.derive(table(), []), highlight="rule_failures", rules=rules)
         self.assertEqual(result["row_numbers"], [2, 3])
         self.assertEqual(result["marks"]["rule_failures"], 2)
 
     def test_view_limit_bounds(self):
         with self.assertRaises(dt.DataTableInputError):
-            dt.view(table(), [], limit=dt.MAX_VIEW_LIMIT + 1)
+            dt.view(dt.derive(table(), []), limit=dt.MAX_VIEW_LIMIT + 1)
         with self.assertRaises(dt.DataTableInputError):
-            dt.view(table(), [], offset=-1)
+            dt.view(dt.derive(table(), []), offset=-1)
         with self.assertRaises(dt.DataTableInputError):
-            dt.view(table(), [], duplicate_keys=["nope"])
+            dt.view(dt.derive(table(), []), duplicate_keys=["nope"])
 
 
 class ProfileTests(unittest.TestCase):
     def test_profile_reports_typed_min_max_mean_and_top(self):
-        result = dt.profile(table("n,t,d\n10,b,2024-02-01\n9,a,2024-01-01\n,a,\n"), [])
+        result = dt.profile(dt.derive(table("n,t,d\n10,b,2024-02-01\n9,a,2024-01-01\n,a,\n"), []))
         number, text, date = result["columns"]
         self.assertEqual(number, {"name": "n", "type": "number", "blank": 1, "distinct": 2, "min": "9", "max": "10", "mean": "9.5", "top": "10", "top_count": 1})
         self.assertEqual(text["min"], "a")
@@ -401,7 +438,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual((date["min"], date["max"]), ("2024-01-01", "2024-02-01"))
 
     def test_profile_of_an_empty_column(self):
-        result = dt.profile(table("a,b\n,1\n"), [])
+        result = dt.profile(dt.derive(table("a,b\n,1\n"), []))
         self.assertEqual(result["columns"][0], {"name": "a", "type": "text", "blank": 1, "distinct": 0, "min": None, "max": None, "top": None, "top_count": 0})
 
 
@@ -412,7 +449,7 @@ def column_table(values):
 
 class RuleTests(unittest.TestCase):
     def check(self, rule, values):
-        return dt.rule_check(column_table(values), [], [dt.rule_from_mapping(rule)])
+        return dt.rule_check(dt.derive(column_table(values), []), [dt.rule_from_mapping(rule)])
 
     def test_each_rule_kind(self):
         cases = [
@@ -436,13 +473,13 @@ class RuleTests(unittest.TestCase):
 
     def test_failing_rows_are_capped_and_rules_are_bounded(self):
         source = column_table(["" if i % 2 else "x" for i in range(2_400)])
-        result = dt.rule_check(source, [], [dt.rule_from_mapping({"column": "v", "kind": "required"})])
+        result = dt.rule_check(dt.derive(source, []), [dt.rule_from_mapping({"column": "v", "kind": "required"})])
         self.assertEqual(result["total_failing"], 1_200)
         self.assertEqual(len(result["failing_rows"]), dt.MAX_FAILING_ROWS)
         with self.assertRaises(dt.DataTableInputError):
-            dt.rule_check(table(), [], [])
+            dt.rule_check(dt.derive(table(), []), [])
         with self.assertRaises(dt.DataTableInputError):
-            dt.rule_check(table(), [], [dt.rule_from_mapping({"column": "id", "kind": "required"})] * (dt.MAX_RULES + 1))
+            dt.rule_check(dt.derive(table(), []), [dt.rule_from_mapping({"column": "id", "kind": "required"})] * (dt.MAX_RULES + 1))
 
     def test_rule_option_validation(self):
         for bad in ({"column": "v", "kind": "pattern"}, {"column": "v", "kind": "one_of"}, {"column": "v", "kind": "number_range"}, {"column": "v", "kind": "date_range", "min": "soon"}, {"column": "v", "kind": "length", "min": 3, "max": 1}, {"column": "v", "kind": "magic"}):
@@ -457,56 +494,56 @@ class RuleTests(unittest.TestCase):
 class ChartTests(unittest.TestCase):
     def test_bar_chart_top_twelve_plus_other(self):
         rows = "g,v\n" + "\n".join(f"g{i:02d},{i}" for i in range(1, 16)) + "\n"
-        result = dt.chart(table(rows), [], kind="bar", group_by="g", agg="sum", column="v")
+        result = dt.chart(dt.derive(table(rows), []), kind="bar", group_by="g", agg="sum", column="v")
         self.assertEqual(len(result["series"]), dt.CHART_MAX_BARS)
         self.assertEqual(result["series"][0], {"label": "g15", "value": 15.0})
         self.assertEqual(result["other"], {"groups": 3, "value": 6.0})
 
     def test_count_mean_blank_groups_and_no_other(self):
         source = table("g,v\na,1\na,3\n,5\n")
-        self.assertEqual(dt.chart(source, [], kind="bar", group_by="g", agg="count")["series"], [{"label": "a", "value": 2.0}, {"label": "(blank)", "value": 1.0}])
-        result = dt.chart(source, [], kind="bar", group_by="g", agg="mean", column="v")
+        self.assertEqual(dt.chart(dt.derive(source, []), kind="bar", group_by="g", agg="count")["series"], [{"label": "a", "value": 2.0}, {"label": "(blank)", "value": 1.0}])
+        result = dt.chart(dt.derive(source, []), kind="bar", group_by="g", agg="mean", column="v")
         self.assertEqual(result["series"], [{"label": "(blank)", "value": 5.0}, {"label": "a", "value": 2.0}])
         self.assertIsNone(result["other"])
 
     def test_line_chart_orders_the_kept_groups_by_label(self):
         source = table("d,v\n2024-03-01,1\n2024-01-01,5\n2024-02-01,3\n")
-        labels = [p["label"] for p in dt.chart(source, [], kind="line", group_by="d", agg="sum", column="v")["series"]]
+        labels = [p["label"] for p in dt.chart(dt.derive(source, []), kind="line", group_by="d", agg="sum", column="v")["series"]]
         self.assertEqual(labels, ["2024-01-01", "2024-02-01", "2024-03-01"])
 
     def test_chart_uses_rows_after_steps_and_filter_and_rejects_text_values(self):
         source = table()
         steps = [dt.step_from_mapping({"op": "dedupe"})]
-        result = dt.chart(source, steps, kind="bar", group_by="city", agg="count", filter=[dt.condition_from_mapping({"column": "city", "op": "not_blank"})])
+        result = dt.chart(dt.derive(source, steps), kind="bar", group_by="city", agg="count", filter=[dt.condition_from_mapping({"column": "city", "op": "not_blank"})])
         self.assertEqual(result["series"], [{"label": "London", "value": 1.0}, {"label": "london", "value": 1.0}])
         with self.assertRaises(dt.NotNumeric):
-            dt.chart(source, [], kind="bar", group_by="city", agg="sum", column="amount")
+            dt.chart(dt.derive(source, []), kind="bar", group_by="city", agg="sum", column="amount")
         with self.assertRaises(dt.DataTableInputError):
-            dt.chart(source, [], kind="bar", group_by="city", agg="sum")
+            dt.chart(dt.derive(source, []), kind="bar", group_by="city", agg="sum")
 
 
 class ExportTests(unittest.TestCase):
     def test_export_applies_steps_filter_sort_and_formula_guard(self):
         source = table("id,f\n002,=SUM(A1)\n001,ok\n")
-        content, mime, ext = dt.export(source, [], sort=("id", "asc"), target_format="csv")
+        content, mime, ext = dt.export(dt.derive(source, []), sort=("id", "asc"), target_format="csv")
         self.assertEqual(mime, "text/csv")
         self.assertEqual(ext, "csv")
         self.assertEqual(content.decode(), "id,f\n001,ok\n002,'=SUM(A1)\n")
-        content, _, _ = dt.export(source, [], filter=[dt.condition_from_mapping({"column": "id", "op": "eq", "value": "001"})], target_format="json")
+        content, _, _ = dt.export(dt.derive(source, []), filter=[dt.condition_from_mapping({"column": "id", "op": "eq", "value": "001"})], target_format="json")
         self.assertEqual(json.loads(content), [{"id": "001", "f": "ok"}])
 
     def test_export_formats_and_null_token(self):
         source = dt.load_table(b"a,b\nNULL,x\n", "csv", null_token="NULL")
-        content, _, _ = dt.export(source, [], target_format="csv", null_token="NULL")
+        content, _, _ = dt.export(dt.derive(source, []), target_format="csv", null_token="NULL")
         self.assertEqual(content.decode(), "a,b\nNULL,x\n")
-        content, mime, ext = dt.export(table(), [], target_format="xlsx")
+        content, mime, ext = dt.export(dt.derive(table(), []), target_format="xlsx")
         self.assertEqual(ext, "xlsx")
         frame = pd.read_excel(io.BytesIO(content), dtype=str)
         self.assertEqual(frame.iloc[0, 0], "007")
         for target in ("tsv", "yaml", "html", "sql"):
-            self.assertTrue(dt.export(table(), [], target_format=target)[0])
+            self.assertTrue(dt.export(dt.derive(table(), []), target_format=target)[0])
         with self.assertRaises(ConversionInputError):
-            dt.export(table(), [], target_format="pdf")
+            dt.export(dt.derive(table(), []), target_format="pdf")
 
 
 if __name__ == "__main__":

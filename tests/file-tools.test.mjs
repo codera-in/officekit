@@ -11,6 +11,7 @@ import { loadToolCatalog } from '../scripts/tool-catalog.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const toolsSource = read('assets/officekit-file-tools.js');
+const resultsSource = read('assets/officekit-results.js');
 const sliceSource = read('assets/officekit-slice-files.js');
 const html = read('index.html');
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -24,6 +25,7 @@ function loadTools() {
   context.window = context;
   context.addEventListener = (type, fn) => listeners.push({ type, fn });
   vm.createContext(context);
+  vm.runInContext(resultsSource, context);
   vm.runInContext(toolsSource, context);
   return context.officekitFileTools;
 }
@@ -119,6 +121,9 @@ test('the compare CSV quotes cells and neutralises formulas', () => {
   assert.equal(lines[2], '"a, ""b"".txt",Only left,3,c,,');
   assert.equal(lines[3], "'@sum,Same,4,d,4,d");
   assert.equal(lines[4], '');
+  // The shared guard also catches names led by whitespace, format characters or control characters.
+  const guarded = fileTools.csv({ files: [' =1', '​+1', '\tx', '-'].map(name => ({ name, status: 'equal', left: null, right: null })) }).split('\r\n');
+  assert.deepEqual(guarded.slice(1, 5).map(line => line.split(',')[0]), ["' =1", "'​+1", "'\tx", '-']);
 });
 
 test('rename modes build the engine options and number templates clamp their values', () => {

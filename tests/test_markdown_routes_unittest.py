@@ -35,7 +35,7 @@ def markdown_refused(response):
 def test_markdown_routes_have_caps_messages_and_are_registered():
     for path in MARKDOWN_PATHS:
         assert developer.BODY_LIMITS[path] == 8 * 1024 * 1024
-        assert developer.FIXED_CODES[path] == "markdown_invalid"
+        assert developer.FIXED_ERRORS[path]["code"] == "markdown_invalid"
     limits = slice_body_limits()
     assert limits[document_pdfs.DOCUMENT_PDF_PATH] == limits[document_pdfs.DOCUMENT_PREVIEW_PATH] == 8 * 1024 * 1024
     assert document_pdfs.router in slice_routers()
