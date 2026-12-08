@@ -34,7 +34,9 @@ test('each live view and the Network page show at most 3 counted buttons, with C
 test('live views have no Run button and choose files from the work area, never the action bar', () => {
   for (const id of ['devlive-json-formatter-panel', 'devlive-url-codec-panel', 'devlive-jwt-inspector-panel', 'devlive-data-convert-panel']) {
     const source = panelSource(html, id);
-    assert.doesNotMatch(source, />\s*(Run|Format|Convert|Decode|Encode)\s*</, `${id} updates as you type`);
+    // A segmented mode toggle (the data converter's Convert | Clean & explore) is not a run button.
+    const withoutToggles = source.replace(/<button\b[^>]*aria-pressed=[^>]*>[^<]*<\/button>/g, '');
+    assert.doesNotMatch(withoutToggles, />\s*(Run|Format|Convert|Decode|Encode)\s*</, `${id} updates as you type`);
     const dock = source.slice(source.indexOf('<footer'));
     assert.doesNotMatch(dock, /Choose file|type="file"/, `${id} keeps file choice out of the bar`);
   }

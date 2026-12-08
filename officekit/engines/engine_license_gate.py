@@ -108,6 +108,15 @@ FREE_ROUTES = frozenset({
     ("POST", "/api/devtools/process"),
     ("POST", "/api/convert/data"),
     ("POST", "/api/convert/data/sheets"),
+    # Spreadsheet & Data Converter › Clean & explore (tools batch 1, TB-7): in-memory data tables.
+    ("POST", "/api/data-tables"),
+    ("GET", "/api/data-tables/{table_id}"),
+    ("DELETE", "/api/data-tables/{table_id}"),
+    ("POST", "/api/data-tables/{table_id}/views"),
+    ("POST", "/api/data-tables/{table_id}/profiles"),
+    ("POST", "/api/data-tables/{table_id}/rule-checks"),
+    ("POST", "/api/data-tables/{table_id}/charts"),
+    ("POST", "/api/data-tables/{table_id}/exports"),
     # Clipboard & Snippets Studio is catalogued under Developer & network but is a paid tool (owner
     # decision 2026-10-22): its /api/clipboard routes are in ROUTE_FEATURES, not here.
 })

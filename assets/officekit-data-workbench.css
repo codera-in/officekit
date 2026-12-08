@@ -1,0 +1,51 @@
+/* Spreadsheet & Data Converter › Clean & explore (tools batch 1, TB-7). Logic: officekit-data-workbench.js. */
+.ok-devlive.is-exploring .ok-devlive-split { grid-template-columns: minmax(0, 1fr); }
+.ok-devlive.is-exploring .ok-devlive-split > .ok-devlive-pane + .ok-devlive-pane { display: none; }
+.ok-devlive.is-exploring.has-table .ok-devlive-split { display: none; }
+.ok-dw { display: grid; gap: 8px; min-width: 0; }
+.ok-dw[hidden] { display: none; }
+.ok-dw-file { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--ok-muted); font-size: 12px; }
+.ok-dw-file b { color: var(--ok-text); font-size: 13px; }
+.ok-dw-file .ok-text-link { margin-left: auto; font-size: 12px; }
+.ok-dw-tabs { align-self: start; justify-self: start; }
+.ok-dw-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; font-size: 12px; color: var(--ok-muted); }
+.ok-dw-steps > b { color: var(--ok-text); }
+.ok-dw-step { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--ok-surface-raised); color: var(--ok-text); }
+.ok-dw-step small { color: var(--ok-muted); }
+.ok-dw-step small.is-bad { color: var(--ok-error); }
+.ok-dw .ok-row-action { min-height: 0; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ok-muted); font-size: 12px; line-height: 20px; cursor: pointer; }
+.ok-dw .ok-row-action:hover, .ok-dw .ok-row-action:focus-visible { background: var(--ok-accent-wash); color: var(--ok-accent); }
+.ok-dw-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ok-dw-filter { flex: 1 1 260px; min-width: 0; padding: 4px 8px; border: 1px solid var(--ok-control-line); border-radius: 7px; background: var(--ok-surface-raised); color: var(--ok-text); font: 12px/1.5 ui-monospace, Menlo, monospace; }
+.ok-dw-chips { padding: 2px; }
+.ok-app .ok-dw-chips button { min-height: 0; padding: 3px 10px; font-size: 12px; }
+.ok-dw-hint { margin: 0; color: var(--ok-muted); font-size: 12px; }
+.ok-dw-hint.is-bad { color: var(--ok-error); }
+.ok-dw-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--ok-text); }
+.ok-dw-line label { display: inline-flex; align-items: center; gap: 4px; }
+.ok-dw-form { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface-raised); font-size: 12px; }
+.ok-dw-form[hidden] { display: none; }
+.ok-dw-form h3 { margin: 0; color: var(--ok-text); font-size: 13px; }
+.ok-dw-form input[type="text"] { min-width: 0; padding: 3px 8px; border: 1px solid var(--ok-control-line); border-radius: 7px; background: var(--ok-surface); color: var(--ok-text); font-size: 12px; }
+.ok-dw-scroll { position: relative; height: 420px; overflow: auto; border: 1px solid var(--ok-line); border-radius: 12px; background: var(--ok-surface-raised); }
+.ok-dw-table { table-layout: auto; }
+.ok-dw-table tbody tr { height: 28px; }
+.ok-dw-table td { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.ok-dw-table td.is-blank { background: var(--ok-warning-wash, rgb(250 204 21 / .12)); }
+.ok-dw-table th { vertical-align: bottom; }
+.ok-dw-table th small { display: block; color: var(--ok-muted); font-weight: 500; }
+.ok-dw-table .ok-dw-rownum { color: var(--ok-muted); text-align: right; }
+.ok-dw-table tr.ok-dw-spacer td { padding: 0; border: 0; }
+.ok-dw-menu { position: absolute; z-index: 40; display: grid; min-width: 180px; padding: 4px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface-opaque, var(--ok-surface-raised)); box-shadow: 0 10px 30px rgb(0 0 0 / .18); }
+.ok-dw-menu[hidden] { display: none; }
+.ok-dw .ok-dw-menu .ok-row-action { padding: 5px 10px; color: var(--ok-text); text-align: left; line-height: 1.4; }
+.ok-dw-grid { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ok-dw-grid th, .ok-dw-grid td { padding: 4px 8px; border-bottom: 1px solid var(--ok-line); color: var(--ok-text); text-align: left; }
+.ok-dw-grid th { color: var(--ok-muted); font-weight: 650; }
+.ok-dw-grid td.is-bad { color: var(--ok-error); font-weight: 650; }
+.ok-dw-chart { width: 100%; max-width: 760px; height: auto; }
+.ok-dw-chart .ok-dw-bar { fill: var(--ok-accent); }
+.ok-dw-chart .ok-dw-line-path { fill: none; stroke: var(--ok-accent); stroke-width: 2; }
+.ok-dw-chart .ok-dw-dot { fill: var(--ok-accent); }
+.ok-dw-chart text { fill: var(--ok-muted); font: 11px var(--ok-font, sans-serif); }
+.ok-dw-chart .ok-dw-axis { stroke: var(--ok-line); }

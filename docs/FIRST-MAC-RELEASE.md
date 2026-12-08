@@ -155,6 +155,11 @@ Each pending-tools slice adds rows only under its own heading. The rows stay out
 | `qr_generator` | Development only until an independent decoder reads the installed PNG and SVG output for ASCII, URL and Unicode payloads. |
 | `text_metrics` | Development only until installed checks confirm grapheme counts from the `regex` package on the packaged sidecar. |
 | `text_case` | Development only until installed checks confirm Turkish and Azerbaijani rules and the 1 MiB output cap. |
+| `data_clean_explore` | Tools batch 1 (TB-7): search entry that opens the Spreadsheet & Data Converter in Clean & explore. Development only until installed checks cover a 50,000-row table, step replay, expiry re-upload and exports. Evidence: `tests/test_data_tables_unittest.py`, `tests/test_data_tables_routes_unittest.py`, `tests/data-workbench-ui.test.mjs`. |
+| `data_profile` | Tools batch 1: search entry for Clean & explore › Profile. Same evidence and gate as `data_clean_explore`. |
+| `data_duplicates` | Tools batch 1: search entry for Clean & explore › Table with duplicates highlighted. Same evidence and gate as `data_clean_explore`. |
+| `data_validate` | Tools batch 1: search entry for Clean & explore › Rules. Needs an installed check of the 1 s pattern timeout on the packaged sidecar. |
+| `data_chart` | Tools batch 1: search entry for Clean & explore › Chart. Needs an installed check of the SVG and PNG downloads. |
 
 ## Development only: pending file tools
 

@@ -198,6 +198,29 @@ test('spreadsheet and data search opens the live data converter, not the generic
   assert.equal(calls.accepted, null);
 });
 
+test('CSV workbench search entries open the data converter in Clean & explore with their preset (TB-7, TB-11)', () => {
+  const expected = {
+    data_clean_explore: { mode: 'explore', view: 'table' },
+    data_profile: { mode: 'explore', view: 'profile' },
+    data_duplicates: { mode: 'explore', view: 'table', highlight: 'duplicates' },
+    data_validate: { mode: 'explore', view: 'rules' },
+    data_chart: { mode: 'explore', view: 'chart' },
+  };
+  for (const [id, preset] of Object.entries(expected)) {
+    assert.ok(registryToolIds.includes(id), `${id} is in the catalogue`);
+    const { context, calls } = loadSelector();
+    assert.equal(context.selectSearchTool(id), true, id);
+    assert.deepEqual(calls.tabs, ['converter']);
+    assert.deepEqual(calls.converterModes, ['data_convert']);
+    assert.equal(calls.focused.at(-1), 'devlive-data-input');
+    assert.equal(calls.presets.length, 1, `${id} dispatches one preset`);
+    assert.equal(calls.presets[0][0], 'officekit:tool-preset');
+    assert.equal(calls.presets[0][1].toolId, id);
+    assert.deepEqual({ ...calls.presets[0][1].preset }, preset);
+  }
+  assert.match(html, /OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set\(\[[^\]]*'data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart'/, 'the five entries are search-only');
+});
+
 test('image metadata search opens Resize, convert & compress with only its step (UI item 20)', () => {
   const { context, calls } = loadSelector();
   assert.equal(context.selectSearchTool('image_exif_strip'), true);

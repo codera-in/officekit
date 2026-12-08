@@ -265,7 +265,18 @@ FREE_CONVERTER_ROUTES = {
     ("POST", "/api/units/conversions"),
     ("POST", "/api/colors/convert"),
 }
-FREE_DEVELOPER_ROUTES = {
+DATA_TABLE_ROUTES = {
+    ("POST", "/api/data-tables"),
+    ("GET", "/api/data-tables/{table_id}"),
+    ("DELETE", "/api/data-tables/{table_id}"),
+    ("POST", "/api/data-tables/{table_id}/views"),
+    ("POST", "/api/data-tables/{table_id}/profiles"),
+    ("POST", "/api/data-tables/{table_id}/rule-checks"),
+    ("POST", "/api/data-tables/{table_id}/charts"),
+    ("POST", "/api/data-tables/{table_id}/exports"),
+}
+
+FREE_DEVELOPER_ROUTES = DATA_TABLE_ROUTES | {
     ("POST", "/api/devtools/process"),
     ("POST", "/api/convert/data"),
     ("POST", "/api/convert/data/sheets"),
@@ -330,7 +341,9 @@ TOOL_ROUTES = {
     "math_eval": {("POST", "/api/math/eval")},
     "units_convert": {("GET", "/api/units/catalog"), ("POST", "/api/units/convert"), ("POST", "/api/units/conversions")},
     "color_converter": {("POST", "/api/colors/convert")},
-    "data_converter": {("POST", "/api/convert/data"), ("POST", "/api/convert/data/sheets")},
+    "data_converter": {("POST", "/api/convert/data"), ("POST", "/api/convert/data/sheets")} | DATA_TABLE_ROUTES,
+    # Tools batch 1 (TB-7, TB-11): search-only entries that open the converter's Clean & explore mode.
+    **{tool_id: DATA_TABLE_ROUTES for tool_id in ("data_clean_explore", "data_profile", "data_duplicates", "data_validate", "data_chart")},
     "devtools_format": {("POST", "/api/devtools/process")},
     "url_codec": {("POST", "/api/devtools/process")},
     "jwt_inspector": {("POST", "/api/devtools/process")},

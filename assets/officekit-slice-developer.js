@@ -11,6 +11,11 @@ window.OfficeKitExtensions.register({
     text_metrics: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
     text_case: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
     timestamp_converter: { tab: 'converter', converterMode: 'dev_timestamp', focusId: 'devlive-timestamp-input' },
+    data_clean_explore: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'table' } },
+    data_profile: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'profile' } },
+    data_duplicates: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'table', highlight: 'duplicates' } },
+    data_validate: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'rules' } },
+    data_chart: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'chart' } },
   },
   tabs: ['developer'],
   openView: view => window.OfficeKitDeveloperSlice?.openView(view),
@@ -2006,6 +2011,8 @@ window.OfficeKitExtensions.register({
   }
 
   async function runData() {
+    // Clean & explore (assets/officekit-data-workbench.js) owns the panel while it is on.
+    if (win.OfficeKitDataWorkbench?.isActive?.()) { ++data.seq; win.OfficeKitDataWorkbench.sourceChanged(dataSource()); return; }
     const seq = ++data.seq;
     const status = byId('devlive-data-status');
     const valid = byId('devlive-data-valid');
@@ -2155,7 +2162,7 @@ window.OfficeKitExtensions.register({
     doc.addEventListener('officekit:tab-shown', onTabShown);
   }
 
-  win.OfficeKitDevLive = Object.freeze({ open, runJson, runUrl, renderJwt, runData, forgetJwt });
+  win.OfficeKitDevLive = Object.freeze({ open, runJson, runUrl, renderJwt, runData, forgetJwt, dataSource });
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', bind, { once: true });
   else bind();
 })(window);

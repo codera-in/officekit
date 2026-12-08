@@ -2621,7 +2621,8 @@
             </section>
 
             <section id="devlive-data-convert-panel" class="ok-devlive" hidden aria-labelledby="devlive-data-title" data-devlive="data_convert">
-              <div class="ok-devlive-head"><h1 id="devlive-data-title">Spreadsheet &amp; Data Converter</h1><details class="ok-devlive-about"><summary aria-label="About Spreadsheet &amp; Data Converter">i</summary><div class="ok-devlive-pop" role="note"><p>Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download.</p><p>Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL.</p><p>⌘↵ copies, ⌘O opens a file, ⌘L puts the cursor in the input.</p></div></details><span class="ok-devlive-spacer"></span>
+              <div class="ok-devlive-head"><h1 id="devlive-data-title">Spreadsheet &amp; Data Converter</h1><details class="ok-devlive-about"><summary aria-label="About Spreadsheet &amp; Data Converter">i</summary><div class="ok-devlive-pop" role="note"><p>Converts on this Mac as you paste or choose a file. Your original file is unchanged and nothing is saved until you download.</p><p>Reads CSV, TSV, Excel, JSON and YAML. Writes CSV, TSV, Excel, JSON, YAML, HTML and SQL.</p><p>⌘↵ copies, ⌘O opens a file, ⌘L puts the cursor in the input.</p><p>Clean &amp; explore keeps the table in memory on this Mac while OfficeKit is open: steps replay on the original, which is never changed.</p></div></details>
+                <div class="ok-segmented ok-devlive-seg" role="group" aria-label="Mode"><button type="button" class="ok-segment" data-data-mode="convert" aria-pressed="true">Convert</button><button type="button" class="ok-segment" data-data-mode="explore" aria-pressed="false">Clean &amp; explore</button></div><span class="ok-devlive-spacer"></span>
                 <label class="ok-devlive-hint" for="devlive-data-from">From</label><select id="devlive-data-from" class="ok-devlive-select"><option value="auto">Detect</option><option value="csv">CSV</option><option value="tsv">TSV</option><option value="json">JSON</option><option value="yaml">YAML</option><option value="xlsx" disabled>Excel</option><option value="xls" disabled>Excel 97–2004</option></select>
                 <label class="ok-devlive-hint" for="devlive-data-to">To</label><select id="devlive-data-to" class="ok-devlive-select"><option value="json">JSON</option><option value="csv">CSV</option><option value="tsv">TSV</option><option value="xlsx">Excel</option><option value="yaml">YAML</option><option value="html">HTML</option><option value="sql">SQL</option></select></div>
               <div class="ok-devlive-split">
@@ -2630,6 +2631,7 @@
                 <div class="ok-devlive-pane"><div class="ok-devlive-ph"><b>Preview</b><span id="devlive-data-valid"></span></div>
                   <div id="devlive-data-preview" class="ok-devlive-out" tabindex="0" aria-label="Converted preview"><p class="ok-devlive-empty">The converted result appears here.</p></div></div>
               </div>
+              <div id="devlive-data-workbench" class="ok-dw" hidden aria-label="Clean and explore"><div class="ok-dw-file"><b id="dw-file-name"></b><span id="dw-file-meta"></span><button type="button" id="dw-another" class="ok-text-link">Choose another file…</button></div><div id="dw-root" class="ok-dw"></div></div>
               <footer class="ok-action-dock" aria-label="Spreadsheet &amp; Data Converter actions"><p id="devlive-data-status" role="status" aria-live="polite" class="ok-action-dock__status"></p><div class="ok-action-dock__controls"><button type="button" id="devlive-data-download" class="btn btn-primary" disabled>Download</button><button type="button" id="devlive-data-copy" class="btn btn-outline" disabled>Copy</button></div></footer>
             </section>
             <section id="developer-tools-panel" hidden class="ok-dev-workbench max-w-4xl mx-auto ok-dev-panel p-6" aria-labelledby="developer-tools-title">
@@ -15091,7 +15093,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         });
         // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
         // The ten old file tools that became File inspector, Find files, Compare and ZIP & archives (UI item 19) are search entries too.
-        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces']);
+        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces', 'data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart']);
         const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
         // The category a tool is filed under, plus any other it is also shown in (the catalogue's `also_in`).
         const officekitToolCategories = tool => [String(tool.category || 'Other'), ...(Array.isArray(tool.also_in) ? tool.also_in.map(String) : [])];
@@ -17547,6 +17549,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-slice-calculators.js"></script>
 <link rel="stylesheet" href="./assets/officekit-slice-developer.css">
 <script src="./assets/officekit-slice-developer.js"></script>
+<link rel="stylesheet" href="./assets/officekit-data-workbench.css">
+<script src="./assets/officekit-data-workbench.js"></script>
 <link rel="stylesheet" href="./assets/officekit-dev-views.css">
 <script src="./assets/officekit-compare-text.js"></script>
 <script src="./assets/officekit-dev-views.js"></script>

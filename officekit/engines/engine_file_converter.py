@@ -960,32 +960,38 @@ class FileConverterEngine:
             raise ConversionInputError() from None
 
     @staticmethod
-    def convert_data_file(input_bytes: bytes, source_ext: str, target_ext: str, **kwargs) -> Tuple[bytes, str]:
-        """Convert between tabular formats (CSV, Excel, JSON, TSV, HTML)."""
-        import pandas as pd
-
-        source_ext = source_ext.lower().replace('.', '')
-        target_ext = target_ext.lower().replace('.', '')
-        sheet_name = kwargs.get('sheet_name')
-        null_token = kwargs.get('null_token')
+    def _validate_read_options(source_ext: str, sheet_name, null_token) -> None:
         FileConverterEngine._validate_null_token(null_token)
         if sheet_name is not None and source_ext != 'xlsx':
             raise ConversionInputError()
 
-        # Load DataFrame or data structure
+    @staticmethod
+    def _yaml_as_json_text(input_bytes: bytes) -> str:
         try:
-            if source_ext in ('csv', 'txt'):
-                FileConverterEngine._validate_delimited_shape(input_bytes, ",")
-                df = pd.read_csv(io.BytesIO(input_bytes), dtype=str, keep_default_na=False)
+            return DevToolsEngine.yaml_to_json(input_bytes.decode('utf-8'))
+        except (UnicodeError, ValueError, RecursionError):
+            raise ConversionInputError() from None
+
+    @staticmethod
+    def read_table(input_bytes: bytes, source_ext: str, sheet_name=None, null_token=None, infer_types: bool = True):
+        """Read one bounded table (CSV, TSV, Excel, JSON or YAML) into a DataFrame.
+
+        Delimited input is read as text; with ``infer_types`` only safe numeric columns are typed
+        (leading zeros and date text stay text). Shared by the converter and the data tables.
+        """
+        import pandas as pd
+
+        source_ext = source_ext.lower().replace('.', '')
+        FileConverterEngine._validate_read_options(source_ext, sheet_name, null_token)
+        try:
+            if source_ext in ('csv', 'txt', 'tsv', 'tab'):
+                delimiter = "," if source_ext in ('csv', 'txt') else "\t"
+                FileConverterEngine._validate_delimited_shape(input_bytes, delimiter)
+                df = pd.read_csv(io.BytesIO(input_bytes), sep=delimiter, dtype=str, keep_default_na=False)
                 if null_token is not None:
                     df = df.map(lambda value: FileConverterEngine._decode_delimited_null(value, null_token))
-                df = FileConverterEngine._infer_delimited_types(df, pd)
-            elif source_ext in ('tsv', 'tab'):
-                FileConverterEngine._validate_delimited_shape(input_bytes, "\t")
-                df = pd.read_csv(io.BytesIO(input_bytes), sep='\t', dtype=str, keep_default_na=False)
-                if null_token is not None:
-                    df = df.map(lambda value: FileConverterEngine._decode_delimited_null(value, null_token))
-                df = FileConverterEngine._infer_delimited_types(df, pd)
+                if infer_types:
+                    df = FileConverterEngine._infer_delimited_types(df, pd)
             elif source_ext in ('xlsx', 'xls'):
                 if source_ext == 'xlsx':
                     sheet_names = FileConverterEngine.list_xlsx_sheet_names(input_bytes)
@@ -1011,10 +1017,7 @@ class FileConverterEngine:
                 FileConverterEngine._validate_json_limits(data)
                 df = pd.DataFrame(data)
             elif source_ext in ('yaml', 'yml'):
-                parsed_yaml_json = DevToolsEngine.yaml_to_json(input_bytes.decode('utf-8'))
-                if target_ext == 'json':
-                    return parsed_yaml_json.encode('utf-8'), 'application/json'
-                parsed_yaml = json.loads(parsed_yaml_json, parse_float=Decimal)
+                parsed_yaml = json.loads(FileConverterEngine._yaml_as_json_text(input_bytes), parse_float=Decimal)
                 if isinstance(parsed_yaml, list):
                     df = pd.DataFrame(parsed_yaml)
                 elif isinstance(parsed_yaml, dict):
@@ -1026,7 +1029,15 @@ class FileConverterEngine:
         except (ImportError, UnicodeError, ValueError, RecursionError, OSError, zipfile.BadZipFile,
                 pd.errors.ParserError, pd.errors.EmptyDataError):
             raise ConversionInputError() from None
+        return df
 
+    @staticmethod
+    def write_table(df, target_ext: str, null_token=None, table_name: str = 'exported_table') -> Tuple[bytes, str]:
+        """Write a DataFrame in a converter output format with the formula-injection guard."""
+        import pandas as pd
+
+        target_ext = target_ext.lower().replace('.', '')
+        FileConverterEngine._validate_null_token(null_token)
         if target_ext not in {"json", "yaml", "yml"}:
             df = FileConverterEngine._serialize_nested_tabular_values(df)
 
@@ -1060,8 +1071,22 @@ class FileConverterEngine:
             html_str = df.to_html(classes="table table-striped", index=False)
             return html_str.encode('utf-8'), 'text/html'
         elif target_ext == 'sql':
-            tbl = kwargs.get('table_name', 'exported_table')
-            sql = render_insert_script(df.columns, df.itertuples(index=False, name=None), tbl)
+            sql = render_insert_script(df.columns, df.itertuples(index=False, name=None), table_name)
             return sql.encode('utf-8'), 'application/sql'
         else:
             raise ConversionInputError()
+
+    @staticmethod
+    def convert_data_file(input_bytes: bytes, source_ext: str, target_ext: str, **kwargs) -> Tuple[bytes, str]:
+        """Convert between tabular formats (CSV, Excel, JSON, TSV, HTML)."""
+        source_ext = source_ext.lower().replace('.', '')
+        target_ext = target_ext.lower().replace('.', '')
+        sheet_name = kwargs.get('sheet_name')
+        null_token = kwargs.get('null_token')
+        FileConverterEngine._validate_read_options(source_ext, sheet_name, null_token)
+        if source_ext in ('yaml', 'yml') and target_ext == 'json':
+            return FileConverterEngine._yaml_as_json_text(input_bytes).encode('utf-8'), 'application/json'
+        df = FileConverterEngine.read_table(input_bytes, source_ext, sheet_name=sheet_name, null_token=null_token)
+        return FileConverterEngine.write_table(
+            df, target_ext, null_token=null_token, table_name=kwargs.get('table_name', 'exported_table')
+        )

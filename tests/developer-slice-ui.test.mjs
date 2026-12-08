@@ -14,7 +14,8 @@ const assert = {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sliceSource = fs.readFileSync(path.join(repoRoot, 'assets', 'officekit-slice-developer.js'), 'utf8');
 const catalogueSource = fs.readFileSync(path.join(repoRoot, 'officekit', 'tool_catalog', 'developer.py'), 'utf8');
-const NEW_TOOL_IDS = ['developer_utilities', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'qr_generator', 'text_metrics', 'text_case'];
+const DATA_WORKBENCH_TOOL_IDS = ['data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart'];
+const NEW_TOOL_IDS = ['developer_utilities', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'qr_generator', 'text_metrics', 'text_case', ...DATA_WORKBENCH_TOOL_IDS];
 
 // ---- minimal DOM -------------------------------------------------------------
 
