@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-08 | docs/FIRST-MAC-RELEASE.md, docs/TOOL-GUIDE.md | 1.0.217 → 1.0.218 / 1.199.157 → 1.199.158 | Tools batch 1 step 2 (TB-8): `text_lines`, `text_find` and eight text search entries listed as development only; catalogue counts regenerated. |
 | 2026-12-08 | docs/lld/tools-batch-1.md | — → 1.0.0 | se-plan stage 5: file-by-file plan in seven checkpoint commits, shared interfaces, error mapping, test hooks and pitfalls mapping for tools batch 1. |
 | 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.0 → 1.0.1 | Owner agreed the HLD and its four technical choices (in-memory data tables, `external_link_open`, split `parity`, `clients` resource kept). |
 | 2026-12-08 | docs/hld/tools-batch-1.md | — → 1.0.0 | se-plan stage 4: HLD for tools batch 1 (scope, reuse, contract shape, invoice data model, engines, UI integration, launcher presets, security, pitfalls, tests, release boundary). |

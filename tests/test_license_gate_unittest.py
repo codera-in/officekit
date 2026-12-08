@@ -277,7 +277,14 @@ FREE_DEVELOPER_ROUTES = {
     ("GET", "/api/developer/time-zones"),
     ("POST", "/api/developer/uuids"),
     ("POST", "/api/developer/qr-codes"),
+    # Tools batch 1 (TB-8).
+    ("POST", "/api/developer/text-transformations"),
+    ("POST", "/api/developer/line-operations"),
+    ("POST", "/api/developer/text-replacements"),
+    ("POST", "/api/developer/text-extractions"),
 }
+TEXT_TRANSFORM_ROUTES = {("POST", "/api/developer/text-transformations")}
+TEXT_FIND_ROUTES = {("POST", "/api/developer/text-replacements"), ("POST", "/api/developer/text-extractions")}
 
 # Owner decision 2026-10-22: Clipboard & Snippets Studio is a paid tool even though the catalog files
 # it under "Developer & network"; every /api/clipboard route is gated.
@@ -369,7 +376,22 @@ TOOL_ROUTES = {
         ("POST", "/api/developer/text-case-conversions"),
         ("POST", "/api/developer/text-analyses"),
         ("POST", "/api/developer/uuids"),
+        *TEXT_TRANSFORM_ROUTES,
+        ("POST", "/api/developer/line-operations"),
+        *TEXT_FIND_ROUTES,
     },
+    # Tools batch 1 (TB-8): Lines and Find views, and the search entries that open them with a preset.
+    "text_lines": {("POST", "/api/developer/line-operations")},
+    "text_find": TEXT_FIND_ROUTES,
+    "text_find_replace": {("POST", "/api/developer/text-replacements")},
+    "text_extract_emails": {("POST", "/api/developer/text-extractions")},
+    "text_extract_links": {("POST", "/api/developer/text-extractions")},
+    "text_extract_phones": {("POST", "/api/developer/text-extractions")},
+    "text_slug": TEXT_TRANSFORM_ROUTES,
+    "text_strip_html": TEXT_TRANSFORM_ROUTES,
+    "text_smart_quotes": TEXT_TRANSFORM_ROUTES,
+    # Placeholder text is a fixed string in the page: no route.
+    "text_placeholder": set(),
     # Network diagnostics: the single catalogue entry for the three network_* names, still paid.
     "network_diagnostics": {("POST", "/api/network/dns"), ("POST", "/api/network/ping"), ("POST", "/api/network/interfaces")},
     # Global Launcher: a native desktop page, paid by tool id like the clipboard studio; it calls no

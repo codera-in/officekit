@@ -13,8 +13,9 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from officekit.engines import engine_developer
+from officekit.engines import engine_developer, engine_text_tools
 from officekit.engines.engine_developer import DeveloperInputError
+from officekit.engines.engine_text_tools import PatternInvalid, PatternTimeout, TextToolInputError
 
 # Pre-filter by code points. The engine enforces the contract limit of 1,048,576
 # UTF-8 bytes (`DevToolsEngine._text_bytes`); any text over this many code points is
@@ -36,6 +37,19 @@ TIMESTAMP_PATH = "/api/developer/timestamp-conversions"
 TIME_ZONES_PATH = "/api/developer/time-zones"
 UUIDS_PATH = "/api/developer/uuids"
 QR_PATH = "/api/developer/qr-codes"
+# Tools batch 1 (TB-8): text transformations, line operations, find and replace, extraction.
+TEXT_TRANSFORM_PATH = "/api/developer/text-transformations"
+LINE_OPERATIONS_PATH = "/api/developer/line-operations"
+TEXT_REPLACE_PATH = "/api/developer/text-replacements"
+TEXT_EXTRACT_PATH = "/api/developer/text-extractions"
+TEXT_TOOL_BODY_BYTES = 8 * 1024 * 1024
+MAX_PATTERN_CHARS = engine_text_tools.MAX_PATTERN_CHARS
+MAX_SEED = 2**32
+
+TEXT_TOOL_ERROR = "Text input is invalid or exceeds supported limits."
+PATTERN_ERROR = "The pattern is not valid."
+PATTERN_TIMEOUT_ERROR = "The pattern took too long. Simplify it and try again."
+TEXT_TOOL_CODE = "text_invalid"
 
 FIXED_MESSAGES = {
     JSON_DIFF_PATH: "JSON comparison input is invalid or exceeds supported limits.",
@@ -45,6 +59,18 @@ FIXED_MESSAGES = {
     TIMESTAMP_PATH: "Timestamp input is invalid, ambiguous or out of range.",
     UUIDS_PATH: "UUID request is invalid or exceeds the batch limit.",
     QR_PATH: "QR payload is empty, invalid or too long for this error-correction level.",
+    TEXT_TRANSFORM_PATH: TEXT_TOOL_ERROR,
+    LINE_OPERATIONS_PATH: TEXT_TOOL_ERROR,
+    TEXT_REPLACE_PATH: TEXT_TOOL_ERROR,
+    TEXT_EXTRACT_PATH: TEXT_TOOL_ERROR,
+}
+
+# Routes added from tools batch 1 also return a stable ``code`` with the fixed message.
+FIXED_CODES = {
+    TEXT_TRANSFORM_PATH: TEXT_TOOL_CODE,
+    LINE_OPERATIONS_PATH: TEXT_TOOL_CODE,
+    TEXT_REPLACE_PATH: TEXT_TOOL_CODE,
+    TEXT_EXTRACT_PATH: TEXT_TOOL_CODE,
 }
 
 BODY_LIMITS = {
@@ -56,6 +82,10 @@ BODY_LIMITS = {
     # Sized for the largest valid name: 1,024 control characters, each a six-byte JSON escape.
     UUIDS_PATH: 8 * 1024,
     QR_PATH: 32 * 1024,
+    TEXT_TRANSFORM_PATH: TEXT_TOOL_BODY_BYTES,
+    LINE_OPERATIONS_PATH: TEXT_TOOL_BODY_BYTES,
+    TEXT_REPLACE_PATH: TEXT_TOOL_BODY_BYTES,
+    TEXT_EXTRACT_PATH: TEXT_TOOL_BODY_BYTES,
 }
 
 EXPOSE_HEADERS = ()
@@ -69,12 +99,19 @@ class _FixedMessageRoute(APIRoute):
         message = FIXED_MESSAGES.get(self.path)
         if message is None:
             return handler
+        content = {"detail": message}
+        if self.path in FIXED_CODES:
+            content["code"] = FIXED_CODES[self.path]
 
         async def fixed_message_handler(request):
             try:
                 return await handler(request)
-            except (RequestValidationError, DeveloperInputError):
-                return JSONResponse(status_code=422, content={"detail": message})
+            except (RequestValidationError, DeveloperInputError, TextToolInputError):
+                return JSONResponse(status_code=422, content=content)
+            except PatternInvalid as error:
+                return JSONResponse(status_code=422, content={"detail": PATTERN_ERROR, "code": "pattern_invalid", "position": error.position})
+            except PatternTimeout:
+                return JSONResponse(status_code=422, content={"detail": PATTERN_TIMEOUT_ERROR, "code": "pattern_timeout"})
 
         return fixed_message_handler
 
@@ -247,6 +284,69 @@ class QrResponse(BaseModel):
     size_px: int
 
 
+class TextTransformRequest(_StrictModel):
+    text: str = Field(max_length=MAX_TEXT_CHARS)
+    transform: Literal["slug", "strip_html", "straight_quotes", "smart_quotes", "single_spaces"]
+
+
+class TextTransformResponse(BaseModel):
+    result: str
+    transform: str
+
+
+class LineOperationsRequest(_StrictModel):
+    text: str = Field(max_length=MAX_TEXT_CHARS)
+    trim: bool = False
+    remove_empty: bool = False
+    dedupe: bool = False
+    ignore_case: bool = False
+    sort: Literal["none", "asc", "desc", "natural", "length"] = "none"
+    then: Literal["keep", "reverse", "shuffle"] = "keep"
+    # Only tests pass a seed; the app shuffles with a fresh one.
+    seed: StrictInt | None = Field(default=None, ge=0, le=MAX_SEED)
+
+
+class LineOperationsResponse(BaseModel):
+    result: str
+    lines_in: int
+    lines_out: int
+    removed_empty: int
+    removed_duplicates: int
+
+
+class TextReplaceRequest(_StrictModel):
+    text: str = Field(max_length=MAX_TEXT_CHARS)
+    find: str = Field(min_length=1, max_length=MAX_PATTERN_CHARS)
+    replace: str = Field(default="", max_length=MAX_PATTERN_CHARS)
+    pattern: bool = False
+    match_case: bool = False
+    whole_words: bool = False
+
+
+class TextReplaceResponse(BaseModel):
+    result: str
+    matches: int
+    lines_with_matches: int
+    spans: list[TextSpan] = Field(max_length=engine_text_tools.MAX_SPANS)
+    spans_truncated: bool
+
+
+class TextExtractRequest(_StrictModel):
+    text: str = Field(max_length=MAX_TEXT_CHARS)
+    kind: Literal["emails", "links", "phones", "numbers", "tags", "pattern"]
+    pattern: str | None = Field(default=None, min_length=1, max_length=MAX_PATTERN_CHARS)
+    unique: bool = True
+    sort: bool = False
+
+
+class TextExtractResponse(BaseModel):
+    items: list[str] = Field(max_length=engine_text_tools.MAX_ITEMS)
+    total: int
+    unique_count: int
+    spans: list[TextSpan] = Field(max_length=engine_text_tools.MAX_SPANS)
+    spans_truncated: bool
+
+
 router = APIRouter(prefix="/api/developer", route_class=_FixedMessageRoute)
 
 
@@ -313,3 +413,39 @@ def generate_uuids(body: UuidRequest) -> dict:
 @router.post("/qr-codes", response_model=QrResponse)
 def generate_qr_code(body: QrRequest) -> dict:
     return engine_developer.generate_qr(body.payload, body.error_correction, body.size_px, body.format)
+
+
+@router.post("/text-transformations", response_model=TextTransformResponse)
+def transform_text(body: TextTransformRequest) -> dict:
+    return {"result": engine_text_tools.transform(body.text, body.transform), "transform": body.transform}
+
+
+@router.post("/line-operations", response_model=LineOperationsResponse)
+def operate_on_lines(body: LineOperationsRequest) -> dict:
+    return engine_text_tools.line_operations(
+        body.text,
+        trim=body.trim,
+        remove_empty=body.remove_empty,
+        dedupe=body.dedupe,
+        ignore_case=body.ignore_case,
+        sort=body.sort,
+        then=body.then,
+        seed=body.seed,
+    )
+
+
+@router.post("/text-replacements", response_model=TextReplaceResponse)
+def replace_text(body: TextReplaceRequest) -> dict:
+    return engine_text_tools.replace(
+        body.text,
+        body.find,
+        body.replace,
+        pattern=body.pattern,
+        match_case=body.match_case,
+        whole_words=body.whole_words,
+    )
+
+
+@router.post("/text-extractions", response_model=TextExtractResponse)
+def extract_text(body: TextExtractRequest) -> dict:
+    return engine_text_tools.extract(body.text, body.kind, pattern=body.pattern, unique=body.unique, sort=body.sort)

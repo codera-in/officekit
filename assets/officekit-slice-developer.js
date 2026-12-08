@@ -11,6 +11,17 @@ window.OfficeKitExtensions.register({
     text_metrics: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
     text_case: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
     timestamp_converter: { tab: 'converter', converterMode: 'dev_timestamp', focusId: 'devlive-timestamp-input' },
+    // Tools batch 1 (TB-8, TB-11): Lines and Find, and search entries that open a view with a preset.
+    text_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input' },
+    text_find: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input' },
+    text_find_replace: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-query', preset: { mode: 'replace' } },
+    text_extract_emails: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'emails' } },
+    text_extract_links: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'links' } },
+    text_extract_phones: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'phones' } },
+    text_slug: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input', preset: { row: 'slug' } },
+    text_strip_html: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input', preset: { row: 'strip_html' } },
+    text_smart_quotes: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input', preset: { row: 'smart_quotes' } },
+    text_placeholder: { tab: 'converter', converterMode: 'dev_text', preset: { placeholder: true } },
   },
   tabs: ['developer'],
   openView: view => window.OfficeKitDeveloperSlice?.openView(view),
@@ -32,6 +43,10 @@ window.OfficeKitExtensions.register({
     timeZones: '/api/developer/time-zones',
     uuids: '/api/developer/uuids',
     qr: '/api/developer/qr-codes',
+    textTransform: '/api/developer/text-transformations',
+    lineOperations: '/api/developer/line-operations',
+    textReplace: '/api/developer/text-replacements',
+    textExtract: '/api/developer/text-extractions',
   });
   const MESSAGES = Object.freeze({
     json: 'JSON comparison input is invalid or exceeds supported limits.',
@@ -51,7 +66,17 @@ window.OfficeKitExtensions.register({
     copied: 'Copied to the clipboard.',
     copyDenied: 'Copy was denied. Select the text to copy it manually.',
     compared: 'Comparison complete. Nothing is saved.',
+    findEmpty: 'Type what to find.',
+    patternEmpty: 'Type a pattern to extract.',
+    patternTimeout: 'The pattern took too long. Simplify it and try again.',
   });
+  // Tools batch 1 (TB-8): text transformations, Lines and Find.
+  const TEXT_TRANSFORMS = Object.freeze(['slug', 'strip_html', 'straight_quotes', 'smart_quotes', 'single_spaces']);
+  const LINE_SORTS = Object.freeze(['none', 'asc', 'desc', 'natural', 'length']);
+  const LINE_THENS = Object.freeze(['keep', 'reverse', 'shuffle']);
+  const EXTRACT_KINDS = Object.freeze(['emails', 'links', 'phones', 'numbers', 'tags', 'pattern']);
+  const MAX_PATTERN_CHARS = 4096;
+  const patternInvalidMessage = position => `The pattern is not valid near character ${Number(position) + 1}.`;
   const TIMESTAMP_INPUTS = Object.freeze(['unix_seconds', 'unix_milliseconds', 'unix_microseconds', 'iso_8601', 'local_datetime']);
   const CASE_STYLES = Object.freeze(['lower', 'upper', 'title', 'sentence', 'camel', 'pascal', 'snake', 'kebab', 'constant']);
   const CASE_LOCALES = Object.freeze(['root', 'tr', 'az']);
@@ -128,6 +153,86 @@ window.OfficeKitExtensions.register({
   function textAnalysisRequest(text) {
     if (text === '') throw new Error(MESSAGES.empty);
     return { path: PATHS.textAnalysis, body: { text: requireText(text, LIMITS.text, MESSAGES.textInput) } };
+  }
+
+  function textTransformRequest({ text, transform } = {}) {
+    return { path: PATHS.textTransform, body: { text: requireText(text, LIMITS.text, MESSAGES.textInput), transform: oneOf(transform, TEXT_TRANSFORMS, MESSAGES.textInput) } };
+  }
+
+  function lineOperationsRequest({ text, trim = false, removeEmpty = false, dedupe = false, ignoreCase = false, sort = 'none', then = 'keep' } = {}) {
+    return {
+      path: PATHS.lineOperations,
+      body: {
+        text: requireText(text, LIMITS.text, MESSAGES.textInput),
+        trim: Boolean(trim),
+        remove_empty: Boolean(removeEmpty),
+        dedupe: Boolean(dedupe),
+        ignore_case: Boolean(ignoreCase),
+        sort: oneOf(sort, LINE_SORTS, MESSAGES.textInput),
+        then: oneOf(then, LINE_THENS, MESSAGES.textInput),
+      },
+    };
+  }
+
+  function requirePattern(value, emptyMessage) {
+    if (typeof value !== 'string' || value === '') throw new Error(emptyMessage);
+    if (codePointLength(value) > MAX_PATTERN_CHARS) throw new Error(MESSAGES.textInput);
+    return value;
+  }
+
+  function textReplaceRequest({ text, find, replace = '', pattern = false, matchCase = false, wholeWords = false } = {}) {
+    if (typeof replace !== 'string' || codePointLength(replace) > MAX_PATTERN_CHARS) throw new Error(MESSAGES.textInput);
+    return {
+      path: PATHS.textReplace,
+      body: {
+        text: requireText(text, LIMITS.text, MESSAGES.textInput),
+        find: requirePattern(find, MESSAGES.findEmpty),
+        replace,
+        pattern: Boolean(pattern),
+        match_case: Boolean(matchCase),
+        whole_words: Boolean(wholeWords),
+      },
+    };
+  }
+
+  function textExtractRequest({ text, kind, pattern = '', unique = true, sort = false } = {}) {
+    const body = { text: requireText(text, LIMITS.text, MESSAGES.textInput), kind: oneOf(kind, EXTRACT_KINDS, MESSAGES.textInput) };
+    if (kind === 'pattern') body.pattern = requirePattern(pattern, MESSAGES.patternEmpty);
+    body.unique = Boolean(unique);
+    body.sort = Boolean(sort);
+    return { path: PATHS.textExtract, body };
+  }
+
+  const isCount = value => Number.isSafeInteger(value) && value >= 0;
+  function expectSpans(spans) {
+    if (!Array.isArray(spans) || !spans.every(span => span && isCount(span.start) && isCount(span.end) && span.end >= span.start)) throw new Error(MESSAGES.invalidResponse);
+    return spans;
+  }
+
+  function expectTextTransform(data) {
+    const body = expectObject(data);
+    if (typeof body.result !== 'string') throw new Error(MESSAGES.invalidResponse);
+    return body;
+  }
+
+  function expectLineOperations(data) {
+    const body = expectObject(data);
+    if (typeof body.result !== 'string' || !['lines_in', 'lines_out', 'removed_empty', 'removed_duplicates'].every(key => isCount(body[key]))) throw new Error(MESSAGES.invalidResponse);
+    return body;
+  }
+
+  function expectTextReplace(data) {
+    const body = expectObject(data);
+    if (typeof body.result !== 'string' || !isCount(body.matches) || !isCount(body.lines_with_matches) || typeof body.spans_truncated !== 'boolean') throw new Error(MESSAGES.invalidResponse);
+    expectSpans(body.spans);
+    return body;
+  }
+
+  function expectTextExtract(data) {
+    const body = expectObject(data);
+    if (!Array.isArray(body.items) || !body.items.every(item => typeof item === 'string') || !isCount(body.total) || !isCount(body.unique_count) || typeof body.spans_truncated !== 'boolean') throw new Error(MESSAGES.invalidResponse);
+    expectSpans(body.spans);
+    return body;
   }
 
   function timestampRequest({ value, inputType, sourceZone = '', fold = 'reject', targetZones = [] } = {}) {
@@ -335,6 +440,13 @@ window.OfficeKitExtensions.register({
       throw new Error(MESSAGES.network);
     }
     if (response.status === 413) throw new Error(MESSAGES.tooLarge);
+    if (response.status === 422) {
+      // Pattern errors carry a stable code and a position; the pattern itself never comes back.
+      let detail = null;
+      try { detail = await response.json(); } catch { detail = null; }
+      if (detail?.code === 'pattern_invalid') throw Object.assign(new Error(patternInvalidMessage(isCount(detail.position) ? detail.position : 0)), { code: detail.code, position: isCount(detail.position) ? detail.position : 0 });
+      if (detail?.code === 'pattern_timeout') throw Object.assign(new Error(MESSAGES.patternTimeout), { code: detail.code });
+    }
     if (!response.ok) throw new Error(errorMessage);
     try {
       return await response.json();
@@ -800,6 +912,16 @@ window.OfficeKitExtensions.register({
     parseTextDiffResponse,
     textCaseRequest,
     textAnalysisRequest,
+    textTransformRequest,
+    lineOperationsRequest,
+    textReplaceRequest,
+    textExtractRequest,
+    expectTextTransform,
+    expectLineOperations,
+    expectTextReplace,
+    expectTextExtract,
+    TEXT_TRANSFORMS,
+    EXTRACT_KINDS,
     timestampRequest,
     uuidRequest,
     parseUuidResponse,

@@ -98,6 +98,11 @@ FREE_ROUTES = frozenset({
     ("GET", "/api/developer/time-zones"),
     ("POST", "/api/developer/uuids"),
     ("POST", "/api/developer/qr-codes"),
+    # Tools batch 1 (TB-8): Developer utilities Text, Lines and Find.
+    ("POST", "/api/developer/text-transformations"),
+    ("POST", "/api/developer/line-operations"),
+    ("POST", "/api/developer/text-replacements"),
+    ("POST", "/api/developer/text-extractions"),
     # Converters: Unit Converter (units catalog and convert), Color Converter.
     ("GET", "/api/units/catalog"),
     ("POST", "/api/units/convert"),

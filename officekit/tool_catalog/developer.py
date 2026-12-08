@@ -19,6 +19,18 @@ TOOLS = [
     {"id": "qr_generator", "name": "QR code", "category": "Images", "tab": "developer", "desc": "Make a QR code for a link, Wi-Fi network, text, contact or email as you type; copy it or save a PNG or SVG; generated on this Mac", "icon": "fa-qrcode"},
     {"id": "text_metrics", "name": "Text Metrics", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: count characters, words, lines and bytes as you type", "icon": "fa-ruler-combined"},
     {"id": "text_case", "name": "Change Case", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: every case style at once, with a language setting for Turkish and Azeri", "icon": "fa-font"},
+    # Tools batch 1 (TB-8): Lines and Find are views of Developer utilities and browse entries; the rest are
+    # search entries only (hidden from browsing in index.html) that open their view with a preset.
+    {"id": "text_lines", "name": "Sort & clean lines", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle", "icon": "fa-arrow-down-a-z"},
+    {"id": "text_find", "name": "Find, replace & extract", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag", "icon": "fa-magnifying-glass"},
+    {"id": "text_find_replace", "name": "Find and replace", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups", "icon": "fa-right-left"},
+    {"id": "text_extract_emails", "name": "Extract email addresses", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: list every email address in a text, without duplicates", "icon": "fa-at"},
+    {"id": "text_extract_links", "name": "Extract links", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: list every web link in a text, without duplicates", "icon": "fa-link"},
+    {"id": "text_extract_phones", "name": "Extract phone numbers", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Find: list every phone number of 7 to 15 digits in a text", "icon": "fa-phone"},
+    {"id": "text_slug", "name": "Slug from text", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name", "icon": "fa-link-slash"},
+    {"id": "text_strip_html", "name": "Remove HTML tags", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run", "icon": "fa-code"},
+    {"id": "text_smart_quotes", "name": "Smart & straight quotes", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces", "icon": "fa-quote-left"},
+    {"id": "text_placeholder", "name": "Placeholder text", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text", "icon": "fa-paragraph"},
 ]
 
 KEYWORDS = {
@@ -31,4 +43,14 @@ KEYWORDS = {
     "qr_generator": ["qr code", "qr generator", "make qr", "qr png", "qr svg", "barcode", "two dimensional code", "wifi qr", "wi-fi qr code", "share wifi", "link qr", "contact qr", "vcard qr"],
     "text_metrics": ["word count", "character count", "grapheme count", "line count", "text statistics", "count characters", "utf-8 bytes", "text metrics"],
     "text_case": ["change case", "uppercase", "lowercase", "title case", "camel case", "snake case", "kebab case", "sentence case", "constant case", "turkish case"],
+    "text_lines": ["sort lines", "remove duplicate lines", "dedupe lines", "remove empty lines", "natural sort", "shuffle lines", "reverse lines", "trim lines", "unique lines"],
+    "text_find": ["find text", "regex tester", "regular expression", "find matches", "extract from text", "search text pattern"],
+    "text_find_replace": ["find and replace", "replace text", "regex replace", "search and replace", "replace all"],
+    "text_extract_emails": ["extract emails", "email extractor", "find email addresses", "list emails"],
+    "text_extract_links": ["extract links", "url extractor", "find urls", "list links"],
+    "text_extract_phones": ["extract phone numbers", "phone number extractor", "find phone numbers", "list phone numbers"],
+    "text_slug": ["slug", "slugify", "url slug", "text to slug", "permalink"],
+    "text_strip_html": ["strip html", "remove html tags", "html to text", "plain text from html"],
+    "text_smart_quotes": ["smart quotes", "curly quotes", "straight quotes", "single spaces", "remove double spaces"],
+    "text_placeholder": ["placeholder text", "lorem ipsum", "dummy text", "filler text"],
 }
