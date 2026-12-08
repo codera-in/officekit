@@ -1,5 +1,5 @@
 ---
-version: 1.0.0
+version: 1.0.1
 ---
 
 # Repo conventions: OfficeKit desktop app (public, GPL-3.0-only)
@@ -55,3 +55,4 @@ version: 1.0.0
 - Conventional commits, squash merges, PRs reviewed against these rules; merge only after CI is green.
 - Versioned docs (`API-CONTRACT.md`, `DESIGN_SYSTEM.md`, `docs/**`, `.claude/se-rules/**`) bump their version and add a
   `docs/VERSION-HISTORY.md` row on every edit.
+- A pull request changes no more than 50 files. Larger work is split into stacked or sequential PRs, each reviewable on its own. Generated artifacts under `dist-ui/` and `src-tauri/resources/` are counted too, so regenerate them in the PR that changes their source.

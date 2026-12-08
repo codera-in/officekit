@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-08 | .claude/se-rules/conventions.md | 1.0.0 → 1.0.1 | Repo rule: a pull request changes no more than 50 files; larger work is split. |
 | 2026-12-08 | API-CONTRACT.md | 1.112.3 → 1.112.4 | Merge with main: `OFFICEKIT_PARENT_PID` on the shell-to-sidecar launch (main 1.110.1), kept with this branch’s contract. |
 | 2026-12-08 | docs/TESTING.md | 1.12.432 → 1.12.433 | Merge with main: dictation overlay “No sound” and sidecar exit on app close, kept with the tools batch 1 test map. |
 | 2026-12-08 | API-CONTRACT.md | 1.112.2 → 1.112.3 | Review round 2: `lead` order is the launcher panel’s only. |
