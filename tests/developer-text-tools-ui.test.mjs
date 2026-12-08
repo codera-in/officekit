@@ -284,3 +284,12 @@ test('Find › Extract puts the pattern field at the end of its row, so nothing 
   assert.equal(row.children[0].id, 'devlive-find-kind');
   assert.deepEqual(countedButtons(doc.getElementById('devlive-dev-find-panel')).length, 2);
 });
+
+test('every line operation has a search entry that opens Lines with that option set', () => {
+  const source = fs.readFileSync(new URL('../assets/officekit-slice-developer.js', import.meta.url), 'utf8');
+  for (const [id, preset] of [["text_dedupe_lines","dedupe: true"],["text_sort_lines","sort: 'asc'"],["text_reverse_lines","then: 'reverse'"],["text_shuffle_lines","then: 'shuffle'"],["text_trim_lines","trim: true"],["text_remove_empty_lines","removeEmpty: true"]]) {
+    assert.ok(source.includes(`${id}: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { ${preset} } },`), id);
+  }
+  const views = fs.readFileSync(new URL('../assets/officekit-dev-views.js', import.meta.url), 'utf8');
+  assert.match(views, /currentMode === 'dev_lines'[\s\S]{0,60}applyLinePreset\(preset\)/);
+});

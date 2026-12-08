@@ -20,7 +20,8 @@ pub enum QuitRoute {
     Exit,
 }
 
-/// ⌘Q must never be a dead key: without a main page that can answer, the app quits at once.
+/// Before the main page has said it listens, or without a main window, the app quits at once. A page that hangs
+/// later cannot be told apart here; Dock Quit and Force Quit still work then.
 pub fn route(page_ready: bool, main_window_exists: bool) -> QuitRoute {
     if page_ready && main_window_exists {
         QuitRoute::AskPage

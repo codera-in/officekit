@@ -5,7 +5,7 @@
  * Each group: its tools as [id, label, description], the file extensions they take ("*" means any file), the
  * adapter that hands files over, and how many files one run takes (min to max). An upload group may name the
  * page "input" that receives the files; otherwise its group decides (PDF and Statements have their own).
- * A group marked "lead" is listed before the other file-type tools that fit the same files. */
+ * The launcher panel lists a group marked "lead" before the other file-type tools that fit the same files. */
 window.OfficeKitFileIntakeCatalogue = /* catalogue-json-start */{
   "groups": [
     {

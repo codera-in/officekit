@@ -200,7 +200,7 @@ class ToolSearchTests(unittest.TestCase):
     def test_tools_batch_one_entries_are_found_by_everyday_words(self):
         for query, tool_id in [
             ("booklet", "pdf_booklet"), ("bates", "pdf_bates"), ("odd pages", "pdf_odd_even_pages"),
-            ("lorem ipsum", "text_placeholder"), ("sort lines", "text_lines"), ("credit note", "invoice_credit_note"),
+            ("lorem ipsum", "text_placeholder"), ("sort lines", "text_sort_lines"), ("credit note", "invoice_credit_note"),
             ("packing slip", "invoice_packing_slip"), ("duplicate rows", "data_duplicates"), ("markdown", "markdown_editor"),
         ]:
             self.assertEqual(self.ids(query)[0], tool_id, query)
@@ -212,6 +212,15 @@ class ToolSearchTests(unittest.TestCase):
         ]:
             with self.subTest(query=query):
                 self.assertIn(tool_id, self.ids(query)[:3])
+
+    def test_each_folded_option_has_its_own_entry(self):
+        for query, tool_id in [
+            ("even pages", "pdf_even_pages"), ("extract even pages", "pdf_even_pages"), ("odd pages", "pdf_odd_even_pages"),
+            ("dedupe lines", "text_dedupe_lines"), ("reverse lines", "text_reverse_lines"), ("shuffle lines", "text_shuffle_lines"),
+            ("trim lines", "text_trim_lines"), ("remove empty lines", "text_remove_empty_lines"),
+        ]:
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(query)[0], tool_id)
 
     def test_search_records_carry_the_search_only_flag_like_also_in(self):
         records = {tool["id"]: tool for tool in CommsEngine.search_tools("")}

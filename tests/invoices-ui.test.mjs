@@ -1405,6 +1405,11 @@ test('production open uses the desktop bridge, timers, downloads and the shared 
 const pick = async h => { await h.all().filter(node => node.attributes.role === 'option')[0].fire('mousedown'); };
 const issuedCopy = (h, base, extra) => ({ ...base, state: 'issued', status: 'Issued', ...extra, draft: { ...base.draft, ...extra.draft } });
 
+test('Escape in the New document menu is handled in the capture phase, before the shell leaves the screen', () => {
+  const source = fs.readFileSync(new URL('../assets/officekit-slice-invoices.js', import.meta.url), 'utf8');
+  assert.match(source, /state\.panel !== 'new-menu'[\s\S]{0,900}?\n    \}, true\);/);
+});
+
 test('New document menu groups every type, ⌘N starts an invoice, and the list shows type, credits and purchasing', async () => {
   const empty = harness();
   await empty.wb.open();

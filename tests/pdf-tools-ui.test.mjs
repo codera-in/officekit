@@ -40,7 +40,8 @@ const PRESET_DESTINATIONS = {
   pdf_reverse_pages: ['reorder-pages', { reverse: 'on-load' }],
   pdf_date_stamp: ['header-footer', { stamp: 'date' }],
   pdf_restrict_permissions: ['protect', { protectMode: 'restrict' }],
-  pdf_inspect: ['metadata-view', undefined],
+  pdf_even_pages: ['split', { parity: 'even' }],
+  pdf_inspect: ['metadata-view', { inspectTab: 'fonts' }],
 };
 const ENDPOINTS = {
   rotate: '/api/pdf/page-rotations',

@@ -17,7 +17,7 @@ const catalogueSource = fs.readFileSync(path.join(repoRoot, 'officekit', 'tool_c
 const DATA_WORKBENCH_TOOL_IDS = ['data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart'];
 const NEW_TOOL_IDS = ['developer_utilities', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'qr_generator', 'text_metrics', 'text_case', ...DATA_WORKBENCH_TOOL_IDS,
   // Tools batch 1 (TB-8, TB-11).
-  'text_lines', 'text_find', 'text_find_replace', 'text_extract_emails', 'text_extract_links', 'text_extract_phones', 'text_slug', 'text_strip_html', 'text_smart_quotes', 'text_placeholder',
+  'text_lines', 'text_dedupe_lines', 'text_sort_lines', 'text_reverse_lines', 'text_shuffle_lines', 'text_trim_lines', 'text_remove_empty_lines', 'text_find', 'text_find_replace', 'text_extract_emails', 'text_extract_links', 'text_extract_phones', 'text_slug', 'text_strip_html', 'text_smart_quotes', 'text_placeholder',
   'markdown_editor', 'markdown_to_html', 'html_to_markdown', 'markdown_toc'];
 
 // ---- minimal DOM -------------------------------------------------------------

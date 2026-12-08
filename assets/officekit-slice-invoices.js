@@ -208,6 +208,7 @@ window.OfficeKitExtensions.register({
       if ((event.metaKey || event.ctrlKey) && event.key === 'n' && state.view === 'documents' && business()) { event.preventDefault(); void run(() => newDocument('invoice')); }
     });
     // The New document menu is transient: Escape and a press outside close it; Up and Down move between its items.
+    // In the capture phase, so it runs before the shell's "Escape goes back to Tools" on the document.
     doc.addEventListener?.('keydown', event => {
       if (state.panel !== 'new-menu' || !live.menu || !(event.target === doc.body || screen.contains(event.target))) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); state.panel = ''; render('New document ▾'); return; }
@@ -217,7 +218,7 @@ window.OfficeKitExtensions.register({
       const items = live.menuItems;
       const at = items.indexOf(doc.activeElement);
       items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
-    });
+    }, true);
     // Only the menu is removed: rebuilding the screen on pointerdown would swallow the click that follows.
     doc.addEventListener?.('pointerdown', event => {
       if (state.panel !== 'new-menu' || !live.menu || live.menu.contains(event.target) || live.menuButton.contains(event.target)) return;

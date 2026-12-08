@@ -408,6 +408,12 @@ TOOL_ROUTES = {
     },
     # Tools batch 1 (TB-8): Lines and Find views, and the search entries that open them with a preset.
     "text_lines": {("POST", "/api/developer/line-operations")},
+    "text_dedupe_lines": {("POST", "/api/developer/line-operations")},
+    "text_sort_lines": {("POST", "/api/developer/line-operations")},
+    "text_reverse_lines": {("POST", "/api/developer/line-operations")},
+    "text_shuffle_lines": {("POST", "/api/developer/line-operations")},
+    "text_trim_lines": {("POST", "/api/developer/line-operations")},
+    "text_remove_empty_lines": {("POST", "/api/developer/line-operations")},
     "text_find": TEXT_FIND_ROUTES,
     "text_find_replace": {("POST", "/api/developer/text-replacements")},
     "text_extract_emails": {("POST", "/api/developer/text-extractions")},

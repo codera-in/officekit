@@ -447,6 +447,8 @@ test('Paste HTML converts into the editor and reports what was removed', async (
   byId('devlive-md-html-input').value = '<p>x</p>';
   byId('devlive-md-use-html').click();
   await flush();
+  byId('devlive-md-replace-open').click(); // the converted text is not saved yet
+  await flush();
   assert.match(byId('devlive-md-status').textContent, /invalid/);
 });
 
@@ -496,6 +498,20 @@ test('opening a file checks its type, size and encoding, and asks before replaci
   await flush();
   assert.deepEqual(context.saved, ['other.md']);
   picker.files = []; picker.dispatch('change'); await flush();
+});
+
+test('Use in editor asks before it replaces an unsaved draft', async () => {
+  const { byId, type, context } = await openView();
+  await type('# Draft');
+  byId('devlive-md-html-input').value = '<p>x</p>';
+  const before = context.fetchCalls.length;
+  byId('devlive-md-use-html').click();
+  await flush();
+  assert.equal(byId('devlive-md-replace').open, true);
+  byId('devlive-md-replace-cancel').click();
+  await flush();
+  assert.equal(byId('devlive-md-input').value, '# Draft');
+  assert.equal(context.fetchCalls.length, before, 'nothing is converted after Cancel');
 });
 
 test('presets open the HTML tab, Paste HTML or the outline', async () => {

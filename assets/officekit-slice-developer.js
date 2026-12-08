@@ -18,6 +18,12 @@ window.OfficeKitExtensions.register({
     data_chart: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'chart' } },
     // Tools batch 1 (TB-8, TB-11): Lines and Find, and search entries that open a view with a preset.
     text_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input' },
+    text_dedupe_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { dedupe: true } },
+    text_sort_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { sort: 'asc' } },
+    text_reverse_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { then: 'reverse' } },
+    text_shuffle_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { then: 'shuffle' } },
+    text_trim_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { trim: true } },
+    text_remove_empty_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { removeEmpty: true } },
     text_find: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input' },
     text_find_replace: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-query', preset: { mode: 'replace' } },
     text_extract_emails: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'emails' } },

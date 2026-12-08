@@ -37,6 +37,8 @@ TOOLS = [
     # Tools batch 1: search-only ("search_only": True); each opens an existing screen with a preset.
     {"id": "pdf_odd_even_pages", "search_only": True, "name": "Odd or Even PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Save the odd or even pages of a PDF as a new PDF", "icon": "fa-scissors"},
+    {"id": "pdf_even_pages", "search_only": True, "name": "Even PDF Pages", "category": "PDF & Documents", "tab": "pdf",
+     "desc": "Save the even pages of a PDF as a new PDF", "icon": "fa-scissors"},
     {"id": "pdf_delete_blank_pages", "search_only": True, "name": "Delete Blank PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Find blank pages, review them and delete them from a new copy", "icon": "fa-trash-can"},
     {"id": "pdf_reverse_pages", "search_only": True, "name": "Reverse PDF Pages", "category": "PDF & Documents", "tab": "pdf",
@@ -68,7 +70,8 @@ KEYWORDS = {
     "pdf_bates": ["bates numbering", "bates numbers", "bates stamp", "legal page numbering", "number documents"],
     "pdf_compare": ["compare pdf", "pdf diff", "pdf differences", "compare two pdfs", "document compare"],
     "pdf_from_documents": ["markdown to pdf", "md to pdf", "text to pdf", "html to pdf", "document to pdf"],
-    "pdf_odd_even_pages": ["odd pages pdf", "even pages pdf", "extract odd pages", "extract even pages", "odd even pages"],
+    "pdf_odd_even_pages": ["odd pages pdf", "extract odd pages", "odd even pages"],
+    "pdf_even_pages": ["even pages", "even pages pdf", "extract even pages"],
     "pdf_delete_blank_pages": ["delete blank pages", "remove blank pages", "blank page removal", "remove empty pages pdf"],
     "pdf_reverse_pages": ["reverse pdf", "reverse page order", "flip page order", "back to front pdf"],
     "pdf_date_stamp": ["date stamp pdf", "stamp date on pdf", "add date to pdf", "pdf date"],

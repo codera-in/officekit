@@ -46,9 +46,13 @@ test('tools batch 1: selected PDFs and documents offer the new PDF tools in the 
   assert.ok(!ids(intake, ['photo.png'], '').some(id => id.startsWith('pdf_') && id !== 'pdf_from_documents'), 'images do not offer PDF page tools');
 });
 
-test('Merge stays the first offer for several PDFs although other PDF tools now take them too', () => {
+test('each group is listed once: the window starts a heading wherever the group changes', () => {
   const intake = loadIntake();
-  assert.equal(ids(intake, ['a.pdf', 'b.pdf'], '')[0], 'pdf_merge');
+  for (const names of [['a.pdf'], ['a.pdf', 'b.pdf']]) {
+    const groups = [...intake.matchingTools(names, '')].map((tool) => tool.group);
+    const headings = groups.filter((group, index) => group !== groups[index - 1]);
+    assert.equal(headings.length, new Set(groups).size, headings.join(' | '));
+  }
 });
 
 test('an empty query lists every compatible tool and no files list none', () => {

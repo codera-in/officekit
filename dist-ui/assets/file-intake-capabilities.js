@@ -15,8 +15,8 @@
   const catalogue = window.OfficeKitFileIntakeCatalogue?.groups || [];
   // The page input an upload tool receives the chosen files through: the group's own "input", else by group.
   const UPLOAD_INPUTS = Object.freeze({ PDF: 'pdf-workbench-file-input', Statements: 'statement-file-input' });
-  const rows = catalogue.flatMap(({ group, adapter, extensions, min, max, tools, input, lead }) => tools.map(([id, label, description]) => ({
-    id, label, description, extensions, group, adapter, min, max, lead: lead === true,
+  const rows = catalogue.flatMap(({ group, adapter, extensions, min, max, tools, input }) => tools.map(([id, label, description]) => ({
+    id, label, description, extensions, group, adapter, min, max,
     maxFileBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null, maxTotalBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null,
     input: adapter === 'upload' ? (input || UPLOAD_INPUTS[group] || 'generic-file-input') : null })));
   const dynamicMediaRows = [];
@@ -52,7 +52,7 @@
   function compatible(fileList) {
     const extensions = fileList.map((file) => fileExt(file.name));
     return [...rows, ...dynamicMediaRows].filter((tool) => extensions.length && extensions.every((extension) => tool.extensions.includes(ANY_FILE) || tool.extensions.includes(extension)))
-      .sort((a, b) => Number(Boolean(b.lead)) - Number(Boolean(a.lead)) || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+      .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   }
 
   async function loadMediaCatalog() {

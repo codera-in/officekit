@@ -83,3 +83,9 @@
 ## Launcher (TB-11)
 
 Every new tool and every folded capability is a global launcher and in-app search result through the shared catalogue, opening its host tool with the option preset.
+
+## Added during review (2026-12-08, not in the approved mocks; owner to confirm)
+
+- "Quit OfficeKit?" dialog (Cancel, Quit) for menu-bar Quit and ⌘Q when a draft, recording or file job would be lost. Dock Quit, logout and shutdown do not ask.
+- "Replace the draft?" dialog (Cancel, Open file or Replace) before a file or converted HTML replaces an unsaved draft.
+

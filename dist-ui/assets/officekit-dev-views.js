@@ -630,6 +630,14 @@
   }
 
   // ---------------------------------------------------------------- launcher presets (TB-11)
+  function applyLinePreset(preset) {
+    for (const [key, id] of [['trim', 'devlive-lines-trim'], ['removeEmpty', 'devlive-lines-empty'], ['dedupe', 'devlive-lines-dedupe']]) {
+      if (preset[key] === true) byId(id).checked = true;
+    }
+    if (LINE_SORTS.some(([value]) => value === preset.sort)) byId('devlive-lines-sort').value = preset.sort;
+    if (LINE_THENS.some(([value]) => value === preset.then)) byId('devlive-lines-then').value = preset.then;
+    syncLineOptions(); runLines();
+  }
   // The shell sends {toolId, slice, converterMode, preset} after it opens a view; only the keys a view knows are applied.
   function applyPreset(preset) {
     if (!preset || typeof preset !== 'object') return;
@@ -642,6 +650,7 @@
       if (typeof preset.row === 'string') highlightTransform(preset.row);
       if (preset.placeholder === true) byId('devlive-text-insert-placeholder')?.focus();
     }
+    if (currentMode === 'dev_lines' && byId('devlive-dev-lines-panel')) applyLinePreset(preset);
     if (currentMode === 'dev_markdown') global.OfficeKitMarkdownView?.applyPreset(preset);
   }
   // Only presets for one of these views (by the destination's converterMode) are ours.

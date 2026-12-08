@@ -1,6 +1,6 @@
 # Tools batch 1 — HLD
 
-**Version:** 1.0.1 · 2026-12-08 · Owner agreed the HLD and its four technical choices ("Agree, write the LLD"). Earlier: 1.0.0 · First draft for owner review (se-plan stage 4).
+**Version:** 1.0.2 · 2026-12-08 · Review round 2: even pages and each line operation have their own search entry; the quit guard is described as built. Earlier: 1.0.1 · 2026-12-08 · Owner agreed the HLD and its four technical choices ("Agree, write the LLD"). Earlier: 1.0.0 · First draft for owner review (se-plan stage 4).
 
 Status: agreed by the owner 2026-12-08. Requirements: `docs/PRD.md` → "Tools batch 1 acceptance" (TB-1 … TB-11) and `review/tools-batch-1/requirements.md`. Approved UI: `docs/ui-research/2026-12-08-tools-batch-1.md` (all five mocks approved 2026-12-08). ADR: `docs/ARCHITECTURE.md` → 2026-12-08. Contract: `API-CONTRACT.md` 1.111.0 → "Tools batch 1 (development profile)" and `docs/invoices/API-CONTRACT.md` 1.3.0.
 
@@ -114,7 +114,9 @@ Upload reuses the converter's bounded reader (no inference: all cells text; `typ
 - **Converter:** Convert | Clean & explore toggle; `officekit-data-workbench.js` owns the table (windowed rendering of rows by `offset`/`limit` pages of 500), steps row, header menu, chips and the four tabs; chart drawn as inline SVG from `series`, PNG via canvas.
 - **Developer utilities:** `VIEWS` gains Lines, Find and Markdown (after Find, before UUID); the Text view gains five rows from `text-transformations` and the placeholder link; `officekit-markdown-view.js` owns the editor (textarea), tabs, file bar, the unsaved state, Download dialog and the quit guard.
 - **Launcher presets (TB-11):** catalogue entries in `officekit/tool_catalog/` (browse entries and search-only entries with keywords); slice destinations carry `preset` (for example `pdf_odd_even_pages: {tab: 'pdf', pdfTool: 'split', preset: {parity: 'odd'}}`). The shell's `openView(sliceView, destination)` passes the destination so the host applies the preset; existing callers ignore the second argument.
-- **Quit guard:** the Markdown view registers an unsaved-changes check with the existing window close path; quitting asks once.
+- **Quit guard:** the Markdown view exposes `hasUnsavedChanges()`, which the quit question (menu-bar Quit, and ⌘Q through `src-tauri/src/quit_guard.rs`) reads; quitting asks once.
+
+Search entries added in review: `pdf_even_pages` (Split, even) and `text_dedupe_lines`, `text_sort_lines`, `text_reverse_lines`, `text_shuffle_lines`, `text_trim_lines`, `text_remove_empty_lines` (Lines, with that option set). `pdf_inspect` opens on the Fonts tab.
 
 ## 6. Security, privacy and limits
 - Local only; no network calls are added. HTML input is parsed without fetching anything; images in Markdown are never loaded; the preview has no live links; ⌘-click goes through `external_link_open` (http, https, mailto only; anything else ignored).

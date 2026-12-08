@@ -231,6 +231,7 @@
   async function useHtml() {
     const html = byId('devlive-md-html-input')?.value || '';
     if (!html.trim()) return;
+    if (hasUnsavedChanges() && draft() && !(await askReplace('Use the converted HTML', 'Replace'))) return;
     try {
       const request = convertRequest(html);
       const data = await slice().postJson(request.path, request.body, MESSAGES.invalid);
@@ -249,7 +250,7 @@
     const name = String(file.name || '');
     if (!FILE_EXTENSIONS.some(ext => name.toLowerCase().endsWith(ext))) { status(MESSAGES.fileType, true); return; }
     if (file.size > MAX_FILE_BYTES) { status(MESSAGES.fileSize, true); return; }
-    if (hasUnsavedChanges() && draft() && !(await askReplace(name))) return;
+    if (hasUnsavedChanges() && draft() && !(await askReplace(`Open ${name}`, 'Open file'))) return;
     let text;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
     catch (_) { status(MESSAGES.fileRead, true); return; }
@@ -260,15 +261,15 @@
     render();
   }
   // In-app, not window.confirm: in the desktop app that returns a promise, which reads as "yes".
-  function askReplace(name) {
+  function askReplace(what, action) {
     byId('devlive-md-replace')?.close();
     const dialog = el('dialog', 'modal ok-md-dialog'); dialog.id = 'devlive-md-replace';
     dialog.setAttribute('aria-labelledby', 'devlive-md-replace-title');
     const title = el('h2', '', 'Replace the draft?'); title.id = 'devlive-md-replace-title';
     const cancel = el('button', 'btn btn-secondary', 'Cancel'); cancel.type = 'button'; cancel.id = 'devlive-md-replace-cancel';
-    const open = el('button', 'btn btn-primary', 'Open file'); open.type = 'button'; open.id = 'devlive-md-replace-open';
+    const open = el('button', 'btn btn-primary', action); open.type = 'button'; open.id = 'devlive-md-replace-open';
     const actions = el('div', 'ok-md-dialog-actions'); actions.append(cancel, open);
-    const card = el('div', 'modal-box ok-md-dialog-card'); card.append(title, el('p', '', `${MESSAGES.unsaved} Open ${name} anyway?`), actions);
+    const card = el('div', 'modal-box ok-md-dialog-card'); card.append(title, el('p', '', `${MESSAGES.unsaved} ${what} anyway?`), actions);
     dialog.append(card); global.document.body.append(dialog);
     return new Promise(resolve => {
       let replace = false;

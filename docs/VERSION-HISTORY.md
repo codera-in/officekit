@@ -1,8 +1,12 @@
 # Version history
 
+| 2026-12-08 | API-CONTRACT.md | 1.112.2 → 1.112.3 | Review round 2: `lead` order is the launcher panel’s only. |
+| 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.1 → 1.0.2 | Review round 2: new search entries; quit guard as built (ARCH-7). |
+| 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.2 → 1.0.3 | Review round 2: quit guard in the file map (ARCH-7). |
+| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.221 → 1.0.222 | Seven search entries listed as development only. |
+| 2026-12-08 | docs/TOOL-GUIDE.md | 1.199.160 → 1.199.161 | Counts regenerated for seven search entries. |
 | 2026-12-08 | API-CONTRACT.md | 1.112.1 → 1.112.2 | Review round 1 fixes merged: bounded `fill_blanks` growth, right-to-left pattern replace, quit-guard events. |
-| 2026-12-08 | API-CONTRACT.md | 1.112.0 → 1.112.1 | Tools batch 1 review fixes (CR-1, CR-2, CR-4): replacement result limits, data-table number typing, guarded column names in spreadsheet exports. |
-| 2026-12-08 | API-CONTRACT.md | 1.112.0 → 1.112.1 | Review round 1 (ARCH-1, 2, 3, 5, 6): native `external_link_open` row; replacement template; `search_only`; general error codes; launcher file rows are in the shared intake catalogue. |
+| 2026-12-08 | API-CONTRACT.md | 1.112.0 → 1.112.1 | Tools batch 1 review fixes (CR-1, CR-2, CR-4): replacement result limits, data-table number typing, guarded column names in spreadsheet exports. Review round 1 (ARCH-1, 2, 3, 5, 6): native `external_link_open` row; replacement template; `search_only`; general error codes; launcher file rows are in the shared intake catalogue. |
 | 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.1 → 1.0.2 | Review round 1: link check described as built (ARCH-1). |
 | 2026-12-08 | .claude/se-rules/rules.json | 1.0.0 → 1.0.1 | `testing.gate` is `npm test` (Node and Python suites with their coverage gates); the review gate defaulted to a `test:coverage` script this repo does not have. |
 | 2026-12-08 | API-CONTRACT.md | 1.111.0 → 1.112.0 | Tools batch 1 as built: document-PDF router, extra error codes and fields, data-table `Location` read from the body, launcher Finder-selection rows. |

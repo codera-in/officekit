@@ -25,7 +25,8 @@ window.OfficeKitExtensions.register({
     pdf_reverse_pages: { tab: 'pdf', pdfTool: 'reorder-pages', preset: { reverse: 'on-load' } },
     pdf_date_stamp: { tab: 'pdf', pdfTool: 'header-footer', preset: { stamp: 'date' } },
     pdf_restrict_permissions: { tab: 'pdf', pdfTool: 'protect', preset: { protectMode: 'restrict' } },
-    pdf_inspect: { tab: 'pdf', pdfTool: 'metadata-view' },
+    pdf_even_pages: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'even' } },
+    pdf_inspect: { tab: 'pdf', pdfTool: 'metadata-view', preset: { inspectTab: 'fonts' } },
   },
   tabs: [],
 });
@@ -1976,6 +1977,7 @@ window.OfficeKitExtensions.register({
       tool = 'header-footer';
     }
     if (['open', 'restrict', 'both'].includes(preset.protectMode)) { core.protect.mode = preset.protectMode; tool = 'protect'; }
+    if (INSPECT_TABS.some(([key]) => key === preset.inspectTab)) { inspectTab = preset.inspectTab; tool = 'metadata-view'; }
     if (tool) presetListeners.forEach(listener => listener(tool));
     return tool;
   }

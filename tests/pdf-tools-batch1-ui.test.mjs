@@ -25,7 +25,7 @@ const NEW_OPERATIONS = {
   compare: ['pdf_compare', '/api/pdf/comparisons'],
   documents: ['pdf_from_documents', '/api/pdf/document-pdfs'],
 };
-const SEARCH_ONLY = ['pdf_odd_even_pages', 'pdf_delete_blank_pages', 'pdf_reverse_pages', 'pdf_date_stamp', 'pdf_restrict_permissions', 'pdf_inspect'];
+const SEARCH_ONLY = ['pdf_odd_even_pages', 'pdf_even_pages', 'pdf_delete_blank_pages', 'pdf_reverse_pages', 'pdf_date_stamp', 'pdf_restrict_permissions', 'pdf_inspect'];
 
 class FakeNode {
   constructor(tag = '') {
