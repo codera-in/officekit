@@ -204,6 +204,8 @@ def _diff_mask(old_image: Image.Image, new_image: Image.Image) -> Image.Image:
 
 def page_image(old: bytes, new: bytes, old_page: int, new_page: int, dpi: int) -> bytes:
     """Side-by-side PNG (old | new) with changed pixels tinted, at most ``MAX_PAGE_IMAGE_WIDTH`` wide."""
+    with open_source_pdf(old), open_source_pdf(new):
+        pass  # Structure and page-count checks before rendering, as every other route does.
     with _documents(old, new) as (old_document, new_document):
         old_image, new_image = _normalised_pair(_render(old_document, old_page, dpi),
                                                 _render(new_document, new_page, dpi))

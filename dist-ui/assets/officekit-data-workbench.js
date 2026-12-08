@@ -15,7 +15,6 @@
   const HIGHLIGHTS = Object.freeze(['none', 'duplicates', 'blanks', 'rule_failures']);
   const TARGETS = Object.freeze(['csv', 'tsv', 'xlsx', 'json', 'yaml', 'html', 'sql']);
   const TEXT_TARGETS = Object.freeze(['csv', 'tsv', 'json', 'yaml', 'html', 'sql']);
-  const PRESET_TOOLS = Object.freeze(['data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart']);
   const SAVED_RULES_KEY = 'officekit.dataWorkbench.savedRules.v1';
   const MESSAGES = Object.freeze({
     expired: 'This table is no longer open. Choose the file again.',
@@ -274,7 +273,7 @@
   }
 
   win.OfficeKitDataWorkbenchCore = Object.freeze({
-    LIMITS, PATHS, TABS, MODES, HIGHLIGHTS, TARGETS, TEXT_TARGETS, PRESET_TOOLS, RULE_KINDS, MESSAGES, SAVED_RULES_KEY,
+    LIMITS, PATHS, TABS, MODES, HIGHLIGHTS, TARGETS, TEXT_TARGETS, RULE_KINDS, MESSAGES, SAVED_RULES_KEY,
     describeStep, parseFilter, viewRequest, exportRequest, chartRequest, windowOffset, withReupload, toDelimited,
     profileRows, profileNotes, describeRule, rulesReportRows, buildRule, splitPreview, chartGeometry, formatNumber, loadSavedRules, saveRules, columnsSignature,
   });
