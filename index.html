@@ -3245,13 +3245,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return OFFICEKIT_TOOL_DESTINATIONS[id] || officekitExtensionDestinations.get(id);
         }
         function officekitOpenExtensionView(destination) {
-            officekitExtensionViewOpeners.get(destination.slice)?.(destination.sliceView, destination);
+            officekitExtensionViewOpeners.get(destination.slice)?.(destination.sliceView);
         }
         // Tools batch 1 (TB-11): a launcher or search result may open a tool with an option preset
-        // (for example Split with odd pages). The host tool listens and applies the keys it knows.
-        function officekitApplyToolPreset(toolId, preset) {
+        // (for example Split with odd pages). The detail names the owning slice and the destination's
+        // converterMode or pdfTool, so each listener takes only its own presets and applies the keys it knows.
+        function officekitApplyToolPreset(toolId, destination) {
+            const preset = destination?.preset;
             if (!preset || typeof preset !== 'object') return;
-            window.dispatchEvent(new CustomEvent('officekit:tool-preset', { detail: Object.freeze({ toolId, preset: Object.freeze({ ...preset }) }) }));
+            const { slice, converterMode, pdfTool } = destination;
+            window.dispatchEvent(new CustomEvent('officekit:tool-preset', { detail: Object.freeze({ toolId, slice, converterMode, pdfTool, preset: Object.freeze({ ...preset }) }) }));
         }
         window.OfficeKitExtensions = Object.freeze({ register: officekitRegisterExtension });
         // officekit-extensions:end
@@ -4945,7 +4948,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function pdfSplitParity() { return window.OfficeKitPdfSlice?.coreState('split').parity || 'all'; }
         function pdfDeleteBlankMode() { return window.OfficeKitPdfSlice?.coreState('delete-pages').mode === 'blank'; }
         function pdfProtectMode() { return window.OfficeKitPdfSlice?.coreState('protect').mode || 'open'; }
-        function pdfFoldedChanged() { clearPdfWorkbenchOutput(); renderPdfOptions(); renderPdfSelection(); renderPdfPreview(); }
+        // A folded option changed (by a click or a launcher preset): redraw. On Delete pages the selection starts again
+        // from the chosen mode, and blank mode looks for blank pages in the chosen file.
+        function pdfFoldedChanged() {
+            if (activePdfTool === 'delete-pages') { pdfDeletedPages = new Set(); syncPdfBlankSelection(); }
+            clearPdfWorkbenchOutput(); renderPdfOptions(); renderPdfSelection(); renderPdfPreview();
+            void loadPdfBlankPages();
+        }
         // Blank-page mode deletes the found pages that stay ticked; the shared delete run reads pdfDeletedPages.
         function syncPdfBlankSelection() {
             if (activePdfTool === 'delete-pages' && pdfDeleteBlankMode()) pdfDeletedPages = new Set(window.OfficeKitPdfSlice.blankSelection());
@@ -5020,7 +5029,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const note = document.createElement('p'); note.className = 'text-xs leading-5 text-slate-500'; note.textContent = 'Use page numbers or ascending ranges such as 1-3, 5. A scanned image page has no selectable text; this tool does not run OCR.'; container.appendChild(note);
             }
             if (activePdfTool === 'delete-pages') {
-                window.OfficeKitPdfSlice?.renderDeleteMode(container, { onChange: () => { pdfDeletedPages = new Set(); syncPdfBlankSelection(); pdfFoldedChanged(); void loadPdfBlankPages(); }, onTicked: () => { syncPdfBlankSelection(); clearPdfWorkbenchOutput(); renderPdfSelection(); renderPdfPreview(); } });
+                window.OfficeKitPdfSlice?.renderDeleteMode(container, { onChange: pdfFoldedChanged, onTicked: () => { syncPdfBlankSelection(); clearPdfWorkbenchOutput(); renderPdfSelection(); renderPdfPreview(); } });
                 if (!pdfDeleteBlankMode()) renderPdfPageManagement(container);
             }
             if (activePdfTool === 'reorder-pages') {
@@ -5627,7 +5636,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             // A launcher preset set a PDF screen's options after it opened (TB-11): redraw the open screen.
             window.OfficeKitPdfSlice?.onPresetApplied(tool => {
                 if (tool !== activePdfTool) return;
-                if (tool === 'delete-pages') { pdfDeletedPages = new Set(); syncPdfBlankSelection(); void loadPdfBlankPages(); }
                 pdfFoldedChanged();
             });
             const runButton = document.getElementById('pdf-workbench-run');
@@ -11799,8 +11807,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const liveDeveloperModes = ['json_formatter', 'url_codec', 'jwt_inspector', 'data_convert'];
             // Timestamp, Text and UUID views of Developer utilities (UI item 21); they use the developer engines, which a private beta build does not ship.
             const devViewModes = ['dev_timestamp', 'dev_text', 'dev_uuid'];
-            // Tools batch 1 views (Lines, Find, Markdown): development only, so they are not in the private-beta list below.
-            const batchOneDevModes = ['dev_lines', 'dev_find', 'dev_markdown'];
+            // Tools batch 1 views (Lines, Find, Markdown): the other views with a catalogue tool in assets/officekit-dev-views.js
+            // VIEWS; development only, so they are not in the private-beta list below.
+            const batchOneDevModes = (window.OfficeKitDevViews?.VIEWS || []).filter(view => view.tool && !devViewModes.includes(view.mode)).map(view => view.mode);
             if (devViewModes.includes(mode) && officekitIsPrivateBeta() && !officekitReleaseAllowsTool('uuid_generator')) mode = 'developer_tools';
             const betaImageConversion = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_converter');
             const betaImageResize = officekitIsPrivateBeta() && officekitReleaseAllowsTool('image_resize');
@@ -15220,10 +15229,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             meeting_countdown: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-meeting' },
             ergonomics_posture: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-posture' }
         });
-        // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
-        // The ten old file tools that became File inspector, Find files, Compare and ZIP & archives (UI item 19) are search entries too.
-        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces', 'data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart', 'invoice_proforma', 'invoice_receipt', 'invoice_credit_note', 'invoice_purchase_order', 'invoice_packing_slip', 'invoice_expense_report', 'invoice_amount_in_words', 'pdf_odd_even_pages', 'pdf_delete_blank_pages', 'pdf_reverse_pages', 'pdf_date_stamp', 'pdf_restrict_permissions', 'pdf_inspect', 'text_find_replace', 'text_extract_emails', 'text_extract_links', 'text_extract_phones', 'text_slug', 'text_strip_html', 'text_smart_quotes', 'text_placeholder', 'markdown_to_html', 'html_to_markdown', 'markdown_toc']);
-        const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
+        // Catalogue entries marked `search_only` are found by search but not listed when browsing (UI items 18 and 19).
+        const officekitBrowsableTools = tools => tools.filter(tool => !tool.search_only);
         // The category a tool is filed under, plus any other it is also shown in (the catalogue's `also_in`).
         const officekitToolCategories = tool => [String(tool.category || 'Other'), ...(Array.isArray(tool.also_in) ? tool.also_in.map(String) : [])];
 
@@ -15816,7 +15823,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (destination.accept) document.getElementById('generic-file-input').accept = destination.accept;
             if (destination.tab === 'network' && typeof officekitSelectNetworkSection === 'function') officekitSelectNetworkSection(officekitNetworkSectionFor(destination.focusId));
             if (destination.sliceView) officekitOpenExtensionView(destination);
-            if (destination.preset) officekitApplyToolPreset(canonicalId, destination.preset);
+            if (destination.preset) officekitApplyToolPreset(canonicalId, destination);
             if (destination.focusId) document.getElementById(destination.focusId)?.focus();
             if (destination.scrollId) document.getElementById(destination.scrollId)?.scrollIntoView?.({ block: 'start' });
             globalThis.officekitActiveToolId = canonicalId;
@@ -16589,7 +16596,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             } else if (tab === 'converter') {
                 category = category || 'Converters';
                 const mode = typeof converterMode !== 'undefined' ? converterMode : 'convert';
-                const liveTools = { json_formatter: ['devtools_format', 'JSON & YAML Formatter'], jwt_inspector: ['jwt_inspector', 'Offline JWT Inspector'], data_convert: ['data_converter', 'Spreadsheet & Data Converter'], dev_timestamp: ['developer_utilities', 'Developer utilities'], dev_text: ['developer_utilities', 'Developer utilities'], dev_uuid: ['developer_utilities', 'Developer utilities'], dev_lines: ['text_lines', 'Developer utilities'], dev_find: ['text_find', 'Developer utilities'], dev_markdown: ['markdown_editor', 'Developer utilities'] };
+                const liveTools = { json_formatter: ['devtools_format', 'JSON & YAML Formatter'], jwt_inspector: ['jwt_inspector', 'Offline JWT Inspector'], data_convert: ['data_converter', 'Spreadsheet & Data Converter'] };
+                // Developer utilities views with a catalogue tool (assets/officekit-dev-views.js VIEWS): Timestamp, Text and UUID,
+                // whose tools merged into the workbench, report as the workbench; the others as their own tool.
+                const devView = (window.OfficeKitDevViews?.VIEWS || []).find(view => view.mode === mode && view.tool);
+                if (devView) liveTools[mode] = [['dev_timestamp', 'dev_text', 'dev_uuid'].includes(mode) ? 'developer_utilities' : devView.tool, 'Developer utilities'];
                 if (liveTools[mode]) { toolId = toolId || liveTools[mode][0]; toolName = toolName || liveTools[mode][1]; }
                 toolId = toolId || (mode === 'developer_tools' ? 'devtools_format' : mode === 'image_resize' ? 'image_resize' : mode === 'image_metadata' ? 'image_exif_strip' : mode === 'url_codec' ? 'url_codec' : 'file_converter');
                 toolName = toolName || (mode === 'developer_tools' ? 'Developer Tools' : mode === 'image_resize' ? 'Image Resizer' : mode === 'image_metadata' ? 'Image Metadata Stripper' : mode === 'url_codec' ? 'URL Codec' : 'File Converter');

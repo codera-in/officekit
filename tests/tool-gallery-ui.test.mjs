@@ -9,8 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const catalog = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const searchFetcher = html.match(/async function fetchToolSearchResults\(query = ''\) \{[\s\S]*?\n        \}/)?.[0];
-// Catalogue entries found by search but not listed when browsing (UI item 18).
-const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = [^\n]+\n\s+const officekitBrowsableTools = [^\n]+\n(?:\s+\/\/[^\n]*\n)?\s+const officekitToolCategories = [^\n]+/)?.[0];
+// Catalogue entries found by search but not listed when browsing (UI item 18): the catalogue's `search_only` flag.
+const searchOnly = html.match(/const officekitBrowsableTools =[^\n]+\n(?:\s+\/\/[^\n]*\n)?\s+const officekitToolCategories = [^\n]+/)?.[0];
 
 test('the app opens on one Tools page: heading, chips, Recent, Favorites and every tool by category', () => {
   assert.match(html, /<section id="tab-tools"[^>]*>/);
@@ -59,7 +59,7 @@ test('category navigation selects the matching chip; there is no category menu a
       { id: 'pdf_merge', category: 'PDF & Documents' },
       { id: 'system_info', category: 'System' },
       { id: 'network_dns', category: 'Developer & network' },
-      { id: 'ergonomics_eyes', category: 'Ergonomics' },
+      { id: 'ergonomics_eyes', category: 'Ergonomics', search_only: true },
     ],
     officekitReleaseAllowsTool: id => id !== 'network_dns',
     toolGalleryCategory: '',

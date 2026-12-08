@@ -15,8 +15,10 @@
   const allFiles = [ANY_FILE];
   const rows = [];
   const dynamicMediaRows = [];
-  const add = (ids, extensions, group, adapter, min = 1, max = 1) => ids.forEach(([id, label, description]) => rows.push({ id, label, description, extensions, group, adapter, min, max,
-    maxFileBytes: adapter === 'upload' ? 64 * 1024 * 1024 : null, maxTotalBytes: adapter === 'upload' ? 64 * 1024 * 1024 : null }));
+  // The file input an upload tool receives the chosen files through, by group unless a row names its own.
+  const UPLOAD_INPUTS = Object.freeze({ PDF: 'pdf-workbench-file-input', Statements: 'statement-file-input' });
+  const add = (ids, extensions, group, adapter, min = 1, max = 1, { input = UPLOAD_INPUTS[group] || 'generic-file-input' } = {}) => ids.forEach(([id, label, description]) => rows.push({ id, label, description, extensions, group, adapter, min, max,
+    maxFileBytes: adapter === 'upload' ? 64 * 1024 * 1024 : null, maxTotalBytes: adapter === 'upload' ? 64 * 1024 * 1024 : null, input: adapter === 'upload' ? input : null }));
   add([
     ['pdf_editor', 'Edit, annotate & sign PDF', 'Edit supported text and images, annotate, or sign.'],
     ['pdf_protect', 'Protect PDF', 'Add password protection to a PDF.'],
@@ -52,7 +54,7 @@
   add([['pdf_merge', 'Merge PDFs', 'Combine the selected PDFs in the chosen order.']], pdf, 'PDF', 'upload', 2, 30);
   add([['image_converter', 'Convert SVG image', 'Convert SVG to a supported image format or PDF.']], ['svg'], 'Images', 'upload');
   add([['image_batch', 'Resize, convert & compress', 'Make photos smaller, change their format or add steps, and save copies in a new folder.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff', 'bmp', 'gif', 'heic', 'heif'], 'Images', 'native', 1, 500);
-  add([['screenshot_editor', 'Annotate image', 'Crop, blur, highlight, or mask an image.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'], 'Images', 'upload');
+  add([['screenshot_editor', 'Annotate image', 'Crop, blur, highlight, or mask an image.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'], 'Images', 'upload', 1, 1, { input: 'screenshot-file-input' });
   add([
     ['data_converter', 'Convert spreadsheet or data', 'Convert CSV, TSV, Excel, JSON, or YAML.'],
   ], tables, 'Data', 'upload');
@@ -272,8 +274,7 @@
           if (files.length !== 1 || typeof officekitPiiSelectFile !== 'function') throw new Error('Choose one file for the privacy review.');
           officekitPiiSelectFile(files[0]);
         } else {
-          const inputId = tool.id === 'bank_statement' ? 'statement-file-input' : tool.id === 'screenshot_editor' ? 'screenshot-file-input' : (tool.extensions.includes('pdf') || tool.group === 'PDF') ? 'pdf-workbench-file-input' : 'generic-file-input';
-          const input = byId(inputId);
+          const input = tool.input ? byId(tool.input) : null;
           if (!input) throw new Error('This tool is not ready to receive the selected file.');
           const transfer = new DataTransfer();
           files.forEach((file) => transfer.items.add(file));

@@ -7,7 +7,7 @@
   'use strict';
 
   const doc = global.document;
-  const PATHS = Object.freeze({ render: '/api/developer/markdown-renderings', convert: '/api/developer/markdown-conversions', toc: '/api/developer/markdown-tocs', pdf: '/api/pdf/document-pdfs' });
+  const PATHS = Object.freeze({ render: '/api/developer/markdown-renderings', convert: '/api/developer/markdown-conversions', toc: '/api/developer/markdown-tocs' });
   const MAX_FILE_BYTES = 4 * 1024 * 1024;
   const MAX_TEXT_BYTES = 1048576;
   const MAX_TITLE_CHARS = 200;
@@ -29,10 +29,6 @@
     fileSize: 'Choose a file up to 4 MiB.',
     fileRead: 'The file could not be read as UTF-8 text.',
     pdf: 'The PDF could not be made. Try again.',
-    unsupported_script: 'The document uses characters the bundled font can\'t draw.',
-    too_many_pages: 'The document is longer than 2,000 pages.',
-    too_large: 'The document is over the 1 MiB limit for a PDF.',
-    document_invalid: 'The document is empty or over the supported limits.',
     unsaved: 'The Markdown draft has changes that are not saved.',
     nothing: 'Write or open some Markdown first.',
     tooLong: 'The preview stops at 1 MiB of text. Shorten the document to see it.',
@@ -65,8 +61,9 @@
   const renderRequest = (markdown, fullPage = false, title = null) => ({ path: PATHS.render, body: fullPage ? { markdown, full_page: true, ...(title ? { title: title.slice(0, MAX_TITLE_CHARS) } : {}) } : { markdown } });
   const convertRequest = html => ({ path: PATHS.convert, body: { html } });
   const tocRequest = (markdown, cursor, levels) => ({ path: PATHS.toc, body: { markdown, cursor, levels } });
+  // Options for the PDF slice's Documents to PDF request (its `documents` state shape).
   const pdfOptions = ({ page = 'a4', marginMm = 20, pageNumbers = true, toc = false, title = '' } = {}) => {
-    const options = { page, margin_mm: Number(marginMm), font_size: PDF_FONT_SIZE, page_numbers: Boolean(pageNumbers), toc: Boolean(toc) };
+    const options = { page, marginMm: Number(marginMm), fontSize: PDF_FONT_SIZE, pageNumbers: Boolean(pageNumbers), toc: Boolean(toc) };
     if (title) options.title = String(title).slice(0, MAX_TITLE_CHARS);
     return options;
   };
@@ -324,17 +321,18 @@
     byId('devlive-md-download-name').focus();
   }
   const closeDialog = () => { const dialog = byId('devlive-md-dialog'); if (dialog) dialog.hidden = true; };
+  // Documents to PDF through the PDF slice, so the request is validated and the response's content type, size and
+  // %PDF- signature are checked the same way. A refusal shows the route's fixed message; a server failure our own.
   async function postPdf(markdown, options) {
-    const form = new global.FormData();
-    form.append('text', markdown); form.append('source_format', 'markdown'); form.append('options', JSON.stringify(options));
-    let response;
-    try { response = await global.fetch(global.officekitApiUrl(PATHS.pdf), { method: 'POST', body: form, cache: 'no-store' }); }
-    catch (_) { throw new Error(slice().MESSAGES.network); }
-    if (response.ok) return response.blob();
-    let detail = null;
-    try { detail = await response.json(); } catch (_) { detail = null; }
-    if (response.status === 403 && typeof detail?.detail === 'string') throw new Error(detail.detail);
-    throw new Error(MESSAGES[detail?.code] || MESSAGES.pdf);
+    const pdf = global.OfficeKitPdfSlice;
+    if (!pdf) throw new Error(MESSAGES.pdf);
+    const request = pdf.buildRequest('documents', [], { ...options, text: markdown, sourceFormat: 'markdown' });
+    try {
+      return (await pdf.send(request, (...args) => global.fetch(...args), path => global.officekitApiUrl(path))).blob;
+    } catch (error) {
+      if (error?.name !== 'PdfSliceError') throw new Error(slice().MESSAGES.network);
+      throw new Error(Number(error.status) >= 500 ? MESSAGES.pdf : error.message);
+    }
   }
   async function download() {
     const name = baseName(byId('devlive-md-download-name').value);

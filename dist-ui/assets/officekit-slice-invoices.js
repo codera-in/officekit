@@ -1779,10 +1779,10 @@ window.OfficeKitExtensions.register({
   }
 
   let instance;
-  // The shell sends a launcher preset right after opening the view; only invoice tool ids are ours.
+  // The shell sends a launcher preset right after opening the view; only presets of this slice are ours.
   window.addEventListener?.('officekit:tool-preset', event => {
-    const { toolId, preset } = event.detail;
-    if (instance && String(toolId).startsWith('invoice_')) void instance.applyPreset(preset);
+    const { slice, preset } = event.detail || {};
+    if (instance && slice === 'invoices') void instance.applyPreset(preset);
   });
   function open(view) {
     if (!instance) {

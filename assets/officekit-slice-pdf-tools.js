@@ -153,8 +153,9 @@ window.OfficeKitExtensions.register({
     states[key] = defaults(key);
   }
 
-  function stemOf(name) {
-    const stem = String(name || '').replace(/\.pdf$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
+  // A safe file-name stem: the name without its extension (a PDF's, or `extension` for documents), up to 100 characters.
+  function stemOf(name, extension = /\.pdf$/i) {
+    const stem = String(name || '').replace(extension, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
     return stem || 'document';
   }
 
@@ -543,6 +544,8 @@ window.OfficeKitExtensions.register({
       case 'documents': return {
         page: options.page, margin_mm: options.marginMm, font_size: options.fontSize,
         page_numbers: options.pageNumbers, toc: options.toc,
+        // The Markdown view passes the download name as the document title; the route caps its length.
+        ...(typeof options.title === 'string' && options.title ? { title: options.title } : {}),
       };
       default: return null;
     }
@@ -551,17 +554,12 @@ window.OfficeKitExtensions.register({
   // The file whose page count header & footer ranges read ("skip page 1"); set by buildRequest for one call.
   let payloadFile = null;
 
-  function documentStem(name) {
-    const stem = String(name || '').replace(DOCUMENT_EXTENSION, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
-    return stem || 'document';
-  }
-
   // Output name for a run: the route's own pattern, so the saved file matches what the server sends.
   function outputName(key, list, contentType = '') {
     const op = operation(key);
     if (op.output) return op.output;
     if (op.images) return 'images.pdf';
-    if (op.documents) return `${list.length ? documentStem(list[0].name) : 'document'}.pdf`;
+    if (op.documents) return `${list.length ? stemOf(list[0].name, DOCUMENT_EXTENSION) : 'document'}.pdf`;
     const extension = op.result === 'pdf-or-zip' && contentType === 'application/zip' ? 'zip' : 'pdf';
     return `${stemOf(list[0].name)}-${op.suffix}.${extension}`;
   }
@@ -1555,14 +1553,19 @@ window.OfficeKitExtensions.register({
     load();
   }
 
-  // Fetches one side-by-side page image for the Visual tab. Stale images are dropped; nothing is cached.
+  // Fetches one side-by-side page image for the Visual tab. A newer request aborts the previous one, like the preview,
+  // and a stale image that still arrives is dropped; nothing is cached.
   let pageImageGeneration = 0;
+  let pageImageController = null;
   async function loadPageImage(files, oldPage, newPage, host, fetchImpl = fetch, apiUrl = path => path) {
     const generation = ++pageImageGeneration;
+    pageImageController?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    pageImageController = controller;
     host.replaceChildren(el('p', 'text-sm text-slate-500', 'Rendering the pages…'));
     try {
       const request = buildPageImageRequest(files, oldPage, newPage);
-      const response = await fetchImpl(apiUrl(request.endpoint), { method: 'POST', body: request.form });
+      const response = await fetchImpl(apiUrl(request.endpoint), { method: 'POST', body: request.form, signal: controller?.signal });
       if (generation !== pageImageGeneration) return;
       if (!response.ok) {
         const refusal = await readRefusal(response);
@@ -1576,6 +1579,7 @@ window.OfficeKitExtensions.register({
       clearPreviewUrls();
       host.replaceChildren(sheetFigure(blob, `Old page ${oldPage} · new page ${newPage}`));
     } catch (error) {
+      if (error?.name === 'AbortError') return;
       if (generation === pageImageGeneration) host.replaceChildren(el('p', 'text-sm text-rose-700', error?.message || 'The page images could not be shown.'));
     }
   }
@@ -1957,10 +1961,10 @@ window.OfficeKitExtensions.register({
     if (fresh) core[tool] = fresh();
   }
 
-  // Applies the keys this slice knows from a launcher preset (TB-11). Unknown keys are ignored.
-  // Returns the PDF tool whose screen changed, or null.
+  // Applies the keys this slice knows from a launcher preset (TB-11) of one of its own destinations.
+  // Unknown keys are ignored. Returns the PDF tool whose screen changed, or null.
   function applyPreset(detail) {
-    if (!detail || typeof detail !== 'object' || typeof detail.toolId !== 'string' || !detail.toolId.startsWith('pdf_')) return null;
+    if (!detail || typeof detail !== 'object' || detail.slice !== 'pdf_tools') return null;
     const preset = detail.preset;
     if (!preset || typeof preset !== 'object') return null;
     let tool = null;
@@ -2176,6 +2180,7 @@ window.OfficeKitExtensions.register({
     clearMessage,
     loadFlattenFacts,
     clearFlattenFacts,
+    loadPageImage,
     stemOf,
     isImageFile,
     PdfSliceError,

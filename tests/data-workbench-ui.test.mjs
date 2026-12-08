@@ -342,14 +342,15 @@ test('a second expiry shows the error instead of uploading again', async () => {
 
 test('launcher presets open Clean & explore on the chosen view; other tools and unknown keys are ignored', async () => {
   const { win, workbench, calls } = loadWorkbench();
-  win.dispatch('officekit:tool-preset', { toolId: 'pdf_split', preset: { mode: 'explore' } });
-  assert.equal(workbench.snapshot().mode, 'convert');
-  win.dispatch('officekit:tool-preset', { toolId: 'data_profile', preset: { mode: 'explore', view: 'profile', tab: 'pdf', bogus: 1 } });
+  win.dispatch('officekit:tool-preset', { toolId: 'pdf_split', slice: 'pdf_tools', pdfTool: 'split', preset: { mode: 'explore' } });
+  win.dispatch('officekit:tool-preset', { toolId: 'text_find_replace', slice: 'developer', converterMode: 'dev_find', preset: { mode: 'explore' } });
+  assert.equal(workbench.snapshot().mode, 'convert', 'another slice or another developer view is not ours');
+  win.dispatch('officekit:tool-preset', { toolId: 'data_profile', slice: 'developer', converterMode: 'data_convert', preset: { mode: 'explore', view: 'profile', tab: 'pdf', bogus: 1 } });
   await flush();
   assert.equal(workbench.snapshot().mode, 'explore');
   assert.equal(workbench.snapshot().tab, 'profile');
   assert.ok(calls.some(([, url]) => url === '/api/data-tables/t1/profiles'));
-  win.dispatch('officekit:tool-preset', { toolId: 'data_duplicates', preset: { mode: 'explore', view: 'table', highlight: 'duplicates' } });
+  win.dispatch('officekit:tool-preset', { toolId: 'data_duplicates', slice: 'developer', converterMode: 'data_convert', preset: { mode: 'explore', view: 'table', highlight: 'duplicates' } });
   await flush();
   assert.equal(workbench.snapshot().highlight, 'duplicates');
   assert.equal(calls.at(-1)[2].highlight, 'duplicates');

@@ -34,18 +34,18 @@ TOOLS = [
      "desc": "See text changes page by page or side by side, and save a report with changed areas highlighted", "icon": "fa-code-compare"},
     {"id": "pdf_from_documents", "name": "Documents to PDF", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents", "icon": "fa-file-arrow-up"},
-    # Tools batch 1: search-only (index.html OFFICEKIT_SEARCH_ONLY_TOOL_IDS); each opens an existing screen with a preset.
-    {"id": "pdf_odd_even_pages", "name": "Odd or Even PDF Pages", "category": "PDF & Documents", "tab": "pdf",
+    # Tools batch 1: search-only ("search_only": True); each opens an existing screen with a preset.
+    {"id": "pdf_odd_even_pages", "search_only": True, "name": "Odd or Even PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Save the odd or even pages of a PDF as a new PDF", "icon": "fa-scissors"},
-    {"id": "pdf_delete_blank_pages", "name": "Delete Blank PDF Pages", "category": "PDF & Documents", "tab": "pdf",
+    {"id": "pdf_delete_blank_pages", "search_only": True, "name": "Delete Blank PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Find blank pages, review them and delete them from a new copy", "icon": "fa-trash-can"},
-    {"id": "pdf_reverse_pages", "name": "Reverse PDF Pages", "category": "PDF & Documents", "tab": "pdf",
+    {"id": "pdf_reverse_pages", "search_only": True, "name": "Reverse PDF Pages", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Put the pages of a PDF in reverse order", "icon": "fa-arrow-up-wide-short"},
-    {"id": "pdf_date_stamp", "name": "Date Stamp PDF", "category": "PDF & Documents", "tab": "pdf",
+    {"id": "pdf_date_stamp", "search_only": True, "name": "Date Stamp PDF", "category": "PDF & Documents", "tab": "pdf",
      "desc": "Stamp today's date in the header of each page, in the date format you choose", "icon": "fa-calendar-day"},
-    {"id": "pdf_restrict_permissions", "name": "Restrict PDF Permissions", "category": "Privacy & Security", "tab": "pdf",
+    {"id": "pdf_restrict_permissions", "search_only": True, "name": "Restrict PDF Permissions", "category": "Privacy & Security", "tab": "pdf",
      "desc": "Allow or block printing, copying, editing and comments with an owner password", "icon": "fa-shield-halved"},
-    {"id": "pdf_inspect", "name": "PDF Fonts, Attachments & Security", "category": "Privacy & Security", "tab": "pdf",
+    {"id": "pdf_inspect", "search_only": True, "name": "PDF Fonts, Attachments & Security", "category": "Privacy & Security", "tab": "pdf",
      "desc": "List the fonts, attached files, permissions and JavaScript in a PDF without opening attachments", "icon": "fa-magnifying-glass"},
 ]
 

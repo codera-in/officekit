@@ -50,3 +50,16 @@ test('an empty query lists every compatible tool and no files list none', () => 
   assert.deepEqual(ids(intake, [], 'remove'), []);
   assert.deepEqual(ids(intake, ['a.pdf'], 'no-such-tool-xyz'), []);
 });
+
+test('each upload tool names the file input it receives the files through', () => {
+  const intake = loadIntake();
+  const inputOf = (name, id) => [...intake.matchingTools([name], '')].find((tool) => tool.id === id)?.input;
+  assert.equal(inputOf('a.pdf', 'pdf_split'), 'pdf-workbench-file-input');
+  assert.equal(inputOf('a.pdf', 'pdf_bates'), 'pdf-workbench-file-input');
+  assert.equal(inputOf('notes.md', 'pdf_from_documents'), 'pdf-workbench-file-input');
+  assert.equal(inputOf('a.pdf', 'bank_statement'), 'statement-file-input', 'a statement PDF goes to the statement tool, not the PDF workbench');
+  assert.equal(inputOf('a.png', 'screenshot_editor'), 'screenshot-file-input');
+  assert.equal(inputOf('a.svg', 'image_converter'), 'generic-file-input');
+  assert.equal(inputOf('a.csv', 'data_converter'), 'generic-file-input');
+  assert.equal(inputOf('a.zip', 'zip_extract'), null, 'native tools take a selection, not an input');
+});

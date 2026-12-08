@@ -1229,9 +1229,10 @@
     syncModeButtons();
   }
 
+  // Only presets for the converter's data mode (the Clean & explore search entries) are ours.
   win.addEventListener?.('officekit:tool-preset', event => {
     const detail = event?.detail;
-    if (detail && core.PRESET_TOOLS.includes(detail.toolId)) applyPreset(detail.preset);
+    if (detail?.converterMode === 'data_convert') applyPreset(detail.preset);
   });
 
   win.OfficeKitDataWorkbench = Object.freeze({

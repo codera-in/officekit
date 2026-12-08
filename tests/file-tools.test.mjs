@@ -32,9 +32,7 @@ test('the catalogue has the six browsable file tools and every old name is a sea
   const tools = loadToolCatalog().tools;
   const ids = new Set(tools.map(tool => tool.id));
   for (const id of [...BROWSABLE, ...OLD_IDS]) assert.ok(ids.has(id), `${id} stays in the catalogue`);
-  const searchOnly = html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set\(\[([^\]]+)\]\)/)?.[1];
-  assert.ok(searchOnly, 'the search-only list is declared');
-  const hidden = new Set([...searchOnly.matchAll(/'([a-z0-9_]+)'/g)].map(match => match[1]));
+  const hidden = new Set(tools.filter(tool => tool.search_only).map(tool => tool.id));
   for (const id of OLD_IDS) assert.ok(hidden.has(id), `${id} is hidden from browsing`);
   for (const id of BROWSABLE) assert.equal(hidden.has(id), false, `${id} stays browsable`);
   const categories = tools.filter(tool => BROWSABLE.includes(tool.id)).map(tool => tool.category);

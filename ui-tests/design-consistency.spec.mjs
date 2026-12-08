@@ -20,7 +20,7 @@ test('every available screen shares control sizing and primary action color', as
   const screenTabs = await page.evaluate(async () => {
     const shellTabs = ['quick-stats', 'tools', 'activity', 'pii', 'workspace', 'network', 'system', 'pdf', 'color', 'password', 'pdf-editor', 'screenshot', 'statement', 'converter', 'calculators', 'dictate', 'unlocker', 'pricing'];
     const tools = await loadToolGallery().then(() => allToolsCache
-      .filter(tool => OFFICEKIT_TOOL_DESTINATIONS[tool.id] && !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id) && tool.id !== 'image_exif_strip')
+      .filter(tool => OFFICEKIT_TOOL_DESTINATIONS[tool.id] && !tool.search_only && tool.id !== 'image_exif_strip')
       .map(tool => ({ id: tool.id, tab: OFFICEKIT_TOOL_DESTINATIONS[tool.id].tab })));
     return { shellTabs, tools };
   });

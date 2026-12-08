@@ -205,6 +205,14 @@ class ToolSearchTests(unittest.TestCase):
         ]:
             self.assertEqual(self.ids(query)[0], tool_id, query)
 
+    def test_search_records_carry_the_search_only_flag_like_also_in(self):
+        records = {tool["id"]: tool for tool in CommsEngine.search_tools("")}
+        self.assertIs(records["pdf_odd_even_pages"]["search_only"], True)
+        self.assertIs(records["file_hash"]["search_only"], True)
+        self.assertNotIn("search_only", records["pdf_booklet"])
+        self.assertEqual(records["folder_compare"]["also_in"], ["Developer & network"])
+        self.assertIs(next(tool for tool in CommsEngine.search_tools("odd pages") if tool["id"] == "pdf_odd_even_pages")["search_only"], True)
+
     def test_protect_pdf_search_returns_the_password_protector(self):
         self.assertEqual(self.ids("protect PDF"), ["pdf_protect"])
         self.assertIn("pdf_protect", self.ids("password protect pdf"))
