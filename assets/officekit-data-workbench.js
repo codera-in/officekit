@@ -125,19 +125,12 @@
     return send();
   }
 
-  /** The same guard the converter uses: formula-shaped or control-led text stays literal in spreadsheets. */
-  function guardCell(value) {
-    if (typeof value !== 'string' || !value) return value ?? '';
-    let visible = value.replace(/^\s+/, '');
-    while (visible && /\p{Cf}/u.test(visible[0])) visible = visible.slice(1);
-    const formula = /^[=+\-@]/.test(visible) && visible !== '-';
-    const control = /^[\p{Cc}\p{Cf}]/u.test(value);
-    return formula || control ? `'${value}` : value;
-  }
-
+  /** CSV or TSV text with the page's one formula guard (officekit-results.js): formula-shaped or control-led text stays literal. */
   function toDelimited(rows, delimiter = ',') {
+    const guard = win.officekitCsvFormulaGuard;
+    if (typeof guard !== 'function') throw new Error('The spreadsheet guard is unavailable. Reload OfficeKit and try again.');
     const quote = cell => {
-      const text = String(guardCell(cell));
+      const text = String(guard(cell) ?? '');
       return /["\n\r]/.test(text) || text.includes(delimiter) ? `"${text.replaceAll('"', '""')}"` : text;
     };
     return `${rows.map(row => row.map(quote).join(delimiter)).join('\n')}\n`;
@@ -282,7 +275,7 @@
 
   win.OfficeKitDataWorkbenchCore = Object.freeze({
     LIMITS, PATHS, TABS, MODES, HIGHLIGHTS, TARGETS, TEXT_TARGETS, PRESET_TOOLS, RULE_KINDS, MESSAGES, SAVED_RULES_KEY,
-    describeStep, parseFilter, viewRequest, exportRequest, chartRequest, windowOffset, withReupload, guardCell, toDelimited,
+    describeStep, parseFilter, viewRequest, exportRequest, chartRequest, windowOffset, withReupload, toDelimited,
     profileRows, profileNotes, describeRule, rulesReportRows, buildRule, splitPreview, chartGeometry, formatNumber, loadSavedRules, saveRules, columnsSignature,
   });
 })(window);
@@ -532,52 +525,52 @@
     return loadChart();
   }
 
-  async function loadView(offset = 0) {
+  /** Post one tab's request and keep only the latest answer; a failure shows the fixed message. */
+  async function loadTab(path, body, { apply, render = renderTabBody, clearOnError = false }) {
     const seq = ++state.seq;
-    const result = await tableCall('/views', core.viewRequest(state, offset));
+    const result = await tableCall(path, body);
     if (seq !== state.seq) return;
-    if (!result.ok) { showError(result.detail || core.MESSAGES.invalidResponse); return; }
+    if (!result.ok) {
+      // The chart drops its old picture on a failure, so a stale chart never sits beside the error.
+      if (clearOnError) { apply(null); render(); }
+      showError(result.detail || core.MESSAGES.invalidResponse);
+      if (clearOnError) updateBar();
+      return;
+    }
     showError('');
-    state.view = result.data;
-    renderSteps();
-    renderChips();
-    renderTable();
+    apply(result.data);
+    render();
     updateBar();
   }
 
-  async function loadProfile() {
-    const seq = ++state.seq;
-    const result = await tableCall('/profiles', { steps: state.steps });
-    if (seq !== state.seq) return;
-    if (!result.ok) { showError(result.detail || core.MESSAGES.invalidResponse); return; }
-    showError('');
-    state.profile = result.data;
+  /** A tab with nothing to ask (no rules, no chart columns) shows its empty state without a request. */
+  function clearTab(apply) {
+    apply(null);
     renderTabBody();
     updateBar();
   }
 
-  async function loadRules() {
-    if (!state.rules.length) { state.ruleResult = null; renderTabBody(); updateBar(); return; }
-    const seq = ++state.seq;
-    const result = await tableCall('/rule-checks', { steps: state.steps, rules: state.rules });
-    if (seq !== state.seq) return;
-    if (!result.ok) { showError(result.detail || core.MESSAGES.invalidResponse); return; }
-    showError('');
-    state.ruleResult = result.data;
-    renderTabBody();
-    updateBar();
+  function loadView(offset = 0) {
+    return loadTab('/views', core.viewRequest(state, offset), {
+      apply: data => { state.view = data; },
+      render: () => { renderSteps(); renderChips(); renderTable(); },
+    });
   }
 
-  async function loadChart() {
-    if (!state.chart.groupBy || (state.chart.agg !== 'count' && !state.chart.column)) { state.chartResult = null; renderTabBody(); updateBar(); return; }
-    const seq = ++state.seq;
-    const result = await tableCall('/charts', core.chartRequest(state));
-    if (seq !== state.seq) return;
-    if (!result.ok) { state.chartResult = null; renderTabBody(); showError(result.detail || core.MESSAGES.invalidResponse); updateBar(); return; }
-    showError('');
-    state.chartResult = result.data;
-    renderTabBody();
-    updateBar();
+  function loadProfile() {
+    return loadTab('/profiles', { steps: state.steps }, { apply: data => { state.profile = data; } });
+  }
+
+  function loadRules() {
+    const apply = data => { state.ruleResult = data; };
+    if (!state.rules.length) return clearTab(apply);
+    return loadTab('/rule-checks', { steps: state.steps, rules: state.rules }, { apply });
+  }
+
+  function loadChart() {
+    const apply = data => { state.chartResult = data; };
+    if (!state.chart.groupBy || (state.chart.agg !== 'count' && !state.chart.column)) return clearTab(apply);
+    return loadTab('/charts', core.chartRequest(state), { apply, clearOnError: true });
   }
 
   // ---- steps ----
@@ -1129,9 +1122,11 @@
     return (state.table?.name || 'table').replace(/\.[^.]+$/, '') || 'table';
   }
 
+  // Saving and copying go through the shared result helpers (officekit-results.js); only the status line is ours.
   async function saveBlob(blob, name) {
     try {
-      const outcome = typeof win.officekitDownloadResultBlob === 'function' ? await win.officekitDownloadResultBlob(blob, name) : null;
+      if (typeof win.officekitDownloadResultBlob !== 'function') throw new Error('Download is unavailable. Try again.');
+      const outcome = await win.officekitDownloadResultBlob(blob, name);
       if (outcome?.state === 'cancelled') return;
       setStatus(outcome?.state === 'saved' ? `Saved ${outcome.name}.` : `Download started: ${name}.`, 'ok');
     } catch (error) {
@@ -1141,9 +1136,8 @@
 
   async function copyValue(value, label) {
     try {
-      if (typeof win.officekitCopyResultText === 'function') await win.officekitCopyResultText(value);
-      else if (win.navigator?.clipboard?.writeText) await win.navigator.clipboard.writeText(value);
-      else throw new Error('Clipboard access is unavailable.');
+      if (typeof win.officekitCopyResultText !== 'function') throw new Error('Clipboard access is unavailable.');
+      await win.officekitCopyResultText(value);
       setStatus(label, 'ok');
     } catch (error) {
       setStatus(error?.message || 'Copy failed.', 'bad');

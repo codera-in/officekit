@@ -9,6 +9,7 @@ import { countedButtons, panelSource } from './helpers/devlive.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = fs.readFileSync(path.join(root, 'assets/officekit-data-workbench.js'), 'utf8');
+const resultsSource = fs.readFileSync(path.join(root, 'assets/officekit-results.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const build = fs.readFileSync(path.join(root, 'scripts/build-ui-assets.mjs'), 'utf8');
 const developerSlice = fs.readFileSync(path.join(root, 'assets/officekit-slice-developer.js'), 'utf8');
@@ -150,6 +151,7 @@ function loadWorkbench({ respond } = {}) {
   };
   const context = { window: win, FormData, Blob, JSON, Object, Array, Math, Number, String, Promise, Map, Set, Error };
   vm.createContext(context);
+  vm.runInContext(resultsSource, context, { filename: 'officekit-results.js' });
   vm.runInContext(source, context, { filename: 'officekit-data-workbench.js' });
   return { win, doc, panel, calls, core: win.OfficeKitDataWorkbenchCore, workbench: win.OfficeKitDataWorkbench, store };
 }
@@ -236,14 +238,31 @@ test('an expired table is uploaded again once, then the call is repeated once', 
 });
 
 test('client-made CSVs keep the formula-injection guard', () => {
-  const { core } = loadWorkbench();
-  assert.equal(core.guardCell('=SUM(A1)'), "'=SUM(A1)");
-  assert.equal(core.guardCell('  +1'), "'  +1");
-  assert.equal(core.guardCell('-'), '-');
-  assert.equal(core.guardCell('​=1'), "'​=1");
-  assert.equal(core.guardCell('plain'), 'plain');
+  const { core, win } = loadWorkbench();
+  assert.equal(core.guardCell, undefined, 'the workbench uses the one shared guard');
   assert.equal(core.toDelimited([['a', 'b,c'], ['=1', 'say "hi"']]), 'a,"b,c"\n\'=1,"say ""hi"""\n');
   assert.equal(core.toDelimited([['a', 'b']], '\t'), 'a\tb\n');
+  assert.equal(core.toDelimited([['  +1', '​=1', '-', null, 5]]), "'  +1,'​=1,-,,5\n");
+  const guard = win.officekitCsvFormulaGuard;
+  delete win.officekitCsvFormulaGuard;
+  assert.throws(() => core.toDelimited([['=1']]), /guard is unavailable/);
+  win.officekitCsvFormulaGuard = guard;
+});
+
+test('a missing download helper never reports a started download', async () => {
+  const { win, doc, workbench } = loadWorkbench();
+  workbench.setMode('explore');
+  await flush();
+  workbench.selectTab('profile');
+  await flush();
+  delete win.officekitDownloadResultBlob;
+  await workbench.download();
+  const status = doc.getElementById('devlive-data-status');
+  assert.equal(status.textContent, 'Download is unavailable. Try again.');
+  assert.equal(status.dataset.devliveTone, 'bad');
+  delete win.officekitCopyResultText;
+  await workbench.copy();
+  assert.equal(status.textContent, 'Clipboard access is unavailable.');
 });
 
 test('rules, steps, profile notes and chart geometry', () => {

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 
 from officekit.invoices import models as m
-from officekit.invoices.domain import KIND_FIELD_DEFAULTS, KIND_RULES, InvoiceError
+from officekit.invoices.domain import KIND_FIELD_DEFAULTS, KIND_RULES, InvoiceError, prefix_field
 from officekit.invoices.pdf import render_pdf
 from test_invoices_domain import save_draft, transition, world  # noqa: F401  (pytest fixture)
 
@@ -55,9 +55,10 @@ def test_every_kind_has_a_rule_and_a_default_prefix_so_numbering_never_raises():
     assert set(KIND_RULES) == set(m.DOCUMENT_KINDS)
     numbering = m.Numbering()
     for kind in m.DOCUMENT_KINDS:
-        assert getattr(numbering, KIND_RULES[kind].prefix_field) == DEFAULT_PREFIXES[kind]
+        assert getattr(numbering, prefix_field(kind)) == DEFAULT_PREFIXES[kind]
         assert KIND_RULES[kind].fields <= set(KIND_FIELD_DEFAULTS) | {"line.category", "line.ordered_quantity"}
     assert [kind for kind, rule in KIND_RULES.items() if rule.payable] == ["invoice"]
+    assert [kind for kind, rule in KIND_RULES.items() if rule.issued_paid] == ["receipt"]
     assert not KIND_RULES["packing_slip"].shows_prices
     assert KIND_RULES["purchase_order"].party_role == "supplier"
 

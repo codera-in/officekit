@@ -527,9 +527,8 @@
   }
   const COMPARE_CHIPS = Object.freeze([['different', 'Different', 'different'], ['only-left', 'Only left', 'only-left'], ['only-right', 'Only right', 'only-right'], ['equal', 'Same', 'equal']]);
   const csvCell = value => {
-    let text = value === null || value === undefined ? '' : String(value);
     // A name that starts like a formula would run when the CSV is opened in a spreadsheet.
-    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    const text = global.officekitCsvFormulaGuard(value === null || value === undefined ? '' : String(value));
     return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };
   function compareCsv(report) {

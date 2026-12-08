@@ -164,7 +164,7 @@ def render_pdf(document, repository=None):
         if rule.payable:
             credited = document.get("credited", "0")
             rows.extend(([("Credited", credited)] if Decimal(credited) else []) + [("Paid", document["paid"]), ("Balance due", document["balance"])])
-        elif rule.second_date == "paid_on":
+        elif rule.issued_paid:
             rows.append(("Paid", document["paid"]))
         summary = Table([[paragraph(labels.get(label.lower().replace(" ", "_"), label)), paragraph(format_currency(value, currency))] for label, value in rows], colWidths=[width * .35, width * .3], hAlign="RIGHT")
         summary.setStyle(TableStyle([("LINEABOVE", (0, total_row), (-1, total_row), .5, colors.HexColor(template["accent"])), ("ALIGN", (1, 0), (1, -1), "RIGHT")]))

@@ -128,6 +128,13 @@ def test_pattern_groups_and_dollar_escapes():
     assert rep("ab", "a", "$", pattern=True)["result"] == "$b"
 
 
+def test_lines_with_matches_counts_each_line_once():
+    assert rep("a a\nb\na\n\naaa", "a", "x")["lines_with_matches"] == 3
+    assert rep("\n\na", "a", "x")["lines_with_matches"] == 1
+    assert tt._line_count("x\ny\nz", [0, 2, 2, 4]) == 3
+    assert tt._line_count("anything", []) == 0
+
+
 def test_spans_are_code_points_and_are_capped():
     assert rep("é😀x", "x", "y")["spans"] == [{"start": 2, "end": 3}]
     many = rep("a" * (tt.MAX_SPANS + 5), "a", "b")

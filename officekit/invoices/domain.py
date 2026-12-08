@@ -28,29 +28,34 @@ class KindRule:
     acceptable: bool
     in_revenue: str  # yes | no | standalone (receipts not made from a payment) | reduces (credit notes)
     conversions: frozenset
-    prefix_field: str
     party_role: str  # client | supplier | any
     party_label: str
     fields: frozenset  # optional draft fields this kind may send; "line.<name>" for line fields
     payment_details: bool
+    issued_paid: bool  # issued already paid in full (receipts): status Paid, no payment edges
 
 
-def _rule(kind, title, second_date, *, prices=True, payable=False, acceptable=False, revenue="no", conversions=(), role="client", party="Bill to", fields=(), payment_details=False):
-    return KindRule(title, second_date, prices, payable, acceptable, revenue, frozenset(conversions), kind + "_prefix", role, party, frozenset(fields), payment_details)
+def _rule(title, second_date, *, prices=True, payable=False, acceptable=False, revenue="no", conversions=(), role="client", party="Bill to", fields=(), payment_details=False, issued_paid=False):
+    return KindRule(title, second_date, prices, payable, acceptable, revenue, frozenset(conversions), role, party, frozenset(fields), payment_details, issued_paid)
+
+
+def prefix_field(kind: str) -> str:
+    """The ``Numbering`` field that holds this kind's number prefix."""
+    return f"{kind}_prefix"
 
 
 LEGACY_DATES = ("due_date", "valid_until")
 QUOTE_CONVERSIONS = ("full", "deposit", "balance", "proforma")
 KIND_RULES = MappingProxyType({
-    "invoice": _rule("invoice", "INVOICE", "due_date", payable=True, revenue="yes", conversions=("receipt", "packing_slip"), fields=LEGACY_DATES, payment_details=True),
-    "quote": _rule("quote", "QUOTE", "valid_until", acceptable=True, conversions=QUOTE_CONVERSIONS, fields=LEGACY_DATES, payment_details=True),
-    "estimate": _rule("estimate", "ESTIMATE", "valid_until", acceptable=True, conversions=QUOTE_CONVERSIONS, fields=LEGACY_DATES, payment_details=True),
-    "proforma": _rule("proforma", "PROFORMA INVOICE", "valid_until", conversions=("invoice",), fields=("valid_until",), payment_details=True),
-    "receipt": _rule("receipt", "RECEIPT", "paid_on", revenue="standalone", party="Received from", fields=("paid_on", "payment_method_label")),
-    "credit_note": _rule("credit_note", "CREDIT NOTE", None, revenue="reduces", party="Credit to", fields=("source_document_id", "reason")),
-    "purchase_order": _rule("purchase_order", "PURCHASE ORDER", "deliver_by", conversions=("packing_slip",), role="supplier", party="Supplier", fields=("deliver_by",)),
-    "packing_slip": _rule("packing_slip", "PACKING SLIP", "ship_date", prices=False, role="any", party="Customer", fields=("source_document_id", "ship_to", "ship_date", "line.ordered_quantity")),
-    "expense_report": _rule("expense_report", "EXPENSE REPORT", "period", role="any", party="Submitted to", fields=("period_start", "period_end", "reimbursed", "line.category")),
+    "invoice": _rule("INVOICE", "due_date", payable=True, revenue="yes", conversions=("receipt", "packing_slip"), fields=LEGACY_DATES, payment_details=True),
+    "quote": _rule("QUOTE", "valid_until", acceptable=True, conversions=QUOTE_CONVERSIONS, fields=LEGACY_DATES, payment_details=True),
+    "estimate": _rule("ESTIMATE", "valid_until", acceptable=True, conversions=QUOTE_CONVERSIONS, fields=LEGACY_DATES, payment_details=True),
+    "proforma": _rule("PROFORMA INVOICE", "valid_until", conversions=("invoice",), fields=("valid_until",), payment_details=True),
+    "receipt": _rule("RECEIPT", "paid_on", revenue="standalone", party="Received from", fields=("paid_on", "payment_method_label"), issued_paid=True),
+    "credit_note": _rule("CREDIT NOTE", None, revenue="reduces", party="Credit to", fields=("source_document_id", "reason")),
+    "purchase_order": _rule("PURCHASE ORDER", "deliver_by", conversions=("packing_slip",), role="supplier", party="Supplier", fields=("deliver_by",)),
+    "packing_slip": _rule("PACKING SLIP", "ship_date", prices=False, role="any", party="Customer", fields=("source_document_id", "ship_to", "ship_date", "line.ordered_quantity")),
+    "expense_report": _rule("EXPENSE REPORT", "period", role="any", party="Submitted to", fields=("period_start", "period_end", "reimbursed", "line.category")),
 })
 # Kind-checked draft fields and the value that means "not sent".
 KIND_FIELD_DEFAULTS = MappingProxyType({"due_date": None, "valid_until": None, "source_document_id": None, "reason": "", "ship_to": "", "ship_date": None, "deliver_by": None, "paid_on": None, "payment_method_label": "", "period_start": None, "period_end": None, "reimbursed": False})
@@ -233,7 +238,7 @@ class InvoiceService:
         state, rule = result["state"], KIND_RULES[result["kind"]]
         if state in {"draft", "void", "accepted", "declined"}:
             result["status"] = state.title()
-        elif rule.second_date == "paid_on":
+        elif rule.issued_paid:
             result["status"] = "Paid"
         elif not rule.payable:
             result["status"] = "Expired" if result["draft"]["valid_until"] and result["draft"]["valid_until"] < self.today().isoformat() else "Issued"
@@ -316,7 +321,7 @@ class InvoiceService:
             if action == "issue":
                 if document["kind"] == "credit_note":
                     self._credit(state, document, 1)
-                if rule.second_date == "paid_on":
+                if rule.issued_paid:
                     # Receipts are issued already paid; there are no payment edges.
                     document["draft"]["paid_on"] = document["draft"]["paid_on"] or document["draft"]["issue_date"]
                     document["paid"], document["balance"] = document["totals"]["total"], money(0, document["currency"]["precision"])
@@ -343,7 +348,7 @@ class InvoiceService:
         # Validating fills the 1.3.0 prefixes a 1.2.1 business never stored, so no kind can miss a prefix.
         policy = Numbering.model_validate(business["numbering"])
         year = document["draft"]["issue_date"][:4]
-        prefix = getattr(policy, KIND_RULES[document["kind"]].prefix_field) + (year + "-" if policy.reset == "yearly" else "")
+        prefix = getattr(policy, prefix_field(document["kind"])) + (year + "-" if policy.reset == "yearly" else "")
         existing = [value["number"] for value in state["documents"].values() if value["business_id"] == document["business_id"] and value["kind"] == document["kind"] and value["state"] != "draft"]
         counter = policy.next_counter
         number = manual or prefix + str(counter).zfill(policy.padding)

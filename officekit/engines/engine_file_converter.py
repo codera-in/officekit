@@ -1032,13 +1032,18 @@ class FileConverterEngine:
         return df
 
     @staticmethod
-    def write_table(df, target_ext: str, null_token=None, table_name: str = 'exported_table') -> Tuple[bytes, str]:
-        """Write a DataFrame in a converter output format with the formula-injection guard."""
+    def write_table(df, target_ext: str, null_token=None, table_name: str = 'exported_table',
+                    all_text: bool = False) -> Tuple[bytes, str]:
+        """Write a DataFrame in a converter output format with the formula-injection guard.
+
+        ``all_text`` says every cell is already ``str`` or ``None`` (the data tables), so the
+        nested JSON/YAML serialising pass is skipped.
+        """
         import pandas as pd
 
         target_ext = target_ext.lower().replace('.', '')
         FileConverterEngine._validate_null_token(null_token)
-        if target_ext not in {"json", "yaml", "yml"}:
+        if not all_text and target_ext not in {"json", "yaml", "yml"}:
             df = FileConverterEngine._serialize_nested_tabular_values(df)
 
         if target_ext in {'csv', 'tsv', 'xlsx', 'excel'}:

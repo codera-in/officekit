@@ -4,8 +4,8 @@ Tools batch 1 (TB-8, HLD 5.5). Everything runs on this Mac and nothing is stored
 carry the caller's text or pattern: ``TextToolInputError`` has one fixed message, and a bad
 pattern reports only the position the pattern compiler stopped at.
 
-User patterns and the built-in extraction patterns run through the ``regex`` module with a
-time limit (``PATTERN_TIMEOUT_S``), so a catastrophic pattern ends in ``PatternTimeout``.
+User patterns and the built-in extraction patterns run through ``engine_patterns`` with a time
+limit (``PATTERN_TIMEOUT_S``), so a catastrophic pattern ends in ``PatternTimeout``.
 """
 
 import random
@@ -14,14 +14,22 @@ import unicodedata
 import regex
 from lxml import etree, html as lxml_html
 
+from officekit.engines.engine_patterns import (  # noqa: F401 - PatternInvalid/PatternTimeout re-exported
+    MAX_PATTERN_CHARS,
+    PATTERN_TIMEOUT_S,
+    PHONE_MAX_DIGITS,
+    PHONE_MIN_DIGITS,
+    PatternBudget,
+    PatternInvalid,
+    PatternTimeout,
+    compile_pattern,
+    expand,
+)
+
 MAX_TEXT_BYTES = 1_048_576
 MAX_LINES = 200_000
-PATTERN_TIMEOUT_S = 1.0
 MAX_SPANS = 10_000
 MAX_ITEMS = 100_000
-MAX_PATTERN_CHARS = 4_096
-PHONE_MIN_DIGITS = 7
-PHONE_MAX_DIGITS = 15
 
 TRANSFORMS = ("slug", "strip_html", "straight_quotes", "smart_quotes", "single_spaces")
 SORTS = ("none", "asc", "desc", "natural", "length")
@@ -64,21 +72,6 @@ class TextToolInputError(ValueError):
         super().__init__(self.public_message)
 
 
-class PatternInvalid(ValueError):
-    """The pattern does not compile. Only the position is kept, never the pattern."""
-
-    def __init__(self, position):
-        self.position = position if isinstance(position, int) and position >= 0 else 0
-        super().__init__("The pattern is not valid.")
-
-
-class PatternTimeout(TimeoutError):
-    """The pattern ran past ``PATTERN_TIMEOUT_S``."""
-
-    def __init__(self):
-        super().__init__("The pattern took too long.")
-
-
 # ---------------------------------------------------------------- shared checks
 
 
@@ -106,18 +99,8 @@ def _check_pattern_text(value, *, allow_empty=False) -> str:
     return value
 
 
-def _compile(pattern: str, flags: int = 0):
-    try:
-        return regex.compile(pattern, flags)
-    except regex.error as error:
-        raise PatternInvalid(error.pos) from None
-
-
 def _find_all(compiled, text: str) -> list:
-    try:
-        return list(compiled.finditer(text, timeout=PATTERN_TIMEOUT_S))
-    except TimeoutError:
-        raise PatternTimeout() from None
+    return PatternBudget(PATTERN_TIMEOUT_S).find_all(compiled, text)
 
 
 def _spans(pairs) -> tuple[list[dict], bool]:
@@ -278,52 +261,16 @@ def line_operations(text: str, *, trim: bool, remove_empty: bool, dedupe: bool, 
 # ---------------------------------------------------------------- find and replace
 
 
-def _expand(template: str, match) -> str:
-    """Expand ``$1``, ``${name}`` and ``$$``; a reference to a missing group stays as typed."""
-    out = []
-    index = 0
-    length = len(template)
-    group_count = len(match.groups())
-    names = match.re.groupindex
-    while index < length:
-        character = template[index]
-        if character != "$" or index + 1 >= length:
-            out.append(character)
-            index += 1
-            continue
-        following = template[index + 1]
-        if following == "$":
-            out.append("$")
-            index += 2
-            continue
-        if following.isdigit():
-            end = index + 2
-            if end < length and template[end].isdigit() and int(template[index + 1:end + 1]) <= group_count:
-                end += 1
-            number = int(template[index + 1:end])
-            if 0 < number <= group_count:
-                out.append(match.group(number) or "")
-            else:
-                out.append(template[index:end])
-            index = end
-            continue
-        if following == "{":
-            close = template.find("}", index + 2)
-            name = template[index + 2:close] if close != -1 else ""
-            if name in names:
-                out.append(match.group(name) or "")
-                index = close + 1
-                continue
-        out.append(character)
-        index += 1
-    return "".join(out)
-
-
 def _line_count(text: str, positions) -> int:
-    lines = set()
+    """Distinct lines holding a position; ``positions`` ascend, so one forward pass counts them."""
+    lines, line, cursor, last = 0, 0, 0, None
     for position in positions:
-        lines.add(text.count("\n", 0, position))
-    return len(lines)
+        line += text.count("\n", cursor, position)
+        cursor = position
+        if line != last:
+            lines += 1
+            last = line
+    return lines
 
 
 def replace(text: str, find: str, replacement: str, *, pattern: bool, match_case: bool, whole_words: bool) -> dict:
@@ -334,13 +281,13 @@ def replace(text: str, find: str, replacement: str, *, pattern: bool, match_case
     source = find if pattern else regex.escape(find)
     if whole_words:
         source = rf"(?<!\w)(?:{source})(?!\w)"
-    compiled = _compile(source, 0 if match_case else regex.IGNORECASE)
+    compiled = compile_pattern(source, 0 if match_case else regex.IGNORECASE)
     matches = _find_all(compiled, text)
     out = []
     cursor = 0
     for match in matches:
         out.append(text[cursor:match.start()])
-        out.append(_expand(replacement, match) if pattern else replacement)
+        out.append(expand(replacement, match) if pattern else replacement)
         cursor = match.end()
     out.append(text[cursor:])
     spans, truncated = _spans([match.span() for match in matches])
@@ -380,7 +327,7 @@ def extract(text: str, kind: str, *, pattern: str | None, unique: bool, sort: bo
     _check_text(text)
     _check_choice(kind, EXTRACT_KINDS)
     if kind == "pattern":
-        compiled = _compile(_check_pattern_text(pattern))
+        compiled = compile_pattern(_check_pattern_text(pattern))
         found = [(match.group(0), match.start(), match.end()) for match in _find_all(compiled, text)]
     else:
         if pattern is not None:

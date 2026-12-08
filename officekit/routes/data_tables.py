@@ -13,15 +13,15 @@ from typing import Annotated, Literal, Union
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StringConstraints, model_validator
 
 from officekit.engines import engine_data_tables as engine
 from officekit.engines.engine_conversion_errors import ConversionInputError
 from officekit.engines.engine_file_converter import FileConverterEngine
 from officekit.engines.engine_file_responses import content_disposition_attachment
+from officekit.engines.engine_patterns import PATTERN_INVALID_MESSAGE, PATTERN_TIMEOUT_MESSAGE, PatternInvalid, PatternTimeout
+from officekit.routes.coded_errors import coded_error, coded_route
 from officekit.routes.common import MAX_API_UPLOAD_BYTES, MAX_MULTIPART_OVERHEAD_BYTES, read_api_upload
 
 PREFIX = "/api/data-tables"
@@ -39,8 +39,8 @@ MAX_COLUMNS = FileConverterEngine.MAX_TABULAR_COLUMNS
 MESSAGES = {
     "invalid_request": "The table request is invalid or exceeds supported limits.",
     "column_invalid": "A step, filter or rule names a column that is missing or already used.",
-    "pattern_invalid": "The pattern is not valid.",
-    "pattern_timeout": "The pattern took too long. Simplify it and try again.",
+    "pattern_invalid": PATTERN_INVALID_MESSAGE,
+    "pattern_timeout": PATTERN_TIMEOUT_MESSAGE,
     "not_numeric": "The value column must hold numbers for this summary.",
     "table_expired": "This table is no longer open. Choose the file again.",
     "file_invalid": ConversionInputError.public_message,
@@ -61,30 +61,20 @@ EXPOSE_HEADERS = ()
 
 
 def _error(status: int, code: str, **extra) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"detail": MESSAGES[code], "code": code, **extra})
+    return coded_error(status, MESSAGES[code], code, **extra)
 
 
-class _DataTableRoute(APIRoute):
-    """Map validation and engine failures to fixed messages with stable codes (no input echo)."""
-
-    def get_route_handler(self):
-        handler = super().get_route_handler()
-
-        async def fixed_message_handler(request):
-            try:
-                return await handler(request)
-            except RequestValidationError:
-                return _error(422, "invalid_request")
-            except engine.TableExpired:
-                return _error(404, "table_expired")
-            except engine.PatternInvalid as error:
-                return _error(422, "pattern_invalid", position=error.position)
-            except engine.DataTableInputError as error:
-                return _error(422, error.code)
-            except ConversionInputError:
-                return _error(422, "file_invalid")
-
-        return fixed_message_handler
+# Validation and engine failures become fixed messages with stable codes (no input echo).
+_DataTableRoute = coded_route(
+    {
+        engine.TableExpired: (404, MESSAGES["table_expired"], "table_expired"),
+        PatternInvalid: lambda error: _error(422, "pattern_invalid", position=error.position),
+        PatternTimeout: (422, MESSAGES["pattern_timeout"], "pattern_timeout"),
+        engine.DataTableInputError: lambda error: _error(422, error.code),
+        ConversionInputError: (422, MESSAGES["file_invalid"], "file_invalid"),
+    },
+    invalid={"detail": MESSAGES["invalid_request"], "code": "invalid_request"},
+)
 
 
 class _Strict(BaseModel):
@@ -348,10 +338,9 @@ def _describe(table_id: str, name: str, table: engine.Table) -> dict:
     return {"id": table_id, "name": name, "columns": columns, "row_count": len(table.rows)}
 
 
-def _derived(table_id: str, steps: list):
-    store = engine.STORE
-    stored = store.get(table_id)
-    return stored, store.derived(table_id, steps)
+def _derived(table_id: str, body: StepsRequest) -> tuple[engine.StoredTable, engine.Derived]:
+    """The stored table and the request's steps applied to it (cached while the steps repeat)."""
+    return engine.STORE.derived(table_id, _steps(body))
 
 
 router = APIRouter(prefix=PREFIX, route_class=_DataTableRoute)
@@ -388,46 +377,39 @@ def delete_data_table(table_id: str) -> Response:
 
 @router.post("/{table_id}/views", response_model=TableView, responses=ERRORS_404_422)
 def create_table_view(table_id: str, body: ViewRequest) -> dict:
-    steps = _steps(body)
-    stored, applied = _derived(table_id, steps)
+    _, applied = _derived(table_id, body)
     return engine.view(
-        stored.table, steps, filter=_conditions(body.filter), sort=_sort(body.sort), highlight=body.highlight,
-        duplicate_keys=body.duplicate_keys, rules=_rules(body.rules), offset=body.offset, limit=body.limit, applied=applied,
+        applied, filter=_conditions(body.filter), sort=_sort(body.sort), highlight=body.highlight,
+        duplicate_keys=body.duplicate_keys, rules=_rules(body.rules), offset=body.offset, limit=body.limit,
     )
 
 
 @router.post("/{table_id}/profiles", response_model=TableProfile, response_model_exclude_none=False, responses=ERRORS_404_422)
 def create_table_profile(table_id: str, body: StepsRequest) -> dict:
-    steps = _steps(body)
-    stored, applied = _derived(table_id, steps)
-    return engine.profile(stored.table, steps, applied=applied)
+    return engine.profile(_derived(table_id, body)[1])
 
 
 @router.post("/{table_id}/rule-checks", response_model=RuleCheck, responses=ERRORS_404_422)
 def create_rule_check(table_id: str, body: RuleCheckRequest) -> dict:
-    steps = _steps(body)
     rules = _rules(body.rules)
-    stored, applied = _derived(table_id, steps)
-    return engine.rule_check(stored.table, steps, rules, applied=applied)
+    return engine.rule_check(_derived(table_id, body)[1], rules)
 
 
 @router.post("/{table_id}/charts", response_model=TableChart, responses=ERRORS_404_422)
 def create_table_chart(table_id: str, body: ChartRequest) -> dict:
-    steps = _steps(body)
-    stored, applied = _derived(table_id, steps)
+    _, applied = _derived(table_id, body)
     return engine.chart(
-        stored.table, steps, kind=body.kind, group_by=body.group_by, agg=body.value.agg,
-        column=body.value.column, filter=_conditions(body.filter), applied=applied,
+        applied, kind=body.kind, group_by=body.group_by, agg=body.value.agg,
+        column=body.value.column, filter=_conditions(body.filter),
     )
 
 
 @router.post("/{table_id}/exports", responses={200: {"content": {"application/octet-stream": {}}, "description": "Converted table"}, **ERRORS_404_422})
 def create_table_export(table_id: str, body: ExportRequest) -> Response:
-    steps = _steps(body)
-    stored, applied = _derived(table_id, steps)
+    stored, applied = _derived(table_id, body)
     content, mime, ext = engine.export(
-        stored.table, steps, target_format=body.target_format, filter=_conditions(body.filter),
-        sort=_sort(body.sort), null_token=body.null_token, applied=applied,
+        applied, target_format=body.target_format, filter=_conditions(body.filter),
+        sort=_sort(body.sort), null_token=body.null_token,
     )
     stem = os.path.splitext(stored.name)[0] or "table"
     return Response(content=content, media_type=mime, headers={"Content-Disposition": content_disposition_attachment(f"{stem}.{ext}")})

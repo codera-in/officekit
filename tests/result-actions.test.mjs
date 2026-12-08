@@ -53,6 +53,14 @@ test('table CSV guards formula strings while numeric negatives remain numeric', 
   assert.match(csv, /,-2/);
   assert.match(await formats.find(format => format.id === 'txt').serialize(), /é\t5/);
 });
+test('the one CSV formula guard keeps formula-shaped and control-led text literal', () => {
+  const guard = load().officekitCsvFormulaGuard;
+  for (const value of ['=1', '+1', '-1', '@a', '  =1', ' +1', '​=1', ' ​ =1', '﻿@x', '\tx', '\rx', '\u0000x', '​plain', '\u{E0001}=1'])
+    assert.equal(guard(value), `'${value}`, JSON.stringify(value));
+  for (const value of ['plain', '-', 'a=1', '', ' x']) assert.equal(guard(value), value, JSON.stringify(value));
+  assert.equal(guard(null), null);
+  assert.equal(guard(-5), -5);
+});
 
 function fakeDocument() {
   const document = { activeElement: null };
