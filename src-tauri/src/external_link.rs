@@ -34,9 +34,9 @@ pub fn checked_link(url: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
+#[allow(deprecated)]
 pub fn external_link_open(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let link = checked_link(&url)?;
-    #[allow(deprecated)]
     app.shell()
         .open(link, None)
         .map_err(|_| String::from("could not open link"))

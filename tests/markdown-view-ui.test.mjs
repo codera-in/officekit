@@ -520,3 +520,17 @@ test('the Markdown view sits after Find in the strip and every catalogue entry h
   for (const id of ['markdown_to_html', 'html_to_markdown', 'markdown_toc']) assert.ok(searchOnly.includes(id), `${id} is search-only`);
   assert.equal(searchOnly.includes('markdown_editor'), false, 'the Markdown editor is browsed');
 });
+
+// DEVOPS-2: every shell().open caller treats the deprecation the same way.
+test('every shell open call carries the same deprecation allowance', () => {
+  for (const file of ['src-tauri/src/lib.rs', 'src-tauri/src/external_link.rs']) {
+    const source = read(file);
+    const calls = [...source.matchAll(/\.shell\(\)\s*\.open\(/g)];
+    assert.ok(calls.length > 0, file);
+    for (const call of calls) {
+      // The attributes of the function the call sits in.
+      const attributes = source.slice(0, call.index).split(/\n(?=(?:pub )?fn )/).at(-2).split(/\n\s*\n/).at(-1);
+      assert.match(attributes, /#\[allow\(deprecated\)\]/, `${file} at ${call.index}`);
+    }
+  }
+});
