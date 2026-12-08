@@ -1735,38 +1735,49 @@
               <h2 class="px-3 pb-2 text-xs font-bold uppercase tracking-wide text-slate-500">PDF tools</h2>
               <div class="pdf-nav-wide space-y-2">
                 <details class="pdf-grp" data-pdf-group="combine" open>
-                  <summary>Combine &amp; split<span class="pdf-grp-count">3</span></summary>
+                  <summary>Combine &amp; split<span class="pdf-grp-count">4</span></summary>
                   <button type="button" data-pdf-tool="merge" aria-pressed="true" class="pdf-tool-option w-full rounded-xl bg-indigo-50 px-3 py-2.5 text-left text-sm font-semibold text-indigo-800 btn btn-ghost btn-square"><i class="fa-solid fa-object-group mr-2 w-4"></i>Merge PDFs</button>
                   <button type="button" data-pdf-tool="split" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-scissors mr-2 w-4"></i>Split by pages</button>
+                  <button type="button" data-pdf-tool="interleave" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-shuffle mr-2 w-4"></i>Interleave PDFs</button>
                   <button type="button" data-pdf-tool="images-to-pdf" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-file-image mr-2 w-4"></i>Images to PDF</button>
                 </details>
                 <details class="pdf-grp" data-pdf-group="pages">
-                  <summary>Pages<span class="pdf-grp-count">5</span></summary>
+                  <summary>Pages<span class="pdf-grp-count">7</span></summary>
                   <button type="button" data-pdf-tool="delete-pages" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-trash-can mr-2 w-4"></i>Delete pages</button>
                   <button type="button" data-pdf-tool="reorder-pages" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-arrow-up-wide-short mr-2 w-4"></i>Reorder pages</button>
                   <button type="button" data-pdf-tool="rotate" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-rotate-right mr-2 w-4"></i>Rotate pages</button>
-                  <button type="button" data-pdf-tool="page-numbers" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-hashtag mr-2 w-4"></i>Page numbers</button>
                   <button type="button" data-pdf-tool="resize-pages" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-up-right-and-down-left-from-center mr-2 w-4"></i>Resize pages</button>
+                  <button type="button" data-pdf-tool="crop-margins" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-crop-simple mr-2 w-4"></i>Crop margins</button>
+                  <button type="button" data-pdf-tool="n-up" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-table-cells mr-2 w-4"></i>N-up</button>
+                  <button type="button" data-pdf-tool="booklet" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-book-open mr-2 w-4"></i>Booklet</button>
+                </details>
+                <details class="pdf-grp" data-pdf-group="stamps">
+                  <summary>Stamps<span class="pdf-grp-count">4</span></summary>
+                  <button type="button" data-pdf-tool="page-numbers" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-hashtag mr-2 w-4"></i>Page numbers</button>
+                  <button type="button" data-pdf-tool="header-footer" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-heading mr-2 w-4"></i>Header &amp; footer</button>
+                  <button type="button" data-pdf-tool="bates" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-barcode mr-2 w-4"></i>Bates numbering</button>
+                  <button type="button" data-pdf-tool="watermark" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-droplet mr-2 w-4"></i>Watermark</button>
                 </details>
                 <details class="pdf-grp" data-pdf-group="edit">
-                  <summary>Edit &amp; optimize<span class="pdf-grp-count">4</span></summary>
-                  <button type="button" data-pdf-tool="watermark" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-droplet mr-2 w-4"></i>Watermark</button>
+                  <summary>Edit &amp; optimize<span class="pdf-grp-count">3</span></summary>
                   <button type="button" data-pdf-tool="grayscale" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-circle-half-stroke mr-2 w-4"></i>Grayscale</button>
                   <button type="button" data-pdf-tool="flatten" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-layer-group mr-2 w-4"></i>Flatten forms &amp; annotations</button>
                   <button type="button" data-pdf-tool="compress" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-file-zipper mr-2 w-4"></i>Compress PDF</button>
                 </details>
                 <details class="pdf-grp" data-pdf-group="convert">
-                  <summary>Convert &amp; extract<span class="pdf-grp-count">4</span></summary>
+                  <summary>Convert &amp; extract<span class="pdf-grp-count">5</span></summary>
+                  <button type="button" data-pdf-tool="documents" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-file-arrow-up mr-2 w-4"></i>Documents to PDF</button>
                   <button type="button" data-pdf-tool="images" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-images mr-2 w-4"></i>PDF pages to PNG / JPEG</button>
                   <button type="button" data-pdf-tool="text" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-file-lines mr-2 w-4"></i>Extract PDF text</button>
                   <button type="button" data-pdf-tool="tables" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-table-cells-large mr-2 w-4"></i>Extract PDF tables</button>
                   <button type="button" data-pdf-tool="statement" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-table mr-2 w-4"></i>Bank statement to CSV / XLS / XLSX</button>
                 </details>
                 <details class="pdf-grp" data-pdf-group="security">
-                  <summary>Security &amp; info<span class="pdf-grp-count">4</span></summary>
+                  <summary>Compare, security &amp; info<span class="pdf-grp-count">5</span></summary>
+                  <button type="button" data-pdf-tool="compare" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-code-compare mr-2 w-4"></i>Compare PDFs</button>
                   <button type="button" data-pdf-tool="protect" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-shield-halved mr-2 w-4"></i>Protect PDF</button>
                   <button type="button" data-pdf-tool="unlock" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-lock-open mr-2 w-4"></i>Unlock PDF</button>
-                  <button type="button" data-pdf-tool="metadata-view" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-circle-info mr-2 w-4"></i>View metadata</button>
+                  <button type="button" data-pdf-tool="metadata-view" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-circle-info mr-2 w-4"></i>Inspect PDF</button>
                   <button type="button" data-pdf-tool="metadata" aria-pressed="false" class="pdf-tool-option w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 btn btn-ghost btn-square"><i class="fa-solid fa-user-secret mr-2 w-4"></i>Remove metadata</button>
                 </details>
               </div>
@@ -3717,6 +3728,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try {
                 const payload = await response.json();
                 if (typeof payload.detail === 'string' && payload.detail) detail = payload.detail;
+                // Typed refusals ({code, message}) carry fixed copy; only the message is shown.
+                else if (payload.detail && typeof payload.detail.code === 'string' && typeof payload.detail.message === 'string' && payload.detail.message) detail = payload.detail.message;
                 else if (payload.error && typeof payload.error.message === 'string' && payload.error.message) detail = payload.error.message;
             } catch (_) { /* Keep the safe status-based message for non-JSON failures. */ }
             throw new Error(detail);
@@ -4340,9 +4353,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 totalBytes += file.size;
                 if (totalBytes > 67_108_864) throw new Error('Selected PDF files exceed the 64 MiB processing limit.');
             }
-            if (task === 'split' && (typeof options.pageRanges !== 'string' || !options.pageRanges.trim() || options.pageRanges.length > 4096)) {
+            // Split parity (tools batch 1): odd or even pages; blank ranges then mean the whole file.
+            const splitParity = options.parity ?? 'all';
+            if (task === 'split' && !['all', 'odd', 'even'].includes(splitParity)) throw new Error('Choose page ranges, odd pages or even pages.');
+            if (task === 'split' && (typeof options.pageRanges !== 'string' || (!options.pageRanges.trim() && splitParity === 'all') || options.pageRanges.length > 4096)) {
                 throw new Error('Enter page ranges up to 4,096 characters.');
             }
+            // Protect modes (tools batch 1): open (the default, unchanged), restrict only, or both passwords.
+            const protectMode = task === 'protect' ? (options.mode ?? 'open') : 'open';
+            if (!['open', 'restrict', 'both'].includes(protectMode)) throw new Error('Choose how to protect the PDF.');
             let pageSelection = '';
             if (isDeletePages || isReorderPages) {
                 const pageCount = options.pageCount;
@@ -4414,15 +4433,33 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (!Number.isInteger(options.dpi) || options.dpi < 36 || options.dpi > 300) throw new Error('Choose a resolution between 36 and 300 DPI.');
                 if (!Number.isInteger(options.quality) || options.quality < 1 || options.quality > 100) throw new Error('Choose JPEG quality between 1 and 100.');
             }
-            if (task === 'unlock' || task === 'protect') {
+            if (task === 'unlock' || (task === 'protect' && protectMode === 'open')) {
                 const passwordError = officekitPdfPasswordValidationMessage(options.password);
                 if (passwordError) throw new Error(passwordError);
                 if (task === 'protect' && !options.password) throw new Error('Enter a password for the protected PDF copy.');
+            }
+            const protectAllowed = ['print', 'copy', 'edit', 'annotate'];
+            if (protectMode !== 'open') {
+                const owner = options.ownerPassword;
+                if (typeof owner !== 'string' || !owner) throw new Error('Enter an owner password.');
+                const ownerError = officekitPdfPasswordValidationMessage(owner);
+                if (ownerError) throw new Error(ownerError);
+                if (protectMode === 'both') {
+                    const passwordError = officekitPdfPasswordValidationMessage(options.password);
+                    if (passwordError) throw new Error(passwordError);
+                    if (!options.password) throw new Error('Enter a password to open the PDF.');
+                    if (options.password === owner) throw new Error('Use a different owner password from the password to open.');
+                }
+                const permissions = options.permissions ?? [];
+                if (!Array.isArray(permissions) || new Set(permissions).size !== permissions.length || permissions.some(name => !protectAllowed.includes(name))) {
+                    throw new Error('Choose what readers may do: printing, copying text, editing, comments and forms.');
+                }
             }
             const form = new FormData();
             const fileField = isMerge ? 'files' : 'file';
             selected.forEach(file => form.append(fileField, file, file.name));
             if (task === 'split') form.append('page_ranges', options.pageRanges);
+            if (task === 'split' && splitParity !== 'all') form.append('parity', splitParity);
             if (isDeletePages) form.append('page_ranges', pageSelection);
             if (isReorderPages) form.append('page_order', pageSelection);
             if (isGroupedSplit) form.append('groups', JSON.stringify(options.groups));
@@ -4432,7 +4469,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 form.append('dpi', String(options.dpi));
                 form.append('quality', String(options.quality));
             }
-            if (task === 'unlock' || task === 'protect') form.append('password', options.password);
+            if (task === 'unlock' || (task === 'protect' && protectMode !== 'restrict')) form.append('password', options.password);
+            if (protectMode !== 'open') {
+                form.append('mode', protectMode);
+                form.append('owner_password', options.ownerPassword);
+                form.append('permissions', JSON.stringify(protectAllowed.filter(name => (options.permissions ?? []).includes(name))));
+            }
             const response = await fetchImpl(officekitApiUrl(endpoints[task]), { method: 'POST', body: form });
             if (!response.ok) await officekitReadApiResponse(response);
             const contentType = (response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
@@ -4547,11 +4589,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             metadata: { id: 'pdf_metadata_strip', title: 'Remove metadata', description: 'Remove standard document information and root XMP metadata.', button: 'Create cleaned PDF', limit: 'Select one PDF · up to 64 MiB.', preview: 'Embedded identifiers may remain', output: 'metadata-removed.pdf' },
             rotate: { id: 'pdf_rotate_pages', title: 'Rotate pages', description: 'Turn selected pages. Page content is not redrawn; the turn is stored as the page rotation.', button: 'Rotate pages', limit: 'Select one PDF · up to 2,000 pages · 64 MiB.', preview: 'Selected pages turn by the chosen angle', output: 'rotated.pdf' },
             'images-to-pdf': { id: 'pdf_from_images', title: 'Images to PDF', description: 'Combine images into one PDF, one page per image, in the order shown.', button: 'Create PDF', preview: 'One page per image, in the order shown', output: 'images.pdf' },
-            'metadata-view': { id: 'pdf_metadata_view', title: 'View metadata', description: 'Read document properties, XMP, page sizes and the form summary. Nothing is changed or saved.', button: 'Read metadata', limit: 'Select one PDF · up to 64 MiB. Values longer than 2,000 characters are shortened.', preview: 'Read-only report; no file is created', output: '' },
+            'metadata-view': { id: 'pdf_metadata_view', title: 'Inspect PDF', description: 'Read document properties, pages, fonts, attachments and security settings. Nothing is changed or saved.', button: 'Inspect PDF', limit: 'Select one PDF · up to 64 MiB. Values longer than 2,000 characters are shortened. Attachments are listed, never opened.', preview: 'Read-only report; no file is created', output: '' },
             watermark: { id: 'pdf_watermark', title: 'Watermark', description: 'Stamp text or an image on selected pages of a new copy.', button: 'Add watermark', limit: 'Select one PDF · up to 64 MiB · text up to 200 characters (Latin, Greek and Cyrillic).', preview: 'The preview is rendered by the engine', output: 'watermarked.pdf' },
             'page-numbers': { id: 'pdf_page_numbers', title: 'Page numbers', description: 'Add numbers in the page margin of a new copy.', button: 'Add page numbers', limit: 'Select one PDF · up to 64 MiB · roman numerals stop at 3,999.', preview: 'The preview is rendered by the engine', output: 'numbered.pdf' },
             'resize-pages': { id: 'pdf_resize_pages', title: 'Resize pages', description: 'Change page dimensions of a new copy, either scaling content or changing only the canvas.', button: 'Resize pages', limit: 'Select one PDF · up to 64 MiB · custom sizes from 72 to 14,400 pt.', preview: 'Pages are resized in a new copy', output: 'resized.pdf' },
             grayscale: { id: 'pdf_grayscale', title: 'Grayscale', description: 'Convert colors to gray in a new copy. Keeping text and vectors is the default.', button: 'Convert to grayscale', limit: 'Select one PDF · up to 64 MiB · rasterizing is limited to 100 pages.', preview: 'Keep text and vectors where the file allows it', output: 'grayscale.pdf' },
+            // Tools batch 1 (approved UI research 2026-12-08 §1).
+            'n-up': { id: 'pdf_n_up', title: 'N-up', description: 'Place 2, 4, 6 or 9 pages on each sheet of a new PDF.', button: 'Create N-up PDF', limit: 'Select one PDF · up to 2,000 pages · 64 MiB.', preview: 'Pages are placed on sheets in the order shown', output: 'n-up.pdf' },
+            booklet: { id: 'pdf_booklet', title: 'Booklet', description: 'Arrange pages two to a sheet so the printed stack folds into a booklet.', button: 'Create booklet', limit: 'Select one PDF · up to 1,000 pages · 64 MiB.', preview: 'Blank pages pad the booklet to a multiple of 4', output: 'booklet.pdf' },
+            'crop-margins': { id: 'pdf_crop_margins', title: 'Crop margins', description: 'Trim white space or fixed margins from the visible page area.', button: 'Crop margins', limit: 'Select one PDF · up to 2,000 pages · 64 MiB.', preview: 'Hidden content stays in the file', output: 'cropped.pdf' },
+            interleave: { id: 'pdf_interleave', title: 'Interleave PDFs', description: 'Alternate the pages of two PDFs, for example scanned fronts and backs.', button: 'Interleave PDFs', limit: 'Choose two PDFs: A, then B · 64 MiB total.', preview: 'A1, B1, A2, B2, …', output: 'interleaved.pdf' },
+            'header-footer': { id: 'pdf_header_footer', title: 'Header & footer', description: 'Add text, page numbers, the date or the file name to the top and bottom of each page.', button: 'Add header & footer', limit: 'Select one PDF · up to 64 MiB · Latin, Greek and Cyrillic text.', preview: 'The preview is rendered by the engine', output: 'stamped.pdf' },
+            bates: { id: 'pdf_bates', title: 'Bates numbering', description: 'Number every page across several PDFs in order, with a prefix and an index.', button: 'Number pages', limit: 'Choose 1–50 PDFs in order · 128 MiB total.', preview: 'A ZIP of numbered PDFs and an index CSV', output: 'bates-numbered.zip' },
+            compare: { id: 'pdf_compare', title: 'Compare PDFs', description: 'See what changed between two versions of a PDF, as text or side by side.', button: 'Compare PDFs', limit: 'Choose two PDFs: the old version, then the new one · 64 MiB each.', preview: 'Text changes and a highlighted report', output: 'comparison-report.pdf' },
+            documents: { id: 'pdf_from_documents', title: 'Documents to PDF', description: 'Turn a Markdown, text or HTML document into a clean PDF.', button: 'Create PDF', limit: 'Drop a .md, .markdown, .txt, .html or .htm file (4 MiB), or paste text.', preview: 'The preview is rendered by the engine', output: 'document.pdf' },
             flatten: { id: 'pdf_flatten', title: 'Flatten forms & annotations', description: 'Make field values and comments part of the page so they can no longer be edited.', button: 'Flatten PDF', limit: 'Select one PDF · up to 64 MiB · signed fields need confirmation.', preview: 'Fields and annotations become page content', output: 'flattened.pdf' },
         });
 
@@ -4691,11 +4742,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             images: ['Saving pages…', 'Convert another PDF'], text: ['Extracting text…', 'Extract from another PDF'],
             tables: ['Finding tables…', 'Find tables in another PDF'], statement: ['Opening…', ''],
             unlock: ['Unlocking…', 'Unlock another PDF'], protect: ['Protecting…', 'Protect another PDF'],
-            'metadata-view': ['Reading…', 'Read another PDF'], metadata: ['Removing metadata…', 'Clean another PDF'],
+            'metadata-view': ['Reading…', 'Inspect another PDF'], metadata: ['Removing metadata…', 'Clean another PDF'],
+            'n-up': ['Placing pages…', 'Lay out another PDF'], booklet: ['Making booklet…', 'Make another booklet'],
+            'crop-margins': ['Cropping…', 'Crop another PDF'], interleave: ['Interleaving…', 'Interleave two more PDFs'],
+            'header-footer': ['Stamping…', 'Stamp another PDF'], bates: ['Numbering…', 'Number more PDFs'],
+            compare: ['Comparing…', 'Compare two more PDFs'], documents: ['Creating PDF…', 'Convert another document'],
         });
         const PDF_SLICE_HEADLINES = Object.freeze({
             rotate: 'Pages rotated', watermark: 'Watermark added', 'page-numbers': 'Page numbers added', 'resize-pages': 'Pages resized',
-            grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'Metadata read',
+            grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'PDF inspected',
+            'n-up': 'N-up PDF created', booklet: 'Booklet created', 'crop-margins': 'Margins cropped', interleave: 'PDFs interleaved',
+            'header-footer': 'Header & footer added', bates: 'Pages numbered', compare: 'PDFs compared', documents: 'PDF created',
         });
         function pdfResultState() { return window.OfficeKitResultState; }
         function pdfWorkingLabel(tool) { return PDF_RESULT_COPY[tool]?.[0] || 'Working…'; }
@@ -4713,13 +4770,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const spec = { originals: files.length || 1, file: output };
             switch (tool) {
                 case 'unlock': return { ...spec, headline: 'PDF unlocked', detail: 'It now opens without a password.', file: { ...output, icon: '🔓' }, downloadLabel: 'Download PDF', status: '✓ Unlocked' };
-                case 'protect': return { ...spec, headline: 'PDF protected', detail: 'AES-256 encryption. Remember the password: it can’t be recovered.', file: { ...output, icon: '🔒' }, downloadLabel: 'Download PDF', status: '✓ Protected' };
+                case 'protect': return { ...spec, headline: 'PDF protected', detail: pdfProtectMode() === 'restrict' ? 'It opens without a password; the restrictions need the owner password to change.' : 'AES-256 encryption. Remember the password: it can’t be recovered.', file: { ...output, icon: '🔒' }, downloadLabel: 'Download PDF', status: '✓ Protected' };
                 case 'compress': {
                     const smaller = output && output.size < sourceBytes;
                     return { ...spec, headline: smaller ? 'PDF compressed' : 'Compressed copy created', detail: smaller ? state.saving(sourceBytes, output.size) : `${state.saving(sourceBytes, output?.size)} This PDF was already well compressed.`, downloadLabel: 'Download PDF', status: '✓ Compressed' };
                 }
                 case 'merge': return { ...spec, headline: `${files.length} PDFs merged into 1`, detail: 'In the order shown.', downloadLabel: 'Download PDF', status: '✓ Merged' };
-                case 'split': return { ...spec, headline: `${pdfSplitGroups.length} PDFs created`, detail: 'They are saved together in one ZIP file.', file: { ...output, icon: '🗂' }, downloadLabel: 'Download ZIP', status: '✓ Split' };
+                case 'split': if (pdfSplitParity() !== 'all') return { ...spec, headline: `${pdfSplitParity() === 'odd' ? 'Odd' : 'Even'} pages saved`, detail: 'In one new PDF, in page order.', downloadLabel: 'Download PDF', status: '✓ Split' };
+                    return { ...spec, headline: `${pdfSplitGroups.length} PDFs created`, detail: 'They are saved together in one ZIP file.', file: { ...output, icon: '🗂' }, downloadLabel: 'Download ZIP', status: '✓ Split' };
                 case 'images': {
                     const pages = Number(ctx.result?.pageCount) || 0;
                     const format = (document.getElementById('pdf-image-format')?.value || 'png').toUpperCase();
@@ -4740,11 +4798,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     return { originals: 1, headline: `${state.plural(count, 'table')} found`, detail: count > 1 ? 'Choose one below. The first is shown.' : 'Check it below before you copy or download it.', status: '✓ Tables found' };
                 }
                 case 'images-to-pdf': return { ...spec, headline: `${state.plural(files.length, 'image')} combined into 1 PDF`, detail: 'One page per image, in the order shown.', downloadLabel: 'Download PDF', status: '✓ PDF created' };
-                case 'metadata-view': return { headline: PDF_SLICE_HEADLINES[tool], detail: ctx.line || '', status: '✓ Metadata read' };
+                case 'metadata-view': return { headline: PDF_SLICE_HEADLINES[tool], detail: ctx.line || '', status: '✓ PDF inspected' };
                 default: {
                     if (!PDF_SLICE_HEADLINES[tool]) return null;
                     const line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
-                    return { ...spec, headline: PDF_SLICE_HEADLINES[tool], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '', downloadLabel: 'Download PDF', status: `✓ ${PDF_SLICE_HEADLINES[tool]}` };
+                    const label = window.OfficeKitPdfSlice?.downloadLabel(tool, ctx.name) || 'Download PDF';
+                    const icon = /\.zip$/i.test(String(ctx.name || '')) ? '🗂' : '📄';
+                    return { ...spec, file: output ? { ...output, icon } : output, headline: PDF_SLICE_HEADLINES[tool], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '', downloadLabel: label, status: `✓ ${PDF_SLICE_HEADLINES[tool]}` };
                 }
             }
         }
@@ -4872,16 +4932,48 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const nothingToUnlock = activePdfTool === 'unlock' && pdfUnlockState() === 'none';
             run.classList.toggle('hidden', nothingToUnlock || (sliceOp ? !actions.includes('run') : (completedTableScan || pdfOutputBlob instanceof Blob)));
             download.className = sliceOp ? PDF_DOWNLOAD_PRIMARY : PDF_DOWNLOAD_SECONDARY;
-            download.textContent = sliceOp ? 'Download PDF' : 'Download output';
+            download.textContent = sliceOp ? slice.downloadLabel(activePdfTool, pdfOutputName) : 'Download output';
             download.classList.toggle('hidden', !(sliceOp && actions.includes('download')));
             copy.classList.toggle('hidden', !(sliceOp && actions.includes('copy')));
             // UX-8: slice tasks show their preview in the options, so the generic output preview stays hidden.
             document.getElementById('pdf-workbench-preview').classList.toggle('hidden', !slice?.workbenchPreviewVisible(activePdfTool));
         }
-        function pdfAcceptsBatch() { return activePdfTool === 'merge' || activePdfTool === 'images-to-pdf'; }
+        // Folded options (tools batch 1): split parity, blank-page delete, reverse/reset and protect modes.
+        // Their state lives in the slice so a launcher preset can set it; these read it for the core runs.
+        function pdfSplitParity() { return window.OfficeKitPdfSlice?.coreState('split').parity || 'all'; }
+        function pdfDeleteBlankMode() { return window.OfficeKitPdfSlice?.coreState('delete-pages').mode === 'blank'; }
+        function pdfProtectMode() { return window.OfficeKitPdfSlice?.coreState('protect').mode || 'open'; }
+        function pdfFoldedChanged() { clearPdfWorkbenchOutput(); renderPdfOptions(); renderPdfSelection(); renderPdfPreview(); }
+        // Blank-page mode deletes the found pages that stay ticked; the shared delete run reads pdfDeletedPages.
+        function syncPdfBlankSelection() {
+            if (activePdfTool === 'delete-pages' && pdfDeleteBlankMode()) pdfDeletedPages = new Set(window.OfficeKitPdfSlice.blankSelection());
+        }
+        async function loadPdfBlankPages() {
+            const file = pdfSelectedFiles[0];
+            if (activePdfTool !== 'delete-pages' || !pdfDeleteBlankMode() || !file) return;
+            const pending = window.OfficeKitPdfSlice.loadBlankPages(file, fetch, pdfSliceUrl);
+            renderPdfOptions();
+            const changed = await pending;
+            if (changed && activePdfTool === 'delete-pages' && file === pdfSelectedFiles[0]) { syncPdfBlankSelection(); renderPdfOptions(); renderPdfSelection(); renderPdfPreview(); }
+        }
+        // Protect can run when the chosen mode's passwords are complete and valid (problems shown inline, never echoed).
+        function pdfProtectReady() {
+            const mode = pdfProtectMode();
+            const openValid = mode === 'restrict' || updatePdfProtectPasswordState();
+            const owner = document.getElementById('pdf-owner-password')?.value || '', ownerConfirm = document.getElementById('pdf-owner-password-confirm')?.value || '';
+            const problem = mode === 'open' ? '' : (window.OfficeKitPdfSlice.protectProblem({
+                mode, owner, ownerConfirm,
+                password: document.getElementById('pdf-new-password')?.value || '',
+                confirm: document.getElementById('pdf-new-password-confirm')?.value || '',
+            }) || officekitPdfPasswordValidationMessage(owner));
+            const ownerError = document.getElementById('pdf-protect-owner-error');
+            if (ownerError) ownerError.textContent = owner || ownerConfirm ? problem : '';
+            return openValid && !problem;
+        }
+        function pdfAcceptsBatch() { return activePdfTool === 'merge' || activePdfTool === 'images-to-pdf' || Boolean(window.OfficeKitPdfSlice?.acceptsBatch(activePdfTool)); }
         function pdfPrepareFileInput(input) {
             input.multiple = pdfAcceptsBatch();
-            input.accept = activePdfTool === 'images-to-pdf' ? window.OfficeKitPdfSlice.imageAccept : '.pdf,application/pdf';
+            input.accept = window.OfficeKitPdfSlice?.acceptFor(activePdfTool) || '.pdf,application/pdf';
         }
         function syncPdfNavGroups(tool) {
             document.querySelectorAll('.pdf-nav-wide details.pdf-grp').forEach(group => {
@@ -4916,27 +5008,45 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('pdf-table-export-xls').classList.add('hidden');
             document.getElementById('pdf-table-export-xlsx').classList.add('hidden');
             if (window.OfficeKitPdfSlice?.isOperation(activePdfTool)) { window.OfficeKitPdfSlice.renderWorkbench(pdfSliceShell(), container); applyPdfDock(); return; }
-            if (activePdfTool === 'split') renderPdfSplitGroups();
+            if (activePdfTool === 'split') {
+                window.OfficeKitPdfSlice?.renderSplitParity(container, { onChange: pdfFoldedChanged });
+                if (pdfSplitParity() === 'all') renderPdfSplitGroups();
+            }
             if (activePdfTool === 'tables') renderPdfTableOptions(container);
             if (activePdfTool === 'text') {
                 container.append(pdfOptionField('Pages (optional)', 'pdf-text-page-ranges', 'text', ''), pdfOptionField('Download format', 'pdf-text-format', 'select', [['txt', 'Plain text (.txt)'], ['md', 'Markdown (.md)']]));
                 const note = document.createElement('p'); note.className = 'text-xs leading-5 text-slate-500'; note.textContent = 'Use page numbers or ascending ranges such as 1-3, 5. A scanned image page has no selectable text; this tool does not run OCR.'; container.appendChild(note);
             }
-            if (activePdfTool === 'delete-pages' || activePdfTool === 'reorder-pages') renderPdfPageManagement(container);
+            if (activePdfTool === 'delete-pages') {
+                window.OfficeKitPdfSlice?.renderDeleteMode(container, { onChange: () => { pdfDeletedPages = new Set(); syncPdfBlankSelection(); pdfFoldedChanged(); void loadPdfBlankPages(); }, onTicked: () => { syncPdfBlankSelection(); clearPdfWorkbenchOutput(); renderPdfSelection(); renderPdfPreview(); } });
+                if (!pdfDeleteBlankMode()) renderPdfPageManagement(container);
+            }
+            if (activePdfTool === 'reorder-pages') {
+                if (pdfPageCount) window.OfficeKitPdfSlice?.renderReorderLinks(container, {
+                    onReverse: () => { pdfPageOrder.reverse(); pdfPageWindowStart = 0; clearPdfWorkbenchOutput(); void loadPdfPageWindow(); renderPdfPreview(); },
+                    onReset: () => { pdfPageOrder = Array.from({ length: pdfPageCount }, (_, index) => index + 1); pdfPageWindowStart = 0; clearPdfWorkbenchOutput(); void loadPdfPageWindow(); renderPdfPreview(); },
+                });
+                renderPdfPageManagement(container);
+            }
             if (activePdfTool === 'compress') container.appendChild(pdfOptionField('Lossless preset', 'pdf-compression-preset', 'select', [['fast', 'Fast'], ['balanced', 'Balanced'], ['maximum', 'Maximum']]));
             if (activePdfTool === 'images') {
                 container.append(pdfOptionField('Image format', 'pdf-image-format', 'select', [['png', 'PNG'], ['jpeg', 'JPEG']]), pdfOptionField('Resolution', 'pdf-image-dpi', 'select', [['72', '72 DPI'], ['150', '150 DPI'], ['300', '300 DPI']]), pdfOptionField('JPEG quality (1–100)', 'pdf-image-quality', 'number', '90'));
                 document.getElementById('pdf-image-quality').min = '1'; document.getElementById('pdf-image-quality').max = '100';
             }
             if (activePdfTool === 'unlock') renderPdfUnlockOptions(container);
-            if (activePdfTool === 'protect') {
-                container.appendChild(pdfOptionField('New PDF password', 'pdf-new-password', 'password'));
+            if (activePdfTool === 'protect') window.OfficeKitPdfSlice?.renderProtectMode(container, { onChange: pdfFoldedChanged });
+            if (activePdfTool === 'protect' && pdfProtectMode() !== 'restrict') {
+                container.appendChild(pdfOptionField(pdfProtectMode() === 'both' ? 'Password to open' : 'New PDF password', 'pdf-new-password', 'password'));
                 const help = document.createElement('p'); help.id = 'pdf-protect-password-help'; help.className = 'text-xs leading-5 text-slate-500'; help.textContent = 'Use a strong, unique password. Maximum 127 NFKC-normalized UTF-8 bytes; some characters use multiple bytes or expand during normalization. OfficeKit cannot recover it if lost.'; container.appendChild(help);
                 const count = document.createElement('p'); count.id = 'pdf-protect-password-count'; count.className = 'text-right text-xs tabular-nums text-slate-500'; count.setAttribute('aria-live', 'polite'); container.appendChild(count);
                 container.appendChild(pdfOptionField('Confirm new PDF password', 'pdf-new-password-confirm', 'password'));
                 document.getElementById('pdf-new-password-confirm').setAttribute('aria-describedby', 'pdf-protect-password-help pdf-protect-password-count pdf-protect-confirm-error');
                 const error = document.createElement('p'); error.id = 'pdf-protect-confirm-error'; error.className = 'min-h-5 text-xs text-rose-700'; error.setAttribute('role', 'status'); error.setAttribute('aria-live', 'polite'); container.appendChild(error);
                 updatePdfProtectPasswordState();
+            }
+            if (activePdfTool === 'protect' && pdfProtectMode() !== 'open') {
+                window.OfficeKitPdfSlice?.renderProtectRestrictions(container, { onInput: () => { clearPdfWorkbenchOutput(); renderPdfSelection(); } });
+                const ownerError = document.createElement('p'); ownerError.id = 'pdf-protect-owner-error'; ownerError.className = 'min-h-5 text-xs text-rose-700'; ownerError.setAttribute('role', 'status'); ownerError.setAttribute('aria-live', 'polite'); ownerError.setAttribute('data-officekit-no-bug-report', ''); container.appendChild(ownerError);
             }
             if (activePdfTool === 'metadata' || activePdfTool === 'statement') {
                 const note = document.createElement('p'); note.className = 'text-xs text-slate-500';
@@ -5070,6 +5180,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (generation !== pdfPageLoadGeneration || file !== pdfSelectedFiles[0] || !isPdfPageManagementTool()) return;
                 pdfPageCount = result.page_count;
                 pdfPageOrder = Array.from({ length: pdfPageCount }, (_, index) => index + 1);
+                if (activePdfTool === 'reorder-pages' && window.OfficeKitPdfSlice?.takeReverseOnLoad()) pdfPageOrder.reverse();
+                if (activePdfTool === 'delete-pages' && pdfDeleteBlankMode()) { syncPdfBlankSelection(); void loadPdfBlankPages(); }
                 pdfPageThumbnails.clear();
                 pdfPageLoading = false; pdfPageLoadError = '';
                 renderPdfOptions(); renderPdfSelection(); renderPdfPreview();
@@ -5245,13 +5357,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         // Typing split page ranges changes whether the task can run, so this runs on those edits too.
         function syncPdfWorkbenchRun() {
             const pageManagementBlocked = isPdfPageManagementTool() && (!pdfPageCount || pdfPageLoading || Boolean(pdfPageLoadError) || (activePdfTool === 'delete-pages' && (!pdfDeletedPages.size || pdfDeletedPages.size >= pdfPageCount)));
-            const protectPasswordValid = activePdfTool !== 'protect' || updatePdfProtectPasswordState();
+            const protectPasswordValid = activePdfTool !== 'protect' || pdfProtectReady();
             const unlockPasswordValid = activePdfTool !== 'unlock' || (updatePdfUnlockPasswordState() && !['none', 'checking'].includes(pdfUnlockState()));
-            const pdfSplitRangeMissing = activePdfTool === 'split' && pdfSplitGroups.some(group => !group.pageRanges.trim());
+            const pdfSplitRangeMissing = activePdfTool === 'split' && pdfSplitParity() === 'all' && pdfSplitGroups.some(group => !group.pageRanges.trim());
             const isSliceTool = Boolean(window.OfficeKitPdfSlice?.isOperation(activePdfTool));
             const sliceBlocked = isSliceTool && window.OfficeKitPdfSlice.syncSelection(pdfSliceShell());
             // While a task runs (aria-busy, set by the shared working state) the button stays disabled whatever re-renders.
-            document.getElementById('pdf-workbench-run').disabled = document.getElementById('pdf-workbench-run').getAttribute?.('aria-busy') === 'true' || activePdfTool === 'statement' || (activePdfTool === 'merge' ? pdfSelectedFiles.length < 2 : activePdfTool !== 'images-to-pdf' && pdfSelectedFiles.length !== 1) || pageManagementBlocked || !protectPasswordValid || !unlockPasswordValid || pdfSplitRangeMissing || sliceBlocked;
+            document.getElementById('pdf-workbench-run').disabled = document.getElementById('pdf-workbench-run').getAttribute?.('aria-busy') === 'true' || activePdfTool === 'statement' || (activePdfTool === 'merge' ? pdfSelectedFiles.length < 2 : !isSliceTool && pdfSelectedFiles.length !== 1) || pageManagementBlocked || !protectPasswordValid || !unlockPasswordValid || pdfSplitRangeMissing || sliceBlocked;
         }
 
         function renderPdfPreview() {
@@ -5265,8 +5377,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     item.textContent = `${group.name || 'Name an output'} — pages ${group.pageRanges || 'choose pages'}`;
                     splitPreviewList.appendChild(item);
                 }
-                document.getElementById('pdf-workbench-run').textContent = `Create ${pdfSplitGroups.length} PDFs`;
+                document.getElementById('pdf-workbench-run').textContent = pdfSplitParity() === 'all' ? `Create ${pdfSplitGroups.length} PDFs` : `Save ${pdfSplitParity()} pages`;
+                splitPreviewList.classList.toggle('hidden', pdfSplitParity() !== 'all');
             }
+            // Blank-page mode names the count on the button, for example "Delete 3 pages".
+            if (activePdfTool === 'delete-pages' && pdfDeleteBlankMode()) document.getElementById('pdf-workbench-run').textContent = window.OfficeKitPdfSlice.deleteRunLabel(pdfDeletedPages.size);
+            else if (activePdfTool === 'delete-pages') document.getElementById('pdf-workbench-run').textContent = copy.button;
             const format = document.getElementById('pdf-image-format')?.value || 'png';
             const dpi = document.getElementById('pdf-image-dpi')?.value || '150';
             const quality = document.getElementById('pdf-image-quality');
@@ -5275,7 +5391,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 quality.closest('label')?.classList.toggle('opacity-50', format !== 'jpeg');
             }
             const preview = activePdfTool === 'merge' ? `${count} files · ${copy.preview} · output: ${copy.output}`
-                : activePdfTool === 'split' ? `Download preview · ${copy.output}`
+                : activePdfTool === 'split' ? (pdfSplitParity() === 'all' ? `Download preview · ${copy.output}` : `One PDF with the ${pdfSplitParity()} pages, in order`)
                     : activePdfTool === 'images' ? `${count ? 'All pages' : 'Choose a PDF'} · ${dpi} DPI · ${format.toUpperCase()}${format === 'jpeg' ? ` · quality ${quality?.value || '90'}` : ''} · output: ${copy.output}`
                         : isPdfPageManagementTool() ? (activePdfTool === 'delete-pages' ? `${pdfDeletedPages.size} page${pdfDeletedPages.size === 1 ? '' : 's'} selected for removal · ${pdfPageCount - pdfDeletedPages.size} will remain${pdfDeletedPages.size >= pdfPageCount && pdfPageCount ? ' · keep at least one page' : ''}` : `${pdfPageCount ? `${pdfPageCount} pages · order preview` : 'Choose a PDF'} · output: ${copy.output}`)
                             : `${count ? copy.preview : 'Choose a PDF'}${copy.output ? ` · output: ${copy.output}` : ''}`;
@@ -5364,11 +5480,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         async function runPdfWorkbenchTask() {
             if (activePdfTool === 'statement') return switchTab('statement');
             if (window.OfficeKitPdfSlice?.isOperation(activePdfTool)) return runPdfSliceTask();
-            if (activePdfTool === 'protect' && !updatePdfProtectPasswordState()) {
+            if (activePdfTool === 'protect' && !pdfProtectReady()) {
                 const password = document.getElementById('pdf-new-password')?.value || '';
-                const message = document.getElementById('pdf-protect-confirm-error')?.textContent || 'Enter and confirm a password for the protected PDF copy.';
+                const message = document.getElementById('pdf-protect-confirm-error')?.textContent || document.getElementById('pdf-protect-owner-error')?.textContent || 'Enter and confirm a password for the protected PDF copy.';
                 setPdfWorkbenchStatus(message, true);
-                document.getElementById(password ? 'pdf-new-password-confirm' : 'pdf-new-password').focus();
+                document.getElementById(pdfProtectMode() === 'restrict' ? 'pdf-owner-password' : password ? 'pdf-new-password-confirm' : 'pdf-new-password')?.focus();
                 return;
             }
             if (activePdfTool === 'unlock' && !updatePdfUnlockPasswordState()) {
@@ -5387,7 +5503,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (activePdfTool === 'compress') options.preset = document.getElementById('pdf-compression-preset').value;
             if (activePdfTool === 'images') { options.targetFormat = document.getElementById('pdf-image-format').value; options.dpi = Number(document.getElementById('pdf-image-dpi').value); options.quality = Number(document.getElementById('pdf-image-quality').value); }
             if (activePdfTool === 'unlock') options.password = document.getElementById('pdf-known-password').value;
-            if (activePdfTool === 'protect') options.password = document.getElementById('pdf-new-password').value;
+            if (activePdfTool === 'protect') {
+                options.mode = pdfProtectMode();
+                options.password = document.getElementById('pdf-new-password')?.value || '';
+                if (options.mode !== 'open') { options.ownerPassword = document.getElementById('pdf-owner-password')?.value || ''; options.permissions = window.OfficeKitPdfSlice.protectPermissions(); }
+            }
+            if (activePdfTool === 'split' && pdfSplitParity() !== 'all') { options.parity = pdfSplitParity(); options.pageRanges = ''; }
             if (activePdfTool === 'delete-pages') { options.pageCount = pdfPageCount; options.pageRanges = compactPdfPageNumbers([...pdfDeletedPages].sort((a, b) => a - b)); }
             if (activePdfTool === 'reorder-pages') { options.pageCount = pdfPageCount; options.pageOrder = [...pdfPageOrder]; }
             if (activePdfTool === 'text') { options.pageRanges = document.getElementById('pdf-text-page-ranges').value; options.format = document.getElementById('pdf-text-format').value; }
@@ -5423,18 +5544,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     doneContext = { result, text: result.text };
                     return;
                 }
-                const task = activePdfTool === 'split' ? 'split-groups' : activePdfTool;
+                const task = activePdfTool === 'split' ? (options.parity ? 'split' : 'split-groups') : activePdfTool;
                 const result = await officekitRunPdfTask(task, pdfSelectedFiles, options); pdfOutputBlob = result.blob;
                 const source = pdfSelectedFiles[0]?.name.replace(/\.pdf$/i, '') || 'document';
-                const suffix = activePdfTool === 'merge' ? 'merged' : activePdfTool === 'split' ? 'split-pages' : activePdfTool === 'compress' ? 'compressed' : activePdfTool === 'images' ? 'pages' : activePdfTool === 'delete-pages' ? 'pages-removed' : activePdfTool === 'reorder-pages' ? 'reordered' : activePdfTool === 'unlock' ? 'unlocked' : activePdfTool === 'protect' ? 'protected' : 'metadata-removed';
-                pdfOutputName = `${source}_${suffix}.${activePdfTool === 'images' || activePdfTool === 'split' ? 'zip' : 'pdf'}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
+                const suffix = activePdfTool === 'merge' ? 'merged' : activePdfTool === 'split' ? (options.parity ? `${options.parity}-pages` : 'split-pages') : activePdfTool === 'compress' ? 'compressed' : activePdfTool === 'images' ? 'pages' : activePdfTool === 'delete-pages' ? 'pages-removed' : activePdfTool === 'reorder-pages' ? 'reordered' : activePdfTool === 'unlock' ? 'unlocked' : activePdfTool === 'protect' ? 'protected' : 'metadata-removed';
+                pdfOutputName = `${source}_${suffix}.${activePdfTool === 'images' || task === 'split-groups' ? 'zip' : 'pdf'}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
                 const actionTitle = activePdfTool === 'unlock' ? 'PDF Password Remover' : 'PDF output';
                 doneContext = { blob: pdfOutputBlob, name: pdfOutputName, result };
                 // A file result has nothing useful to paste, so Download is the bar's one button (approved mock).
                 officekitPublishBinaryResult(document.getElementById('pdf-workbench-preview-text').parentElement,pdfOutputBlob,pdfOutputName,actionTitle,false,pdfOutputName,{noCopy:true,downloadLabel:pdfDoneSpec(tool,doneContext)?.downloadLabel,reveal:true});
                 document.getElementById('pdf-workbench-download').classList.add('hidden');
                 // The password is used once and never kept: clear the field as soon as the copy exists.
-                for (const id of ['pdf-known-password', 'pdf-new-password', 'pdf-new-password-confirm']) { const field = document.getElementById(id); if (field) field.value = ''; }
+                for (const id of ['pdf-known-password', 'pdf-new-password', 'pdf-new-password-confirm', 'pdf-owner-password', 'pdf-owner-password-confirm']) { const field = document.getElementById(id); if (field) field.value = ''; }
                 if (activePdfTool === 'split') document.getElementById('pdf-split-group-add')?.setAttribute('hidden', '');
                 const outputSize = ['merge', 'metadata', 'images', 'split', 'compress', 'delete-pages', 'reorder-pages', 'protect', 'unlock'].includes(activePdfTool) ? window.OfficeKitFormatters.fileSize(pdfOutputBlob.size) : `${(pdfOutputBlob.size / (1024 * 1024)).toFixed(2)} MiB`;
                 const sourceSize = window.OfficeKitFormatters.fileSize(pdfSelectedFiles.reduce((sum, file) => sum + file.size, 0));
@@ -5501,6 +5622,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 document.querySelectorAll('.pdf-nav-wide details.pdf-grp').forEach(other => { if (other !== group) other.open = false; });
             }));
             buildPdfCompactMenu();
+            // A launcher preset set a PDF screen's options after it opened (TB-11): redraw the open screen.
+            window.OfficeKitPdfSlice?.onPresetApplied(tool => {
+                if (tool !== activePdfTool) return;
+                if (tool === 'delete-pages') { pdfDeletedPages = new Set(); syncPdfBlankSelection(); void loadPdfBlankPages(); }
+                pdfFoldedChanged();
+            });
             const runButton = document.getElementById('pdf-workbench-run');
             runButton.addEventListener('pointerdown', event => {
                 pdfRunPointerPressed = event.isPrimary && event.button === 0;
@@ -15091,7 +15218,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         });
         // Catalogue IDs that are found by search but not listed when browsing the tool catalogue (UI item 18).
         // The ten old file tools that became File inspector, Find files, Compare and ZIP & archives (UI item 19) are search entries too.
-        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces']);
+        const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set(['ergonomics_break', 'ergonomics_eyes', 'ergonomics_water', 'meeting_countdown', 'ergonomics_posture', 'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector', 'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi', 'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec', 'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces', 'pdf_odd_even_pages', 'pdf_delete_blank_pages', 'pdf_reverse_pages', 'pdf_date_stamp', 'pdf_restrict_permissions', 'pdf_inspect']);
         const officekitBrowsableTools = tools => tools.filter(tool => !OFFICEKIT_SEARCH_ONLY_TOOL_IDS.has(tool.id));
         // The category a tool is filed under, plus any other it is also shown in (the catalogue's `also_in`).
         const officekitToolCategories = tool => [String(tool.category || 'Other'), ...(Array.isArray(tool.also_in) ? tool.also_in.map(String) : [])];

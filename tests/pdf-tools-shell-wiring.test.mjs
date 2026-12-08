@@ -84,6 +84,7 @@ function loadShell({ tool, files = [] }) {
     activePdfTool: tool,
     pdfPhase: 'idle',
     pdfOutputBlob: null,
+    pdfOutputName: '',
     pdfTablePreview: null,
     pdfTableSelection: '',
     PDF_DOWNLOAD_PRIMARY: 'primary-download',

@@ -386,7 +386,8 @@ class ToolSearchTests(unittest.TestCase):
             html,
         )
         self.assertIsNotNone(destination_source, "the stable-ID destination map is missing")
-        destination_pattern = r"^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'([^}]*)\},?$"
+        # Same grammar as scripts/tool-catalog.mjs parseSliceDestinations: a destination may carry a nested preset.
+        destination_pattern = r"^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$"
         destination_records = re.findall(destination_pattern, destination_source.group(1), re.MULTILINE)
         # Slice extensions register their destinations one line each in their own assets file.
         for slice_script in sorted((Path(__file__).resolve().parents[1] / "assets").glob("officekit-slice-*.js")):
