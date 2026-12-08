@@ -721,10 +721,14 @@ class ReplaceBudget:
             if len(value) + value.count(step.find) * (len(step.replace) - len(step.find)) > limit:
                 raise DataTableInputError("replace_result")
             result = value.replace(step.find, step.replace)
-        self.grown += max(0, len(result) - len(value))
+        self.add(len(result) - len(value))
+        return result
+
+    def add(self, characters: int) -> None:
+        """Count what a step writes into the table, replaced or filled."""
+        self.grown += max(0, characters)
         if self.grown > MAX_REPLACE_GROWTH_CHARS:
             raise DataTableInputError("replace_result")
-        return result
 
 
 def _apply_one(frame: Table, step: Step, patterns: PatternBudget, replacements: ReplaceBudget) -> tuple[Table, int, int]:
@@ -755,6 +759,7 @@ def _apply_one(frame: Table, step: Step, patterns: PatternBudget, replacements: 
                         filled[i] = last
                 else:
                     last = cells[i]
+        replacements.add(sum(len(new) for old, new in zip(cells, filled) if is_blank(old) and isinstance(new, str)))
         iterator = iter(filled)
         return (*_map_column(frame, step.column, lambda _value: next(iterator)), 0)
     if isinstance(step, Replace):

@@ -532,6 +532,20 @@ class ReplaceResultLimitTests(unittest.TestCase):
             with self.assertRaises(dt.DataTableInputError):
                 self.replace(source, "x", "y" * 10)
 
+    def test_fill_blanks_counts_towards_the_growth_bound(self):
+        source = table("a,b\nxxxxxxxxxx,1\n,2\n,3\n")
+        for step in (
+            {"op": "fill_blanks", "column": "a", "with": "value", "value": "y" * 10},
+            {"op": "fill_blanks", "column": "a", "with": "previous"},
+        ):
+            with self.subTest(mode=step["with"]):
+                steps = [dt.step_from_mapping(step)]
+                with mock.patch.object(dt, "MAX_REPLACE_GROWTH_CHARS", 20):
+                    self.assertEqual(len(dt.derive(source, steps).table.rows[2][0]), 10)
+                with mock.patch.object(dt, "MAX_REPLACE_GROWTH_CHARS", 19):
+                    with self.assertRaises(dt.DataTableInputError):
+                        dt.derive(source, steps)
+
 
 class RuleTests(unittest.TestCase):
     def check(self, rule, values):

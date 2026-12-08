@@ -308,7 +308,8 @@ def replace(text: str, find: str, replacement: str, *, pattern: bool, match_case
     if whole_words:
         source = rf"(?<!\w)(?:{source})(?!\w)"
     compiled = compile_pattern(source, 0 if match_case else regex.IGNORECASE)
-    matches = _find_all(compiled, text)
+    # A (?r) pattern matches right to left; the result and spans are built in reading order.
+    matches = sorted(_find_all(compiled, text), key=lambda match: match.start())
     result = _join_bounded(_replaced_parts(text, matches, replacement, pattern))
     spans, truncated = _spans([match.span() for match in matches])
     return {

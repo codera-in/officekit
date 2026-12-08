@@ -287,3 +287,10 @@ def test_bare_link_prefixes_are_not_links():
 def test_pattern_error_position_defaults_to_zero_when_unknown():
     error = PatternInvalid(None)
     assert error.position == 0
+
+
+def test_a_right_to_left_pattern_replaces_in_reading_order():
+    out = tt.replace("a1\nb2\nc3", r"(?r)[0-9]", "#", pattern=True, match_case=True, whole_words=False)
+    assert out["result"] == "a#\nb#\nc#"
+    assert out["spans"] == [{"start": 1, "end": 2}, {"start": 4, "end": 5}, {"start": 7, "end": 8}]
+    assert out["lines_with_matches"] == 3
