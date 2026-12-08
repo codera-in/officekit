@@ -132,3 +132,80 @@
 #pdf-slice-preview table {
   max-width: 100%;
 }
+
+/* Tools batch 1: tabs, drawn sheet previews, chips and the compare line diff. */
+.pdf-slice-tab {
+  min-height: var(--ok-control-height-compact);
+  border-bottom: 2px solid transparent;
+  color: var(--ok-muted);
+}
+
+.pdf-slice-tab[aria-selected="true"] {
+  border-bottom-color: var(--ok-accent);
+  color: var(--ok-text);
+  font-weight: 600;
+}
+
+.pdf-slice-tab:focus-visible {
+  outline: 3px solid var(--ok-focus);
+  outline-offset: 2px;
+}
+
+.pdf-slice-schematic-sheet {
+  display: grid;
+  gap: var(--ok-space-1);
+  inline-size: calc(var(--ok-control-height) * 4);
+  aspect-ratio: 297 / 210;
+  padding: var(--ok-space-1);
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-radius-sm);
+  background: var(--ok-surface);
+}
+
+.pdf-slice-cell {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-radius-sm);
+  background: var(--ok-surface-raised);
+  font-size: var(--ok-text-xs);
+  color: var(--ok-text);
+}
+
+.pdf-slice-cell.is-blank {
+  border-style: dashed;
+  color: var(--ok-muted);
+}
+
+.pdf-slice-chips label {
+  padding: 0 var(--ok-space-2);
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-radius-pill);
+  background: var(--ok-surface);
+}
+
+.pdf-slice-diff {
+  max-block-size: calc(var(--ok-control-height) * 12);
+  overflow: auto;
+  border: 1px solid var(--ok-line);
+  border-radius: var(--ok-radius-control);
+  background: var(--ok-surface);
+}
+
+.pdf-slice-diff li {
+  padding: 0 var(--ok-space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pdf-slice-diff-add {
+  background: var(--ok-success-wash);
+}
+
+.pdf-slice-diff-del {
+  background: var(--ok-error-wash);
+}
+
+.pdf-slice-diff-same {
+  color: var(--ok-muted);
+}

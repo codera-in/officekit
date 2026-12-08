@@ -238,6 +238,28 @@ class FormsSummary(BaseModel):
     xfa: bool
 
 
+class FontEntry(BaseModel):
+    name: str
+    subtype: str
+    embedded: bool
+    subset: bool
+    pages: str
+
+
+class AttachmentEntry(BaseModel):
+    name: str
+    size: int | None
+
+
+class PermissionSummary(BaseModel):
+    # "copy" is a BaseModel method name, so the field is declared under an alias and serialised as "copy".
+    model_config = ConfigDict(populate_by_name=True)
+    print: bool
+    allow_copy: bool = Field(alias="copy")
+    edit: bool
+    annotate: bool
+
+
 class PdfInspectionResponse(BaseModel):
     pdf_version: str
     page_count: int
@@ -250,6 +272,12 @@ class PdfInspectionResponse(BaseModel):
     annotations: int
     encrypted: bool
     truncated: bool
+    # Tools batch 1 (Inspect PDF tabs Fonts, Attachments, Security).
+    fonts: list[FontEntry]
+    fonts_truncated: bool
+    attachments: list[AttachmentEntry]
+    javascript: bool
+    permissions: PermissionSummary | None
 
 
 # ----------------------------------------------------------------- helpers

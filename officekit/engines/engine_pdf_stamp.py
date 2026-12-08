@@ -5,6 +5,7 @@ through a counter-rotation matrix, so text reads upright as the viewer shows it.
 same stamped document that the output path produces (P-164).
 """
 
+import csv
 import dataclasses
 import hashlib
 import io
@@ -12,6 +13,7 @@ import math
 import os
 import sys
 import unicodedata
+import zipfile
 from dataclasses import dataclass
 
 import pikepdf
@@ -25,6 +27,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as reportlab_canvas
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
+from officekit.engines.engine_pdf_security import PdfOutputLimitError
+from officekit.engines.engine_spreadsheet_safety import sanitize_spreadsheet_text
 from officekit.engines.engine_pdf_tool_common import (
     MM_TO_PT,
     PdfOptionError,
@@ -531,3 +535,270 @@ class PdfStampEngine:
         if spec.number_format == "roman-upper":
             return _roman(value)
         return spec.template.replace("{n}", str(value)).replace("{total}", str(total))
+
+
+# ----------------------------------------------------------------- header & footer, Bates (tools batch 1)
+
+MAX_SLOT_CHARS = 128
+MAX_BATES_FILES = 50
+MAX_BATES_AFFIX_CHARS = 32
+MAX_BATES_START = 999_999_999
+MAX_BATES_DIGITS = 12
+MAX_BATES_OUTPUT_BYTES = 128 * 1024 * 1024
+MAX_FILE_TOKEN_CHARS = 128
+HEADER_FOOTER_TOKENS = ("{n}", "{total}", "{date}", "{file}")
+DATE_FORMATS = {
+    "d_mon_yyyy": lambda day: f"{day.day} {day.strftime('%b')} {day.year}",
+    "iso": lambda day: day.isoformat(),
+    "dd_mm_yyyy": lambda day: day.strftime("%d/%m/%Y"),
+    "mm_dd_yyyy": lambda day: day.strftime("%m/%d/%Y"),
+}
+BATES_POSITIONS = ("bottom_left", "bottom_centre", "bottom_right", "top_left", "top_centre", "top_right")
+SLOTS = ("left", "centre", "right")
+UNSUPPORTED_SCRIPT_MESSAGE = ("The text uses characters the bundled font can't draw. "
+                              "Latin, Greek and Cyrillic are supported.")
+
+
+class UnsupportedScriptError(PdfStampInputError):
+    """Stamp text has a character outside the bundled font (stable code ``unsupported_script``)."""
+
+
+class DigitsOverflowError(PdfOptionError):
+    """The last Bates number needs more digits than chosen (stable code ``digits_overflow``)."""
+
+
+@dataclass(frozen=True)
+class Band:
+    left: str = ""
+    centre: str = ""
+    right: str = ""
+
+
+@dataclass(frozen=True)
+class HeaderFooterSpec:
+    header: Band | None
+    footer: Band | None
+    date_format: str
+    font_size: int
+    color: str
+    margin_mm: int
+    page_ranges: str = ""
+
+
+@dataclass(frozen=True)
+class BatesSpec:
+    prefix: str
+    suffix: str
+    start: int
+    digits: int
+    position: str
+    font_size: int
+    margin_mm: int
+
+
+def _plain_text(value: str) -> bool:
+    return isinstance(value, str) and not any(unicodedata.category(character) in ("Cc", "Cf") for character in value)
+
+
+def valid_slot(text: str) -> bool:
+    """A slot is ≤ 128 characters with only the four tokens; any other brace content is refused, never rewritten."""
+    if not _plain_text(text) or len(text) > MAX_SLOT_CHARS:
+        return False
+    remainder = text
+    for token in HEADER_FOOTER_TOKENS:
+        remainder = remainder.replace(token, "")
+    return "{" not in remainder and "}" not in remainder
+
+
+def _file_token(file_name: str) -> str:
+    name = str(file_name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(character for character in name if unicodedata.category(character) not in ("Cc", "Cf"))
+    return name[:MAX_FILE_TOKEN_CHARS] or "document.pdf"
+
+
+def _draw_slot(canvas, font_name, text, slot, top, width, height, margin, size):
+    text_w = pdfmetrics.stringWidth(text, font_name, size)
+    x = {"left": margin, "centre": (width - text_w) / 2, "right": width - margin - text_w}[slot]
+    y = height - margin - size if top else margin
+    canvas.drawString(x, y, text)
+    return (x, y, x + text_w, y + size)
+
+
+class PdfBandStampEngine:
+    """Header/footer bands and Bates numbers, drawn through PdfStampEngine's overlay, so rotated pages read upright."""
+
+    @staticmethod
+    def _check_glyphs(texts) -> None:
+        _, covers = PdfStampEngine._font()
+        if not all(covers(character) for text in texts for character in text):
+            raise UnsupportedScriptError(UNSUPPORTED_SCRIPT_MESSAGE)
+
+    @staticmethod
+    def _validate_common(font_size, color, margin_mm, size_range):
+        low, high = size_range
+        if isinstance(font_size, bool) or not low <= font_size <= high:
+            raise PdfOptionError("Font size is out of range.")
+        if not isinstance(color, str) or len(color) != 7 or not color.startswith("#"):
+            raise PdfOptionError("Color must be #RRGGBB.")
+        try:
+            int(color[1:], 16)
+        except ValueError as error:
+            raise PdfOptionError("Color must be #RRGGBB.") from error
+        if isinstance(margin_mm, bool) or not 0 <= margin_mm <= 50:
+            raise PdfOptionError("Margin must be between 0 and 50 mm.")
+
+    @classmethod
+    def header_footer(cls, content: bytes, spec: HeaderFooterSpec, file_name: str, today) -> tuple[bytes, list[int]]:
+        """Stamp the bands on the selected pages. Returns (bytes, 1-based pages where a band touches content)."""
+        if spec.date_format not in DATE_FORMATS:
+            raise PdfOptionError("Unsupported date format.")
+        cls._validate_common(spec.font_size, spec.color, spec.margin_mm, (6, 36))
+        bands = [(top, band) for top, band in ((True, spec.header), (False, spec.footer)) if band is not None]
+        slots = [(top, slot, getattr(band, slot)) for top, band in bands for slot in SLOTS]
+        if not any(text for _, _, text in slots):
+            raise PdfOptionError("Enter text in at least one header or footer field.")
+        if not all(valid_slot(text) for _, _, text in slots):
+            raise PdfOptionError("Header and footer fields allow {n}, {total}, {date} and {file} only.")
+        values = {"{date}": DATE_FORMATS[spec.date_format](today), "{file}": _file_token(file_name)}
+        with open_source_pdf(content) as source:
+            total = len(source.pages)
+        selected = selected_indexes(spec.page_ranges, total)
+        if not selected:
+            raise PdfOptionError("Select at least one page or page range.")
+
+        def expand(text, page_number):
+            for token, value in (("{n}", str(page_number)), ("{total}", str(total)), *values.items()):
+                text = text.replace(token, value)
+            return text
+
+        texts = {index: [(top, slot, expand(text, index + 1)) for top, slot, text in slots if text] for index in selected}
+        cls._check_glyphs(text for entries in texts.values() for _, _, text in entries)
+        font_name, _ = PdfStampEngine._font()
+        margin = spec.margin_mm * MM_TO_PT
+
+        def drawer(canvas, position, width, height):
+            canvas.saveState()
+            canvas.setFillColor(HexColor(spec.color))
+            canvas.setFont(font_name, spec.font_size)
+            boxes = [_draw_slot(canvas, font_name, text, slot, top, width, height, margin, spec.font_size)
+                     for top, slot, text in texts[selected[position]]]
+            canvas.restoreState()
+            return boxes
+
+        output, boxes, indexes, geometries = PdfStampEngine._stamp(content, spec.page_ranges, drawer)
+        return output, PdfStampEngine._overlap_pages(content, indexes, geometries, boxes)
+
+    @classmethod
+    def header_footer_preview(cls, content, spec, file_name, today, preview_page: int) -> tuple[bytes, list[int]]:
+        """PNG of one page of the same stamped output (P-164). ``preview_page`` 0 is the first page in the range."""
+        output, overlaps = cls.header_footer(content, spec, file_name, today)
+        if preview_page == 0:
+            with open_source_pdf(content) as source:
+                preview_page = selected_indexes(spec.page_ranges, len(source.pages))[0] + 1
+        return PdfStampEngine._render_png(output, preview_page), overlaps
+
+    # ---------------------------------------------------------------- Bates
+
+    @classmethod
+    def _validate_bates(cls, spec: BatesSpec) -> None:
+        for affix in (spec.prefix, spec.suffix):
+            if not _plain_text(affix) or len(affix) > MAX_BATES_AFFIX_CHARS:
+                raise PdfOptionError("Prefix and suffix allow up to 32 characters.")
+        if isinstance(spec.start, bool) or not 0 <= spec.start <= MAX_BATES_START:
+            raise PdfOptionError("Start is out of range.")
+        if isinstance(spec.digits, bool) or not 1 <= spec.digits <= MAX_BATES_DIGITS:
+            raise PdfOptionError("Digits must be between 1 and 12.")
+        if spec.position not in BATES_POSITIONS:
+            raise PdfOptionError("Unsupported position.")
+        cls._validate_common(spec.font_size, "#000000", spec.margin_mm, (6, 24))
+        cls._check_glyphs((spec.prefix, spec.suffix))
+
+    @staticmethod
+    def bates_label(spec: BatesSpec, number: int) -> str:
+        return f"{spec.prefix}{number:0{spec.digits}d}{spec.suffix}"
+
+    @classmethod
+    def _bates_one(cls, content: bytes, spec: BatesSpec, first: int) -> bytes:
+        font_name, _ = PdfStampEngine._font()
+        margin = spec.margin_mm * MM_TO_PT
+        vertical, horizontal = spec.position.split("_")
+        slot = {"left": "left", "centre": "centre", "right": "right"}[horizontal]
+
+        def drawer(canvas, position, width, height):
+            canvas.saveState()
+            canvas.setFillColor(HexColor("#000000"))
+            canvas.setFont(font_name, spec.font_size)
+            box = _draw_slot(canvas, font_name, cls.bates_label(spec, first + position), slot, vertical == "top",
+                             width, height, margin, spec.font_size)
+            canvas.restoreState()
+            return [box]
+
+        output, _, _, _ = PdfStampEngine._stamp(content, "", drawer)
+        return output
+
+    @classmethod
+    def bates(cls, files: list[tuple[str, bytes]], spec: BatesSpec) -> tuple[bytes, int]:
+        """Number every page of every file with one running counter. Returns (ZIP bytes, last number)."""
+        cls._validate_bates(spec)
+        if not 1 <= len(files) <= MAX_BATES_FILES:
+            raise PdfOptionError("Choose 1 to 50 PDF files.")
+        counts = []
+        for _, content in files:
+            with open_source_pdf(content) as source:
+                counts.append(len(source.pages))
+        last = spec.start + sum(counts) - 1
+        if len(str(last)) > spec.digits:
+            raise DigitsOverflowError("The last number needs more digits than chosen.")
+        archive = _BoundedArchive(MAX_BATES_OUTPUT_BYTES)
+        rows = io.StringIO()
+        writer = csv.writer(rows, lineterminator="\r\n")
+        writer.writerow(["file", "first", "last", "pages"])
+        names = _unique_names([name for name, _ in files])
+        number = spec.start
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for (_, content), name, pages in zip(files, names, counts):
+                bundle.writestr(name, cls._bates_one(content, spec, number))
+                writer.writerow([sanitize_spreadsheet_text(name), cls.bates_label(spec, number),
+                                 cls.bates_label(spec, number + pages - 1), pages])
+                number += pages
+            bundle.writestr("bates-index.csv", rows.getvalue().encode("utf-8"))
+        return archive.getvalue(), last
+
+    @classmethod
+    def bates_preview(cls, content: bytes, spec: BatesSpec, preview_page: int) -> bytes:
+        """PNG of one page of the first file, numbered from ``start`` through the same drawing path (P-164)."""
+        cls._validate_bates(spec)
+        with open_source_pdf(content) as source:
+            count = len(source.pages)
+        if len(str(spec.start + count - 1)) > spec.digits:
+            raise DigitsOverflowError("The last number needs more digits than chosen.")
+        output = cls._bates_one(content, spec, spec.start)
+        return PdfStampEngine._render_png(output, preview_page or 1)
+
+
+def _unique_names(names: list[str]) -> list[str]:
+    """``<stem>-bates.pdf`` per input, path parts and control characters removed, made unique case-insensitively."""
+    result, seen = [], set()
+    for raw in names:
+        base = _file_token(raw)
+        stem = base[:-4] if base.lower().endswith(".pdf") else base
+        stem = stem.strip(" .") or "document"
+        candidate = f"{stem}-bates.pdf"
+        counter = 2
+        while candidate.casefold() in seen:
+            candidate = f"{stem}-bates-{counter}.pdf"
+            counter += 1
+        seen.add(candidate.casefold())
+        result.append(candidate)
+    return result
+
+
+class _BoundedArchive(io.BytesIO):
+    def __init__(self, max_bytes: int):
+        super().__init__()
+        self.max_bytes = max_bytes
+
+    def write(self, data):
+        if self.tell() + len(data) > self.max_bytes:
+            raise PdfOutputLimitError()
+        return super().write(data)
