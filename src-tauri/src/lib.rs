@@ -315,6 +315,7 @@ mod ergonomics_access;
 #[path = "../../tests/ergonomics-access.rs"]
 mod ergonomics_access_tests;
 mod external_link;
+mod file_intake_catalogue;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;

@@ -21,6 +21,6 @@
   <key>NSScreenCaptureUsageDescription</key>
   <string>OfficeKit uses screen capture to take screenshots and capture screen audio when requested.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>OfficeKit uses system events for desktop shortcuts and system integrations.</string>
+  <string>OfficeKit reads which files are selected in Finder when you open the launcher, and uses system events for desktop shortcuts and system integrations.</string>
 </dict>
 </plist>

@@ -100,7 +100,35 @@ struct GlobalPickerContent: Equatable {
     var quickResults: GlobalQuickSwitches = .all
     /// Chips whose rows can only be pasted: pin and delete are off while one of them is selected.
     var readOnlyChips: [String] = []
+    /// Set when the launcher shows the tools for files dropped on it: the line under the search field.
+    var drop: GlobalPickerDrop? = nil
 }
+
+/// The slim line over a launcher drop list: the dropped names, and "PDF · 2 files · 3.4 MB".
+struct GlobalPickerDrop: Equatable {
+    let names: String
+    let meta: String
+}
+
+// MARK: - Dropping files on the launcher (approved mock 2026-12-07)
+
+/// A drop-list row the count or size rules out: shown dimmed, never opened.
+let globalPickerUnavailableKind = "tool-unavailable"
+/// The "Use N files selected in Finder" launcher row; it sits with the tools.
+let globalPickerFinderKind = "finder"
+
+/// Whether Return or ⌘1–9 may open this row.
+func globalPickerCanOpen(kind: String) -> Bool {
+    kind != globalPickerUnavailableKind
+}
+
+/// Rows that can be opened stay above the dimmed ones, whatever a typed filter ranks first.
+func globalPickerDropOrder(_ items: [GlobalPickerItem]) -> [GlobalPickerItem] {
+    items.filter { globalPickerCanOpen(kind: $0.kind) } + items.filter { !globalPickerCanOpen(kind: $0.kind) }
+}
+
+/// Height the drop line or a drop message adds under the search field, in points.
+let globalPickerDropLineHeight = 30
 
 let globalPickerMaxItems = 1_000
 let globalPickerMaxChips = 12
@@ -160,6 +188,10 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
             quick.passwordSymbols = symbols
         }
     }
+    var drop: GlobalPickerDrop?
+    if let raw = object["drop"] as? [String: Any] {
+        drop = GlobalPickerDrop(names: clippedField(raw["names"]), meta: clippedField(raw["meta"]))
+    }
     return GlobalPickerContent(
         style: clippedField(object["style"]),
         title: clippedField(object["title"]),
@@ -168,7 +200,8 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
         items: items,
         initialChip: clippedField(object["initialChip"]),
         quickResults: quick,
-        readOnlyChips: (object["readOnlyChips"] as? [String] ?? []).prefix(globalPickerMaxChips).map { clippedField($0) }
+        readOnlyChips: (object["readOnlyChips"] as? [String] ?? []).prefix(globalPickerMaxChips).map { clippedField($0) },
+        drop: drop
     )
 }
 
@@ -187,7 +220,7 @@ func globalPickerFilter(_ items: [GlobalPickerItem], query: String, chip: String
         case "pinned": chipMatches = item.pinned
         case "text": chipMatches = item.kind == "text" || item.kind == "link"  // a link is also text
         case "app": chipMatches = item.kind == "app" || (item.kind == "command" && !isWindowCommand)  // Finder commands sit with the apps
-        case "tool": chipMatches = item.kind == "tool" || isWindowCommand || isDesktopRow  // window layouts and desktop rows sit with the tools
+        case "tool": chipMatches = item.kind == "tool" || item.kind == globalPickerFinderKind || isWindowCommand || isDesktopRow  // window layouts, desktop rows and the Finder selection sit with the tools
         default: chipMatches = item.kind == chip
         }
         guard chipMatches else { return false }
@@ -274,6 +307,9 @@ private let globalToolSymbols: [String: String] = [
     "fa-compress": "arrow.down.right.and.arrow.up.left", "fa-crop-simple": "crop",
     "fa-ethernet": "network", "fa-expand": "arrow.up.left.and.arrow.down.right", "fa-eye": "eye.fill",
     "fa-file-circle-question": "questionmark.folder.fill", "fa-file-invoice-dollar": "doc.text.fill",
+    // Groups of the launcher drop list (file-intake-catalogue.js).
+    "fa-file-pdf": "doc.richtext.fill", "fa-file-invoice": "doc.text.fill", "fa-toolbox": "wrench.and.screwdriver.fill",
+    "fa-user-shield": "person.badge.shield.checkmark.fill",
     "fa-file-lines": "doc.text.fill", "fa-file-shield": "lock.doc.fill", "fa-file-signature": "signature",
     "fa-file-zipper": "doc.zipper", "fa-fingerprint": "touchid", "fa-gauge-high": "gauge.with.dots.needle.67percent",
     "fa-glass-water": "drop.fill", "fa-hard-drive": "internaldrive.fill", "fa-headphones": "headphones",

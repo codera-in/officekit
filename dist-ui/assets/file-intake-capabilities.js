@@ -7,71 +7,19 @@
   const fetch = (path, init) => window.fetch(typeof officekitApiUrl === 'function' ? officekitApiUrl(path) : path, init);
 
   const GROUP_ICONS = { PDF: 'fa-file-pdf', Images: 'fa-image', Data: 'fa-table', 'File utilities': 'fa-toolbox', Archives: 'fa-file-zipper', Privacy: 'fa-user-shield', Statements: 'fa-file-invoice' };
-  const pdf = ['pdf'];
-  const images = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff', 'gif', 'ico', 'svg'];
-  const tables = ['csv', 'tsv', 'tab', 'txt', 'xlsx', 'xls', 'json', 'yaml', 'yml'];
   // File utilities (checksum, file type, ZIP, rename, compare…) work on any file, including one with no or an unknown extension.
   const ANY_FILE = '*';
-  const allFiles = [ANY_FILE];
-  const rows = [];
-  const dynamicMediaRows = [];
-  // The file input an upload tool receives the chosen files through, by group unless a row names its own.
+  // Upload tools read the whole file into the page, so one file and the batch are capped at 64 MiB.
+  const UPLOAD_LIMIT_BYTES = 64 * 1024 * 1024;
+  // The tools and what they take come from file-intake-catalogue.js, which the launcher panel reads too.
+  const catalogue = window.OfficeKitFileIntakeCatalogue?.groups || [];
+  // The page input an upload tool receives the chosen files through: the group's own "input", else by group.
   const UPLOAD_INPUTS = Object.freeze({ PDF: 'pdf-workbench-file-input', Statements: 'statement-file-input' });
-  const add = (ids, extensions, group, adapter, min = 1, max = 1, { input = UPLOAD_INPUTS[group] || 'generic-file-input' } = {}) => ids.forEach(([id, label, description]) => rows.push({ id, label, description, extensions, group, adapter, min, max,
-    maxFileBytes: adapter === 'upload' ? 64 * 1024 * 1024 : null, maxTotalBytes: adapter === 'upload' ? 64 * 1024 * 1024 : null, input: adapter === 'upload' ? input : null }));
-  add([
-    ['pdf_editor', 'Edit, annotate & sign PDF', 'Edit supported text and images, annotate, or sign.'],
-    ['pdf_protect', 'Protect PDF', 'Add password protection to a PDF.'],
-    ['pdf_unlock', 'Unlock PDF', 'Create an unlocked copy of a password protected PDF.'],
-    ['pdf_split', 'Split PDF', 'Export selected pages or split into separate PDFs.'],
-    ['pdf_compress', 'Compress PDF', 'Reduce PDF size and compare the result.'],
-    ['pdf_metadata_strip', 'Remove PDF metadata', 'Create a copy without document metadata.'],
-    ['pdf_to_images', 'Convert PDF to images', 'Export PDF pages as image files.'],
-    ['pdf_table_extractor', 'Extract tables', 'Find tables and export them to a spreadsheet.'],
-    ['pdf_text_extract', 'Extract text', 'Read selectable text from the PDF.'],
-    ['pdf_delete_pages', 'Delete PDF pages', 'Create a copy with selected pages removed.'],
-    ['pdf_reorder_pages', 'Reorder PDF pages', 'Create a copy with pages in a new order.'],
-    ['pdf_rotate_pages', 'Rotate pages', 'Rotate selected pages and save a separate PDF.'],
-    ['pdf_metadata_view', 'View PDF details', 'Inspect metadata and page information.'],
-    ['pdf_watermark', 'Add watermark', 'Add a text or image watermark.'],
-    ['pdf_page_numbers', 'Add page numbers', 'Number pages with a chosen format.'],
-    ['pdf_resize_pages', 'Resize pages', 'Change page dimensions while preserving content.'],
-    ['pdf_grayscale', 'Convert to grayscale', 'Create a grayscale PDF copy.'],
-    ['pdf_flatten', 'Flatten PDF', 'Flatten supported annotations and form elements.'],
-    // Tools batch 1 (TB-11): the new single-PDF tools are offered for a selected PDF too.
-    ['pdf_n_up', 'Pages per sheet (N-up)', 'Print 2, 4, 6 or 9 pages on each sheet.'],
-    ['pdf_booklet', 'Make a booklet', 'Reorder pages to fold and staple into a booklet.'],
-    ['pdf_crop_margins', 'Crop margins', 'Trim empty margins from every page.'],
-    ['pdf_header_footer', 'Header & footer', 'Add page numbers, a date or text to the top and bottom.'],
-  ], pdf, 'PDF', 'upload');
-  add([['pdf_bates', 'Bates numbering', 'Number every page across the selected PDFs.']], pdf, 'PDF', 'upload', 1, 50);
-  add([
-    ['pdf_compare', 'Compare PDFs', 'See what changed between two versions of a PDF.'],
-    ['pdf_interleave', 'Interleave PDFs', 'Merge front and back scans page by page.'],
-  ], pdf, 'PDF', 'upload', 2, 2);
-  add([['pdf_from_documents', 'Documents to PDF', 'Turn Markdown, text or HTML into a PDF.']], ['md', 'markdown', 'txt', 'html', 'htm'], 'PDF', 'upload');
-  add([['bank_statement', 'Extract statement data', 'Extract transactions to a spreadsheet with balance checks.']], ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'csv', 'tsv'], 'Statements', 'upload');
-  add([['pdf_merge', 'Merge PDFs', 'Combine the selected PDFs in the chosen order.']], pdf, 'PDF', 'upload', 2, 30);
-  add([['image_converter', 'Convert SVG image', 'Convert SVG to a supported image format or PDF.']], ['svg'], 'Images', 'upload');
-  add([['image_batch', 'Resize, convert & compress', 'Make photos smaller, change their format or add steps, and save copies in a new folder.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff', 'bmp', 'gif', 'heic', 'heif'], 'Images', 'native', 1, 500);
-  add([['screenshot_editor', 'Annotate image', 'Crop, blur, highlight, or mask an image.']], ['png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'], 'Images', 'upload', 1, 1, { input: 'screenshot-file-input' });
-  add([
-    ['data_converter', 'Convert spreadsheet or data', 'Convert CSV, TSV, Excel, JSON, or YAML.'],
-  ], tables, 'Data', 'upload');
-  add([
-    ['zip_create', 'Create ZIP archive', 'Package the selected files into a ZIP archive.'],
-    ['file_inspector', 'Inspect files', 'See each file’s real type, size, dates, permissions and checksums.'],
-    ['batch_rename', 'Rename files', 'Preview a consistent naming change for selected files.'],
-    ['file_split_join', 'Split or join files', 'Split a large file or join its parts again.'],
-  ], allFiles, 'File utilities', 'native', 1, 30);
-  add([['file_compare', 'Compare two files', 'Check whether two selected files are identical and see where they differ.']], allFiles, 'File utilities', 'compare', 2, 2);
-  add([
-    ['zip_extract', 'Extract ZIP archive', 'Review the archive contents and extract selected files.'],
-    ['archive_inspector', 'Inspect ZIP archive', 'Browse archive contents and inspect supported files.'],
-  ], ['zip'], 'Archives', 'native', 1, 1);
-  add([
-    ['pii_redaction', 'Find & mask personal information', 'Review detected sensitive values before creating a masked copy.'],
-  ], ['txt', 'md', 'csv', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff', 'bmp', 'gif', 'docx', 'xlsx', 'pptx'], 'Privacy', 'upload');
+  const rows = catalogue.flatMap(({ group, adapter, extensions, min, max, tools, input, lead }) => tools.map(([id, label, description]) => ({
+    id, label, description, extensions, group, adapter, min, max, lead: lead === true,
+    maxFileBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null, maxTotalBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null,
+    input: adapter === 'upload' ? (input || UPLOAD_INPUTS[group] || 'generic-file-input') : null })));
+  const dynamicMediaRows = [];
 
   // Words people search with that a tool's label and description do not say ("remove" should find Unlock PDF).
   const SEARCH_ALIASES = Object.freeze({
@@ -104,7 +52,7 @@
   function compatible(fileList) {
     const extensions = fileList.map((file) => fileExt(file.name));
     return [...rows, ...dynamicMediaRows].filter((tool) => extensions.length && extensions.every((extension) => tool.extensions.includes(ANY_FILE) || tool.extensions.includes(extension)))
-      .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
+      .sort((a, b) => Number(Boolean(b.lead)) - Number(Boolean(a.lead)) || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   }
 
   async function loadMediaCatalog() {
@@ -145,13 +93,45 @@
       row.append(checkbox, detail, meta);
       return row;
     }));
-    const origin = batch.selection.intakeSource === 'open_with' ? 'Opened from Finder' : 'Dropped into OfficeKit';
+    const origin = { open_with: 'Opened from Finder', launcher: 'Selected in Finder' }[batch.selection.intakeSource] || 'Dropped into OfficeKit';
     byId('file-intake-summary').textContent = `${origin} · ${batch.files.length} file${batch.files.length === 1 ? '' : 's'} selected. Choose a compatible tool; the tool will open for its normal review step.`;
     renderOptions();
     byId('file-intake-status').textContent = '';
     clearIntakeError();
     switchTab('file-intake');
     requestAnimationFrame(() => byId('file-intake-search').focus());
+    openRequestedTool(batch);
+  }
+
+  // Key that names one row: media rows share the id media_toolkit and differ by operation.
+  const toolKey = (tool) => (tool.operation ? `${tool.id}:${tool.operation}` : tool.id);
+
+  // Why a tool cannot take these files right now, or '' when it can (count, then each file's size, then the total).
+  function unmetLimit(tool, files) {
+    if (files.length < tool.min) return `Needs ${tool.min} compatible files`;
+    if (files.length > tool.max) return `Choose at most ${tool.max} file${tool.max === 1 ? '' : 's'}`;
+    if (tool.maxFileBytes && files.some((file) => Number(file.size_bytes) > tool.maxFileBytes)) return `A file exceeds this tool’s ${Math.floor(tool.maxFileBytes / (1024 * 1024))} MiB limit`;
+    const totalBytes = files.reduce((total, file) => total + Number(file.size_bytes || 0), 0);
+    if (tool.maxTotalBytes && totalBytes > tool.maxTotalBytes) return `Selected files exceed this tool’s ${Math.floor(tool.maxTotalBytes / (1024 * 1024))} MiB total limit`;
+    return '';
+  }
+
+  // A tool picked in the launcher panel's drop list (approved mock 2026-12-07) rides on the selection as intakeTool.
+  // It opens straight away, once per batch, and only while it still fits these files; otherwise the choice stays on screen.
+  function openRequestedTool(batch) {
+    const requested = batch.selection.intakeTool;
+    if (typeof requested !== 'string' || batch.requestHandled) return;
+    batch.requestHandled = true;
+    const tool = requestedTool(state.activeFiles, requested);
+    if (!tool) return;
+    state.selectedTool = tool;
+    void continueToTool();
+  }
+
+  // The tool chosen in the launcher for the Finder selection, while it still takes these files; null otherwise.
+  function requestedTool(files, key) {
+    const tool = compatible(files).find((candidate) => toolKey(candidate) === key);
+    return tool && !unmetLimit(tool, files) ? tool : null;
   }
 
   function renderOptions() {
@@ -189,11 +169,8 @@
       const radio = document.createElement('input');
       radio.type = 'radio'; radio.name = 'file-intake-tool'; radio.value = tool.id; radio.className = 'radio radio-primary radio-sm ok-intake-dot';
       radio.checked = state.selectedTool?.id === tool.id;
-      const countOkay = state.activeFiles.length >= tool.min && state.activeFiles.length <= tool.max;
-      const totalBytes = state.activeFiles.reduce((total, file) => total + Number(file.size_bytes || 0), 0);
-      const sizeOkay = !tool.maxFileBytes || state.activeFiles.every((file) => Number(file.size_bytes) <= tool.maxFileBytes);
-      const totalOkay = !tool.maxTotalBytes || totalBytes <= tool.maxTotalBytes;
-      radio.disabled = !countOkay || !sizeOkay || !totalOkay;
+      const unmet = unmetLimit(tool, state.activeFiles);
+      radio.disabled = Boolean(unmet);
       // Choosing a tool opens it (approved mock 2026-10-25). A real click or Enter/Space opens; arrow keys only move the choice.
       const choose = () => { if (radio.disabled || state.handoff) return; state.selectedTool = tool; radio.checked = true; void continueToTool(); };
       label.addEventListener('click', (event) => { if (event.detail > 0) choose(); });
@@ -203,13 +180,9 @@
       const title = document.createElement('span'); title.className = 'ok-intake-name'; title.textContent = tool.label;
       const description = document.createElement('span'); description.className = 'ok-intake-desc'; description.textContent = tool.description;
       const countHint = document.createElement('span'); countHint.className = 'ok-intake-hint';
-      const unmet = !countOkay || !sizeOkay || !totalOkay;
       countHint.hidden = !unmet;
-      countHint.textContent = !countOkay ? (state.activeFiles.length < tool.min ? `Needs ${tool.min} compatible files` : `Choose at most ${tool.max} file${tool.max === 1 ? '' : 's'}`)
-        : !sizeOkay ? `A file exceeds this tool’s ${Math.floor(tool.maxFileBytes / (1024 * 1024))} MiB limit`
-          : !totalOkay ? `Selected files exceed this tool’s ${Math.floor(tool.maxTotalBytes / (1024 * 1024))} MiB total limit`
-            : `${tool.min === tool.max ? `${tool.min} file${tool.min === 1 ? '' : 's'}` : `1–${tool.max} files`}`;
-      if (!countOkay || !sizeOkay || !totalOkay) label.classList.add('opacity-60');
+      countHint.textContent = unmet || `${tool.min === tool.max ? `${tool.min} file${tool.min === 1 ? '' : 's'}` : `1–${tool.max} files`}`;
+      if (unmet) label.classList.add('opacity-60');
       label.append(radio, icon, title, description, countHint); group.append(label);
     });
   }
@@ -428,7 +401,7 @@
     const text = String(query || '').trim().toLowerCase();
     return compatible(names.map((name) => ({ name }))).filter((tool) => matchesQuery(tool, text));
   };
-  window.OfficeKitFileIntake = Object.freeze({ open: openSelection, refresh: nextBatch, leave, matchingTools });
+  window.OfficeKitFileIntake = Object.freeze({ open: openSelection, refresh: nextBatch, leave, matchingTools, requestedTool });
   // One image dropped while the empty Screenshot editor is showing opens in the editor, not the tool choice (SE-1).
   // It goes through the same input and change path as Annotate image. Anything else returns false and takes the usual route.
   // The selection content endpoint always answers application/octet-stream, and the editor accepts only image

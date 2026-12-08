@@ -19,11 +19,21 @@ pub struct FileIntakeQueue(std::sync::Mutex<std::collections::VecDeque<Value>>);
 
 impl FileIntakeQueue {
     pub fn push_with_source(&self, mut selection: Value, source: &str) -> Result<(), String> {
-        if !matches!(source, "drop" | "open_with") {
+        if !matches!(source, "drop" | "open_with" | "launcher") {
             return Err("The file intake source is invalid".into());
         }
         selection["intakeSource"] = Value::String(source.into());
         self.push(selection)
+    }
+
+    /// Files selected in Finder and listed in the launcher, with the tool chosen there: the window opens that tool directly
+    /// when it still fits the files, and shows the usual tool choice otherwise.
+    pub fn push_launcher_choice(&self, mut selection: Value, tool_key: &str) -> Result<(), String> {
+        if !crate::file_intake_catalogue::valid_tool_key(tool_key) {
+            return Err("The chosen tool is invalid".into());
+        }
+        selection["intakeTool"] = Value::String(tool_key.into());
+        self.push_with_source(selection, "launcher")
     }
 
     pub fn push(&self, selection: Value) -> Result<(), String> {
@@ -664,7 +674,8 @@ const MAX_MEDIA_HANDOFF_BYTES: usize = 64 * 1024 * 1024;
 const MAX_MEDIA_SHORTCUT_LIST_BYTES: usize = 32 * 1024;
 const MAX_MEDIA_SHORTCUT_NAMES: usize = 100;
 
-fn validate_dropped_files(
+/// Checks on dropped files (regular files only, at most 30, no repeats), shared by the window and the launcher panel.
+pub(crate) fn validate_dropped_files(
     paths: Vec<std::path::PathBuf>,
 ) -> Result<Vec<std::path::PathBuf>, String> {
     if paths.is_empty() {
@@ -2669,6 +2680,30 @@ mod tests {
         assert_eq!(pending[1]["intakeSource"], "open_with");
         queue.acknowledge("drop-1").unwrap();
         assert_eq!(queue.pending().unwrap(), vec![pending[1].clone()]);
+    }
+
+    #[test]
+    fn a_launcher_drop_carries_its_tool_and_a_bad_tool_or_source_is_refused() {
+        let queue = FileIntakeQueue::default();
+        queue
+            .push_launcher_choice(json!({"id": "launcher-1"}), "pdf_merge")
+            .unwrap();
+        queue
+            .push_launcher_choice(json!({"id": "launcher-2"}), "media_toolkit:compress")
+            .unwrap();
+        let pending = queue.pending().unwrap();
+        assert_eq!(pending[0]["intakeSource"], "launcher");
+        assert_eq!(pending[0]["intakeTool"], "pdf_merge");
+        assert_eq!(pending[1]["intakeTool"], "media_toolkit:compress");
+        assert!(queue
+            .push_launcher_choice(json!({"id": "x"}), "pdf merge; rm")
+            .is_err());
+        assert!(queue.push_with_source(json!({"id": "y"}), "paste").is_err());
+        assert_eq!(
+            queue.pending().unwrap().len(),
+            2,
+            "refused batches are not queued"
+        );
     }
 
     fn trash_item(id: &str, name: &str, folder: &str) -> TrashRestoreItem {
