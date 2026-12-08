@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 import time
@@ -83,7 +84,8 @@ def test_pool_workers_watch_their_owner_on_macos_only():
 def test_the_entry_point_starts_the_watch_before_serving_and_the_pdf_pool_uses_it():
     root = Path(backend_main.__file__).resolve().parent
     entry = (root / "backend_main.py").read_text(encoding="utf-8").split('if __name__ == "__main__":')[-1]
-    assert entry.index("start_parent_watch()") < entry.index("uvicorn.run(")
+    call = re.search(r"^\s+start_parent_watch\(\)$", entry, re.MULTILINE)
+    assert call and call.start() < entry.index("uvicorn.run(")
     pool = (root / "officekit/engines/engine_pdf_workspace.py").read_text(encoding="utf-8")
     assert pool.count("ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1, **pool_worker_options())") == 2
 
@@ -97,9 +99,10 @@ def test_a_real_helper_process_exits_soon_after_its_parent_does():
         "watch.start_watch_thread(os.getppid()); print('ready', flush=True); time.sleep(60)"
     )
     parent = (
-        "import subprocess, sys; "
+        "import subprocess, sys, time; "
         "child = subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); "
-        "child.stdout.readline(); print(child.pid, flush=True)"
+        "assert child.stdout.readline().strip() == b'ready'; time.sleep(0.5); assert child.poll() is None; "
+        "print(child.pid, flush=True)"
     )
     done = subprocess.run([sys.executable, "-c", parent, child, root], capture_output=True, text=True, timeout=30, check=True)
     pid = int(done.stdout.strip())

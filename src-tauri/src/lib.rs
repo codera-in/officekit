@@ -4910,7 +4910,19 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
                             .map(|mut current| {
                                 stop_failure_report(&mut current, &error, input_name.as_deref())
                             })
-                            .map_or((None, None), |(text, failure)| (text, Some(failure)));
+                            .map_or_else(
+                                || {
+                                    (
+                                        overlay_stop_failure_text(
+                                            &error,
+                                            false,
+                                            input_name.as_deref(),
+                                        ),
+                                        None,
+                                    )
+                                },
+                                |(text, failure)| (text, Some(failure)),
+                            );
                         match overlay_text {
                             Some(text) => unsafe {
                                 officekit_dictation_overlay_fail(
@@ -7189,6 +7201,7 @@ mod tests {
             super::overlay_input_label(Some("Mic\u{0}\n One")),
             "“Mic One”"
         );
+        assert_eq!(super::OVERLAY_INPUT_NAME_MAX_CHARS, 22);
         let exact = "a".repeat(super::OVERLAY_INPUT_NAME_MAX_CHARS);
         assert_eq!(
             super::overlay_input_label(Some(&exact)),

@@ -2409,3 +2409,4 @@
 | 2026-12-04 | docs/TOOL-GUIDE.md | 1.199.156 → 1.199.157 | UI item 21: catalogue counts after the merge (119 entries, 57 pending-tool slice entries). |
 | 2026-12-08 | docs/TESTING.md | 1.12.431 → 1.12.432 | Dictation overlay says "No sound" / "Only silence" from the named input; backend sidecar exits when the app is gone. |
 | 2026-12-08 | API-CONTRACT.md | 1.110.0 → 1.110.1 | `OFFICEKIT_PARENT_PID` in the shell-to-sidecar launch environment (macOS). |
+| 2026-12-08 | docs/TEST-PLAN.md | 1.0.29 → 1.0.30 | Test map row for the dictation no-sound overlay and the sidecar parent watch. |
