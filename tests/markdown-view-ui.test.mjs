@@ -171,20 +171,40 @@ test('the bar has exactly three buttons and the Download dialog two', async () =
   const { panel, byId, type, context } = await openView();
   assert.deepEqual(countedButtons(panel).map(node => node.textContent), ['Copy', 'Download…', 'Save .md']);
   byId('devlive-md-download').click();
-  assert.equal(byId('devlive-md-dialog').hidden, true, 'an empty draft does not open the dialog');
+  assert.equal(Boolean(byId('devlive-md-dialog').open), false, 'an empty draft does not open the dialog');
   assert.match(byId('devlive-md-status').textContent, /Write or open/);
   await type('# Title');
   byId('devlive-md-download').click();
   const dialog = byId('devlive-md-dialog');
-  assert.equal(dialog.hidden, false);
+  assert.equal(dialog.open, true);
   assert.deepEqual(countedButtons(dialog).map(node => node.textContent), ['Cancel', 'Download']);
   assert.equal(byId('devlive-md-download-name').value, 'Untitled');
   byId('devlive-md-dialog-cancel').click();
-  assert.equal(dialog.hidden, true);
-  byId('devlive-md-download').click();
-  dialog.dispatch('keydown', { key: 'Escape' });
-  assert.equal(dialog.hidden, true);
+  assert.equal(dialog.open, false);
   assert.equal(context.saved.length, 0);
+});
+
+// UX-1: a native <dialog> traps focus and handles Escape; every way of closing it returns focus to Download….
+test('the Download dialog is a native modal dialog and returns focus to Download… however it closes', async () => {
+  const { byId, type, doc } = await openView();
+  await type('# Title');
+  const opener = byId('devlive-md-download');
+  const dialog = byId('devlive-md-dialog');
+  assert.equal(dialog.localName, 'dialog');
+  assert.equal(dialog.getAttribute('aria-labelledby'), 'devlive-md-dialog-title');
+  assert.equal(dialog.getAttribute('aria-modal'), null, 'showModal() makes it modal, not an attribute');
+  assert.equal(dialog.parentNode, doc.body, 'a hidden view can never leave an invisible modal behind');
+  // Cancel, Escape (which natively closes the dialog) and Download.
+  for (const closeIt of [() => byId('devlive-md-dialog-cancel').click(), () => dialog.close(), () => byId('devlive-md-dialog-download').click()]) {
+    opener.click();
+    assert.equal(dialog.open, true);
+    byId('devlive-md-download-name').focus();
+    closeIt();
+    await flush();
+    assert.equal(dialog.open, false);
+    assert.equal(doc.activeElement, opener);
+  }
+  assert.equal(dialog.modalOpens, 3, 'opened with showModal()');
 });
 
 test('Download writes an HTML page or a PDF with the chosen options', async () => {
@@ -267,6 +287,37 @@ test('Copy copies the Markdown, or the HTML on the HTML tab', async () => {
   assert.deepEqual(context.copied, ['# Title', '<h1 id="title">Title</h1>']);
 });
 
+// UX-4: Full page lives on the HTML tab, and Copy copies what that tab shows.
+test('Full page on the HTML tab re-renders the whole page and Copy copies what is shown', async () => {
+  const page = { ...RENDERED, html: '<!doctype html><title>x</title>' };
+  const { byId, type, context, panel } = await openView({ responses: [ok(RENDERED), ok(page), ok(RENDERED)] });
+  await type('# Title');
+  byId('devlive-md-tab-html').click();
+  const box = byId('devlive-md-full-page');
+  assert.equal(byId('devlive-md-pane-html').contains(box), true);
+  assert.equal(box.checked, false);
+  box.checked = true; box.dispatch('change'); await flush();
+  assert.deepEqual(context.fetchCalls.at(-1).body, { markdown: '# Title', full_page: true });
+  assert.equal(byId('devlive-md-html').textContent, page.html);
+  byId('devlive-md-copy').click(); await flush();
+  assert.deepEqual(context.copied, [page.html]);
+  assert.deepEqual(countedButtons(panel).map(node => node.textContent), ['Copy', 'Download…', 'Save .md']);
+  box.checked = false; box.dispatch('change'); await flush();
+  assert.deepEqual(context.fetchCalls.at(-1).body, { markdown: '# Title' });
+  byId('devlive-md-copy').click(); await flush();
+  assert.equal(context.copied.at(-1), RENDERED.html);
+});
+
+// UX-5: explanations sit behind the ⓘ, not as permanent lines.
+test('shortcuts, the file limit and the link and image notes are in the ⓘ popover only', async () => {
+  const { panel } = await openView();
+  const pop = panel.querySelector('.ok-devlive-pop');
+  for (const text of [/⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list/, /Files up to 4 MiB/, /⌘-click a link to open it in your browser/, /Images are not loaded/]) {
+    assert.match(pop.textContent, text);
+    assert.doesNotMatch(panel.querySelector('.ok-devlive-body').textContent, text);
+  }
+});
+
 test('shortcuts wrap the selection or prefix the lines', async () => {
   const { byId, type } = await openView();
   await type('hello world');
@@ -337,10 +388,51 @@ test('render errors and over-size drafts show a message instead of a preview', a
   assert.equal(context.fetchCalls.length, calls);
 });
 
+// UX-3: the approved empty state and the Write Markdown / Paste HTML toggle.
+test('an empty draft shows the approved line with its two links', async () => {
+  const { byId, type } = await openView();
+  const empty = byId('devlive-md-empty');
+  assert.equal(empty.hidden, false);
+  assert.match(empty.textContent, /^Start typing, or drop a \.md or \.txt file/);
+  assert.deepEqual(empty.querySelectorAll('.ok-text-link').map(node => node.textContent), ['Open file…', 'Paste HTML to convert']);
+  assert.equal(byId('devlive-md-input').getAttribute('placeholder') || byId('devlive-md-input').placeholder || '', '', 'the line is not said twice');
+  let picked = 0;
+  byId('devlive-md-file').addEventListener('click', () => { picked += 1; });
+  byId('devlive-md-empty-open').click();
+  assert.equal(picked, 1);
+  await type('x');
+  assert.equal(empty.hidden, true);
+  await type('');
+  assert.equal(empty.hidden, false);
+  byId('devlive-md-empty-paste').click();
+  assert.equal(byId('devlive-md-paste').hidden, false);
+  assert.equal(byId('devlive-md-drop').hidden, true);
+});
+
+test('Write Markdown / Paste HTML is a segmented toggle and the file bar has no checkbox', async () => {
+  const { byId, panel } = await openView();
+  const write = byId('devlive-md-mode-write');
+  const paste = byId('devlive-md-mode-paste');
+  assert.deepEqual([write.textContent, paste.textContent], ['Write Markdown', 'Paste HTML']);
+  assert.deepEqual([write.getAttribute('aria-pressed'), paste.getAttribute('aria-pressed')], ['true', 'false']);
+  assert.ok(write.classList.contains('ok-segment') && paste.classList.contains('ok-segment'));
+  const fileBar = panel.querySelector('.ok-md-filebar');
+  assert.deepEqual(fileBar.querySelectorAll('input').filter(node => node.type === 'checkbox'), []);
+  assert.equal(byId('devlive-md-paste-toggle'), null);
+  assert.deepEqual(fileBar.querySelectorAll('button').map(node => node.textContent), ['Open file…']);
+  paste.click();
+  assert.deepEqual([write.getAttribute('aria-pressed'), paste.getAttribute('aria-pressed')], ['false', 'true']);
+  assert.equal(byId('devlive-md-drop').hidden, true);
+  assert.equal(byId('devlive-md-paste').hidden, false);
+  assert.deepEqual(countedButtons(panel).map(node => node.textContent), ['Copy', 'Download…', 'Save .md']);
+  write.click();
+  assert.equal(byId('devlive-md-drop').hidden, false);
+  assert.equal(byId('devlive-md-paste').hidden, true);
+});
+
 test('Paste HTML converts into the editor and reports what was removed', async () => {
   const { byId, context } = await openView({ responses: [ok({ markdown: '## A\n', removed: { scripts: 2, styles: 0, forms: 1, comments: 0 } }), ok(RENDERED), ok({})] });
-  const toggle = byId('devlive-md-paste-toggle');
-  toggle.checked = true; toggle.dispatch('change', { target: toggle });
+  byId('devlive-md-mode-paste').click();
   assert.equal(byId('devlive-md-paste').hidden, false);
   byId('devlive-md-use-html').click();
   assert.equal(context.fetchCalls.length, 0, 'empty HTML is not sent');
@@ -350,6 +442,8 @@ test('Paste HTML converts into the editor and reports what was removed', async (
   assert.equal(byId('devlive-md-input').value, '## A\n');
   assert.match(byId('devlive-md-status').textContent, /Removed 2 scripts, 1 form\./);
   assert.equal(byId('devlive-md-paste').hidden, true);
+  assert.equal(byId('devlive-md-drop').hidden, false);
+  assert.equal(byId('devlive-md-empty').hidden, true, 'converted text hides the empty state');
   byId('devlive-md-html-input').value = '<p>x</p>';
   byId('devlive-md-use-html').click();
   await flush();
@@ -393,7 +487,7 @@ test('presets open the HTML tab, Paste HTML or the outline', async () => {
   assert.equal(byId('devlive-md-tab-html').getAttribute('aria-selected'), 'true');
   views.applyPreset({ paste: true });
   assert.equal(byId('devlive-md-paste').hidden, false);
-  assert.equal(byId('devlive-md-paste-toggle').checked, true);
+  assert.equal(byId('devlive-md-mode-paste').getAttribute('aria-pressed'), 'true');
   views.applyPreset({ view: 'outline' });
   assert.equal(byId('devlive-md-pane-outline').hidden, false);
   assert.ok(byId('devlive-md-insert-toc').focused > 0);
