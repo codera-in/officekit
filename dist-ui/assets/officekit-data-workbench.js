@@ -644,7 +644,7 @@
       counts[index] !== undefined ? el('small', { text: `· ${counts[index].toLocaleString()} rows` }) : null,
       failures[index] ? el('small', { class: 'is-bad', text: `· ${failures[index].toLocaleString()} not converted` }) : null,
       rowAction('×', () => removeStep(index), { 'aria-label': `Remove step ${index + 1}` })));
-    node.replaceChildren(el('b', { text: 'Steps' }), ...(items.length ? items : [el('span', { text: 'None yet. Use a column’s ▾ menu. The original file is never changed.' })]));
+    node.replaceChildren(el('b', { text: 'Steps' }), ...(items.length ? items : [el('span', { text: 'None yet. Use a column’s ▾ menu.' })]));
   }
 
   function renderTabBody() {
@@ -1018,7 +1018,7 @@
   function drawChart(result) {
     const geometry = core.chartGeometry(result.series, state.chart.kind);
     const root = svg('svg', { id: 'dw-chart', class: 'ok-dw-chart', viewBox: `0 0 ${geometry.width} ${geometry.height}`, role: 'img', 'aria-label': `${state.chart.kind === 'bar' ? 'Bar' : 'Line'} chart of ${result.series.length} groups`, xmlns: 'http://www.w3.org/2000/svg' });
-    const text = (x, y, value, anchor = 'middle', extra = {}) => { const node = svg('text', { x: x.toFixed(1), y: y.toFixed(1), 'text-anchor': anchor, fill: CHART_EXPORT_COLORS.text, 'font-size': '11', 'font-family': 'sans-serif', ...extra }); node.textContent = value; return node; };
+    const text = (x, y, value, anchor = 'middle', extra = {}) => { const node = svg('text', { x: x.toFixed(1), y: y.toFixed(1), 'text-anchor': anchor, fill: CHART_EXPORT_COLORS.text, 'font-size': '12', 'font-family': 'sans-serif', ...extra }); node.textContent = value; return node; };
     for (const tick of geometry.ticks) {
       root.append(svg('line', { class: 'ok-dw-axis', x1: geometry.pad.left, x2: geometry.width - geometry.pad.right, y1: tick.y.toFixed(1), y2: tick.y.toFixed(1), stroke: CHART_EXPORT_COLORS.axis }));
       root.append(text(geometry.pad.left - 6, tick.y + 4, core.formatNumber(tick.value), 'end'));

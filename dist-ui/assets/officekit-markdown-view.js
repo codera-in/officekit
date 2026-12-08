@@ -2,7 +2,8 @@
    Write Markdown with a live preview, the escaped HTML and an outline. The preview is built from the typed block tree the
    sidecar returns (POST /api/developer/markdown-renderings) with textContent only, so nothing in a document can run or load:
    links are text with their address as a tooltip and open in the browser only on ⌘-click (external_link_open), images are
-   labels. The bar holds Copy, Download… (an HTML page or a PDF) and Save .md. The draft lives in memory only. */
+   labels. The bar holds Copy, Download… (an HTML page or a PDF, chosen in a native <dialog>) and Save .md. The draft lives
+   in memory only. */
 (function (global) {
   'use strict';
 
@@ -145,13 +146,14 @@
   const draft = () => editor()?.value ?? '';
   const hasUnsavedChanges = () => draft() !== md.saved;
   let renderTimer = 0;
-  const scheduleRender = () => { global.clearTimeout(renderTimer); renderTimer = global.setTimeout(render, DEBOUNCE_MS); };
+  const scheduleRender = () => { syncFileBar(); global.clearTimeout(renderTimer); renderTimer = global.setTimeout(render, DEBOUNCE_MS); };
   const status = (text, bad = false) => md.parts?.setStatus('devlive-md-status', text, bad);
   const showError = message => md.parts?.showError('devlive-md-error', message);
 
   function syncFileBar() {
     const name = byId('devlive-md-name'); if (name) name.textContent = md.name;
     const dot = byId('devlive-md-dirty'); if (dot) dot.hidden = !hasUnsavedChanges();
+    const empty = byId('devlive-md-empty'); if (empty) empty.hidden = draft() !== '';
   }
   function setTab(tab) {
     if (!TABS.some(([key]) => key === tab)) return;
@@ -163,7 +165,9 @@
   }
   function setPaste(on) {
     const box = byId('devlive-md-paste'); if (box) box.hidden = !on;
-    const toggle = byId('devlive-md-paste-toggle'); if (toggle) toggle.checked = on;
+    const drop = byId('devlive-md-drop'); if (drop) drop.hidden = on;
+    byId('devlive-md-mode-write')?.setAttribute('aria-pressed', String(!on));
+    byId('devlive-md-mode-paste')?.setAttribute('aria-pressed', String(on));
     if (on) byId('devlive-md-html-input')?.focus();
   }
 
@@ -181,7 +185,7 @@
     if (!text.trim()) { clearOutput(); showError(''); return; }
     if (utf8Length(text) > MAX_TEXT_BYTES) { clearOutput(); showError(MESSAGES.tooLong); return; }
     try {
-      const request = renderRequest(text);
+      const request = renderRequest(text, Boolean(byId('devlive-md-full-page')?.checked));
       const data = expectRender(await slice().postJson(request.path, request.body, MESSAGES.invalid));
       if (token !== md.token) return;
       md.data = data;
@@ -208,6 +212,7 @@
   function goToLine(line) {
     const area = editor(); if (!area) return;
     const offset = lineOffset(area.value, line);
+    setPaste(false);
     area.focus();
     area.setSelectionRange(offset, offset);
   }
@@ -250,6 +255,7 @@
     catch (_) { status(MESSAGES.fileRead, true); return; }
     editor().value = text.replace(/^﻿/, '');
     md.name = name; md.saved = editor().value;
+    setPaste(false);
     status(`Opened ${name}.`);
     render();
   }
@@ -297,7 +303,8 @@
 
   // ---------------------------------------------------------------- bar and the Download dialog
   async function copyCurrent() {
-    const text = md.tab === 'html' ? md.data?.html : draft();
+    // The HTML tab copies exactly what it shows: the fragment, or the whole page when Full page is ticked.
+    const text = md.tab === 'html' ? byId('devlive-md-html')?.textContent : draft();
     if (!text) { status(MESSAGES.nothing, true); return; }
     await md.parts.copy(text, 'devlive-md-status', md.tab === 'html' ? 'HTML copied.' : 'Markdown copied.');
   }
@@ -317,10 +324,10 @@
     if (!draft().trim()) { status(MESSAGES.nothing, true); return; }
     byId('devlive-md-download-name').value = baseName(md.name);
     setFormat(md.format);
-    const dialog = byId('devlive-md-dialog'); dialog.hidden = false;
+    byId('devlive-md-dialog').showModal();
     byId('devlive-md-download-name').focus();
   }
-  const closeDialog = () => { const dialog = byId('devlive-md-dialog'); if (dialog) dialog.hidden = true; };
+  const closeDialog = () => byId('devlive-md-dialog')?.close();
   // Documents to PDF through the PDF slice, so the request is validated and the response's content type, size and
   // %PDF- signature are checked the same way. A refusal shows the route's fixed message; a server failure our own.
   async function postPdf(markdown, options) {
@@ -351,8 +358,9 @@
     } catch (error) { status(error?.message || MESSAGES.pdf, true); }
   }
   function buildDialog(parts) {
-    const dialog = el('div', 'ok-md-dialog'); dialog.id = 'devlive-md-dialog'; dialog.hidden = true;
-    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'devlive-md-dialog-title');
+    // Native <dialog> + showModal(): the focus stays inside and Escape closes it.
+    const dialog = el('dialog', 'modal ok-md-dialog'); dialog.id = 'devlive-md-dialog';
+    dialog.setAttribute('aria-labelledby', 'devlive-md-dialog-title');
     const formats = el('div', 'ok-segmented ok-devlive-seg'); formats.setAttribute('role', 'group'); formats.setAttribute('aria-label', 'Format');
     for (const [key, label] of [['html', 'HTML page'], ['pdf', 'PDF']]) {
       const segment = el('button', 'ok-segment', label); segment.type = 'button'; segment.id = `devlive-md-format-${key}`; segment.setAttribute('aria-pressed', String(key === md.format));
@@ -368,9 +376,9 @@
     const save = parts.button('Download', 'devlive-md-dialog-download'); save.onclick = download;
     const actions = el('div', 'ok-md-dialog-actions'); actions.append(cancel, save);
     const title = el('h2', '', 'Download'); title.id = 'devlive-md-dialog-title';
-    const card = el('div', 'ok-md-dialog-card'); card.append(title, formats, pdf, nameLabel, actions);
+    const card = el('div', 'modal-box ok-md-dialog-card'); card.append(title, formats, pdf, nameLabel, actions);
     dialog.append(card);
-    dialog.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeDialog(); } });
+    dialog.addEventListener('close', () => byId('devlive-md-download')?.focus());
     return dialog;
   }
   function checkbox(id, label, checked) {
@@ -391,22 +399,32 @@
     const picker = el('input'); picker.type = 'file'; picker.id = 'devlive-md-file'; picker.accept = FILE_EXTENSIONS.join(','); picker.hidden = true;
     picker.addEventListener('change', () => { openFile(picker.files?.[0]); picker.value = ''; });
     const openLink = parts.link('Open file…', 'devlive-md-open', () => picker.click());
-    const pasteToggle = checkbox('devlive-md-paste-toggle', 'Paste HTML', false);
-    pasteToggle.querySelector('input').addEventListener('change', event => setPaste(Boolean(event.target.checked)));
-    fileBar.append(name, dot, words, openLink, pasteToggle, picker);
+    fileBar.append(name, dot, words, openLink, picker);
+
+    const modes = el('div', 'ok-segmented ok-devlive-seg ok-md-modes'); modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Input');
+    for (const [key, label] of [['write', 'Write Markdown'], ['paste', 'Paste HTML']]) {
+      const segment = el('button', 'ok-segment', label); segment.type = 'button'; segment.id = `devlive-md-mode-${key}`; segment.setAttribute('aria-pressed', String(key === 'write'));
+      segment.onclick = () => setPaste(key === 'paste');
+      modes.append(segment);
+    }
 
     const paste = el('div', 'ok-devlive-field ok-md-paste'); paste.id = 'devlive-md-paste'; paste.hidden = true;
     const htmlInput = el('textarea', 'ok-devlive-input'); htmlInput.id = 'devlive-md-html-input'; htmlInput.placeholder = 'Paste HTML here'; htmlInput.setAttribute('aria-label', 'HTML to convert'); htmlInput.spellcheck = false;
     paste.append(htmlInput, parts.link('Use in editor', 'devlive-md-use-html', useHtml));
 
     const drop = el('div', 'ok-devlive-field ok-md-drop'); drop.id = 'devlive-md-drop';
-    const area = el('textarea', 'ok-devlive-input ok-md-editor'); area.id = 'devlive-md-input'; area.spellcheck = true; area.placeholder = 'Write Markdown, or drop a .md file here'; area.setAttribute('aria-label', 'Markdown');
+    const area = el('textarea', 'ok-devlive-input ok-md-editor'); area.id = 'devlive-md-input'; area.spellcheck = true; area.setAttribute('aria-label', 'Markdown');
     area.addEventListener('input', scheduleRender);
     area.addEventListener('keydown', onKey);
     drop.addEventListener('dragover', event => { event.preventDefault(); drop.dataset.dragging = 'true'; });
     drop.addEventListener('dragleave', () => { delete drop.dataset.dragging; });
     drop.addEventListener('drop', event => { event.preventDefault(); delete drop.dataset.dragging; openFile(event.dataTransfer?.files?.[0]); });
-    drop.append(area);
+    // The empty state lies over the empty editor, so typing does not move anything.
+    const empty = el('p', 'ok-devlive-hint ok-md-empty'); empty.id = 'devlive-md-empty';
+    empty.append(el('span', '', 'Start typing, or drop a .md or .txt file '), parts.link('Open file…', 'devlive-md-empty-open', () => picker.click()), doc.createTextNode(' '),
+      parts.link('Paste HTML to convert', 'devlive-md-empty-paste', () => setPaste(true)));
+    drop.append(area, empty);
+    const input = el('div', 'ok-devlive-field'); input.append(modes, drop, paste);
 
     const tabs = el('div', 'ok-segmented ok-devlive-seg'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Markdown output');
     for (const [key, label] of TABS) {
@@ -416,23 +434,34 @@
     }
     const preview = el('article', 'ok-md-preview'); preview.id = 'devlive-md-preview';
     preview.addEventListener('click', onPreviewClick);
-    const previewPane = el('div', 'ok-md-pane'); previewPane.id = 'devlive-md-pane-preview'; previewPane.append(preview, el('p', 'ok-devlive-hint', '⌘-click a link to open it in your browser. Images are not loaded.'));
+    const previewPane = el('div', 'ok-md-pane'); previewPane.id = 'devlive-md-pane-preview'; previewPane.append(preview);
     const html = el('pre', 'ok-devlive-code'); html.id = 'devlive-md-html'; html.tabIndex = 0; html.setAttribute('aria-label', 'HTML');
-    const htmlPane = el('div', 'ok-md-pane'); htmlPane.id = 'devlive-md-pane-html'; htmlPane.hidden = true; htmlPane.append(html);
+    const htmlPane = el('div', 'ok-md-pane'); htmlPane.id = 'devlive-md-pane-html'; htmlPane.hidden = true;
+    const fullPage = checkbox('devlive-md-full-page', 'Full page', false);
+    fullPage.querySelector('input').addEventListener('change', render);
+    htmlPane.append(fullPage, html);
     const outline = el('ol', 'ok-md-outline'); outline.id = 'devlive-md-outline';
     const levels = parts.select('devlive-md-toc-levels', TOC_LEVELS, 'Table of contents levels'); levels.value = '2-3';
     const tocRow = el('p', 'ok-devlive-hint'); tocRow.append(levels, doc.createTextNode(' '), parts.link('Insert table of contents', 'devlive-md-insert-toc', insertToc));
     const outlinePane = el('div', 'ok-md-pane'); outlinePane.id = 'devlive-md-pane-outline'; outlinePane.hidden = true; outlinePane.append(outline, tocRow);
     const out = el('div', 'ok-devlive-field'); out.append(tabs, previewPane, htmlPane, outlinePane);
 
-    const split = el('div', 'ok-dev-text-split'); split.append(drop, out);
-    const body = el('div', 'ok-devlive-body'); body.append(fileBar, paste, parts.errorLine('devlive-md-error'), split, el('p', 'ok-devlive-hint', '⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. Files up to 4 MiB.'));
+    const split = el('div', 'ok-dev-text-split'); split.append(input, out);
+    const body = el('div', 'ok-devlive-body'); body.append(fileBar, parts.errorLine('devlive-md-error'), split);
 
     const copyButton = Object.assign(parts.button('Copy', 'devlive-md-copy', 'btn btn-secondary'), { onclick: copyCurrent });
     const downloadButton = Object.assign(parts.button('Download…', 'devlive-md-download', 'btn btn-secondary'), { onclick: openDialog });
     const saveButton = Object.assign(parts.button('Save .md', 'devlive-md-save'), { onclick: saveMarkdown });
-    panel.append(parts.head('Developer utilities', 'devlive-md-title', [parts.note('Write Markdown with a live preview. Links and images never load in the preview. Runs on this Mac; the draft is kept only while OfficeKit is open.')]),
-      body, buildDialog(parts), parts.dock('Markdown actions', 'devlive-md-status', [copyButton, downloadButton, saveButton]));
+    const about = [
+      'Write Markdown with a live preview. Runs on this Mac; the draft is kept only while OfficeKit is open.',
+      '⌘B bold, ⌘I italic, ⌘K link, ⌘⇧7 numbered list, ⌘⇧8 bulleted list. Files up to 4 MiB.',
+      '⌘-click a link to open it in your browser. Images are not loaded.',
+    ].map(text => parts.note(text));
+    panel.append(parts.head('Developer utilities', 'devlive-md-title', about),
+      body, parts.dock('Markdown actions', 'devlive-md-status', [copyButton, downloadButton, saveButton]));
+    // Outside the panel, so a view that gets hidden cannot leave an invisible modal over the app.
+    byId('devlive-md-dialog')?.remove();
+    doc.body.append(buildDialog(parts));
     syncFileBar();
   }
 

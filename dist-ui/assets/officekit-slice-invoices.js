@@ -207,6 +207,22 @@ window.OfficeKitExtensions.register({
     screen.addEventListener('keydown', event => {
       if ((event.metaKey || event.ctrlKey) && event.key === 'n' && state.view === 'documents' && business()) { event.preventDefault(); void run(() => newDocument('invoice')); }
     });
+    // The New document menu is transient: Escape and a press outside close it; Up and Down move between its items.
+    doc.addEventListener?.('keydown', event => {
+      if (state.panel !== 'new-menu' || !live.menu || !(event.target === doc.body || screen.contains(event.target))) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); state.panel = ''; render('New document ▾'); return; }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const items = live.menuItems;
+      const at = items.indexOf(doc.activeElement);
+      items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
+    });
+    // Only the menu is removed: rebuilding the screen on pointerdown would swallow the click that follows.
+    doc.addEventListener?.('pointerdown', event => {
+      if (state.panel !== 'new-menu' || !live.menu || live.menu.contains(event.target) || live.menuButton.contains(event.target)) return;
+      state.panel = ''; live.menu.remove(); live.menu = null; live.menuButton.setAttribute('aria-expanded', 'false');
+    });
     const prefix = () => `${ROOT}/${encodeURIComponent(state.library.id)}`;
     const business = () => state.businesses.find(item => item.id === state.businessId);
     const today = () => now();
@@ -589,17 +605,21 @@ window.OfficeKitExtensions.register({
       if (state.recovery) link('Review a draft kept on this Mac', async () => { state.businessId = state.recovery.businessId; state.editor = state.recovery.editor; state.view = 'editor'; }, body);
       const actions = footer({ text: `Saved in the ${state.library.label} folder` }, body);
       const menuOpen = state.panel === 'new-menu';
-      const add = button('New document ▾', () => { state.panel = menuOpen ? '' : 'new-menu'; state.focusKey = menuOpen ? 'New document ▾' : 'link:Invoice'; }, actions, true);
+      // Reads the state at click time: an outside press may have closed the menu without rebuilding the screen.
+      const add = button('New document ▾', () => { const open = state.panel === 'new-menu'; state.panel = open ? '' : 'new-menu'; state.focusKey = open ? 'New document ▾' : 'link:Invoice'; }, actions, true);
+      live.menuButton = add;
       add.setAttribute('aria-haspopup', 'menu'); add.setAttribute('aria-expanded', String(menuOpen));
       if (menuOpen) newMenu(actions);
     }
     function newMenu(parent) {
       const menu = node('div', 'ok-inv-menu', '', parent); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'New document');
+      live.menu = menu; live.menuItems = [];
       NEW_MENU.forEach(([group, kinds]) => {
         const section = node('div', 'ok-inv-menu-group', '', menu); section.setAttribute('role', 'group'); section.setAttribute('aria-label', group);
         node('span', 'ok-inv-menu-head', group, section);
         kinds.forEach(([kind, label]) => {
           const item = link(label, () => newDocument(kind), section, 'ok-text-link ok-inv-menu-item'); item.setAttribute('role', 'menuitem');
+          live.menuItems.push(item);
           if (kind === 'invoice') node('kbd', 'ok-inv-kbd', '⌘N', section);
         });
       });
