@@ -1249,6 +1249,8 @@
 .ok-error-dialog p { margin: 0 0 12px; overflow-wrap: anywhere; }
 .ok-error-dialog__recovery { color: var(--ok-muted); font-size: 12px; }
 .ok-error-dialog__row { display: flex; justify-content: flex-end; gap: 8px; }
+.ok-quit-dialog .modal-box { width: min(92vw, 28rem); color: var(--ok-text); }
+.ok-quit-dialog h2 { margin: 0 0 6px; font-size: 15px; font-weight: 700; }
 .ok-app [data-officekit-message] .ok-outcome__recovery { display: none; }
 .ok-app .ok-tool-action-group { flex-wrap: nowrap; gap: 8px; }
 .ok-app .ok-tool-action-source :is(button, label.btn) { box-sizing: border-box; width: auto; min-width: 168px; height: 40px; min-height: 40px; padding-inline: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; justify-content: center; }

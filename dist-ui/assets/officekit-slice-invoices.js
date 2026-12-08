@@ -3,6 +3,13 @@ window.OfficeKitExtensions.register({
   slice: 'invoices',
   destinations: {
     invoice_manager: { tab: 'invoices', sliceView: 'documents' },
+    invoice_proforma: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'proforma' } },
+    invoice_receipt: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'receipt' } },
+    invoice_credit_note: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'credit_note' } },
+    invoice_purchase_order: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'purchase_order' } },
+    invoice_packing_slip: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'packing_slip' } },
+    invoice_expense_report: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'expense_report' } },
+    invoice_amount_in_words: { tab: 'invoices', sliceView: 'documents', preset: { setting: 'amount_in_words' } },
   },
   tabs: ['invoices'],
   openView(view) { return window.OfficeKitInvoices.open(view); },
@@ -22,14 +29,43 @@ window.OfficeKitExtensions.register({
   const ZERO = /^0*(?:\.0*)?$/;
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const TABS = [['documents', 'Documents'], ['clients', 'Clients'], ['items', 'Items'], ['recurring', 'Recurring'], ['reports', 'Reports']];
+  const TABS = [['documents', 'Documents'], ['clients', 'Contacts'], ['items', 'Items'], ['recurring', 'Recurring'], ['reports', 'Reports']];
+  // Per-kind behaviour mirrors KIND_RULES in officekit/invoices/domain.py (approved table, tools batch 1 §2).
+  const KIND_FIELD_DEFAULTS = Object.freeze({ due_date: null, valid_until: null, source_document_id: null, reason: '', ship_to: '', ship_date: null, deliver_by: null, paid_on: null, payment_method_label: '', period_start: null, period_end: null, reimbursed: false });
+  const COPIED_KIND_FIELDS = ['source_document_id', 'reason', 'ship_to', 'payment_method_label', 'reimbursed'];
+  const MAX_CREDIT_REASON = 280;
+  const MAX_SHIP_TO = 500;
+  const MAX_LINE_CATEGORY = 40;
+  const cell = (key, short, label, head, type = '') => Object.freeze({ key, short, label, head, type });
+  const PRICE_CELLS = [cell('quantity', 'qty', 'Quantity', 'Qty'), cell('rate', 'rate', 'Rate', 'Rate')];
+  const BASE_KIND = { menu: true, date: null, days: 0, prices: true, amount: true, cells: PRICE_CELLS, first: 'Item', role: 'client', party: 'Bill to', quote: false, need: 'Choose who to bill to save this draft.', note: "Issued documents can't be edited; void and duplicate to change them." };
+  const kindRule = (label, extra) => Object.freeze({ ...BASE_KIND, label, ...extra });
+  const KINDS = Object.freeze({
+    invoice: kindRule('Invoice', { date: 'due_date', days: null, note: "Issued invoices can't be edited; void and duplicate to change them." }),
+    quote: kindRule('Quote', { date: 'valid_until', days: 30, quote: true, note: 'Issued quotes can be accepted, declined or converted.' }),
+    estimate: kindRule('Estimate', { menu: false, date: 'valid_until', days: 30, quote: true, note: 'Issued quotes can be accepted, declined or converted.' }),
+    proforma: kindRule('Proforma invoice', { date: 'valid_until', dateLabel: 'Valid until', days: 30 }),
+    receipt: kindRule('Receipt', { date: 'paid_on', dateLabel: 'Paid on', party: 'Received from' }),
+    credit_note: kindRule('Credit note', { party: 'For invoice', need: 'Choose the invoice this credit note is for.' }),
+    purchase_order: kindRule('Purchase order', { date: 'deliver_by', dateLabel: 'Deliver by', days: 14, role: 'supplier', party: 'Supplier', need: 'Choose a supplier to save this draft.' }),
+    packing_slip: kindRule('Packing slip', { date: 'ship_date', dateLabel: 'Ship date', prices: false, amount: false, cells: [cell('ordered_quantity', 'ordered', 'Ordered', 'Ordered'), cell('quantity', 'qty', 'In this box', 'In this box')], role: 'any', party: 'Customer', need: 'Choose the customer to save this draft.' }),
+    expense_report: kindRule('Expense report', { date: 'period', amount: false, first: 'Description', cells: [cell('date', 'date', 'Date', 'Date', 'date'), cell('category', 'category', 'Category', 'Category', 'text'), cell('rate', 'rate', 'Amount', 'Amount')], role: 'any', party: 'Submitted to', need: 'Choose who the report is for to save this draft.' }),
+  });
+  // New document ▾ (approved grouping); ⌘N starts an invoice.
+  const NEW_MENU = [['Sell', [['invoice', 'Invoice'], ['quote', 'Quote'], ['proforma', 'Proforma invoice'], ['receipt', 'Receipt — cash sale'], ['credit_note', 'Credit note']]], ['Buy & ship', [['purchase_order', 'Purchase order'], ['packing_slip', 'Packing slip']]], ['Spend', [['expense_report', 'Expense report']]]];
+  const GROUP_OF_KIND = { credit_note: 'credits', purchase_order: 'purchasing', packing_slip: 'purchasing', expense_report: 'expense', receipt: 'paid' };
+  const ROLE_CHOICES = [['client', 'Client'], ['supplier', 'Supplier'], ['both', 'Client and supplier']];
+  const WORDINGS = [['off', 'Off'], ['currency', 'Follow the currency'], ['western', 'Million and billion'], ['indian', 'Lakh and crore']];
+  const DEFAULT_PREFIXES = Object.freeze({ invoice_prefix: 'INV-', quote_prefix: 'QUO-', estimate_prefix: 'EST-', proforma_prefix: 'PRO-', receipt_prefix: 'REC-', credit_note_prefix: 'CN-', purchase_order_prefix: 'PO-', packing_slip_prefix: 'PS-', expense_report_prefix: 'EXP-' });
+  const PREFIXES = [['invoice_prefix', 'Invoice prefix'], ['quote_prefix', 'Quote prefix'], ['proforma_prefix', 'Proforma prefix'], ['receipt_prefix', 'Receipt prefix'], ['credit_note_prefix', 'Credit note prefix'], ['purchase_order_prefix', 'Purchase order prefix'], ['packing_slip_prefix', 'Packing slip prefix'], ['expense_report_prefix', 'Expense report prefix']];
+  const CONVERTED = { deposit: 'Deposit invoice drafted from the quote.', full: 'Invoice drafted from the quote.', proforma: 'Proforma invoice drafted from the quote.', invoice: 'Invoice drafted from the proforma invoice.', packing_slip: 'Packing slip drafted from the purchase order.' };
   const PERIODS = [['month', 'This month'], ['quarter', 'This quarter'], ['year', 'This year'], ['last-year', 'Last year'], ['custom', 'Custom…']];
   const SECTIONS = [['business', 'Business details'], ['design', 'Invoice design'], ['taxes', 'Taxes'], ['currencies', 'Currencies'], ['numbering', 'Numbering'], ['payments', 'Payment details'], ['workspace', 'Workspace & backup']];
   const FREQUENCIES = [['weekly', 'Every week'], ['monthly', 'Every month'], ['quarterly', 'Every quarter'], ['yearly', 'Every year']];
   const METHODS = ['Bank transfer', 'Card', 'Cash', 'Cheque', 'UPI', 'Other'];
   const ACCENTS = ['#16749a', '#2f6fe0', '#111827', '#0f766e', '#b91c1c'];
   const COLUMNS = [['description', 'Item'], ['quantity', 'Qty'], ['unit', 'Unit'], ['rate', 'Rate'], ['date', 'Date'], ['amount', 'Amount']];
-  const TONES = { Draft: 'draft', Issued: 'sent', 'Partially paid': 'part', Paid: 'paid', Overdue: 'over', Void: 'void', Accepted: 'paid', Declined: 'over', Expired: 'part' };
+  const TONES = { Draft: 'draft', Issued: 'sent', 'Partially paid': 'part', Paid: 'paid', Credited: 'paid', Overdue: 'over', Void: 'void', Accepted: 'paid', Declined: 'over', Expired: 'part' };
   const PRESETS = Object.freeze([
     ['USD', 'US dollar', '$', 2], ['EUR', 'Euro', '€', 2], ['GBP', 'British pound', '£', 2],
     ['JPY', 'Japanese yen', '¥', 0], ['INR', 'Indian rupee', '₹', 2], ['CAD', 'Canadian dollar', 'CA$', 2],
@@ -59,9 +95,9 @@ window.OfficeKitExtensions.register({
 
   function newBusiness(uuid) {
     const currency = currencyPreset('USD', uuid);
-    const template = { id: uuid(), name: 'Classic', layout: 'Classic', paper: 'A4', logo_id: null, logo_size: 'medium', logo_placement: 'left', accent: '#16749a', labels: {}, columns: ['description', 'quantity', 'rate', 'amount'], footer: '' };
+    const template = { id: uuid(), name: 'Classic', layout: 'Classic', paper: 'A4', logo_id: null, logo_size: 'medium', logo_placement: 'left', accent: '#16749a', labels: {}, columns: ['description', 'quantity', 'rate', 'amount'], footer: '', amount_in_words: { enabled: false, wording: 'currency' } };
     const noTax = { id: uuid(), name: 'No tax', inclusive: false, rows: [] };
-    return { profile_name: '', name: '', address: '', contact: '', registrations: [], currencies: [currency], default_currency_id: currency.id, tax_profiles: [noTax], default_tax_profile_id: noTax.id, templates: [template], default_template_id: template.id, payment_methods: [], numbering: { invoice_prefix: 'INV-', quote_prefix: 'QUO-', estimate_prefix: 'EST-', next_counter: 1, padding: 3, reset: 'never' } };
+    return { profile_name: '', name: '', address: '', contact: '', registrations: [], currencies: [currency], default_currency_id: currency.id, tax_profiles: [noTax], default_tax_profile_id: noTax.id, templates: [template], default_template_id: template.id, payment_methods: [], numbering: { ...DEFAULT_PREFIXES, next_counter: 1, padding: 3, reset: 'never' } };
   }
 
   // Calendar helpers work on ISO dates (YYYY-MM-DD) in UTC so no time zone shifts a day.
@@ -121,21 +157,37 @@ window.OfficeKitExtensions.register({
   // Document grouping drives the chips, tiles and row hints; status text comes from the server.
   function docGroup(record) {
     if (record.state === 'draft') return 'draft';
-    if (record.kind !== 'invoice') return 'quote';
-    return { Paid: 'paid', Overdue: 'overdue', Void: 'void' }[record.status] || 'unpaid';
+    if (record.kind !== 'invoice') return GROUP_OF_KIND[record.kind] || 'quote';
+    return { Paid: 'paid', Credited: 'paid', Overdue: 'overdue', Void: 'void' }[record.status] || 'unpaid';
   }
+  const issuedQuote = record => KINDS[record.kind].quote && record.status === 'Issued';
   function statusLabel(record, today) {
     if (record.status === 'Overdue') { const days = daysBetween(record.draft.due_date, today); return `Overdue ${days} day${days === 1 ? '' : 's'}`; }
     if (record.status === 'Partially paid') return 'Part paid';
-    if (record.kind !== 'invoice' && record.status === 'Issued') return 'Quote';
+    if (issuedQuote(record)) return 'Quote';
     return record.status;
   }
-  const statusTone = record => (record.kind !== 'invoice' && record.status === 'Issued' ? 'quote' : TONES[record.status] || 'draft');
+  const statusTone = record => (issuedQuote(record) ? 'quote' : TONES[record.status] || 'draft');
   const nextStep = record => ({ draft: 'Issue', unpaid: 'Record payment', overdue: 'Record payment', quote: 'Convert' }[docGroup(record)] || 'Open');
+  function dueText(record, today) {
+    const key = KINDS[record.kind].date;
+    if (key === 'due_date') return shortDate(record.draft.due_date, today);
+    return key === 'valid_until' ? `valid to ${shortDate(record.draft.valid_until, today)}` : '—';
+  }
+  // Every kind-checked field reset, then the kind's own second date (carried across a type change when it has one).
+  function kindFields(kind, issue, terms, carried) {
+    const rule = KINDS[kind]; const fields = { ...KIND_FIELD_DEFAULTS };
+    if (rule.date === 'period') { const range = period('month', issue); fields.period_start = range.start; fields.period_end = range.end; }
+    else if (rule.date) fields[rule.date] = carried || addDays(issue, rule.days ?? terms);
+    return fields;
+  }
   const nameOf = line => line.description.split('\n')[0];
   const detailsOf = line => line.description.split('\n').slice(1).join('\n');
   const joinDescription = (name, details) => (details ? `${name}\n${details}` : name);
-  const blankLine = () => ({ description: '', item_id: null, quantity: '1', rate: '0', unit: '', date: null, tax_exempt: false, section: '' });
+  const blankLine = () => ({ description: '', item_id: null, quantity: '1', rate: '0', unit: '', date: null, tax_exempt: false, section: '', category: '', ordered_quantity: null });
+  // Contacts saved before roles existed are clients.
+  const rolesOf = contact => contact.roles || ['client'];
+  const fitsRole = (contact, role) => role === 'any' || rolesOf(contact).includes(role);
   function taxSentence(profile) {
     if (!profile.rows.length) return `${profile.name}: no tax`;
     return `${profile.rows.map(row => `${row.label} ${row.rate}%`).join(' + ')}, ${profile.inclusive ? 'included in prices' : 'added on top'}`;
@@ -143,7 +195,7 @@ window.OfficeKitExtensions.register({
 
   function create(deps) {
     const { document: doc, fetch: fetchImpl, invoke, uuid, storage, now, clock, download, objectUrl, revokeUrl, openEmail, apiUrl, setTimer, clearTimer, goToTools } = deps;
-    const state = { library: null, businesses: [], businessId: '', clients: [], items: [], documents: [], schedules: [], bindings: [], missing: {}, view: 'documents', editor: null, settings: null, wizard: null, logoPreviewUrl: '', logoPreviewId: '', search: '', chip: 'all', home: null, report: null, period: 'month', custom: { start: '', end: '' }, reportCurrencyId: '', selection: null, record: null, catalogueSearch: '', section: 'business', expanded: '', panel: '', lineExtras: -1, history: null, restore: null, payments: [], approvals: [], error: '', message: '', busy: false, previewUrl: '', previewNote: '', saveState: null, conflict: false, recovery: null, fieldErrors: {}, focusKey: '', autoOpened: false, profileWizardDismissed: false };
+    const state = { library: null, businesses: [], businessId: '', clients: [], items: [], documents: [], schedules: [], bindings: [], missing: {}, view: 'documents', editor: null, settings: null, wizard: null, logoPreviewUrl: '', logoPreviewId: '', search: '', chip: 'all', home: null, report: null, period: 'month', custom: { start: '', end: '' }, reportCurrencyId: '', selection: null, record: null, catalogueSearch: '', section: 'business', expanded: '', panel: '', lineExtras: -1, history: null, restore: null, payments: [], approvals: [], error: '', message: '', busy: false, previewUrl: '', previewNote: '', saveState: null, conflict: false, recovery: null, fieldErrors: {}, focusKey: '', autoOpened: false, profileWizardDismissed: false, pendingPreset: null, opening: false };
     const fields = new Map();
     const focusables = new Map();
     let live = {};
@@ -152,6 +204,26 @@ window.OfficeKitExtensions.register({
     const screen = doc.createElement('section');
     screen.id = 'tab-invoices'; screen.className = 'hidden ok-invoices'; screen.setAttribute('aria-labelledby', 'invoice-heading');
     doc.getElementById('app-main').append(screen);
+    screen.addEventListener('keydown', event => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'n' && state.view === 'documents' && business()) { event.preventDefault(); void run(() => newDocument('invoice')); }
+    });
+    // The New document menu is transient: Escape and a press outside close it; Up and Down move between its items.
+    // In the capture phase, so it runs before the shell's "Escape goes back to Tools" on the document.
+    doc.addEventListener?.('keydown', event => {
+      if (state.panel !== 'new-menu' || !live.menu || !(event.target === doc.body || screen.contains(event.target))) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); state.panel = ''; render('New document ▾'); return; }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const items = live.menuItems;
+      const at = items.indexOf(doc.activeElement);
+      items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
+    }, true);
+    // Only the menu is removed: rebuilding the screen on pointerdown would swallow the click that follows.
+    doc.addEventListener?.('pointerdown', event => {
+      if (state.panel !== 'new-menu' || !live.menu || live.menu.contains(event.target) || live.menuButton.contains(event.target)) return;
+      state.panel = ''; live.menu.remove(); live.menu = null; live.menuButton.setAttribute('aria-expanded', 'false');
+    });
     const prefix = () => `${ROOT}/${encodeURIComponent(state.library.id)}`;
     const business = () => state.businesses.find(item => item.id === state.businessId);
     const today = () => now();
@@ -330,13 +402,28 @@ window.OfficeKitExtensions.register({
     async function open(view = 'documents') {
       screen.className = 'ok-invoices';
       await run(async () => {
-        if (state.library) { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
-        await loadBindings();
-        const last = readJson(LAST_KEY, '');
-        const binding = state.bindings.find(item => item.id === last);
-        // A missing last folder is shown on its row (Locate…), not as an error.
-        if (binding && !state.autoOpened) { state.autoOpened = true; await reconnect(binding.id).catch(() => {}); }
+        state.opening = true;
+        try {
+          if (state.library) { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
+          await loadBindings();
+          const last = readJson(LAST_KEY, '');
+          const binding = state.bindings.find(item => item.id === last);
+          // A missing last folder is shown on its row (Locate…), not as an error.
+          if (binding && !state.autoOpened) { state.autoOpened = true; await reconnect(binding.id).catch(() => {}); }
+        } finally { state.opening = false; await consumePreset(); }
       });
+    }
+    // Launcher presets (TB-11) arrive as the shell opens the tool: kept until the opening load finishes.
+    function applyPreset(preset) {
+      state.pendingPreset = preset;
+      return state.opening ? undefined : run(consumePreset);
+    }
+    async function consumePreset() {
+      const preset = state.pendingPreset; state.pendingPreset = null;
+      if (!preset || !business()) return;
+      if (Object.hasOwn(KINDS, preset.newKind)) { newDocument(preset.newKind); return; }
+      if (preset.setting !== 'amount_in_words') return;
+      state.section = 'design'; await navigate('settings'); state.focusKey = 'field:Amount in words';
     }
     function currentKey() { return doc.activeElement?.dataset?.focusKey || ''; }
     async function run(work) {
@@ -506,10 +593,10 @@ window.OfficeKitExtensions.register({
       tiles(body);
       const bar = node('div', 'ok-inv-filter', '', body);
       const chips = node('div', 'ok-inv-chips', '', bar); chips.setAttribute('role', 'tablist'); chips.setAttribute('aria-label', 'Document status');
-      const counts = { all: 0, draft: 0, unpaid: 0, overdue: 0, paid: 0, quote: 0, void: 0 };
+      const counts = { all: 0, draft: 0, unpaid: 0, overdue: 0, paid: 0, quote: 0, void: 0, credits: 0, purchasing: 0, expense: 0 };
       state.documents.forEach(record => { counts[docGroup(record)] += 1; });
       counts.unpaid += counts.overdue;
-      [['all', 'All'], ['draft', 'Drafts'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['quote', 'Quotes']].forEach(([key, label]) => {
+      [['all', 'All'], ['draft', 'Drafts'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['quote', 'Quotes'], ['credits', 'Credits'], ['purchasing', 'Purchasing']].forEach(([key, label]) => {
         chip(chips, counts[key] && !['all', 'paid'].includes(key) ? `${label} ${counts[key]}` : label, state.chip === key, () => { state.chip = key; });
       });
       const search = keyed(node('input', 'ok-inv-find', '', bar), 'search'); search.type = 'search'; search.value = state.search; search.placeholder = 'Number, client or amount'; search.setAttribute('aria-label', 'Find documents');
@@ -518,7 +605,25 @@ window.OfficeKitExtensions.register({
       documentTable(host);
       if (state.recovery) link('Review a draft kept on this Mac', async () => { state.businessId = state.recovery.businessId; state.editor = state.recovery.editor; state.view = 'editor'; }, body);
       const actions = footer({ text: `Saved in the ${state.library.label} folder` }, body);
-      button('New invoice', () => newDocument('invoice'), actions, true);
+      const menuOpen = state.panel === 'new-menu';
+      // Reads the state at click time: an outside press may have closed the menu without rebuilding the screen.
+      const add = button('New document ▾', () => { const open = state.panel === 'new-menu'; state.panel = open ? '' : 'new-menu'; state.focusKey = open ? 'New document ▾' : 'link:Invoice'; }, actions, true);
+      live.menuButton = add;
+      add.setAttribute('aria-haspopup', 'menu'); add.setAttribute('aria-expanded', String(menuOpen));
+      if (menuOpen) newMenu(actions);
+    }
+    function newMenu(parent) {
+      const menu = node('div', 'ok-inv-menu', '', parent); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'New document');
+      live.menu = menu; live.menuItems = [];
+      NEW_MENU.forEach(([group, kinds]) => {
+        const section = node('div', 'ok-inv-menu-group', '', menu); section.setAttribute('role', 'group'); section.setAttribute('aria-label', group);
+        node('span', 'ok-inv-menu-head', group, section);
+        kinds.forEach(([kind, label]) => {
+          const item = link(label, () => newDocument(kind), section, 'ok-text-link ok-inv-menu-item'); item.setAttribute('role', 'menuitem');
+          live.menuItems.push(item);
+          if (kind === 'invoice') node('kbd', 'ok-inv-kbd', '⌘N', section);
+        });
+      });
     }
     function backupReminder(parent) {
       const memory = remembered(state.library.id);
@@ -553,26 +658,27 @@ window.OfficeKitExtensions.register({
       const matches = state.documents.filter(record => {
         const group = docGroup(record);
         const inChip = state.chip === 'all' || group === state.chip || (state.chip === 'unpaid' && group === 'overdue');
-        const text = `${record.number} ${record.client.name} ${record.totals.total} ${formatMoney(record.totals.total, record.currency)}`.toLowerCase();
+        const text = `${record.number} ${KINDS[record.kind].label} ${record.client.name} ${record.totals.total} ${formatMoney(record.totals.total, record.currency)}`.toLowerCase();
         return inChip && (!query || text.includes(query));
       });
-      if (!matches.length) { node('p', 'ok-inv-empty', state.documents.length ? 'No matching documents.' : 'No invoices yet. New invoice starts one.', host); return; }
+      if (!matches.length) { node('p', 'ok-inv-empty', state.documents.length ? 'No matching documents.' : 'No documents yet. New document starts one.', host); return; }
       const table = node('table', 'ok-inv-table', '', host);
       const headRow = node('tr', '', '', node('thead', '', '', table));
-      ['Number', 'Client', 'Issued', 'Due', 'Amount', 'Balance', 'Status'].forEach((label, index) => node('th', index === 4 || index === 5 ? 'r' : '', label, headRow));
+      ['Number', 'Type', 'Client', 'Issued', 'Due', 'Amount', 'Balance', 'Status'].forEach((label, index) => node('th', index === 5 || index === 6 ? 'r' : '', label, headRow));
       const body = node('tbody', '', '', table);
       matches.forEach(record => {
-        const draft = record.state === 'draft'; const quote = record.kind !== 'invoice';
+        const draft = record.state === 'draft'; const rule = KINDS[record.kind];
         const row = node('tr', 'ok-inv-row', '', body); row.tabIndex = 0;
         const openIt = () => run(() => openDocument(record));
         row.addEventListener('click', openIt);
         row.addEventListener('keydown', event => { if (event.key === 'Enter') openIt(); });
         node('td', '', draft ? 'Draft' : record.number, row);
+        node('td', 'ok-inv-type-cell', rule.label, row);
         node('td', '', record.client.name, row);
         node('td', '', draft ? '—' : shortDate(record.draft.issue_date, today()), row);
-        node('td', '', quote ? `valid to ${shortDate(record.draft.valid_until, today())}` : shortDate(record.draft.due_date, today()), row);
-        node('td', 'r', formatMoney(record.totals.total, record.currency), row);
-        node('td', 'r', draft || quote ? '—' : moneyOf(record, 'balance'), row);
+        node('td', '', dueText(record, today()), row);
+        node('td', 'r', rule.prices ? formatMoney(record.totals.total, record.currency) : '—', row);
+        node('td', 'r', draft || record.kind !== 'invoice' ? '—' : moneyOf(record, 'balance'), row);
         const cell = node('td', 'ok-inv-status-cell', '', row);
         statusChip(record, cell);
         node('span', 'ok-inv-next', nextStep(record), cell);
@@ -591,26 +697,30 @@ window.OfficeKitExtensions.register({
       const profile = business(); const issue = today();
       const client = state.clients.find(item => item.id === preset.client_id);
       const terms = client ? client.terms_days : 14;
+      const copied = Object.fromEntries(COPIED_KIND_FIELDS.filter(key => key in preset).map(key => [key, preset[key]]));
       clearPreview();
-      state.editor = { business_id: profile.id, kind, client_id: client ? client.id : '', currency_id: preset.currency_id || profile.default_currency_id, tax_profile_id: preset.tax_profile_id || null, template_id: preset.template_id || null, issue_date: issue, due_date: kind === 'invoice' ? addDays(issue, terms) : null, valid_until: kind === 'invoice' ? null : addDays(issue, 30), lines: preset.lines || [blankLine()], discount: preset.discount || { kind: 'none', value: '0' }, notes: preset.notes || '', terms: preset.terms || '', payment_method_ids: null, dirty: Boolean(preset.lines) };
+      state.editor = { business_id: profile.id, kind, client_id: client ? client.id : '', currency_id: preset.currency_id || profile.default_currency_id, tax_profile_id: preset.tax_profile_id || null, template_id: preset.template_id || null, issue_date: issue, ...kindFields(kind, issue, terms), ...copied, lines: preset.lines || [blankLine()], discount: preset.discount || { kind: 'none', value: '0' }, notes: preset.notes || '', terms: preset.terms || '', payment_method_ids: null, dirty: Boolean(preset.lines) };
       state.fieldErrors = {}; state.panel = ''; state.lineExtras = -1; state.conflict = false; state.view = 'editor';
-      setSave({ text: client ? 'Add a line to save this draft.' : 'Choose who to bill to save this draft.' });
+      setSave({ text: client ? 'Add a line to save this draft.' : KINDS[kind].need });
       state.focusKey = client ? 'line-0-name' : 'bill-to';
       persistDraft();
       if (preset.lines) draftSaver.schedule();
     }
     function payloadLines(editor) { return editor.lines.filter(line => line.description.trim()); }
     function draftPayload(editor = state.editor) {
-      const keys = ['business_id', 'kind', 'client_id', 'currency_id', 'tax_profile_id', 'template_id', 'issue_date', 'due_date', 'valid_until', 'discount', 'notes', 'terms', 'payment_method_ids'];
+      const keys = ['business_id', 'kind', 'client_id', 'currency_id', 'tax_profile_id', 'template_id', 'issue_date', 'discount', 'notes', 'terms', 'payment_method_ids'];
       const payload = Object.fromEntries(keys.map(key => [key, editor[key] ?? null]));
-      payload.lines = payloadLines(editor).map(line => ({ description: line.description, item_id: line.item_id || null, unit: line.unit || '', date: line.date || null, quantity: line.quantity, rate: line.rate, tax_exempt: line.tax_exempt === true, section: line.section || '' }));
+      Object.entries(KIND_FIELD_DEFAULTS).forEach(([key, empty]) => { payload[key] = editor[key] ?? empty; });
+      payload.lines = payloadLines(editor).map(line => ({ description: line.description, item_id: line.item_id || null, unit: line.unit || '', date: line.date || null, quantity: line.quantity, rate: line.rate, tax_exempt: line.tax_exempt === true, section: line.section || '', category: line.category || '', ordered_quantity: line.ordered_quantity || null }));
       return copy(payload);
     }
+    const numberKeys = kind => KINDS[kind].cells.filter(item => !item.type).map(item => item.key);
     function draftProblem(editor) {
-      if (!editor.client_id) return 'Choose who to bill to save this draft.';
+      if (!editor.client_id) return KINDS[editor.kind].need;
       const lines = payloadLines(editor);
       if (!lines.length) return 'Add a line to save this draft.';
-      if (lines.some(line => !DECIMAL.test(line.quantity) || !DECIMAL.test(line.rate))) return 'Check the highlighted quantity or rate.';
+      // An empty Ordered cell on a packing slip is allowed (the line is not checked against an order).
+      if (lines.some(line => numberKeys(editor.kind).some(key => !DECIMAL.test(line[key] ?? '0')))) return 'Check the highlighted quantity or rate.';
       if (editor.discount.kind !== 'none' && !DECIMAL.test(editor.discount.value)) return 'Check the discount amount.';
       return '';
     }
@@ -678,37 +788,95 @@ window.OfficeKitExtensions.register({
       return editor.currency || business().currencies.find(item => item.id === editor.currency_id);
     }
     function renderEditor() {
-      const record = state.editor; const quote = record.kind !== 'invoice';
-      const bar = head(`${record.id ? 'Draft' : 'New'} ${quote ? 'quote' : 'invoice'}`, 'documents');
-      const kinds = node('div', 'ok-inv-tabs ok-inv-kind', '', bar); kinds.setAttribute('role', 'tablist'); kinds.setAttribute('aria-label', 'Document type');
-      [['invoice', 'Invoice'], ['quote', 'Quote']].forEach(([kind, label]) => {
-        const tab = keyed(node('button', 'ok-inv-tab', label, kinds), `kind:${kind}`); tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String((kind === 'invoice') !== quote));
-        tab.addEventListener('click', () => { setKind(kind); render(`kind:${kind}`); });
-      });
+      const record = state.editor; const rule = KINDS[record.kind];
+      const bar = head(`${record.id ? 'Draft' : 'New'} ${rule.label.toLowerCase()}`, 'documents');
+      // A Type menu replaces the Invoice/Quote tabs (approved); an estimate from the API still shows its own type.
+      const type = keyed(node('select', 'select ok-inv-type', '', bar), 'type'); type.setAttribute('aria-label', 'Document type');
+      Object.entries(KINDS).filter(([kind, item]) => item.menu || kind === record.kind).forEach(([kind, item]) => { const option = node('option', '', item.label, type); option.value = kind; });
+      type.value = record.kind;
+      type.addEventListener('change', () => { setKind(type.value); render('type'); });
       node('span', 'ok-inv-spacer', '', bar);
       node('span', 'ok-inv-muted', record.id ? 'Draft · numbered when issued' : 'Draft', bar);
       const split = node('div', 'ok-inv-body ok-inv-split', '', screen);
       const form = node('div', 'ok-inv-form', '', split);
       banner(form);
       const row = node('div', 'ok-inv-row2', '', form);
-      billTo(row); dueField(row, quote);
+      if (record.kind === 'credit_note') creditSource(row); else billTo(row);
+      dateField(row);
+      ({ credit_note: creditFields, receipt: receiptFields, packing_slip: slipFields, expense_report: expenseFields })[record.kind]?.(form);
       linesTable(form);
-      live.totals = node('div', 'ok-inv-totals', '', form);
+      // A packing slip carries quantities only: no totals block.
+      live.totals = rule.prices ? node('div', 'ok-inv-totals', '', form) : null;
       paintTotals();
       metaLine(form);
       const pane = node('div', 'ok-inv-preview', '', split); pane.dataset.empty = 'The PDF preview appears here once the draft has a client and a line.';
       live.preview = pane; paintPreview(pane);
       const actions = footer(state.saveState, form);
       button('Download PDF', exportPdf, actions);
-      button(`Issue ${quote ? 'quote' : 'invoice'}`, issueDocument, actions, true);
+      button(`Issue ${rule.label.toLowerCase()}`, issueDocument, actions, true);
     }
     function setKind(kind) {
       const editor = state.editor;
-      if (editor.kind === kind) return;
-      // An invoice always has a due date and a quote a valid-until date; the date carries across.
-      if (kind === 'quote') { editor.valid_until = editor.due_date; editor.due_date = null; }
-      else { editor.due_date = editor.valid_until; editor.valid_until = null; }
-      editor.kind = kind; changed();
+      // Fields the new type does not use are cleared; the second date carries across when both types have one.
+      const carried = editor[KINDS[editor.kind].date];
+      Object.assign(editor, kindFields(kind, editor.issue_date, 14, carried), { kind });
+      editor.lines.forEach(line => {
+        line.ordered_quantity = kind === 'packing_slip' ? line.ordered_quantity || line.quantity : null;
+        // Expense lines have no quantity column: each is one amount.
+        if (kind === 'expense_report') line.quantity = '1'; else line.category = '';
+      });
+      changed();
+    }
+    function creditSource(parent) {
+      const editor = state.editor;
+      const invoices = state.documents.filter(item => item.kind === 'invoice' && item.state === 'issued');
+      field(parent, 'For invoice', editor, 'source_document_id', {
+        choices: [['', 'Choose an issued invoice…'], ...invoices.map(item => [item.id, `${item.number} · ${item.client.name} · ${moneyOf(item, 'balance')} due`])], errorKey: 'client', focusKey: 'bill-to',
+        onChange: () => {
+          const chosen = invoices.find(item => item.id === editor.source_document_id);
+          editor.source_document_id = chosen ? chosen.id : null; editor.client_id = chosen ? chosen.draft.client_id : '';
+          delete state.fieldErrors.client; changed(); render('bill-to');
+        },
+      });
+    }
+    function creditFields(form) {
+      const editor = state.editor; const source = state.documents.find(item => item.id === editor.source_document_id);
+      if (source) node('p', 'ok-inv-muted', `Up to ${moneyOf(source, 'balance')}, the balance of ${source.number}.`, form);
+      field(form, 'Reason (printed)', editor, 'reason', { maxLength: MAX_CREDIT_REASON, placeholder: 'Returned goods, price correction…', onChange: changed });
+    }
+    function receiptFields(form) {
+      field(form, 'Payment method', state.editor, 'payment_method_label', { choices: [['', 'Not stated'], ...METHODS.map(item => [item, item])], onChange: changed });
+    }
+    function slipFields(form) {
+      const editor = state.editor;
+      field(form, 'Ship to', editor, 'ship_to', { multiline: true, maxLength: MAX_SHIP_TO, onChange: changed });
+      link('Copy lines from an invoice or purchase order…', () => { state.panel = state.panel === 'copy-lines' ? '' : 'copy-lines'; }, form);
+      if (state.panel !== 'copy-lines') return;
+      const box = node('div', 'ok-inv-panel', '', form);
+      const sources = state.documents.filter(item => ['invoice', 'purchase_order'].includes(item.kind) && item.state === 'issued');
+      if (!sources.length) node('p', 'ok-inv-muted', 'No issued invoices or purchase orders yet.', box);
+      sources.forEach(source => link(`${source.number} · ${source.client.name}`, () => copyLines(source), box));
+    }
+    function copyLines(source) {
+      const editor = state.editor;
+      // Quantities only: what was ordered, and by default all of it in this box.
+      editor.lines = source.draft.lines.map(line => ({ ...blankLine(), description: line.description, item_id: line.item_id, unit: line.unit, quantity: line.quantity, ordered_quantity: line.quantity }));
+      editor.source_document_id = source.id; editor.client_id = editor.client_id || source.draft.client_id;
+      state.panel = ''; state.focusKey = 'line-0-qty'; changed();
+    }
+    function expenseFields(form) {
+      field(form, 'Reimbursed', state.editor, 'reimbursed', { type: 'checkbox', className: 'ok-inv-check', onChange: changed });
+    }
+    function dateField(parent) {
+      const editor = state.editor; const rule = KINDS[editor.kind];
+      if (rule.date === 'due_date' || rule.date === 'valid_until') { dueField(parent, rule.date === 'valid_until'); return; }
+      // Clearing a date falls back to the issue date, as the due-date picker does.
+      const keep = key => () => { editor[key] = editor[key] || editor.issue_date; changed(); };
+      if (rule.date === 'period') {
+        const cell = node('div', 'ok-inv-row2', '', parent);
+        field(cell, 'Period from', editor, 'period_start', { type: 'date', onChange: keep('period_start') });
+        field(cell, 'Period to', editor, 'period_end', { type: 'date', onChange: keep('period_end') });
+      } else if (rule.date) field(parent, rule.dateLabel, editor, rule.date, { type: 'date', onChange: keep(rule.date) });
     }
     function combo(parent, config) {
       const wrap = node('div', 'ok-inv-combo', '', parent);
@@ -744,15 +912,17 @@ window.OfficeKitExtensions.register({
     }
     function billTo(parent) {
       const editor = state.editor; const client = state.clients.find(item => item.id === editor.client_id);
+      const rule = KINDS[editor.kind]; const noun = { client: 'client', supplier: 'supplier', any: 'contact' }[rule.role];
       const cell = node('div', 'ok-inv-cellfield', '', parent);
-      node('span', 'ok-inv-label', 'Bill to', cell);
+      node('span', 'ok-inv-label', rule.party, cell);
       combo(cell, {
-        key: 'bill-to', label: 'Bill to', value: client ? client.name : '', placeholder: 'Type a client name', invalid: Boolean(state.fieldErrors.client),
+        key: 'bill-to', label: rule.party, value: client ? client.name : '', placeholder: `Type a ${noun} name`, invalid: Boolean(state.fieldErrors.client),
         onInput: () => {},
         options: query => {
           const text = query.trim().toLowerCase();
-          const matches = state.clients.filter(item => !item.archived && `${item.name} ${item.email}`.toLowerCase().includes(text)).slice(0, 8).map(item => ({ label: item.name, hint: item.email, pick: () => chooseClient(item) }));
-          if (text && !state.clients.some(item => item.name.toLowerCase() === text)) matches.push({ label: `+ New client "${query.trim()}"`, pick: () => createClient(query.trim()) });
+          // A purchase order lists suppliers and selling documents list clients (contact roles, TB-03).
+          const matches = state.clients.filter(item => !item.archived && fitsRole(item, rule.role) && `${item.name} ${item.email}`.toLowerCase().includes(text)).slice(0, 8).map(item => ({ label: item.name, hint: item.email, pick: () => chooseClient(item) }));
+          if (text && !state.clients.some(item => item.name.toLowerCase() === text)) matches.push({ label: `+ New ${noun} "${query.trim()}"`, pick: () => createClient(query.trim(), rule.role === 'supplier' ? ['supplier'] : ['client']) });
           return matches;
         },
       });
@@ -765,8 +935,8 @@ window.OfficeKitExtensions.register({
       if (editor.kind === 'invoice') editor.due_date = addDays(editor.issue_date, client.terms_days);
       state.focusKey = 'line-0-name'; changed();
     }
-    async function createClient(name) {
-      const saved = await mutate('clients', { business_id: state.businessId, name, address: '', contact: '', email: '', customer_reference: '', tax_profile_id: null, terms_days: 14, archived: false });
+    async function createClient(name, roles) {
+      const saved = await mutate('clients', { business_id: state.businessId, name, address: '', contact: '', email: '', customer_reference: '', tax_profile_id: null, terms_days: 14, archived: false, roles });
       state.clients = [...state.clients, saved];
       chooseClient(saved);
     }
@@ -796,9 +966,13 @@ window.OfficeKitExtensions.register({
     function linesTable(form) {
       const editor = state.editor;
       if (!editor.lines.length || nameOf(editor.lines.at(-1))) editor.lines.push(blankLine());
+      const rule = KINDS[editor.kind];
       const table = node('div', 'ok-inv-lines', '', form); table.setAttribute('role', 'table'); table.setAttribute('aria-label', 'Line items');
       const headRow = node('div', 'ok-inv-line h', '', table); headRow.setAttribute('role', 'row');
-      [['Item', ''], ['Qty', 'r'], ['Rate', 'r'], ['Amount', 'r'], ['', '']].forEach(([label, align]) => node('span', align, label, headRow).setAttribute('role', 'columnheader'));
+      // Five columns for every type: item, the type's cells, the amount (or a spacer) when it has two cells, remove.
+      const heads = rule.cells.map(cell => [cell.head, cell.type ? '' : 'r']);
+      if (rule.cells.length < 3) heads.push([rule.amount ? 'Amount' : '', 'r']);
+      [[rule.first, ''], ...heads, ['', '']].forEach(([label, align]) => node('span', align, label, headRow).setAttribute('role', 'columnheader'));
       live.amounts = [];
       editor.lines.forEach((line, index) => lineRow(table, line, index));
       node('p', 'ok-inv-hint', 'Type to search saved items. Tab moves across, Return adds a row, right-click a row for date, section and tax.', form);
@@ -831,14 +1005,25 @@ window.OfficeKitExtensions.register({
         details.addEventListener('input', () => { line.description = joinDescription(nameOf(line), details.value); changed(); });
         details.addEventListener('keydown', onKey);
       }
-      [['quantity', 'qty', 'Quantity'], ['rate', 'rate', 'Rate']].forEach(([key, short, label]) => {
-        const input = keyed(node('input', 'ok-inv-num', '', row), `line-${index}-${short}`); input.type = 'text'; input.inputMode = 'decimal'; input.value = line[key]; input.setAttribute('aria-label', `${label} ${index + 1}`);
-        if (nameOf(line) && !DECIMAL.test(line[key])) input.setAttribute('aria-invalid', 'true');
-        input.addEventListener('input', () => { line[key] = input.value.trim(); if (DECIMAL.test(line[key])) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true'); changed(); });
+      const rule = KINDS[editor.kind];
+      rule.cells.forEach(({ key, short, label, type }) => {
+        const input = keyed(node('input', type ? 'ok-inv-input' : 'ok-inv-num', '', row), `line-${index}-${short}`); input.setAttribute('aria-label', `${label} ${index + 1}`);
+        input.value = line[key] ?? '';
+        if (type) {
+          input.type = type; if (type === 'text') input.maxLength = MAX_LINE_CATEGORY;
+          input.addEventListener(type === 'date' ? 'change' : 'input', () => { line[key] = input.value || (type === 'date' ? null : ''); changed(); });
+        } else {
+          input.type = 'text'; input.inputMode = 'decimal';
+          const valid = () => DECIMAL.test(line[key] ?? '0');
+          if (nameOf(line) && !valid()) input.setAttribute('aria-invalid', 'true');
+          input.addEventListener('input', () => { line[key] = input.value.trim() || (key === 'ordered_quantity' ? null : ''); if (valid()) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true'); changed(); });
+        }
         input.addEventListener('keydown', onKey);
       });
-      const amount = node('span', 'r ok-inv-amount', '', row);
-      live.amounts.push({ amount, line });
+      if (rule.cells.length < 3) {
+        const amount = node('span', 'r ok-inv-amount', '', row);
+        if (rule.amount) live.amounts.push({ amount, line });
+      }
       if (last && !nameOf(line)) node('span', '', '', row);
       else {
         const remove = keyed(node('button', 'ok-inv-x link', '×', row), `line-${index}-remove`); remove.type = 'button'; remove.setAttribute('aria-label', `Remove line ${index + 1}`);
@@ -863,12 +1048,15 @@ window.OfficeKitExtensions.register({
     }
     function paintTotals() {
       const target = live.totals; const editor = state.editor;
+      if (!target) return;
       target.replaceChildren();
       const totals = editor.totals; const currency = editorCurrency();
       const rows = node('dl', 'ok-inv-sums', '', target);
       const add = (label, value, className = '') => { node('dt', className, label, rows); node('dd', className, value, rows); };
       if (!totals) add('Total', '—', 'g');
       else {
+        // Expense reports show a subtotal per category above the total (printed the same way).
+        (totals.categories || []).forEach(row => add(row.category, formatMoney(row.total, currency)));
         add('Subtotal', formatMoney(totals.subtotal, currency));
         if (!ZERO.test(totals.discount)) add(editor.discount.kind === 'percent' ? `Discount ${editor.discount.value}%` : 'Discount', `−${formatMoney(totals.discount, currency)}`);
         totals.taxes.forEach(tax => add(`${tax.label} ${tax.rate}%`, formatMoney(tax.amount, currency)));
@@ -933,39 +1121,63 @@ window.OfficeKitExtensions.register({
     }
     const canPay = record => record.kind === 'invoice' && record.state === 'issued' && !ZERO.test(record.balance);
     function renderIssued() {
-      const record = state.editor; const invoice = record.kind === 'invoice';
+      const record = state.editor; const invoice = record.kind === 'invoice'; const rule = KINDS[record.kind];
+      const open = record.state !== 'void'; const convertible = ['issued', 'accepted'].includes(record.state);
       const bar = head(`${record.number} · ${record.client.name}`, 'documents');
       statusChip(record, bar);
       node('span', 'ok-inv-spacer', '', bar);
       const toggle = name => () => { state.panel = state.panel === name ? '' : name; state.focusKey = `panel:${name}`; };
-      if (invoice && record.state !== 'void') link('Repeat monthly…', toggle('repeat'), bar);
-      if (!invoice && record.state === 'issued') { link('Accept', () => quoteTransition('accept'), bar); link('Decline', () => quoteTransition('decline'), bar); }
-      if (!invoice && ['issued', 'accepted'].includes(record.state)) link('Deposit invoice…', toggle('deposit'), bar);
+      if (invoice && open) link('Repeat monthly…', toggle('repeat'), bar);
+      if (invoice && record.state === 'issued' && !ZERO.test(record.balance)) link('Credit note…', creditNote, bar);
+      if (rule.quote && record.state === 'issued') { link('Accept', () => quoteTransition('accept'), bar); link('Decline', () => quoteTransition('decline'), bar); }
+      if (rule.quote && convertible) { link('Deposit invoice…', toggle('deposit'), bar); link('Proforma invoice', () => convert('proforma'), bar); }
       link('Duplicate', duplicate, bar);
-      if (record.state !== 'void') link('Void…', toggle('void'), bar);
+      if (open) link('Void…', toggle('void'), bar);
       const split = node('div', 'ok-inv-body ok-inv-split', '', screen);
       const form = node('div', 'ok-inv-form', '', split);
       banner(form);
       timeline(form, record);
-      const totals = node('div', 'ok-inv-tiles three', '', form);
-      [['Total', formatMoney(record.totals.total, record.currency), ''], ['Paid', moneyOf(record, 'paid'), ''], ['Balance', moneyOf(record, 'balance'), record.status === 'Overdue' ? 'bad' : '']].forEach(([label, value, tone]) => { const tile = node('div', `ok-inv-tile static${tone ? ` ${tone}` : ''}`, '', totals); node('span', 'k', label, tile); node('span', 'v', value, tile); });
+      if (record.source_number) node('p', 'ok-inv-muted', `${record.kind === 'credit_note' ? 'Credit for' : 'From'} ${record.source_number}${record.draft.reason ? ` · ${record.draft.reason}` : ''}`, form);
+      issuedTiles(form, record);
       if (state.panel) issuedPanel(form, record);
       if (canPay(record)) paymentForm(form, record);
       if (invoice) paymentList(form, record);
       const pane = node('div', 'ok-inv-preview', '', split); pane.dataset.empty = 'Loading the issued PDF…'; live.preview = pane; paintPreview(pane);
-      const actions = footer({ text: invoice ? "Issued invoices can't be edited; void and duplicate to change them." : 'Issued quotes can be accepted, declined or converted.' }, form);
+      const actions = footer({ text: rule.note }, form);
       button('Download PDF', exportPdf, actions);
       button('Email…', emailDocument, actions);
       if (canPay(record)) live.record = button(recordLabel(record), recordPayment, actions, true);
-      if (!invoice && ['issued', 'accepted'].includes(record.state)) button('Convert to invoice', () => convertQuote('full'), actions, true);
+      if (rule.quote && convertible) button('Convert to invoice', () => convert('full'), actions, true);
+      if (record.kind === 'proforma' && record.state === 'issued') button('Convert to invoice', () => convert('invoice'), actions, true);
+      if (record.kind === 'purchase_order' && record.state === 'issued') button('Create packing slip', () => convert('packing_slip'), actions, true);
+    }
+    function issuedTiles(parent, record) {
+      const rule = KINDS[record.kind];
+      if (!rule.prices) return;
+      const tiles = [['Total', formatMoney(record.totals.total, record.currency), '']];
+      // Invoices and quotes keep Paid and Balance; an invoice with a credit note adds Credited.
+      if (record.kind === 'invoice' || rule.quote) {
+        if (!ZERO.test(record.credited)) tiles.push(['Credited', moneyOf(record, 'credited'), '']);
+        tiles.push(['Paid', moneyOf(record, 'paid'), ''], ['Balance', moneyOf(record, 'balance'), record.status === 'Overdue' ? 'bad' : '']);
+      }
+      const box = node('div', `ok-inv-tiles${tiles.length === 3 ? ' three' : ''}`, '', parent);
+      tiles.forEach(([label, value, tone]) => { const tile = node('div', `ok-inv-tile static${tone ? ` ${tone}` : ''}`, '', box); node('span', 'k', label, tile); node('span', 'v', value, tile); });
+    }
+    function creditNote() {
+      const record = state.editor; const draft = record.draft;
+      newDocument('credit_note', { client_id: draft.client_id, source_document_id: record.id, lines: copy(draft.lines), currency_id: draft.currency_id, tax_profile_id: draft.tax_profile_id, template_id: draft.template_id });
+      state.focusKey = 'field:Reason (printed)';
+      state.message = `Credit note for ${record.number}. Up to ${moneyOf(record, 'balance')} can be credited.`;
     }
     function recordLabel(record) { return DECIMAL.test(payment.amount) ? `Record ${formatMoney(payment.amount, record.currency)}` : 'Record payment'; }
     function timeline(parent, record) {
       const line = node('ol', 'ok-inv-timeline', '', parent); line.setAttribute('aria-label', 'Progress');
-      const invoice = record.kind === 'invoice';
+      const rule = KINDS[record.kind];
       const steps = [[`Issued ${shortDate(record.draft.issue_date, today())}`, 'done']];
-      if (invoice) steps.push([`Due ${shortDate(record.draft.due_date, today())}`, record.status === 'Overdue' ? 'late' : 'todo'], [record.status === 'Void' ? 'Void' : 'Paid', record.status === 'Paid' ? 'done' : 'todo']);
-      else steps.push([`Valid to ${shortDate(record.draft.valid_until, today())}`, 'todo'], [record.status === 'Issued' ? 'Accepted' : record.status, record.state === 'issued' ? 'todo' : 'done']);
+      if (record.kind === 'invoice') steps.push([`Due ${shortDate(record.draft.due_date, today())}`, record.status === 'Overdue' ? 'late' : 'todo'], [record.status === 'Void' ? 'Void' : 'Paid', ['Paid', 'Credited'].includes(record.status) ? 'done' : 'todo']);
+      else if (rule.quote) steps.push([`Valid to ${shortDate(record.draft.valid_until, today())}`, 'todo'], [record.status === 'Issued' ? 'Accepted' : record.status, record.state === 'issued' ? 'todo' : 'done']);
+      else if (rule.dateLabel) steps.push([`${rule.dateLabel} ${shortDate(record.draft[rule.date], today())}`, 'todo']);
+      if (!rule.quote && record.kind !== 'invoice' && record.state === 'void') steps.push(['Void', 'done']);
       steps.forEach(([text, tone]) => node('li', tone, text, line));
     }
     function paymentForm(parent, record) {
@@ -989,6 +1201,9 @@ window.OfficeKitExtensions.register({
         node('span', 'r', formatMoney(item.amount, record.currency), row);
         node('span', 'ok-inv-muted', item.reversal_of ? `Correction · ${item.reason}` : [item.method, item.reference].filter(Boolean).join(' · '), row);
         if (item.reversal_of || corrected.has(item.id)) { node('span', 'ok-inv-muted', item.reversal_of ? '' : 'Reversed', row); return; }
+        // One receipt per payment: the row opens it once made.
+        const receipt = state.documents.find(doc => doc.kind === 'receipt' && doc.source_payment_id === item.id && doc.state !== 'void');
+        link(receipt ? `Receipt ${receipt.number}` : 'Receipt', () => (receipt ? openDocument(receipt) : convert('receipt', { payment_id: item.id })), row).setAttribute('aria-label', `Receipt for payment of ${formatMoney(item.amount, record.currency)}`);
         link('Correct…', () => { state.panel = `correct:${item.id}`; panelInput.reason = ''; state.focusKey = 'field:Why is it wrong?'; }, row).setAttribute('aria-label', `Correct payment of ${formatMoney(item.amount, record.currency)}`);
         if (state.panel === `correct:${item.id}`) {
           const fix = node('div', 'ok-inv-panel', '', list);
@@ -1013,11 +1228,11 @@ window.OfficeKitExtensions.register({
         node('h2', '', `Void ${record.number}`, box);
         node('p', 'ok-inv-muted', 'The number stays used and the PDF is kept. Duplicate it to send a corrected copy.', box);
         field(box, 'Reason (optional)', panelInput, 'reason', { maxLength: 1000 });
-        link(`Void ${record.kind === 'invoice' ? 'invoice' : 'quote'}`, voidDocument, box);
+        link(`Void ${KINDS[record.kind].quote ? 'quote' : KINDS[record.kind].label.toLowerCase()}`, voidDocument, box);
       } else {
         node('h2', '', 'Deposit invoice', box);
         field(box, 'Deposit amount', panelInput, 'amount', { errorKey: 'deposit' });
-        link('Create deposit invoice', () => convertQuote('deposit'), box);
+        link('Create deposit invoice', () => convert('deposit'), box);
       }
       link('Cancel', () => { state.panel = ''; }, box);
     }
@@ -1044,18 +1259,20 @@ window.OfficeKitExtensions.register({
     }
     async function voidDocument() { await afterChange(await mutate(`documents/${state.editor.id}/transitions`, { action: 'void', reason: panelInput.reason.trim() })); state.message = `${state.editor.number} voided.`; }
     async function quoteTransition(action) { await afterChange(await mutate(`documents/${state.editor.id}/transitions`, { action })); }
-    async function convertQuote(kind) {
+    // Quote → invoice, deposit or proforma; proforma → invoice; payment → receipt; purchase order → packing slip.
+    async function convert(kind, extra = {}) {
       const record = state.editor;
       if (kind === 'deposit' && (!DECIMAL.test(panelInput.amount) || ZERO.test(panelInput.amount))) { state.fieldErrors.deposit = 'Enter the deposit amount, like 500.00.'; state.focusKey = 'field:Deposit amount'; return; }
-      if (record.state === 'issued') await mutate(`documents/${record.id}/transitions`, { action: 'accept' });
-      const result = await mutate('document-conversions', { source_quote_id: record.id, kind, amount: kind === 'deposit' ? panelInput.amount : null, idempotency_key: uuid() });
+      if (KINDS[record.kind].quote && record.state === 'issued') await mutate(`documents/${record.id}/transitions`, { action: 'accept' });
+      const result = await mutate('document-conversions', { source_document_id: record.id, kind, amount: kind === 'deposit' ? panelInput.amount : null, payment_id: extra.payment_id || null, idempotency_key: uuid() });
       await refresh();
       await openDocument(result.documents[0]);
-      state.message = kind === 'deposit' ? 'Deposit invoice drafted from the quote.' : 'Invoice drafted from the quote.';
+      state.message = kind === 'receipt' ? `Receipt ${result.documents[0].number} for the payment.` : CONVERTED[kind];
     }
     function duplicate() {
       const record = state.editor; const draft = record.draft;
-      newDocument(record.kind === 'invoice' ? 'invoice' : 'quote', { client_id: draft.client_id, lines: copy(draft.lines), discount: copy(draft.discount), notes: draft.notes, terms: draft.terms, currency_id: draft.currency_id, tax_profile_id: draft.tax_profile_id, template_id: draft.template_id });
+      const kindCopy = Object.fromEntries(COPIED_KIND_FIELDS.map(key => [key, draft[key]]));
+      newDocument(record.kind, { ...kindCopy, client_id: draft.client_id, lines: copy(draft.lines), discount: copy(draft.discount), notes: draft.notes, terms: draft.terms, currency_id: draft.currency_id, tax_profile_id: draft.tax_profile_id, template_id: draft.template_id });
       state.message = `Copy of ${record.number}. It saves as a new draft.`;
     }
     async function emailDocument() {
@@ -1073,7 +1290,7 @@ window.OfficeKitExtensions.register({
       homeHead();
       const body = node('div', 'ok-inv-body ok-inv-master', '', screen);
       const side = node('div', 'ok-inv-list', '', body);
-      const search = keyed(node('input', 'ok-inv-find', '', side), 'catalogue-search'); search.type = 'search'; search.value = state.catalogueSearch; search.placeholder = clients ? 'Find a client' : 'Find an item'; search.setAttribute('aria-label', clients ? 'Find a client' : 'Find an item');
+      const search = keyed(node('input', 'ok-inv-find', '', side), 'catalogue-search'); search.type = 'search'; search.value = state.catalogueSearch; search.placeholder = clients ? 'Find a contact' : 'Find an item'; search.setAttribute('aria-label', clients ? 'Find a contact' : 'Find an item');
       const list = node('div', 'ok-inv-list-rows', '', side);
       live.list = list;
       search.addEventListener('input', () => { state.catalogueSearch = search.value; catalogueList(list, type); });
@@ -1081,7 +1298,7 @@ window.OfficeKitExtensions.register({
       const detail = node('div', 'ok-inv-detail ok-inv-pad', '', body);
       banner(detail);
       const record = state.record;
-      if (!record) { node('p', 'ok-inv-empty', clients ? 'Choose a client, or add one.' : 'Choose an item, or add one. Saved items fill invoice lines as you type.', detail); return; }
+      if (!record) { node('p', 'ok-inv-empty', clients ? 'Choose a contact, or add one.' : 'Choose an item, or add one. Saved items fill invoice lines as you type.', detail); return; }
       if (clients) clientDetail(detail, record); else itemDetail(detail, record);
       live.actions = footer(state.saveState || { text: 'Changes save as you type' }, detail);
       catalogueAction();
@@ -1090,9 +1307,11 @@ window.OfficeKitExtensions.register({
     function catalogueAction() {
       const record = state.record; const clients = state.view === 'clients';
       if (!record.id) return;
-      const label = clients ? `New invoice for ${record.name}` : 'New invoice with this item';
+      // A supplier-only contact starts a purchase order instead of an invoice.
+      const kindFor = contact => (rolesOf(contact).includes('client') ? 'invoice' : 'purchase_order');
+      const label = clients ? `New ${KINDS[kindFor(record)].label.toLowerCase()} for ${record.name}` : 'New invoice with this item';
       if (live.newInvoice) { live.newInvoice.textContent = label; return; }
-      live.newInvoice = button(label, () => (clients ? newDocument('invoice', { client_id: record.id }) : newDocument('invoice', { lines: [itemLine(record)] })), live.actions, true);
+      live.newInvoice = button(label, () => (clients ? newDocument(kindFor(state.record), { client_id: record.id }) : newDocument('invoice', { lines: [itemLine(record)] })), live.actions, true);
     }
     function itemLine(item) { return { ...blankLine(), item_id: item.id, description: item.description || item.private_name, quantity: item.quantity, rate: item.rate, unit: item.unit, tax_exempt: item.tax_exempt }; }
     function catalogueList(list, type) {
@@ -1104,13 +1323,13 @@ window.OfficeKitExtensions.register({
         if (state.selection === item.id) row.setAttribute('aria-current', 'true');
         node('span', '', clients ? item.name : item.private_name, row);
         const due = clients ? outstandingFor(item.id) : null;
-        node('small', 'ok-inv-muted', clients ? (due && !ZERO.test(due) ? `${formatMoney(due, currency)} due` : '') : `${item.unit ? `${item.unit} · ` : ''}${formatMoney(item.rate, currency)}`, row);
+        node('small', 'ok-inv-muted', clients ? (due && !ZERO.test(due) ? `${formatMoney(due, currency)} due` : rolesOf(item).includes('client') ? '' : 'Supplier') : `${item.unit ? `${item.unit} · ` : ''}${formatMoney(item.rate, currency)}`, row);
         row.addEventListener('click', () => run(async () => { await recordSaver.flush(); state.selection = item.id; state.record = copy(item); state.saveState = null; state.panel = ''; }));
       });
-      link(clients ? '+ New client' : '+ New item', async () => {
+      link(clients ? '+ New contact' : '+ New item', async () => {
         await recordSaver.flush();
         state.selection = 'new'; state.panel = ''; state.saveState = { text: 'Add a name to save.' };
-        state.record = clients ? { business_id: state.businessId, name: '', address: '', email: '', contact: '', customer_reference: '', terms_days: 14, tax_profile_id: null, archived: false } : { business_id: state.businessId, private_name: '', description: '', unit: '', quantity: '1', rate: '0', tax_exempt: false, archived: false };
+        state.record = clients ? { business_id: state.businessId, name: '', address: '', email: '', contact: '', customer_reference: '', terms_days: 14, tax_profile_id: null, archived: false, roles: ['client'] } : { business_id: state.businessId, private_name: '', description: '', unit: '', quantity: '1', rate: '0', tax_exempt: false, archived: false };
         state.focusKey = clients ? 'field:Name' : 'field:Name (only you see this)';
       }, list, 'ok-text-link ok-inv-add');
     }
@@ -1120,6 +1339,9 @@ window.OfficeKitExtensions.register({
       field(grid, 'Name', record, 'name', { maxLength: 160, onChange: recordChanged });
       field(grid, 'Email for invoices', record, 'email', { type: 'email', maxLength: 512, onChange: recordChanged });
       field(parent, 'Address', record, 'address', { multiline: true, maxLength: 4000, onChange: recordChanged });
+      // Each contact is a client, a supplier or both (purchase orders go to suppliers).
+      const role = { value: rolesOf(record).length === 2 ? 'both' : rolesOf(record)[0] };
+      field(parent, 'Role', role, 'value', { choices: ROLE_CHOICES, onChange: () => { record.roles = role.value === 'both' ? ['client', 'supplier'] : [role.value]; recordChanged(); } });
       const profile = business(); const tax = profile.tax_profiles.find(item => item.id === record.tax_profile_id);
       const line = node('p', 'ok-inv-muted', `Payment terms ${record.terms_days} days · ${tax ? tax.name : 'tax as profile'} · `, parent);
       link(state.panel === 'more' ? 'Fewer details' : 'More details', () => { state.panel = state.panel === 'more' ? '' : 'more'; }, line);
@@ -1133,7 +1355,7 @@ window.OfficeKitExtensions.register({
       if (!record.id) return;
       const due = outstandingFor(record.id);
       const currency = profile.currencies.find(item => item.id === profile.default_currency_id);
-      node('h2', 'ok-inv-subhead', `Invoices${due && !ZERO.test(due) ? ` · ${formatMoney(due, currency)} outstanding` : ''}`, parent);
+      node('h2', 'ok-inv-subhead', `Documents${due && !ZERO.test(due) ? ` · ${formatMoney(due, currency)} outstanding` : ''}`, parent);
       relatedDocuments(parent, state.documents.filter(item => item.draft.client_id === record.id));
     }
     function itemDetail(parent, record) {
@@ -1372,6 +1594,11 @@ window.OfficeKitExtensions.register({
         });
       });
       field(form, 'Footer', template, 'footer', { maxLength: 8000, placeholder: 'Thank you for your business.', onChange: settingsChanged });
+      // Amount in words prints after the totals; off by default, English only.
+      // A design saved before this setting existed reads as off.
+      const words = template.amount_in_words ||= { enabled: false, wording: 'currency' };
+      const choice = { value: words.enabled ? words.wording : 'off' };
+      field(form, 'Amount in words', choice, 'value', { choices: WORDINGS, onChange: () => { words.enabled = choice.value !== 'off'; if (words.enabled) words.wording = choice.value; settingsChanged(); } });
       const saved = node('p', 'ok-inv-muted', `Saved designs: ${record.templates.map(item => `${item.name}${item.id === record.default_template_id ? ' (default)' : ''}`).join(', ')} · `, form);
       link('Save as a new design', () => {
         const next = { ...copy(template), id: uuid(), name: `${template.layout} ${record.templates.length + 1}` };
@@ -1436,6 +1663,15 @@ window.OfficeKitExtensions.register({
       field(grid, 'Next number', numbering, 'next_counter', { type: 'number', number: true, onChange: changedNumbering });
       field(grid, 'Digits', numbering, 'padding', { type: 'number', number: true, onChange: changedNumbering });
       field(grid, 'Start again', numbering, 'reset', { choices: [['never', 'Never'], ['yearly', 'Every year']], onChange: changedNumbering });
+      // The other document types share the counter; their prefixes are optional and default as shown.
+      const more = state.expanded === 'prefixes';
+      link(more ? 'Fewer prefixes' : 'Prefixes for other document types', () => { state.expanded = more ? '' : 'prefixes'; }, form);
+      if (!more) return;
+      const others = node('div', 'ok-inv-grid', '', form);
+      PREFIXES.slice(2).forEach(([key, label]) => {
+        numbering[key] = numbering[key] || DEFAULT_PREFIXES[key];
+        field(others, label, numbering, key, { maxLength: 40, onChange: changedNumbering });
+      });
     }
     function paymentsSection(form, record) {
       node('h2', '', 'Payment details', form);
@@ -1556,14 +1792,19 @@ window.OfficeKitExtensions.register({
       const saved = await mutate('businesses', record);
       state.businessId = saved.id; state.wizard = null; state.view = 'documents'; state.settings = null;
       await refresh();
-      state.message = 'Business profile saved. Create your first invoice with New invoice.';
+      state.message = 'Business profile saved. Create your first invoice with New document.';
     }
 
     const VIEWS = { documents: renderDocuments, clients: renderCatalogue, items: renderCatalogue, recurring: renderRecurring, reports: renderReports, settings: renderSettings, editor: renderEditor, issued: renderIssued };
-    return Object.freeze({ state, fields, focusables, screen, open, render, run, request, refresh, chooseFolder, reconnect, navigate, newDocument, openDocument, draftPayload, persistDraft, restoreDraft, flushAll, payment, panelInput, loadReport });
+    return Object.freeze({ state, fields, focusables, screen, open, render, run, request, refresh, chooseFolder, reconnect, navigate, newDocument, openDocument, draftPayload, persistDraft, restoreDraft, flushAll, payment, panelInput, loadReport, applyPreset });
   }
 
   let instance;
+  // The shell sends a launcher preset right after opening the view; only presets of this slice are ours.
+  window.addEventListener?.('officekit:tool-preset', event => {
+    const { slice, preset } = event.detail || {};
+    if (instance && slice === 'invoices') void instance.applyPreset(preset);
+  });
   function open(view) {
     if (!instance) {
       const native = window.__TAURI__?.core?.invoke;

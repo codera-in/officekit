@@ -30,6 +30,8 @@ pub struct CatalogueTool {
     pub max: usize,
     pub max_file_bytes: Option<u64>,
     pub max_total_bytes: Option<u64>,
+    /// Listed before the other file-type tools that fit the same files (the catalogue's "lead").
+    pub lead: bool,
 }
 
 impl CatalogueTool {
@@ -56,6 +58,8 @@ struct CatalogueGroup {
     min: usize,
     max: usize,
     extensions: Vec<String>,
+    #[serde(default)]
+    lead: bool,
     tools: Vec<(String, String, String)>,
 }
 
@@ -91,6 +95,7 @@ fn parse_catalogue(source: &str) -> Result<Vec<CatalogueTool>, String> {
                     max: group.max,
                     max_file_bytes: upload.then_some(UPLOAD_LIMIT_BYTES),
                     max_total_bytes: upload.then_some(UPLOAD_LIMIT_BYTES),
+                    lead: group.lead,
                 })
         })
         .collect())
@@ -139,6 +144,7 @@ pub fn media_tools(capabilities: &Value) -> Vec<CatalogueTool> {
                 max: 30,
                 max_file_bytes: limit,
                 max_total_bytes: limit,
+                lead: false,
             });
             if tools.len() >= MAX_MEDIA_ROWS {
                 return tools;
@@ -244,12 +250,14 @@ pub fn drop_choices(files: &[DroppedFile], tools: &[CatalogueTool]) -> Vec<DropC
         (
             a.unmet.is_some(),
             a.tool.takes_any_file(),
+            !a.tool.lead,
             &a.tool.group,
             &a.tool.label,
         )
             .cmp(&(
                 b.unmet.is_some(),
                 b.tool.takes_any_file(),
+                !b.tool.lead,
                 &b.tool.group,
                 &b.tool.label,
             ))
@@ -349,8 +357,8 @@ mod tests {
     fn the_shared_catalogue_parses_with_every_tool_the_window_lists() {
         let tools = parse_catalogue(CATALOGUE_SOURCE)
             .expect("assets/file-intake-catalogue.js stays strict JSON");
-        assert_eq!(tools.len(), 32, "the window lists 32 built-in tools");
-        assert_eq!(catalogue().len(), 32);
+        assert_eq!(tools.len(), 40, "the window lists 40 built-in tools");
+        assert_eq!(catalogue().len(), 40);
         let merge = tools.iter().find(|tool| tool.key == "pdf_merge").unwrap();
         assert_eq!(
             (merge.min, merge.max, merge.max_file_bytes),

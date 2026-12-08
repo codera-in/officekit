@@ -86,27 +86,28 @@ def _unavailable_update_status(current_version: str = APP_CURRENT_VERSION) -> Di
         "download_size": None,
     }
 
+# A record with "search_only": True is found by search but not listed when browsing (index.html officekitBrowsableTools).
 TOOL_REGISTRY = [
     {"id": "bank_statement", "name": "Bank Statement Extractor", "category": "Finance & Documents", "tab": "statement", "desc": "Convert supported bank PDF & image statements into CSV or Excel spreadsheets (XLS/XLSX) with balance checks", "icon": "fa-file-invoice-dollar"},
     {"id": "pdf_unlock", "name": "PDF Password Remover", "category": "PDF & Documents", "tab": "unlocker", "desc": "Remove passwords and decrypt locked bank statements", "icon": "fa-lock-open"},
-    {"id": "pdf_protect", "name": "PDF AES-256 Protector", "category": "PDF & Documents", "tab": "unlocker", "desc": "Encrypt confidential documents with offline AES-256 password", "icon": "fa-shield-halved"},
+    {"id": "pdf_protect", "name": "PDF AES-256 Protector", "category": "PDF & Documents", "tab": "unlocker", "desc": "Encrypt documents with an offline AES-256 password, or restrict printing, copying and editing", "icon": "fa-shield-halved"},
     {"id": "pdf_merge", "name": "Merge PDFs", "category": "PDF & Documents", "tab": "statement", "desc": "Combine 2–20 selected PDFs in input order into a new PDF", "icon": "fa-object-group"},
-    {"id": "pdf_split", "name": "Extract PDF Pages", "category": "PDF & Documents", "tab": "statement", "desc": "Extract selected pages and ranges in requested order into one PDF", "icon": "fa-scissors"},
+    {"id": "pdf_split", "name": "Extract PDF Pages", "category": "PDF & Documents", "tab": "statement", "desc": "Extract selected pages and ranges, or only odd or even pages, in requested order into one PDF", "icon": "fa-scissors"},
     {"id": "pdf_compress", "name": "Compress PDF", "category": "PDF & Documents", "tab": "statement", "desc": "Lossless stream recompression; output may be larger, so compare actual sizes", "icon": "fa-file-zipper"},
     {"id": "pdf_metadata_strip", "name": "Remove PDF Metadata", "category": "Privacy & Security", "tab": "statement", "desc": "Remove document-info and root XMP metadata; embedded identifiers may remain", "icon": "fa-user-secret"},
     {"id": "pdf_to_images", "name": "PDF Pages to PNG / JPEG", "category": "PDF & Documents", "tab": "statement", "desc": "Render every PDF page to ordered PNG or JPEG images in a DPI-controlled ZIP", "icon": "fa-images"},
-    {"id": "pdf_delete_pages", "name": "Delete PDF Pages", "category": "PDF & Documents", "tab": "pdf", "desc": "Select page thumbnails to remove from a new PDF; preview first and keep at least one page", "icon": "fa-trash-can"},
-    {"id": "pdf_reorder_pages", "name": "Reorder PDF Pages", "category": "PDF & Documents", "tab": "pdf", "desc": "Reorder mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview", "icon": "fa-arrow-up-wide-short"},
+    {"id": "pdf_delete_pages", "name": "Delete PDF Pages", "category": "PDF & Documents", "tab": "pdf", "desc": "Select page thumbnails or find blank pages to remove from a new PDF; preview first and keep at least one page", "icon": "fa-trash-can"},
+    {"id": "pdf_reorder_pages", "name": "Reorder PDF Pages", "category": "PDF & Documents", "tab": "pdf", "desc": "Reorder or reverse mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview", "icon": "fa-arrow-up-wide-short"},
     {"id": "pdf_editor", "name": "Edit, Annotate & Sign PDF", "category": "PDF & Documents", "tab": "pdf-editor", "desc": "Edit supported text and images, review scanned text with local OCR, annotate and sign with a certificate file or compatible USB DSC token", "icon": "fa-file-signature"},
     {"id": "pdf_table_extractor", "name": "Extract PDF Tables", "category": "PDF & Documents", "tab": "pdf", "desc": "Preview selectable text tables in a PDF and export one table to CSV or Excel (legacy XLS/XLSX) without guessing cell types", "icon": "fa-table"},
     {"id": "pdf_text_extract", "name": "Extract PDF Text", "category": "PDF & Documents", "tab": "pdf", "desc": "Extract selectable PDF page text as plain text or Markdown; scanned image pages are reported without OCR", "icon": "fa-file-lines"},
-    {"id": "image_converter", "name": "Universal Image Converter", "category": "Images", "tab": "converter", "desc": "Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF", "icon": "fa-image"},
+    {"id": "image_converter", "search_only": True, "name": "Universal Image Converter", "category": "Images", "tab": "converter", "desc": "Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF", "icon": "fa-image"},
     {"id": "media_toolkit", "name": "Media Toolkit", "category": "Video & audio", "tab": "converter", "desc": "Convert and compress video and audio, and prepare PDF and Office files, with a shared batch workflow; image work is in Resize, convert & compress", "icon": "fa-photo-film"},
-    {"id": "image_resize", "name": "Resize Images", "category": "Images", "tab": "converter", "desc": "Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling", "icon": "fa-expand"},
+    {"id": "image_resize", "search_only": True, "name": "Resize Images", "category": "Images", "tab": "converter", "desc": "Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling", "icon": "fa-expand"},
     {"id": "image_exif_strip", "name": "Strip EXIF & GPS Metadata", "category": "Privacy & Security", "tab": "converter", "desc": "Wipe camera, GPS coordinates, and device data from photos", "icon": "fa-location-dot"},
     {"id": "pii_redaction", "name": "Find & Mask Personal Information", "category": "Privacy & Security", "tab": "pii", "desc": "Review likely names, email addresses, phone numbers, IDs and other sensitive values in one local file, then create a separate masked copy", "icon": "fa-file-shield"},
     {"id": "screenshot_editor", "name": "Image editor", "category": "Images", "tab": "screenshot", "desc": "Paste or choose a screenshot or any image, crop it, blur sensitive details, add opaque masks, undo edits and export a metadata-free image", "icon": "fa-crop-simple"},
-    {"id": "data_converter", "name": "Spreadsheet & Data Converter", "category": "Developer & network", "tab": "converter", "desc": "Convert CSV/TXT, TSV, Excel, JSON and YAML; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL", "icon": "fa-table"},
+    {"id": "data_converter", "name": "Spreadsheet & Data Converter", "category": "Developer & network", "tab": "converter", "desc": "Convert CSV/TXT, TSV, Excel, JSON and YAML; clean, profile, validate and chart a table; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL", "icon": "fa-table"},
     {"id": "voice_transcription", "name": "Voice Transcription", "category": "Audio & Dictation", "tab": "dictate", "desc": "Transcribe live speech or local audio files on this Mac, with optional English translation", "icon": "fa-microphone-lines"},
     {"id": "meeting_notes", "name": "Meeting Notes", "category": "Audio & Dictation", "tab": "dictate", "desc": "Record or transcribe local audio, then review formatted meeting notes", "icon": "fa-clipboard-list"},
     {"id": "speech_coach", "name": "Speech Coach", "category": "Audio & Dictation", "tab": "dictate", "desc": "Live pace and filler-word cues while you speak, with progress from sessions kept on this Mac", "icon": "fa-gauge-high"},
@@ -126,29 +127,29 @@ TOOL_REGISTRY = [
     {"id": "storage_analyzer", "name": "Storage analyser & cleaner", "category": "Storage & Cleanup", "tab": "converter", "desc": "Analyse local disks, caches and old downloads; review individual cleanup items", "icon": "fa-hard-drive"},
     {"id": "file_split_join", "name": "Split & join", "category": "File Utilities", "tab": "workspace", "desc": "Break a big file into parts sized for a USB drive or email, then join the parts back and verify them with SHA-256 checksums", "icon": "fa-scissors"},
     {"id": "folder_compare", "name": "Compare", "category": "File Utilities", "tab": "workspace", "desc": "Two texts, JSON documents, files, folders or images: what differs, with JSON compared by structure", "icon": "fa-code-compare", "also_in": ["Developer & network"]},
-    {"id": "file_hash", "name": "File Checksum Generator", "category": "File Utilities", "tab": "workspace", "desc": "Calculate SHA-256 or SHA-512 checksums for selected local file copies", "icon": "fa-fingerprint"},
-    {"id": "file_type", "name": "File Type Detector", "category": "File Utilities", "tab": "workspace", "desc": "Detect actual file types from content signatures and compare them with filename extensions", "icon": "fa-file-circle-question"},
+    {"id": "file_hash", "search_only": True, "name": "File Checksum Generator", "category": "File Utilities", "tab": "workspace", "desc": "Calculate SHA-256 or SHA-512 checksums for selected local file copies", "icon": "fa-fingerprint"},
+    {"id": "file_type", "search_only": True, "name": "File Type Detector", "category": "File Utilities", "tab": "workspace", "desc": "Detect actual file types from content signatures and compare them with filename extensions", "icon": "fa-file-circle-question"},
     {"id": "archive_manager", "name": "ZIP & archives", "category": "File Utilities", "tab": "workspace", "desc": "Make a ZIP, or look inside an archive and extract it into a new folder", "icon": "fa-file-zipper"},
-    {"id": "image_compress", "name": "Compress Images", "category": "Images", "tab": "converter", "desc": "Reduce photo and image file size with an adjustable quality setting; originals stay unchanged", "icon": "fa-compress"},
-    {"id": "devtools_format", "name": "JSON & YAML Formatter", "category": "Developer & network", "tab": "converter", "desc": "Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away", "icon": "fa-code"},
-    {"id": "url_codec", "name": "URL Encoder & Decoder", "category": "Developer & network", "tab": "converter", "desc": "Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained", "icon": "fa-link"},
-    {"id": "jwt_inspector", "name": "Offline JWT Inspector", "category": "Developer & network", "tab": "converter", "desc": "Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked", "icon": "fa-key"},
-    {"id": "crypto_hashes", "name": "Cryptographic Hash Generator", "category": "Privacy & Security", "tab": "converter", "desc": "Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC", "icon": "fa-fingerprint"},
+    {"id": "image_compress", "search_only": True, "name": "Compress Images", "category": "Images", "tab": "converter", "desc": "Reduce photo and image file size with an adjustable quality setting; originals stay unchanged", "icon": "fa-compress"},
+    {"id": "devtools_format", "search_only": True, "name": "JSON & YAML Formatter", "category": "Developer & network", "tab": "converter", "desc": "Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away", "icon": "fa-code"},
+    {"id": "url_codec", "search_only": True, "name": "URL Encoder & Decoder", "category": "Developer & network", "tab": "converter", "desc": "Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained", "icon": "fa-link"},
+    {"id": "jwt_inspector", "search_only": True, "name": "Offline JWT Inspector", "category": "Developer & network", "tab": "converter", "desc": "Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked", "icon": "fa-key"},
+    {"id": "crypto_hashes", "search_only": True, "name": "Cryptographic Hash Generator", "category": "Privacy & Security", "tab": "converter", "desc": "Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC", "icon": "fa-fingerprint"},
     {"id": "password_generator", "name": "Password & Passphrase Generator", "category": "Privacy & Security", "tab": "password", "desc": "Generate cryptographically random passwords and memorable passphrases; copy explicitly and keep secrets out of saved history", "icon": "fa-key"},
     {"id": "similar_images", "name": "Find similar photos", "category": "Storage & Cleanup", "tab": "workspace", "desc": "Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you", "icon": "fa-clone"},
     {"id": "color_converter", "name": "Color Converter", "category": "Unit Converters", "tab": "color", "desc": "Paste any HEX, RGB, HSL or HSV color and see every format at once, pick a color from the screen and check WCAG contrast", "icon": "fa-palette"},
-    {"id": "network_dns", "name": "DNS Lookup", "category": "Developer & network", "tab": "network", "desc": "Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose", "icon": "fa-magnifying-glass-location"},
-    {"id": "network_ping", "name": "Ping Diagnostics", "category": "Developer & network", "tab": "network", "desc": "Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records", "icon": "fa-satellite-dish"},
-    {"id": "network_interfaces", "name": "Network Interfaces", "category": "Developer & network", "tab": "network", "desc": "Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent", "icon": "fa-ethernet"},
+    {"id": "network_dns", "search_only": True, "name": "DNS Lookup", "category": "Developer & network", "tab": "network", "desc": "Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose", "icon": "fa-magnifying-glass-location"},
+    {"id": "network_ping", "search_only": True, "name": "Ping Diagnostics", "category": "Developer & network", "tab": "network", "desc": "Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records", "icon": "fa-satellite-dish"},
+    {"id": "network_interfaces", "search_only": True, "name": "Network Interfaces", "category": "Developer & network", "tab": "network", "desc": "Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent", "icon": "fa-ethernet"},
     {"id": "system_info", "name": "System Information", "category": "System", "tab": "system", "desc": "See this Mac's model, chip, memory, storage, macOS and uptime on the System overview; no serial number or user name", "icon": "fa-circle-info"},
     {"id": "system_resources", "name": "CPU & Memory Overview", "category": "System", "tab": "system", "desc": "Live CPU, memory, disk and battery with what's using your Mac, on the System overview", "icon": "fa-gauge-high"},
     {"id": "clipboard_manager", "name": "Clipboard & Snippets Studio", "category": "Developer & network", "tab": "clipboard", "desc": "Clipboard history with search, instant 1–9 paste, dynamic Espanso-style snippet expansion, and CopyQ transformations", "icon": "fa-clipboard-check"},
     {"id": "global_launcher", "name": "Global Launcher", "category": "Developer & network", "tab": "global-launcher", "desc": "Find apps, OfficeKit tools and snippets from any app with one shortcut; choose what it lists and which quick results it computes", "icon": "fa-magnifying-glass"},
-    {"id": "ergonomics_break", "name": "Break & Stretch Reminders", "category": "Ergonomics", "tab": "ergonomics", "desc": "Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours", "icon": "fa-person-walking"},
-    {"id": "ergonomics_eyes", "name": "Eye Rest Reminders", "category": "Ergonomics", "tab": "ergonomics", "desc": "Configurable look-away intervals and eye-rest durations with an animated desktop companion", "icon": "fa-eye"},
-    {"id": "ergonomics_water", "name": "Water Reminders", "category": "Ergonomics", "tab": "ergonomics", "desc": "Choose your water reminder interval and snooze with a funny bottle-opening companion", "icon": "fa-glass-water"},
-    {"id": "ergonomics_posture", "name": "AirPods Head-Angle Nudges", "category": "Ergonomics", "tab": "ergonomics", "desc": "Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown", "icon": "fa-headphones"},
-    {"id": "meeting_countdown", "name": "Meeting Countdown", "category": "Ergonomics", "tab": "ergonomics", "desc": "Local macOS calendars with a 30-minute countdown and animated watch-checking companion", "icon": "fa-calendar"}
+    {"id": "ergonomics_break", "search_only": True, "name": "Break & Stretch Reminders", "category": "Ergonomics", "tab": "ergonomics", "desc": "Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours", "icon": "fa-person-walking"},
+    {"id": "ergonomics_eyes", "search_only": True, "name": "Eye Rest Reminders", "category": "Ergonomics", "tab": "ergonomics", "desc": "Configurable look-away intervals and eye-rest durations with an animated desktop companion", "icon": "fa-eye"},
+    {"id": "ergonomics_water", "search_only": True, "name": "Water Reminders", "category": "Ergonomics", "tab": "ergonomics", "desc": "Choose your water reminder interval and snooze with a funny bottle-opening companion", "icon": "fa-glass-water"},
+    {"id": "ergonomics_posture", "search_only": True, "name": "AirPods Head-Angle Nudges", "category": "Ergonomics", "tab": "ergonomics", "desc": "Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown", "icon": "fa-headphones"},
+    {"id": "meeting_countdown", "search_only": True, "name": "Meeting Countdown", "category": "Ergonomics", "tab": "ergonomics", "desc": "Local macOS calendars with a 30-minute countdown and animated watch-checking companion", "icon": "fa-calendar"}
 ]
 
 TOOL_SEARCH_KEYWORDS = {
@@ -318,6 +319,8 @@ def _expanded_search_token(token: str) -> frozenset[str]:
 # The shortest word that matches by prefix. The last word of a query is still being typed, so it
 # matches from its first letter; "pdf e" must keep the PDF editor listed (owner report 2026-12-07).
 MIN_SEARCH_PREFIX = 2
+# Extra rank for a query that equals one of a tool's keyword phrases; below the name-phrase bonus (20).
+KEYWORD_PHRASE_BONUS = 15
 MIN_TYPED_WORD_PREFIX = 1
 
 
@@ -698,6 +701,9 @@ class CommsEngine:
             normalized_query = _search_phrase(query)
             if normalized_query and normalized_query in _search_phrase(tool["name"]):
                 score += 20
+            # A query that is exactly one of the tool's keyword phrases ("markdown to pdf") names that tool.
+            elif normalized_query and normalized_query in {_search_phrase(keyword) for keyword in record["keywords"]}:
+                score += KEYWORD_PHRASE_BONUS
             ranked.append((-score, registry_index, record))
 
         ranked.sort(key=lambda result: (result[0], result[1]))

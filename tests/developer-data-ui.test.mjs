@@ -145,8 +145,9 @@ test('UUID options keep v5 at one and count text, case and the nine case styles 
   assert.deepEqual(plain(views.countRows({ graphemes: 1234, words: 2, lines: 1, utf8_bytes: 5, code_points: 5, blank_lines: 0 })), [['Characters', '1,234'], ['Words', '2'], ['Lines', '1'], ['UTF-8 bytes', '5'], ['Code points', '5'], ['Blank lines', '0']]);
 });
 
-test('the strip lists the eight workbench views in order', () => {
-  assert.deepEqual(plain(views.VIEWS.map(view => view.label)), ['JSON & YAML', 'Base64', 'URL', 'JWT', 'Hash', 'Timestamp', 'Text', 'UUID']);
+test('the strip lists the workbench views in order', () => {
+  // Tools batch 1 adds Lines and Find after Text (TB-8).
+  assert.deepEqual(plain(views.VIEWS.map(view => view.label)), ['JSON & YAML', 'Base64', 'URL', 'JWT', 'Hash', 'Timestamp', 'Text', 'Lines', 'Find', 'Markdown', 'UUID']);
 });
 
 test('QR kinds encode what a phone expects', () => {
@@ -199,11 +200,12 @@ test('an SVG code takes the chosen colour and a logo goes in the middle', () => 
 
 test('the catalogue lists four Developer & network tools; Compare is also there; QR code is under Images', () => {
   const tools = loadToolCatalog().tools;
-  const html = read('index.html');
-  const hidden = new Set([...html.match(/const OFFICEKIT_SEARCH_ONLY_TOOL_IDS = new Set\(\[([^\]]+)\]\)/)[1].matchAll(/'([a-z0-9_]+)'/g)].map(match => match[1]));
+  const hidden = new Set(tools.filter(tool => tool.search_only).map(tool => tool.id));
   const inCategory = name => tools.filter(tool => !hidden.has(tool.id) && [tool.category, ...(tool.also_in || [])].includes(name)).map(tool => tool.id).sort();
   // Clipboard and Global Launcher stay listed as Mac features (items 4 and 15), opening in Settings.
-  assert.deepEqual(inCategory('Developer & network'), ['clipboard_manager', 'data_converter', 'developer_utilities', 'folder_compare', 'global_launcher', 'network_diagnostics']);
+  // Tools batch 1 (TB-8) adds the Lines and Find views as browse entries; the folded text tools are search entries.
+  assert.deepEqual(inCategory('Developer & network'), ['clipboard_manager', 'data_converter', 'developer_utilities', 'folder_compare', 'global_launcher', 'markdown_editor', 'network_diagnostics', 'text_find', 'text_lines']);
+  for (const id of ['text_find_replace', 'text_extract_emails', 'text_extract_links', 'text_extract_phones', 'text_slug', 'text_strip_html', 'text_smart_quotes', 'text_placeholder', 'markdown_to_html', 'html_to_markdown', 'markdown_toc']) assert.ok(hidden.has(id), `${id} is a search entry`);
   assert.ok(inCategory('File Utilities').includes('folder_compare'));
   assert.equal(inCategory('Images').length, 5);
   assert.ok(inCategory('Images').includes('qr_generator'));

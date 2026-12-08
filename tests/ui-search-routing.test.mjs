@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { loadToolCatalog, parseSliceDestinations, SLICE_KEYS, sliceAssetPath } from '../scripts/tool-catalog.mjs';
+import { loadToolCatalog, parseDestinationLines, parseSliceDestinations, SLICE_KEYS, sliceAssetPath } from '../scripts/tool-catalog.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
@@ -17,20 +17,21 @@ const searchFetcher = html.match(/async function fetchToolSearchResults\(query =
 const searchPrompt = html.match(/function renderSearchPrompt\(\) \{[\s\S]*?\n        \}/)?.[0];
 const registryToolIds = loadToolCatalog().tools.map(tool => tool.id);
 const destinationRecords = [
-  ...(destinations || '').matchAll(/^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'([^}]*)\},?$/gm),
-  ...sliceSources.flatMap(parseSliceDestinations),
+  ...parseDestinationLines(destinations),
+  ...sliceSources.flatMap(source => parseSliceDestinations(source)),
 ];
 
 function loadSelector() {
   assert.ok(destinations, 'exact stable-ID destination map exists');
   assert.ok(selector, 'search selection handler exists');
-  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], settingsRows: [], invoiceViews: [], closes: 0 };
+  const calls = { tabs: [], calculators: [], focused: [], accepted: null, converterModes: [], developerOperations: [], developerUpdates: 0, pdfTools: [], fileTools: [], audioViews: [], mediaOperations: [], settingsRows: [], invoiceViews: [], presets: [], closes: 0 };
   const context = {
     Object,
     officekitReleaseProfile: { profile: 'development', tool_ids: [] }, // Unit tests exercise routed tools after startup verification.
     officekitReleaseAllowsTool: () => true, // Full development profile; beta is tested separately.
     officekitIsPrivateBeta: () => false,
-    window: { __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, officekitOpenSettings: (category, row) => calls.settingsRows.push([category, row]), OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    window: { dispatchEvent: event => calls.presets.push([event.type, event.detail]), __TAURI__: { core: { invoke: () => {} } }, officekitMediaToolkit: { setOperation: operation => calls.mediaOperations.push(operation) }, officekitOpenSettings: (category, row) => calls.settingsRows.push([category, row]), OfficeKitInvoices: { open: view => calls.invoiceViews.push(view) } },
     OFFICEKIT_TOOL_DESTINATIONS: undefined,
     closeGlobalSearchModal: () => { calls.closes += 1; },
     switchTab: (tab) => calls.tabs.push(tab),
@@ -86,6 +87,69 @@ test('slice destinations open their registered view after switching tab', () => 
   assert.equal(context.selectSearchTool('image_demo'), true);
   assert.deepEqual(calls.tabs, ['image-tools']);
   assert.deepEqual(opened, ['rotate']);
+});
+
+test('a destination preset reaches the host tool after it opens, named by its owning slice', () => {
+  const opened = [];
+  const presets = [];
+  const context = {
+    Object,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    officekitReleaseProfile: { profile: 'development', tool_ids: [] },
+    officekitReleaseAllowsTool: () => true,
+    officekitIsPrivateBeta: () => false,
+    window: { dispatchEvent: event => presets.push([event.type, event.detail]), __TAURI__: { core: { invoke: () => {} } } },
+    closeGlobalSearchModal: () => {},
+    switchTab: () => {},
+    setConverterMode: () => {},
+    document: { getElementById: () => null },
+  };
+  vm.runInNewContext(`${destinations}\n${extensionHook}\n${selector}`, context);
+  context.window.OfficeKitExtensions.register({
+    slice: 'image',
+    destinations: {
+      image_preset_demo: { tab: 'image-tools', sliceView: 'rotate', preset: { angle: 90 } },
+      image_plain_demo: { tab: 'image-tools', sliceView: 'rotate' },
+    },
+    openView: (...args) => opened.push(args),
+  });
+  assert.equal(context.selectSearchTool('image_preset_demo'), true);
+  assert.equal(context.selectSearchTool('image_plain_demo'), true);
+  assert.deepEqual(opened, [['rotate'], ['rotate']], 'the opener receives only its view');
+  assert.equal(presets.length, 1, 'only a destination with a preset dispatches one');
+  assert.equal(presets[0][0], 'officekit:tool-preset');
+  assert.equal(presets[0][1].toolId, 'image_preset_demo');
+  assert.equal(presets[0][1].slice, 'image', 'listeners filter on the owning slice');
+  assert.equal(presets[0][1].preset.angle, 90);
+  assert.ok(Object.isFrozen(presets[0][1].preset), 'hosts cannot change the shared preset');
+});
+
+test('every registered preset names its slice and the screen it opens, so listeners need no id lists', () => {
+  for (const [toolId, slice, screen] of [
+    ['pdf_odd_even_pages', 'pdf_tools', { pdfTool: 'split' }],
+    ['invoice_receipt', 'invoices', {}],
+    ['text_find_replace', 'developer', { converterMode: 'dev_find' }],
+    ['markdown_toc', 'developer', { converterMode: 'dev_markdown' }],
+  ]) {
+    const { context, calls } = loadSelector();
+    assert.equal(context.selectSearchTool(toolId), true, toolId);
+    assert.equal(calls.presets.length, 1, toolId);
+    const detail = calls.presets[0][1];
+    assert.equal(detail.slice, slice, toolId);
+    assert.equal(detail.pdfTool, screen.pdfTool, toolId);
+    assert.equal(detail.converterMode, screen.converterMode, toolId);
+    assert.ok(Object.isFrozen(detail), toolId);
+  }
+});
+
+test('destinations whose preset holds a nested object still parse as one destination line', () => {
+  const [match] = parseSliceDestinations("destinations: {\n    demo_tool: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'odd' } },\n  },\n");
+  assert.equal(match[1], 'demo_tool');
+  assert.match(match[3], /preset: \{ parity: 'odd' \}/);
+  // index.html's map and a slice block read through the same line parser.
+  const lines = parseDestinationLines("const MAP = Object.freeze({\n            a_tool: { tab: 'pdf', pdfTool: 'merge' },\n            b_tool: { tab: 'tools' }\n        });");
+  assert.deepEqual(lines.map(([, id, tab]) => [id, tab]), [['a_tool', 'pdf'], ['b_tool', 'tools']]);
+  assert.deepEqual(parseDestinationLines(undefined), []);
 });
 
 test('calculator search opens the matching calculator instead of the default tab', () => {
@@ -155,6 +219,32 @@ test('spreadsheet and data search opens the live data converter, not the generic
   assert.deepEqual(calls.converterModes, ['data_convert']);
   assert.deepEqual(calls.focused, ['devlive-data-input']);
   assert.equal(calls.accepted, null);
+});
+
+test('CSV workbench search entries open the data converter in Clean & explore with their preset (TB-7, TB-11)', () => {
+  const expected = {
+    data_clean_explore: { mode: 'explore', view: 'table' },
+    data_profile: { mode: 'explore', view: 'profile' },
+    data_duplicates: { mode: 'explore', view: 'table', highlight: 'duplicates' },
+    data_validate: { mode: 'explore', view: 'rules' },
+    data_chart: { mode: 'explore', view: 'chart' },
+  };
+  for (const [id, preset] of Object.entries(expected)) {
+    assert.ok(registryToolIds.includes(id), `${id} is in the catalogue`);
+    const { context, calls } = loadSelector();
+    assert.equal(context.selectSearchTool(id), true, id);
+    assert.deepEqual(calls.tabs, ['converter']);
+    assert.deepEqual(calls.converterModes, ['data_convert']);
+    assert.equal(calls.focused.at(-1), 'devlive-data-input');
+    assert.equal(calls.presets.length, 1, `${id} dispatches one preset`);
+    assert.equal(calls.presets[0][0], 'officekit:tool-preset');
+    assert.equal(calls.presets[0][1].toolId, id);
+    assert.deepEqual({ ...calls.presets[0][1].preset }, preset);
+    assert.equal(calls.presets[0][1].slice, 'developer', 'the owning slice travels with the preset');
+    assert.equal(calls.presets[0][1].converterMode, 'data_convert');
+  }
+  const searchOnly = new Set(loadToolCatalog().tools.filter(tool => tool.search_only).map(tool => tool.id));
+  for (const id of Object.keys(expected)) assert.ok(searchOnly.has(id), `${id} is search-only`);
 });
 
 test('image metadata search opens Resize, convert & compress with only its step (UI item 20)', () => {

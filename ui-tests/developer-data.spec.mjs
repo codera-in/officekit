@@ -125,7 +125,7 @@ test.describe('Compare > Text', () => {
 test.describe('Developer utilities', () => {
   test('Timestamp: any format in, every format out, time zones added and remembered', async ({ page }) => {
     await open(page, 'timestamp_converter');
-    await expect(page.locator('#devlive-dev-timestamp-panel [role="tab"]')).toHaveText(['JSON & YAML', 'Base64', 'URL', 'JWT', 'Hash', 'Timestamp', 'Text', 'UUID']);
+    await expect(page.locator('#devlive-dev-timestamp-panel [role="tab"]')).toHaveText(['JSON & YAML', 'Base64', 'URL', 'JWT', 'Hash', 'Timestamp', 'Text', 'Lines', 'Find', 'Markdown', 'UUID']);
     await expect(page.locator('[data-dev-view="timestamp"]')).toHaveAttribute('aria-selected', 'true');
     await page.locator('#devlive-timestamp-input').fill('1733307200');
     await expect(page.locator('#devlive-timestamp-unit')).toHaveText('· seconds');
@@ -359,15 +359,15 @@ test.describe('QR code', () => {
 });
 
 test.describe('Developer & network category and old names', () => {
-  test('lists four tools; Compare is also under Files; QR code is under Images', async ({ page }) => {
+  test('lists the developer tools; Compare is also under Files; QR code is under Images', async ({ page }) => {
     await page.evaluate(() => switchTab('tools'));
     const browse = category => page.evaluate(name => officekitBrowsableTools(allToolsCache).filter(tool => officekitToolCategories(tool).includes(name)).map(tool => tool.name).sort(), category);
-    expect(await browse('Developer & network')).toEqual(['Clipboard & Snippets Studio', 'Compare', 'Developer utilities', 'Global Launcher', 'Network diagnostics', 'Spreadsheet & Data Converter']);
+    expect(await browse('Developer & network')).toEqual(['Clipboard & Snippets Studio', 'Compare', 'Developer utilities', 'Find, replace & extract', 'Global Launcher', 'Markdown editor', 'Network diagnostics', 'Sort & clean lines', 'Spreadsheet & Data Converter']);
     expect(await browse('File Utilities')).toContain('Compare');
     expect(await browse('Images')).toContain('QR code');
     expect(await browse('Images')).toHaveLength(5);
     await page.evaluate(() => selectCategoryPill('Developer & network'));
-    await expect(page.locator('#tool-gallery-results article')).toHaveCount(6);
+    await expect(page.locator('#tool-gallery-results article')).toHaveCount(9);
     await shot(page, 'category');
   });
 

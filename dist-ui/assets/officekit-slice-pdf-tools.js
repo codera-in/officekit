@@ -12,6 +12,21 @@ window.OfficeKitExtensions.register({
     pdf_resize_pages: { tab: 'pdf', pdfTool: 'resize-pages' },
     pdf_grayscale: { tab: 'pdf', pdfTool: 'grayscale' },
     pdf_flatten: { tab: 'pdf', pdfTool: 'flatten' },
+    pdf_n_up: { tab: 'pdf', pdfTool: 'n-up' },
+    pdf_booklet: { tab: 'pdf', pdfTool: 'booklet' },
+    pdf_crop_margins: { tab: 'pdf', pdfTool: 'crop-margins' },
+    pdf_interleave: { tab: 'pdf', pdfTool: 'interleave' },
+    pdf_header_footer: { tab: 'pdf', pdfTool: 'header-footer' },
+    pdf_bates: { tab: 'pdf', pdfTool: 'bates' },
+    pdf_compare: { tab: 'pdf', pdfTool: 'compare' },
+    pdf_from_documents: { tab: 'pdf', pdfTool: 'documents' },
+    pdf_odd_even_pages: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'odd' } },
+    pdf_delete_blank_pages: { tab: 'pdf', pdfTool: 'delete-pages', preset: { deleteMode: 'blank' } },
+    pdf_reverse_pages: { tab: 'pdf', pdfTool: 'reorder-pages', preset: { reverse: 'on-load' } },
+    pdf_date_stamp: { tab: 'pdf', pdfTool: 'header-footer', preset: { stamp: 'date' } },
+    pdf_restrict_permissions: { tab: 'pdf', pdfTool: 'protect', preset: { protectMode: 'restrict' } },
+    pdf_even_pages: { tab: 'pdf', pdfTool: 'split', preset: { parity: 'even' } },
+    pdf_inspect: { tab: 'pdf', pdfTool: 'metadata-view', preset: { inspectTab: 'fonts' } },
   },
   tabs: [],
 });
@@ -33,12 +48,35 @@ window.OfficeKitExtensions.register({
   const STANDARD_FIELD_COUNT = 9;
   const GENERIC_FAILURE = 'The PDF task could not be completed. Check the file and settings, then try again.';
   const IMAGE_EXTENSION = /\.(png|jpe?g|webp|tiff?|gif|bmp)$/i;
+  const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/tiff,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.tif,.tiff,.gif,.bmp';
   const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/tiff', 'image/gif', 'image/bmp'];
   const POSITIONS = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'];
   const WATERMARK_POSITIONS = [['center', 'Center'], ['tile', 'Tile'], ['top-left', 'Top left'], ['top-center', 'Top center'],
     ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right']];
   const ANCHORS = ['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right',
     'bottom-left', 'bottom-center', 'bottom-right'];
+  // Tools batch 1 limits, mirrored from officekit/routes/pdf_layout.py and the API contract.
+  const MAX_BATES_FILES = 50;
+  const MAX_BATES_UPLOAD_BYTES = 128 * MiB;
+  const MAX_DOCUMENT_BYTES = 4 * MiB;
+  const MAX_DOCUMENT_TEXT_BYTES = 1_048_576;
+  const MAX_SLOT_CHARS = 128;
+  const MAX_BATES_AFFIX_CHARS = 32;
+  const MAX_BATES_START = 999_999_999;
+  const MAX_BATES_DIGITS = 12;
+  const MAX_BOOKLET_PAGES = 1_000;
+  const MAX_ORDER_LINE_ITEMS = 12;
+  const MAX_DIFF_ROWS_SHOWN = 2_000;
+  const COMPARE_IMAGE_DPI = 100;
+  const MAX_COMPARE_IMAGE_BYTES = 8 * MiB;
+  const DOCUMENT_EXTENSION = /\.(md|markdown|txt|html?)$/i;
+  const HEADER_FOOTER_TOKEN = /\{(n|total|date|file)\}/g;
+  const DATE_FORMATS = [['d_mon_yyyy', '8 Dec 2026'], ['iso', '2026-12-08'], ['dd_mm_yyyy', '08/12/2026'], ['mm_dd_yyyy', '12/08/2026']];
+  const BATES_POSITIONS = [['bottom_right', 'Bottom right'], ['bottom_centre', 'Bottom centre'], ['bottom_left', 'Bottom left'],
+    ['top_right', 'Top right'], ['top_centre', 'Top centre'], ['top_left', 'Top left']];
+  // Columns × rows for portrait source pages; the engine picks the same grid for "auto" (larger cells win).
+  const NUP_GRIDS = { 2: [2, 1], 4: [2, 2], 6: [3, 2], 9: [3, 3] };
+  const PROTECT_PERMISSIONS = [['print', 'Printing'], ['copy', 'Copying text'], ['edit', 'Editing'], ['annotate', 'Comments & forms']];
   const OPERATIONS = Object.freeze({
     rotate: { toolId: 'pdf_rotate_pages', endpoint: '/api/pdf/page-rotations', result: 'pdf', suffix: 'rotated', files: 1 },
     'images-to-pdf': { toolId: 'pdf_from_images', endpoint: '/api/pdf/image-pdfs', result: 'pdf', suffix: 'images', files: MAX_IMAGE_FILES, images: true },
@@ -48,7 +86,17 @@ window.OfficeKitExtensions.register({
     'resize-pages': { toolId: 'pdf_resize_pages', endpoint: '/api/pdf/page-sizes', result: 'pdf', suffix: 'resized', files: 1 },
     grayscale: { toolId: 'pdf_grayscale', endpoint: '/api/pdf/grayscale-conversions', result: 'pdf', suffix: 'grayscale', files: 1 },
     flatten: { toolId: 'pdf_flatten', endpoint: '/api/pdf/flattenings', result: 'pdf', suffix: 'flattened', files: 1 },
+    // Tools batch 1 (API-CONTRACT "Endpoints — PDF").
+    'n-up': { toolId: 'pdf_n_up', endpoint: '/api/pdf/n-up-layouts', result: 'pdf', suffix: 'n-up', files: 1 },
+    booklet: { toolId: 'pdf_booklet', endpoint: '/api/pdf/booklets', result: 'pdf-or-zip', suffix: 'booklet', files: 1 },
+    'crop-margins': { toolId: 'pdf_crop_margins', endpoint: '/api/pdf/margin-crops', result: 'pdf', suffix: 'cropped', files: 1 },
+    interleave: { toolId: 'pdf_interleave', endpoint: '/api/pdf/interleavings', result: 'pdf', output: 'interleaved.pdf', files: 2, exact: true, fields: ['file_a', 'file_b'] },
+    'header-footer': { toolId: 'pdf_header_footer', endpoint: '/api/pdf/headers-footers', preview: '/api/pdf/headers-footers/previews', result: 'pdf', suffix: 'stamped', files: 1 },
+    bates: { toolId: 'pdf_bates', endpoint: '/api/pdf/bates-numberings', preview: '/api/pdf/bates-numberings/previews', result: 'zip', output: 'bates-numbered.zip', files: MAX_BATES_FILES, field: 'files', uploadCap: MAX_BATES_UPLOAD_BYTES },
+    compare: { toolId: 'pdf_compare', endpoint: '/api/pdf/comparisons', report: '/api/pdf/comparison-reports', pageImage: '/api/pdf/comparisons/page-images', result: 'compare', output: 'comparison-report.pdf', files: 2, exact: true, fields: ['old', 'new'], uploadCap: 2 * MAX_UPLOAD_BYTES },
+    documents: { toolId: 'pdf_from_documents', endpoint: '/api/pdf/document-pdfs', preview: '/api/pdf/document-pdfs/previews', result: 'pdf', files: 1, documents: true },
   });
+  const BATCH_ONE = new Set(['n-up', 'booklet', 'crop-margins', 'interleave', 'header-footer', 'bates', 'compare', 'documents']);
   const states = Object.create(null);
 
   class PdfSliceError extends Error {
@@ -79,6 +127,17 @@ window.OfficeKitExtensions.register({
       case 'resize-pages': return { preset: 'a4', width: '', height: '', unit: 'mm', orientation: 'keep', mode: 'scale', anchor: 'center', pageRanges: '' };
       case 'grayscale': return { method: 'vector', dpi: 150 };
       case 'flatten': return { scope: 'all', acknowledge: false, signed: false, signatureFields: 0, factsKey: '', fields: 0, annotations: 0 };
+      case 'n-up': return { perSheet: 4, order: 'across', sheet: 'a4', orientation: 'auto', gapMm: 5, borders: false, pageRanges: '' };
+      case 'booklet': return { binding: 'left', sheet: 'a4', printing: 'duplex' };
+      case 'crop-margins': return { mode: 'detect', keepMarginMm: 3, top: 10, right: 10, bottom: 10, left: 10, uniform: true, pageRanges: '', blank: 'near_white', boxes: null, boxesKey: '' };
+      case 'interleave': return { reverseB: false, uneven: 'append' };
+      case 'header-footer': return {
+        band: 'footer', header: { left: '', centre: '', right: '' }, footer: { left: '', centre: 'Page {n} of {total}', right: '' },
+        dateFormat: 'd_mon_yyyy', fontSize: 10, color: '#000000', marginMm: 10, range: 'all', pageRanges: '',
+      };
+      case 'bates': return { prefix: 'DOC-', suffix: '', start: 1, digits: 6, position: 'bottom_right', fontSize: 9, marginMm: 8 };
+      case 'compare': return { whitespace: 'exact', tab: 'text', page: 0, visualOld: 1, visualNew: 1 };
+      case 'documents': return { text: '', sourceFormat: 'markdown', page: 'a4', marginMm: 20, fontSize: 11, pageNumbers: true, toc: false };
       default: throw new PdfSliceError('This is an unsupported PDF task.');
     }
   }
@@ -95,8 +154,9 @@ window.OfficeKitExtensions.register({
     states[key] = defaults(key);
   }
 
-  function stemOf(name) {
-    const stem = String(name || '').replace(/\.pdf$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
+  // A safe file-name stem: the name without its extension (a PDF's, or `extension` for documents), up to 100 characters.
+  function stemOf(name, extension = /\.pdf$/i) {
+    const stem = String(name || '').replace(extension, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
     return stem || 'document';
   }
 
@@ -161,11 +221,22 @@ window.OfficeKitExtensions.register({
     if (op.images) {
       if (list.length < 1 || list.length > MAX_IMAGE_FILES) return `Choose 1–${MAX_IMAGE_FILES} images (64 MiB total, 40 MP each).`;
       if (list.some(file => !isImageFile(file))) return 'Choose PNG, JPEG, WebP, TIFF, GIF or BMP images.';
+    } else if (op.documents) {
+      if (list.length > 1 || (list.length === 1 && !DOCUMENT_EXTENSION.test(String(list[0]?.name || '')))) return 'Choose one .md, .markdown, .txt, .html or .htm file, or paste text.';
+      if (!list.length && !String(options.text || '').trim()) return 'Choose a .md, .txt or .html file, or paste text.';
+      if (list.length && Number(list[0]?.size) > MAX_DOCUMENT_BYTES) return 'The document must be 4 MiB or smaller.';
+      if (!list.length && new TextEncoder().encode(options.text).length > MAX_DOCUMENT_TEXT_BYTES) return 'Pasted text must be 1 MiB or smaller.';
+    } else if (op.files > 1) {
+      if (op.exact && list.length !== 2) return key === 'compare' ? 'Choose two PDFs: the old version, then the new one.' : 'Choose two PDFs: A, then B.';
+      if (list.length < 1 || list.length > op.files) return `Choose 1–${op.files} PDFs.`;
+      if (list.some(file => !isPdfName(file?.name))) return 'Choose PDF files only.';
+      if (op.exact && list.some(file => Number(file?.size) > MAX_UPLOAD_BYTES)) return 'Each PDF must be 64 MiB or smaller.';
     } else if (list.length !== 1 || !isPdfName(list[0]?.name)) {
       return 'Choose one PDF file for this task.';
     }
     const total = list.reduce((sum, file) => sum + (Number(file?.size) || 0), 0);
-    if (total > MAX_UPLOAD_BYTES) return 'Selected files exceed the 64 MiB processing limit.';
+    const cap = op.uploadCap || MAX_UPLOAD_BYTES;
+    if (total > cap) return `Selected files exceed the ${cap / MiB} MiB processing limit.`;
     switch (key) {
       case 'rotate':
         if (![90, 180, 270].includes(options.angle)) return 'Choose a turn of 90°, 180° or 270°.';
@@ -224,9 +295,189 @@ window.OfficeKitExtensions.register({
         if (!['all', 'forms', 'annotations'].includes(options.scope)) return 'Choose what to flatten.';
         if (options.signed && !options.acknowledge) return 'Confirm the signature warning to flatten this PDF.';
         return null;
+      case 'n-up':
+        if (![2, 4, 6, 9].includes(options.perSheet)) return 'Choose 2, 4, 6 or 9 pages per sheet.';
+        if (!['across', 'down'].includes(options.order)) return 'Choose a supported page order.';
+        if (!['a4', 'letter', 'source'].includes(options.sheet)) return 'Choose a supported sheet size.';
+        if (!['auto', 'portrait', 'landscape'].includes(options.orientation)) return 'Choose a supported orientation.';
+        if (!Number.isFinite(options.gapMm) || options.gapMm < 0 || options.gapMm > 20) return 'Gap must be from 0 to 20 mm.';
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      case 'booklet': {
+        if (!['left', 'right'].includes(options.binding)) return 'Choose the binding edge.';
+        if (!['a4', 'letter'].includes(options.sheet)) return 'Choose A4 or Letter sheets.';
+        if (!['duplex', 'fronts_then_backs'].includes(options.printing)) return 'Choose how the sheets are printed.';
+        const pages = pageCountFor(list[0]);
+        return pages != null && pages > MAX_BOOKLET_PAGES ? 'Booklets support up to 1,000 pages.' : null;
+      }
+      case 'crop-margins': {
+        if (!['detect', 'fixed'].includes(options.mode)) return 'Choose detect white space or fixed margins.';
+        if (!Number.isFinite(options.keepMarginMm) || options.keepMarginMm < 0 || options.keepMarginMm > 50) return 'Keep margin must be from 0 to 50 mm.';
+        if (options.mode === 'fixed' && ['top', 'right', 'bottom', 'left'].some(side => !Number.isFinite(options[side]) || options[side] < 0 || options[side] > 200)) {
+          return 'Each fixed margin must be from 0 to 200 mm.';
+        }
+        return validPageRanges(options.pageRanges) ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+      }
+      case 'interleave':
+        if (typeof options.reverseB !== 'boolean') return 'Choose the order of B.';
+        return ['append', 'stop'].includes(options.uneven) ? null : 'Choose what happens when the lengths differ.';
+      case 'header-footer': {
+        const slots = ['header', 'footer'].flatMap(band => ['left', 'centre', 'right'].map(slot => options[band][slot]));
+        if (slots.some(text => !validSlot(text))) return `Each field holds up to ${MAX_SLOT_CHARS} characters, with the tokens {n}, {total}, {date} and {file} only.`;
+        if (!slots.some(text => text.trim())) return 'Fill at least one header or footer field.';
+        if (!DATE_FORMATS.some(([value]) => value === options.dateFormat)) return 'Choose a supported date format.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 6 || options.fontSize > 36) return 'Font size must be from 6 to 36 pt.';
+        if (!/^#[0-9A-Fa-f]{6}$/.test(options.color)) return 'Colour must be a #RRGGBB value.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 0 || options.marginMm > 50) return 'Margin must be from 0 to 50 mm.';
+        if (options.range === 'skip-first') {
+          const pages = pageCountFor(list[0]);
+          if (pages === 1) return 'This PDF has one page, so there is nothing left after skipping page 1.';
+          if (pages == null) return pageCountUnreadable(list[0]) ? 'The page count could not be read. Choose Custom and enter the pages.' : 'Reading the page count…';
+          return null;
+        }
+        if (options.range === 'custom') return validPageRanges(options.pageRanges) && options.pageRanges.trim() ? null : 'Enter pages such as 1-3, 5. Ranges must be ascending and not overlap.';
+        return options.range === 'all' ? null : 'Choose which pages to stamp.';
+      }
+      case 'bates':
+        if ([options.prefix, options.suffix].some(text => typeof text !== 'string' || [...text].length > MAX_BATES_AFFIX_CHARS || /[\u0000-\u001f\u007f-\u009f]/u.test(text))) {
+          return `Prefix and suffix hold up to ${MAX_BATES_AFFIX_CHARS} characters each.`;
+        }
+        if (!Number.isSafeInteger(options.start) || options.start < 0 || options.start > MAX_BATES_START) return 'Start must be a whole number from 0 to 999,999,999.';
+        if (!Number.isInteger(options.digits) || options.digits < 1 || options.digits > MAX_BATES_DIGITS) return 'Digits must be from 1 to 12.';
+        if (!BATES_POSITIONS.some(([value]) => value === options.position)) return 'Choose a supported position.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 6 || options.fontSize > 24) return 'Font size must be from 6 to 24 pt.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 0 || options.marginMm > 50) return 'Margin must be from 0 to 50 mm.';
+        {
+          const ranges = batesRanges(list, options);
+          if (ranges && String(ranges.at(-1).last).length > options.digits) return 'The last number needs more digits than chosen. Increase the digits.';
+        }
+        return null;
+      case 'compare':
+        return ['exact', 'ignore'].includes(options.whitespace) ? null : 'Choose how spaces are compared.';
+      case 'documents':
+        if (!list.length && !['markdown', 'text', 'html'].includes(options.sourceFormat)) return 'Choose what the pasted text is.';
+        if (!['a4', 'letter'].includes(options.page)) return 'Choose A4 or Letter pages.';
+        if (!Number.isInteger(options.marginMm) || options.marginMm < 10 || options.marginMm > 40) return 'Margin must be from 10 to 40 mm.';
+        if (!Number.isInteger(options.fontSize) || options.fontSize < 9 || options.fontSize > 14) return 'Font size must be from 9 to 14 pt.';
+        return null;
       default:
         return null;
     }
+  }
+
+  // A header or footer field: up to 128 characters, no control characters, and only the four tokens in braces.
+  function validSlot(text) {
+    if (typeof text !== 'string' || [...text].length > MAX_SLOT_CHARS) return false;
+    if (/[\u0000-\u001f\u007f-\u009f]/u.test(text)) return false;
+    return !/[{}]/.test(text.replace(HEADER_FOOTER_TOKEN, ''));
+  }
+
+  // ---------------------------------------------------------- page counts (booklet, interleave, bates, header & footer)
+  // Read once per file through the inspection route and kept by name, size and date; nothing else is stored.
+  const pageCounts = new Map();
+
+  function fileKey(file) {
+    return file ? `${file.name}:${file.size}:${file.lastModified || 0}` : '';
+  }
+
+  function pageCountFor(file) {
+    const key = fileKey(file);
+    return key && pageCounts.get(key) > 0 ? pageCounts.get(key) : null;
+  }
+
+  // A count that could not be read is remembered as unreadable, so it is not requested again on every render.
+  function pageCountUnreadable(file) {
+    return pageCounts.get(fileKey(file)) === UNREADABLE_COUNT;
+  }
+  const UNREADABLE_COUNT = -1;
+
+  function needsPageCounts(key) {
+    return ['booklet', 'interleave', 'bates', 'header-footer'].includes(key);
+  }
+
+  // Resolves true when a new count arrived, so the caller re-renders once. Failures leave the count unknown.
+  async function loadPageCounts(files, fetchImpl = fetch, apiUrl = path => path) {
+    let changed = false;
+    for (const file of Array.from(files || [])) {
+      if (!isPdfName(file?.name) || pageCounts.has(fileKey(file))) continue;
+      const form = new FormData();
+      form.append('file', file, file.name);
+      const response = await fetchImpl(apiUrl('/api/pdf/inspections'), { method: 'POST', body: form });
+      const report = response.ok ? await response.json() : null;
+      const count = Number.isSafeInteger(report?.page_count) && report.page_count > 0 ? report.page_count : UNREADABLE_COUNT;
+      pageCounts.set(fileKey(file), count);
+      changed = true;
+    }
+    return changed;
+  }
+
+  // Each Bates file's first and last number, in the order shown. Null until every count is known.
+  function batesRanges(files, options) {
+    const list = Array.from(files || []);
+    if (!list.length) return null;
+    let next = options.start;
+    const ranges = [];
+    for (const file of list) {
+      const pages = pageCountFor(file);
+      if (pages == null) return null;
+      ranges.push({ name: file.name, first: next, last: next + pages - 1, pages });
+      next += pages;
+    }
+    return ranges;
+  }
+
+  function batesLabel(options, number) {
+    return `${options.prefix}${String(number).padStart(options.digits, '0')}${options.suffix}`;
+  }
+
+  // A1, B1, A2, B2, … exactly as the engine orders them.
+  function interleaveOrder(aPages, bPages, reverseB, uneven) {
+    const b = Array.from({ length: bPages }, (_, index) => index + 1);
+    if (reverseB) b.reverse();
+    const order = [];
+    for (let index = 0; index < Math.max(aPages, bPages); index += 1) {
+      if (uneven === 'stop' && (index >= aPages || index >= bPages)) break;
+      if (index < aPages) order.push(`A${index + 1}`);
+      if (index < bPages) order.push(`B${b[index]}`);
+    }
+    return order;
+  }
+
+  // Saddle-stitch imposition, the same rule as the engine: pad to a multiple of 4, outer sheet first.
+  function bookletPlan(pageCount, binding) {
+    const padded = Math.ceil(pageCount / 4) * 4;
+    const real = number => (number <= pageCount ? number : null);
+    const sheets = [];
+    for (let sheet = 0; sheet < padded / 4; sheet += 1) {
+      let front = [real(padded - 2 * sheet), real(2 * sheet + 1)];
+      let back = [real(2 * sheet + 2), real(padded - 2 * sheet - 1)];
+      if (binding === 'right') { front = front.reverse(); back = back.reverse(); }
+      sheets.push({ front, back });
+    }
+    return { blanks: padded - pageCount, sheets };
+  }
+
+  // The first sheets of an N-up layout: page numbers per cell, across rows or down columns.
+  function nupSheets(pageCount, perSheet, order, sheetsShown = 2) {
+    const [columns, rows] = NUP_GRIDS[perSheet];
+    const sheets = [];
+    for (let start = 0; start < pageCount && sheets.length < sheetsShown; start += perSheet) {
+      const cells = Array(perSheet).fill(null);
+      for (let offset = 0; offset < perSheet && start + offset < pageCount; offset += 1) {
+        const position = order === 'down' ? (offset % rows) * columns + Math.floor(offset / rows) : offset;
+        cells[position] = start + offset + 1;
+      }
+      sheets.push({ columns, rows, cells });
+    }
+    return sheets;
+  }
+
+  // Page ranges for "All pages, skip page 1": 2 to the last page, from the page count.
+  function headerFooterRanges(options, file) {
+    if (options.range === 'skip-first') {
+      const pages = pageCountFor(file);
+      return pages && pages > 1 ? `2-${pages}` : '';
+    }
+    return options.range === 'custom' ? options.pageRanges : '';
   }
 
   function payloadFor(key, options) {
@@ -261,8 +512,67 @@ window.OfficeKitExtensions.register({
         return payload;
       }
       case 'flatten': return { scope: options.scope, acknowledge_signature_loss: options.acknowledge };
+      case 'n-up': return {
+        per_sheet: options.perSheet, order: options.order, sheet: options.sheet, orientation: options.orientation,
+        gap_mm: options.gapMm, borders: options.borders, page_ranges: options.pageRanges,
+      };
+      case 'booklet': return { binding: options.binding, sheet: options.sheet, printing: options.printing };
+      case 'crop-margins': {
+        const payload = { mode: options.mode, keep_margin_mm: options.keepMarginMm, uniform: options.uniform, page_ranges: options.pageRanges };
+        if (options.mode === 'fixed') payload.fixed_mm = { top: options.top, right: options.right, bottom: options.bottom, left: options.left };
+        return payload;
+      }
+      case 'interleave': return { reverse_b: options.reverseB, uneven: options.uneven };
+      case 'header-footer': {
+        const band = name => {
+          const value = options[name];
+          return [value.left, value.centre, value.right].some(text => text.trim()) ? { left: value.left, centre: value.centre, right: value.right } : null;
+        };
+        const payload = {
+          date_format: options.dateFormat, font_size: options.fontSize, color: options.color,
+          margin_mm: options.marginMm, page_ranges: headerFooterRanges(options, payloadFile),
+        };
+        const header = band('header'), footer = band('footer');
+        if (header) payload.header = header;
+        if (footer) payload.footer = footer;
+        return payload;
+      }
+      case 'bates': return {
+        prefix: options.prefix, suffix: options.suffix, start: options.start, digits: options.digits,
+        position: options.position, font_size: options.fontSize, margin_mm: options.marginMm,
+      };
+      case 'compare': return { whitespace: options.whitespace };
+      case 'documents': return {
+        page: options.page, margin_mm: options.marginMm, font_size: options.fontSize,
+        page_numbers: options.pageNumbers, toc: options.toc,
+        // The Markdown view passes the download name as the document title; the route caps its length.
+        ...(typeof options.title === 'string' && options.title ? { title: options.title } : {}),
+      };
       default: return null;
     }
+  }
+
+  // The file whose page count header & footer ranges read ("skip page 1"); set by buildRequest for one call.
+  let payloadFile = null;
+
+  // Output name for a run: the route's own pattern, so the saved file matches what the server sends.
+  function outputName(key, list, contentType = '') {
+    const op = operation(key);
+    if (op.output) return op.output;
+    if (op.images) return 'images.pdf';
+    if (op.documents) return `${list.length ? stemOf(list[0].name, DOCUMENT_EXTENSION) : 'document'}.pdf`;
+    const extension = op.result === 'pdf-or-zip' && contentType === 'application/zip' ? 'zip' : 'pdf';
+    return `${stemOf(list[0].name)}-${op.suffix}.${extension}`;
+  }
+
+  // Appends the uploads under the field names the route declares.
+  function appendFiles(op, form, list, options) {
+    if (op.images || op.field === 'files') list.forEach(file => form.append('files', file, file.name));
+    else if (op.fields) op.fields.forEach((field, index) => form.append(field, list[index], list[index].name));
+    else if (op.documents) {
+      if (list.length) form.append('file', list[0], list[0].name);
+      else { form.append('text', options.text); form.append('source_format', options.sourceFormat); }
+    } else form.append('file', list[0], list[0].name);
   }
 
   // Builds the multipart request for a run. Throws PdfSliceError with user copy when invalid.
@@ -272,13 +582,36 @@ window.OfficeKitExtensions.register({
     if (message) throw new PdfSliceError(message);
     const form = new FormData();
     const list = Array.from(files);
-    if (op.images) list.forEach(file => form.append('files', file, file.name));
-    else form.append('file', list[0], list[0].name);
+    appendFiles(op, form, list, options);
+    payloadFile = list[0] || null;
     const payload = payloadFor(key, options);
+    payloadFile = null;
     if (payload) form.append('options', JSON.stringify(payload));
     if (key === 'watermark' && options.kind === 'image') form.append('image', options.imageFile, options.imageFile.name);
-    const name = op.images ? 'images.pdf' : op.result === 'json' ? '' : `${stemOf(list[0].name)}-${op.suffix}.pdf`;
+    const name = op.result === 'json' || op.result === 'compare' ? '' : outputName(key, list);
     return { endpoint: op.endpoint, form, name, result: op.result, key };
+  }
+
+  // Compare: the highlighted report PDF for the bar's Download, from the same two files and options.
+  function buildCompareReportRequest(files, options = state('compare')) {
+    const message = validate('compare', files, options);
+    if (message) throw new PdfSliceError(message);
+    const list = Array.from(files);
+    const form = new FormData();
+    appendFiles(OPERATIONS.compare, form, list, options);
+    form.append('options', JSON.stringify({ whitespace: options.whitespace }));
+    return { endpoint: OPERATIONS.compare.report, form, name: OPERATIONS.compare.output, result: 'pdf', key: 'compare' };
+  }
+
+  // Compare, Visual tab: one old page beside one new page, changed pixels tinted.
+  function buildPageImageRequest(files, oldPage, newPage) {
+    const list = Array.from(files || []);
+    if (list.length !== 2) throw new PdfSliceError('Choose two PDFs: the old version, then the new one.');
+    if (![oldPage, newPage].every(page => Number.isInteger(page) && page >= 1 && page <= 2000)) throw new PdfSliceError('Choose pages from 1 to 2,000.');
+    const form = new FormData();
+    appendFiles(OPERATIONS.compare, form, list, {});
+    form.append('options', JSON.stringify({ old_page: oldPage, new_page: newPage, dpi: COMPARE_IMAGE_DPI }));
+    return { endpoint: OPERATIONS.compare.pageImage, form, key: 'compare' };
   }
 
   // Preview requests reuse the same options and add the page to render (P-164: same engine path).
@@ -290,8 +623,11 @@ window.OfficeKitExtensions.register({
     if (message) throw new PdfSliceError(message);
     const list = Array.from(files);
     const form = new FormData();
-    form.append('file', list[0], list[0].name);
+    if (op.documents) appendFiles(op, form, list, options);
+    else form.append('file', list[0], list[0].name); // Bates previews the first file of the batch.
+    payloadFile = list[0] || null;
     const payload = { ...payloadFor(key, options), preview_page: previewPage };
+    payloadFile = null;
     form.append('options', JSON.stringify(payload));
     if (key === 'watermark' && options.kind === 'image') form.append('image', options.imageFile, options.imageFile.name);
     return { endpoint: op.preview, form, key };
@@ -335,17 +671,26 @@ window.OfficeKitExtensions.register({
       if (contentType !== 'application/json') throw new PdfSliceError('OfficeKit did not return a valid report for this PDF.');
       return { kind: 'json', report: parseInspection(await response.json()), headers: {} };
     }
-    if (contentType !== 'application/pdf') throw new PdfSliceError('OfficeKit did not return a valid file for this PDF task.');
+    if (request.result === 'compare') {
+      if (contentType !== 'application/json') throw new PdfSliceError('OfficeKit did not return a valid comparison.');
+      return { kind: 'compare', report: parseComparison(await response.json()), headers: {} };
+    }
+    const accepted = request.result === 'zip' ? ['application/zip']
+      : request.result === 'pdf-or-zip' ? ['application/pdf', 'application/zip'] : ['application/pdf'];
+    if (!accepted.includes(contentType)) throw new PdfSliceError('OfficeKit did not return a valid file for this PDF task.');
+    const limit = request.result === 'zip' ? MAX_BATES_UPLOAD_BYTES : MAX_OUTPUT_BYTES;
     const declared = response.headers?.get?.('content-length');
-    if (declared != null && (!/^(0|[1-9][0-9]*)$/.test(declared) || Number(declared) > MAX_OUTPUT_BYTES)) {
+    if (declared != null && (!/^(0|[1-9][0-9]*)$/.test(declared) || Number(declared) > limit)) {
       throw new PdfSliceError('OfficeKit returned an invalid or oversized PDF output.');
     }
     const blob = await response.blob();
-    if (!(blob instanceof Blob) || blob.size === 0 || blob.size > MAX_OUTPUT_BYTES) {
+    if (!(blob instanceof Blob) || blob.size === 0 || blob.size > limit) {
       throw new PdfSliceError('OfficeKit returned an empty or oversized PDF output.');
     }
     const signature = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
-    if (!sniffPdf(signature)) throw new PdfSliceError('OfficeKit did not return a valid file for this PDF task.');
+    const valid = contentType === 'application/zip' ? sniffZip(signature) : sniffPdf(signature);
+    if (!valid) throw new PdfSliceError('OfficeKit did not return a valid file for this PDF task.');
+    if (contentType === 'application/zip' && request.name.endsWith('.pdf')) request.name = request.name.replace(/\.pdf$/, '.zip');
     const headers = {
       pageCount: integerHeader(response.headers?.get?.('x-officekit-page-count')),
       affectedPages: integerHeader(response.headers?.get?.('x-officekit-affected-pages')),
@@ -354,8 +699,31 @@ window.OfficeKitExtensions.register({
       overlapPages: validOverlapList(response.headers?.get?.('x-officekit-overlap-pages') || ''),
       grayscaleMethod: response.headers?.get?.('x-officekit-grayscale-method') || '',
       scale: Number(response.headers?.get?.('x-officekit-scale')),
+      sheetCount: integerHeader(response.headers?.get?.('x-officekit-sheet-count')),
+      blankPagesAdded: integerHeader(response.headers?.get?.('x-officekit-blank-pages-added')),
+      lastNumber: /^[0-9]{1,13}$/.test(String(response.headers?.get?.('x-officekit-last-number') || '')) ? Number(response.headers.get('x-officekit-last-number')) : null,
     };
-    return { kind: 'pdf', blob, name: request.name, headers };
+    return { kind: contentType === 'application/zip' ? 'zip' : 'pdf', blob, name: request.name, headers };
+  }
+
+  function sniffZip(bytes) {
+    return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  }
+
+  const COMPARE_STATUSES = ['same', 'changed', 'added', 'removed'];
+
+  // The comparison must have the contract's shape; rows are kept only when each is a typed diff row.
+  function parseComparison(payload) {
+    const page = entry => entry && typeof entry === 'object'
+      && (entry.old_page === null || Number.isSafeInteger(entry.old_page))
+      && (entry.new_page === null || Number.isSafeInteger(entry.new_page))
+      && COMPARE_STATUSES.includes(entry.status) && Array.isArray(entry.rows);
+    const valid = payload && typeof payload === 'object' && typeof payload.equal === 'boolean'
+      && Number.isSafeInteger(payload.old_pages) && Number.isSafeInteger(payload.new_pages)
+      && Array.isArray(payload.pages) && payload.pages.every(page)
+      && payload.stats && ['changed_pages', 'lines_added', 'lines_removed'].every(name => Number.isSafeInteger(payload.stats[name]));
+    if (!valid) throw new PdfSliceError('OfficeKit did not return a valid comparison.');
+    return payload;
   }
 
   function parseInspection(payload) {
@@ -367,7 +735,32 @@ window.OfficeKitExtensions.register({
       && typeof payload.forms.signed === 'boolean' && Number.isSafeInteger(payload.annotations)
       && typeof payload.encrypted === 'boolean';
     if (!valid) throw new PdfSliceError('OfficeKit did not return a valid report for this PDF.');
+    // Tools batch 1 fields (Fonts, Attachments, Security tabs): checked when present.
+    const fonts = payload.fonts === undefined || (Array.isArray(payload.fonts) && payload.fonts.every(font => font && typeof font.name === 'string'
+      && typeof font.subtype === 'string' && typeof font.embedded === 'boolean' && typeof font.subset === 'boolean' && typeof font.pages === 'string'));
+    const attachments = payload.attachments === undefined || (Array.isArray(payload.attachments) && payload.attachments.every(item => item
+      && typeof item.name === 'string' && (item.size === null || Number.isSafeInteger(item.size))));
+    const javascript = payload.javascript === undefined || typeof payload.javascript === 'boolean';
+    const permissions = payload.permissions === undefined || payload.permissions === null
+      || (typeof payload.permissions === 'object' && ['print', 'copy', 'edit', 'annotate'].every(name => typeof payload.permissions[name] === 'boolean'));
+    if (!fonts || !attachments || !javascript || !permissions) throw new PdfSliceError('OfficeKit did not return a valid report for this PDF.');
     return payload;
+  }
+
+  function sizeText(bytes) {
+    if (bytes == null) return 'size not stated';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < MiB) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / MiB).toFixed(1)} MB`;
+  }
+
+  function fontLine(font) {
+    return `${font.name} · ${font.subtype} · ${font.embedded ? (font.subset ? 'embedded subset' : 'embedded') : 'not embedded'} · pages ${font.pages}`;
+  }
+
+  function permissionLines(report) {
+    if (!report.permissions) return [`Restrictions: ${report.encrypted ? 'not readable' : 'none (not encrypted)'}`];
+    return PROTECT_PERMISSIONS.map(([name, label]) => `${label}: ${report.permissions[name] ? 'allowed' : 'not allowed'}`);
   }
 
   // Status line for a metadata read: standard fields read against the nine the report lists.
@@ -406,17 +799,67 @@ window.OfficeKitExtensions.register({
     lines.push(`Signature fields: ${report.forms.signature_fields}`);
     lines.push(`Annotations: ${report.annotations}`);
     lines.push(`XFA forms: ${report.forms.xfa ? 'Yes' : 'No'}`);
+    if (Array.isArray(report.fonts)) {
+      lines.push('Fonts');
+      if (report.fonts.length) report.fonts.forEach(font => lines.push(fontLine(font)));
+      else lines.push('No fonts are used.');
+      if (report.fonts_truncated) lines.push('Only the first 500 fonts are listed.');
+    }
+    if (Array.isArray(report.attachments)) {
+      lines.push('Attachments');
+      if (report.attachments.length) report.attachments.forEach(item => lines.push(`${item.name} · ${sizeText(item.size)}`));
+      else lines.push('No attached files.');
+    }
+    if (typeof report.javascript === 'boolean') {
+      lines.push('Security');
+      lines.push(`Encrypted: ${report.encrypted ? 'Yes' : 'No'}`);
+      lines.push(...permissionLines(report));
+      lines.push(`JavaScript present: ${report.javascript ? 'Yes' : 'No'}`);
+    }
     if (report.truncated) lines.push('Some values were shortened to 2,000 characters.');
     lines.push('Nothing is changed or saved.');
     return lines.join('\n');
+  }
+
+  // Plain-text copy of a comparison: the summary, then each changed page's line diff.
+  function comparisonText(report, files = []) {
+    const [oldFile, newFile] = Array.from(files);
+    const lines = [
+      `Compared ${oldFile?.name || 'old PDF'} (${report.old_pages} pages) with ${newFile?.name || 'new PDF'} (${report.new_pages} pages)`,
+      report.equal ? 'No text changes.' : `${report.stats.changed_pages} page${report.stats.changed_pages === 1 ? '' : 's'} changed · ${report.stats.lines_added} lines added · ${report.stats.lines_removed} lines removed`,
+    ];
+    for (const page of report.pages) {
+      if (page.status === 'same') continue;
+      lines.push('', pageLabel(page));
+      for (const row of page.rows) {
+        if (row.op === 'equal') continue;
+        if (row.op === 'delete' || row.op === 'change') lines.push(`- ${row.left ?? ''}`);
+        if (row.op === 'insert' || row.op === 'change') lines.push(`+ ${row.right ?? ''}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  function pageLabel(page) {
+    if (page.status === 'added') return `New page ${page.new_page} added`;
+    if (page.status === 'removed') return `Old page ${page.old_page} removed`;
+    if (page.status === 'changed') return page.old_page === page.new_page ? `Page ${page.new_page} changed` : `Old page ${page.old_page} → new page ${page.new_page} changed`;
+    return `Page ${page.new_page} unchanged`;
   }
 
   async function copyReport(report, clipboard = globalThis.navigator?.clipboard) {
     if (!clipboard || typeof clipboard.writeText !== 'function') {
       throw new PdfSliceError('Copy is not available in this browser. Select the report text instead.');
     }
-    await clipboard.writeText(reportText(report));
+    await clipboard.writeText(isComparison(report) ? comparisonText(report, lastCompareFiles) : reportText(report));
   }
+
+  function isComparison(report) {
+    return Boolean(report && typeof report === 'object' && report.stats && Array.isArray(report.pages) && 'equal' in report);
+  }
+
+  // The two files the last comparison read, kept only to name them in the copied report.
+  let lastCompareFiles = [];
 
   // Number of pages a page-numbers run labels: the selected pages of the total (blank = all), clipped to 1..total.
   // Start and count-unnumbered change the printed numbers, not how many pages are labelled, so they are not inputs.
@@ -449,6 +892,21 @@ window.OfficeKitExtensions.register({
         const numbered = numberedPageCount(options.pageRanges, pages);
         return `Done · ${numbered} of ${pages} ${pages === 1 ? 'page' : 'pages'} numbered`;
       }
+      case 'n-up': return headers.sheetCount == null ? 'Done' : `Done · ${headers.sheetCount} sheet${headers.sheetCount === 1 ? '' : 's'}`;
+      case 'booklet': {
+        const blanks = headers.blankPagesAdded;
+        const extra = blanks ? ` · ${blanks} blank page${blanks === 1 ? '' : 's'} added` : '';
+        return result.kind === 'zip' ? `Done · fronts and backs in one ZIP${extra}` : `Done${extra}`;
+      }
+      case 'crop-margins': return headers.affectedPages == null ? 'Done' : `Done · ${headers.affectedPages} page${headers.affectedPages === 1 ? '' : 's'} cropped`;
+      case 'interleave': return pages == null ? 'Done' : `Done · ${pages} pages`;
+      case 'header-footer': return headers.overlapPages ? `Done · check pages ${headers.overlapPages}: content may sit under the text` : 'Done';
+      case 'bates': {
+        if (headers.lastNumber == null) return 'Done';
+        const label = typeof options.prefix === 'string' && Number.isInteger(options.digits) ? batesLabel(options, headers.lastNumber) : String(headers.lastNumber);
+        return `Done · last number ${label}`;
+      }
+      case 'documents': return pages == null ? 'Done' : `Done · ${pages} page${pages === 1 ? '' : 's'}`;
       default: return 'Done';
     }
   }
@@ -466,6 +924,23 @@ window.OfficeKitExtensions.register({
     const op = operation(key);
     const list = Array.from(incoming || []);
     if (!list.length) return { files: Array.from(current || []) };
+    if (op.documents) {
+      if (list.length > 1) return { error: 'Choose one document at a time.' };
+      if (!DOCUMENT_EXTENSION.test(String(list[0]?.name || '')) || !list[0].size) return { error: 'Choose a non-empty .md, .markdown, .txt, .html or .htm file.' };
+      if (list[0].size > MAX_DOCUMENT_BYTES) return { error: 'The document must be 4 MiB or smaller.' };
+      return { files: list };
+    }
+    if (op.files > 1 && !op.images) {
+      if (list.some(file => !isPdfName(file?.name) || !file.size)) return { error: 'Select non-empty PDF files only.' };
+      // Two-file tasks keep the order chosen: the first is Old (or A), the second New (or B). A third starts over.
+      const base = Array.from(current || []);
+      const combined = op.exact && base.length + list.length > op.files ? list : [...base, ...list];
+      if (combined.length > op.files) return { error: op.exact ? 'Choose two PDFs.' : `Bates numbering accepts no more than ${op.files} PDFs.` };
+      const totalBytes = combined.reduce((total, file) => total + file.size, 0);
+      const cap = op.uploadCap || MAX_UPLOAD_BYTES;
+      if (!Number.isSafeInteger(totalBytes) || totalBytes > cap) return { error: `Selected PDF files exceed the ${cap / MiB} MiB processing limit.` };
+      return { files: combined };
+    }
     const wrongType = op.images
       ? list.some(file => !isImageFile(file) || !file.size)
       : list.some(file => !isPdfName(file?.name) || !file.size);
@@ -491,7 +966,26 @@ window.OfficeKitExtensions.register({
 
   // Only the images operation reorders rows; the workbench uses this to attach the handler.
   function reordersRows(key) {
-    return isOperation(key) && operation(key).images === true;
+    return isOperation(key) && (operation(key).images === true || operation(key).files > 1);
+  }
+
+  // Tasks that take more than one file: the shell lets the picker select several and shows move controls.
+  function acceptsBatch(key) {
+    return isOperation(key) && operation(key).files > 1;
+  }
+
+  // The file picker's accept list for a slice task.
+  function acceptFor(key) {
+    if (!isOperation(key)) return '.pdf,application/pdf';
+    if (operation(key).images) return IMAGE_ACCEPT;
+    if (operation(key).documents) return '.md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html';
+    return '.pdf,application/pdf';
+  }
+
+  // The bar's download label after a result.
+  function downloadLabel(key, name = '') {
+    if (key === 'compare') return 'Download report';
+    return /\.zip$/i.test(String(name)) ? 'Download ZIP' : 'Download PDF';
   }
 
   // The generic "Output preview" panel is hidden for slice tasks: the engine preview sits in the options (UX-8).
@@ -511,6 +1005,7 @@ window.OfficeKitExtensions.register({
   function dockFor(key, phase = 'idle') {
     const op = operation(key);
     if (phase !== 'result') return ['run'];
+    if (op.result === 'compare') return ['copy', 'download'];
     return op.result === 'json' ? ['copy'] : ['download'];
   }
 
@@ -596,10 +1091,59 @@ window.OfficeKitExtensions.register({
     return wrap;
   }
 
+  // Tabs switch what the panel shows; like segmented toggles they are not counted in the Button Limit (AGENTS.md).
+  function tabs(label, choices, value, onPick) {
+    const list = el('div', 'pdf-slice-tabs flex flex-wrap gap-1 border-b border-slate-200');
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', label);
+    for (const [choice, text] of choices) {
+      const tab = el('button', 'pdf-slice-tab px-3 py-2 text-sm', text);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(String(value) === String(choice)));
+      tab.addEventListener('click', () => onPick(choice));
+      list.append(tab);
+    }
+    return list;
+  }
+
+  function checkbox(text, checked, onChange) {
+    const label = el('label', 'flex min-h-10 items-center gap-2 text-sm text-slate-700');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = Boolean(checked);
+    box.addEventListener('change', () => onChange(box.checked));
+    label.append(box, document.createTextNode(text));
+    return label;
+  }
+
+  function textArea(value, maxLength, onInput, placeholder = '') {
+    const node = el('textarea', 'min-h-40 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-normal text-slate-800');
+    node.maxLength = maxLength;
+    node.value = value;
+    node.placeholder = placeholder;
+    node.addEventListener('input', () => onInput(node.value));
+    return node;
+  }
+
+  // A small drawn sheet: a grid of cells, each holding a page number or left empty.
+  function sheetSchematic(columns, rows, cells, caption) {
+    const figure = el('figure', 'pdf-slice-schematic m-0 grid gap-1');
+    const sheet = el('div', 'pdf-slice-schematic-sheet');
+    sheet.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    sheet.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    for (const cell of cells) sheet.append(el('span', cell == null ? 'pdf-slice-cell is-blank' : 'pdf-slice-cell', cell == null ? 'blank' : String(cell)));
+    figure.append(sheet, el('figcaption', 'text-xs text-slate-600', caption));
+    return figure;
+  }
+
   // Preview sheets for watermark (page 1 and the first landscape page) and page numbers
   // (pages 1, 2 and the first selected page). Each sheet is a separate engine render.
   function previewSheetsFor(key, options) {
     if (key === 'watermark') return [[1, 'Page 1'], [0, 'First landscape page']];
+    if (key === 'header-footer') return [[0, 'First stamped page']];
+    if (key === 'bates') return [[1, 'First file, page 1']];
+    if (key === 'documents') return [[1, 'Page 1']];
     const first = firstSelectedPage(options.pageRanges);
     const sheets = [[1, 'Page 1'], [2, 'Page 2']];
     if (first > 2) sheets.push([first, `Page ${first}, numbered`]);
@@ -607,6 +1151,9 @@ window.OfficeKitExtensions.register({
   }
 
   function previewCaption(key) {
+    if (key === 'header-footer') return 'Preview · the first page in the range';
+    if (key === 'bates') return 'Preview · page 1 of the first file';
+    if (key === 'documents') return 'Preview · page 1';
     return key === 'watermark' ? 'Preview · page 1 and first landscape page' : 'Preview · pages 1, 2 and the first selected page';
   }
 
@@ -743,14 +1290,319 @@ window.OfficeKitExtensions.register({
         if (ctx.refreshFacts) ctx.refreshFacts(key);
         break;
       }
+      case 'n-up': renderNupOptions(options, container, changeAndPreview, change); break;
+      case 'booklet': renderBookletOptions(options, container, ctx, change); break;
+      case 'crop-margins': renderCropOptions(key, options, container, ctx, change); break;
+      case 'interleave': renderInterleaveOptions(options, container, ctx, change); break;
+      case 'header-footer': renderHeaderFooterOptions(key, options, container, ctx, changeAndPreview); break;
+      case 'bates': renderBatesOptions(options, container, ctx, changeAndPreview); break;
+      case 'compare': renderCompareOptions(options, container, ctx, change); break;
+      case 'documents': renderDocumentOptions(key, options, container, ctx, changeAndPreview); break;
       default:
         break;
+    }
+    if (needsPageCounts(key) && ctx.loadFacts) ctx.loadFacts(key);
+    if (OPERATIONS[key].preview && key !== 'watermark' && key !== 'page-numbers') {
+      const sheets = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+      sheets.id = 'pdf-slice-preview';
+      container.append(el('p', 'text-xs font-semibold text-slate-600', previewCaption(key)), sheets);
     }
     if (key === 'watermark' || key === 'page-numbers') {
       const sheets = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
       sheets.id = 'pdf-slice-preview';
       container.append(el('p', 'text-xs font-semibold text-slate-600', previewCaption(key)), sheets);
     }
+  }
+
+  // ------------------------------------------------------------ tools batch 1 option panels
+
+  function numberField(text, value, min, max, assign, after) {
+    return labelled(text, numberInput(value, min, max, raw => { assign(Number(raw)); after(); }));
+  }
+
+  function renderNupOptions(options, container, changeAndPreview, change) {
+    const redraw = () => { change(); drawNupPreview(options, preview); };
+    container.append(
+      labelled('Pages per sheet', select([[2, '2'], [4, '4'], [6, '6'], [9, '9']], options.perSheet, value => { options.perSheet = Number(value); redraw(); })),
+      labelled('Order', select([['across', 'Across, then down'], ['down', 'Down, then across']], options.order, value => { options.order = value; redraw(); })),
+      labelled('Sheet size', select([['a4', 'A4'], ['letter', 'Letter'], ['source', 'Same as the first page']], options.sheet, value => { options.sheet = value; change(); })),
+      labelled('Orientation', select([['auto', 'Automatic'], ['portrait', 'Portrait'], ['landscape', 'Landscape']], options.orientation, value => { options.orientation = value; change(); })),
+      details('Details', [
+        numberField('Gap between pages (0–20 mm)', options.gapMm, 0, 20, value => { options.gapMm = value; }, change),
+        checkbox('Draw a border round each page', options.borders, value => { options.borders = value; change(); }),
+        labelled('Pages (blank = all)', textInput(options.pageRanges, 4096, value => { options.pageRanges = value; change(); })),
+      ]),
+    );
+    const preview = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+    container.append(el('p', 'text-xs font-semibold text-slate-600', 'Preview · the first two sheets'), preview);
+    drawNupPreview(options, preview);
+  }
+
+  function drawNupPreview(options, host) {
+    host.replaceChildren(...nupSheets(options.perSheet * 2, options.perSheet, options.order).map((sheet, index) =>
+      sheetSchematic(sheet.columns, sheet.rows, sheet.cells, `Sheet ${index + 1}`)));
+  }
+
+  function renderBookletOptions(options, container, ctx, change) {
+    const rerender = () => { change(); if (ctx.rerender) ctx.rerender(); };
+    container.append(
+      segmented('Binding edge', [['left', 'Left'], ['right', 'Right']], options.binding, value => { options.binding = value; rerender(); }),
+      labelled('Sheet', select([['a4', 'A4 landscape'], ['letter', 'Letter landscape']], options.sheet, value => { options.sheet = value; change(); })),
+      labelled('Printing', select([['duplex', 'Double-sided printer'], ['fronts_then_backs', 'Fronts, then backs (two PDFs in a ZIP)']], options.printing, value => { options.printing = value; change(); })),
+    );
+    const file = ctx.files?.()[0];
+    const pages = pageCountFor(file);
+    if (!file) { container.append(note('Choose a PDF to see the sheets.')); return; }
+    if (pages == null) { container.append(note('Reading the page count…')); return; }
+    const plan = bookletPlan(pages, options.binding);
+    container.append(el('p', 'text-sm font-semibold text-slate-700',
+      `${pages} page${pages === 1 ? '' : 's'} → ${plan.sheets.length} sheet${plan.sheets.length === 1 ? '' : 's'}, printed on both sides · `
+      + (plan.blanks ? `${plan.blanks} blank page${plan.blanks === 1 ? '' : 's'} added to make a multiple of 4` : 'no blank pages needed')));
+    const preview = el('div', 'pdf-slice-sheets flex flex-wrap items-end gap-3');
+    const first = plan.sheets[0];
+    preview.append(sheetSchematic(2, 1, first.front, 'Sheet 1 · front'), sheetSchematic(2, 1, first.back, 'Sheet 1 · back'));
+    container.append(preview, note('Fold the printed stack in half and staple along the fold.'));
+  }
+
+  function renderCropOptions(key, options, container, ctx, change) {
+    const rerender = () => { change(); if (ctx.rerender) ctx.rerender(); };
+    container.append(segmented('Crop', [['detect', 'Detect white space'], ['fixed', 'Fixed margins']], options.mode, value => { options.mode = value; rerender(); }));
+    if (options.mode === 'detect') {
+      container.append(
+        numberField('Keep a margin of (0–50 mm)', options.keepMarginMm, 0, 50, value => { options.keepMarginMm = value; }, change),
+        checkbox('Use the same box on all pages', options.uniform, value => { options.uniform = value; change(); }),
+      );
+    } else {
+      const grid = el('div', 'grid grid-cols-2 gap-3 sm:grid-cols-4');
+      for (const [side, text] of [['top', 'Top'], ['right', 'Right'], ['bottom', 'Bottom'], ['left', 'Left']]) {
+        grid.append(numberField(`${text} (mm)`, options[side], 0, 200, value => { options[side] = value; }, change));
+      }
+      container.append(grid);
+    }
+    container.append(
+      labelled('Pages (blank = all)', textInput(options.pageRanges, 4096, value => { options.pageRanges = value; change(); })),
+      note('Cropping hides the margins; the hidden content stays in the file. To remove content, use Redact in the PDF editor.'),
+    );
+    if (options.mode === 'detect') {
+      const boxes = options.boxesKey === fileKey(ctx.files?.()[0]) ? options.boxes : null;
+      if (boxes?.union_box) {
+        const box = boxes.union_box;
+        const mm = value => Math.round(value * 25.4 / 72);
+        container.append(el('p', 'text-sm text-slate-700', `Content found: ${mm(box.x1 - box.x0)} × ${mm(box.y1 - box.y0)} mm across the pages read.`));
+      } else if (boxes) {
+        container.append(note('These pages look blank, so there is nothing to crop to.'));
+      }
+      if (ctx.loadBoxes) ctx.loadBoxes(key);
+    }
+  }
+
+  function renderInterleaveOptions(options, container, ctx, change) {
+    const rerender = () => { change(); if (ctx.rerender) ctx.rerender(); };
+    const [a, b] = ctx.files?.() || [];
+    container.append(
+      el('p', 'text-sm text-slate-700', `A: ${a ? a.name : 'choose the first PDF'} · B: ${b ? b.name : 'choose the second PDF'}`),
+      labelled('Order of B', select([['as-is', 'As is'], ['reversed', 'Reversed (scanned back to front)']], options.reverseB ? 'reversed' : 'as-is', value => { options.reverseB = value === 'reversed'; rerender(); })),
+      labelled('When the lengths differ', select([['append', 'Add the rest at the end'], ['stop', 'Stop at the shorter file']], options.uneven, value => { options.uneven = value; rerender(); })),
+    );
+    const [aPages, bPages] = [pageCountFor(a), pageCountFor(b)];
+    if (aPages == null || bPages == null) {
+      container.append(note(a && b ? 'Reading the page counts…' : 'Output order: A1, B1, A2, B2, …'));
+      return;
+    }
+    const order = interleaveOrder(aPages, bPages, options.reverseB, options.uneven);
+    const shown = order.slice(0, MAX_ORDER_LINE_ITEMS).join(', ') + (order.length > MAX_ORDER_LINE_ITEMS ? ', …' : '');
+    container.append(el('p', 'text-sm font-semibold text-slate-700', `Output order: ${shown} · ${order.length} pages`));
+  }
+
+  function renderHeaderFooterOptions(key, options, container, ctx, changeAndPreview) {
+    const rerender = () => { if (ctx.rerender) ctx.rerender(); else renderOptions(key, container, ctx); };
+    container.append(tabs('Band', [['header', 'Header'], ['footer', 'Footer']], options.band, value => { options.band = value; rerender(); }));
+    const band = options[options.band];
+    const row = el('div', 'grid gap-3 sm:grid-cols-3');
+    for (const [slot, text] of [['left', 'Left'], ['centre', 'Centre'], ['right', 'Right']]) {
+      row.append(labelled(text, textInput(band[slot], MAX_SLOT_CHARS, value => { band[slot] = value; changeAndPreview(); })));
+    }
+    container.append(row, note('Tokens: {n} page number · {total} page count · {date} today’s date · {file} file name.'));
+    container.append(
+      labelled('Date format', select(DATE_FORMATS, options.dateFormat, value => { options.dateFormat = value; changeAndPreview(); })),
+      labelled('Pages', select([['all', 'All pages'], ['skip-first', 'All pages, skip page 1'], ['custom', 'Custom…']], options.range, value => { options.range = value; rerender(); changeAndPreview(); })),
+    );
+    if (options.range === 'custom') container.append(labelled('Pages to stamp', textInput(options.pageRanges, 4096, value => { options.pageRanges = value; changeAndPreview(); })));
+    container.append(details('Details', [
+      numberField('Font size (6–36 pt)', options.fontSize, 6, 36, value => { options.fontSize = value; }, changeAndPreview),
+      labelled('Colour (#RRGGBB)', textInput(options.color, 7, value => { options.color = value; changeAndPreview(); })),
+      numberField('Margin (0–50 mm)', options.marginMm, 0, 50, value => { options.marginMm = value; }, changeAndPreview),
+    ]));
+  }
+
+  function renderBatesOptions(options, container, ctx, changeAndPreview) {
+    const refreshRanges = () => { changeAndPreview(); drawBatesRanges(options, ranges, ctx); };
+    const row = el('div', 'grid gap-3 sm:grid-cols-4');
+    row.append(
+      labelled('Prefix', textInput(options.prefix, MAX_BATES_AFFIX_CHARS, value => { options.prefix = value; refreshRanges(); })),
+      labelled('Start at', numberInput(options.start, 0, MAX_BATES_START, value => { options.start = Number(value); refreshRanges(); })),
+      labelled('Digits', numberInput(options.digits, 1, MAX_BATES_DIGITS, value => { options.digits = Number(value); refreshRanges(); })),
+      labelled('Suffix', textInput(options.suffix, MAX_BATES_AFFIX_CHARS, value => { options.suffix = value; refreshRanges(); })),
+    );
+    container.append(row, labelled('Position', select(BATES_POSITIONS, options.position, value => { options.position = value; changeAndPreview(); })));
+    container.append(details('Details', [
+      numberField('Font size (6–24 pt)', options.fontSize, 6, 24, value => { options.fontSize = value; }, changeAndPreview),
+      numberField('Margin (0–50 mm)', options.marginMm, 0, 50, value => { options.marginMm = value; }, changeAndPreview),
+    ]));
+    const ranges = el('ol', 'pdf-slice-ranges grid gap-1 text-sm text-slate-700');
+    container.append(el('p', 'text-xs font-semibold text-slate-600', 'Numbers per file, in the order above'), ranges);
+    drawBatesRanges(options, ranges, ctx);
+    container.append(note('You get a ZIP: each PDF numbered with -bates added to its name, and bates-index.csv listing each file’s first and last number.'));
+  }
+
+  function drawBatesRanges(options, host, ctx) {
+    const files = ctx.files?.() || [];
+    host.replaceChildren();
+    if (!files.length) { host.append(el('li', 'text-slate-500', 'Choose the PDFs to number, in order.')); return; }
+    const ranges = batesRanges(files, options);
+    files.forEach((file, index) => {
+      const range = ranges?.[index];
+      host.append(el('li', '', range ? `${index + 1}. ${file.name} · ${batesLabel(options, range.first)} – ${batesLabel(options, range.last)}` : `${index + 1}. ${file.name} · ${pageCountUnreadable(file) ? 'page count unknown' : 'reading pages…'}`));
+    });
+  }
+
+  function renderCompareOptions(options, container, ctx, change) {
+    const [oldFile, newFile] = ctx.files?.() || [];
+    container.append(
+      el('p', 'text-sm text-slate-700', `Old: ${oldFile ? oldFile.name : 'choose the earlier PDF'} · New: ${newFile ? newFile.name : 'choose the later PDF'}`),
+      labelled('Spaces', select([['exact', 'Compare spaces exactly'], ['ignore', 'Ignore spaces']], options.whitespace, value => { options.whitespace = value; change(); })),
+      note('Move a file up or down in the list to swap old and new.'),
+    );
+  }
+
+  function renderDocumentOptions(key, options, container, ctx, changeAndPreview) {
+    const files = ctx.files?.() || [];
+    if (!files.length) {
+      container.append(
+        labelled('Or paste text', textArea(options.text, MAX_DOCUMENT_TEXT_BYTES, value => { options.text = value; changeAndPreview(); }, '# Title\n\nWrite or paste Markdown, plain text or HTML.')),
+        labelled('Pasted text is', select([['markdown', 'Markdown'], ['text', 'Plain text'], ['html', 'HTML']], options.sourceFormat, value => { options.sourceFormat = value; changeAndPreview(); })),
+      );
+    }
+    container.append(
+      labelled('Page', select([['a4', 'A4'], ['letter', 'Letter']], options.page, value => { options.page = value; changeAndPreview(); })),
+      details('Details', [
+        numberField('Margin (10–40 mm)', options.marginMm, 10, 40, value => { options.marginMm = value; }, changeAndPreview),
+        numberField('Font size (9–14 pt)', options.fontSize, 9, 14, value => { options.fontSize = value; }, changeAndPreview),
+        checkbox('Page numbers', options.pageNumbers, value => { options.pageNumbers = value; changeAndPreview(); }),
+        checkbox('Table of contents from the headings', options.toc, value => { options.toc = value; changeAndPreview(); }),
+      ]),
+      note('Tables and raw HTML are shown as plain text. Links stay as text.'),
+    );
+  }
+
+  // Inspect PDF tabs (approved UI research §1): Document, Pages, Fonts, Attachments, Security.
+  const INSPECT_TABS = [['document', 'Document'], ['pages', 'Pages'], ['fonts', 'Fonts'], ['attachments', 'Attachments'], ['security', 'Security']];
+  let inspectTab = 'document';
+
+  // Compare result: Text changes (default) and Visual tabs, changed-page links and the line diff.
+  function renderComparison(report, host, ctx) {
+    const options = state('compare');
+    host.replaceChildren();
+    const summary = report.equal ? 'No text changes between the two PDFs.'
+      : `${report.stats.changed_pages} page${report.stats.changed_pages === 1 ? '' : 's'} changed · ${report.stats.lines_added} lines added · ${report.stats.lines_removed} lines removed`;
+    host.append(el('p', 'text-sm font-semibold text-slate-800', summary));
+    host.append(tabs('Comparison view', [['text', 'Text changes'], ['visual', 'Visual']], options.tab, value => { options.tab = value; renderComparison(report, host, ctx); }));
+    const changed = report.pages.filter(page => page.status !== 'same');
+    if (changed.length) {
+      const links = el('div', 'flex flex-wrap items-center gap-3');
+      links.append(el('span', 'text-xs font-semibold text-slate-600', 'Changed pages:'));
+      changed.forEach((page, index) => links.append(linkButton(page.new_page ? `Page ${page.new_page}` : `Old page ${page.old_page}`, () => {
+        options.page = index;
+        options.visualOld = page.old_page || 1;
+        options.visualNew = page.new_page || 1;
+        renderComparison(report, host, ctx);
+      })));
+      host.append(links);
+    }
+    if (options.tab === 'visual') {
+      renderVisualTab(options, host, ctx);
+      return;
+    }
+    const page = changed[Math.min(options.page, changed.length - 1)];
+    if (!page) return;
+    host.append(el('h3', 'mt-2 text-sm font-bold text-slate-800', pageLabel(page)));
+    if (page.status !== 'changed') {
+      host.append(note(page.status === 'added' ? 'This page is only in the new PDF.' : 'This page is only in the old PDF.'));
+      return;
+    }
+    const list = el('ol', 'pdf-slice-diff grid gap-0 font-mono text-xs');
+    let shown = 0;
+    for (const row of page.rows) {
+      if (shown >= MAX_DIFF_ROWS_SHOWN) break;
+      if (row.op === 'delete' || row.op === 'change') { list.append(el('li', 'pdf-slice-diff-del', `− ${row.left ?? ''}`)); shown += 1; }
+      if (row.op === 'insert' || row.op === 'change') { list.append(el('li', 'pdf-slice-diff-add', `+ ${row.right ?? ''}`)); shown += 1; }
+      if (row.op === 'equal') { list.append(el('li', 'pdf-slice-diff-same', `  ${row.right ?? ''}`)); shown += 1; }
+    }
+    host.append(list);
+    if (report.spans_omitted) host.append(note('Some long lines are shown without word-level detail.'));
+  }
+
+  function renderVisualTab(options, host, ctx) {
+    const pickers = el('div', 'flex flex-wrap gap-3');
+    const figure = el('div', 'pdf-slice-sheets');
+    const load = () => { if (ctx.loadPageImage) ctx.loadPageImage(options.visualOld, options.visualNew, figure); };
+    pickers.append(
+      labelled('Old page', numberInput(options.visualOld, 1, 2000, value => { options.visualOld = Number(value); load(); })),
+      labelled('New page', numberInput(options.visualNew, 1, 2000, value => { options.visualNew = Number(value); load(); })),
+    );
+    host.append(pickers, figure, note('Changed areas are tinted. Old is on the left, new on the right.'));
+    load();
+  }
+
+  // Fetches one side-by-side page image for the Visual tab. A newer request aborts the previous one, like the preview,
+  // and a stale image that still arrives is dropped; nothing is cached.
+  let pageImageGeneration = 0;
+  let pageImageController = null;
+  async function loadPageImage(files, oldPage, newPage, host, fetchImpl = fetch, apiUrl = path => path) {
+    const generation = ++pageImageGeneration;
+    pageImageController?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    pageImageController = controller;
+    host.replaceChildren(el('p', 'text-sm text-slate-500', 'Rendering the pages…'));
+    try {
+      const request = buildPageImageRequest(files, oldPage, newPage);
+      const response = await fetchImpl(apiUrl(request.endpoint), { method: 'POST', body: request.form, signal: controller?.signal });
+      if (generation !== pageImageGeneration) return;
+      if (!response.ok) {
+        const refusal = await readRefusal(response);
+        host.replaceChildren(el('p', 'text-sm text-rose-700', refusal.message));
+        return;
+      }
+      const contentType = String(response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+      const blob = await response.blob();
+      if (generation !== pageImageGeneration) return;
+      if (contentType !== 'image/png' || blob.size === 0 || blob.size > MAX_COMPARE_IMAGE_BYTES) throw new PdfSliceError('The page images could not be shown.');
+      clearPreviewUrls();
+      host.replaceChildren(sheetFigure(blob, `Old page ${oldPage} · new page ${newPage}`));
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+      if (generation === pageImageGeneration) host.replaceChildren(el('p', 'text-sm text-rose-700', error?.message || 'The page images could not be shown.'));
+    }
+  }
+
+  // Crop margins, detect mode: the content box report for the chosen pages. Kept per file; refetched on change.
+  async function loadContentBoxes(files, fetchImpl = fetch, apiUrl = path => path) {
+    const options = state('crop-margins');
+    const file = Array.from(files || [])[0];
+    if (!file || !isPdfName(file.name) || options.mode !== 'detect') return false;
+    const key = fileKey(file);
+    if (options.boxesKey === key) return false;
+    options.boxesKey = key;
+    options.boxes = null;
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('options', JSON.stringify({ blank: options.blank, page_ranges: validPageRanges(options.pageRanges) ? options.pageRanges : '' }));
+    const response = await fetchImpl(apiUrl('/api/pdf/content-boxes'), { method: 'POST', body: form });
+    if (!response.ok || options.boxesKey !== key) return false;
+    const report = await response.json();
+    if (!report || !Array.isArray(report.pages)) return false;
+    options.boxes = report;
+    return true;
   }
 
   // Facts line for the file row (flatten only): empty until a file's facts are known.
@@ -780,30 +1632,58 @@ window.OfficeKitExtensions.register({
       return wrap;
     };
     host.replaceChildren();
-    host.append(el('h3', 'text-sm font-bold text-slate-800', 'Document information'));
-    const docRows = report.docinfo.map(entry => {
-      const present = entry.present && entry.value !== null && entry.value !== '';
-      const value = present ? `${entry.value}${entry.truncated ? ' … (shortened)' : ''}` : 'Not set';
-      return [entry.label, value, !present];
-    });
-    host.append(table(docRows, ['Field', 'Value']));
-    host.append(el('h3', 'mt-4 text-sm font-bold text-slate-800', 'XMP metadata'));
-    if (report.xmp.present && report.xmp.entries.length) {
-      host.append(table(report.xmp.entries.map(entry => [entry.name, `${entry.value}${entry.truncated ? ' … (shortened)' : ''}`, false])));
-    } else {
-      host.append(note('No XMP metadata packet.'));
+    if (isComparison(report)) { renderComparison(report, host, ctx || {}); return; }
+    // The five tabs appear when the report carries the batch 1 fields; older reports show Document and Pages together.
+    const tabbed = Array.isArray(report.fonts);
+    const tab = tabbed ? inspectTab : 'all';
+    if (tabbed) host.append(tabs('Report section', INSPECT_TABS, tab, value => { inspectTab = value; renderJsonReport(report, host, ctx); }));
+    if (tab === 'document' || tab === 'all') {
+      host.append(el('h3', 'text-sm font-bold text-slate-800', 'Document information'));
+      const docRows = report.docinfo.map(entry => {
+        const present = entry.present && entry.value !== null && entry.value !== '';
+        const value = present ? `${entry.value}${entry.truncated ? ' … (shortened)' : ''}` : 'Not set';
+        return [entry.label, value, !present];
+      });
+      host.append(table(docRows, ['Field', 'Value']));
+      host.append(el('h3', 'mt-4 text-sm font-bold text-slate-800', 'XMP metadata'));
+      if (report.xmp.present && report.xmp.entries.length) {
+        host.append(table(report.xmp.entries.map(entry => [entry.name, `${entry.value}${entry.truncated ? ' … (shortened)' : ''}`, false])));
+      } else {
+        host.append(note('No XMP metadata packet.'));
+      }
     }
-    host.append(el('h3', 'mt-4 text-sm font-bold text-slate-800', 'Pages and structure'));
-    const sizes = report.page_sizes.map(group => `${group.count} × ${Math.round(group.width_pt * 25.4 / 72)} × ${Math.round(group.height_pt * 25.4 / 72)} mm${group.rotate ? ` (rotate ${group.rotate})` : ''}`);
-    host.append(table([
-      ['Pages', String(report.page_count), false],
-      ['PDF version', report.pdf_version, false],
-      ['Page sizes', sizes.length ? sizes.join(' · ') + (report.other_count ? ` · ${report.other_count} more` : '') : 'Not available', !sizes.length],
-      ['Form fields', `${report.forms.fields}${report.forms.signed ? ' (signed)' : ''}`, false],
-      ['Annotations', String(report.annotations), false],
-      ['XFA forms', report.forms.xfa ? 'Yes' : 'No', false],
-      ['Encrypted', report.encrypted ? 'Yes' : 'No', false],
-    ]));
+    if (tab === 'pages' || tab === 'all') {
+      host.append(el('h3', 'mt-4 text-sm font-bold text-slate-800', 'Pages and structure'));
+      const sizes = report.page_sizes.map(group => `${group.count} × ${Math.round(group.width_pt * 25.4 / 72)} × ${Math.round(group.height_pt * 25.4 / 72)} mm${group.rotate ? ` (rotate ${group.rotate})` : ''}`);
+      host.append(table([
+        ['Pages', String(report.page_count), false],
+        ['PDF version', report.pdf_version, false],
+        ['Page sizes', sizes.length ? sizes.join(' · ') + (report.other_count ? ` · ${report.other_count} more` : '') : 'Not available', !sizes.length],
+        ['Form fields', `${report.forms.fields}${report.forms.signed ? ' (signed)' : ''}`, false],
+        ['Annotations', String(report.annotations), false],
+        ['XFA forms', report.forms.xfa ? 'Yes' : 'No', false],
+        ['Encrypted', report.encrypted ? 'Yes' : 'No', false],
+      ]));
+    }
+    if (tab === 'fonts') {
+      if (report.fonts.length) host.append(table(report.fonts.map(font => [font.name, `${font.subtype} · ${font.embedded ? (font.subset ? 'embedded subset' : 'embedded') : 'not embedded'} · pages ${font.pages}`, !font.embedded]), ['Font', 'Details']));
+      else host.append(note('No fonts are used.'));
+      if (report.fonts_truncated) host.append(note('Only the first 500 fonts are listed.'));
+    }
+    if (tab === 'attachments') {
+      const items = Array.isArray(report.attachments) ? report.attachments : [];
+      if (items.length) host.append(table(items.map(item => [item.name, sizeText(item.size), item.size == null]), ['File', 'Size']));
+      else host.append(note('No attached files.'));
+      host.append(note('Attached files are listed by name and size only. OfficeKit never opens them.'));
+    }
+    if (tab === 'security') {
+      host.append(table([
+        ['Encrypted', report.encrypted ? 'Yes' : 'No', false],
+        ...permissionLines(report).map(line => { const [label, value] = line.split(': '); return [label, value, false]; }),
+        ['JavaScript present', report.javascript ? 'Yes' : 'No', false],
+      ]));
+      if (report.javascript) host.append(note('This PDF contains JavaScript. OfficeKit never runs it.'));
+    }
     host.append(note(report.truncated ? 'Some values were shortened to 2,000 characters. Nothing is changed or saved.' : 'Nothing is changed or saved.'));
     if (ctx && typeof ctx.onRemoveMetadata === 'function') {
       host.append(linkButton('Remove metadata…', () => ctx.onRemoveMetadata()));
@@ -896,7 +1776,7 @@ window.OfficeKitExtensions.register({
     host.replaceChildren();
     const box = el('div', 'rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900');
     box.setAttribute('role', 'alert');
-    if (key === 'metadata-view' && Number(error?.status) === 422) box.setAttribute('data-officekit-no-bug-report', '');
+    if ((key === 'metadata-view' || (BATCH_ONE.has(key) && error?.code)) && Number(error?.status) === 422) box.setAttribute('data-officekit-no-bug-report', '');
     box.textContent = error?.message || GENERIC_FAILURE;
     host.append(box);
     if (error?.code === 'grayscale_needs_raster' && ctx && typeof ctx.onRasterize === 'function') {
@@ -964,6 +1844,21 @@ window.OfficeKitExtensions.register({
       },
       onRemoveMetadata: () => shell.openTool('metadata'),
       previewDone: () => {},
+      files: () => Array.from(shell.files || []),
+      rerender: () => shell.rerender(),
+      // Page counts for booklet, interleave, Bates and "skip page 1"; one re-render when they arrive.
+      loadFacts: () => {
+        if (!shell.files.length) return;
+        loadPageCounts(shell.files, shell.fetch, shell.url).then(changed => {
+          if (changed) shell.rerender();
+        }).catch(() => { /* Counts are advisory; the server still checks every limit. */ });
+      },
+      loadBoxes: () => {
+        loadContentBoxes(shell.files, shell.fetch, shell.url).then(changed => {
+          if (changed) shell.rerender();
+        }).catch(() => { /* The crop still runs; the engine detects the boxes itself. */ });
+      },
+      loadPageImage: (oldPage, newPage, host) => loadPageImage(shell.files, oldPage, newPage, host, shell.fetch, shell.url),
     };
   }
 
@@ -994,7 +1889,19 @@ window.OfficeKitExtensions.register({
     let done = null;
     try {
       const result = await run(tool, shell.files, shell.fetch, shell.url);
-      if (result.kind === 'json') {
+      if (result.kind === 'compare') {
+        // The highlighted report PDF is the bar's Download; it reads the same two files and options.
+        const pdf = await send(buildCompareReportRequest(shell.files), shell.fetch, shell.url);
+        lastCompareFiles = Array.from(shell.files);
+        Object.assign(state('compare'), { tab: 'text', page: 0 });
+        renderJsonReport(result.report, document.getElementById('pdf-slice-report'), contextFor(shell));
+        shell.report(result.report);
+        shell.setOutput(pdf.blob, pdf.name);
+        shell.phase('result');
+        const line = result.report.equal ? 'Done · no text changes' : `Done · ${result.report.stats.changed_pages} page${result.report.stats.changed_pages === 1 ? '' : 's'} changed`;
+        shell.status(line);
+        done = { report: result.report, blob: pdf.blob, name: pdf.name, result, line };
+      } else if (result.kind === 'json') {
         renderJsonReport(result.report, document.getElementById('pdf-slice-report'), contextFor(shell));
         shell.report(result.report);
         shell.phase('result');
@@ -1004,14 +1911,23 @@ window.OfficeKitExtensions.register({
       } else {
         shell.setOutput(result.blob, result.name);
         shell.phase('result');
-        const line = doneLine(tool, result, { pageRanges: state(tool).pageRanges });
+        const line = doneLine(tool, result, { ...state(tool) });
         shell.status(line);
         done = { blob: result.blob, name: result.name, result, line };
       }
     } catch (error) {
       showError(tool, error, contextFor(shell));
+      // No selectable text, or too many changes for a line diff: the Visual tab still works on the two files.
+      if (tool === 'compare' && ['no_text', 'diff_budget'].includes(error?.code)) {
+        Object.assign(state('compare'), { tab: 'visual', visualOld: 1, visualNew: 1 });
+        const host = document.getElementById('pdf-slice-report');
+        host.replaceChildren();
+        renderVisualTab(state('compare'), host, contextFor(shell));
+      }
       const recoverableMetadataInput = tool === 'metadata-view' && Number(error?.status) === 422;
-      shell.status(error.message || GENERIC_FAILURE, true, !recoverableMetadataInput);
+      // Batch 1 refusals carry a stable code and fixed copy the user can act on: no bug report for those.
+      const correctableInput = BATCH_ONE.has(tool) && Number(error?.status) === 422 && Boolean(error?.code);
+      shell.status(error.message || GENERIC_FAILURE, true, !(recoverableMetadataInput || correctableInput));
     } finally {
       shell.busy(false);
       shell.refresh();
@@ -1020,8 +1936,218 @@ window.OfficeKitExtensions.register({
     }
   }
 
+  // ------------------------------------------------- folded options on the core tools (index.html owns the runs)
+  // Split parity, delete blank pages, reverse order and protect modes keep their state here so a launcher preset
+  // can set them before the screen draws, and so the builders can be tested without the page.
+  const core = {
+    split: { parity: 'all' },
+    'delete-pages': { mode: 'number', blank: 'near_white', found: null, foundKey: '', ticked: new Set(), loading: false, error: '' },
+    'reorder-pages': { reverseOnLoad: false },
+    protect: { mode: 'open', permissions: new Set(['print']) },
+  };
+  const presetListeners = [];
+
+  function coreState(tool) {
+    if (!Object.hasOwn(core, tool)) throw new PdfSliceError('This is an unsupported PDF task.');
+    return core[tool];
+  }
+
+  function resetCore(tool) {
+    const fresh = {
+      split: () => ({ parity: 'all' }),
+      'delete-pages': () => ({ mode: 'number', blank: 'near_white', found: null, foundKey: '', ticked: new Set(), loading: false, error: '' }),
+      'reorder-pages': () => ({ reverseOnLoad: false }),
+      protect: () => ({ mode: 'open', permissions: new Set(['print']) }),
+    }[tool];
+    if (fresh) core[tool] = fresh();
+  }
+
+  // Applies the keys this slice knows from a launcher preset (TB-11) of one of its own destinations.
+  // Unknown keys are ignored. Returns the PDF tool whose screen changed, or null.
+  function applyPreset(detail) {
+    if (!detail || typeof detail !== 'object' || detail.slice !== 'pdf_tools') return null;
+    const preset = detail.preset;
+    if (!preset || typeof preset !== 'object') return null;
+    let tool = null;
+    if (['all', 'odd', 'even'].includes(preset.parity)) { core.split.parity = preset.parity; tool = 'split'; }
+    if (['number', 'blank'].includes(preset.deleteMode)) { core['delete-pages'].mode = preset.deleteMode; tool = 'delete-pages'; }
+    if (preset.reverse === 'on-load') { core['reorder-pages'].reverseOnLoad = true; tool = 'reorder-pages'; }
+    if (preset.stamp === 'date') {
+      Object.assign(state('header-footer'), { band: 'header', header: { left: '', centre: '', right: '{date}' }, footer: { left: '', centre: '', right: '' } });
+      tool = 'header-footer';
+    }
+    if (['open', 'restrict', 'both'].includes(preset.protectMode)) { core.protect.mode = preset.protectMode; tool = 'protect'; }
+    if (INSPECT_TABS.some(([key]) => key === preset.inspectTab)) { inspectTab = preset.inspectTab; tool = 'metadata-view'; }
+    if (tool) presetListeners.forEach(listener => listener(tool));
+    return tool;
+  }
+
+  function onPresetApplied(listener) {
+    if (typeof listener === 'function') presetListeners.push(listener);
+  }
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('officekit:tool-preset', event => { applyPreset(event?.detail); });
+  }
+
+  // Reorder pages opened as "Reverse pages": the first page load starts reversed, once.
+  function takeReverseOnLoad() {
+    const pending = core['reorder-pages'].reverseOnLoad;
+    core['reorder-pages'].reverseOnLoad = false;
+    return pending;
+  }
+
+  function renderSplitParity(container, ctx) {
+    const options = core.split;
+    container.append(tabs('Split by', [['all', 'Page ranges'], ['odd', 'Odd pages'], ['even', 'Even pages']], options.parity, value => {
+      options.parity = value;
+      ctx.onChange?.();
+    }));
+    if (options.parity !== 'all') {
+      container.append(note(`Every ${options.parity} page of the file goes into one new PDF, in page order.`));
+    }
+  }
+
+  function splitOutputName(source, parity) {
+    return `${stemOf(source)}_${parity}-pages.pdf`;
+  }
+
+  function renderDeleteMode(container, ctx) {
+    const options = core['delete-pages'];
+    container.append(tabs('Delete', [['number', 'By number'], ['blank', 'Blank pages']], options.mode, value => {
+      options.mode = value;
+      ctx.onChange?.();
+    }));
+    if (options.mode !== 'blank') return;
+    container.append(labelled('Counts as blank', select([['near_white', 'Almost white (specks and scan noise allowed)'], ['white', 'Completely white']], options.blank, value => {
+      options.blank = value;
+      options.foundKey = '';
+      ctx.onChange?.();
+    })));
+    if (options.loading) { container.append(note('Looking for blank pages…')); return; }
+    if (options.error) { container.append(el('p', 'text-sm text-rose-700', options.error)); return; }
+    if (!options.found) { container.append(note('Choose a PDF to look for blank pages.')); return; }
+    if (!options.found.length) { container.append(note('No blank pages found. Nothing will be deleted.')); return; }
+    container.append(el('p', 'text-sm font-semibold text-slate-700', `${options.found.length} blank page${options.found.length === 1 ? '' : 's'} found. Untick a page to keep it.`));
+    const chips = el('div', 'pdf-slice-chips flex flex-wrap gap-2');
+    for (const page of options.found) {
+      chips.append(checkbox(`Page ${page}`, options.ticked.has(page), value => {
+        if (value) options.ticked.add(page); else options.ticked.delete(page);
+        ctx.onTicked?.();
+      }));
+    }
+    container.append(chips);
+  }
+
+  // The pages a blank-page run deletes: the found pages still ticked, ascending.
+  function blankSelection() {
+    const options = core['delete-pages'];
+    return options.mode === 'blank' && options.found ? options.found.filter(page => options.ticked.has(page)) : [];
+  }
+
+  function deleteRunLabel(count) {
+    return count ? `Delete ${count} page${count === 1 ? '' : 's'}` : 'Delete pages';
+  }
+
+  // Finds blank pages for the chosen file and blank level. Resolves true when the list changed.
+  async function loadBlankPages(file, fetchImpl = fetch, apiUrl = path => path) {
+    const options = core['delete-pages'];
+    if (options.mode !== 'blank' || !file || !isPdfName(file.name)) return false;
+    const key = `${fileKey(file)}:${options.blank}`;
+    if (options.foundKey === key) return false;
+    Object.assign(options, { foundKey: key, found: null, ticked: new Set(), loading: true, error: '' });
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('options', JSON.stringify({ blank: options.blank }));
+    try {
+      const response = await fetchImpl(apiUrl('/api/pdf/blank-page-reports'), { method: 'POST', body: form });
+      if (options.foundKey !== key) return false;
+      if (!response.ok) {
+        options.error = (await readRefusal(response)).message;
+        return true;
+      }
+      const report = await response.json();
+      const pages = Array.isArray(report?.blank_pages) ? report.blank_pages.map(entry => entry?.page).filter(page => Number.isSafeInteger(page) && page > 0) : null;
+      if (!pages || !Number.isSafeInteger(report.page_count)) throw new PdfSliceError('OfficeKit did not return a valid blank-page report.');
+      options.found = pages;
+      options.ticked = new Set(pages.length < report.page_count ? pages : pages.slice(0, -1)); // At least one page must remain.
+      return true;
+    } catch (error) {
+      if (options.foundKey === key) options.error = error?.message || GENERIC_FAILURE;
+      return true;
+    } finally {
+      if (options.foundKey === key) options.loading = false;
+    }
+  }
+
+  function renderReorderLinks(container, ctx) {
+    const row = el('div', 'flex flex-wrap items-center gap-4');
+    row.append(linkButton('Reverse order', () => ctx.onReverse?.()), linkButton('Reset', () => ctx.onReset?.()));
+    container.append(row);
+  }
+
+  function renderProtectMode(container, ctx) {
+    const options = core.protect;
+    container.append(tabs('Protection', [['open', 'Password to open'], ['restrict', 'Restrict only'], ['both', 'Both']], options.mode, value => {
+      options.mode = value;
+      ctx.onChange?.();
+    }));
+  }
+
+  // Owner password, its confirmation and the allow chips for Restrict only and Both; the warning for Restrict only.
+  function renderProtectRestrictions(container, ctx) {
+    const options = core.protect;
+    if (options.mode === 'open') return;
+    const password = (id, text) => {
+      const input = el('input', 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-800');
+      input.type = 'password';
+      input.id = id;
+      input.autocomplete = 'new-password';
+      input.addEventListener('input', () => ctx.onInput?.());
+      return labelled(text, input);
+    };
+    container.append(
+      password('pdf-owner-password', 'Owner password (needed to change the restrictions)'),
+      password('pdf-owner-password-confirm', 'Confirm owner password'),
+      el('p', 'text-xs font-semibold text-slate-600', 'Allow'),
+    );
+    const chips = el('div', 'pdf-slice-chips flex flex-wrap gap-2');
+    for (const [name, text] of PROTECT_PERMISSIONS) {
+      chips.append(checkbox(text, options.permissions.has(name), value => {
+        if (value) options.permissions.add(name); else options.permissions.delete(name);
+        ctx.onInput?.();
+      }));
+    }
+    container.append(chips);
+    // In Both a password to open is already set, so the warning belongs to Restrict only.
+    if (options.mode !== 'restrict') return;
+    container.append(el('div', 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900',
+      'Restrictions alone are not strong protection: many PDF apps ignore them, and anyone can open the file. Add a password to open for anything confidential.'));
+  }
+
+  // The protect form's first problem, or '' when it can run. Passwords are never echoed in the message.
+  function protectProblem({ mode, password = '', confirm = '', owner = '', ownerConfirm = '' }) {
+    if (!['open', 'restrict', 'both'].includes(mode)) return 'Choose how to protect the PDF.';
+    if (mode !== 'open') {
+      if (!owner) return 'Enter an owner password.';
+      if (!ownerConfirm) return 'Enter the owner password again to confirm.';
+      if (owner !== ownerConfirm) return 'Owner passwords do not match.';
+    }
+    if (mode === 'both') {
+      if (!password || !confirm) return 'Enter and confirm the password to open.';
+      if (password !== confirm) return 'Passwords do not match.';
+      if (password === owner) return 'Use a different owner password from the password to open.';
+    }
+    return '';
+  }
+
+  // The allowed actions in the contract's order, for the protect request.
+  function protectPermissions() {
+    return PROTECT_PERMISSIONS.map(([name]) => name).filter(name => core.protect.permissions.has(name));
+  }
+
   window.OfficeKitPdfSlice = Object.freeze({
-    imageAccept: 'image/png,image/jpeg,image/webp,image/tiff,image/gif,image/bmp,.png,.jpg,.jpeg,.webp,.tif,.tiff,.gif,.bmp',
+    imageAccept: IMAGE_ACCEPT,
     isOperation,
     operations: () => Object.keys(OPERATIONS),
     toolId: key => operation(key).toolId,
@@ -1058,8 +2184,40 @@ window.OfficeKitExtensions.register({
     clearMessage,
     loadFlattenFacts,
     clearFlattenFacts,
+    loadPageImage,
     stemOf,
     isImageFile,
     PdfSliceError,
+    // Tools batch 1.
+    acceptsBatch,
+    acceptFor,
+    downloadLabel,
+    buildCompareReportRequest,
+    buildPageImageRequest,
+    parseComparison,
+    comparisonText,
+    interleaveOrder,
+    bookletPlan,
+    nupSheets,
+    batesRanges,
+    batesLabel,
+    validSlot,
+    loadPageCounts,
+    loadBlankPages,
+    applyPreset,
+    onPresetApplied,
+    takeReverseOnLoad,
+    coreState,
+    resetCore,
+    renderSplitParity,
+    splitOutputName,
+    renderDeleteMode,
+    blankSelection,
+    deleteRunLabel,
+    renderReorderLinks,
+    renderProtectMode,
+    renderProtectRestrictions,
+    protectProblem,
+    protectPermissions,
   });
 })();

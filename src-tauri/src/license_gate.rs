@@ -850,6 +850,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("open_checkout_page", Exempt),
     // Opens the fixed reset page for a Mac whose licence was removed; a locked Mac must reach it.
     ("open_license_reset_page", Exempt),
+    // Opens a ⌘-clicked Markdown preview link (http, https, mailto only) in the default browser.
+    ("external_link_open", Exempt),
     // Shell.
     ("officekit_quit", Exempt),
     ("launcher_recent_tools", Exempt),
@@ -2787,6 +2789,7 @@ mod tests {
             "license_check_now",
             "open_checkout_page",
             "open_license_reset_page",
+            "external_link_open",
             "launcher_recent_tools",
             "officekit_quit",
             "color_sample_screen",

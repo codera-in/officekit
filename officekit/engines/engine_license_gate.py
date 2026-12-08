@@ -98,6 +98,16 @@ FREE_ROUTES = frozenset({
     ("GET", "/api/developer/time-zones"),
     ("POST", "/api/developer/uuids"),
     ("POST", "/api/developer/qr-codes"),
+    # Tools batch 1 (TB-8): Developer utilities Text, Lines and Find.
+    ("POST", "/api/developer/text-transformations"),
+    ("POST", "/api/developer/line-operations"),
+    ("POST", "/api/developer/text-replacements"),
+    ("POST", "/api/developer/text-extractions"),
+    # Tools batch 1 (TB-9): the Markdown view. Its PDF download uses /api/pdf/document-pdfs, which is
+    # shared with the paid PDF tools and stays gated.
+    ("POST", "/api/developer/markdown-renderings"),
+    ("POST", "/api/developer/markdown-conversions"),
+    ("POST", "/api/developer/markdown-tocs"),
     # Converters: Unit Converter (units catalog and convert), Color Converter.
     ("GET", "/api/units/catalog"),
     ("POST", "/api/units/convert"),
@@ -108,6 +118,15 @@ FREE_ROUTES = frozenset({
     ("POST", "/api/devtools/process"),
     ("POST", "/api/convert/data"),
     ("POST", "/api/convert/data/sheets"),
+    # Spreadsheet & Data Converter › Clean & explore (tools batch 1, TB-7): in-memory data tables.
+    ("POST", "/api/data-tables"),
+    ("GET", "/api/data-tables/{table_id}"),
+    ("DELETE", "/api/data-tables/{table_id}"),
+    ("POST", "/api/data-tables/{table_id}/views"),
+    ("POST", "/api/data-tables/{table_id}/profiles"),
+    ("POST", "/api/data-tables/{table_id}/rule-checks"),
+    ("POST", "/api/data-tables/{table_id}/charts"),
+    ("POST", "/api/data-tables/{table_id}/exports"),
     # Clipboard & Snippets Studio is catalogued under Developer & network but is a paid tool (owner
     # decision 2026-10-22): its /api/clipboard routes are in ROUTE_FEATURES, not here.
 })
@@ -183,6 +202,23 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/pdf/page-sizes"): None,
     ("POST", "/api/pdf/grayscale-conversions"): None,
     ("POST", "/api/pdf/flattenings"): None,
+    # Tools batch 1: page layout, stamps and compare (officekit/routes/pdf_layout.py).
+    ("POST", "/api/pdf/n-up-layouts"): None,
+    ("POST", "/api/pdf/booklets"): None,
+    ("POST", "/api/pdf/content-boxes"): None,
+    ("POST", "/api/pdf/margin-crops"): None,
+    ("POST", "/api/pdf/blank-page-reports"): None,
+    ("POST", "/api/pdf/interleavings"): None,
+    ("POST", "/api/pdf/headers-footers"): None,
+    ("POST", "/api/pdf/headers-footers/previews"): None,
+    ("POST", "/api/pdf/bates-numberings"): None,
+    ("POST", "/api/pdf/bates-numberings/previews"): None,
+    ("POST", "/api/pdf/comparisons"): None,
+    ("POST", "/api/pdf/comparisons/page-images"): None,
+    ("POST", "/api/pdf/comparison-reports"): None,
+    # Tools batch 1 (TB-9): documents to PDF, shared by the PDF tools and the Markdown view's download.
+    ("POST", "/api/pdf/document-pdfs"): None,
+    ("POST", "/api/pdf/document-pdfs/previews"): None,
     ("POST", "/api/image/metadata"): None,
     ("POST", "/api/image/resize"): None,
     ("POST", "/api/images/resize"): None,

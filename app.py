@@ -1632,7 +1632,14 @@ def api_cleanup_dictation(req: DictationCleanupRequest):
 # ==========================================
 # 5. PDF Password Remover & Security API
 # ==========================================
-from officekit.engines.engine_pdf_security import PDF_OUTPUT_LIMIT_ERROR, PDF_PASSWORD_ERROR, PdfOutputLimitError, PdfSecurityEngine
+from officekit.engines.engine_pdf_security import (
+    PDF_OUTPUT_LIMIT_ERROR,
+    PDF_PASSWORD_ERROR,
+    PdfOutputLimitError,
+    PdfSecurityEngine,
+    ProtectPasswordError,
+    ProtectRulesError,
+)
 
 @app.post("/api/pdf/unlock")
 async def api_unlock_pdf(file: UploadFile = File(...), password: str = Form("", max_length=MAX_PDF_PASSWORD_CHARACTERS)):
@@ -1662,16 +1669,45 @@ async def api_pdf_password_check(file: UploadFile = File(...)):
         raise HTTPException(status_code=422, detail="The PDF could not be read. Choose another PDF.")
 
 
+PROTECT_PASSWORD_RULES_MESSAGE = (
+    "Check the passwords: password to open needs a password, restrict only needs an owner password, "
+    "and both needs two different passwords."
+)
+MAX_PROTECT_PERMISSIONS_CHARS = 128
+
+
+def _protect_refusal() -> HTTPException:
+    return HTTPException(status_code=422, detail={"code": "password_rules", "message": PROTECT_PASSWORD_RULES_MESSAGE})
+
+
+def _protect_credentials(mode: str, password: Optional[str], owner_password: Optional[str],
+                         permissions: Optional[str]) -> tuple[str, Optional[str], Optional[frozenset]]:
+    """(user, owner, allowed actions) for the mode, or the fixed refusal; the rules live on PdfSecurityEngine."""
+    try:
+        return PdfSecurityEngine.protect_credentials(mode, password, owner_password, permissions)
+    except ProtectPasswordError:
+        raise HTTPException(status_code=422, detail=PDF_PASSWORD_ERROR) from None
+    except ProtectRulesError:
+        raise _protect_refusal() from None
+
+
 @app.post("/api/pdf/protect")
 async def api_protect_pdf(
     file: UploadFile = File(...),
-    password: str = Form(..., min_length=1, max_length=MAX_PDF_PASSWORD_CHARACTERS),
+    password: Optional[str] = Form(None, min_length=1, max_length=MAX_PDF_PASSWORD_CHARACTERS),
+    mode: Literal["open", "restrict", "both"] = Form("open"),
+    owner_password: Optional[str] = Form(None, max_length=MAX_PDF_PASSWORD_CHARACTERS),
+    permissions: Optional[str] = Form(None, max_length=MAX_PROTECT_PERMISSIONS_CHARS),
 ):
-    """Encrypts a PDF with AES-256 password protection."""
-    if not is_valid_pdf_password(password, require_non_empty=True):
-        raise HTTPException(status_code=422, detail=PDF_PASSWORD_ERROR)
+    """Encrypts a PDF with AES-256 password protection.
+
+    ``mode`` (tools batch 1): ``open`` needs ``password`` (unchanged default); ``restrict`` needs
+    ``owner_password`` and no ``password`` and opens without one; ``both`` needs two different passwords.
+    ``permissions`` lists the allowed actions for restrict and both.
+    """
+    user, owner, allow = _protect_credentials(mode, password, owner_password, permissions)
     content = await read_api_upload(file)
-    encrypted_bytes, success, msg = PdfSecurityEngine.protect_pdf(content, password)
+    encrypted_bytes, success, msg = PdfSecurityEngine.protect_pdf(content, user, owner, allow=allow)
     if not success:
         raise HTTPException(status_code=413 if msg == PDF_OUTPUT_LIMIT_ERROR else 400, detail=msg)
     base_name = os.path.splitext(file.filename or "protected")[0]
@@ -1772,14 +1808,19 @@ async def api_merge_pdfs(files: List[UploadFile] = File(...)):
 @app.post("/api/pdf/split")
 async def api_split_pdf(
     file: UploadFile = File(...),
-    page_ranges: str = Form(..., max_length=4096),
+    page_ranges: str = Form("", max_length=4096),
+    parity: Literal["all", "odd", "even"] = Form("all"),
 ):
-    """Extract selected pages in the exact order expressed by 1-based ranges."""
+    """Extract selected pages in the exact order expressed by 1-based ranges.
+
+    ``parity`` (tools batch 1) keeps only odd or even source pages of the selection; with odd or even, blank
+    ranges mean every page. Blank ranges with ``all`` stay invalid, as before.
+    """
     content = await read_api_upload(file)
     if not content:
         raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)
     try:
-        split = AdvancedPdfEngine.split_by_ranges(content, page_ranges)
+        split = AdvancedPdfEngine.split_by_ranges(content, page_ranges, parity)
     except PdfOutputLimitError:
         raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
     except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError):

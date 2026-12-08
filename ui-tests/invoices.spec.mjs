@@ -84,8 +84,8 @@ async function tab(page, name) {
 
 async function addClient(page, name, email) {
   const screen = page.locator('#tab-invoices');
-  await tab(page, 'Clients');
-  await screen.getByRole('button', { name: '+ New client', exact: true }).click();
+  await tab(page, 'Contacts');
+  await screen.getByRole('button', { name: '+ New contact', exact: true }).click();
   await screen.getByLabel('Name', { exact: true }).fill(name);
   await screen.getByLabel('Email for invoices', { exact: true }).fill(email);
   await expect(screen.locator('.ok-inv-status')).toHaveText('Saved');
@@ -131,7 +131,8 @@ test('first run to an issued, part-paid, repeating invoice with live totals and 
     await buttons(page, 1);
 
     await tab(page, 'Documents');
-    await screen.getByRole('button', { name: 'New invoice', exact: true }).click();
+    await screen.getByRole('button', { name: 'New document ▾', exact: true }).click();
+    await screen.getByRole('menuitem', { name: 'Invoice', exact: true }).click();
     await expect(screen.getByRole('heading', { name: 'New invoice' })).toBeVisible();
     await screen.getByRole('combobox', { name: 'Bill to' }).fill('Fab');
     await screen.getByRole('option', { name: /Fabrikam/ }).click();

@@ -31,12 +31,49 @@ test('password and decrypt find Unlock PDF, case and spacing do not matter', () 
   assert.ok(ids(intake, ['a.pdf'], 'add password').includes('pdf_protect'));
 });
 
+test('tools batch 1: selected PDFs and documents offer the new PDF tools in the launcher', () => {
+  const intake = loadIntake();
+  const forPdf = ids(intake, ['a.pdf'], '');
+  for (const id of ['pdf_n_up', 'pdf_booklet', 'pdf_crop_margins', 'pdf_header_footer', 'pdf_bates', 'pdf_compare', 'pdf_interleave']) {
+    assert.ok(forPdf.includes(id), id);
+  }
+  assert.ok(ids(intake, ['old.pdf', 'new.pdf'], 'compare').includes('pdf_compare'));
+  assert.ok(ids(intake, ['a.pdf'], 'booklet').includes('pdf_booklet'));
+  for (const name of ['notes.md', 'readme.markdown', 'page.html', 'plain.txt']) {
+    assert.ok(ids(intake, [name], '').includes('pdf_from_documents'), name);
+  }
+  assert.ok(!forPdf.includes('pdf_from_documents'), 'a PDF is not a document source');
+  assert.ok(!ids(intake, ['photo.png'], '').some(id => id.startsWith('pdf_') && id !== 'pdf_from_documents'), 'images do not offer PDF page tools');
+});
+
+test('each group is listed once: the window starts a heading wherever the group changes', () => {
+  const intake = loadIntake();
+  for (const names of [['a.pdf'], ['a.pdf', 'b.pdf']]) {
+    const groups = [...intake.matchingTools(names, '')].map((tool) => tool.group);
+    const headings = groups.filter((group, index) => group !== groups[index - 1]);
+    assert.equal(headings.length, new Set(groups).size, headings.join(' | '));
+  }
+});
+
 test('an empty query lists every compatible tool and no files list none', () => {
   const intake = loadIntake();
   assert.equal(ids(intake, ['a.pdf'], '').length, ids(intake, ['a.pdf'], '   ').length);
   assert.ok(ids(intake, ['a.pdf'], '').length > 10);
   assert.deepEqual(ids(intake, [], 'remove'), []);
   assert.deepEqual(ids(intake, ['a.pdf'], 'no-such-tool-xyz'), []);
+});
+
+test('each upload tool names the file input it receives the files through', () => {
+  const intake = loadIntake();
+  const inputOf = (name, id) => [...intake.matchingTools([name], '')].find((tool) => tool.id === id)?.input;
+  assert.equal(inputOf('a.pdf', 'pdf_split'), 'pdf-workbench-file-input');
+  assert.equal(inputOf('a.pdf', 'pdf_bates'), 'pdf-workbench-file-input');
+  assert.equal(inputOf('notes.md', 'pdf_from_documents'), 'pdf-workbench-file-input');
+  assert.equal(inputOf('a.pdf', 'bank_statement'), 'statement-file-input', 'a statement PDF goes to the statement tool, not the PDF workbench');
+  assert.equal(inputOf('a.png', 'screenshot_editor'), 'screenshot-file-input');
+  assert.equal(inputOf('a.svg', 'image_converter'), 'generic-file-input');
+  assert.equal(inputOf('a.csv', 'data_converter'), 'generic-file-input');
+  assert.equal(inputOf('a.zip', 'zip_extract'), null, 'native tools take a selection, not an input');
 });
 
 test('a tool chosen in the launcher for the Finder selection opens only while it still takes the files', () => {
@@ -56,7 +93,7 @@ test('the catalogue the window reads is the shared file the launcher reads too',
   const json = source.slice(source.indexOf('/* catalogue-json-start */') + 26, source.indexOf('/* catalogue-json-end */'));
   const { groups } = JSON.parse(json);
   const tools = groups.flatMap((group) => group.tools.map(([id]) => id));
-  assert.equal(tools.length, 32, 'src-tauri/src/file_intake_catalogue.rs expects the same count');
+  assert.equal(tools.length, 40, 'src-tauri/src/file_intake_catalogue.rs expects the same count');
   assert.equal(new Set(tools).size, tools.length, 'tool ids are unique');
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.ok(page.indexOf('assets/file-intake-catalogue.js') < page.indexOf('assets/file-intake-capabilities.js'), 'the catalogue loads first');

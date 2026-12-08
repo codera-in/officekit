@@ -1,5 +1,31 @@
 # Version history
 
+| 2026-12-08 | .claude/se-rules/conventions.md | 1.0.0 → 1.0.1 | Repo rule: a pull request changes no more than 50 files; larger work is split. |
+| 2026-12-08 | API-CONTRACT.md | 1.112.3 → 1.112.4 | Merge with main: `OFFICEKIT_PARENT_PID` on the shell-to-sidecar launch (main 1.110.1), kept with this branch’s contract. |
+| 2026-12-08 | docs/TESTING.md | 1.12.432 → 1.12.433 | Merge with main: dictation overlay “No sound” and sidecar exit on app close, kept with the tools batch 1 test map. |
+| 2026-12-08 | API-CONTRACT.md | 1.112.2 → 1.112.3 | Review round 2: `lead` order is the launcher panel’s only. |
+| 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.1 → 1.0.2 | Review round 2: new search entries; quit guard as built (ARCH-7). |
+| 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.2 → 1.0.3 | Review round 2: quit guard in the file map (ARCH-7). |
+| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.221 → 1.0.222 | Seven search entries listed as development only. |
+| 2026-12-08 | docs/TOOL-GUIDE.md | 1.199.160 → 1.199.161 | Counts regenerated for seven search entries. |
+| 2026-12-08 | API-CONTRACT.md | 1.112.1 → 1.112.2 | Review round 1 fixes merged: bounded `fill_blanks` growth, right-to-left pattern replace, quit-guard events. |
+| 2026-12-08 | API-CONTRACT.md | 1.112.0 → 1.112.1 | Tools batch 1 review fixes (CR-1, CR-2, CR-4): replacement result limits, data-table number typing, guarded column names in spreadsheet exports. Review round 1 (ARCH-1, 2, 3, 5, 6): native `external_link_open` row; replacement template; `search_only`; general error codes; launcher file rows are in the shared intake catalogue. |
+| 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.1 → 1.0.2 | Review round 1: link check described as built (ARCH-1). |
+| 2026-12-08 | .claude/se-rules/rules.json | 1.0.0 → 1.0.1 | `testing.gate` is `npm test` (Node and Python suites with their coverage gates); the review gate defaulted to a `test:coverage` script this repo does not have. |
+| 2026-12-08 | API-CONTRACT.md | 1.111.0 → 1.112.0 | Tools batch 1 as built: document-PDF router, extra error codes and fields, data-table `Location` read from the body, launcher Finder-selection rows. |
+| 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.0 → 1.0.1 | As built: `document_pdfs.py` router; launcher Finder-selection list. |
+| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.217 → 1.0.221 | Tools batch 1 (TB-1 … TB-11): development-only rows for the new PDF entries, Lines, Find, Markdown and their text search entries, the data-table search entries and the Invoices document-type entries (four build branches merged into one version). |
+| 2026-12-08 | docs/TOOL-GUIDE.md | 1.199.157 → 1.199.160 | Tools batch 1: catalogue counts regenerated with `node scripts/tool-counts.mjs` after all batch 1 entries merged. |
+| 2026-12-08 | docs/invoices/API-CONTRACT.md | 1.3.0 → 1.3.1 | Tools batch 1 build (LLD step 6): further error codes (`source_required`, `contact_role_mismatch`, `CREDIT_EXISTS`, `PAYMENT_UNAVAILABLE`, packing-slip `conversion_not_allowed`, `not_payable`), read-only `source_number`, `source_payment_id` and expense `totals.categories`, statuses, and the invoice launcher presets. |
+| 2026-12-08 | docs/lld/tools-batch-1.md | — → 1.0.0 | se-plan stage 5: file-by-file plan in seven checkpoint commits, shared interfaces, error mapping, test hooks and pitfalls mapping for tools batch 1. |
+| 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.0 → 1.0.1 | Owner agreed the HLD and its four technical choices (in-memory data tables, `external_link_open`, split `parity`, `clients` resource kept). |
+| 2026-12-08 | docs/hld/tools-batch-1.md | — → 1.0.0 | se-plan stage 4: HLD for tools batch 1 (scope, reuse, contract shape, invoice data model, engines, UI integration, launcher presets, security, pitfalls, tests, release boundary). |
+| 2026-12-08 | docs/ui-research/2026-12-08-tools-batch-1.md | — → new | Durable record of the five approved tools batch 1 mocks; the temporary mock HTML was removed. |
+| 2026-12-08 | API-CONTRACT.md | 1.110.0 → 1.111.0 | se-architect (se-plan stage 4): Tools batch 1 routes — PDF layout, stamps, comparisons and document PDFs; split `parity`, protect modes, richer inspections; developer text and Markdown routes; in-memory data tables; catalogue presets for the launcher. |
+| 2026-12-08 | docs/invoices/API-CONTRACT.md | 1.2.1 → 1.3.0 | se-architect (se-plan stage 4): six document kinds behind a rule table, numbering prefixes, contact roles, credit-note and receipt conversions, `credited` totals, amount in words. |
+| 2026-12-08 | docs/PRD.md | 1.0.49 → 1.0.50 | Tools batch 1 TB-11 (owner request): every new tool and folded capability is a global launcher result through the shared catalogue, opening its host tool with the option preset. |
+| 2026-12-08 | docs/ARCHITECTURE.md | 1.2.6 → 1.2.7 | Tools batch 1 ADR: extend existing tools in place, one Python Markdown parser returning a block tree, mock all then one PR. |
+| 2026-12-08 | docs/PRD.md | 1.0.48 → 1.0.49 | Tools batch 1 acceptance criteria TB-1 … TB-10: PDF page layout, stamps, compare and inspect, documents to PDF; business document kinds and amount in words; CSV workbench; text line tools; Markdown editor; discovery and counts. |
 | 2026-12-07 | docs/PITFALLS.md | 1.0.14 → 1.0.15 | Local file (git-ignored); IDs continue from P-277. P-278 Finder "Open with" before startup aborted the app; P-279 and P-280 record the two Objective-C exception crashes fixed in #40 and #25, each with its regression test. |
 | 2026-12-04 | API-CONTRACT.md | 1.109.0 → 1.110.0 | PDF and image result states: `POST /api/pdf/password-checks` for Unlock PDF and native `result_reveal` (Show in Finder after a save). |
 | 2026-12-04 | DESIGN_SYSTEM.md | 1.9.41 → 1.9.42 | Developer tools instant and compact: four live side-by-side developer views, one Network diagnostics page (host field and This Mac on open, one Copy button), and the Developer & network gallery group. |

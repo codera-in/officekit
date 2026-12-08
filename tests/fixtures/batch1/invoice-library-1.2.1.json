@@ -1,0 +1,824 @@
+{
+ "businesses": {
+  "82189e4a-d730-4ab8-9cf3-1f9224d53c56": {
+   "address": "",
+   "contact": "",
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "currencies": [
+    {
+     "code": "USD",
+     "decimal_separator": ".",
+     "grouping": "western",
+     "grouping_separator": ",",
+     "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+     "name": "US dollar",
+     "placement": "before",
+     "precision": 2,
+     "symbol": "$"
+    }
+   ],
+   "default_currency_id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+   "default_tax_profile_id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+   "default_template_id": "40b8744d-3311-41b4-b20e-916841280149",
+   "id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+   "library_revision": 1,
+   "name": "Legacy Studio",
+   "numbering": {
+    "estimate_prefix": "EST-",
+    "invoice_prefix": "INV-",
+    "next_counter": 1,
+    "padding": 3,
+    "quote_prefix": "QUO-",
+    "reset": "never"
+   },
+   "payment_methods": [],
+   "profile_name": "",
+   "registrations": [],
+   "tax_profiles": [
+    {
+     "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+     "inclusive": false,
+     "name": "No tax",
+     "rows": []
+    }
+   ],
+   "templates": [
+    {
+     "accent": "#16749a",
+     "columns": [
+      "description",
+      "quantity",
+      "rate",
+      "amount"
+     ],
+     "footer": "",
+     "id": "40b8744d-3311-41b4-b20e-916841280149",
+     "labels": {},
+     "layout": "Classic",
+     "locale": "en-US",
+     "logo_id": null,
+     "logo_placement": "left",
+     "logo_size": "medium",
+     "name": "Default",
+     "paper": "A4"
+    }
+   ],
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  }
+ },
+ "clients": {
+  "ecd3fc79-88bb-4810-b0c4-c02ee74bbf51": {
+   "address": "",
+   "archived": false,
+   "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+   "contact": "",
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "customer_reference": "",
+   "email": "",
+   "id": "ecd3fc79-88bb-4810-b0c4-c02ee74bbf51",
+   "library_revision": 2,
+   "name": "Legacy Client",
+   "tax_profile_id": null,
+   "terms_days": 14,
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  }
+ },
+ "conversions": {
+  "f8cd6c1c-db4b-40b5-b236-95d3d0fcdfe3": {
+   "document_ids": [
+    "6b1a2bf6-23f6-427b-b918-6b38664ec4f8"
+   ],
+   "payload": {
+    "amount": "30",
+    "idempotency_key": "f8cd6c1c-db4b-40b5-b236-95d3d0fcdfe3",
+    "kind": "deposit",
+    "source_quote_id": "f5ee24de-d285-4b6a-9ec0-a6312c673de1"
+   }
+  }
+ },
+ "documents": {
+  "1edf6012-c9ae-47bb-a25f-3b59a7988632": {
+   "allocation_kind": null,
+   "archive_message": "",
+   "archive_status": "ready",
+   "balance": "60.00",
+   "business": {
+    "address": "",
+    "contact": "",
+    "currencies": [
+     {
+      "code": "USD",
+      "decimal_separator": ".",
+      "grouping": "western",
+      "grouping_separator": ",",
+      "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+      "name": "US dollar",
+      "placement": "before",
+      "precision": 2,
+      "symbol": "$"
+     }
+    ],
+    "default_currency_id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "default_tax_profile_id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "default_template_id": "40b8744d-3311-41b4-b20e-916841280149",
+    "name": "Legacy Studio",
+    "numbering": {
+     "estimate_prefix": "EST-",
+     "invoice_prefix": "INV-",
+     "next_counter": 1,
+     "padding": 3,
+     "quote_prefix": "QUO-",
+     "reset": "never"
+    },
+    "payment_methods": [],
+    "profile_name": "",
+    "registrations": [],
+    "tax_profiles": [
+     {
+      "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+      "inclusive": false,
+      "name": "No tax",
+      "rows": []
+     }
+    ],
+    "templates": [
+     {
+      "accent": "#16749a",
+      "columns": [
+       "description",
+       "quantity",
+       "rate",
+       "amount"
+      ],
+      "footer": "",
+      "id": "40b8744d-3311-41b4-b20e-916841280149",
+      "labels": {},
+      "layout": "Classic",
+      "locale": "en-US",
+      "logo_id": null,
+      "logo_placement": "left",
+      "logo_size": "medium",
+      "name": "Default",
+      "paper": "A4"
+     }
+    ]
+   },
+   "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+   "client": {
+    "address": "",
+    "archived": false,
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "contact": "",
+    "customer_reference": "",
+    "email": "",
+    "name": "Legacy Client",
+    "tax_profile_id": null,
+    "terms_days": 14
+   },
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "currency": {
+    "code": "USD",
+    "decimal_separator": ".",
+    "grouping": "western",
+    "grouping_separator": ",",
+    "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "name": "US dollar",
+    "placement": "before",
+    "precision": 2,
+    "symbol": "$"
+   },
+   "draft": {
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "client_id": "ecd3fc79-88bb-4810-b0c4-c02ee74bbf51",
+    "currency_id": null,
+    "currency_override": null,
+    "discount": {
+     "kind": "none",
+     "value": "0"
+    },
+    "due_date": "2026-11-08",
+    "issue_date": "2026-10-25",
+    "kind": "invoice",
+    "lines": [
+     {
+      "date": null,
+      "description": "Consulting",
+      "item_id": null,
+      "quantity": "2",
+      "rate": "50",
+      "section": "",
+      "tax_exempt": false,
+      "unit": ""
+     }
+    ],
+    "notes": "",
+    "payment_method_ids": null,
+    "tax_override": null,
+    "tax_profile_id": null,
+    "template_id": null,
+    "template_override": null,
+    "terms": "",
+    "valid_until": null
+   },
+   "id": "1edf6012-c9ae-47bb-a25f-3b59a7988632",
+   "kind": "invoice",
+   "library_revision": 6,
+   "number": "INV-001",
+   "paid": "40.00",
+   "payment_methods": [],
+   "reason": "",
+   "recurrence_key": null,
+   "source_quote_id": null,
+   "state": "issued",
+   "status": "Issued",
+   "tax_profile": {
+    "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "inclusive": false,
+    "name": "No tax",
+    "rows": []
+   },
+   "template": {
+    "accent": "#16749a",
+    "columns": [
+     "description",
+     "quantity",
+     "rate",
+     "amount"
+    ],
+    "footer": "",
+    "id": "40b8744d-3311-41b4-b20e-916841280149",
+    "labels": {},
+    "layout": "Classic",
+    "locale": "en-US",
+    "logo_id": null,
+    "logo_placement": "left",
+    "logo_size": "medium",
+    "name": "Default",
+    "paper": "A4"
+   },
+   "totals": {
+    "discount": "0.00",
+    "lines": [
+     {
+      "discount": "0.00",
+      "net": "100.00",
+      "taxes": [],
+      "total": "100.00"
+     }
+    ],
+    "net": "100.00",
+    "subtotal": "100.00",
+    "taxes": [],
+    "total": "100.00"
+   },
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  },
+  "6b1a2bf6-23f6-427b-b918-6b38664ec4f8": {
+   "allocation_kind": "deposit",
+   "archive_message": "",
+   "archive_status": "ready",
+   "balance": "30.00",
+   "business": {
+    "address": "",
+    "contact": "",
+    "currencies": [
+     {
+      "code": "USD",
+      "decimal_separator": ".",
+      "grouping": "western",
+      "grouping_separator": ",",
+      "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+      "name": "US dollar",
+      "placement": "before",
+      "precision": 2,
+      "symbol": "$"
+     }
+    ],
+    "default_currency_id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "default_tax_profile_id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "default_template_id": "40b8744d-3311-41b4-b20e-916841280149",
+    "name": "Legacy Studio",
+    "numbering": {
+     "estimate_prefix": "EST-",
+     "invoice_prefix": "INV-",
+     "next_counter": 1,
+     "padding": 3,
+     "quote_prefix": "QUO-",
+     "reset": "never"
+    },
+    "payment_methods": [],
+    "profile_name": "",
+    "registrations": [],
+    "tax_profiles": [
+     {
+      "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+      "inclusive": false,
+      "name": "No tax",
+      "rows": []
+     }
+    ],
+    "templates": [
+     {
+      "accent": "#16749a",
+      "columns": [
+       "description",
+       "quantity",
+       "rate",
+       "amount"
+      ],
+      "footer": "",
+      "id": "40b8744d-3311-41b4-b20e-916841280149",
+      "labels": {},
+      "layout": "Classic",
+      "locale": "en-US",
+      "logo_id": null,
+      "logo_placement": "left",
+      "logo_size": "medium",
+      "name": "Default",
+      "paper": "A4"
+     }
+    ]
+   },
+   "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+   "client": {
+    "address": "",
+    "archived": false,
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "contact": "",
+    "customer_reference": "",
+    "email": "",
+    "name": "Legacy Client",
+    "tax_profile_id": null,
+    "terms_days": 14
+   },
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "currency": {
+    "code": "USD",
+    "decimal_separator": ".",
+    "grouping": "western",
+    "grouping_separator": ",",
+    "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "name": "US dollar",
+    "placement": "before",
+    "precision": 2,
+    "symbol": "$"
+   },
+   "draft": {
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "client_id": "ecd3fc79-88bb-4810-b0c4-c02ee74bbf51",
+    "currency_id": null,
+    "currency_override": null,
+    "discount": {
+     "kind": "none",
+     "value": "0"
+    },
+    "due_date": "2026-11-08",
+    "issue_date": "2026-10-25",
+    "kind": "invoice",
+    "lines": [
+     {
+      "date": null,
+      "description": "Deposit invoice for QUO-001",
+      "item_id": null,
+      "quantity": "1",
+      "rate": "30.00",
+      "section": "",
+      "tax_exempt": false,
+      "unit": ""
+     }
+    ],
+    "notes": "",
+    "payment_method_ids": null,
+    "tax_override": null,
+    "tax_profile_id": null,
+    "template_id": null,
+    "template_override": null,
+    "terms": "",
+    "valid_until": null
+   },
+   "id": "6b1a2bf6-23f6-427b-b918-6b38664ec4f8",
+   "kind": "invoice",
+   "library_revision": 11,
+   "number": "DRAFT",
+   "paid": "0.00",
+   "payment_methods": [],
+   "reason": "",
+   "recurrence_key": null,
+   "source_quote_id": "f5ee24de-d285-4b6a-9ec0-a6312c673de1",
+   "state": "draft",
+   "status": "Draft",
+   "tax_profile": {
+    "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "inclusive": false,
+    "name": "No tax",
+    "rows": []
+   },
+   "template": {
+    "accent": "#16749a",
+    "columns": [
+     "description",
+     "quantity",
+     "rate",
+     "amount"
+    ],
+    "footer": "",
+    "id": "40b8744d-3311-41b4-b20e-916841280149",
+    "labels": {},
+    "layout": "Classic",
+    "locale": "en-US",
+    "logo_id": null,
+    "logo_placement": "left",
+    "logo_size": "medium",
+    "name": "Default",
+    "paper": "A4"
+   },
+   "totals": {
+    "discount": "0.00",
+    "lines": [
+     {
+      "discount": "0.00",
+      "net": "30.00",
+      "taxes": [],
+      "total": "30.00"
+     }
+    ],
+    "net": "30.00",
+    "subtotal": "30.00",
+    "taxes": [],
+    "total": "30.00"
+   },
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  },
+  "f5ee24de-d285-4b6a-9ec0-a6312c673de1": {
+   "allocation_kind": null,
+   "archive_message": "",
+   "archive_status": "ready",
+   "balance": "100.00",
+   "business": {
+    "address": "",
+    "contact": "",
+    "currencies": [
+     {
+      "code": "USD",
+      "decimal_separator": ".",
+      "grouping": "western",
+      "grouping_separator": ",",
+      "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+      "name": "US dollar",
+      "placement": "before",
+      "precision": 2,
+      "symbol": "$"
+     }
+    ],
+    "default_currency_id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "default_tax_profile_id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "default_template_id": "40b8744d-3311-41b4-b20e-916841280149",
+    "name": "Legacy Studio",
+    "numbering": {
+     "estimate_prefix": "EST-",
+     "invoice_prefix": "INV-",
+     "next_counter": 1,
+     "padding": 3,
+     "quote_prefix": "QUO-",
+     "reset": "never"
+    },
+    "payment_methods": [],
+    "profile_name": "",
+    "registrations": [],
+    "tax_profiles": [
+     {
+      "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+      "inclusive": false,
+      "name": "No tax",
+      "rows": []
+     }
+    ],
+    "templates": [
+     {
+      "accent": "#16749a",
+      "columns": [
+       "description",
+       "quantity",
+       "rate",
+       "amount"
+      ],
+      "footer": "",
+      "id": "40b8744d-3311-41b4-b20e-916841280149",
+      "labels": {},
+      "layout": "Classic",
+      "locale": "en-US",
+      "logo_id": null,
+      "logo_placement": "left",
+      "logo_size": "medium",
+      "name": "Default",
+      "paper": "A4"
+     }
+    ]
+   },
+   "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+   "client": {
+    "address": "",
+    "archived": false,
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "contact": "",
+    "customer_reference": "",
+    "email": "",
+    "name": "Legacy Client",
+    "tax_profile_id": null,
+    "terms_days": 14
+   },
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "currency": {
+    "code": "USD",
+    "decimal_separator": ".",
+    "grouping": "western",
+    "grouping_separator": ",",
+    "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "name": "US dollar",
+    "placement": "before",
+    "precision": 2,
+    "symbol": "$"
+   },
+   "draft": {
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "client_id": "ecd3fc79-88bb-4810-b0c4-c02ee74bbf51",
+    "currency_id": null,
+    "currency_override": null,
+    "discount": {
+     "kind": "none",
+     "value": "0"
+    },
+    "due_date": null,
+    "issue_date": "2026-10-25",
+    "kind": "quote",
+    "lines": [
+     {
+      "date": null,
+      "description": "Consulting",
+      "item_id": null,
+      "quantity": "2",
+      "rate": "50",
+      "section": "",
+      "tax_exempt": false,
+      "unit": ""
+     }
+    ],
+    "notes": "",
+    "payment_method_ids": null,
+    "tax_override": null,
+    "tax_profile_id": null,
+    "template_id": null,
+    "template_override": null,
+    "terms": "",
+    "valid_until": "2026-11-30"
+   },
+   "id": "f5ee24de-d285-4b6a-9ec0-a6312c673de1",
+   "kind": "quote",
+   "library_revision": 10,
+   "number": "QUO-001",
+   "paid": "0.00",
+   "payment_methods": [],
+   "reason": "",
+   "recurrence_key": null,
+   "source_quote_id": null,
+   "state": "accepted",
+   "status": "Accepted",
+   "tax_profile": {
+    "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "inclusive": false,
+    "name": "No tax",
+    "rows": []
+   },
+   "template": {
+    "accent": "#16749a",
+    "columns": [
+     "description",
+     "quantity",
+     "rate",
+     "amount"
+    ],
+    "footer": "",
+    "id": "40b8744d-3311-41b4-b20e-916841280149",
+    "labels": {},
+    "layout": "Classic",
+    "locale": "en-US",
+    "logo_id": null,
+    "logo_placement": "left",
+    "logo_size": "medium",
+    "name": "Default",
+    "paper": "A4"
+   },
+   "totals": {
+    "discount": "0.00",
+    "lines": [
+     {
+      "discount": "0.00",
+      "net": "100.00",
+      "taxes": [],
+      "total": "100.00"
+     }
+    ],
+    "net": "100.00",
+    "subtotal": "100.00",
+    "taxes": [],
+    "total": "100.00"
+   },
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  },
+  "f94698fe-7d05-4cd4-a960-f8b87dd29da3": {
+   "allocation_kind": null,
+   "balance": "100.00",
+   "business": {
+    "address": "",
+    "contact": "",
+    "currencies": [
+     {
+      "code": "USD",
+      "decimal_separator": ".",
+      "grouping": "western",
+      "grouping_separator": ",",
+      "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+      "name": "US dollar",
+      "placement": "before",
+      "precision": 2,
+      "symbol": "$"
+     }
+    ],
+    "default_currency_id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "default_tax_profile_id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "default_template_id": "40b8744d-3311-41b4-b20e-916841280149",
+    "name": "Legacy Studio",
+    "numbering": {
+     "estimate_prefix": "EST-",
+     "invoice_prefix": "INV-",
+     "next_counter": 1,
+     "padding": 3,
+     "quote_prefix": "QUO-",
+     "reset": "never"
+    },
+    "payment_methods": [],
+    "profile_name": "",
+    "registrations": [],
+    "tax_profiles": [
+     {
+      "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+      "inclusive": false,
+      "name": "No tax",
+      "rows": []
+     }
+    ],
+    "templates": [
+     {
+      "accent": "#16749a",
+      "columns": [
+       "description",
+       "quantity",
+       "rate",
+       "amount"
+      ],
+      "footer": "",
+      "id": "40b8744d-3311-41b4-b20e-916841280149",
+      "labels": {},
+      "layout": "Classic",
+      "locale": "en-US",
+      "logo_id": null,
+      "logo_placement": "left",
+      "logo_size": "medium",
+      "name": "Default",
+      "paper": "A4"
+     }
+    ]
+   },
+   "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+   "client": {
+    "address": "",
+    "archived": false,
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "contact": "",
+    "customer_reference": "",
+    "email": "",
+    "name": "Legacy Client",
+    "tax_profile_id": null,
+    "terms_days": 14
+   },
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "currency": {
+    "code": "USD",
+    "decimal_separator": ".",
+    "grouping": "western",
+    "grouping_separator": ",",
+    "id": "60d83786-74a9-4e06-a193-5ce0f8c233b0",
+    "name": "US dollar",
+    "placement": "before",
+    "precision": 2,
+    "symbol": "$"
+   },
+   "draft": {
+    "business_id": "82189e4a-d730-4ab8-9cf3-1f9224d53c56",
+    "client_id": "ecd3fc79-88bb-4810-b0c4-c02ee74bbf51",
+    "currency_id": null,
+    "currency_override": null,
+    "discount": {
+     "kind": "none",
+     "value": "0"
+    },
+    "due_date": "2026-11-08",
+    "issue_date": "2026-10-25",
+    "kind": "invoice",
+    "lines": [
+     {
+      "date": null,
+      "description": "Consulting",
+      "item_id": null,
+      "quantity": "2",
+      "rate": "50",
+      "section": "",
+      "tax_exempt": false,
+      "unit": ""
+     }
+    ],
+    "notes": "Still a draft",
+    "payment_method_ids": null,
+    "tax_override": null,
+    "tax_profile_id": null,
+    "template_id": null,
+    "template_override": null,
+    "terms": "",
+    "valid_until": null
+   },
+   "id": "f94698fe-7d05-4cd4-a960-f8b87dd29da3",
+   "kind": "invoice",
+   "library_revision": 12,
+   "number": "DRAFT",
+   "paid": "0.00",
+   "payment_methods": [],
+   "reason": "",
+   "recurrence_key": null,
+   "source_quote_id": null,
+   "state": "draft",
+   "status": "Draft",
+   "tax_profile": {
+    "id": "e8c84afb-92f2-4a0b-b018-614fd203cd56",
+    "inclusive": false,
+    "name": "No tax",
+    "rows": []
+   },
+   "template": {
+    "accent": "#16749a",
+    "columns": [
+     "description",
+     "quantity",
+     "rate",
+     "amount"
+    ],
+    "footer": "",
+    "id": "40b8744d-3311-41b4-b20e-916841280149",
+    "labels": {},
+    "layout": "Classic",
+    "locale": "en-US",
+    "logo_id": null,
+    "logo_placement": "left",
+    "logo_size": "medium",
+    "name": "Default",
+    "paper": "A4"
+   },
+   "totals": {
+    "discount": "0.00",
+    "lines": [
+     {
+      "discount": "0.00",
+      "net": "100.00",
+      "taxes": [],
+      "total": "100.00"
+     }
+    ],
+    "net": "100.00",
+    "subtotal": "100.00",
+    "taxes": [],
+    "total": "100.00"
+   },
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  }
+ },
+ "items": {},
+ "library_id": "597ffd8c-5b94-4d28-ad61-8de7b183b72c",
+ "payments": {
+  "26363068-b436-4ec2-abb4-67655f1ac9a4": {
+   "amount": "40",
+   "created_at": "2026-10-25T00:00:00+00:00",
+   "date": "2026-10-25",
+   "document_id": "1edf6012-c9ae-47bb-a25f-3b59a7988632",
+   "id": "26363068-b436-4ec2-abb4-67655f1ac9a4",
+   "idempotency_key": "24e167df-6c4c-4186-a53a-d8cee38ba91f",
+   "library_revision": 6,
+   "method": "Bank",
+   "reason": "",
+   "reference": "",
+   "reversal_of": null,
+   "updated_at": "2026-10-25T00:00:00+00:00"
+  }
+ },
+ "revision": 12,
+ "schedules": {},
+ "schema_version": 1
+}

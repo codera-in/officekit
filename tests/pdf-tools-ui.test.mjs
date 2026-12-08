@@ -23,6 +23,26 @@ const NEW_OPERATIONS = {
   grayscale: 'pdf_grayscale',
   flatten: 'pdf_flatten',
 };
+// Tools batch 1: new slice operations, and search-only IDs that open an existing screen with a preset.
+const BATCH_ONE_OPERATIONS = {
+  'n-up': 'pdf_n_up',
+  booklet: 'pdf_booklet',
+  'crop-margins': 'pdf_crop_margins',
+  interleave: 'pdf_interleave',
+  'header-footer': 'pdf_header_footer',
+  bates: 'pdf_bates',
+  compare: 'pdf_compare',
+  documents: 'pdf_from_documents',
+};
+const PRESET_DESTINATIONS = {
+  pdf_odd_even_pages: ['split', { parity: 'odd' }],
+  pdf_delete_blank_pages: ['delete-pages', { deleteMode: 'blank' }],
+  pdf_reverse_pages: ['reorder-pages', { reverse: 'on-load' }],
+  pdf_date_stamp: ['header-footer', { stamp: 'date' }],
+  pdf_restrict_permissions: ['protect', { protectMode: 'restrict' }],
+  pdf_even_pages: ['split', { parity: 'even' }],
+  pdf_inspect: ['metadata-view', { inspectTab: 'fonts' }],
+};
 const ENDPOINTS = {
   rotate: '/api/pdf/page-rotations',
   'images-to-pdf': '/api/pdf/image-pdfs',
@@ -113,11 +133,21 @@ test('slice registers first, with one destination per new ID routed to its pdfTo
   assert.equal(registrations.length, 1);
   assert.equal(registrations[0].slice, 'pdf_tools');
   const destinations = parseSliceDestinations(sliceSource);
-  const parsed = Object.fromEntries(destinations.map(match => [match[1], { tab: match[2], pdfTool: match[3] }]));
-  assert.deepEqual(Object.keys(parsed).sort(), Object.values(NEW_OPERATIONS).sort());
-  for (const [pdfTool, toolId] of Object.entries(NEW_OPERATIONS)) {
+  const parsed = Object.fromEntries(destinations.map(match => [match[1], { tab: match[2], rest: match[3] }]));
+  const expected = [...Object.values(NEW_OPERATIONS), ...Object.values(BATCH_ONE_OPERATIONS), ...Object.keys(PRESET_DESTINATIONS)];
+  assert.deepEqual(Object.keys(parsed).sort(), expected.sort());
+  for (const [pdfTool, toolId] of [...Object.entries(NEW_OPERATIONS), ...Object.entries(BATCH_ONE_OPERATIONS)]) {
     assert.equal(registrations[0].destinations[toolId].pdfTool, pdfTool, toolId);
     assert.equal(registrations[0].destinations[toolId].tab, 'pdf', toolId);
+    assert.equal(registrations[0].destinations[toolId].preset, undefined, `${toolId} opens with its defaults`);
+  }
+  for (const [toolId, [pdfTool, preset]] of Object.entries(PRESET_DESTINATIONS)) {
+    const destination = registrations[0].destinations[toolId];
+    assert.equal(destination.pdfTool, pdfTool, toolId);
+    assert.deepEqual(destination.preset === undefined ? undefined : { ...destination.preset }, preset, toolId);
+    for (const reserved of ['tab', 'calculator', 'converterMode', 'pdfTool', 'fileTool', 'settingsRow', 'focusId']) {
+      assert.equal(Object.hasOwn(destination.preset || {}, reserved), false, `${toolId} preset avoids the reserved key ${reserved}`);
+    }
   }
 });
 
@@ -322,9 +352,10 @@ test('response validation: inspection must be a complete report with the expecte
 // Button Limit (AGENTS.md): at most 3 buttons per screen. Every visible BUTTON counts: the drop zone
 // (index.html), option controls such as segmented toggles, the message host and the bottom dock.
 // In-text links (class pdf-slice-link), table row actions and chip remove controls are not counted.
+// Tabs (role="tab") switch what the panel shows and are not counted either (AGENTS.md: tabs are not counted).
 function bodyButtons(node, found = []) {
   for (const child of node.children || []) {
-    if (child.tagName === 'BUTTON' && !String(child.className).split(' ').includes('pdf-slice-link')) found.push(child);
+    if (child.tagName === 'BUTTON' && !String(child.className).split(' ').includes('pdf-slice-link') && child.attributes?.role !== 'tab') found.push(child);
     bodyButtons(child, found);
   }
   return found;

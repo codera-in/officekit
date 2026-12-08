@@ -5,9 +5,9 @@ Each slice module exports ``router`` (an ``APIRouter``), ``BODY_LIMITS``
 response headers the UI reads). Slices edit only their own module.
 """
 
-from officekit.routes import calculators, developer, files, image, pdf_tools
+from officekit.routes import calculators, data_tables, developer, document_pdfs, files, image, pdf_layout, pdf_tools
 
-SLICES = (calculators, developer, files, image, pdf_tools)
+SLICES = (calculators, developer, document_pdfs, files, image, pdf_tools, data_tables, pdf_layout)
 
 
 def slice_routers():

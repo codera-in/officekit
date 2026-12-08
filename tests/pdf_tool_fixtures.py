@@ -17,6 +17,22 @@ def pdf_bytes(pdf):
     return output.getvalue()
 
 
+def placed_source_pages(content: bytes, prefix: str = "/OkP") -> list[list[int]]:
+    """Source page numbers drawn on each layout output sheet, in drawing order (structure read-back, P-071).
+
+    Layout output names each placed page XObject ``<prefix><source page>`` (engine_pdf_layout.XOBJECT_PREFIX).
+    """
+    sheets = []
+    with pikepdf.open(io.BytesIO(content)) as pdf:
+        for page in pdf.pages:
+            numbers = []
+            for operands, operator in pikepdf.parse_content_stream(page):
+                if str(operator) == "Do" and str(operands[0]).startswith(prefix):
+                    numbers.append(int(str(operands[0])[len(prefix):]))
+            sheets.append(numbers)
+    return sheets
+
+
 def make_pdf(page_sizes, *, text_prefix=None, rotate=None, content=None):
     """Blank pages with optional Helvetica text (``text_prefix`` + page number)."""
     pdf = pikepdf.new()

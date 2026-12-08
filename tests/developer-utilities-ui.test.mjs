@@ -69,6 +69,12 @@ test('converter intro and cross-link visibility follows the selected mode', () =
   context.setConverterMode('convert');
   assert.equal(get('converter-general-intro').classList.contains('hidden'), false, 'generic conversion restores its heading');
   assert.equal(get('open-media-toolkit').classList.contains('hidden'), false, 'generic conversion restores the Media Toolkit link');
+  // The tools batch 1 views come from the dev views' VIEWS list, not a second hand-kept list.
+  context.window.OfficeKitDevViews = { open() {}, VIEWS: [{ mode: 'json_formatter' }, { mode: 'dev_timestamp', tool: 'timestamp_converter' }, { mode: 'dev_lines', tool: 'text_lines' }] };
+  context.setConverterMode('dev_lines');
+  assert.equal(context.converterMode, 'dev_lines');
+  context.setConverterMode('dev_find');
+  assert.equal(context.converterMode, 'convert', 'a mode no view declares falls back to conversion');
 });
 
 test('developer utilities place run, clear, status and shared result actions in the bottom dock', () => {

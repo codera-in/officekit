@@ -5,7 +5,10 @@ import re
 
 import pikepdf
 
-from officekit.engines.engine_pdf_tool_common import inherited_value, open_source_pdf, page_rotation
+from officekit.engines.engine_pdf_tool_common import format_ranges, inherited_value, open_source_pdf, page_rotation
+
+
+_SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
 
 _DATE_PATTERN = re.compile(
     r"D:(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?"
@@ -42,6 +45,8 @@ class PdfInspectEngine:
     MAX_XMP_ENTRIES = 128
     MAX_PAGE_SIZE_GROUPS = 50
     MAX_FIELD_NODES = 10_000
+    MAX_FONTS = 500
+    MAX_ATTACHMENTS = 200
     STANDARD_KEYS = (
         "Title", "Author", "Subject", "Keywords", "Creator",
         "Producer", "CreationDate", "ModDate", "Trapped",
@@ -60,7 +65,15 @@ class PdfInspectEngine:
             forms, forms_truncated = cls._forms(pdf)
             truncated = truncated or forms_truncated
             annotations = cls._annotations(pdf)
+            fonts, fonts_truncated = cls._fonts(pdf)
+            attachments, attachments_truncated = cls._attachments(pdf)
+            truncated = truncated or attachments_truncated  # The contract lists at most 200 attachments.
             return {
+                "fonts": fonts,
+                "fonts_truncated": fonts_truncated,
+                "attachments": attachments,
+                "javascript": cls._javascript(pdf),
+                "permissions": cls._permissions(pdf),
                 "pdf_version": str(pdf.pdf_version),
                 "page_count": len(pdf.pages),
                 "docinfo": docinfo_entries,
@@ -222,6 +235,131 @@ class PdfInspectEngine:
                 if "/V" in node:
                     summary["signed"] = True
         return summary, False
+
+    # ------------------------------------------------ tools batch 1: fonts, attachments, JavaScript, permissions
+
+    @classmethod
+    def _font_facts(cls, font) -> tuple[str, str, bool, bool]:
+        name = str(font.get("/BaseFont", "")).lstrip("/") or "(unnamed)"
+        name, _ = cls._bounded(name)
+        subtype = str(font.get("/Subtype", "")).lstrip("/") or "Unknown"
+        descriptor = font.get("/FontDescriptor")
+        descendants = font.get("/DescendantFonts")
+        if descriptor is None and isinstance(descendants, pikepdf.Array) and len(descendants):
+            descendant = descendants[0]
+            descriptor = descendant.get("/FontDescriptor") if isinstance(descendant, pikepdf.Dictionary) else None
+        embedded = subtype == "Type3" or (
+            isinstance(descriptor, pikepdf.Dictionary)
+            and any(key in descriptor for key in ("/FontFile", "/FontFile2", "/FontFile3")))
+        return name, subtype, embedded, bool(_SUBSET_PREFIX.match(name))
+
+    @classmethod
+    def _fonts(cls, pdf) -> tuple[list[dict], bool]:
+        """Fonts named in each page's /Resources/Font; embedded means a FontFile stream, subset the ABCDEF+ prefix."""
+        found: dict = {}
+        order = []
+        truncated = False
+        for number, page in enumerate(pdf.pages, start=1):
+            resources = inherited_value(page.obj, "/Resources")
+            fonts = resources.get("/Font") if isinstance(resources, pikepdf.Dictionary) else None
+            if not isinstance(fonts, pikepdf.Dictionary):
+                continue
+            for key in fonts.keys():
+                font = fonts[key]
+                if not isinstance(font, pikepdf.Dictionary):
+                    continue
+                identity = font.objgen if font.is_indirect else (number, str(key))
+                if identity not in found:
+                    if len(order) >= cls.MAX_FONTS:
+                        truncated = True
+                        continue
+                    found[identity] = (cls._font_facts(font), [])
+                    order.append(identity)
+                pages = found[identity][1]
+                if not pages or pages[-1] != number:
+                    pages.append(number)
+        result = []
+        for identity in order:
+            (name, subtype, embedded, subset), pages = found[identity]
+            result.append({"name": name, "subtype": subtype, "embedded": embedded, "subset": subset,
+                           "pages": format_ranges(pages)})
+        return result, truncated
+
+    @classmethod
+    def _attachments(cls, pdf) -> tuple[list[dict], bool]:
+        """Embedded file names and declared sizes. The files are never decoded or opened."""
+        names = pdf.Root.get("/Names")
+        tree = names.get("/EmbeddedFiles") if isinstance(names, pikepdf.Dictionary) else None
+        if not isinstance(tree, pikepdf.Dictionary):
+            return [], False
+        entries, truncated = [], False
+        stack, visited = [tree], 0
+        while stack:
+            node = stack.pop()
+            visited += 1
+            if visited > cls.MAX_FIELD_NODES:
+                return entries, True
+            kids = node.get("/Kids")
+            if isinstance(kids, pikepdf.Array):
+                stack.extend(kid for kid in reversed(list(kids)) if isinstance(kid, pikepdf.Dictionary))
+            pairs = node.get("/Names")
+            if not isinstance(pairs, pikepdf.Array):
+                continue
+            for position in range(0, len(pairs) - 1, 2):
+                if len(entries) >= cls.MAX_ATTACHMENTS:
+                    return entries, True
+                key, spec = pairs[position], pairs[position + 1]
+                label = spec.get("/UF", spec.get("/F", key)) if isinstance(spec, pikepdf.Dictionary) else key
+                name, _ = cls._bounded(cls._decode(label))
+                entries.append({"name": name, "size": cls._attachment_size(spec)})
+        return entries, truncated
+
+    @staticmethod
+    def _attachment_size(spec):
+        if not isinstance(spec, pikepdf.Dictionary):
+            return None
+        files = spec.get("/EF")
+        stream = files.get("/UF", files.get("/F")) if isinstance(files, pikepdf.Dictionary) else None
+        if not isinstance(stream, pikepdf.Stream):
+            return None
+        params = stream.get("/Params")
+        size = params.get("/Size") if isinstance(params, pikepdf.Dictionary) else None
+        if size is None:
+            size = stream.get("/Length")
+        try:
+            value = int(size)
+        except (TypeError, ValueError):
+            return None
+        return value if value >= 0 else None
+
+    @staticmethod
+    def _is_javascript_action(action) -> bool:
+        return isinstance(action, pikepdf.Dictionary) and action.get("/S") == pikepdf.Name.JavaScript
+
+    @classmethod
+    def _javascript(cls, pdf) -> bool:
+        """Document-level JavaScript: the /Names JavaScript tree, an /OpenAction script or document /AA scripts."""
+        names = pdf.Root.get("/Names")
+        if isinstance(names, pikepdf.Dictionary) and "/JavaScript" in names:
+            return True
+        if cls._is_javascript_action(pdf.Root.get("/OpenAction")):
+            return True
+        actions = pdf.Root.get("/AA")
+        if isinstance(actions, pikepdf.Dictionary):
+            return any(cls._is_javascript_action(actions[key]) for key in actions.keys())
+        return False
+
+    @staticmethod
+    def _permissions(pdf):
+        if not pdf.is_encrypted:
+            return None
+        allow = pdf.allow
+        return {
+            "print": bool(allow.print_lowres or allow.print_highres),
+            "copy": bool(allow.extract),
+            "edit": bool(allow.modify_other or allow.modify_assembly),
+            "annotate": bool(allow.modify_annotation or allow.modify_form),
+        }
 
     @classmethod
     def _annotations(cls, pdf) -> int:

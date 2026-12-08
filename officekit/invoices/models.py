@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import date as CalendarDate
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
@@ -23,6 +23,17 @@ Money = Annotated[StrictStr, AfterValidator(decimal_input)]
 Identifier = Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
 Name = Annotated[StrictStr, Field(min_length=1, max_length=160)]
 Text = Annotated[StrictStr, Field(max_length=8000)]
+Prefix = Annotated[StrictStr, Field(pattern=r"^[\w .-]{0,40}$")]
+
+# Contract INV 1.3.0: every kind has a rule in domain.KIND_RULES and a numbering prefix.
+DocumentKind = Literal["invoice", "quote", "estimate", "proforma", "receipt", "credit_note", "purchase_order", "packing_slip", "expense_report"]
+DOCUMENT_KINDS = get_args(DocumentKind)
+ContactRole = Literal["client", "supplier"]
+MAX_CREDIT_REASON = 280
+MAX_SHIP_TO = 500
+MAX_PAYMENT_METHOD_LABEL = 80
+MAX_LINE_CATEGORY = 40
+MAX_EXPENSE_PERIOD_DAYS = 366
 
 
 class Model(BaseModel):
@@ -106,6 +117,11 @@ class PaymentMethod(Model):
         return value
 
 
+class AmountInWords(Model):
+    enabled: StrictBool = False
+    wording: Literal["currency", "western", "indian"] = "currency"
+
+
 class Template(Model):
     id: Identifier = Field(default_factory=new_id)
     name: Name = "Default"
@@ -119,12 +135,19 @@ class Template(Model):
     labels: dict[Annotated[StrictStr, Field(max_length=80)], Annotated[StrictStr, Field(max_length=160)]] = Field(default_factory=dict, max_length=20)
     columns: list[Literal["description", "quantity", "rate", "amount", "date", "unit"]] = Field(default_factory=lambda: ["description", "quantity", "rate", "amount"], min_length=1, max_length=6)
     footer: Text = ""
+    amount_in_words: AmountInWords = Field(default_factory=AmountInWords)
 
 
 class Numbering(Model):
-    invoice_prefix: Annotated[StrictStr, Field(pattern=r"^[\w .-]{0,40}$")] = "INV-"
-    quote_prefix: Annotated[StrictStr, Field(pattern=r"^[\w .-]{0,40}$")] = "QUO-"
-    estimate_prefix: Annotated[StrictStr, Field(pattern=r"^[\w .-]{0,40}$")] = "EST-"
+    invoice_prefix: Prefix = "INV-"
+    quote_prefix: Prefix = "QUO-"
+    estimate_prefix: Prefix = "EST-"
+    proforma_prefix: Prefix = "PRO-"
+    receipt_prefix: Prefix = "REC-"
+    credit_note_prefix: Prefix = "CN-"
+    purchase_order_prefix: Prefix = "PO-"
+    packing_slip_prefix: Prefix = "PS-"
+    expense_report_prefix: Prefix = "EXP-"
     next_counter: Annotated[StrictInt, Field(ge=1, le=999999999)] = 1
     padding: Annotated[StrictInt, Field(ge=1, le=9)] = 3
     reset: Literal["never", "yearly"] = "never"
@@ -175,6 +198,14 @@ class Client(Model):
     tax_profile_id: Identifier | None = None
     terms_days: Annotated[StrictInt, Field(ge=0, le=3650)] = 14
     archived: StrictBool = False
+    roles: list[ContactRole] = Field(default_factory=lambda: ["client"], min_length=1, max_length=2)
+
+    @field_validator("roles")
+    @classmethod
+    def distinct_roles(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Contact roles must be distinct.")
+        return value
 
 
 class ClientWrite(Client, Revision):
@@ -205,6 +236,8 @@ class Line(Model):
     rate: Money = "0"
     tax_exempt: StrictBool = False
     section: Annotated[StrictStr, Field(max_length=160)] = ""
+    category: Annotated[StrictStr, Field(max_length=MAX_LINE_CATEGORY)] = ""
+    ordered_quantity: Money | None = None
 
     @field_validator("quantity")
     @classmethod
@@ -212,6 +245,12 @@ class Line(Model):
         if Decimal(value) == 0:
             raise ValueError("Quantity must be positive.")
         return value
+
+    @model_validator(mode="after")
+    def shipped_within_ordered(self):
+        if self.ordered_quantity is not None and Decimal(self.quantity) > Decimal(self.ordered_quantity):
+            raise ValueError("A shipment cannot exceed the ordered quantity.")
+        return self
 
 
 class Discount(Model):
@@ -227,7 +266,7 @@ class Discount(Model):
 
 class Draft(Model):
     business_id: Identifier
-    kind: Literal["invoice", "quote", "estimate"] = "invoice"
+    kind: DocumentKind = "invoice"
     client_id: Identifier
     issue_date: CalendarDate
     due_date: CalendarDate | None = None
@@ -243,11 +282,26 @@ class Draft(Model):
     notes: Text = ""
     terms: Text = ""
     payment_method_ids: list[Identifier] | None = Field(default=None, max_length=20)
+    # Kind-specific fields (contract 1.3.0); domain.KIND_RULES decides which kind may send each one.
+    source_document_id: Identifier | None = None
+    reason: Annotated[StrictStr, Field(max_length=MAX_CREDIT_REASON)] = ""
+    ship_to: Annotated[StrictStr, Field(max_length=MAX_SHIP_TO)] = ""
+    ship_date: CalendarDate | None = None
+    deliver_by: CalendarDate | None = None
+    paid_on: CalendarDate | None = None
+    payment_method_label: Annotated[StrictStr, Field(max_length=MAX_PAYMENT_METHOD_LABEL)] = ""
+    period_start: CalendarDate | None = None
+    period_end: CalendarDate | None = None
+    reimbursed: StrictBool = False
 
     @model_validator(mode="after")
     def dates_ordered(self):
         if (self.due_date and self.due_date < self.issue_date) or (self.valid_until and self.valid_until < self.issue_date):
             raise ValueError("Due and validity dates cannot precede the issue date.")
+        if (self.period_start is None) != (self.period_end is None):
+            raise ValueError("An expense period needs a start and an end.")
+        if self.period_start and not 0 <= (self.period_end - self.period_start).days <= MAX_EXPENSE_PERIOD_DAYS:
+            raise ValueError("An expense period runs forward for at most one year.")
         return self
 
 
@@ -261,11 +315,29 @@ class Transition(Revision):
     reason: Annotated[StrictStr, Field(max_length=1000)] = ""
 
 
-class Conversion(Revision):
-    source_quote_id: Identifier
-    kind: Literal["full", "deposit", "balance"] = "full"
+class DocumentConversion(Revision):
+    """Contract 1.3.0; the 1.2.1 QuoteConversion shape (`source_quote_id`) is still accepted."""
+    source_document_id: Identifier
+    kind: Literal["full", "deposit", "balance", "proforma", "invoice", "receipt", "packing_slip"] = "full"
     amount: Money | None = None
+    payment_id: Identifier | None = None
     idempotency_key: Identifier
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_quote_shape(cls, value):
+        if isinstance(value, dict) and "source_quote_id" in value and "source_document_id" not in value:
+            value = {("source_document_id" if key == "source_quote_id" else key): item for key, item in value.items()}
+        return value
+
+    @model_validator(mode="after")
+    def payment_only_for_receipts(self):
+        if (self.kind == "receipt") != (self.payment_id is not None):
+            raise ValueError("A receipt conversion names exactly one payment.")
+        return self
+
+
+Conversion = DocumentConversion
 
 
 class Payment(Revision):
@@ -378,6 +450,9 @@ class DocumentRecord(RecordMeta):
     totals: dict
     paid: str
     balance: str
+    credited: str = "0"
+    source_number: str = ""
+    source_payment_id: str | None = None
     source_quote_id: str | None = None
     allocation_kind: str | None = None
     recurrence_key: str | None = None

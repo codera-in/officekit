@@ -166,7 +166,7 @@ def create_invoice_router(libraries, release_profile="development"):
     resource("schedules", m.ScheduleWrite, m.ScheduleRecord)
 
     @router.get(PREFIX + "/{library_id}/documents", response_model=m.Page)
-    def documents(library_id: m.Identifier, business_id: m.Identifier | None = None, search: str = Query(default="", max_length=160), status: str | None = Query(default=None, max_length=40), kind: Literal["invoice", "quote", "estimate"] | None = None, start: date | None = None, end: date | None = None, sort: Literal["date", "amount"] = "date", order: Literal["asc", "desc"] = "desc", limit: int = Query(default=50, ge=1, le=100), cursor: str | None = Query(default=None, max_length=512)):
+    def documents(library_id: m.Identifier, business_id: m.Identifier | None = None, search: str = Query(default="", max_length=160), status: str | None = Query(default=None, max_length=40), kind: m.DocumentKind | None = None, start: date | None = None, end: date | None = None, sort: Literal["date", "amount"] = "date", order: Literal["asc", "desc"] = "desc", limit: int = Query(default=50, ge=1, le=100), cursor: str | None = Query(default=None, max_length=512)):
         return service.page(library_id, "documents", business_id, search, status, kind, start.isoformat() if start else None, end.isoformat() if end else None, sort, order, limit, cursor)
 
     @router.post(PREFIX + "/{library_id}/documents", status_code=201, response_model=m.DocumentRecord)
@@ -192,7 +192,7 @@ def create_invoice_router(libraries, release_profile="development"):
         return service.archive(library_id, identifier, body.expected_revision)
 
     @router.post(PREFIX + "/{library_id}/document-conversions", status_code=201, response_model=m.ConversionResult)
-    def conversion(library_id: m.Identifier, body: m.Conversion):
+    def conversion(library_id: m.Identifier, body: m.DocumentConversion):
         return service.convert(library_id, body)
 
     @router.get(PREFIX + "/{library_id}/documents/{identifier}/payments", response_model=m.PaymentPage)

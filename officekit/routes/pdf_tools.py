@@ -6,17 +6,14 @@ text or filenames: typed refusals return fixed copy, everything else returns the
 """
 
 import unicodedata
-from contextlib import contextmanager
 from decimal import Decimal
 from typing import Literal
 
 import pikepdf
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from officekit.engines.engine_devtools import DevToolsEngine
-from officekit.engines.engine_file_responses import content_disposition_attachment
 from officekit.engines.engine_images_to_pdf import ImageInputError, ImagesToPdfEngine
 from officekit.engines.engine_pdf_flatten import FlattenRefusedError, PdfFlattenEngine
 from officekit.engines.engine_pdf_grayscale import GrayscaleLimitError, GrayscaleRefusedError, PdfGrayscaleEngine
@@ -32,17 +29,22 @@ from officekit.engines.engine_pdf_stamp import (
 )
 from officekit.engines.engine_pdf_tool_common import PdfOptionError, count_pages
 from officekit.engines.engine_uploads import UploadTooLargeError, read_bounded_upload
+from officekit.routes import common
 from officekit.routes.common import (
     MAX_API_UPLOAD_BYTES,
     MAX_MULTIPART_OVERHEAD_BYTES,
+    MAX_OPTIONS_BYTES,
     PDF_INPUT_ERROR_MESSAGE,
+    attachment,
+    mapped_errors,
+    png_response,
     read_api_upload,
+    stem_of,
 )
 
 router = APIRouter()
 
 MAX_WATERMARK_IMAGE_BYTES = 8 * 1024 * 1024
-MAX_OPTIONS_BYTES = 4096
 WATERMARK_TEXT_MAX_CHARS = 200
 INVALID_OPTIONS_MESSAGE = "Request contains invalid or unsupported values."
 
@@ -238,6 +240,28 @@ class FormsSummary(BaseModel):
     xfa: bool
 
 
+class FontEntry(BaseModel):
+    name: str
+    subtype: str
+    embedded: bool
+    subset: bool
+    pages: str
+
+
+class AttachmentEntry(BaseModel):
+    name: str
+    size: int | None
+
+
+class PermissionSummary(BaseModel):
+    # "copy" is a BaseModel method name, so the field is declared under an alias and serialised as "copy".
+    model_config = ConfigDict(populate_by_name=True)
+    print: bool
+    allow_copy: bool = Field(alias="copy")
+    edit: bool
+    annotate: bool
+
+
 class PdfInspectionResponse(BaseModel):
     pdf_version: str
     page_count: int
@@ -250,85 +274,71 @@ class PdfInspectionResponse(BaseModel):
     annotations: int
     encrypted: bool
     truncated: bool
+    # Tools batch 1 (Inspect PDF tabs Fonts, Attachments, Security).
+    fonts: list[FontEntry]
+    fonts_truncated: bool
+    attachments: list[AttachmentEntry]
+    javascript: bool
+    permissions: PermissionSummary | None
 
 
 # ----------------------------------------------------------------- helpers
 
 
-def parse_options(raw: str, model):
-    """Strict JSON options: bounded text, duplicate-key rejection, then strict DTO validation."""
-    if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OPTIONS_BYTES:
-        raise HTTPException(status_code=422, detail=INVALID_OPTIONS_MESSAGE)
-    try:
-        parsed = DevToolsEngine._parse_json(raw)
-    except (ValueError, TypeError) as error:
-        raise HTTPException(status_code=422, detail=INVALID_OPTIONS_MESSAGE) from error
-    if not isinstance(parsed, dict):
-        raise HTTPException(status_code=422, detail=INVALID_OPTIONS_MESSAGE)
+def _invalid_options() -> HTTPException:
+    return HTTPException(status_code=422, detail=INVALID_OPTIONS_MESSAGE)
+
+
+def _decimal_sizes(parsed: dict) -> dict:
     for key in ("width", "height"):
         # Decimal sizes arrive as JSON numbers; the DTO takes their canonical text form.
         value = parsed.get(key)
         if isinstance(value, (int, Decimal)) and not isinstance(value, bool):
             parsed[key] = format(Decimal(value), "f")
-    try:
-        return model.model_validate(parsed, strict=True)
-    except ValidationError as error:
-        raise HTTPException(status_code=422, detail=INVALID_OPTIONS_MESSAGE) from error
+    return parsed
 
 
-@contextmanager
+def parse_options(raw: str, model):
+    """Strict JSON options (shared parser); refusals carry this router's fixed string detail."""
+    return common.parse_options(raw, model, _invalid_options, _decimal_sizes)
+
+
+def _coded(status: int):
+    return lambda error: HTTPException(status_code=status, detail={"code": error.code, "message": error.message})
+
+
+# Engine failures to public statuses, first match wins; anything unexpected propagates to the 500 boundary.
+_PDF_ERROR_RULES = [
+    (PdfOutputLimitError, lambda _: HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR)),
+    (GrayscaleRefusedError, _coded(422)),
+    (GrayscaleLimitError, lambda error: HTTPException(status_code=422, detail=error.message)),
+    (FlattenRefusedError, lambda error: _coded(error.status)(error)),
+    ((PdfStampInputError, ImageInputError), lambda error: HTTPException(status_code=422, detail=str(error))),
+    (PdfOptionError, lambda _: _invalid_options()),
+    ((ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError),
+     lambda _: HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE)),
+]
+
+
 def pdf_errors():
-    """Map engine failures to the public statuses; anything unexpected propagates to the 500 boundary."""
-    try:
-        yield
-    except PdfOutputLimitError:
-        raise HTTPException(status_code=413, detail=PDF_OUTPUT_LIMIT_ERROR) from None
-    except GrayscaleRefusedError as error:
-        raise HTTPException(status_code=422, detail={"code": error.code, "message": error.message}) from None
-    except GrayscaleLimitError as error:
-        raise HTTPException(status_code=422, detail=error.message) from None
-    except FlattenRefusedError as error:
-        raise HTTPException(status_code=error.status, detail={"code": error.code, "message": error.message}) \
-            from None
-    except (PdfStampInputError, ImageInputError) as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    except PdfOptionError:
-        raise HTTPException(status_code=422, detail=INVALID_OPTIONS_MESSAGE) from None
-    except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError):
-        raise HTTPException(status_code=422, detail=PDF_INPUT_ERROR_MESSAGE) from None
+    return mapped_errors(_PDF_ERROR_RULES)
 
 
-PDF_BINARY = {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}
-PNG_BINARY = {"image/png": {"schema": {"type": "string", "format": "binary"}}}
+PDF_BINARY = "application/pdf"
+PNG_BINARY = "image/png"
+_ERROR_RESPONSES = {
+    413: {"description": "The output exceeds the processing limit. No body is returned."},
+    422: {"description": "Invalid input or options. The message is fixed copy."},
+}
 
 
-def binary_responses(media: dict, description: str, *, errors: dict | None = None) -> dict:
+def binary_responses(media_type: str, description: str, *, errors: dict | None = None) -> dict:
     """OpenAPI declaration for a binary 2xx plus the statuses the contract rows list."""
-    responses = {
-        200: {"description": description, "content": media},
-        413: {"description": "The output exceeds the processing limit. No body is returned."},
-        422: {"description": "Invalid input or options. The message is fixed copy."},
-    }
-    responses.update(errors or {})
-    return responses
-
-
-def stem_of(upload: UploadFile) -> str:
-    name = upload.filename or "document.pdf"
-    return name.rsplit(".", 1)[0] if "." in name else name
+    return common.binary_responses(media_type, description, {**_ERROR_RESPONSES, **(errors or {})})
 
 
 def pdf_response(content: bytes, filename: str, page_count: int, extra: dict | None = None) -> Response:
-    headers = {
-        "Content-Disposition": content_disposition_attachment(filename),
-        "X-OfficeKit-Page-Count": str(page_count),
-    }
-    headers.update(extra or {})
-    return Response(content=content, media_type="application/pdf", headers=headers)
-
-
-def png_response(content: bytes, extra: dict | None = None) -> Response:
-    return Response(content=content, media_type="image/png", headers=dict(extra or {}))
+    return attachment(content, "application/pdf", filename, {"X-OfficeKit-Page-Count": str(page_count), **(extra or {})})
 
 
 def _watermark_spec(options: WatermarkOptions, image: bytes | None) -> WatermarkSpec:

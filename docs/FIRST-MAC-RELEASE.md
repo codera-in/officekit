@@ -1,6 +1,6 @@
 # OfficeKit first Mac release
 
-Version: 1.0.217 · UI item 21: Developer utilities and Network diagnostics join the pending developer tools, 2026-12-04. Earlier: 1.0.216 · UI item 20: Resize, convert & compress joins the beta image tools and Collage & contact sheet the pending ones, 2026-12-04. Earlier: 1.0.215 · UI item 19: File inspector and Find files join the pending file tools, 2026-12-04. Earlier: 1.0.214 · 2026-12-03 · Licence check-in release gate: the reset page the Removed notice opens must answer 200, and the legacy check-in deadline must sit at least 60 days after the release date. Earlier: 1.0.213 · 2026-10-26 · Invoice Manager remains development-only; full app/DMG build and mounted-package smoke pass, while invoice-specific packaged workflows and installed-app acceptance remain open. Earlier: 1.0.212 · 2026-10-26 · Add Invoice Manager as a development-only entry; its 100% source coverage and desktop/compact browser flow pass, while packaged and installed-app acceptance remain open. Earlier: 1.0.211 · 2026-10-23 · Speech Coach gets its own catalogue card (`speech_coach`, 50 tools); it opens the existing Speech Coach section. Earlier: 1.0.210 · 2026-10-23 · Ergonomics (five reminder tools) ships in every build, including private beta (owner decision, 2026-10-23); installed-Mac acceptance stays open. Earlier: 1.0.209 · 2026-10-23 · Add the S06 Restore from Trash row (`trash_restore`) to the development-only rows. Earlier: 1.0.208 · 2026-10-23 · Add the F11 symlink inspector (`symlink_inspector`) to the development-only file rows. Earlier: 1.0.207 · 2026-10-22 · Add the zip_extract and archive_inspector search IDs (UX-4) to the development-only rows. Earlier: 1.0.206 · 2026-10-22 · Add the files slice development-only rows: ZIP create, file info, file compare, file age, empty files and empty folders (after 1.0.205 added the pending calculators tool rows). Earlier: 1.0.205 · 2026-10-22 · Development-only rows for the eight pending PDF operations. Earlier: 1.0.204 · 2026-10-22 · Add the development-only pending image tool rows. Earlier: 1.0.203 · 2026-10-22 · Add developer-slice development-only rows for the seven pending developer tools. Earlier: 1.0.202 · 2026-10-22 · Add the development-only pending calculators tool rows (after 1.0.201 added per-slice development-only sections for pending tools).
+Version: 1.0.222 · Tools batch 1 review: search entries for even PDF pages and each line operation, 2026-12-08. Earlier: 1.0.221 · Tools batch 1: Lines, Find, Markdown and their search entries (developer), fourteen PDF entries, five data-table search entries and seven Invoices search entries are listed as development only, 2026-12-08. Earlier: 1.0.217 · UI item 21: Developer utilities and Network diagnostics join the pending developer tools, 2026-12-04. Earlier: 1.0.216 · UI item 20: Resize, convert & compress joins the beta image tools and Collage & contact sheet the pending ones, 2026-12-04. Earlier: 1.0.215 · UI item 19: File inspector and Find files join the pending file tools, 2026-12-04. Earlier: 1.0.214 · 2026-12-03 · Licence check-in release gate: the reset page the Removed notice opens must answer 200, and the legacy check-in deadline must sit at least 60 days after the release date. Earlier: 1.0.213 · 2026-10-26 · Invoice Manager remains development-only; full app/DMG build and mounted-package smoke pass, while invoice-specific packaged workflows and installed-app acceptance remain open. Earlier: 1.0.212 · 2026-10-26 · Add Invoice Manager as a development-only entry; its 100% source coverage and desktop/compact browser flow pass, while packaged and installed-app acceptance remain open. Earlier: 1.0.211 · 2026-10-23 · Speech Coach gets its own catalogue card (`speech_coach`, 50 tools); it opens the existing Speech Coach section. Earlier: 1.0.210 · 2026-10-23 · Ergonomics (five reminder tools) ships in every build, including private beta (owner decision, 2026-10-23); installed-Mac acceptance stays open. Earlier: 1.0.209 · 2026-10-23 · Add the S06 Restore from Trash row (`trash_restore`) to the development-only rows. Earlier: 1.0.208 · 2026-10-23 · Add the F11 symlink inspector (`symlink_inspector`) to the development-only file rows. Earlier: 1.0.207 · 2026-10-22 · Add the zip_extract and archive_inspector search IDs (UX-4) to the development-only rows. Earlier: 1.0.206 · 2026-10-22 · Add the files slice development-only rows: ZIP create, file info, file compare, file age, empty files and empty folders (after 1.0.205 added the pending calculators tool rows). Earlier: 1.0.205 · 2026-10-22 · Development-only rows for the eight pending PDF operations. Earlier: 1.0.204 · 2026-10-22 · Add the development-only pending image tool rows. Earlier: 1.0.203 · 2026-10-22 · Add developer-slice development-only rows for the seven pending developer tools. Earlier: 1.0.202 · 2026-10-22 · Add the development-only pending calculators tool rows (after 1.0.201 added per-slice development-only sections for pending tools).
 
 ## Decision and scope
 
@@ -155,6 +155,31 @@ Each pending-tools slice adds rows only under its own heading. The rows stay out
 | `qr_generator` | Development only until an independent decoder reads the installed PNG and SVG output for ASCII, URL and Unicode payloads. |
 | `text_metrics` | Development only until installed checks confirm grapheme counts from the `regex` package on the packaged sidecar. |
 | `text_case` | Development only until installed checks confirm Turkish and Azerbaijani rules and the 1 MiB output cap. |
+| `data_clean_explore` | Tools batch 1 (TB-7): search entry that opens the Spreadsheet & Data Converter in Clean & explore. Development only until installed checks cover a 50,000-row table, step replay, expiry re-upload and exports. Evidence: `tests/test_data_tables_unittest.py`, `tests/test_data_tables_routes_unittest.py`, `tests/data-workbench-ui.test.mjs`. |
+| `data_profile` | Tools batch 1: search entry for Clean & explore › Profile. Same evidence and gate as `data_clean_explore`. |
+| `data_duplicates` | Tools batch 1: search entry for Clean & explore › Table with duplicates highlighted. Same evidence and gate as `data_clean_explore`. |
+| `data_validate` | Tools batch 1: search entry for Clean & explore › Rules. Needs an installed check of the 1 s pattern timeout on the packaged sidecar. |
+| `data_chart` | Tools batch 1: search entry for Clean & explore › Chart. Needs an installed check of the SVG and PNG downloads. |
+| `text_lines` | Tools batch 1 (TB-8): the Lines view of Developer utilities. Development only until installed checks cover the fixed step order, natural sort and the 200,000-line limit. |
+| `text_find` | Tools batch 1 (TB-8): the Find view (Replace and Extract). Development only until installed checks cover `$1` groups, the 1-second pattern limit and the invalid-pattern message. |
+| `text_dedupe_lines` | Tools batch 1 search entry: opens Lines with Remove duplicates on. Same evidence as `text_lines`. |
+| `text_sort_lines` | Tools batch 1 search entry: opens Lines with Sort set to A to Z. Same evidence as `text_lines`. |
+| `text_reverse_lines` | Tools batch 1 search entry: opens Lines with Then set to Reverse. Same evidence as `text_lines`. |
+| `text_shuffle_lines` | Tools batch 1 search entry: opens Lines with Then set to Shuffle. Same evidence as `text_lines`. |
+| `text_trim_lines` | Tools batch 1 search entry: opens Lines with Trim spaces on. Same evidence as `text_lines`. |
+| `text_remove_empty_lines` | Tools batch 1 search entry: opens Lines with Remove empty lines on. Same evidence as `text_lines`. |
+| `text_find_replace` | Tools batch 1 search entry: opens Find in Replace mode. Same evidence as `text_find`. |
+| `text_extract_emails` | Tools batch 1 search entry: opens Find in Extract mode with Emails. Same evidence as `text_find`. |
+| `text_extract_links` | Tools batch 1 search entry: opens Find in Extract mode with Links. Same evidence as `text_find`. |
+| `text_extract_phones` | Tools batch 1 search entry: opens Find in Extract mode with Phone numbers (7 to 15 digits). Same evidence as `text_find`. |
+| `text_slug` | Tools batch 1 search entry: opens Text with the Slug row marked. Development only until installed checks cover accented and full-width input. |
+| `text_strip_html` | Tools batch 1 search entry: opens Text with the Without HTML tags row marked. Development only until installed checks confirm entities are decoded and nothing is loaded or run. |
+| `text_smart_quotes` | Tools batch 1 search entry: opens Text with the Smart quotes row marked. Same evidence as `text_slug`. |
+| `text_placeholder` | Tools batch 1 search entry: opens Text with the Insert placeholder text link focused; the text is a fixed string in the page. |
+| `markdown_editor` | Tools batch 1 (TB-9): the Markdown view of Developer utilities. Development only until installed checks cover ⌘-click links opening in the browser, the unsaved-changes guard on quit, Save .md, and the HTML page and PDF downloads (the PDF route stays licence-gated). |
+| `markdown_to_html` | Tools batch 1 search entry: opens Markdown on the HTML tab. Same evidence as `markdown_editor`. |
+| `html_to_markdown` | Tools batch 1 search entry: opens Markdown with Paste HTML on. Development only until installed checks confirm scripts, styles, forms and comments are removed. |
+| `markdown_toc` | Tools batch 1 search entry: opens Markdown on the Outline tab with Insert table of contents focused. Same evidence as `markdown_editor`. |
 
 ## Development only: pending file tools
 
@@ -205,8 +230,23 @@ Development-only and absent from private beta. Promotion waits for slice 7 insta
 | `pdf_resize_pages` | Development only; not in the beta release profile. Scale and canvas modes covered by engine and API tests. Needs a WebKit flow before beta. |
 | `pdf_grayscale` | Development only; not in the beta release profile. Refusal path and raster budgets covered by tests. Needs a WebKit flow before beta. |
 | `pdf_flatten` | Development only; not in the beta release profile. Structural read-back, signature gate and XFA refusal covered by tests. Signature validity is not checked. Needs a WebKit flow before beta. |
+| `pdf_n_up` | Development only (tools batch 1). Grid and order covered by engine, API and UI logic tests. Needs a WebKit flow before beta. |
+| `pdf_booklet` | Development only (tools batch 1). Padding and imposition order covered by tests; the duplex print result is not checked on paper. Needs a WebKit flow before beta. |
+| `pdf_crop_margins` | Development only (tools batch 1). Sets the visible area only; hidden content stays in the file. Needs a WebKit flow before beta. |
+| `pdf_interleave` | Development only (tools batch 1). Order, reverse and uneven lengths covered by tests. Needs a WebKit flow before beta. |
+| `pdf_header_footer` | Development only (tools batch 1). Tokens, ranges and preview covered by tests. Needs a WebKit flow before beta. |
+| `pdf_bates` | Development only (tools batch 1). Cross-file numbering, digits and index CSV covered by tests. Needs a WebKit flow before beta. |
+| `pdf_compare` | Development only (tools batch 1). Text diff, page image and highlighted report covered by tests; scanned pages have no text to compare. Needs a WebKit flow before beta. |
+| `pdf_from_documents` | Development only (tools batch 1). UI built against the document PDF contract; its route ships separately. Needs a WebKit flow before beta. |
+| `pdf_odd_even_pages` | Development only (tools batch 1). Search-only entry that opens Split with odd pages chosen. |
+| `pdf_even_pages` | Development only (tools batch 1). Search-only entry that opens Split with even pages chosen. |
+| `pdf_delete_blank_pages` | Development only (tools batch 1). Search-only entry that opens Delete pages in blank-page mode. |
+| `pdf_reverse_pages` | Development only (tools batch 1). Search-only entry that opens Reorder with the pages reversed. |
+| `pdf_date_stamp` | Development only (tools batch 1). Search-only entry that opens Header & footer with a date in the header. |
+| `pdf_restrict_permissions` | Development only (tools batch 1). Search-only entry that opens Protect in restrict-only mode. Restrictions are honoured by readers, not enforced by encryption alone. |
+| `pdf_inspect` | Development only (tools batch 1). Search-only entry that opens Inspect PDF; attachments are listed, never opened. |
 
-## Hold back: 12 catalogue entries
+## Hold back: 19 catalogue entries
 
 | Tool ID | Reason and required evidence |
 | --- | --- |
@@ -222,6 +262,13 @@ Development-only and absent from private beta. Promotion waits for slice 7 insta
 | `archive_manager` | Development-profile only. Searchable entry for the archive manager (PR #19); it opens the existing Archive tools. ZIP create/browse/extract is covered by engine and workspace suites, but installed-app acceptance with the bundled 7-Zip engine remains open. |
 | `image_compress` | Development-profile only. Searchable entry that opens Media Toolkit image optimisation; it shares Media Toolkit's open installed-app and format-specific evidence. |
 | `invoice_manager` | Development-profile only. Invoice-specific source coverage passes at 100% lines, branches and functions, and desktop/compact browser flows cover profiles, catalogue, invoice/payment/PDF/history and backup/restore. Invoice-specific packaged workflows and installed-app acceptance remain open; the current safe folder implementation is macOS/Linux only. |
+| `invoice_proforma` | Development-profile only. Search entry (tools batch 1) that opens Invoices on a new proforma invoice; it shares `invoice_manager`'s open evidence. |
+| `invoice_receipt` | Development-profile only. Search entry that opens Invoices on a new cash-sale receipt; it shares `invoice_manager`'s open evidence. |
+| `invoice_credit_note` | Development-profile only. Search entry that opens Invoices on a new credit note; it shares `invoice_manager`'s open evidence. |
+| `invoice_purchase_order` | Development-profile only. Search entry that opens Invoices on a new purchase order; it shares `invoice_manager`'s open evidence. |
+| `invoice_packing_slip` | Development-profile only. Search entry that opens Invoices on a new packing slip; it shares `invoice_manager`'s open evidence. |
+| `invoice_expense_report` | Development-profile only. Search entry that opens Invoices on a new expense report; it shares `invoice_manager`'s open evidence. |
+| `invoice_amount_in_words` | Development-profile only. Search entry that opens Settings › Invoice design at Amount in words; it shares `invoice_manager`'s open evidence. |
 
 The beta exposes supported-layout bank-statement extraction and a separate selectable-table PDF exporter. Search results must distinguish them: the statement tool performs transaction parsing and reconciliation for supported layouts; the table tool exports one detected table without guessing types or headers. Neither implies OCR or arbitrary-layout fidelity.
 

@@ -3,7 +3,9 @@
  * src-tauri/src/file_intake_catalogue.rs (the launcher panel's drop list), so the two always offer the same tools.
  * Everything between the two markers must stay strict JSON: no comments, no trailing commas, double quotes only.
  * Each group: its tools as [id, label, description], the file extensions they take ("*" means any file), the
- * adapter that hands files over, and how many files one run takes (min to max). */
+ * adapter that hands files over, and how many files one run takes (min to max). An upload group may name the
+ * page "input" that receives the files; otherwise its group decides (PDF and Statements have their own).
+ * The launcher panel lists a group marked "lead" before the other file-type tools that fit the same files. */
 window.OfficeKitFileIntakeCatalogue = /* catalogue-json-start */{
   "groups": [
     {
@@ -27,7 +29,33 @@ window.OfficeKitFileIntakeCatalogue = /* catalogue-json-start */{
         ["pdf_page_numbers", "Add page numbers", "Number pages with a chosen format."],
         ["pdf_resize_pages", "Resize pages", "Change page dimensions while preserving content."],
         ["pdf_grayscale", "Convert to grayscale", "Create a grayscale PDF copy."],
-        ["pdf_flatten", "Flatten PDF", "Flatten supported annotations and form elements."]
+        ["pdf_flatten", "Flatten PDF", "Flatten supported annotations and form elements."],
+        ["pdf_n_up", "Pages per sheet (N-up)", "Print 2, 4, 6 or 9 pages on each sheet."],
+        ["pdf_booklet", "Make a booklet", "Reorder pages to fold and staple into a booklet."],
+        ["pdf_crop_margins", "Crop margins", "Trim empty margins from every page."],
+        ["pdf_header_footer", "Header & footer", "Add page numbers, a date or text to the top and bottom."]
+      ]
+    },
+    {
+      "group": "PDF", "adapter": "upload", "min": 1, "max": 50,
+      "extensions": ["pdf"],
+      "tools": [
+        ["pdf_bates", "Bates numbering", "Number every page across the selected PDFs."]
+      ]
+    },
+    {
+      "group": "PDF", "adapter": "upload", "min": 2, "max": 2,
+      "extensions": ["pdf"],
+      "tools": [
+        ["pdf_compare", "Compare PDFs", "See what changed between two versions of a PDF."],
+        ["pdf_interleave", "Interleave PDFs", "Merge front and back scans page by page."]
+      ]
+    },
+    {
+      "group": "PDF", "adapter": "upload", "min": 1, "max": 1,
+      "extensions": ["md", "markdown", "txt", "html", "htm"],
+      "tools": [
+        ["pdf_from_documents", "Documents to PDF", "Turn Markdown, text or HTML into a PDF."]
       ]
     },
     {
@@ -38,7 +66,7 @@ window.OfficeKitFileIntakeCatalogue = /* catalogue-json-start */{
       ]
     },
     {
-      "group": "PDF", "adapter": "upload", "min": 2, "max": 30,
+      "group": "PDF", "adapter": "upload", "min": 2, "max": 30, "lead": true,
       "extensions": ["pdf"],
       "tools": [
         ["pdf_merge", "Merge PDFs", "Combine the selected PDFs in the chosen order."]
@@ -59,7 +87,7 @@ window.OfficeKitFileIntakeCatalogue = /* catalogue-json-start */{
       ]
     },
     {
-      "group": "Images", "adapter": "upload", "min": 1, "max": 1,
+      "group": "Images", "adapter": "upload", "min": 1, "max": 1, "input": "screenshot-file-input",
       "extensions": ["png", "jpg", "jpeg", "webp", "tif", "tiff"],
       "tools": [
         ["screenshot_editor", "Annotate image", "Crop, blur, highlight, or mask an image."]

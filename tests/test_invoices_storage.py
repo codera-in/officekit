@@ -716,6 +716,50 @@ def test_backup_selected_file_swap_after_stat_is_rejected(library, tmp_path, mon
     assert not (folder / 'officekit-invoices').exists()
 
 
+def test_a_contract_121_library_loads_unchanged_and_round_trips_with_new_kinds(library):
+    """Tools batch 1 (INV 1.3.0) adds only optional fields: a 1.2.1 library is read as-is, never migrated."""
+    from datetime import date
+    from pathlib import Path
+    from officekit.invoices import models as m
+    from officekit.invoices.domain import InvoiceService
+    manager, repo, _, _, _ = library
+    legacy = json.loads((Path(__file__).parent / 'fixtures' / 'batch1' / 'invoice-library-1.2.1.json').read_text(encoding='utf-8'))
+    collections = ('businesses', 'clients', 'items', 'documents', 'payments', 'schedules', 'conversions')
+    repo.transaction(0, lambda state: state.update({name: legacy[name] for name in collections}) or {})
+    stored = repo.read()
+    assert stored['schema_version'] == 1 and all(stored[name] == legacy[name] for name in collections)
+    business = next(iter(legacy['businesses'].values()))
+    assert 'receipt_prefix' not in business['numbering']
+    service = InvoiceService(manager, today=lambda: date(2026, 10, 25))
+    library_id = repo.library_id
+    for document in legacy['documents'].values():
+        record = m.DocumentRecord.model_validate(service.record(library_id, 'documents', document['id']))
+        assert record.credited in ('0.00', '0') and record.template.amount_in_words.enabled is False
+    for client in legacy['clients'].values():
+        assert m.ClientRecord.model_validate(client).roles == ['client']
+    assert m.BusinessRecord.model_validate(business).numbering.receipt_prefix == 'REC-'
+    assert repo.read()['documents'] == legacy['documents'], 'reads never rewrite stored records'
+    invoice = next(item for item in legacy['documents'].values() if item['kind'] == 'invoice' and item['state'] == 'issued')
+    client_id = invoice['draft']['client_id']
+
+    def save(kind, **fields):
+        body = m.DraftWrite(expected_revision=repo.read()['revision'], business_id=business['id'], client_id=client_id, kind=kind, issue_date='2026-10-25', lines=[{'description': 'Line', 'rate': '10'}], **fields)
+        return service.save(library_id, 'documents', body)
+
+    def issue(document):
+        return service.transition(library_id, document['id'], m.Transition(expected_revision=repo.read()['revision'], action='issue'))
+    assert issue(save('receipt'))['number'] == 'REC-001'
+    issue(save('credit_note', source_document_id=invoice['id']))
+    credited = service.record(library_id, 'documents', invoice['id'])
+    assert (credited['credited'], credited['balance']) == ('10.00', '50.00')
+    report = service.report(library_id, business['id'], business['default_currency_id'], date(2026, 10, 1), date(2026, 10, 31))
+    assert (report['invoiced'], report['received']) == ('100.00', '50.00')
+    after = repo.read()
+    untouched = [key for key, item in legacy['documents'].items() if key != invoice['id']]
+    assert all(after['documents'][key] == legacy['documents'][key] for key in untouched)
+    assert after['clients'] == legacy['clients'] and after['businesses'] == legacy['businesses']
+
+
 @pytest.mark.parametrize('field,value', [('parent_identity', 1), ('root_identity', []), ('parent_identity', [True, 2]), ('label', []), ('label', ''), ('label', 'x' * 161)])
 def test_malformed_binding_identity_is_invoice_only_error(library, field, value):
     _, repo, _, settings, selections = library

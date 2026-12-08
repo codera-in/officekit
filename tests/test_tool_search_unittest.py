@@ -191,6 +191,45 @@ class ToolSearchTests(unittest.TestCase):
             "pdf_delete_pages", "pdf_reorder_pages",
         }.issubset(results))
 
+    def test_exact_keyword_phrase_ranks_its_tool_first(self):
+        self.assertEqual(self.ids("markdown to pdf")[0], "pdf_from_documents")
+        self.assertEqual(self.ids("html to pdf")[0], "pdf_from_documents")
+        # A partial phrase gets no phrase bonus, so ordinary scoring still applies.
+        self.assertIn("pdf_text_extract", self.ids("markdown pdf"))
+
+    def test_tools_batch_one_entries_are_found_by_everyday_words(self):
+        for query, tool_id in [
+            ("booklet", "pdf_booklet"), ("bates", "pdf_bates"), ("odd pages", "pdf_odd_even_pages"),
+            ("lorem ipsum", "text_placeholder"), ("sort lines", "text_sort_lines"), ("credit note", "invoice_credit_note"),
+            ("packing slip", "invoice_packing_slip"), ("duplicate rows", "data_duplicates"), ("markdown", "markdown_editor"),
+        ]:
+            self.assertEqual(self.ids(query)[0], tool_id, query)
+
+    def test_folded_capabilities_named_in_the_requirements_are_found(self):
+        for query, tool_id in [
+            ("pdf inspector", "pdf_inspect"), ("missing values", "data_clean_explore"),
+            ("fill missing values", "data_clean_explore"), ("hashtags", "text_find"),
+        ]:
+            with self.subTest(query=query):
+                self.assertIn(tool_id, self.ids(query)[:3])
+
+    def test_each_folded_option_has_its_own_entry(self):
+        for query, tool_id in [
+            ("even pages", "pdf_even_pages"), ("extract even pages", "pdf_even_pages"), ("odd pages", "pdf_odd_even_pages"),
+            ("dedupe lines", "text_dedupe_lines"), ("reverse lines", "text_reverse_lines"), ("shuffle lines", "text_shuffle_lines"),
+            ("trim lines", "text_trim_lines"), ("remove empty lines", "text_remove_empty_lines"),
+        ]:
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(query)[0], tool_id)
+
+    def test_search_records_carry_the_search_only_flag_like_also_in(self):
+        records = {tool["id"]: tool for tool in CommsEngine.search_tools("")}
+        self.assertIs(records["pdf_odd_even_pages"]["search_only"], True)
+        self.assertIs(records["file_hash"]["search_only"], True)
+        self.assertNotIn("search_only", records["pdf_booklet"])
+        self.assertEqual(records["folder_compare"]["also_in"], ["Developer & network"])
+        self.assertIs(next(tool for tool in CommsEngine.search_tools("odd pages") if tool["id"] == "pdf_odd_even_pages")["search_only"], True)
+
     def test_protect_pdf_search_returns_the_password_protector(self):
         self.assertEqual(self.ids("protect PDF"), ["pdf_protect"])
         self.assertIn("pdf_protect", self.ids("password protect pdf"))
@@ -386,7 +425,8 @@ class ToolSearchTests(unittest.TestCase):
             html,
         )
         self.assertIsNotNone(destination_source, "the stable-ID destination map is missing")
-        destination_pattern = r"^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'([^}]*)\},?$"
+        # A destination line may end with a nested `preset: { … }` object (tools batch 1, TB-11).
+        destination_pattern = r"^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$"
         destination_records = re.findall(destination_pattern, destination_source.group(1), re.MULTILINE)
         # Slice extensions register their destinations one line each in their own assets file.
         for slice_script in sorted((Path(__file__).resolve().parents[1] / "assets").glob("officekit-slice-*.js")):

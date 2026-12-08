@@ -13,9 +13,12 @@
   const UPLOAD_LIMIT_BYTES = 64 * 1024 * 1024;
   // The tools and what they take come from file-intake-catalogue.js, which the launcher panel reads too.
   const catalogue = window.OfficeKitFileIntakeCatalogue?.groups || [];
-  const rows = catalogue.flatMap(({ group, adapter, extensions, min, max, tools }) => tools.map(([id, label, description]) => ({
+  // The page input an upload tool receives the chosen files through: the group's own "input", else by group.
+  const UPLOAD_INPUTS = Object.freeze({ PDF: 'pdf-workbench-file-input', Statements: 'statement-file-input' });
+  const rows = catalogue.flatMap(({ group, adapter, extensions, min, max, tools, input }) => tools.map(([id, label, description]) => ({
     id, label, description, extensions, group, adapter, min, max,
-    maxFileBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null, maxTotalBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null })));
+    maxFileBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null, maxTotalBytes: adapter === 'upload' ? UPLOAD_LIMIT_BYTES : null,
+    input: adapter === 'upload' ? (input || UPLOAD_INPUTS[group] || 'generic-file-input') : null })));
   const dynamicMediaRows = [];
 
   // Words people search with that a tool's label and description do not say ("remove" should find Unlock PDF).
@@ -244,8 +247,7 @@
           if (files.length !== 1 || typeof officekitPiiSelectFile !== 'function') throw new Error('Choose one file for the privacy review.');
           officekitPiiSelectFile(files[0]);
         } else {
-          const inputId = tool.id === 'bank_statement' ? 'statement-file-input' : tool.id === 'screenshot_editor' ? 'screenshot-file-input' : tool.extensions.includes('pdf') ? 'pdf-workbench-file-input' : 'generic-file-input';
-          const input = byId(inputId);
+          const input = tool.input ? byId(tool.input) : null;
           if (!input) throw new Error('This tool is not ready to receive the selected file.');
           const transfer = new DataTransfer();
           files.forEach((file) => transfer.items.add(file));

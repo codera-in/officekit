@@ -70,12 +70,54 @@ async function officekitBindQuickAccess() {
     else if (action === 'report-desktops') officekitReportDesktopsUnavailable(event.payload?.osVersion);
     else if (action === 'open') switchTab('tools');
     else if (action === 'settings') switchTab('settings');
-    else if(action==='quit'){
-      const active=window.officekitTrayRecording || typeof meetingRecordingActive!=='undefined'&&meetingRecordingActive || typeof officekitDirectFilesState!=='undefined'&&officekitDirectFilesState.busy;
-      if(!active||window.confirm('Quit OfficeKit and stop active recording or file operations?'))await tauriInvoke()('officekit_quit');
-    }
+    else if (action === 'quit') await officekitRequestQuit();
   });
   await listen('quick-access-recording',event=>{window.officekitTrayRecording=event.payload?.recording===true;});
+  // From now on the app menu's Quit (⌘Q) is sent here too, instead of ending the app at once (src-tauri/src/quit_guard.rs).
+  await window.__TAURI__.event.emit?.('officekit-quit-guard-ready');
+}
+
+/** What quitting now would lose, in words; empty when it would lose nothing. */
+function officekitQuitWarning() {
+  const reasons = [];
+  if (window.OfficeKitMarkdownView?.hasUnsavedChanges?.()) reasons.push('The Markdown draft has changes that are not saved.');
+  const active = window.officekitTrayRecording || typeof meetingRecordingActive !== 'undefined' && meetingRecordingActive || typeof officekitDirectFilesState !== 'undefined' && officekitDirectFilesState.busy;
+  if (active) reasons.push('Quitting stops the active recording or file operations.');
+  return reasons.join(' ');
+}
+
+/** Asks in an in-app dialog. window.confirm cannot guard this: Tauri makes it return a promise, which reads as "yes". */
+function officekitConfirmQuit(message) {
+  const part = (tag, className, text) => { const node = document.createElement(tag); node.className = className; if (text) node.textContent = text; return node; };
+  const dialog = part('dialog', 'modal ok-quit-dialog'); dialog.id = 'ok-quit-dialog'; dialog.setAttribute('aria-labelledby', 'ok-quit-title');
+  const title = part('h2', '', 'Quit OfficeKit?'); title.id = 'ok-quit-title';
+  const cancel = part('button', 'btn btn-outline', 'Cancel'); cancel.type = 'button'; cancel.id = 'ok-quit-cancel';
+  const confirm = part('button', 'btn btn-primary', 'Quit'); confirm.type = 'button'; confirm.id = 'ok-quit-confirm';
+  const actions = part('div', 'modal-action'); actions.append(cancel, confirm);
+  const box = part('div', 'modal-box'); box.append(title, part('p', '', message), actions);
+  dialog.append(box); document.body.append(dialog);
+  return new Promise(resolve => {
+    let answer = false;
+    cancel.onclick = () => dialog.close();
+    confirm.onclick = () => { answer = true; dialog.close(); };
+    // Escape closes it too, which keeps the app open.
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(answer); });
+    dialog.showModal();
+    cancel.focus();
+  });
+}
+
+/** Quit from the menu-bar menu, the app menu or ⌘Q. */
+async function officekitRequestQuit() {
+  if (document.getElementById('ok-quit-dialog')) return;
+  const warning = officekitQuitWarning();
+  if (warning) {
+    const answer = officekitConfirmQuit(warning);
+    // The main window may be hidden: ask the native side to bring it forward with the question.
+    try { await window.__TAURI__?.event?.emit?.('officekit-quit-guard-asking'); } catch { /* the dialog is still there */ }
+    if (!await answer) return;
+  }
+  await tauriInvoke()('officekit_quit');
 }
 
 /** Opens Help & feedback as a bug report about Desktops being unavailable. Only the macOS version goes in; no desktop names. */
