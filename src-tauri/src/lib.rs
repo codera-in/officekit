@@ -247,6 +247,7 @@ unsafe extern "C" {
     fn officekit_dictation_overlay_transcript(text: *const u8, length: u64, generation: u64);
     fn officekit_dictation_overlay_finish(generation: u64);
     fn officekit_dictation_overlay_fail(text: *const u8, length: u64, generation: u64);
+    fn officekit_dictation_default_input_name(buffer: *mut u8, capacity: i32) -> i32;
     fn officekit_dictation_coach_speech_seconds() -> f64;
     fn officekit_dictation_coach_is_active() -> i32;
     fn officekit_dictation_coach_start_for_dictation() -> i32;
@@ -1427,6 +1428,75 @@ fn overlay_failure_text(error: &str) -> String {
     }
 }
 
+/// Longest input-device name the overlay shows before cutting it with an ellipsis. Measured against the
+/// two-line 328 pt label (2026-12-08): longer realistic names wrap to a third line and are clipped.
+const OVERLAY_INPUT_NAME_MAX_CHARS: usize = 22;
+const OVERLAY_INPUT_HINT: &str = "check System Settings › Sound › Input";
+const NO_AUDIO_CAPTURED_MESSAGE: &str = "No audio was captured; please try again";
+const NO_SPEECH_MESSAGE: &str =
+    "No speech was recognized. Check the microphone and try speaking again.";
+
+/// The input device as the overlay names it: quoted and cut to fit, or "the microphone".
+fn overlay_input_label(input_name: Option<&str>) -> String {
+    let clean: String = input_name
+        .unwrap_or_default()
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return "the microphone".to_string();
+    }
+    let mut characters = clean.chars();
+    let label: String = characters
+        .by_ref()
+        .take(OVERLAY_INPUT_NAME_MAX_CHARS)
+        .collect();
+    if characters.next().is_some() {
+        format!("“{}…”", label.trim_end())
+    } else {
+        format!("“{label}”")
+    }
+}
+
+/// What the overlay says when a held-key dictation ends without text (approved mock 2026-12-08).
+/// No audio at all and pure digital silence name the input device, since a switched or dead input
+/// is the usual cause; other failures keep their own short message. None: nothing to say.
+fn overlay_stop_failure_text(
+    error: &str,
+    silent_capture: bool,
+    input_name: Option<&str>,
+) -> Option<String> {
+    if error.starts_with("Dictation is not recording") {
+        return None;
+    }
+    let input = overlay_input_label(input_name);
+    if error == NO_AUDIO_CAPTURED_MESSAGE
+        || error
+            == crate::dictation::audio_input_error_message(crate::dictation::AudioInputError::Empty)
+    {
+        return Some(format!("No sound from {input} · {OVERLAY_INPUT_HINT}"));
+    }
+    if error.starts_with(NO_SPEECH_MESSAGE) {
+        // The history keeps the capture numbers; on the overlay they would be cut off mid-sentence.
+        return Some(if silent_capture {
+            format!("Only silence from {input} · {OVERLAY_INPUT_HINT}")
+        } else {
+            NO_SPEECH_MESSAGE.to_string()
+        });
+    }
+    Some(overlay_failure_text(error))
+}
+
+#[cfg(target_os = "macos")]
+fn default_input_name() -> Option<String> {
+    let mut buffer = [0_u8; 256];
+    let written =
+        unsafe { officekit_dictation_default_input_name(buffer.as_mut_ptr(), buffer.len() as i32) };
+    let written = usize::try_from(written).ok()?.min(buffer.len());
+    Some(String::from_utf8_lossy(&buffer[..written]).into_owned())
+}
+
 /// Why a dictation attempt produced no text, for the history. Message wording decides the
 /// kind because the capture and decode errors are plain strings.
 fn attempt_failure_kind(message: &str) -> &'static str {
@@ -1434,6 +1504,7 @@ fn attempt_failure_kind(message: &str) -> &'static str {
         "no-speech"
     } else if message.starts_with("Audio capture")
         || message.starts_with("No audio was captured")
+        || message.starts_with("No audio reached OfficeKit")
         || message.starts_with("Dictation exceeded")
         || message.starts_with("Dictation is not recording")
     {
@@ -1456,6 +1527,24 @@ fn attempt_failure_payload(
         "capture": current.last_failure_capture.take(),
         "model": current.model.display_name(),
     })
+}
+
+/// What a failed stop tells the person (overlay text, if any) and the history (event payload).
+/// The silence check reads the capture numbers before the payload takes them.
+#[cfg(target_os = "macos")]
+fn stop_failure_report(
+    current: &mut DictationRuntimeState,
+    error: &str,
+    input_name: Option<&str>,
+) -> (Option<String>, serde_json::Value) {
+    let silent_capture = current
+        .last_failure_capture
+        .as_ref()
+        .is_some_and(|capture| capture.level_db.is_none());
+    (
+        overlay_stop_failure_text(error, silent_capture, input_name),
+        attempt_failure_payload(current, error),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -1512,9 +1601,7 @@ fn captured_transcript(text: String, sample_count: u64) -> Result<DictationTrans
     let duration = sample_count as f64 / crate::dictation::DICTATION_SAMPLE_RATE as f64;
     crate::dictation::validate_transcript(&text, duration).map_err(|error| {
         match error {
-            crate::dictation::TranscriptValidationError::Empty => {
-                "No speech was recognized. Check the microphone and try speaking again."
-            }
+            crate::dictation::TranscriptValidationError::Empty => NO_SPEECH_MESSAGE,
             crate::dictation::TranscriptValidationError::TooLong => {
                 "The transcript exceeds the 256 KiB text limit. Record a shorter passage."
             }
@@ -2215,7 +2302,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
             CaptureStopError::NotActive => "Dictation is not recording",
             CaptureStopError::DeviceFailure => "Audio capture failed; please try again",
             CaptureStopError::TooLong => "Dictation exceeded the five-minute limit",
-            CaptureStopError::NoSamples => "No audio was captured; please try again",
+            CaptureStopError::NoSamples => NO_AUDIO_CAPTURED_MESSAGE,
         }
         .into());
     }
@@ -4814,12 +4901,38 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
                         let _ = app.emit("dictation-transcript", transcript);
                     }
                     Err(error) => {
-                        unsafe { officekit_dictation_overlay_finish(generation) };
-                        let failure = runtime
+                        // Say why on the overlay the person is looking at; the app window is usually closed.
+                        let input_name = default_input_name();
+                        let (overlay_text, failure) = runtime
                             .0
                             .lock()
                             .ok()
-                            .map(|mut current| attempt_failure_payload(&mut current, &error));
+                            .map(|mut current| {
+                                stop_failure_report(&mut current, &error, input_name.as_deref())
+                            })
+                            .map_or_else(
+                                || {
+                                    (
+                                        overlay_stop_failure_text(
+                                            &error,
+                                            false,
+                                            input_name.as_deref(),
+                                        ),
+                                        None,
+                                    )
+                                },
+                                |(text, failure)| (text, Some(failure)),
+                            );
+                        match overlay_text {
+                            Some(text) => unsafe {
+                                officekit_dictation_overlay_fail(
+                                    text.as_ptr(),
+                                    text.len() as u64,
+                                    generation,
+                                )
+                            },
+                            None => unsafe { officekit_dictation_overlay_finish(generation) },
+                        }
                         if let Some(failure) = failure {
                             let _ = app.emit("dictation-attempt-failed", failure);
                         }
@@ -6449,6 +6562,12 @@ pub fn run() {
                 env!("OFFICEKIT_RELEASE_PROFILE"),
             )
             .env("OFFICEKIT_API_PORT", address.port().to_string());
+        // The sidecar exits on its own when this process is gone without a clean shutdown. macOS only:
+        // its sidecar is a PyInstaller --onedir build exec'd directly, so the app is its parent; the
+        // --onefile builds elsewhere run under a bootloader parent and would exit at once.
+        #[cfg(target_os = "macos")]
+        let backend_command =
+            backend_command.env("OFFICEKIT_PARENT_PID", std::process::id().to_string());
         #[cfg(debug_assertions)]
         let backend_command = {
             let candidate = format!(
@@ -6989,6 +7108,111 @@ mod tests {
     };
     use crate::dictation::MicrophonePermission;
     use crate::dictation_quality;
+
+    #[test]
+    fn the_overlay_names_the_input_when_no_sound_arrived() {
+        assert_eq!(
+            super::overlay_stop_failure_text(
+                "No audio was captured; please try again",
+                false,
+                Some("AirPods Pro")
+            )
+            .as_deref(),
+            Some("No sound from “AirPods Pro” · check System Settings › Sound › Input")
+        );
+        assert_eq!(
+            super::overlay_stop_failure_text(
+                crate::dictation::audio_input_error_message(
+                    crate::dictation::AudioInputError::Empty
+                ),
+                false,
+                None
+            )
+            .as_deref(),
+            Some("No sound from the microphone · check System Settings › Sound › Input")
+        );
+    }
+
+    #[test]
+    fn the_overlay_says_only_silence_just_when_the_capture_was_digitally_silent() {
+        let no_speech = "No speech was recognized. Check the microphone and try speaking again.";
+        assert_eq!(
+            super::overlay_stop_failure_text(no_speech, true, Some("MacBook Pro Microphone"))
+                .as_deref(),
+            Some("Only silence from “MacBook Pro Microphone” · check System Settings › Sound › Input")
+        );
+        // Sound arrived but no words: the existing message, whole, without the capture numbers.
+        let with_numbers =
+            format!("{no_speech} Recorded 6.0 s, speech found 0.0 s, loudest level -58 dB.");
+        assert_eq!(
+            super::overlay_stop_failure_text(&with_numbers, false, Some("MacBook Pro Microphone"))
+                .as_deref(),
+            Some(no_speech)
+        );
+    }
+
+    #[test]
+    fn the_overlay_stays_quiet_when_nothing_was_recording_and_keeps_other_errors_short() {
+        assert_eq!(
+            super::overlay_stop_failure_text("Dictation is not recording", false, Some("Mic")),
+            None
+        );
+        let long = super::overlay_stop_failure_text(&"x".repeat(300), false, None).unwrap();
+        assert_eq!(long.chars().count(), 100);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_stop_reads_the_silence_before_the_payload_takes_the_capture() {
+        let runtime = super::DictationRuntime::new(None, true);
+        let mut current = runtime.0.lock().unwrap();
+        let no_speech = super::NO_SPEECH_MESSAGE;
+        for (level_db, expected) in [
+            (
+                None,
+                "Only silence from “Mic” · check System Settings › Sound › Input",
+            ),
+            (Some(-58.0), no_speech),
+        ] {
+            current.last_failure_capture = Some(dictation_quality::CaptureStats {
+                recorded_seconds: 6.0,
+                speech_seconds: 0.0,
+                had_speech: false,
+                level_db,
+            });
+            let (text, payload) = super::stop_failure_report(&mut current, no_speech, Some("Mic"));
+            assert_eq!(text.as_deref(), Some(expected));
+            assert_eq!(payload["capture"]["recorded_seconds"], 6.0);
+            assert!(current.last_failure_capture.is_none());
+        }
+        // No capture numbers at all is not "silence".
+        let (text, _) = super::stop_failure_report(&mut current, no_speech, Some("Mic"));
+        assert_eq!(text.as_deref(), Some(no_speech));
+    }
+
+    #[test]
+    fn the_overlay_input_label_is_cut_cleaned_and_falls_back() {
+        assert_eq!(super::overlay_input_label(None), "the microphone");
+        assert_eq!(
+            super::overlay_input_label(Some("  \n\t ")),
+            "the microphone"
+        );
+        assert_eq!(
+            super::overlay_input_label(Some("Mic\u{0}\n One")),
+            "“Mic One”"
+        );
+        assert_eq!(super::OVERLAY_INPUT_NAME_MAX_CHARS, 22);
+        let exact = "a".repeat(super::OVERLAY_INPUT_NAME_MAX_CHARS);
+        assert_eq!(
+            super::overlay_input_label(Some(&exact)),
+            format!("“{exact}”")
+        );
+        let long = super::overlay_input_label(Some(&"é".repeat(60)));
+        assert_eq!(
+            long,
+            format!("“{}…”", "é".repeat(super::OVERLAY_INPUT_NAME_MAX_CHARS))
+        );
+    }
 
     #[test]
     fn the_overlay_says_no_microphone_detected_and_keeps_other_messages_short() {
@@ -7718,6 +7942,10 @@ mod tests {
             ("No speech was recognized. Try again.", "no-speech"),
             ("Audio capture failed; please try again", "capture-error"),
             ("No audio was captured; please try again", "capture-error"),
+            (
+                "No audio reached OfficeKit from the microphone. Check the input device.",
+                "capture-error",
+            ),
             ("Dictation exceeded the five-minute limit", "capture-error"),
             ("Local transcription failed", "model-error"),
             ("The local speech model is not ready", "model-error"),
