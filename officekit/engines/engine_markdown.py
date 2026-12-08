@@ -835,16 +835,25 @@ class _HtmlReader:
         for child in element:
             if _tag(child) != "li":
                 continue
-            checked = None
-            box = child.find(".//input")
-            if box is not None and box.get("type", "").lower() == "checkbox":
-                checked = box.get("checked") is not None
+            box = _own_checkbox(child)
+            checked = None if box is None else box.get("checked") is not None
             items.append(ListItem(checked, self.blocks(child, depth, level + 1)))
         try:
             start = int(element.get("start", "1"))
         except ValueError:
             start = 1
         return ListBlock(_tag(element) == "ol", max(0, min(start, 10**LIST_ITEM_MAX_DIGITS - 1)), tuple(items))
+
+
+def _own_checkbox(item):
+    """The list item's first checkbox that does not belong to a list nested inside it."""
+    for box in item.iter("input"):
+        parent = box.getparent()
+        while parent is not item and _tag(parent) not in ("ul", "ol", "li"):
+            parent = parent.getparent()
+        if parent is item and box.get("type", "").lower() == "checkbox":
+            return box
+    return None
 
 
 def _normalize_inner(spans) -> tuple:

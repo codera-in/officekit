@@ -2,7 +2,9 @@
 
 import io
 import json
+import tracemalloc
 import unittest
+from unittest import mock
 
 import pandas as pd
 
@@ -447,6 +449,90 @@ def column_table(values):
     return table("i,v\n" + "\n".join(f"{index},{value}" for index, value in enumerate(values, 1)) + "\n")
 
 
+class NumberParserTests(unittest.TestCase):
+    """CR-1: a column is "number" only when the parser profile and chart use accepts every cell."""
+
+    def test_out_of_range_numbers_are_text_and_profile_and_line_chart_answer(self):
+        for value in ("1e200", "2.5E-150", "9" * 102):
+            with self.subTest(value=value[:12]):
+                source = table(f"n,v\n{value},1\n2,2\n")
+                self.assertEqual(dt.column_type(source, 0), "text")
+                self.assertNotIn("mean", dt.profile(dt.derive(source, []))["columns"][0])
+                series = dt.chart(dt.derive(source, []), kind="line", group_by="n", agg="sum", column="v")["series"]
+                self.assertEqual(sorted(point["label"] for point in series), sorted([value, "2"]))
+                with self.assertRaises(dt.NotNumeric):
+                    dt.chart(dt.derive(source, []), kind="bar", group_by="v", agg="sum", column="n")
+
+    def test_the_mean_of_very_large_numbers_is_exact(self):
+        column = dt.profile(dt.derive(table("n\n1e50\n3e50\n"), []))["columns"][0]
+        self.assertEqual((column["type"], column["mean"]), ("number", "2" + "0" * 50))
+        edge = dt.profile(dt.derive(table(f"n\n1e{dt.MAX_NUMBER_EXPONENT}\n"), []))["columns"][0]
+        self.assertEqual(edge["mean"], "1" + "0" * dt.MAX_NUMBER_EXPONENT)
+
+    def test_grouped_numbers_are_numbers_and_leading_zeros_stay_text(self):
+        source = table('a,b\n"1,000","0,001"\n"2,500","0,002"\n')
+        self.assertEqual([dt.column_type(source, 0), dt.column_type(source, 1)], ["number", "text"])
+        self.assertEqual(dt.profile(dt.derive(source, []))["columns"][0]["mean"], "1750")
+
+
+class ReplaceResultLimitTests(unittest.TestCase):
+    """CR-2: the result of a replace step is bounded, and refused before it is built."""
+
+    def replace(self, source, find, replacement, pattern=False, times=1):
+        step = {"op": "replace", "column": "a", "find": find, "replace": replacement, "pattern": pattern}
+        return run([step] * times, source)[0]
+
+    def test_a_cell_may_grow_to_the_limit_and_no_further(self):
+        source = table("a\nxy\n")
+        room = "z" * (dt.MAX_CELL_TEXT_CHARS - 1)
+        for pattern in (False, True):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(len(self.replace(source, "x", room, pattern).rows[0][0]), dt.MAX_CELL_TEXT_CHARS)
+                with self.assertRaises(dt.DataTableInputError):
+                    self.replace(source, "x", room + "z", pattern)
+
+    def test_repeated_steps_cannot_multiply_a_cell(self):
+        with self.assertRaises(dt.DataTableInputError):
+            self.replace(table("a\nx\n"), "x", "x" * 100, times=3)
+
+    def test_a_longer_source_cell_may_shrink_but_not_grow(self):
+        long = "b" * (dt.MAX_CELL_TEXT_CHARS + 10)
+        source = table(f"a\n{long}\n")
+        for pattern in (False, True):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(len(self.replace(source, "bb", "b", pattern).rows[0][0]), len(long) // 2)
+                with self.assertRaises(dt.DataTableInputError):
+                    self.replace(source, "bb", "ccc", pattern)
+
+    def test_a_reverse_pattern_is_bounded_and_deletions_still_apply(self):
+        source = table("a\nxxxx\n")
+        self.assertEqual(self.replace(source, "(?r)x", "", True).rows[0][0], "")
+        with self.assertRaises(dt.DataTableInputError):
+            self.replace(source, "(?r)x", "y" * dt.MAX_CELL_TEXT_CHARS, True)
+
+    def test_a_huge_result_is_refused_while_it_is_built(self):
+        source = table("a\n" + "a" * 60_000 + "\n")
+        cases = (("a", "b" * 4096, False), ("a", "b" * 4096, True), ("(a+)", "$1" * 2000, True))
+        for find, replacement, pattern in cases:
+            with self.subTest(find=find, pattern=pattern):
+                tracemalloc.start()
+                try:
+                    with self.assertRaises(dt.DataTableInputError):
+                        self.replace(source, find, replacement, pattern)
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 16 * 1024 * 1024)
+
+    def test_growth_across_the_whole_table_is_bounded(self):
+        source = table("a\nx\nx\nx\n")
+        with mock.patch.object(dt, "MAX_REPLACE_GROWTH_CHARS", 27):
+            self.assertEqual(self.replace(source, "x", "y" * 10).rows[2][0], "y" * 10)
+        with mock.patch.object(dt, "MAX_REPLACE_GROWTH_CHARS", 26):
+            with self.assertRaises(dt.DataTableInputError):
+                self.replace(source, "x", "y" * 10)
+
+
 class RuleTests(unittest.TestCase):
     def check(self, rule, values):
         return dt.rule_check(dt.derive(column_table(values), []), [dt.rule_from_mapping(rule)])
@@ -531,6 +617,26 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(content.decode(), "id,f\n001,ok\n002,'=SUM(A1)\n")
         content, _, _ = dt.export(dt.derive(source, []), filter=[dt.condition_from_mapping({"column": "id", "op": "eq", "value": "001"})], target_format="json")
         self.assertEqual(json.loads(content), [{"id": "001", "f": "ok"}])
+
+    def test_xlsx_and_tsv_exports_keep_the_formula_guard(self):
+        source = table("id,f\n001,=SUM(A1)\n")
+        content, _, _ = dt.export(dt.derive(source, []), target_format="xlsx")
+        self.assertEqual(pd.read_excel(io.BytesIO(content), dtype=str)["f"].tolist(), ["'=SUM(A1)"])
+        content, _, _ = dt.export(dt.derive(source, []), target_format="tsv")
+        self.assertEqual(content.decode().splitlines(), ["id\tf", "001\t'=SUM(A1)"])
+
+    def test_exported_column_names_keep_the_formula_guard(self):
+        steps = [dt.step_from_mapping({"op": "rename", "column": "f", "to": "=HYPERLINK(1)"})]
+        applied = dt.derive(table("id,f\n001,ok\n"), steps)
+        guarded = ["id", "'=HYPERLINK(1)"]
+        content, _, _ = dt.export(applied, target_format="csv")
+        self.assertEqual(content.decode().splitlines()[0].split(","), guarded)
+        content, _, _ = dt.export(applied, target_format="tsv")
+        self.assertEqual(content.decode().splitlines()[0].split("\t"), guarded)
+        content, _, _ = dt.export(applied, target_format="xlsx")
+        self.assertEqual(list(pd.read_excel(io.BytesIO(content), dtype=str).columns), guarded)
+        content, _, _ = dt.export(applied, target_format="json")
+        self.assertEqual(json.loads(content), [{"id": "001", "=HYPERLINK(1)": "ok"}])
 
     def test_export_formats_and_null_token(self):
         source = dt.load_table(b"a,b\nNULL,x\n", "csv", null_token="NULL")

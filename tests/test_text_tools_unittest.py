@@ -1,5 +1,7 @@
 """Engine tests for the Developer utilities text tools (tools batch 1, TB-8)."""
 
+import tracemalloc
+
 import pytest
 
 from officekit.engines import engine_text_tools as tt
@@ -164,6 +166,47 @@ def test_replace_limits():
         rep("x", "a" * (tt.MAX_PATTERN_CHARS + 1), "y")
     with pytest.raises(TextToolInputError):
         rep("x", "a", "y" * (tt.MAX_PATTERN_CHARS + 1))
+
+
+def test_text_limit_boundaries_in_characters_and_utf8_bytes():
+    assert tt.transform("a" * tt.MAX_TEXT_BYTES, "straight_quotes") == "a" * tt.MAX_TEXT_BYTES
+    with pytest.raises(TextToolInputError):
+        tt.transform("a" * (tt.MAX_TEXT_BYTES + 1), "straight_quotes")
+    # Under the character bound, over the byte bound.
+    with pytest.raises(TextToolInputError):
+        tt.transform("é" * (tt.MAX_TEXT_BYTES // 2 + 1), "straight_quotes")
+
+
+@pytest.mark.parametrize("pattern", [False, True])
+def test_replace_result_may_reach_the_limit_and_no_further(pattern):
+    block = "b" * 1024
+    full = "a" * (tt.MAX_RESULT_BYTES // 1024)
+    assert len(rep(full, "a", block, pattern=pattern)["result"]) == tt.MAX_RESULT_BYTES
+    for text in (full + "x", "x" + full):
+        with pytest.raises(TextToolInputError):
+            rep(text, "a", block, pattern=pattern)
+
+
+def test_replace_result_limit_counts_utf8_bytes():
+    with pytest.raises(TextToolInputError):
+        rep("a" * (tt.MAX_RESULT_BYTES // 2 + 1), "a", "é")
+
+
+@pytest.mark.parametrize("find, replacement, pattern", [
+    ("a", "b" * 4096, False),
+    ("x*", "b" * 4096, True),
+    ("(a+)", "$1" * 2000, True),
+])
+def test_a_huge_replace_result_is_refused_while_it_is_built(find, replacement, pattern):
+    text = "a" * 60_000
+    tracemalloc.start()
+    try:
+        with pytest.raises(TextToolInputError):
+            rep(text, find, replacement, pattern=pattern)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 48 * 1024 * 1024
 
 
 # ---------------------------------------------------------------- extractions

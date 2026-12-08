@@ -202,6 +202,16 @@ def test_html_to_markdown_drops_scripts_styles_forms_and_comments():
     assert "loose *text* `k`" in out
 
 
+def test_html_to_markdown_takes_a_task_state_only_from_the_items_own_checkbox():
+    html = (
+        "<ul><li>parent<ul><li><input type=checkbox checked> child</li></ul></li>"
+        "<li><p><input type=checkbox> wrapped</p></li>"
+        "<li><input type=text> note<ol><li><input type=checkbox> inner</li></ol></li></ul>"
+    )
+    lines = [line.strip() for line in md.convert_html(html)["markdown"].splitlines() if line.strip()]
+    assert lines == ["- parent", "- [x] child", "- [ ] wrapped", "- note", "1. [ ] inner"]
+
+
 def test_html_to_markdown_escapes_markdown_characters_and_handles_empty_input():
     assert md.convert_html("<p>a*b_c [d] `e` &lt;f&gt; 1\\2</p>")["markdown"] == "a\\*b\\_c \\[d\\] \\`e\\` \\<f> 1\\\\2\n"
     assert md.convert_html("") == {"markdown": "", "removed": {"scripts": 0, "styles": 0, "forms": 0, "comments": 0}}

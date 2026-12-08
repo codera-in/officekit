@@ -76,15 +76,32 @@ class ProtectModeTests(unittest.TestCase):
             self.assertFalse(pdf.allow.extract)
             self.assertFalse(pdf.allow.modify_other)
             self.assertFalse(pdf.allow.modify_annotation)
+        self.assert_owner_lifts_restrictions(response.content, print_highres=True, extract=False)
+
+    def assert_owner_lifts_restrictions(self, content, **declared):
+        """The chosen owner password is the file's owner password, and unlocking with it lifts every restriction.
+
+        ``allow`` reports the bits written in the file whichever password opened it, so those stay as chosen.
+        """
+        with pikepdf.open(io.BytesIO(content), password="Owner-77") as pdf:
+            self.assertTrue(pdf.owner_password_matched)
+            self.assertEqual({name: getattr(pdf.allow, name) for name in declared}, declared)
+        unlocked, ok, _ = PdfSecurityEngine.remove_password(content, "Owner-77")
+        self.assertTrue(ok)
+        with pikepdf.open(io.BytesIO(unlocked)) as pdf:
+            self.assertFalse(pdf.is_encrypted)
+            self.assertTrue(pdf.allow.extract and pdf.allow.modify_other and pdf.allow.print_highres)
 
     def test_both_needs_two_different_passwords(self):
         ok = self.protect({"mode": "both", "password": SECRET, "owner_password": "Owner-77",
                            "permissions": '["copy", "annotate"]'})
         self.assertEqual(ok.status_code, 200)
         with pikepdf.open(io.BytesIO(ok.content), password=SECRET) as pdf:
+            self.assertFalse(pdf.owner_password_matched)
             self.assertTrue(pdf.allow.extract)
             self.assertTrue(pdf.allow.modify_annotation)
             self.assertFalse(pdf.allow.print_highres)
+        self.assert_owner_lifts_restrictions(ok.content, print_highres=False, extract=True)
         same = self.protect({"mode": "both", "password": SECRET, "owner_password": SECRET, "permissions": "[]"})
         self.assertEqual(same.status_code, 422)
         self.assertEqual(same.json()["detail"]["code"], "password_rules")

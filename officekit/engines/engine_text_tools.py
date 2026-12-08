@@ -19,6 +19,7 @@ from officekit.engines.engine_patterns import (  # noqa: F401 - PatternInvalid/P
     PATTERN_TIMEOUT_S,
     PHONE_MAX_DIGITS,
     PHONE_MIN_DIGITS,
+    OutputTooLong,
     PatternBudget,
     PatternInvalid,
     PatternTimeout,
@@ -27,6 +28,7 @@ from officekit.engines.engine_patterns import (  # noqa: F401 - PatternInvalid/P
 )
 
 MAX_TEXT_BYTES = 1_048_576
+MAX_RESULT_BYTES = MAX_TEXT_BYTES  # a replacement result obeys the same bound as the text it came from
 MAX_LINES = 200_000
 MAX_SPANS = 10_000
 MAX_ITEMS = 100_000
@@ -273,6 +275,30 @@ def _line_count(text: str, positions) -> int:
     return lines
 
 
+def _replaced_parts(text: str, matches, replacement: str, pattern: bool):
+    cursor = 0
+    for match in matches:
+        yield text[cursor:match.start()]
+        yield expand(replacement, match, MAX_RESULT_BYTES) if pattern else replacement
+        cursor = match.end()
+    yield text[cursor:]
+
+
+def _join_bounded(parts) -> str:
+    """Join ``parts``, refusing as soon as they pass ``MAX_RESULT_BYTES`` of UTF-8."""
+    out = []
+    size = 0
+    try:
+        for part in parts:
+            size += len(part.encode("utf-8", "surrogatepass"))
+            if size > MAX_RESULT_BYTES:
+                raise TextToolInputError()
+            out.append(part)
+    except OutputTooLong:
+        raise TextToolInputError() from None
+    return "".join(out)
+
+
 def replace(text: str, find: str, replacement: str, *, pattern: bool, match_case: bool, whole_words: bool) -> dict:
     """Replace every match; ``$1`` and ``${name}`` refer to groups when ``pattern`` is on."""
     _check_text(text)
@@ -283,16 +309,10 @@ def replace(text: str, find: str, replacement: str, *, pattern: bool, match_case
         source = rf"(?<!\w)(?:{source})(?!\w)"
     compiled = compile_pattern(source, 0 if match_case else regex.IGNORECASE)
     matches = _find_all(compiled, text)
-    out = []
-    cursor = 0
-    for match in matches:
-        out.append(text[cursor:match.start()])
-        out.append(expand(replacement, match) if pattern else replacement)
-        cursor = match.end()
-    out.append(text[cursor:])
+    result = _join_bounded(_replaced_parts(text, matches, replacement, pattern))
     spans, truncated = _spans([match.span() for match in matches])
     return {
-        "result": "".join(out),
+        "result": result,
         "matches": len(matches),
         "lines_with_matches": _line_count(text, (match.start() for match in matches)),
         "spans": spans,

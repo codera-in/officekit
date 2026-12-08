@@ -99,6 +99,11 @@ class StrictOptionTests(unittest.TestCase):
 
 
 class SuccessTests(unittest.TestCase):
+    def assert_refused(self, response, code):
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"], {"code": code, "message": ERRORS[code]})
+
+
     def test_n_up_returns_sheets_with_header_and_safe_name(self):
         response = post("/api/pdf/n-up-layouts", NUP, filename="Quarterly «draft».pdf", content=doc(5))
         self.assertEqual(response.status_code, 200)
@@ -120,7 +125,7 @@ class SuccessTests(unittest.TestCase):
     def test_booklet_over_the_page_limit_has_its_code(self):
         with mock.patch.object(layout, "MAX_BOOKLET_PAGES", 1):
             response = post("/api/pdf/booklets", BOOKLET)
-        self.assertEqual(response.json()["detail"]["code"], "too_many_pages")
+        self.assert_refused(response, "too_many_pages")
 
     def test_content_boxes_blank_report_and_crop(self):
         def draw(canvas):
@@ -139,7 +144,7 @@ class SuccessTests(unittest.TestCase):
             self.assertLess(float(pdf.pages[0].obj.CropBox[2]), 300)
         empty = post("/api/pdf/margin-crops", {"mode": "fixed", "keep_margin_mm": 0, "uniform": False,
                                                "fixed_mm": {"top": 140, "right": 0, "bottom": 135, "left": 0}})
-        self.assertEqual(empty.json()["detail"]["code"], "crop_empty")
+        self.assert_refused(empty, "crop_empty")
 
     def test_interleave_two_files(self):
         files = {"file_a": ("a.pdf", doc(2, "A"), "application/pdf"), "file_b": ("b.pdf", doc(2, "B"), "application/pdf")}
@@ -157,7 +162,7 @@ class SuccessTests(unittest.TestCase):
         preview = post("/api/pdf/headers-footers/previews", dict(HEADER, preview_page=0))
         self.assertEqual(preview.headers["content-type"], "image/png")
         script = post("/api/pdf/headers-footers", {**HEADER, "footer": {"centre": "漢字"}})
-        self.assertEqual(script.json()["detail"]["code"], "unsupported_script")
+        self.assert_refused(script, "unsupported_script")
 
     def test_bates_zip_and_overflow(self):
         files = [("files", ("one.pdf", doc(2), "application/pdf")), ("files", ("two.pdf", doc(1), "application/pdf"))]
@@ -168,7 +173,7 @@ class SuccessTests(unittest.TestCase):
             self.assertIn("bates-index.csv", bundle.namelist())
         overflow = client().post("/api/pdf/bates-numberings", files=files,
                                  data={"options": json.dumps(dict(BATES, digits=1, start=8))})
-        self.assertEqual(overflow.json()["detail"]["code"], "digits_overflow")
+        self.assert_refused(overflow, "digits_overflow")
 
     def test_compare_json_image_and_report(self):
         def lines(text):
@@ -191,7 +196,7 @@ class SuccessTests(unittest.TestCase):
         blank = {"old": ("a.pdf", pdf_bytes(make_pdf([(612, 792)])), "application/pdf"),
                  "new": ("b.pdf", pdf_bytes(make_pdf([(612, 792)])), "application/pdf")}
         no_text = client().post("/api/pdf/comparisons", files=blank, data={"options": json.dumps({"whitespace": "exact"})})
-        self.assertEqual(no_text.json()["detail"]["code"], "no_text")
+        self.assert_refused(no_text, "no_text")
 
     def test_output_limit_is_413_with_its_code(self):
         with mock.patch.object(layout, "n_up", side_effect=PdfOutputLimitError()):

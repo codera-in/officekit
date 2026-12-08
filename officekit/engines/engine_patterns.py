@@ -3,10 +3,12 @@
 One place compiles a user pattern (a failure keeps only the position, never the pattern), runs it
 under a deadline with the ``regex`` module's ``timeout`` (one ``PATTERN_TIMEOUT_S`` budget is spent
 across every call made through a ``PatternBudget``), and expands ``$`` references in a replacement.
+Expansion and substitution take an output limit and stop with ``OutputTooLong`` while building.
 """
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Callable
 
@@ -40,6 +42,10 @@ class PatternTimeout(TimeoutError):
 
     def __init__(self, *_args):
         super().__init__(PATTERN_TIMEOUT_MESSAGE)
+
+
+class OutputTooLong(ValueError):
+    """A replacement result would pass its size limit. Each caller answers with its own fixed refusal."""
 
 
 def compile_pattern(pattern: str, flags: int = 0):
@@ -85,18 +91,44 @@ class PatternBudget:
         except TimeoutError:
             raise PatternTimeout() from None
 
-    def sub(self, compiled, template: str, text: str) -> str:
-        """Replace every match, expanding ``$`` references in ``template``."""
-        return self.call(compiled.sub, lambda match: expand(template, match), text)
+    def sub(self, compiled, template: str, text: str, limit: float = math.inf) -> str:
+        """Replace every match, expanding ``$`` references; refuse a result over ``limit`` characters."""
+        reverse = bool(compiled.flags & regex.REVERSE)
+        grown = 0
+
+        def piece(match):
+            nonlocal grown
+            expanded = expand(template, match, limit)
+            grown += len(expanded) - (match.end() - match.start())
+            # The part of the result already settled: from the scan's start to this match's far side.
+            scanned = len(text) - match.start() if reverse else match.end()
+            if scanned + grown > limit:
+                raise OutputTooLong()
+            return expanded
+
+        result = self.call(compiled.sub, piece, text)
+        if len(result) > limit:
+            raise OutputTooLong()
+        return result
 
 
-def expand(template: str, match) -> str:
+def expand(template: str, match, limit: float = math.inf) -> str:
     """Expand ``$1``..``$99``, ``${name}`` and ``$$`` in ``template``.
 
     ``$12`` means group 12 only when the pattern has 12 groups; otherwise it is group 1 then "2".
     A reference to a missing group (``$0``, ``$5`` with fewer groups, an unknown name) stays as typed.
+    Raises ``OutputTooLong`` as soon as the expansion passes ``limit`` characters.
     """
     out = []
+    size = 0
+
+    def add(part: str) -> None:
+        nonlocal size
+        size += len(part)
+        if size > limit:
+            raise OutputTooLong()
+        out.append(part)
+
     index = 0
     length = len(template)
     group_count = len(match.groups())
@@ -104,12 +136,12 @@ def expand(template: str, match) -> str:
     while index < length:
         character = template[index]
         if character != "$" or index + 1 >= length:
-            out.append(character)
+            add(character)
             index += 1
             continue
         following = template[index + 1]
         if following == "$":
-            out.append("$")
+            add("$")
             index += 2
             continue
         if following in _DIGITS:
@@ -118,18 +150,18 @@ def expand(template: str, match) -> str:
                 end += 1
             number = int(template[index + 1:end])
             if 0 < number <= group_count:
-                out.append(match.group(number) or "")
+                add(match.group(number) or "")
             else:
-                out.append(template[index:end])
+                add(template[index:end])
             index = end
             continue
         if following == "{":
             close = template.find("}", index + 2)
             name = template[index + 2:close] if close != -1 else ""
             if name in names:
-                out.append(match.group(name) or "")
+                add(match.group(name) or "")
                 index = close + 1
                 continue
-        out.append(character)
+        add(character)
         index += 1
     return "".join(out)
