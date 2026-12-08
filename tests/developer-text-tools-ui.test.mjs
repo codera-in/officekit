@@ -285,11 +285,30 @@ test('Find › Extract puts the pattern field at the end of its row, so nothing 
   assert.deepEqual(countedButtons(doc.getElementById('devlive-dev-find-panel')).length, 2);
 });
 
-test('every line operation has a search entry that opens Lines with that option set', () => {
-  const source = fs.readFileSync(new URL('../assets/officekit-slice-developer.js', import.meta.url), 'utf8');
-  for (const [id, preset] of [["text_dedupe_lines","dedupe: true"],["text_sort_lines","sort: 'asc'"],["text_reverse_lines","then: 'reverse'"],["text_shuffle_lines","then: 'shuffle'"],["text_trim_lines","trim: true"],["text_remove_empty_lines","removeEmpty: true"]]) {
-    assert.ok(source.includes(`${id}: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { ${preset} } },`), id);
+test('each line operation search entry opens Lines with its option set, and nothing else changes', () => {
+  const cases = [
+    [{ dedupe: true }, (doc) => doc.getElementById('devlive-lines-dedupe').checked === true],
+    [{ sort: 'asc' }, (doc) => doc.getElementById('devlive-lines-sort').value === 'asc'],
+    [{ then: 'reverse' }, (doc) => doc.getElementById('devlive-lines-then').value === 'reverse'],
+    [{ then: 'shuffle' }, (doc) => doc.getElementById('devlive-lines-then').value === 'shuffle'],
+    [{ trim: true }, (doc) => doc.getElementById('devlive-lines-trim').checked === true],
+    [{ removeEmpty: true }, (doc) => doc.getElementById('devlive-lines-empty').checked === true],
+  ];
+  for (const [preset, isSet] of cases) {
+    const { views, context, doc } = load();
+    views.open('dev_lines');
+    doc.getElementById('devlive-lines-input').value = 'b\n\na\na';
+    const before = { sort: doc.getElementById('devlive-lines-sort').value, then: doc.getElementById('devlive-lines-then').value };
+    context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_lines', slice: 'developer', converterMode: 'dev_lines', preset } });
+    assert.equal(isSet(doc), true, JSON.stringify(preset));
+    assert.equal(doc.getElementById('devlive-lines-dedupe').checked, preset.dedupe === true, 'other controls keep their value');
+    assert.equal(doc.getElementById('devlive-lines-sort').value, preset.sort || before.sort);
+    assert.equal(doc.getElementById('devlive-lines-then').value, preset.then || before.then);
   }
-  const views = fs.readFileSync(new URL('../assets/officekit-dev-views.js', import.meta.url), 'utf8');
-  assert.match(views, /currentMode === 'dev_lines'[\s\S]{0,60}applyLinePreset\(preset\)/);
+  const { views, context, doc } = load();
+  views.open('dev_lines');
+  const before = { sort: doc.getElementById('devlive-lines-sort').value, then: doc.getElementById('devlive-lines-then').value };
+  context.dispatchEvent({ type: 'officekit:tool-preset', detail: { toolId: 'text_lines', slice: 'developer', converterMode: 'dev_lines', preset: { sort: 'bogus', then: 'sideways' } } });
+  assert.equal(doc.getElementById('devlive-lines-sort').value, before.sort, 'an unknown sort is ignored');
+  assert.equal(doc.getElementById('devlive-lines-then').value, before.then, 'an unknown order is ignored');
 });
