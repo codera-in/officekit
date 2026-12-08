@@ -555,6 +555,20 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private var visible: [GlobalPickerItem] = []
     private var iconCache: [String: NSImage] = [:]
 
+    // MARK: Tools for the files selected in Finder (approved mock 2026-12-07)
+
+    /// The launcher as it was before the Finder selection row was chosen: Esc and Clear go back to it.
+    private var launcherBeforeDrop: GlobalPickerContent?
+    private let dropLine = NSView()
+    private let dropNames = NSTextField(labelWithString: "")
+    private let dropMeta = NSTextField(labelWithString: "")
+    private let dropClear = NSButton(title: "Clear", target: nil, action: nil)
+    /// The message for a selection it cannot take, over the normal launcher until the next key.
+    private let dropNotice = NSTextField(labelWithString: "")
+
+    private var isDropList: Bool { content.drop != nil }
+    private var showsDropNotice: Bool { !dropNotice.isHidden }
+
     private var isLauncher: Bool { content.style == "launcher" }
     private var panelWidth: CGFloat { isLauncher ? 720 : 520 }
 
@@ -566,6 +580,8 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     func show(_ newContent: GlobalPickerContent) {
         targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         buildPanelIfNeeded()
+        launcherBeforeDrop = nil
+        dropNotice.isHidden = true
         apply(newContent, keepState: false)
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
         if let frame = screen?.visibleFrame, let panel {
@@ -580,12 +596,38 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     /// Replaces the rows while keeping the search text, chip and selected position.
     func update(_ newContent: GlobalPickerContent) {
-        guard panel?.isVisible == true else { return }
+        // A drop list on screen is not replaced by a late launcher refresh (the Finder selection row).
+        guard panel?.isVisible == true, launcherBeforeDrop == nil else { return }
         apply(newContent, keepState: true)
     }
 
     func hide() {
         panel?.orderOut(nil)
+    }
+
+    /// Rust's answer to the Finder selection row: the tools for these files.
+    func showDrop(_ newContent: GlobalPickerContent) {
+        guard panel?.isVisible == true, launcherBeforeDrop != nil else { return }
+        dropNotice.isHidden = true
+        apply(newContent, keepState: false)
+        panel?.makeFirstResponder(search)
+    }
+
+    /// Rust's answer to a selection it cannot take (a folder, more than 30 files): the message above the launcher.
+    func showDropNotice(_ message: String) {
+        guard panel?.isVisible == true else { return }
+        if let before = launcherBeforeDrop { launcherBeforeDrop = nil; apply(before, keepState: false) }
+        dropNotice.stringValue = message
+        dropNotice.isHidden = false
+        layoutPanel()
+    }
+
+    /// Esc or Clear in the drop list: back to the launcher as it was.
+    @objc private func clearDrop() {
+        guard let before = launcherBeforeDrop else { return }
+        launcherBeforeDrop = nil
+        apply(before, keepState: false)
+        panel?.makeFirstResponder(search)
     }
 
     private func apply(_ newContent: GlobalPickerContent, keepState: Bool) {
@@ -608,10 +650,15 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         // Every panel shares the launcher's large, square search field.
         search.font = .systemFont(ofSize: 24)
         (search.cell as? NSSearchFieldCell)?.bezelStyle = .squareBezel
-        footer.stringValue = isLauncher
+        footer.stringValue = newContent.drop != nil
+            ? "↵ open in OfficeKit   ⌘1–9 pick row   type to filter   esc clear files"
+            : isLauncher
             ? "↵ open or paste   ⌘1–9 pick row   ⇥ filter   esc close"
             : "↵ paste   ⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close"
         chipControl.isHidden = newContent.chips.isEmpty
+        dropLine.isHidden = newContent.drop == nil
+        dropNames.stringValue = newContent.drop?.names ?? ""
+        dropMeta.stringValue = newContent.drop?.meta ?? ""
         // A fresh panel opens on the chip the user chose in Settings ("Panel opens on"), when it has one.
         let startChip = newContent.chips.firstIndex { $0.id == newContent.initialChip } ?? 0
         chipControl.selectedSegment = newContent.chips.isEmpty ? -1 : (keepState && previousChip >= 0 && previousChip < newContent.chips.count ? previousChip : startChip)
@@ -684,6 +731,33 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         footer.textColor = .secondaryLabelColor
         effect.addSubview(footer)
 
+        // The drop line: names on the left, type · count · size and a Clear text link on the right.
+        dropLine.wantsLayer = true
+        dropLine.layer?.cornerRadius = 8
+        dropLine.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        dropNames.font = .systemFont(ofSize: 13)
+        dropNames.lineBreakMode = .byTruncatingTail
+        dropMeta.font = .systemFont(ofSize: 12)
+        dropMeta.textColor = .secondaryLabelColor
+        dropMeta.alignment = .right
+        dropClear.isBordered = false
+        dropClear.contentTintColor = .controlAccentColor
+        dropClear.attributedTitle = NSAttributedString(string: "Clear", attributes: [
+            .foregroundColor: NSColor.controlAccentColor, .font: NSFont.systemFont(ofSize: 12),
+        ])
+        dropClear.target = self
+        dropClear.action = #selector(clearDrop)
+        dropClear.toolTip = "Back to the launcher (Esc)"
+        for view in [dropNames, dropMeta, dropClear] { dropLine.addSubview(view) }
+        dropLine.isHidden = true
+        effect.addSubview(dropLine)
+
+        dropNotice.font = .systemFont(ofSize: 12)
+        dropNotice.textColor = .systemOrange
+        dropNotice.lineBreakMode = .byTruncatingTail
+        dropNotice.isHidden = true
+        effect.addSubview(dropNotice)
+
         panel.contentView = effect
         self.panel = panel
         layoutPanel()
@@ -692,7 +766,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     /// Sizes the panel for the current style and row count (keeping its top edge) and places every view.
     private func layoutPanel() {
         guard let panel else { return }
-        let height = CGFloat(globalPickerPanelHeight(style: content.style, rowCount: visible.count))
+        // A drop line or a drop message sits under the search field and adds its own height.
+        let extra = isDropList || showsDropNotice ? CGFloat(globalPickerDropLineHeight) : 0
+        let height = CGFloat(globalPickerPanelHeight(style: content.style, rowCount: visible.count)) + extra
         let size = NSSize(width: panelWidth, height: height)
         if panel.frame.size != size {
             var frame = panel.frame
@@ -709,8 +785,23 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         search.frame = NSRect(x: 14, y: searchTop - searchHeight - 4, width: size.width - 28, height: searchHeight)
         let chipsY = search.frame.minY - 6 - 24
         chipControl.frame = NSRect(x: 14, y: chipsY, width: size.width - 28, height: 24)
+        // The drop line replaces the chips (a drop list has none); a drop message sits under the chips.
+        var listTop = chipsY
+        if isDropList {
+            dropLine.frame = NSRect(x: 14, y: search.frame.minY - 6 - CGFloat(globalPickerDropLineHeight), width: size.width - 28, height: CGFloat(globalPickerDropLineHeight))
+            let line = dropLine.bounds
+            dropClear.sizeToFit()
+            dropClear.frame.origin = NSPoint(x: line.width - dropClear.frame.width - 8, y: (line.height - dropClear.frame.height) / 2)
+            dropMeta.sizeToFit()
+            dropMeta.frame = NSRect(x: dropClear.frame.minX - dropMeta.frame.width - 10, y: (line.height - 16) / 2, width: dropMeta.frame.width, height: 16)
+            dropNames.frame = NSRect(x: 10, y: (line.height - 17) / 2, width: max(0, dropMeta.frame.minX - 20), height: 17)
+            listTop = dropLine.frame.minY
+        } else if showsDropNotice {
+            dropNotice.frame = NSRect(x: 18, y: chipsY - CGFloat(globalPickerDropLineHeight) + 4, width: size.width - 36, height: 18)
+            listTop = chipsY - CGFloat(globalPickerDropLineHeight) + 4
+        }
         let scrollBottom: CGFloat = isLauncher ? 26 : 30
-        scroll.frame = NSRect(x: 8, y: scrollBottom, width: size.width - 16, height: chipsY - (isLauncher ? 6 : 8) - scrollBottom)
+        scroll.frame = NSRect(x: 8, y: scrollBottom, width: size.width - 16, height: listTop - (isLauncher ? 6 : 8) - scrollBottom)
         column.width = size.width - 28
         footer.frame = NSRect(x: 18, y: isLauncher ? 5 : 8, width: size.width - 36, height: 16)
     }
@@ -718,7 +809,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private func applyFilter() {
         visible = globalPickerFilter(content.items, query: search.stringValue, chip: selectedChip, ranked: isLauncher)
         updateChrome()
-        if isLauncher && selectedChip == "all" {
+        if isDropList {
+            visible = globalPickerDropOrder(visible)
+        } else if isLauncher && selectedChip == "all" {
             visible = globalQuickResults(query: search.stringValue, random: secureRandomBytes, switches: content.quickResults) + visible
         }
         // Reload before resizing: resizing lays the table out, and a table still holding the old row count
@@ -799,6 +892,18 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             deliverQuickResult(visible[row], copyOnly: action == 1)
             return
         }
+        // A dimmed drop-list row cannot take these files; its second line says why.
+        guard globalPickerCanOpen(kind: visible[row].kind) else {
+            NSSound.beep()
+            return
+        }
+        // "Use N files selected in Finder" stays in the panel: Rust answers with the tools for those files.
+        if visible[row].kind == globalPickerFinderKind {
+            if !isDropList { launcherBeforeDrop = content }
+            let identifier = Array(visible[row].id.utf8)
+            identifier.withUnsafeBufferPointer { buffer in callback?(buffer.baseAddress, UInt64(buffer.count), action) }
+            return
+        }
         let identifier = Array(visible[row].id.utf8)
         if shouldHide { hide() }
         identifier.withUnsafeBufferPointer { buffer in
@@ -809,6 +914,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     // MARK: Search field
 
     func controlTextDidChange(_ notification: Notification) {
+        if showsDropNotice { dropNotice.isHidden = true }
         applyFilter()
     }
 
@@ -840,7 +946,8 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             applyFilter()
             return true
         case #selector(NSResponder.cancelOperation(_:)):
-            hide()
+            // In a drop list Esc goes back to the launcher first; the next Esc closes it.
+            if launcherBeforeDrop != nil { clearDrop() } else { hide() }
             return true
         default:
             return false
@@ -863,6 +970,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         case "command-open-trash": (symbol, color) = ("trash", .systemGray)
         case "command-empty-trash": (symbol, color) = ("trash.fill", .systemRed)
         case "command-desktop": (symbol, color) = ("display", .systemBlue)
+        case "finder-selection": (symbol, color) = ("doc.on.doc.fill", .systemBlue)
         default: (symbol, color) = ("wrench.and.screwdriver.fill", .systemIndigo)
         }
         let image = squareIcon(symbol: symbol, color: color)
@@ -924,11 +1032,11 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             iconCache[path] = image
             return image
         }
-        if item.kind == "tool" { return toolIcon(item.icon) }
-        return glyphIcon(item.kind == "quick" || item.kind == "command" || item.icon == "snippet" ? item.icon : "tool")
+        if item.kind == "tool" || item.kind == globalPickerUnavailableKind { return toolIcon(item.icon) }
+        return glyphIcon(item.kind == "quick" || item.kind == "command" || item.kind == globalPickerFinderKind || item.icon == "snippet" ? item.icon : "tool")
     }
 
-    private static let kindLabels = ["app": "Application", "command": "Command", "tool": "OfficeKit tool", "snippet": "Snippet"]
+    private static let kindLabels = ["app": "Application", "command": "Command", "tool": "OfficeKit tool", "snippet": "Snippet", globalPickerFinderKind: "Finder selection"]
 
     /// Launcher row: icon, name over a small second line, kind label and the Command-number badge.
     private func launcherCell(for item: GlobalPickerItem, row: Int) -> NSView {
@@ -947,11 +1055,18 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         texts.orientation = .vertical
         texts.alignment = .leading
         texts.spacing = 1
-        let kind = NSTextField(labelWithString: item.kind == "quick" ? item.badge : (Self.kindLabels[item.kind] ?? ""))
+        // A drop-list row shows its catalogue group (PDF, File utilities) where launcher rows show their kind.
+        let kind = NSTextField(labelWithString: item.kind == "quick" || isDropList ? item.badge : (Self.kindLabels[item.kind] ?? ""))
         kind.font = .systemFont(ofSize: 12)
         kind.textColor = .secondaryLabelColor
         kind.alignment = .right
-        let badge = NSTextField(labelWithString: row < 9 ? "⌘\(row + 1)" : "")
+        let openable = globalPickerCanOpen(kind: item.kind)
+        let badge = NSTextField(labelWithString: row < 9 && openable ? "⌘\(row + 1)" : "")
+        if !openable {
+            // Dimmed: this tool cannot take these files; the second line says why.
+            cell.alphaValue = 0.45
+            detail.font = NSFontManager.shared.convert(.systemFont(ofSize: 11), toHaveTrait: .italicFontMask)
+        }
         badge.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         badge.textColor = .secondaryLabelColor
         badge.alignment = .right
@@ -1061,6 +1176,32 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 @_cdecl("officekit_global_panel_set_callback")
 public func officekitGlobalPanelSetCallback(_ callback: @escaping @convention(c) (UnsafePointer<UInt8>?, UInt64, Int32) -> Void) {
     GlobalPickerController.shared.callback = callback
+}
+
+/// 1 when the launcher last opened over Finder (a Finder window or the Desktop), else 0. Only then is Finder
+/// asked for its selection, so no Apple Event goes to Finder while another app is in front.
+@_cdecl("officekit_global_panel_target_is_finder")
+public func officekitGlobalPanelTargetIsFinder() -> Int32 {
+    let pid = onMainSync { GlobalPickerController.shared.targetPID }
+    return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.finder" ? 1 : 0
+}
+
+/// Shows the tools for the files selected in Finder. 0 shown (or nothing to show it on), 4 invalid content.
+@_cdecl("officekit_global_panel_show_drop")
+public func officekitGlobalPanelShowDrop(_ bytes: UnsafePointer<UInt8>?, _ length: UInt64) -> Int32 {
+    guard let bytes, length > 0, length <= 4 * 1024 * 1024,
+          let content = globalPickerContent(fromJSON: Data(bytes: bytes, count: Int(length))),
+          content.drop != nil else { return 4 }
+    DispatchQueue.main.async { GlobalPickerController.shared.showDrop(content) }
+    return 0
+}
+
+/// Shows why a drop was refused (a folder, more than 30 files) above the launcher.
+@_cdecl("officekit_global_panel_drop_notice")
+public func officekitGlobalPanelDropNotice(_ bytes: UnsafePointer<UInt8>?, _ length: UInt64) {
+    guard let bytes, length > 0, length <= 1024,
+          let message = String(bytes: UnsafeBufferPointer(start: bytes, count: Int(length)), encoding: .utf8) else { return }
+    DispatchQueue.main.async { GlobalPickerController.shared.showDropNotice(message) }
 }
 
 /// 0 shown, 4 invalid content.
