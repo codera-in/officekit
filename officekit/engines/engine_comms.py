@@ -318,6 +318,8 @@ def _expanded_search_token(token: str) -> frozenset[str]:
 # The shortest word that matches by prefix. The last word of a query is still being typed, so it
 # matches from its first letter; "pdf e" must keep the PDF editor listed (owner report 2026-12-07).
 MIN_SEARCH_PREFIX = 2
+# Extra rank for a query that equals one of a tool's keyword phrases; below the name-phrase bonus (20).
+KEYWORD_PHRASE_BONUS = 15
 MIN_TYPED_WORD_PREFIX = 1
 
 
@@ -698,6 +700,9 @@ class CommsEngine:
             normalized_query = _search_phrase(query)
             if normalized_query and normalized_query in _search_phrase(tool["name"]):
                 score += 20
+            # A query that is exactly one of the tool's keyword phrases ("markdown to pdf") names that tool.
+            elif normalized_query and normalized_query in {_search_phrase(keyword) for keyword in record["keywords"]}:
+                score += KEYWORD_PHRASE_BONUS
             ranked.append((-score, registry_index, record))
 
         ranked.sort(key=lambda result: (result[0], result[1]))

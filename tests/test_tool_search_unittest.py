@@ -191,6 +191,20 @@ class ToolSearchTests(unittest.TestCase):
             "pdf_delete_pages", "pdf_reorder_pages",
         }.issubset(results))
 
+    def test_exact_keyword_phrase_ranks_its_tool_first(self):
+        self.assertEqual(self.ids("markdown to pdf")[0], "pdf_from_documents")
+        self.assertEqual(self.ids("html to pdf")[0], "pdf_from_documents")
+        # A partial phrase gets no phrase bonus, so ordinary scoring still applies.
+        self.assertIn("pdf_text_extract", self.ids("markdown pdf"))
+
+    def test_tools_batch_one_entries_are_found_by_everyday_words(self):
+        for query, tool_id in [
+            ("booklet", "pdf_booklet"), ("bates", "pdf_bates"), ("odd pages", "pdf_odd_even_pages"),
+            ("lorem ipsum", "text_placeholder"), ("sort lines", "text_lines"), ("credit note", "invoice_credit_note"),
+            ("packing slip", "invoice_packing_slip"), ("duplicate rows", "data_duplicates"), ("markdown", "markdown_editor"),
+        ]:
+            self.assertEqual(self.ids(query)[0], tool_id, query)
+
     def test_protect_pdf_search_returns_the_password_protector(self):
         self.assertEqual(self.ids("protect PDF"), ["pdf_protect"])
         self.assertIn("pdf_protect", self.ids("password protect pdf"))
