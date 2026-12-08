@@ -10,6 +10,8 @@ import uuid
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
+from .engine_parent_watch import pool_worker_options
+
 
 class PdfWorkspaceError(ValueError):
     def __init__(self, message, status=422, code='invalid_request'):
@@ -40,7 +42,7 @@ class PdfWorkspace:
         self.lock = threading.RLock()
         self.process_lock = threading.Lock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='officekit-pdf-jobs')
-        self.process = ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1) if isolated else None
+        self.process = ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1, **pool_worker_options()) if isolated else None
 
     def _call(self, kind, method, *args, **kwargs):
         service = self.editor if kind == 'editor' else self.signing
@@ -84,7 +86,7 @@ class PdfWorkspace:
                 if worker.is_alive():
                     worker.kill()
                     worker.join(timeout=1)
-        self.process = ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1)
+        self.process = ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1, **pool_worker_options())
 
     @staticmethod
     def _id():

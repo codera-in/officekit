@@ -3,8 +3,8 @@
 import multiprocessing
 import os
 import sys
-import threading
-import time
+
+from officekit.engines import engine_parent_watch
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
@@ -25,9 +25,6 @@ def sidecar_api_port(environment=None):
     return port
 
 
-PARENT_WATCH_INTERVAL_SECONDS = 2.0
-
-
 def sidecar_parent_pid(environment=None):
     """The desktop app's PID when it launched this sidecar, or None when run on its own."""
     value = (os.environ if environment is None else environment).get("OFFICEKIT_PARENT_PID")
@@ -41,24 +38,11 @@ def sidecar_parent_pid(environment=None):
     return pid
 
 
-def watch_parent(parent_pid, getppid=os.getppid, sleep=time.sleep, exit_now=os._exit):
-    """Exit once the app that started this sidecar is gone (re-parented to launchd).
-
-    A crash, force quit or update skips the app's clean shutdown, which left one backend per
-    lost session running for days. Comparing getppid() is immune to PID reuse.
-    """
-    while getppid() == parent_pid:
-        sleep(PARENT_WATCH_INTERVAL_SECONDS)
-    exit_now(0)
-
-
 def start_parent_watch(environment=None):
     parent_pid = sidecar_parent_pid(environment)
     if parent_pid is None:
         return None
-    watcher = threading.Thread(target=watch_parent, args=(parent_pid,), name="officekit-parent-watch", daemon=True)
-    watcher.start()
-    return watcher
+    return engine_parent_watch.start_watch_thread(parent_pid)
 
 
 def main(argv=None):

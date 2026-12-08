@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 import threading
 from concurrent.futures import Future
 
+from officekit.engines.engine_parent_watch import pool_worker_options
 from officekit.engines.engine_pdf_workspace import PdfWorkspace, PdfWorkspaceError
 
 
@@ -397,7 +398,7 @@ def test_worker_timeout_terminates_and_replaces_before_next_request(workspace):
             workspace._call('signing','verify_pdf',b'pdf')
         assert error.value.code == 'worker_unavailable'
         process.terminate_workers.assert_called_once_with()
-        factory.assert_called_once_with(max_workers=1,max_tasks_per_child=1)
+        factory.assert_called_once_with(max_workers=1,max_tasks_per_child=1,**pool_worker_options())
         assert workspace._call('signing','verify_pdf',b'pdf') == []
         replacement.submit.assert_called_once_with(module._call_engine,'signing','verify_pdf',(b'pdf',),{})
 

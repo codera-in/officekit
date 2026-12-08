@@ -42,8 +42,18 @@ class TauriBackendSidecarTests(unittest.TestCase):
         self.assertIn('fn officekit_api_origin(address: State<\'_, BackendApiAddress>)', source)
         self.assertIn('fn select_backend_address_from(preferred: SocketAddr)', source)
         self.assertIn('.env("OFFICEKIT_APP_VERSION", env!("CARGO_PKG_VERSION"))', source)
+        self.assertRegex(source, r'#\[cfg\(target_os = "macos"\)\]\s+let backend_command =\s+'
+                         r'backend_command\.env\("OFFICEKIT_PARENT_PID", std::process::id\(\)\.to_string\(\)\);')
         self.assertIn('"OFFICEKIT_RELEASE_MANIFEST_URL"', source)
         self.assertIn('"https://officekit.app/releases/latest.json"', source)
+
+    def test_a_failed_dictation_stop_reports_on_the_overlay_without_buttons(self):
+        source = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
+        arm = source.split("stop_failure_report(", 2)[-1].split('let _ = app.emit("dictation-error", error);', 1)[0]
+        self.assertIn("officekit_dictation_overlay_fail(", arm)
+        swift = (ROOT / "src-tauri/macos-dictation.swift").read_text(encoding="utf-8")
+        fail = swift.split("func fail(_ text: String, generation value: UInt64) {", 1)[1].split("func finish(", 1)[0]
+        self.assertIn("self.cancelButton?.isHidden = true", fail)
 
     def test_build_script_produces_the_target_triple_sidecar(self):
         source = (ROOT / "scripts/build-backend-sidecar.mjs").read_text(encoding="utf-8")

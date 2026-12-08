@@ -3277,7 +3277,11 @@ export async function smokeSidecar({
     stdio: 'ignore',
     windowsHide: true,
     // The desktop app tells its sidecar the app version; without it the sidecar reports 1.0.0.
-    env: { ...auth.environment, OFFICEKIT_APP_VERSION: expectedVersion, OFFICEKIT_NATIVE_GRANT_TOKEN: grantToken },
+    env: {
+      ...auth.environment, OFFICEKIT_APP_VERSION: expectedVersion, OFFICEKIT_NATIVE_GRANT_TOKEN: grantToken,
+      // As the app does on macOS: a sidecar that is not our direct child would exit before it is healthy.
+      ...(process.platform === 'darwin' ? { OFFICEKIT_PARENT_PID: String(process.pid) } : {}),
+    },
   });
   let spawnError = null;
   child.on('error', error => { spawnError = error; });

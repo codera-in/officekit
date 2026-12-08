@@ -1428,9 +1428,13 @@ fn overlay_failure_text(error: &str) -> String {
     }
 }
 
-/// Longest input-device name the overlay shows before cutting it with an ellipsis.
-const OVERLAY_INPUT_NAME_MAX_CHARS: usize = 28;
+/// Longest input-device name the overlay shows before cutting it with an ellipsis. Measured against the
+/// two-line 328 pt label (2026-12-08): longer realistic names wrap to a third line and are clipped.
+const OVERLAY_INPUT_NAME_MAX_CHARS: usize = 22;
 const OVERLAY_INPUT_HINT: &str = "check System Settings › Sound › Input";
+const NO_AUDIO_CAPTURED_MESSAGE: &str = "No audio was captured; please try again";
+const NO_SPEECH_MESSAGE: &str =
+    "No speech was recognized. Check the microphone and try speaking again.";
 
 /// The input device as the overlay names it: quoted and cut to fit, or "the microphone".
 fn overlay_input_label(input_name: Option<&str>) -> String {
@@ -1467,12 +1471,19 @@ fn overlay_stop_failure_text(
         return None;
     }
     let input = overlay_input_label(input_name);
-    if error.starts_with("No audio was captured") || error.starts_with("No audio reached OfficeKit")
+    if error == NO_AUDIO_CAPTURED_MESSAGE
+        || error
+            == crate::dictation::audio_input_error_message(crate::dictation::AudioInputError::Empty)
     {
         return Some(format!("No sound from {input} · {OVERLAY_INPUT_HINT}"));
     }
-    if error.starts_with("No speech was recognized") && silent_capture {
-        return Some(format!("Only silence from {input} · {OVERLAY_INPUT_HINT}"));
+    if error.starts_with(NO_SPEECH_MESSAGE) {
+        // The history keeps the capture numbers; on the overlay they would be cut off mid-sentence.
+        return Some(if silent_capture {
+            format!("Only silence from {input} · {OVERLAY_INPUT_HINT}")
+        } else {
+            NO_SPEECH_MESSAGE.to_string()
+        });
     }
     Some(overlay_failure_text(error))
 }
@@ -1516,6 +1527,24 @@ fn attempt_failure_payload(
         "capture": current.last_failure_capture.take(),
         "model": current.model.display_name(),
     })
+}
+
+/// What a failed stop tells the person (overlay text, if any) and the history (event payload).
+/// The silence check reads the capture numbers before the payload takes them.
+#[cfg(target_os = "macos")]
+fn stop_failure_report(
+    current: &mut DictationRuntimeState,
+    error: &str,
+    input_name: Option<&str>,
+) -> (Option<String>, serde_json::Value) {
+    let silent_capture = current
+        .last_failure_capture
+        .as_ref()
+        .is_some_and(|capture| capture.level_db.is_none());
+    (
+        overlay_stop_failure_text(error, silent_capture, input_name),
+        attempt_failure_payload(current, error),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -1572,9 +1601,7 @@ fn captured_transcript(text: String, sample_count: u64) -> Result<DictationTrans
     let duration = sample_count as f64 / crate::dictation::DICTATION_SAMPLE_RATE as f64;
     crate::dictation::validate_transcript(&text, duration).map_err(|error| {
         match error {
-            crate::dictation::TranscriptValidationError::Empty => {
-                "No speech was recognized. Check the microphone and try speaking again."
-            }
+            crate::dictation::TranscriptValidationError::Empty => NO_SPEECH_MESSAGE,
             crate::dictation::TranscriptValidationError::TooLong => {
                 "The transcript exceeds the 256 KiB text limit. Record a shorter passage."
             }
@@ -2275,7 +2302,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
             CaptureStopError::NotActive => "Dictation is not recording",
             CaptureStopError::DeviceFailure => "Audio capture failed; please try again",
             CaptureStopError::TooLong => "Dictation exceeded the five-minute limit",
-            CaptureStopError::NoSamples => "No audio was captured; please try again",
+            CaptureStopError::NoSamples => NO_AUDIO_CAPTURED_MESSAGE,
         }
         .into());
     }
@@ -4875,25 +4902,16 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
                     }
                     Err(error) => {
                         // Say why on the overlay the person is looking at; the app window is usually closed.
-                        // One lock: the payload takes the capture numbers the silence check reads.
-                        let (silent_capture, failure) = runtime
+                        let input_name = default_input_name();
+                        let (overlay_text, failure) = runtime
                             .0
                             .lock()
                             .ok()
                             .map(|mut current| {
-                                let silent = current
-                                    .last_failure_capture
-                                    .as_ref()
-                                    .is_some_and(|capture| capture.level_db.is_none());
-                                (silent, Some(attempt_failure_payload(&mut current, &error)))
+                                stop_failure_report(&mut current, &error, input_name.as_deref())
                             })
-                            .unwrap_or((false, None));
-                        let input_name = default_input_name();
-                        match overlay_stop_failure_text(
-                            &error,
-                            silent_capture,
-                            input_name.as_deref(),
-                        ) {
+                            .map_or((None, None), |(text, failure)| (text, Some(failure)));
+                        match overlay_text {
                             Some(text) => unsafe {
                                 officekit_dictation_overlay_fail(
                                     text.as_ptr(),
@@ -7092,7 +7110,9 @@ mod tests {
         );
         assert_eq!(
             super::overlay_stop_failure_text(
-                "No audio reached OfficeKit from the microphone. Check the input device.",
+                crate::dictation::audio_input_error_message(
+                    crate::dictation::AudioInputError::Empty
+                ),
                 false,
                 None
             )
@@ -7109,9 +7129,11 @@ mod tests {
                 .as_deref(),
             Some("Only silence from “MacBook Pro Microphone” · check System Settings › Sound › Input")
         );
-        // Sound arrived but no words: the existing message, not a device warning.
+        // Sound arrived but no words: the existing message, whole, without the capture numbers.
+        let with_numbers =
+            format!("{no_speech} Recorded 6.0 s, speech found 0.0 s, loudest level -58 dB.");
         assert_eq!(
-            super::overlay_stop_failure_text(no_speech, false, Some("MacBook Pro Microphone"))
+            super::overlay_stop_failure_text(&with_numbers, false, Some("MacBook Pro Microphone"))
                 .as_deref(),
             Some(no_speech)
         );
@@ -7125,6 +7147,35 @@ mod tests {
         );
         let long = super::overlay_stop_failure_text(&"x".repeat(300), false, None).unwrap();
         assert_eq!(long.chars().count(), 100);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_stop_reads_the_silence_before_the_payload_takes_the_capture() {
+        let runtime = super::DictationRuntime::new(None, true);
+        let mut current = runtime.0.lock().unwrap();
+        let no_speech = super::NO_SPEECH_MESSAGE;
+        for (level_db, expected) in [
+            (
+                None,
+                "Only silence from “Mic” · check System Settings › Sound › Input",
+            ),
+            (Some(-58.0), no_speech),
+        ] {
+            current.last_failure_capture = Some(dictation_quality::CaptureStats {
+                recorded_seconds: 6.0,
+                speech_seconds: 0.0,
+                had_speech: false,
+                level_db,
+            });
+            let (text, payload) = super::stop_failure_report(&mut current, no_speech, Some("Mic"));
+            assert_eq!(text.as_deref(), Some(expected));
+            assert_eq!(payload["capture"]["recorded_seconds"], 6.0);
+            assert!(current.last_failure_capture.is_none());
+        }
+        // No capture numbers at all is not "silence".
+        let (text, _) = super::stop_failure_report(&mut current, no_speech, Some("Mic"));
+        assert_eq!(text.as_deref(), Some(no_speech));
     }
 
     #[test]
