@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-08 | docs/FIRST-MAC-RELEASE.md | 1.0.217 → 1.0.218 | Tools batch 1: the seven Invoices search entries (`invoice_proforma` … `invoice_amount_in_words`) are held back with `invoice_manager`. |
+| 2026-12-08 | docs/invoices/API-CONTRACT.md | 1.3.0 → 1.3.1 | Tools batch 1 build (LLD step 6): further error codes (`source_required`, `contact_role_mismatch`, `CREDIT_EXISTS`, `PAYMENT_UNAVAILABLE`, packing-slip `conversion_not_allowed`, `not_payable`), read-only `source_number`, `source_payment_id` and expense `totals.categories`, statuses, and the invoice launcher presets. |
 | 2026-12-08 | docs/lld/tools-batch-1.md | — → 1.0.0 | se-plan stage 5: file-by-file plan in seven checkpoint commits, shared interfaces, error mapping, test hooks and pitfalls mapping for tools batch 1. |
 | 2026-12-08 | docs/hld/tools-batch-1.md | 1.0.0 → 1.0.1 | Owner agreed the HLD and its four technical choices (in-memory data tables, `external_link_open`, split `parity`, `clients` resource kept). |
 | 2026-12-08 | docs/hld/tools-batch-1.md | — → 1.0.0 | se-plan stage 4: HLD for tools batch 1 (scope, reuse, contract shape, invoice data model, engines, UI integration, launcher presets, security, pitfalls, tests, release boundary). |

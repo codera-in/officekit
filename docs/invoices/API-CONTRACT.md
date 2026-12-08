@@ -1,6 +1,6 @@
 # Invoice module API contract
 
-Version: 1.3.0 · 2026-12-08 · Tools batch 1: six new document kinds with a per-kind rule table, numbering prefixes, contact roles, credit-note and receipt conversions, `credited` totals and amount in words (TB-5, TB-6). Earlier: 1.2.1 · 2026-10-26 · Aligned collection and query rows with the implemented router. Initial release remains development-profile only.
+Version: 1.3.1 · 2026-12-08 · Implementation of tools batch 1: the error codes and read-only record fields the build added (see "Implementation notes (1.3.1)"). Earlier: 1.3.0 · 2026-12-08 · Tools batch 1: six new document kinds with a per-kind rule table, numbering prefixes, contact roles, credit-note and receipt conversions, `credited` totals and amount in words (TB-5, TB-6). Earlier: 1.2.1 · 2026-10-26 · Aligned collection and query rows with the implemented router. Initial release remains development-profile only.
 
 ## Boundary and resources
 
@@ -76,6 +76,13 @@ Approved UI: `docs/ui-research/2026-12-08-tools-batch-1.md` §2. Design: `docs/h
 - **Conversions.** `QuoteConversion` generalises to `DocumentConversion {expected_revision, source_document_id, kind, amount?, payment_id?, idempotency_key}`, `kind` adding `proforma` (quote → proforma), `invoice` (proforma → invoice, full), `receipt` (invoice payment → issued receipt; `payment_id` required, one receipt per payment, repeat returns the original), `packing_slip` (purchase order or invoice → draft packing slip with copied lines). The existing `full`, `deposit`, `balance` values keep their meaning. Illegal pairs are 422 `conversion_not_allowed`.
 - **Totals and reports.** `DocumentRecord` adds `credited` (sum of issued credit notes against an invoice) and `balance` = total − credited − paid. `InvoiceReport`: invoiced is net of credit notes; stand-alone receipts count as invoiced and received; receipts made from a payment do not double count. Payments are refused on any kind whose rule says not payable (409 `not_payable`, the existing code path).
 - **Amount in words.** `TemplateDefinition` adds `amount_in_words {enabled: bool = false, wording: currency\|western\|indian = currency}`. `currency` follows the currency's `grouping` (`indian` → lakh/crore, otherwise million/billion). English only; minor units named from a fixed table for common codes and "cents" otherwise; currencies with precision 0 print whole amounts. A pure function (`officekit/invoices/words.py`) covers every amount the model accepts (≤ 10^15) and is printed after the totals block on kinds that show prices.
+
+### Implementation notes (1.3.1)
+
+- **Further error codes.** 422 `source_required` (a credit note saved without `source_document_id`); 422 `contact_role_mismatch` (a purchase order to a contact without `supplier`, or a selling kind to one without `client`); 422 `conversion_not_allowed` also when a packing slip is saved with a source that is not a purchase order or invoice; 409 `CREDIT_EXISTS` (voiding an invoice that still has an issued credit note: void the credit note first); 409 `PAYMENT_UNAVAILABLE` (a receipt conversion for a payment that is missing, reversed or a reversal); 409 `not_payable` (recording a payment on a kind that is not payable). A credit note's source is checked when it is issued, not when the draft is saved, so an editing draft never sees a 409.
+- **Record fields (read-only).** `DocumentRecord` adds `source_number` (the source document's number, printed as "Credit for …"), `source_payment_id` (on a receipt made from a payment; such receipts are left out of revenue reports) and, on expense reports, `totals.categories` (`[{category, total}]` in line order, "Uncategorised" for blank categories), which the editor shows and the PDF prints.
+- **Status.** An invoice whose balance is cleared by credit notes alone reads `Credited`; a receipt reads `Paid`; kinds that are neither payable nor acceptable read `Issued`, `Expired` (proforma past its valid-until date) or `Void`.
+- **Launcher presets (TB-11).** Search-only catalogue entries `invoice_proforma`, `invoice_receipt`, `invoice_credit_note`, `invoice_purchase_order`, `invoice_packing_slip`, `invoice_expense_report` open a new draft of that kind (`preset: {newKind}`); `invoice_amount_in_words` opens Settings › Invoice design at the Amount in words row (`preset: {setting: 'amount_in_words'}`).
 
 ## Native commands
 
