@@ -1048,6 +1048,7 @@ class FileConverterEngine:
 
         if target_ext in {'csv', 'tsv', 'xlsx', 'excel'}:
             df = df.map(sanitize_spreadsheet_text)
+            df = df.rename(columns=sanitize_spreadsheet_text)
 
         if null_token is not None and target_ext in {'csv', 'tsv'}:
             df = df.map(lambda value: FileConverterEngine._encode_delimited_null(value, null_token, pd))

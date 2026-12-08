@@ -194,6 +194,13 @@ class DataTableRouteTests(unittest.TestCase):
         bad_export = self.client.post(f"/api/data-tables/{table_id}/exports", json={"steps": [], "target_format": "pdf"})
         self.assertEqual(bad_export.status_code, 422)
 
+    def test_a_replace_result_over_the_cell_limit_is_the_fixed_422(self):
+        table_id = self.table_id()
+        step = {"op": "replace", "column": "id", "find": "0", "replace": "z" * engine.MAX_CELL_TEXT_CHARS, "pattern": False}
+        response = self.client.post(f"/api/data-tables/{table_id}/views", json={"steps": [step]})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json(), {"detail": MESSAGES["invalid_request"], "code": "invalid_request"})
+
     def test_every_step_kind_is_accepted_by_the_dto(self):
         table_id = self.table_id()
         steps = [

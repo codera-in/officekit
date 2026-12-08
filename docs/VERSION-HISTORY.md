@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-08 | API-CONTRACT.md | 1.112.0 → 1.112.1 | Tools batch 1 review fixes (CR-1, CR-2, CR-4): replacement result limits, data-table number typing, guarded column names in spreadsheet exports. |
 | 2026-12-08 | .claude/se-rules/rules.json | 1.0.0 → 1.0.1 | `testing.gate` is `npm test` (Node and Python suites with their coverage gates); the review gate defaulted to a `test:coverage` script this repo does not have. |
 | 2026-12-08 | API-CONTRACT.md | 1.111.0 → 1.112.0 | Tools batch 1 as built: document-PDF router, extra error codes and fields, data-table `Location` read from the body, launcher Finder-selection rows. |
 | 2026-12-08 | docs/lld/tools-batch-1.md | 1.0.0 → 1.0.1 | As built: `document_pdfs.py` router; launcher Finder-selection list. |

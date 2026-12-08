@@ -22,7 +22,7 @@ import time
 import uuid
 from collections import Counter, OrderedDict
 from dataclasses import asdict, dataclass, field
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from typing import Callable, Literal, Sequence
 
 import regex
@@ -34,6 +34,7 @@ from officekit.engines.engine_patterns import (  # noqa: F401 - PatternInvalid/P
     PATTERN_TIMEOUT_S,
     PHONE_MAX_DIGITS,
     PHONE_MIN_DIGITS,
+    OutputTooLong,
     PatternBudget,
     PatternInvalid,
     PatternTimeout,
@@ -55,6 +56,12 @@ MIN_MERGE_COLUMNS = 2
 MAX_ONE_OF_VALUES = 200
 MEAN_DECIMALS = Decimal("0.000001")
 MAX_NUMBER_EXPONENT = 100
+# Digits enough to quantize the largest accepted number to MEAN_DECIMALS.
+MEAN_PRECISION = 2 * MAX_NUMBER_EXPONENT
+# Replace steps: a cell may not grow past this (a longer source cell may only keep its length or
+# shrink), and one request may add at most MAX_REPLACE_GROWTH_CHARS across the whole table.
+MAX_CELL_TEXT_CHARS = 4_096
+MAX_REPLACE_GROWTH_CHARS = 16 * 1024 * 1024
 BLANK_LABEL = "(blank)"
 DERIVED_CACHE_ENTRIES = 8
 SOURCE_FORMATS = frozenset({"csv", "txt", "tsv", "tab", "xlsx", "xls", "json", "yaml", "yml"})
@@ -241,7 +248,8 @@ def column_type(frame: Table, position: int) -> str:
     if not populated:
         return "text"
     stripped = [value.strip() for value in populated]
-    if all(NUMERIC_TEXT.fullmatch(value) for value in stripped) and not any(LEADING_ZERO_INTEGER.fullmatch(value) for value in stripped):
+    # "number" promises that ``as_number`` (used by sort, profile and chart) accepts every cell.
+    if all(as_number(value) is not None and not LEADING_ZERO_INTEGER.fullmatch(value.replace(",", "")) for value in stripped):
         return "number"
     if all(as_date(value) is not None for value in stripped):
         return "date"
@@ -695,7 +703,31 @@ def _keep(frame: Table, keep: Sequence[int]) -> Table:
     return Table(frame.columns, [frame.rows[i] for i in keep], [frame.row_ids[i] for i in keep])
 
 
-def _apply_one(frame: Table, step: Step, patterns: PatternBudget) -> tuple[Table, int, int]:
+class ReplaceBudget:
+    """Bounds what replace steps build: one per request, shared by every replace step."""
+
+    def __init__(self):
+        self.grown = 0
+
+    def replace(self, value: str, step: Replace, compiled, patterns: PatternBudget) -> str:
+        limit = max(MAX_CELL_TEXT_CHARS, len(value))
+        if compiled is not None:
+            try:
+                result = patterns.sub(compiled, step.replace, value, limit)
+            except OutputTooLong:
+                raise DataTableInputError("replace_result") from None
+        else:
+            # The length is known before the string is built.
+            if len(value) + value.count(step.find) * (len(step.replace) - len(step.find)) > limit:
+                raise DataTableInputError("replace_result")
+            result = value.replace(step.find, step.replace)
+        self.grown += max(0, len(result) - len(value))
+        if self.grown > MAX_REPLACE_GROWTH_CHARS:
+            raise DataTableInputError("replace_result")
+        return result
+
+
+def _apply_one(frame: Table, step: Step, patterns: PatternBudget, replacements: ReplaceBudget) -> tuple[Table, int, int]:
     if isinstance(step, Trim):
         positions = range(len(frame.columns)) if step.columns == "all" else [frame.index(c) for c in step.columns]
         targets = set(positions)
@@ -726,11 +758,8 @@ def _apply_one(frame: Table, step: Step, patterns: PatternBudget) -> tuple[Table
         iterator = iter(filled)
         return (*_map_column(frame, step.column, lambda _value: next(iterator)), 0)
     if isinstance(step, Replace):
-        if step.pattern:
-            compiled = _compile(step.find)
-            change = lambda v: patterns.sub(compiled, step.replace, v) if isinstance(v, str) else v  # noqa: E731
-        else:
-            change = lambda v: v.replace(step.find, step.replace) if isinstance(v, str) else v  # noqa: E731
+        compiled = _compile(step.find) if step.pattern else None
+        change = lambda v: replacements.replace(v, step, compiled, patterns) if isinstance(v, str) else v  # noqa: E731
         return (*_map_column(frame, step.column, change), 0)
     if isinstance(step, Split):
         return (*_apply_split(frame, step), 0)
@@ -768,9 +797,10 @@ def apply_steps(source: Table, steps: Sequence[Step], pattern_timeout_s: float |
     if len(steps) > MAX_STEPS:
         raise DataTableInputError("steps")
     patterns = PatternBudget(PATTERN_TIMEOUT_S if pattern_timeout_s is None else pattern_timeout_s)
+    replacements = ReplaceBudget()
     frame, counts, failures = source, [], []
     for step in steps:
-        frame, changed, failed = _apply_one(frame, step, patterns)
+        frame, changed, failed = _apply_one(frame, step, patterns, replacements)
         counts.append(changed)
         failures.append(failed)
     return frame, counts, failures
@@ -970,8 +1000,11 @@ def view(
     }
 
 
-def _number_text(number: Decimal) -> str:
-    return canonical_number(number.quantize(MEAN_DECIMALS, rounding=ROUND_HALF_UP))
+def _mean_text(numbers: Sequence[Decimal]) -> str:
+    # The default 28-digit context cannot quantize large values.
+    with localcontext(prec=MEAN_PRECISION):
+        mean = sum(numbers, Decimal(0)) / len(numbers)
+        return canonical_number(mean.quantize(MEAN_DECIMALS, rounding=ROUND_HALF_UP))
 
 
 def profile(applied: Derived) -> dict:
@@ -990,7 +1023,7 @@ def profile(applied: Derived) -> dict:
             entry.update({"min": None, "max": None, "top": None, "top_count": 0})
         if stats["type"] == "number" and populated:
             numbers = [as_number(value) for value in populated]
-            entry["mean"] = _number_text(sum(numbers, Decimal(0)) / len(numbers))
+            entry["mean"] = _mean_text(numbers)
         columns.append(entry)
     return {"columns": columns}
 

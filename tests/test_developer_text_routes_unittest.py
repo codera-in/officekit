@@ -60,6 +60,11 @@ def test_line_operations(client):
     assert_fixed(client.post(developer.LINE_OPERATIONS_PATH, json={"text": "\n" * (engine_text_tools.MAX_LINES + 1)}), developer.LINE_OPERATIONS_PATH)
 
 
+def test_a_replace_result_over_the_limit_is_the_fixed_422(client):
+    body = {"text": MARKER + "a" * 1024, "find": "a", "replace": "b" * 4096}
+    assert_fixed(client.post(developer.TEXT_REPLACE_PATH, json=body), developer.TEXT_REPLACE_PATH)
+
+
 def test_text_replacements(client):
     response = client.post(developer.TEXT_REPLACE_PATH, json={"text": "a1 b2", "find": r"([a-z])(\d)", "replace": "$2$1", "pattern": True})
     assert response.status_code == 200
