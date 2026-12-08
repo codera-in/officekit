@@ -31,6 +31,12 @@ TOOLS = [
     {"id": "text_strip_html", "name": "Remove HTML tags", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run", "icon": "fa-code"},
     {"id": "text_smart_quotes", "name": "Smart & straight quotes", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces", "icon": "fa-quote-left"},
     {"id": "text_placeholder", "name": "Placeholder text", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text", "icon": "fa-paragraph"},
+    # Tools batch 1 (TB-9): the Markdown view is a browse entry; the other three are search entries that
+    # open it on the HTML tab, with Paste HTML on, or on the Outline tab.
+    {"id": "markdown_editor", "name": "Markdown editor", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document", "icon": "fa-pen-to-square"},
+    {"id": "markdown_to_html", "name": "Markdown to HTML", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page", "icon": "fa-file-code"},
+    {"id": "html_to_markdown", "name": "HTML to Markdown", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed", "icon": "fa-file-lines"},
+    {"id": "markdown_toc", "name": "Markdown table of contents", "category": "Developer & network", "tab": "converter", "desc": "Developer utilities, Markdown: insert or update a linked table of contents from the headings", "icon": "fa-list-ol"},
 ]
 
 KEYWORDS = {
@@ -53,4 +59,8 @@ KEYWORDS = {
     "text_strip_html": ["strip html", "remove html tags", "html to text", "plain text from html"],
     "text_smart_quotes": ["smart quotes", "curly quotes", "straight quotes", "single spaces", "remove double spaces"],
     "text_placeholder": ["placeholder text", "lorem ipsum", "dummy text", "filler text"],
+    "markdown_editor": ["markdown", "markdown editor", "markdown preview", "md editor", "write markdown", "readme editor"],
+    "markdown_to_html": ["markdown to html", "md to html", "render markdown", "convert markdown"],
+    "html_to_markdown": ["html to markdown", "html to md", "convert html to markdown"],
+    "markdown_toc": ["table of contents", "markdown toc", "toc generator", "headings outline"],
 }

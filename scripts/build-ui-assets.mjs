@@ -71,7 +71,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-formatters.js'), path.join(stage, 'officekit-formatters.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-files.js'), path.join(stage, 'officekit-files.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-file-tools.js'), path.join(stage, 'officekit-file-tools.js')),
-      ...['officekit-image-batch.js', 'officekit-image-batch.css', 'officekit-compare-text.js', 'officekit-dev-views.js', 'officekit-dev-views.css', 'officekit-qr.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
+      ...['officekit-image-batch.js', 'officekit-image-batch.css', 'officekit-compare-text.js', 'officekit-dev-views.js', 'officekit-dev-views.css', 'officekit-markdown-view.js', 'officekit-qr.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       copyFile(path.join(resolvedRoot, 'assets', 'file-intake-capabilities.js'), path.join(stage, 'file-intake-capabilities.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-media-preview.js'), path.join(stage, 'officekit-media-preview.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-media.js'), path.join(stage, 'officekit-media.js')),

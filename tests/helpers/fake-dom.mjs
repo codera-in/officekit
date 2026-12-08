@@ -146,9 +146,11 @@ export class FakeDocument {
   removeEventListener(type, handler) { this.listeners[type] = (this.listeners[type] || []).filter(item => item !== handler); }
 }
 
-/** Buttons that count toward the 3-button limit: not text links, segments, tabs, row actions or toggles. */
+const shown = node => { for (let current = node; current && current.nodeType === 1; current = current.parentNode) if (current.hidden) return false; return true; };
+
+/** Buttons that count toward the 3-button limit: shown, and not text links, segments, tabs, row actions or toggles. */
 export function countedButtons(root) {
-  return root.querySelectorAll('button').filter(node => !node.hidden
+  return root.querySelectorAll('button').filter(node => shown(node)
     && !/ok-text-link|ok-segment|ok-row-action/.test(node.className)
     && node.getAttribute('role') !== 'tab'
     && node.getAttribute('aria-pressed') === null);

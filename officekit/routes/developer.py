@@ -5,7 +5,7 @@ DTOs forbid extra fields and use strict types. A 422 carries one fixed message
 per route, and neither DTO nor engine detail is echoed (P-013).
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter
 from fastapi.exceptions import RequestValidationError
@@ -13,8 +13,9 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from officekit.engines import engine_developer, engine_text_tools
+from officekit.engines import engine_developer, engine_markdown, engine_text_tools
 from officekit.engines.engine_developer import DeveloperInputError
+from officekit.engines.engine_markdown import MarkdownInputError
 from officekit.engines.engine_text_tools import PatternInvalid, PatternTimeout, TextToolInputError
 
 # Pre-filter by code points. The engine enforces the contract limit of 1,048,576
@@ -45,11 +46,19 @@ TEXT_EXTRACT_PATH = "/api/developer/text-extractions"
 TEXT_TOOL_BODY_BYTES = 8 * 1024 * 1024
 MAX_PATTERN_CHARS = engine_text_tools.MAX_PATTERN_CHARS
 MAX_SEED = 2**32
+# Tools batch 1 (TB-9): Markdown renderings, HTML to Markdown and tables of contents.
+MARKDOWN_RENDER_PATH = "/api/developer/markdown-renderings"
+MARKDOWN_CONVERT_PATH = "/api/developer/markdown-conversions"
+MARKDOWN_TOC_PATH = "/api/developer/markdown-tocs"
+MAX_MARKDOWN_CHARS = engine_markdown.MAX_MARKDOWN_BYTES
+MAX_TITLE_CHARS = 200
 
 TEXT_TOOL_ERROR = "Text input is invalid or exceeds supported limits."
 PATTERN_ERROR = "The pattern is not valid."
 PATTERN_TIMEOUT_ERROR = "The pattern took too long. Simplify it and try again."
 TEXT_TOOL_CODE = "text_invalid"
+MARKDOWN_ERROR = engine_markdown.MarkdownInputError.public_message
+MARKDOWN_CODE = "markdown_invalid"
 
 FIXED_MESSAGES = {
     JSON_DIFF_PATH: "JSON comparison input is invalid or exceeds supported limits.",
@@ -63,6 +72,9 @@ FIXED_MESSAGES = {
     LINE_OPERATIONS_PATH: TEXT_TOOL_ERROR,
     TEXT_REPLACE_PATH: TEXT_TOOL_ERROR,
     TEXT_EXTRACT_PATH: TEXT_TOOL_ERROR,
+    MARKDOWN_RENDER_PATH: MARKDOWN_ERROR,
+    MARKDOWN_CONVERT_PATH: MARKDOWN_ERROR,
+    MARKDOWN_TOC_PATH: MARKDOWN_ERROR,
 }
 
 # Routes added from tools batch 1 also return a stable ``code`` with the fixed message.
@@ -71,6 +83,9 @@ FIXED_CODES = {
     LINE_OPERATIONS_PATH: TEXT_TOOL_CODE,
     TEXT_REPLACE_PATH: TEXT_TOOL_CODE,
     TEXT_EXTRACT_PATH: TEXT_TOOL_CODE,
+    MARKDOWN_RENDER_PATH: MARKDOWN_CODE,
+    MARKDOWN_CONVERT_PATH: MARKDOWN_CODE,
+    MARKDOWN_TOC_PATH: MARKDOWN_CODE,
 }
 
 BODY_LIMITS = {
@@ -86,6 +101,9 @@ BODY_LIMITS = {
     LINE_OPERATIONS_PATH: TEXT_TOOL_BODY_BYTES,
     TEXT_REPLACE_PATH: TEXT_TOOL_BODY_BYTES,
     TEXT_EXTRACT_PATH: TEXT_TOOL_BODY_BYTES,
+    MARKDOWN_RENDER_PATH: TEXT_TOOL_BODY_BYTES,
+    MARKDOWN_CONVERT_PATH: TEXT_TOOL_BODY_BYTES,
+    MARKDOWN_TOC_PATH: TEXT_TOOL_BODY_BYTES,
 }
 
 EXPOSE_HEADERS = ()
@@ -106,7 +124,7 @@ class _FixedMessageRoute(APIRoute):
         async def fixed_message_handler(request):
             try:
                 return await handler(request)
-            except (RequestValidationError, DeveloperInputError, TextToolInputError):
+            except (RequestValidationError, DeveloperInputError, TextToolInputError, MarkdownInputError):
                 return JSONResponse(status_code=422, content=content)
             except PatternInvalid as error:
                 return JSONResponse(status_code=422, content={"detail": PATTERN_ERROR, "code": "pattern_invalid", "position": error.position})
@@ -347,6 +365,150 @@ class TextExtractResponse(BaseModel):
     spans_truncated: bool
 
 
+# ---------------------------------------------------------------- Markdown (TB-9)
+
+
+class MarkdownTextSpan(BaseModel):
+    type: Literal["text"]
+    text: str
+
+
+class MarkdownCodeSpan(BaseModel):
+    type: Literal["code"]
+    text: str
+
+
+class MarkdownStrongSpan(BaseModel):
+    type: Literal["strong"]
+    children: list["MarkdownSpan"]
+
+
+class MarkdownEmSpan(BaseModel):
+    type: Literal["em"]
+    children: list["MarkdownSpan"]
+
+
+class MarkdownLinkSpan(BaseModel):
+    type: Literal["link"]
+    href: str | None = Field(description="Only http, https, mailto or an in-page #anchor; otherwise null.")
+    children: list["MarkdownSpan"]
+
+
+MarkdownSpan = Annotated[
+    MarkdownTextSpan | MarkdownCodeSpan | MarkdownStrongSpan | MarkdownEmSpan | MarkdownLinkSpan,
+    Field(discriminator="type"),
+]
+
+
+class MarkdownHeadingBlock(BaseModel):
+    type: Literal["heading"]
+    level: int = Field(ge=1, le=6)
+    spans: list[MarkdownSpan]
+    anchor: str
+    line: int
+
+
+class MarkdownParagraphBlock(BaseModel):
+    type: Literal["paragraph"]
+    spans: list[MarkdownSpan]
+
+
+class MarkdownListItem(BaseModel):
+    checked: bool | None
+    blocks: list["MarkdownBlock"]
+
+
+class MarkdownListBlock(BaseModel):
+    type: Literal["list"]
+    ordered: bool
+    start: int
+    items: list[MarkdownListItem]
+
+
+class MarkdownCodeBlock(BaseModel):
+    type: Literal["code"]
+    language: str
+    text: str
+
+
+class MarkdownQuoteBlock(BaseModel):
+    type: Literal["quote"]
+    blocks: list["MarkdownBlock"]
+
+
+class MarkdownRuleBlock(BaseModel):
+    type: Literal["rule"]
+
+
+class MarkdownImageBlock(BaseModel):
+    type: Literal["image"]
+    alt: str
+    src: str = Field(description="Never loaded by the app; shown as a labelled placeholder.")
+
+
+class MarkdownPlainBlock(BaseModel):
+    type: Literal["plain"]
+    text: str
+
+
+MarkdownBlock = Annotated[
+    MarkdownHeadingBlock | MarkdownParagraphBlock | MarkdownListBlock | MarkdownCodeBlock | MarkdownQuoteBlock
+    | MarkdownRuleBlock | MarkdownImageBlock | MarkdownPlainBlock,
+    Field(discriminator="type"),
+]
+
+for _model in (MarkdownStrongSpan, MarkdownEmSpan, MarkdownLinkSpan, MarkdownListItem, MarkdownQuoteBlock):
+    _model.model_rebuild()
+
+
+class MarkdownOutlineEntry(BaseModel):
+    level: int
+    text: str
+    anchor: str
+    line: int
+
+
+class MarkdownRenderRequest(_StrictModel):
+    markdown: str = Field(max_length=MAX_MARKDOWN_CHARS)
+    full_page: bool = False
+    title: str | None = Field(default=None, max_length=MAX_TITLE_CHARS)
+
+
+class MarkdownRenderResponse(BaseModel):
+    blocks: list[MarkdownBlock] = Field(max_length=engine_markdown.MAX_BLOCKS)
+    outline: list[MarkdownOutlineEntry]
+    html: str
+    words: int
+    reading_minutes: int
+
+
+class MarkdownConvertRequest(_StrictModel):
+    html: str = Field(max_length=MAX_MARKDOWN_CHARS)
+
+
+class MarkdownRemoved(BaseModel):
+    scripts: int
+    styles: int
+    forms: int
+    comments: int
+
+
+class MarkdownConvertResponse(BaseModel):
+    markdown: str
+    removed: MarkdownRemoved
+
+
+class MarkdownTocRequest(_StrictModel):
+    markdown: str = Field(max_length=MAX_MARKDOWN_CHARS)
+    cursor: StrictInt = Field(ge=0, le=MAX_MARKDOWN_CHARS)
+    levels: Literal["2", "2-3", "2-4"]
+
+
+class MarkdownTocResponse(BaseModel):
+    markdown: str
+    action: Literal["inserted", "updated"]
+
+
 router = APIRouter(prefix="/api/developer", route_class=_FixedMessageRoute)
 
 
@@ -449,3 +611,19 @@ def replace_text(body: TextReplaceRequest) -> dict:
 @router.post("/text-extractions", response_model=TextExtractResponse)
 def extract_text(body: TextExtractRequest) -> dict:
     return engine_text_tools.extract(body.text, body.kind, pattern=body.pattern, unique=body.unique, sort=body.sort)
+
+
+@router.post("/markdown-renderings", response_model=MarkdownRenderResponse)
+def render_markdown(body: MarkdownRenderRequest) -> dict:
+    return engine_markdown.render(body.markdown, full_page=body.full_page, title=body.title)
+
+
+@router.post("/markdown-conversions", response_model=MarkdownConvertResponse)
+def convert_html_to_markdown(body: MarkdownConvertRequest) -> dict:
+    return engine_markdown.convert_html(body.html)
+
+
+@router.post("/markdown-tocs", response_model=MarkdownTocResponse)
+def insert_markdown_toc(body: MarkdownTocRequest) -> dict:
+    markdown, action = engine_markdown.insert_toc(body.markdown, body.cursor, body.levels)
+    return {"markdown": markdown, "action": action}

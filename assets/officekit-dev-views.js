@@ -26,10 +26,11 @@
     { key: 'text', label: 'Text', mode: 'dev_text', tool: 'text_metrics' },
     { key: 'lines', label: 'Lines', mode: 'dev_lines', tool: 'text_lines' },
     { key: 'find', label: 'Find', mode: 'dev_find', tool: 'text_find' },
+    { key: 'markdown', label: 'Markdown', mode: 'dev_markdown', tool: 'markdown_editor' },
     { key: 'uuid', label: 'UUID', mode: 'dev_uuid', tool: 'uuid_generator' },
   ]);
   const MODE_PANEL = Object.freeze({ json_formatter: 'devlive-json-formatter-panel', url_codec: 'devlive-url-codec-panel', jwt_inspector: 'devlive-jwt-inspector-panel', developer_tools: 'developer-tools-panel',
-    dev_timestamp: 'devlive-dev-timestamp-panel', dev_text: 'devlive-dev-text-panel', dev_uuid: 'devlive-dev-uuid-panel', dev_lines: 'devlive-dev-lines-panel', dev_find: 'devlive-dev-find-panel' });
+    dev_timestamp: 'devlive-dev-timestamp-panel', dev_text: 'devlive-dev-text-panel', dev_uuid: 'devlive-dev-uuid-panel', dev_lines: 'devlive-dev-lines-panel', dev_find: 'devlive-dev-find-panel', dev_markdown: 'devlive-dev-markdown-panel' });
   // Tools batch 1 (TB-8): the Text view's transformation rows, Lines and Find.
   const TRANSFORM_ROWS = Object.freeze([['slug', 'Slug'], ['strip_html', 'Without HTML tags'], ['straight_quotes', 'Straight quotes'], ['smart_quotes', 'Smart quotes'], ['single_spaces', 'Single spaces']]);
   const PLACEHOLDER_COUNTS = Object.freeze([1, 3, 5, 10]);
@@ -169,6 +170,9 @@
   }
   function showError(id, message) { const node = byId(id); if (!node) return; node.hidden = !message; node.textContent = message || ''; }
 
+  // The shared pieces other view files build with, so every view has the same head, dock and status line.
+  const parts = Object.freeze({ el, button, link, head, note, dock, setStatus, copy, saveFile, select, showError, errorLine: id => errorLine(id) });
+
   // ---------------------------------------------------------------- the strip
   // The converter mode lives in index.html; setConverterMode tells this file through open().
   let currentMode = '';
@@ -187,7 +191,7 @@
       byId('developer-tools-input')?.focus();
     }
     syncStrip();
-    const focus = { json: 'devlive-json-input', url: 'devlive-url-plain', jwt: 'devlive-jwt-input', timestamp: 'devlive-timestamp-input', text: 'devlive-text-input', lines: 'devlive-lines-input', find: 'devlive-find-input' }[key];
+    const focus = { json: 'devlive-json-input', url: 'devlive-url-plain', jwt: 'devlive-jwt-input', timestamp: 'devlive-timestamp-input', text: 'devlive-text-input', lines: 'devlive-lines-input', find: 'devlive-find-input', markdown: 'devlive-md-input' }[key];
     if (focus) byId(focus)?.focus();
   }
   function buildStrip() {
@@ -636,6 +640,7 @@
       if (typeof preset.row === 'string') highlightTransform(preset.row);
       if (preset.placeholder === true) byId('devlive-text-insert-placeholder')?.focus();
     }
+    if (currentMode === 'dev_markdown') global.OfficeKitMarkdownView?.applyPreset(preset);
   }
   global.addEventListener?.('officekit:tool-preset', event => applyPreset(event?.detail?.preset));
 
@@ -693,7 +698,9 @@
 
   // ---------------------------------------------------------------- opening
   const PANELS = { dev_timestamp: ['devlive-dev-timestamp-panel', buildTimestamp], dev_text: ['devlive-dev-text-panel', buildText], dev_uuid: ['devlive-dev-uuid-panel', buildUuid],
-    dev_lines: ['devlive-dev-lines-panel', buildLines], dev_find: ['devlive-dev-find-panel', buildFind] };
+    dev_lines: ['devlive-dev-lines-panel', buildLines], dev_find: ['devlive-dev-find-panel', buildFind],
+    // The Markdown view is its own file (assets/officekit-markdown-view.js), looked up when the view opens.
+    dev_markdown: ['devlive-dev-markdown-panel', panel => global.OfficeKitMarkdownView?.build(panel, parts)] };
   function open(mode) {
     currentMode = mode;
     hideOthers(mode);
