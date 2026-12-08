@@ -19,6 +19,7 @@ use tauri_plugin_shell::ShellExt;
 use uuid::Uuid;
 
 #[tauri::command]
+#[allow(deprecated)]
 fn open_network_settings(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
@@ -54,6 +55,7 @@ fn open_network_settings(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+#[allow(deprecated)]
 fn open_cloudflare_speed_test(app: tauri::AppHandle) -> Result<(), String> {
     app.shell()
         .open("https://speed.cloudflare.com/", None)
@@ -64,6 +66,7 @@ const CHECKOUT_PAGE_URL: &str = "https://officekit.app/buy";
 
 // Opens the public checkout page. The URL is fixed here, so the webview cannot choose what opens.
 #[tauri::command]
+#[allow(deprecated)]
 fn open_checkout_page(app: tauri::AppHandle) -> Result<(), String> {
     app.shell()
         .open(CHECKOUT_PAGE_URL, None)
@@ -74,6 +77,7 @@ const LICENSE_RESET_PAGE_URL: &str = "https://officekit.app/reset";
 
 // Opens the licence reset page for a Mac whose licence was removed. The URL is fixed here.
 #[tauri::command]
+#[allow(deprecated)]
 fn open_license_reset_page(app: tauri::AppHandle) -> Result<(), String> {
     app.shell()
         .open(LICENSE_RESET_PAGE_URL, None)
@@ -331,6 +335,7 @@ mod meeting_calendar;
 mod menu_stats;
 mod panic_log;
 mod quick_pause;
+mod quit_guard;
 mod raw_audio;
 mod release_feed;
 mod remove_background;
@@ -6355,7 +6360,12 @@ pub fn run() {
             });
         }
     });
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(quit_guard::app_menu);
+    let builder =
+        builder.on_menu_event(|app, event| quit_guard::on_menu_event(app, event.id().as_ref()));
     let builder = builder.setup(|app| {
+        quit_guard::listen(app.handle());
         let coach_directory = app.path().app_data_dir()?;
         let coach_runtime = speech_coach::CoachRuntime::load(coach_directory);
         // Restoring only lets the coach join a dictation; no microphone engine is started at

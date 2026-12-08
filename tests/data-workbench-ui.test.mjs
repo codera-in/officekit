@@ -391,3 +391,18 @@ test('rules are checked with the steps and can be kept for next time', async () 
   assert.ok(calls.length >= before);
   assert.equal(store.has(core.SAVED_RULES_KEY), false);
 });
+
+// UX-11: 12px is the smallest text, on screen and in the exported chart.
+test('chart text is 12px on screen and in the export', () => {
+  const css = fs.readFileSync(path.join(root, 'assets/officekit-data-workbench.css'), 'utf8');
+  assert.match(css, /\.ok-dw-chart text \{[^}]*font: 12px /);
+  assert.doesNotMatch(css, /font(-size)?: ?(?:[0-9]|1[01])px/);
+  assert.match(source, /'font-size': '12'/);
+  assert.doesNotMatch(source, /'font-size': '11'/);
+});
+
+// UX-13: the ⓘ note already says the original is never changed.
+test('the empty Steps row says only what to do next', () => {
+  assert.match(source, /'None yet\. Use a column’s ▾ menu\.' \}/);
+  assert.doesNotMatch(source, /▾ menu\. The original file is never changed/);
+});

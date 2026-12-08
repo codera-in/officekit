@@ -2092,7 +2092,7 @@ window.OfficeKitExtensions.register({
     }));
   }
 
-  // Owner password, its confirmation, the allow chips and the warning, for Restrict only and Both.
+  // Owner password, its confirmation and the allow chips for Restrict only and Both; the warning for Restrict only.
   function renderProtectRestrictions(container, ctx) {
     const options = core.protect;
     if (options.mode === 'open') return;
@@ -2116,9 +2116,11 @@ window.OfficeKitExtensions.register({
         ctx.onInput?.();
       }));
     }
-    const warning = el('div', 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900',
-      'Restrictions alone are not strong protection: many PDF apps ignore them, and anyone can open the file. Add a password to open for anything confidential.');
-    container.append(chips, warning);
+    container.append(chips);
+    // In Both a password to open is already set, so the warning belongs to Restrict only.
+    if (options.mode !== 'restrict') return;
+    container.append(el('div', 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900',
+      'Restrictions alone are not strong protection: many PDF apps ignore them, and anyone can open the file. Add a password to open for anything confidential.'));
   }
 
   // The protect form's first problem, or '' when it can run. Passwords are never echoed in the message.

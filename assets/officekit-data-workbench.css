@@ -47,5 +47,5 @@
 .ok-dw-chart .ok-dw-bar { fill: var(--ok-accent); }
 .ok-dw-chart .ok-dw-line-path { fill: none; stroke: var(--ok-accent); stroke-width: 2; }
 .ok-dw-chart .ok-dw-dot { fill: var(--ok-accent); }
-.ok-dw-chart text { fill: var(--ok-muted); font: 11px var(--ok-font, sans-serif); }
+.ok-dw-chart text { fill: var(--ok-muted); font: 12px var(--ok-font, sans-serif); }
 .ok-dw-chart .ok-dw-axis { stroke: var(--ok-line); }

@@ -470,7 +470,7 @@
     const run = debounce(runLines);
     const rerun = () => { syncLineOptions(); runLines(); };
     const options = el('div', 'ok-devlive-head ok-dev-lines-options');
-    const ignore = checkbox('devlive-lines-ignore-case', 'ignore case', rerun); ignore.id = 'devlive-lines-ignore-case-wrap'; ignore.hidden = true;
+    const ignore = checkbox('devlive-lines-ignore-case', 'ignore case', rerun); ignore.id = 'devlive-lines-ignore-case-wrap'; ignore.querySelector('input').disabled = true;
     const sortWrap = el('label', 'ok-devlive-hint', 'Sort '); const sort = select('devlive-lines-sort', LINE_SORTS, 'Sort lines'); sort.addEventListener('change', rerun); sortWrap.append(sort);
     const thenWrap = el('label', 'ok-devlive-hint', 'then '); const then = select('devlive-lines-then', LINE_THENS, 'Then'); then.addEventListener('change', rerun); thenWrap.append(then);
     options.append(checkbox('devlive-lines-trim', 'Trim spaces', rerun), checkbox('devlive-lines-empty', 'Remove empty lines', rerun), checkbox('devlive-lines-dedupe', 'Remove duplicates', rerun), ignore, sortWrap, thenWrap);
@@ -487,8 +487,9 @@
     area.addEventListener('input', run);
   }
   function syncLineOptions() {
-    const wrap = byId('devlive-lines-ignore-case-wrap');
-    if (wrap) wrap.hidden = !byId('devlive-lines-dedupe')?.checked && (byId('devlive-lines-sort')?.value || 'none') === 'none';
+    // Disabled, not hidden, so the controls after it stay where they are.
+    const ignore = byId('devlive-lines-ignore-case');
+    if (ignore) ignore.disabled = !byId('devlive-lines-dedupe')?.checked && (byId('devlive-lines-sort')?.value || 'none') === 'none';
     const applied = byId('devlive-lines-applied');
     if (applied) applied.textContent = appliedSteps(lineOptions());
   }
@@ -536,7 +537,8 @@
     const pattern = el('input', 'ok-devlive-select'); pattern.id = 'devlive-find-pattern'; pattern.type = 'text'; pattern.autocomplete = 'off'; pattern.spellcheck = false; pattern.maxLength = 4096; pattern.placeholder = 'Pattern, for example \\d{4}'; pattern.setAttribute('aria-label', 'Pattern'); pattern.hidden = true;
     pattern.addEventListener('input', run);
     const extractRow = el('div', 'ok-devlive-head ok-dev-find-row'); extractRow.id = 'devlive-find-extract-options'; extractRow.hidden = true;
-    extractRow.append(kind, pattern, checkbox('devlive-find-unique', 'Remove duplicates', runFind, true), checkbox('devlive-find-sort', 'Sort', runFind));
+    // The pattern field comes last: showing it moves nothing else.
+    extractRow.append(kind, checkbox('devlive-find-unique', 'Remove duplicates', runFind, true), checkbox('devlive-find-sort', 'Sort', runFind), pattern);
     const fieldError = errorLine('devlive-find-error');
     const [field, area] = textField('devlive-find-input', 'Text', 'Type or paste text');
     area.addEventListener('input', run);

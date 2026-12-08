@@ -21,6 +21,8 @@ class Element {
   async fire(type, extra = {}) { const event = { target: this, key: '', preventDefault() { event.prevented = true; }, ...extra }; const results = []; for (const listener of this.listeners[type] || []) results.push(listener(event)); await Promise.all(results); await settle(); return event; }
   focus() { this.doc.activeElement = this; }
   showModal() { this.open = true; }
+  contains(node) { return descendants(this).includes(node); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
 }
 const descendants = node => [node, ...node.children.flatMap(descendants)];
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -134,7 +136,9 @@ function fakeApi() {
 }
 
 function harness({ today = '2026-12-04', storage: customStorage } = {}) {
-  const doc = { ids: new Map(), activeElement: null, createElement(tag) { return new Element(tag, this); }, getElementById(id) { return this.ids.get(id); } };
+  const doc = { ids: new Map(), activeElement: null, listeners: {}, createElement(tag) { return new Element(tag, this); }, getElementById(id) { return this.ids.get(id); },
+    addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+    async fire(type, extra = {}) { const event = { key: '', preventDefault() { event.prevented = true; }, stopPropagation() {}, ...extra }; for (const listener of this.listeners[type] || []) listener(event); await settle(); return event; } };
   const main = doc.createElement('main'); main.id = 'app-main';
   const saved = new Map();
   const storage = customStorage || { setItem: (key, value) => saved.set(key, String(value)), getItem: key => (saved.has(key) ? saved.get(key) : null), removeItem: key => saved.delete(key) };
@@ -1719,4 +1723,48 @@ test('settings add amount in words and the other prefixes; launcher presets open
   await h.wb.applyPreset({ newKind: 'credit_note' });
   await opening;
   assert.equal(h.wb.state.editor.kind, 'credit_note');
+});
+
+// UX-6: the New document menu is transient: Escape and an outside click close it, focus returns, Up/Down move.
+test('New document menu closes on Escape and outside click, returns focus, and Up/Down move between items', async () => {
+  const h = harness();
+  await h.setUp();
+  const menu = () => h.all().find(node => node.attributes.role === 'menu');
+  const items = () => h.all().filter(node => node.attributes.role === 'menuitem');
+  const opener = () => h.control('New document ▾');
+  const key = name => h.doc.fire('keydown', { key: name, target: h.doc.activeElement });
+
+  await h.click('New document ▾');
+  assert.equal(h.doc.activeElement, items()[0], 'the first item has the focus');
+  assert.equal((await key('ArrowDown')).prevented, true);
+  assert.equal(h.doc.activeElement, items()[1]);
+  await key('ArrowUp');
+  await key('ArrowUp');
+  assert.equal(h.doc.activeElement, items().at(-1), 'Up from the first wraps to the last');
+  await key('ArrowDown');
+  assert.equal(h.doc.activeElement, items()[0], 'Down from the last wraps to the first');
+  assert.equal((await key('a')).prevented, undefined);
+
+  assert.equal((await key('Escape')).prevented, true);
+  assert.equal(menu(), undefined);
+  assert.equal(opener().attributes['aria-expanded'], 'false');
+  assert.equal(h.doc.activeElement, opener(), 'focus returns to New document ▾');
+  assert.equal((await key('Escape')).prevented, undefined, 'a closed menu leaves Escape alone');
+  assert.equal((await key('ArrowDown')).prevented, undefined);
+
+  await h.click('New document ▾');
+  await h.doc.fire('pointerdown', { target: items()[2] });
+  assert.ok(menu(), 'a press inside the menu keeps it open');
+  await h.doc.fire('pointerdown', { target: opener() });
+  assert.ok(menu(), 'the button toggles on its own click');
+  const chip = h.all().find(node => node.dataset.focusKey === 'chip:All');
+  chip.focus();
+  await h.doc.fire('pointerdown', { target: chip });
+  assert.equal(menu(), undefined, 'a press outside closes it');
+  assert.equal(h.wb.state.panel, '');
+  assert.equal(opener().attributes['aria-expanded'], 'false');
+  assert.equal(h.all().includes(chip), true, 'the screen is not rebuilt under the pointer, so the click still lands');
+  assert.deepEqual(h.buttons(), ['New document ▾']);
+  await h.click('New document ▾');
+  assert.ok(menu(), 'it opens again with one click');
 });

@@ -628,3 +628,24 @@ test('core client: protect sends mode, owner password and permissions only for r
 test('the new code writes no markup', () => {
   assert.doesNotMatch(sliceSource, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
+
+// UX-8: in Both a password to open is already set, so the warning is for Restrict only, and the confirmation says what it confirms.
+test('protect copy follows the mode: the weak-protection warning is Restrict only and Both confirms the password to open', () => {
+  const { slice } = loadSlice();
+  for (const [mode, warned] of [['restrict', true], ['both', false]]) {
+    const node = new FakeNode('div');
+    slice.coreState('protect').mode = mode;
+    slice.renderProtectRestrictions(node, {});
+    assert.equal(/Restrictions alone are not strong protection/.test(node.textContent), warned, mode);
+    assert.match(node.textContent, /Confirm owner password/);
+  }
+  assert.match(html, /pdfOptionField\(pdfProtectMode\(\) === 'both' \? 'Confirm password to open' : 'Confirm new PDF password', 'pdf-new-password-confirm', 'password'\)/);
+});
+
+// UX-9: only tokens that exist.
+test('every radius token the PDF tools use is defined', () => {
+  const tokens = read('design/officekit-tokens.css');
+  const used = [...read('assets/officekit-slice-pdf-tools.css').matchAll(/var\((--ok-radius-[a-z-]+)\)/g)].map(match => match[1]);
+  assert.ok(used.length > 0);
+  for (const name of used) assert.ok(tokens.includes(`${name}:`), name);
+});

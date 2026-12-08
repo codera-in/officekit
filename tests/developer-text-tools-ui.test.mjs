@@ -257,3 +257,30 @@ test('new view code builds the page without innerHTML', () => {
   assert.ok(start > 0, 'the Lines section exists');
   assert.doesNotMatch(viewsSource, /innerHTML|insertAdjacentHTML|outerHTML/);
 });
+
+// UX-10: choosing an option never moves the other controls.
+test('Lines keeps "ignore case" in place, disabled while it does not apply', () => {
+  const { views, doc } = load();
+  views.open('dev_lines');
+  const wrap = doc.getElementById('devlive-lines-ignore-case-wrap');
+  const box = doc.getElementById('devlive-lines-ignore-case');
+  assert.deepEqual([wrap.hidden, box.disabled], [false, true]);
+  const dedupe = doc.getElementById('devlive-lines-dedupe');
+  dedupe.checked = true; dedupe.dispatch('change');
+  assert.deepEqual([wrap.hidden, box.disabled], [false, false]);
+  dedupe.checked = false; dedupe.dispatch('change');
+  assert.equal(box.disabled, true);
+  const sort = doc.getElementById('devlive-lines-sort');
+  sort.value = 'asc'; sort.dispatch('change');
+  assert.deepEqual([wrap.hidden, box.disabled], [false, false]);
+  assert.deepEqual(countedButtons(doc.getElementById('devlive-dev-lines-panel')).length, 2);
+});
+
+test('Find › Extract puts the pattern field at the end of its row, so nothing is pushed along', () => {
+  const { views, doc } = load();
+  views.open('dev_find');
+  const row = doc.getElementById('devlive-find-extract-options');
+  assert.equal(row.children.at(-1).id, 'devlive-find-pattern');
+  assert.equal(row.children[0].id, 'devlive-find-kind');
+  assert.deepEqual(countedButtons(doc.getElementById('devlive-dev-find-panel')).length, 2);
+});

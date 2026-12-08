@@ -125,6 +125,9 @@ export class FakeElement {
   click() { if (!this.disabled) this.dispatch('click'); }
   focus() { this.focused += 1; if (this.ownerDocument) this.ownerDocument.activeElement = this; }
   blur() {}
+  // <dialog>: showModal() opens it; close() closes it and fires 'close', which is also what the native Escape does.
+  showModal() { this.open = true; this.modalOpens = (this.modalOpens || 0) + 1; }
+  close() { if (!this.open) return; this.open = false; this.dispatch('close'); }
   select() {}
   scrollIntoView() { this.scrolled = true; }
   setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
@@ -146,7 +149,7 @@ export class FakeDocument {
   removeEventListener(type, handler) { this.listeners[type] = (this.listeners[type] || []).filter(item => item !== handler); }
 }
 
-const shown = node => { for (let current = node; current && current.nodeType === 1; current = current.parentNode) if (current.hidden) return false; return true; };
+const shown = node => { for (let current = node; current && current.nodeType === 1; current = current.parentNode) if (current.hidden || (current.localName === 'dialog' && !current.open)) return false; return true; };
 
 /** Buttons that count toward the 3-button limit: shown, and not text links, segments, tabs, row actions or toggles. */
 export function countedButtons(root) {

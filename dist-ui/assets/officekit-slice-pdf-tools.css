@@ -158,7 +158,7 @@
   aspect-ratio: 297 / 210;
   padding: var(--ok-space-1);
   border: 1px solid var(--ok-line);
-  border-radius: var(--ok-radius-sm);
+  border-radius: var(--ok-radius-control);
   background: var(--ok-surface);
 }
 
@@ -166,7 +166,7 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--ok-line);
-  border-radius: var(--ok-radius-sm);
+  border-radius: var(--ok-radius-control);
   background: var(--ok-surface-raised);
   font-size: var(--ok-text-xs);
   color: var(--ok-text);
