@@ -73,12 +73,41 @@ class PdfSecurityEngine:
         except Exception as error:
             raise ValueError("The PDF could not be read.") from error
 
+    PERMISSION_NAMES = ("print", "copy", "edit", "annotate")
+
     @staticmethod
-    def protect_pdf(pdf_bytes: bytes, user_password: str, owner_password: Optional[str] = None) -> Tuple[bytes, bool, str]:
-        """Adds AES-256 password encryption to any PDF file."""
-        if not is_valid_pdf_password(user_password, require_non_empty=True):
+    def permissions_for(allow) -> "pikepdf.Permissions":
+        """Map the allowed actions (print, copy, edit, annotate) to PDF permission bits. Accessibility stays on."""
+        allowed = frozenset(allow)
+        if not allowed <= frozenset(PdfSecurityEngine.PERMISSION_NAMES):
+            raise ValueError("Unknown permission.")
+        return pikepdf.Permissions(
+            accessibility=True,
+            extract="copy" in allowed,
+            modify_annotation="annotate" in allowed,
+            modify_form="annotate" in allowed,
+            modify_assembly="edit" in allowed,
+            modify_other="edit" in allowed,
+            print_lowres="print" in allowed,
+            print_highres="print" in allowed,
+        )
+
+    @staticmethod
+    def protect_pdf(pdf_bytes: bytes, user_password: str, owner_password: Optional[str] = None,
+                    allow=None) -> Tuple[bytes, bool, str]:
+        """Adds AES-256 password encryption to any PDF file.
+
+        An empty ``user_password`` with an ``owner_password`` is a restrict-only file: it opens without a password
+        and ``allow`` (print, copy, edit, annotate) sets what readers may do. ``allow`` None keeps every permission.
+        """
+        restrict_only = user_password == "" and bool(owner_password)
+        if not restrict_only and not is_valid_pdf_password(user_password, require_non_empty=True):
             return b"", False, PDF_PASSWORD_ERROR
         if owner_password is not None and not is_valid_pdf_password(owner_password, require_non_empty=False):
+            return b"", False, PDF_PASSWORD_ERROR
+        try:
+            permissions = pikepdf.Permissions() if allow is None else PdfSecurityEngine.permissions_for(allow)
+        except ValueError:
             return b"", False, PDF_PASSWORD_ERROR
         try:
             with pikepdf.open(io.BytesIO(pdf_bytes)) as pdf:
@@ -86,7 +115,8 @@ class PdfSecurityEngine:
                 encryption = pikepdf.Encryption(
                     user=user_password,
                     owner=owner_password or user_password,
-                    R=6 # AES-256 bit encryption
+                    R=6,  # AES-256 bit encryption
+                    allow=permissions,
                 )
                 pdf.save(out, encryption=encryption)
                 return out.getvalue(), True, "PDF successfully password protected."

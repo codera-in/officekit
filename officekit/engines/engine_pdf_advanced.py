@@ -114,13 +114,28 @@ class AdvancedPdfEngine:
         """Parse ordered 1-based page selections into zero-based indices."""
         return _parse_page_ranges(range_str, max_pages, max_selected_pages)
 
+    SPLIT_PARITIES = ("all", "odd", "even")
+
     @classmethod
-    def split_by_ranges(cls, pdf_bytes: bytes, page_ranges: str) -> bytes:
-        """Extracts specified page ranges into a new PDF."""
+    def split_by_ranges(cls, pdf_bytes: bytes, page_ranges: str, parity: str = "all") -> bytes:
+        """Extracts specified page ranges into a new PDF.
+
+        ``parity`` odd/even keeps only the selected pages whose source page number is odd/even (tools batch 1);
+        a parity that leaves no page is a ValueError.
+        """
+        if parity not in cls.SPLIT_PARITIES:
+            raise ValueError("Unsupported page parity.")
         with pikepdf.open(io.BytesIO(pdf_bytes)) as src:
+            if parity != "all" and isinstance(page_ranges, str) and not page_ranges.strip():
+                page_ranges = f"1-{len(src.pages)}"  # Odd or even pages of the whole file.
             target_indices = cls.parse_page_ranges(
                 page_ranges, len(src.pages), cls.MAX_SPLIT_SELECTED_PAGES
             )
+            if parity != "all":
+                remainder = 0 if parity == "odd" else 1
+                target_indices = [index for index in target_indices if index % 2 == remainder]
+                if not target_indices:
+                    raise ValueError("No selected page matches the chosen odd or even pages.")
             dest = pikepdf.new()
             for idx in target_indices:
                 dest.pages.append(src.pages[idx])
