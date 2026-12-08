@@ -12,6 +12,7 @@ from officekit.invoices.pdf import format_currency, normalize_logo, render_pdf
 from officekit.invoices.models import Currency
 from officekit.invoices import pdf
 from officekit.invoices.domain import InvoiceError
+from officekit.engines import engine_pdf_tool_common as pdf_tool_common
 from test_invoices_domain import world, save_draft
 
 
@@ -56,11 +57,15 @@ def test_logo_failures_are_bounded_and_do_not_accept_active_content(monkeypatch)
 def test_fonts_use_packaged_path_and_refuse_missing_fonts(tmp_path, monkeypatch):
     pdf.invoice_font.cache_clear()
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    # No packaged copy and no repo copy: the invoice refuses instead of rendering without its font.
+    monkeypatch.setattr(pdf_tool_common, "_REPO_FONT_DIR", str(tmp_path / "missing"))
     with pytest.raises(InvoiceError, match="font is unavailable"):
         pdf.invoice_font()
     (tmp_path / "fonts").mkdir()
-    shutil.copyfile(Path(__file__).resolve().parents[1] / "assets/fonts/NotoSans-Regular.ttf", tmp_path / "fonts/NotoSans-Regular.ttf")
-    assert pdf.invoice_font() == "OfficeKitInvoice"
+    packaged = tmp_path / "fonts/NotoSans-Regular.ttf"
+    shutil.copyfile(Path(__file__).resolve().parents[1] / "assets/fonts/NotoSans-Regular.ttf", packaged)
+    # The packaged copy is the one registered, through the shared PDF font helper.
+    assert pdf.invoice_font() == pdf_tool_common.register_font(str(packaged))
     pdf.invoice_font.cache_clear()
 
 

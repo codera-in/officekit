@@ -5,13 +5,12 @@ through a counter-rotation matrix, so text reads upright as the viewer shows it.
 same stamped document that the output path produces (P-164).
 """
 
+import contextlib
 import csv
 import dataclasses
-import hashlib
 import io
 import math
 import os
-import sys
 import unicodedata
 import zipfile
 from dataclasses import dataclass
@@ -23,34 +22,29 @@ from PIL import Image
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as reportlab_canvas
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
-from officekit.engines.engine_pdf_security import PdfOutputLimitError
+from officekit.engines.engine_pdf_security import BoundedPdfBuffer
 from officekit.engines.engine_spreadsheet_safety import sanitize_spreadsheet_text
-from officekit.engines.engine_pdf_tool_common import (
+from officekit.engines.engine_pdf_tool_common import (  # noqa: F401 - format_ranges is re-exported for routes
     MM_TO_PT,
     PdfOptionError,
+    bundled_font_path,
+    display_matrix,
+    display_size,
+    format_ranges,
     open_source_pdf,
-    page_rotation,
     page_xobjects,
+    register_font,
+    render_page_png,
     save_bounded,
     selected_indexes,
+    transform_rect,
     wrap_page_content,
 )
 
 _HELVETICA = "Helvetica"
-_TTF_NAME = "OfficeKitWatermarkSans"
-
-
-def _bundled_font_path(filename: str) -> str:
-    """Packaged sidecar copy first (PyInstaller puts assets under fonts/), then the repo copy."""
-    candidates = []
-    if getattr(sys, "_MEIPASS", None):
-        candidates.append(os.path.join(sys._MEIPASS, "fonts", filename))
-    candidates.append(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts", filename))
-    return next((path for path in candidates if os.path.isfile(path)), candidates[-1])
 
 
 _ROMAN = (
@@ -100,42 +94,6 @@ def _roman(value: int) -> str:
     return "".join(pieces)
 
 
-def _matrix_for(rotation: int, width: float, height: float, x0: float, y0: float):
-    """Map displayed coordinates (u, v) to the unrotated page as ``[a b c d e f]``."""
-    if rotation == 0:
-        return (1.0, 0.0, 0.0, 1.0, x0, y0)
-    if rotation == 90:
-        return (0.0, 1.0, -1.0, 0.0, width + x0, y0)
-    if rotation == 180:
-        return (-1.0, 0.0, 0.0, -1.0, width + x0, height + y0)
-    return (0.0, -1.0, 1.0, 0.0, x0, height + y0)
-
-
-def _apply(matrix, u: float, v: float) -> tuple[float, float]:
-    a, b, c, d, e, f = matrix
-    return a * u + c * v + e, b * u + d * v + f
-
-
-def format_ranges(pages: list[int], limit: int = 256) -> str:
-    """Compact 1-based ranges such as ``1-3,5``; cut with an ellipsis at ``limit`` characters."""
-    if not pages:
-        return ""
-    ordered = sorted(set(pages))
-    parts = []
-    start = previous = ordered[0]
-    for number in ordered[1:] + [None]:
-        if number is not None and number == previous + 1:
-            previous = number
-            continue
-        parts.append(str(start) if start == previous else f"{start}-{previous}")
-        if number is not None:
-            start = previous = number
-    text = ",".join(parts)
-    if len(text) > limit:
-        text = text[: limit - 1].rstrip(",") + "…"
-    return text
-
-
 class PdfStampEngine:
     MAX_OUTPUT_BYTES = AdvancedPdfEngine.MAX_OUTPUT_BYTES
     MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -157,7 +115,7 @@ class PdfStampEngine:
     # Bundled Noto Sans covers Latin, Greek and Cyrillic. Tamil is not offered: its shaping
     # (conjuncts, vowel-sign reordering) needs HarfBuzz, which reportlab does not run here.
     # If the file is ever missing, the Helvetica built-in covers printable ASCII only.
-    WATERMARK_FONT_PATH = _bundled_font_path("NotoSans-Regular.ttf")
+    WATERMARK_FONT_PATH = bundled_font_path()
     UNSUPPORTED_GLYPH_MESSAGE = ("The watermark text uses characters the bundled font can't draw. "
                                  "Latin, Greek and Cyrillic are supported.")
     PREVIEW_FIRST_LANDSCAPE = 0
@@ -171,10 +129,7 @@ class PdfStampEngine:
         """Return (font name, coverage predicate). A bundled TrueType font wins when present."""
         path = cls.WATERMARK_FONT_PATH
         if os.path.isfile(path):
-            # Keyed by path so a different font file never reuses another file's registration.
-            name = f"{_TTF_NAME}-{hashlib.sha256(os.path.abspath(path).encode('utf-8')).hexdigest()[:12]}"
-            if name not in pdfmetrics.getRegisteredFontNames():
-                pdfmetrics.registerFont(TTFont(name, path))
+            name = register_font(path)
             glyphs = pdfmetrics.getFont(name).face.charToGlyph
             return name, lambda character: ord(character) in glyphs
         return _HELVETICA, lambda character: 0x20 <= ord(character) <= 0x7E
@@ -261,14 +216,7 @@ class PdfStampEngine:
 
     @staticmethod
     def _geometry(page) -> dict:
-        x0, y0, x1, y1 = (float(value) for value in page.cropbox)
-        width, height = x1 - x0, y1 - y0
-        rotation = page_rotation(page.obj)
-        displayed = (height, width) if rotation in (90, 270) else (width, height)
-        return {
-            "display": displayed,
-            "matrix": _matrix_for(rotation, width, height, x0, y0),
-        }
+        return {"display": display_size(page), "matrix": display_matrix(page)}
 
     @staticmethod
     def _anchor(position: str, display_w: float, display_h: float, margin: float, text_w: float, size: float):
@@ -353,21 +301,39 @@ class PdfStampEngine:
     # --------------------------------------------------------- core stamp
 
     @classmethod
-    def _stamp(cls, content: bytes, page_ranges: str, drawer):
-        """Draw one overlay per selected page and place it. Returns (bytes, per-page boxes, indexes, geometries)."""
-        pdf = open_source_pdf(content)
-        try:
-            indexes = selected_indexes(page_ranges, len(pdf.pages))
+    def _stamp(cls, content: bytes, page_ranges: str, drawer, plan=None):
+        """Stamp the selected pages. Returns (bytes, per-page boxes, stamped indexes, geometries).
+
+        ``drawer(canvas, page index, display width, display height)`` draws one page's overlay and returns its
+        label boxes. ``plan(selected indexes, page count)`` runs once the page count is known, before anything is
+        drawn, and returns the indexes to stamp: a preview stamps just its page through this same path, so the
+        preview matches the output.
+        """
+        with open_source_pdf(content) as pdf:
+            page_count = len(pdf.pages)
+            indexes = selected_indexes(page_ranges, page_count)
             if not indexes:
                 raise PdfOptionError("Select at least one page or page range.")
-            geometries = [cls._geometry(pdf.pages[index]) for index in indexes]
+            if plan is not None:
+                indexes = plan(indexes, page_count)
+            output, boxes_per_page, geometries = cls._stamp_pdf(pdf, indexes, drawer)
+        return output, boxes_per_page, indexes, geometries
+
+    @classmethod
+    def _stamp_pdf(cls, pdf, indexes: list[int], drawer):
+        """Draw one overlay per page in ``indexes`` on the open ``pdf``, place it and save.
+
+        Returns (bytes, per-page boxes, geometries).
+        """
+        geometries = [cls._geometry(pdf.pages[index]) for index in indexes]
+        boxes_per_page = []
+        if indexes:
             overlay = io.BytesIO()
             canvas = reportlab_canvas.Canvas(overlay, pagesize=geometries[0]["display"])
-            boxes_per_page = []
-            for position, (index, geometry) in enumerate(zip(indexes, geometries)):
+            for index, geometry in zip(indexes, geometries):
                 display_w, display_h = geometry["display"]
                 canvas.setPageSize((display_w, display_h))
-                boxes_per_page.append(drawer(canvas, position, display_w, display_h) or [])
+                boxes_per_page.append(drawer(canvas, index, display_w, display_h) or [])
                 canvas.showPage()
             canvas.save()
             overlay_pdf = pikepdf.open(io.BytesIO(overlay.getvalue()))
@@ -376,10 +342,7 @@ class PdfStampEngine:
                     cls._place(pdf, pdf.pages[index], overlay_pdf.pages[position], geometry, position)
             finally:
                 overlay_pdf.close()
-            output = save_bounded(pdf, cls.MAX_OUTPUT_BYTES)
-        finally:
-            pdf.close()
-        return output, boxes_per_page, indexes, geometries
+        return save_bounded(pdf, cls.MAX_OUTPUT_BYTES), boxes_per_page, geometries
 
     @staticmethod
     def _place(pdf, page, overlay_page, geometry, token: int) -> None:
@@ -409,13 +372,7 @@ class PdfStampEngine:
                     if len(objects) > cls.MAX_OBJECTS_PER_PAGE:
                         hits.append(index + 1)
                         continue
-                    stamp_boxes = []
-                    for left, bottom, right, top in boxes:
-                        corners = [_apply(geometry["matrix"], u, v)
-                                   for u, v in ((left, bottom), (right, bottom), (left, top), (right, top))]
-                        xs = [point[0] for point in corners]
-                        ys = [point[1] for point in corners]
-                        stamp_boxes.append((min(xs), min(ys), max(xs), max(ys)))
+                    stamp_boxes = [transform_rect(geometry["matrix"], *box) for box in boxes]
                     for obj in objects:
                         o_left, o_bottom, o_right, o_top = obj.get_bounds()
                         if any(o_left < s_right and o_right > s_left and o_bottom < s_top and o_top > s_bottom
@@ -448,27 +405,15 @@ class PdfStampEngine:
 
     @classmethod
     def _render_png(cls, content: bytes, preview_page: int) -> bytes:
-        document = pdfium.PdfDocument(content)
-        try:
-            page = document[cls._preview_index(document, preview_page)]
-            try:
-                width, height = page.get_size()
-                scale = PdfStampEngine.PREVIEW_EDGE_PX / max(width, height)
-                bitmap = page.render(scale=scale)
-                try:
-                    image = bitmap.to_pil()
-                finally:
-                    bitmap.close()
-                output = io.BytesIO()
-                image.save(output, format="PNG")
-            finally:
-                page.close()
-        finally:
-            document.close()
-        data = output.getvalue()
-        if len(data) > PdfStampEngine.PREVIEW_MAX_BYTES:
-            raise ValueError("The preview image exceeds the preview size limit.")
-        return data
+        return render_page_png(content, lambda document: cls._preview_index(document, preview_page),
+                               cls.PREVIEW_EDGE_PX, cls.PREVIEW_MAX_BYTES)
+
+    @staticmethod
+    def _preview_target(preview_page: int, page_count: int) -> int:
+        """0-based index of a 1-based ``preview_page``; refused when it is outside the document."""
+        if isinstance(preview_page, bool) or not 1 <= preview_page <= page_count:
+            raise PdfOptionError("The preview page is outside this PDF.")
+        return preview_page - 1
 
     # ------------------------------------------------------------ public
 
@@ -479,7 +424,7 @@ class PdfStampEngine:
         cls._validate_watermark(spec)
         image = cls._image_reader(spec.image) if spec.kind == "image" else None
 
-        def drawer(canvas, _position, width, height):
+        def drawer(canvas, _index, width, height):
             cls._draw_watermark(canvas, spec, image, width, height)
             return None
 
@@ -509,9 +454,8 @@ class PdfStampEngine:
             raise PdfOptionError("Roman numbering stops at 3,999.")
         labels = {index: cls._label(spec, value_of[index], total) for index in ordered}
 
-        def drawer(canvas, position, width, height):
-            label = labels[selected[position]]
-            return [cls._draw_numbers(canvas, spec, label, width, height)]
+        def drawer(canvas, index, width, height):
+            return [cls._draw_numbers(canvas, spec, labels[index], width, height)]
 
         output, boxes, indexes, geometries = cls._stamp(content, spec.page_ranges, drawer)
         overlaps = cls._overlap_pages(content, indexes, geometries, boxes)
@@ -650,6 +594,25 @@ class PdfBandStampEngine:
     @classmethod
     def header_footer(cls, content: bytes, spec: HeaderFooterSpec, file_name: str, today) -> tuple[bytes, list[int]]:
         """Stamp the bands on the selected pages. Returns (bytes, 1-based pages where a band touches content)."""
+        return cls._header_footer(content, spec, file_name, today)
+
+    @classmethod
+    def header_footer_preview(cls, content, spec, file_name, today, preview_page: int) -> tuple[bytes, list[int]]:
+        """PNG of one page stamped through the output path (P-164), and whether that page's band touches content.
+
+        ``preview_page`` 0 is the first page in the range. Only the previewed page is stamped and checked.
+        """
+        target = []
+
+        def pick(indexes, page_count):
+            target.append(indexes[0] if preview_page == 0 else PdfStampEngine._preview_target(preview_page, page_count))
+            return [target[0]] if target[0] in indexes else []
+
+        output, overlaps = cls._header_footer(content, spec, file_name, today, pick)
+        return PdfStampEngine._render_png(output, target[0] + 1), overlaps
+
+    @classmethod
+    def _header_footer(cls, content: bytes, spec: HeaderFooterSpec, file_name: str, today, pick=None):
         if spec.date_format not in DATE_FORMATS:
             raise PdfOptionError("Unsupported date format.")
         cls._validate_common(spec.font_size, spec.color, spec.margin_mm, (6, 36))
@@ -660,42 +623,37 @@ class PdfBandStampEngine:
         if not all(valid_slot(text) for _, _, text in slots):
             raise PdfOptionError("Header and footer fields allow {n}, {total}, {date} and {file} only.")
         values = {"{date}": DATE_FORMATS[spec.date_format](today), "{file}": _file_token(file_name)}
-        with open_source_pdf(content) as source:
-            total = len(source.pages)
-        selected = selected_indexes(spec.page_ranges, total)
-        if not selected:
-            raise PdfOptionError("Select at least one page or page range.")
+        texts = {}
 
-        def expand(text, page_number):
-            for token, value in (("{n}", str(page_number)), ("{total}", str(total)), *values.items()):
-                text = text.replace(token, value)
-            return text
+        def plan(selected, total):
+            # The page count comes from the stamping pass itself, so the PDF is opened once.
+            stamped = selected if pick is None else pick(selected, total)
 
-        texts = {index: [(top, slot, expand(text, index + 1)) for top, slot, text in slots if text] for index in selected}
-        cls._check_glyphs(text for entries in texts.values() for _, _, text in entries)
+            def expand(text, page_number):
+                for token, value in (("{n}", str(page_number)), ("{total}", str(total)), *values.items()):
+                    text = text.replace(token, value)
+                return text
+
+            # Pages differ only in digits, so the first selected page stands in for an unstamped preview page.
+            texts.update({index: [(top, slot, expand(text, index + 1)) for top, slot, text in slots if text]
+                          for index in {*stamped, selected[0]}})
+            cls._check_glyphs(text for entries in texts.values() for _, _, text in entries)
+            return stamped
+
         font_name, _ = PdfStampEngine._font()
         margin = spec.margin_mm * MM_TO_PT
 
-        def drawer(canvas, position, width, height):
+        def drawer(canvas, index, width, height):
             canvas.saveState()
             canvas.setFillColor(HexColor(spec.color))
             canvas.setFont(font_name, spec.font_size)
             boxes = [_draw_slot(canvas, font_name, text, slot, top, width, height, margin, spec.font_size)
-                     for top, slot, text in texts[selected[position]]]
+                     for top, slot, text in texts[index]]
             canvas.restoreState()
             return boxes
 
-        output, boxes, indexes, geometries = PdfStampEngine._stamp(content, spec.page_ranges, drawer)
+        output, boxes, indexes, geometries = PdfStampEngine._stamp(content, spec.page_ranges, drawer, plan)
         return output, PdfStampEngine._overlap_pages(content, indexes, geometries, boxes)
-
-    @classmethod
-    def header_footer_preview(cls, content, spec, file_name, today, preview_page: int) -> tuple[bytes, list[int]]:
-        """PNG of one page of the same stamped output (P-164). ``preview_page`` 0 is the first page in the range."""
-        output, overlaps = cls.header_footer(content, spec, file_name, today)
-        if preview_page == 0:
-            with open_source_pdf(content) as source:
-                preview_page = selected_indexes(spec.page_ranges, len(source.pages))[0] + 1
-        return PdfStampEngine._render_png(output, preview_page), overlaps
 
     # ---------------------------------------------------------------- Bates
 
@@ -718,23 +676,28 @@ class PdfBandStampEngine:
         return f"{spec.prefix}{number:0{spec.digits}d}{spec.suffix}"
 
     @classmethod
-    def _bates_one(cls, content: bytes, spec: BatesSpec, first: int) -> bytes:
+    def _bates_drawer(cls, spec: BatesSpec, first: int):
+        """Draws ``first + page index`` at the chosen position; shared by the output and the preview (P-164)."""
         font_name, _ = PdfStampEngine._font()
         margin = spec.margin_mm * MM_TO_PT
         vertical, horizontal = spec.position.split("_")
         slot = {"left": "left", "centre": "centre", "right": "right"}[horizontal]
 
-        def drawer(canvas, position, width, height):
+        def drawer(canvas, index, width, height):
             canvas.saveState()
             canvas.setFillColor(HexColor("#000000"))
             canvas.setFont(font_name, spec.font_size)
-            box = _draw_slot(canvas, font_name, cls.bates_label(spec, first + position), slot, vertical == "top",
+            box = _draw_slot(canvas, font_name, cls.bates_label(spec, first + index), slot, vertical == "top",
                              width, height, margin, spec.font_size)
             canvas.restoreState()
             return [box]
 
-        output, _, _, _ = PdfStampEngine._stamp(content, "", drawer)
-        return output
+        return drawer
+
+    @staticmethod
+    def _check_digits(spec: BatesSpec, last: int) -> None:
+        if len(str(last)) > spec.digits:
+            raise DigitsOverflowError("The last number needs more digits than chosen.")
 
     @classmethod
     def bates(cls, files: list[tuple[str, bytes]], spec: BatesSpec) -> tuple[bytes, int]:
@@ -742,38 +705,45 @@ class PdfBandStampEngine:
         cls._validate_bates(spec)
         if not 1 <= len(files) <= MAX_BATES_FILES:
             raise PdfOptionError("Choose 1 to 50 PDF files.")
-        counts = []
-        for _, content in files:
-            with open_source_pdf(content) as source:
-                counts.append(len(source.pages))
-        last = spec.start + sum(counts) - 1
-        if len(str(last)) > spec.digits:
-            raise DigitsOverflowError("The last number needs more digits than chosen.")
-        archive = _BoundedArchive(MAX_BATES_OUTPUT_BYTES)
-        rows = io.StringIO()
-        writer = csv.writer(rows, lineterminator="\r\n")
-        writer.writerow(["file", "first", "last", "pages"])
-        names = _unique_names([name for name, _ in files])
-        number = spec.start
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
-            for (_, content), name, pages in zip(files, names, counts):
-                bundle.writestr(name, cls._bates_one(content, spec, number))
-                writer.writerow([sanitize_spreadsheet_text(name), cls.bates_label(spec, number),
-                                 cls.bates_label(spec, number + pages - 1), pages])
-                number += pages
-            bundle.writestr("bates-index.csv", rows.getvalue().encode("utf-8"))
+        with contextlib.ExitStack() as stack:
+            # Each file is parsed once: the open document gives the page count and is then stamped.
+            sources = [stack.enter_context(open_source_pdf(content)) for _, content in files]
+            counts = [len(source.pages) for source in sources]
+            last = spec.start + sum(counts) - 1
+            cls._check_digits(spec, last)
+            archive = BoundedPdfBuffer(MAX_BATES_OUTPUT_BYTES)
+            rows = io.StringIO()
+            writer = csv.writer(rows, lineterminator="\r\n")
+            writer.writerow(["file", "first", "last", "pages"])
+            names = _unique_names([name for name, _ in files])
+            number = spec.start
+            with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                for source, name, pages in zip(sources, names, counts):
+                    output, _, _ = PdfStampEngine._stamp_pdf(source, list(range(pages)),
+                                                             cls._bates_drawer(spec, number))
+                    bundle.writestr(name, output)
+                    writer.writerow([sanitize_spreadsheet_text(name), cls.bates_label(spec, number),
+                                     cls.bates_label(spec, number + pages - 1), pages])
+                    number += pages
+                bundle.writestr("bates-index.csv", rows.getvalue().encode("utf-8"))
         return archive.getvalue(), last
 
     @classmethod
     def bates_preview(cls, content: bytes, spec: BatesSpec, preview_page: int) -> bytes:
-        """PNG of one page of the first file, numbered from ``start`` through the same drawing path (P-164)."""
+        """PNG of one page of the first file, numbered from ``start`` through the same drawing path (P-164).
+
+        Only the previewed page is stamped; ``preview_page`` 0 is the first page.
+        """
         cls._validate_bates(spec)
-        with open_source_pdf(content) as source:
-            count = len(source.pages)
-        if len(str(spec.start + count - 1)) > spec.digits:
-            raise DigitsOverflowError("The last number needs more digits than chosen.")
-        output = cls._bates_one(content, spec, spec.start)
-        return PdfStampEngine._render_png(output, preview_page or 1)
+        target = []
+
+        def plan(_indexes, page_count):
+            cls._check_digits(spec, spec.start + page_count - 1)
+            target.append(PdfStampEngine._preview_target(preview_page or 1, page_count))
+            return target
+
+        output, _, _, _ = PdfStampEngine._stamp(content, "", cls._bates_drawer(spec, spec.start), plan)
+        return PdfStampEngine._render_png(output, target[0] + 1)
 
 
 def _unique_names(names: list[str]) -> list[str]:
@@ -791,14 +761,3 @@ def _unique_names(names: list[str]) -> list[str]:
         seen.add(candidate.casefold())
         result.append(candidate)
     return result
-
-
-class _BoundedArchive(io.BytesIO):
-    def __init__(self, max_bytes: int):
-        super().__init__()
-        self.max_bytes = max_bytes
-
-    def write(self, data):
-        if self.tell() + len(data) > self.max_bytes:
-            raise PdfOutputLimitError()
-        return super().write(data)

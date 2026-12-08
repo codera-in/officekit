@@ -1,15 +1,25 @@
 """Shared source handling for the PDF tool slice engines (P06, P08, P10, P12-P17)."""
 
+import hashlib
 import io
 import math
+import os
+import sys
+from collections.abc import Callable
 
 import pikepdf
+import pypdfium2 as pdfium
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_ranges import parse_page_ranges
 from officekit.engines.engine_pdf_security import BoundedPdfBuffer
 
 MAX_TOOL_PAGES = AdvancedPdfEngine.MAX_PAGE_MANAGEMENT_PAGES
+BUNDLED_FONT_FILE = "NotoSans-Regular.ttf"
+_REPO_FONT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts")
+_FONT_NAME_PREFIX = "OfficeKitSans"
 
 
 class PdfOptionError(ValueError):
@@ -157,3 +167,134 @@ def to_points(value, unit: str) -> float:
     if isinstance(value, bool) or value is None:
         raise PdfOptionError("Page size values must be numbers.")
     return float(value) * _UNIT_TO_POINTS[unit]
+
+
+# ----------------------------------------------------------------- displayed-page geometry
+
+
+def display_size(page) -> tuple[float, float]:
+    """Crop box size as the viewer shows it (width and height swap at 90 and 270 degrees)."""
+    x0, y0, x1, y1 = (float(value) for value in page.cropbox)
+    width, height = x1 - x0, y1 - y0
+    return (height, width) if page_rotation(page.obj) in (90, 270) else (width, height)
+
+
+def display_matrix(page) -> tuple:
+    """Map displayed coordinates (after /Rotate, origin at the crop box's displayed lower left) to page space."""
+    x0, y0, x1, y1 = (float(value) for value in page.cropbox)
+    width, height = x1 - x0, y1 - y0
+    rotation = page_rotation(page.obj)
+    if rotation == 0:
+        return (1.0, 0.0, 0.0, 1.0, x0, y0)
+    if rotation == 90:
+        return (0.0, 1.0, -1.0, 0.0, width + x0, y0)
+    if rotation == 180:
+        return (-1.0, 0.0, 0.0, -1.0, width + x0, height + y0)
+    return (0.0, -1.0, 1.0, 0.0, x0, height + y0)
+
+
+def apply_matrix(matrix, u: float, v: float) -> tuple[float, float]:
+    a, b, c, d, e, f = matrix
+    return a * u + c * v + e, b * u + d * v + f
+
+
+def transform_rect(matrix, left: float, bottom: float, right: float, top: float) -> tuple:
+    """Bounding box (min x, min y, max x, max y) of a rectangle after ``matrix``."""
+    corners = [apply_matrix(matrix, u, v) for u, v in ((left, bottom), (right, bottom), (left, top), (right, top))]
+    xs = [point[0] for point in corners]
+    ys = [point[1] for point in corners]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+# ----------------------------------------------------------------- rendering
+
+
+def clamped_scale(dpi: float, width_pt: float, height_pt: float, max_pixels: int) -> float:
+    """Render scale for ``dpi``, lowered so one page stays within ``max_pixels``."""
+    scale = dpi / 72
+    pixels = width_pt * scale * height_pt * scale
+    if pixels > max_pixels:
+        scale *= math.sqrt(max_pixels / pixels)
+    return scale
+
+
+def render_page_png(content: bytes, choose_index: int | Callable, long_edge_px: int, max_bytes: int) -> bytes:
+    """PNG of one page with its long edge at ``long_edge_px``; page and bitmap handles are always closed.
+
+    ``choose_index`` is a 0-based page index or a function of the open pdfium document that returns one.
+    Raises ValueError when the PNG is larger than ``max_bytes``.
+    """
+    document = pdfium.PdfDocument(content)
+    try:
+        index = choose_index(document) if callable(choose_index) else choose_index
+        page = document[index]
+        try:
+            width, height = page.get_size()
+            bitmap = page.render(scale=long_edge_px / max(width, height))
+            try:
+                image = bitmap.to_pil()
+            finally:
+                bitmap.close()
+            output = io.BytesIO()
+            image.save(output, format="PNG")
+        finally:
+            page.close()
+    finally:
+        document.close()
+    data = output.getvalue()
+    if len(data) > max_bytes:
+        raise ValueError("The preview image exceeds the preview size limit.")
+    return data
+
+
+# ----------------------------------------------------------------- report text
+
+
+def format_ranges(pages: list[int], limit: int = 256) -> str:
+    """Compact 1-based ranges such as ``1-3,5``; cut with an ellipsis at ``limit`` characters."""
+    if not pages:
+        return ""
+    ordered = sorted(set(pages))
+    parts = []
+    start = previous = ordered[0]
+    for number in ordered[1:] + [None]:
+        if number is not None and number == previous + 1:
+            previous = number
+            continue
+        parts.append(str(start) if start == previous else f"{start}-{previous}")
+        if number is not None:
+            start = previous = number
+    text = ",".join(parts)
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip(",") + "…"
+    return text
+
+
+# ----------------------------------------------------------------- bundled font
+
+
+def bundled_font_path(filename: str = BUNDLED_FONT_FILE) -> str:
+    """Packaged sidecar copy first (PyInstaller puts assets under fonts/), then the repo copy."""
+    candidates = []
+    if getattr(sys, "_MEIPASS", None):
+        candidates.append(os.path.join(sys._MEIPASS, "fonts", filename))
+    candidates.append(os.path.join(_REPO_FONT_DIR, filename))
+    return next((path for path in candidates if os.path.isfile(path)), candidates[-1])
+
+
+def register_font(path: str) -> str:
+    """Register the TrueType font at ``path`` once and return its name.
+
+    The name is keyed by the file's absolute path, so a different font file never reuses another file's
+    registration. Every style of the family maps to the same face, so emphasis markup never fails.
+    """
+    name = f"{_FONT_NAME_PREFIX}-{hashlib.sha256(os.path.abspath(path).encode('utf-8')).hexdigest()[:12]}"
+    if name not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(name, path))
+        pdfmetrics.registerFontFamily(name, normal=name, bold=name, italic=name, boldItalic=name)
+    return name
+
+
+def bundled_font() -> str:
+    """The registered name of the bundled Noto Sans (Latin, Greek and Cyrillic)."""
+    return register_font(bundled_font_path())

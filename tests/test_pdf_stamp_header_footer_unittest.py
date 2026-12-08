@@ -11,6 +11,7 @@ from officekit.engines.engine_pdf_stamp import (
     Band,
     HeaderFooterSpec,
     PdfBandStampEngine,
+    PdfStampEngine,
     UnsupportedScriptError,
     valid_slot,
 )
@@ -126,6 +127,26 @@ class HeaderFooterTests(unittest.TestCase):
         self.assertLessEqual(max(image.size), 800)
         with self.assertRaises(PdfOptionError):
             PdfBandStampEngine.header_footer_preview(source(), spec(), "a.pdf", TODAY, 9)
+
+    def test_preview_stamps_only_its_page_with_output_parity(self):
+        def content(index, width, height):
+            return f"BT /F1 24 Tf 280 {20 if index != 1 else 400} Td (BODY) Tj ET"
+
+        pdf = pdf_bytes(make_pdf([(612, 792)] * 3, content=content))
+        band = spec(footer=Band(centre="Page {n} of {total}"), margin_mm=5)
+        output, overlaps = PdfBandStampEngine.header_footer(pdf, band, "a.pdf", TODAY)
+        self.assertEqual(overlaps, [1, 3])
+        for page in (1, 2, 3):
+            with self.subTest(page=page):
+                png, preview_overlaps = PdfBandStampEngine.header_footer_preview(pdf, band, "a.pdf", TODAY, page)
+                # Same pixels as that page of the full output; the overlap check covers the previewed page only.
+                self.assertEqual(png, PdfStampEngine._render_png(output, page))
+                self.assertEqual(preview_overlaps, [page] if page != 2 else [])
+        # A preview page outside the range shows the page unstamped.
+        png, preview_overlaps = PdfBandStampEngine.header_footer_preview(
+            pdf, spec(page_ranges="1", footer=Band(centre="Page {n}"), margin_mm=5), "a.pdf", TODAY, 3)
+        self.assertEqual(png, PdfStampEngine._render_png(pdf, 3))
+        self.assertEqual(preview_overlaps, [])
 
 
 if __name__ == "__main__":

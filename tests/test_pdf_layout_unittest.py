@@ -25,10 +25,9 @@ from officekit.engines.engine_pdf_layout import (
     interleave,
     margin_crop,
     n_up,
-    placed_source_pages,
 )
 from officekit.engines.engine_pdf_tool_common import PdfOptionError
-from tests.pdf_tool_fixtures import make_pdf, make_reportlab_pdf, pdf_bytes
+from tests.pdf_tool_fixtures import make_pdf, make_reportlab_pdf, pdf_bytes, placed_source_pages
 
 A4 = (595.28, 841.89)
 

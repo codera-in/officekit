@@ -6,19 +6,17 @@ the upload or the options is echoed (P-013/P-016). Download names go through ``c
 """
 
 import datetime
-from contextlib import contextmanager
 from typing import Literal
 
 import pikepdf
 import pypdfium2 as pdfium
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from officekit.engines import engine_pdf_compare as compare_engine
 from officekit.engines import engine_pdf_layout as layout
-from officekit.engines.engine_devtools import DevToolsEngine
-from officekit.engines.engine_file_responses import content_disposition_attachment
+from officekit.engines import engine_pdf_stamp as stamp
 from officekit.engines.engine_pdf_security import PDF_OUTPUT_LIMIT_ERROR, PdfOutputLimitError
 from officekit.engines.engine_pdf_stamp import (
     Band,
@@ -31,16 +29,21 @@ from officekit.engines.engine_pdf_stamp import (
     format_ranges,
 )
 from officekit.engines.engine_pdf_tool_common import PdfOptionError
+from officekit.routes import common
 from officekit.routes.common import (
     MAX_API_UPLOAD_BYTES,
     MAX_MULTIPART_OVERHEAD_BYTES,
+    MAX_OPTIONS_BYTES,
     PDF_INPUT_ERROR_MESSAGE,
+    attachment,
+    mapped_errors,
+    png_response,
     read_api_upload,
+    stem_of,
 )
 
 router = APIRouter()
 
-MAX_OPTIONS_BYTES = 4096
 MAX_BATES_UPLOAD_BYTES = 128 * 1024 * 1024
 MAX_PREVIEW_PAGE = 2_000
 
@@ -154,9 +157,9 @@ class InterleaveOptions(BaseModel):
 
 class BandOptions(BaseModel):
     model_config = _STRICT
-    left: str = Field("", max_length=128)
-    centre: str = Field("", max_length=128)
-    right: str = Field("", max_length=128)
+    left: str = Field("", max_length=stamp.MAX_SLOT_CHARS)
+    centre: str = Field("", max_length=stamp.MAX_SLOT_CHARS)
+    right: str = Field("", max_length=stamp.MAX_SLOT_CHARS)
 
 
 class HeaderFooterOptions(BaseModel):
@@ -176,10 +179,10 @@ class HeaderFooterPreviewOptions(HeaderFooterOptions):
 
 class BatesOptions(BaseModel):
     model_config = _STRICT
-    prefix: str = Field("", max_length=32)
-    suffix: str = Field("", max_length=32)
-    start: int = Field(ge=0, le=999_999_999)
-    digits: int = Field(ge=1, le=12)
+    prefix: str = Field("", max_length=stamp.MAX_BATES_AFFIX_CHARS)
+    suffix: str = Field("", max_length=stamp.MAX_BATES_AFFIX_CHARS)
+    start: int = Field(ge=0, le=stamp.MAX_BATES_START)
+    digits: int = Field(ge=1, le=stamp.MAX_BATES_DIGITS)
     position: Literal["bottom_left", "bottom_centre", "bottom_right", "top_left", "top_centre", "top_right"]
     font_size: int = Field(ge=6, le=24)
     margin_mm: int = Field(ge=0, le=50)
@@ -255,57 +258,36 @@ class PdfComparison(BaseModel):
 
 
 def parse_options(raw: str, model):
-    if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OPTIONS_BYTES:
-        raise refusal(422, "invalid_options")
-    try:
-        parsed = DevToolsEngine._parse_json(raw)
-    except (ValueError, TypeError):
-        raise refusal(422, "invalid_options") from None
-    if not isinstance(parsed, dict):
-        raise refusal(422, "invalid_options")
-    try:
-        return model.model_validate(parsed, strict=True)
-    except ValidationError:
-        raise refusal(422, "invalid_options") from None
+    """Strict JSON options (shared parser); refusals carry this router's ``{code, message}`` body."""
+    return common.parse_options(raw, model, lambda: refusal(422, "invalid_options"))
 
 
-@contextmanager
+def _code(status: int, code: str):
+    return lambda _: refusal(status, code)
+
+
+# Typed engine refusals to their stable codes, first match wins; anything unexpected reaches the 500 boundary.
+_PDF_ERROR_RULES = [
+    (PdfOutputLimitError, _code(413, "pdf_output_limit")),
+    (layout.TooManyPagesError, _code(422, "too_many_pages")),
+    (layout.CropEmptyError, _code(422, "crop_empty")),
+    (UnsupportedScriptError, _code(422, "unsupported_script")),
+    (DigitsOverflowError, _code(422, "digits_overflow")),
+    (compare_engine.NoTextError, _code(422, "no_text")),
+    (compare_engine.DiffBudgetError, _code(422, "diff_budget")),
+    ((PdfOptionError, PdfStampInputError), _code(422, "invalid_options")),
+    ((ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError, pdfium.PdfiumError), _code(422, "invalid_pdf")),
+]
+
+
 def pdf_errors():
-    """Map typed engine refusals to their stable codes; anything unexpected reaches the 500 boundary."""
-    try:
-        yield
-    except PdfOutputLimitError:
-        raise refusal(413, "pdf_output_limit") from None
-    except layout.TooManyPagesError:
-        raise refusal(422, "too_many_pages") from None
-    except layout.CropEmptyError:
-        raise refusal(422, "crop_empty") from None
-    except UnsupportedScriptError:
-        raise refusal(422, "unsupported_script") from None
-    except DigitsOverflowError:
-        raise refusal(422, "digits_overflow") from None
-    except compare_engine.NoTextError:
-        raise refusal(422, "no_text") from None
-    except compare_engine.DiffBudgetError:
-        raise refusal(422, "diff_budget") from None
-    except (PdfOptionError, PdfStampInputError):
-        raise refusal(422, "invalid_options") from None
-    except (ValueError, OSError, pikepdf.PdfError, pikepdf.PasswordError, pdfium.PdfiumError):
-        raise refusal(422, "invalid_pdf") from None
+    return mapped_errors(_PDF_ERROR_RULES)
 
 
-def stem_of(upload: UploadFile) -> str:
-    name = (upload.filename or "document.pdf").replace("\\", "/").rsplit("/", 1)[-1]
-    return (name.rsplit(".", 1)[0] if "." in name else name) or "document"
-
-
-def attachment(content: bytes, media_type: str, filename: str, headers: dict | None = None) -> Response:
-    return Response(content=content, media_type=media_type, headers={
-        "Content-Disposition": content_disposition_attachment(filename), **(headers or {})})
-
-
-def png(content: bytes, headers: dict | None = None) -> Response:
-    return Response(content=content, media_type="image/png", headers=dict(headers or {}))
+async def run_engine(function, *args):
+    """Run a CPU-heavy engine call off the event loop, mapping its refusals to stable codes."""
+    with pdf_errors():
+        return await run_in_threadpool(function, *args)
 
 
 async def read_pair(first: UploadFile, second: UploadFile, total_cap: int | None) -> tuple[bytes, bytes]:
@@ -317,20 +299,16 @@ async def read_pair(first: UploadFile, second: UploadFile, total_cap: int | None
 
 
 def _band(options: BandOptions | None) -> Band | None:
-    return None if options is None else Band(left=options.left, centre=options.centre, right=options.right)
+    return None if options is None else Band(**options.model_dump())
 
 
 def _header_footer_spec(options: HeaderFooterOptions) -> HeaderFooterSpec:
-    return HeaderFooterSpec(
-        header=_band(options.header), footer=_band(options.footer), date_format=options.date_format,
-        font_size=options.font_size, color=options.color, margin_mm=options.margin_mm,
-        page_ranges=options.page_ranges,
-    )
+    return HeaderFooterSpec(**options.model_dump(exclude={"header", "footer", "preview_page"}),
+                            header=_band(options.header), footer=_band(options.footer))
 
 
 def _bates_spec(options: BatesOptions) -> BatesSpec:
-    return BatesSpec(prefix=options.prefix, suffix=options.suffix, start=options.start, digits=options.digits,
-                     position=options.position, font_size=options.font_size, margin_mm=options.margin_mm)
+    return BatesSpec(**options.model_dump(exclude={"preview_page"}))
 
 
 def today() -> datetime.date:
@@ -345,8 +323,7 @@ ERROR_RESPONSES = {
 
 
 def binary(media: str, description: str) -> dict:
-    return {200: {"description": description, "content": {media: {"schema": {"type": "string", "format": "binary"}}}},
-            **ERROR_RESPONSES}
+    return common.binary_responses(media, description, ERROR_RESPONSES)
 
 
 # ------------------------------------------------------------------ routes
@@ -356,8 +333,7 @@ def binary(media: str, description: str) -> dict:
 async def api_n_up(file: UploadFile = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, NupOptions)
-    with pdf_errors():
-        output, sheets = layout.n_up(content, layout.NupSpec(**settings.model_dump()))
+    output, sheets = await run_engine(layout.n_up, content, layout.NupSpec(**settings.model_dump()))
     return attachment(output, "application/pdf", f"{stem_of(file)}-n-up.pdf", {"X-OfficeKit-Sheet-Count": str(sheets)})
 
 
@@ -365,8 +341,8 @@ async def api_n_up(file: UploadFile = File(...), options: str = Form(..., max_le
 async def api_booklet(file: UploadFile = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, BookletOptions)
-    with pdf_errors():
-        output, media, blanks = layout.booklet(content, settings.binding, settings.sheet, settings.printing)
+    output, media, blanks = await run_engine(layout.booklet, content, settings.binding, settings.sheet,
+                                             settings.printing)
     extension = "pdf" if media == "application/pdf" else "zip"
     return attachment(output, media, f"{stem_of(file)}-booklet.{extension}",
                       {"X-OfficeKit-Blank-Pages-Added": str(blanks)})
@@ -376,8 +352,7 @@ async def api_booklet(file: UploadFile = File(...), options: str = Form(..., max
 async def api_content_boxes(file: UploadFile = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, ContentBoxOptions)
-    with pdf_errors():
-        return layout.content_boxes(content, settings.page_ranges, settings.blank)
+    return await run_engine(layout.content_boxes, content, settings.page_ranges, settings.blank)
 
 
 @router.post("/api/pdf/margin-crops", responses=binary("application/pdf", "The PDF with new crop boxes."))
@@ -387,8 +362,7 @@ async def api_margin_crop(file: UploadFile = File(...), options: str = Form(...,
     fixed = settings.fixed_mm.model_dump() if settings.fixed_mm is not None else None
     spec = layout.MarginCropSpec(mode=settings.mode, keep_margin_mm=settings.keep_margin_mm, fixed_mm=fixed,
                                  uniform=settings.uniform, page_ranges=settings.page_ranges)
-    with pdf_errors():
-        output, affected = layout.margin_crop(content, spec)
+    output, affected = await run_engine(layout.margin_crop, content, spec)
     return attachment(output, "application/pdf", f"{stem_of(file)}-cropped.pdf",
                       {"X-OfficeKit-Affected-Pages": str(affected)})
 
@@ -397,8 +371,7 @@ async def api_margin_crop(file: UploadFile = File(...), options: str = Form(...,
 async def api_blank_pages(file: UploadFile = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, BlankPageOptions)
-    with pdf_errors():
-        return layout.blank_pages(content, settings.blank)
+    return await run_engine(layout.blank_pages, content, settings.blank)
 
 
 @router.post("/api/pdf/interleavings", responses=binary("application/pdf", "A and B pages alternated."))
@@ -409,8 +382,7 @@ async def api_interleave(
 ):
     a, b = await read_pair(file_a, file_b, MAX_API_UPLOAD_BYTES)
     settings = parse_options(options, InterleaveOptions)
-    with pdf_errors():
-        output, pages = layout.interleave(a, b, settings.reverse_b, settings.uneven)
+    output, pages = await run_engine(layout.interleave, a, b, settings.reverse_b, settings.uneven)
     return attachment(output, "application/pdf", "interleaved.pdf", {"X-OfficeKit-Page-Count": str(pages)})
 
 
@@ -418,9 +390,8 @@ async def api_interleave(
 async def api_header_footer(file: UploadFile = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, HeaderFooterOptions)
-    with pdf_errors():
-        output, overlaps = PdfBandStampEngine.header_footer(content, _header_footer_spec(settings),
-                                                            file.filename or "document.pdf", today())
+    output, overlaps = await run_engine(PdfBandStampEngine.header_footer, content, _header_footer_spec(settings),
+                                        file.filename or "document.pdf", today())
     return attachment(output, "application/pdf", f"{stem_of(file)}-stamped.pdf",
                       {"X-OfficeKit-Overlap-Pages": format_ranges(overlaps)})
 
@@ -430,16 +401,16 @@ async def api_header_footer_preview(file: UploadFile = File(...),
                                     options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, HeaderFooterPreviewOptions)
-    with pdf_errors():
-        image, overlaps = PdfBandStampEngine.header_footer_preview(
-            content, _header_footer_spec(settings), file.filename or "document.pdf", today(), settings.preview_page)
-    return png(image, {"X-OfficeKit-Overlap-Pages": format_ranges(overlaps)})
+    image, overlaps = await run_engine(
+        PdfBandStampEngine.header_footer_preview,
+        content, _header_footer_spec(settings), file.filename or "document.pdf", today(), settings.preview_page)
+    return png_response(image, {"X-OfficeKit-Overlap-Pages": format_ranges(overlaps)})
 
 
 @router.post("/api/pdf/bates-numberings", responses=binary("application/zip", "Numbered PDFs and bates-index.csv."))
 async def api_bates(files: list[UploadFile] = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     settings = parse_options(options, BatesOptions)
-    if not 1 <= len(files) <= 50:
+    if not 1 <= len(files) <= stamp.MAX_BATES_FILES:
         raise refusal(422, "invalid_options")
     inputs, total = [], 0
     for upload in files:
@@ -448,8 +419,7 @@ async def api_bates(files: list[UploadFile] = File(...), options: str = Form(...
         if total > MAX_BATES_UPLOAD_BYTES:
             raise refusal(413, "upload_limit")
         inputs.append((upload.filename or "document.pdf", data))
-    with pdf_errors():
-        output, last = PdfBandStampEngine.bates(inputs, _bates_spec(settings))
+    output, last = await run_engine(PdfBandStampEngine.bates, inputs, _bates_spec(settings))
     return attachment(output, "application/zip", "bates-numbered.zip", {"X-OfficeKit-Last-Number": str(last)})
 
 
@@ -457,9 +427,8 @@ async def api_bates(files: list[UploadFile] = File(...), options: str = Form(...
 async def api_bates_preview(file: UploadFile = File(...), options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     content = await read_api_upload(file)
     settings = parse_options(options, BatesPreviewOptions)
-    with pdf_errors():
-        image = PdfBandStampEngine.bates_preview(content, _bates_spec(settings), settings.preview_page)
-    return png(image)
+    image = await run_engine(PdfBandStampEngine.bates_preview, content, _bates_spec(settings), settings.preview_page)
+    return png_response(image)
 
 
 @router.post("/api/pdf/comparisons", response_model=PdfComparison, responses=ERROR_RESPONSES)
@@ -467,8 +436,7 @@ async def api_compare(old: UploadFile = File(...), new: UploadFile = File(...),
                       options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     old_content, new_content = await read_pair(old, new, None)
     settings = parse_options(options, CompareOptions)
-    with pdf_errors():
-        return compare_engine.compare(old_content, new_content, settings.whitespace)
+    return await run_engine(compare_engine.compare, old_content, new_content, settings.whitespace)
 
 
 @router.post("/api/pdf/comparisons/page-images", responses=binary("image/png", "Old and new page side by side."))
@@ -476,9 +444,9 @@ async def api_compare_page_image(old: UploadFile = File(...), new: UploadFile = 
                                  options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     old_content, new_content = await read_pair(old, new, None)
     settings = parse_options(options, PageImageOptions)
-    with pdf_errors():
-        image = compare_engine.page_image(old_content, new_content, settings.old_page, settings.new_page, settings.dpi)
-    return png(image)
+    image = await run_engine(compare_engine.page_image, old_content, new_content, settings.old_page,
+                             settings.new_page, settings.dpi)
+    return png_response(image)
 
 
 @router.post("/api/pdf/comparison-reports", responses=binary("application/pdf", "Summary and highlighted pages."))
@@ -486,6 +454,5 @@ async def api_compare_report(old: UploadFile = File(...), new: UploadFile = File
                              options: str = Form(..., max_length=MAX_OPTIONS_BYTES)):
     old_content, new_content = await read_pair(old, new, None)
     settings = parse_options(options, CompareOptions)
-    with pdf_errors():
-        output, pages = compare_engine.report(old_content, new_content, settings.whitespace)
+    output, pages = await run_engine(compare_engine.report, old_content, new_content, settings.whitespace)
     return attachment(output, "application/pdf", "comparison-report.pdf", {"X-OfficeKit-Page-Count": str(pages)})

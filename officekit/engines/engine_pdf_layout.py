@@ -15,14 +15,17 @@ import pikepdf
 import pypdfium2 as pdfium
 
 from officekit.engines.engine_pdf_images import PdfImageExportEngine
-from officekit.engines.engine_pdf_security import PdfOutputLimitError
+from officekit.engines.engine_pdf_security import BoundedPdfBuffer
 from officekit.engines.engine_pdf_tool_common import (
     MM_TO_PT,
     PdfOptionError,
+    clamped_scale,
+    display_matrix,
+    display_size,
     open_source_pdf,
-    page_rotation,
     save_bounded,
     selected_indexes,
+    transform_rect,
 )
 
 SCAN_DPI = 36
@@ -76,46 +79,15 @@ class MarginCropSpec:
 # ----------------------------------------------------------------- geometry helpers
 
 
-def _display_size(page) -> tuple[float, float]:
-    x0, y0, x1, y1 = (float(value) for value in page.cropbox)
-    width, height = x1 - x0, y1 - y0
-    return (height, width) if page_rotation(page.obj) in (90, 270) else (width, height)
-
-
-def _display_matrix(page):
-    """Map displayed coordinates (after /Rotate, origin at the crop box's displayed lower left) to page space."""
-    x0, y0, x1, y1 = (float(value) for value in page.cropbox)
-    width, height = x1 - x0, y1 - y0
-    rotation = page_rotation(page.obj)
-    if rotation == 0:
-        return (1.0, 0.0, 0.0, 1.0, x0, y0)
-    if rotation == 90:
-        return (0.0, 1.0, -1.0, 0.0, width + x0, y0)
-    if rotation == 180:
-        return (-1.0, 0.0, 0.0, -1.0, width + x0, height + y0)
-    return (0.0, -1.0, 1.0, 0.0, x0, height + y0)
-
-
-def _apply(matrix, u: float, v: float) -> tuple[float, float]:
-    a, b, c, d, e, f = matrix
-    return a * u + c * v + e, b * u + d * v + f
-
-
 def _display_rect_to_page(page, left: float, bottom: float, right: float, top: float) -> tuple:
-    corners = [_apply(_display_matrix(page), u, v) for u, v in ((left, bottom), (right, bottom), (left, top), (right, top))]
-    xs = [point[0] for point in corners]
-    ys = [point[1] for point in corners]
-    return (min(xs), min(ys), max(xs), max(ys))
+    return transform_rect(display_matrix(page), left, bottom, right, top)
 
 
 def _form_extent(form) -> tuple[float, float, float, float]:
     """Extent of a form XObject's /BBox after its /Matrix, as (min x, min y, max x, max y)."""
     bx0, by0, bx1, by1 = (float(value) for value in form.BBox)
     matrix = tuple(float(value) for value in form.get("/Matrix", [1, 0, 0, 1, 0, 0]))
-    corners = [_apply(matrix, u, v) for u, v in ((bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1))]
-    xs = [point[0] for point in corners]
-    ys = [point[1] for point in corners]
-    return min(xs), min(ys), max(xs), max(ys)
+    return transform_rect(matrix, bx0, by0, bx1, by1)
 
 
 def _place(form, cell) -> tuple[str, tuple]:
@@ -145,19 +117,6 @@ def _new_sheet(output: pikepdf.Pdf, size: tuple[float, float], placements: list,
             operators.append(f"q 0 G {BORDER_WIDTH_PT} w {left:.4f} {bottom:.4f} {width:.4f} {height:.4f} re S Q")
     page.obj.Resources = pikepdf.Dictionary(XObject=xobjects)
     page.obj.Contents = output.make_stream(("\n".join(operators) + "\n").encode("ascii"))
-
-
-def placed_source_pages(content: bytes) -> list[list[int]]:
-    """Source page numbers drawn on each output sheet, in drawing order (structure read-back for tests and checks)."""
-    sheets = []
-    with pikepdf.open(io.BytesIO(content)) as pdf:
-        for page in pdf.pages:
-            numbers = []
-            for operands, operator in pikepdf.parse_content_stream(page):
-                if str(operator) == "Do" and str(operands[0]).startswith(XOBJECT_PREFIX):
-                    numbers.append(int(str(operands[0])[len(XOBJECT_PREFIX):]))
-            sheets.append(numbers)
-    return sheets
 
 
 # ----------------------------------------------------------------- N-up
@@ -214,7 +173,7 @@ def n_up(content: bytes, spec: NupSpec) -> tuple[bytes, int]:
         raise PdfOptionError("The gap must be between 0 and 20 mm.")
     with open_source_pdf(content) as source:
         indexes = selected_indexes(spec.page_ranges, len(source.pages))
-        width, height, grid = _nup_sheet_size(spec, _display_size(source.pages[indexes[0]]))
+        width, height, grid = _nup_sheet_size(spec, display_size(source.pages[indexes[0]]))
         cells = _cells(width, height, grid, spec.gap_mm * MM_TO_PT, spec.order)
         output = pikepdf.new()
         try:
@@ -226,17 +185,12 @@ def n_up(content: bytes, spec: NupSpec) -> tuple[bytes, int]:
                 ]
                 _new_sheet(output, (width, height), placements, spec.borders)
             sheets = len(output.pages)
+            if sheets != math.ceil(len(indexes) / spec.per_sheet):
+                raise ValueError("The N-up output has an unexpected sheet count.")
             data = save_bounded(output, MAX_OUTPUT_BYTES)
         finally:
             output.close()
-    if count_output_pages(data) != math.ceil(len(indexes) / spec.per_sheet):
-        raise ValueError("The N-up output has an unexpected sheet count.")
     return data, sheets
-
-
-def count_output_pages(content: bytes) -> int:
-    with pikepdf.open(io.BytesIO(content)) as pdf:
-        return len(pdf.pages)
 
 
 # ----------------------------------------------------------------- booklet
@@ -289,22 +243,11 @@ def booklet(content: bytes, binding: str, sheet: str, printing: str) -> tuple[by
             return build(lambda front, back: (front, back)), "application/pdf", blanks
         fronts = build(lambda front, back: (front,))
         backs = build(lambda front, back: (back,))
-    archive = _BoundedBytes(MAX_ZIP_OUTPUT_BYTES)
+    archive = BoundedPdfBuffer(MAX_ZIP_OUTPUT_BYTES)
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
         bundle.writestr("fronts.pdf", fronts)
         bundle.writestr("backs.pdf", backs)
     return archive.getvalue(), "application/zip", blanks
-
-
-class _BoundedBytes(io.BytesIO):
-    def __init__(self, max_bytes: int):
-        super().__init__()
-        self.max_bytes = max_bytes
-
-    def write(self, data):
-        if self.tell() + len(data) > self.max_bytes:
-            raise PdfOutputLimitError()
-        return super().write(data)
 
 
 # ----------------------------------------------------------------- interleave
@@ -341,14 +284,6 @@ def interleave(content_a: bytes, content_b: bytes, reverse_b: bool, uneven: str)
 # ----------------------------------------------------------------- scanning
 
 
-def _scan_scale(width_pt: float, height_pt: float) -> float:
-    scale = SCAN_DPI / 72
-    pixels = width_pt * scale * height_pt * scale
-    if pixels > MAX_SCAN_PAGE_PIXELS:
-        scale *= math.sqrt(MAX_SCAN_PAGE_PIXELS / pixels)
-    return scale
-
-
 def _scan(content: bytes, indexes: list[int], blank: str):
     """Yield (index, ink bbox in displayed points or None, ink ratio) per page. Budget checked before rendering."""
     if blank not in WHITE_LEVEL:
@@ -366,7 +301,7 @@ def _scan(content: bytes, indexes: list[int], blank: str):
                 page.close()
             if not all(math.isfinite(value) and value > 0 for value in (width, height)):
                 raise ValueError("PDF page dimensions are invalid")
-            scale = _scan_scale(width, height)
+            scale = clamped_scale(SCAN_DPI, width, height, MAX_SCAN_PAGE_PIXELS)
             total += math.ceil(width * scale) * math.ceil(height * scale)
             if total > MAX_SCAN_TOTAL_PIXELS:
                 raise PdfOptionError("The PDF is too large to scan for content.")
@@ -419,19 +354,18 @@ def _union(boxes):
     return (min(b[0] for b in present), min(b[1] for b in present), max(b[2] for b in present), max(b[3] for b in present))
 
 
-def _content_boxes(content: bytes, page_ranges: str, blank: str) -> tuple[list[int], dict]:
-    """Selected indexes and {index: content box in page space or None}."""
-    with open_source_pdf(content) as pdf:
-        indexes = selected_indexes(page_ranges, len(pdf.pages))
-        displayed = {index: box for index, box, _ in _scan(content, indexes, blank)}
-        boxes = {index: (_display_rect_to_page(pdf.pages[index], *box) if box is not None else None)
-                 for index, box in displayed.items()}
+def _content_boxes(pdf: pikepdf.Pdf, content: bytes, page_ranges: str, blank: str) -> tuple[list[int], dict]:
+    """Selected indexes and {index: content box in page space or None}; ``pdf`` is ``content`` already open."""
+    indexes = selected_indexes(page_ranges, len(pdf.pages))
+    displayed = {index: box for index, box, _ in _scan(content, indexes, blank)}
+    boxes = {index: (_display_rect_to_page(pdf.pages[index], *box) if box is not None else None)
+             for index, box in displayed.items()}
     return indexes, boxes
 
 
 def content_boxes(content: bytes, page_ranges: str, blank: str) -> dict:
-    indexes, boxes = _content_boxes(content, page_ranges, blank)
     with open_source_pdf(content) as pdf:
+        indexes, boxes = _content_boxes(pdf, content, page_ranges, blank)
         pages = [{
             "page": index + 1,
             "box": _round_box(boxes[index]) if boxes[index] is not None else None,
@@ -455,7 +389,7 @@ def margin_crop(content: bytes, spec: MarginCropSpec) -> tuple[bytes, int]:
     targets: dict[int, tuple] = {}
     with open_source_pdf(content) as pdf:
         if spec.mode == "detect":
-            indexes, found = _content_boxes(content, spec.page_ranges, "near_white")
+            indexes, found = _content_boxes(pdf, content, spec.page_ranges, "near_white")
             if spec.uniform:
                 union = _union(found[index] for index in indexes)
                 found = {index: (union if found[index] is not None else None) for index in indexes}
@@ -470,7 +404,7 @@ def margin_crop(content: bytes, spec: MarginCropSpec) -> tuple[bytes, int]:
             margins = spec.fixed_mm
             for index in indexes:
                 page = pdf.pages[index]
-                width, height = _display_size(page)
+                width, height = display_size(page)
                 left = margins["left"] * MM_TO_PT
                 bottom = margins["bottom"] * MM_TO_PT
                 right = width - margins["right"] * MM_TO_PT

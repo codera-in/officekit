@@ -9,17 +9,29 @@ Supports:
 """
 
 import io
-from typing import Tuple, Optional
+from typing import Literal, Tuple, Optional
 import pikepdf
+from pydantic import TypeAdapter, ValidationError
 from officekit.engines.engine_pdf_validation import is_valid_pdf_password
 
 PDF_PROCESSING_ERROR = "The PDF could not be processed. Verify that it is valid and try again."
 PDF_PASSWORD_ERROR = "Password must be non-empty and within the supported size limit."
 PDF_OUTPUT_LIMIT_ERROR = "The processed PDF exceeds the supported 64 MiB output limit."
+PERMISSION_NAMES = ("print", "copy", "edit", "annotate")
+# A JSON list of permission names; anything else (objects, numbers, NaN, unknown names) fails validation.
+_PERMISSION_LIST = TypeAdapter(list[Literal[PERMISSION_NAMES]])
 
 
 class PdfOutputLimitError(RuntimeError):
     """Raised before a PDF encoder writes beyond the bounded response budget."""
+
+
+class ProtectRulesError(ValueError):
+    """The passwords or permissions do not fit the protect mode (stable code ``password_rules``)."""
+
+
+class ProtectPasswordError(ValueError):
+    """The password to open is empty or over the supported size (fixed copy ``PDF_PASSWORD_ERROR``)."""
 
 
 class BoundedPdfBuffer(io.BytesIO):
@@ -73,7 +85,49 @@ class PdfSecurityEngine:
         except Exception as error:
             raise ValueError("The PDF could not be read.") from error
 
-    PERMISSION_NAMES = ("print", "copy", "edit", "annotate")
+    PERMISSION_NAMES = PERMISSION_NAMES
+
+    @staticmethod
+    def parse_permissions(raw: Optional[str]) -> frozenset:
+        """The allowed actions from a JSON list of distinct print|copy|edit|annotate. Absent means none.
+
+        Raises ProtectRulesError for anything else.
+        """
+        if raw is None:
+            return frozenset()
+        try:
+            values = _PERMISSION_LIST.validate_json(raw, strict=True)
+        except ValidationError:
+            raise ProtectRulesError("Permissions must be a list of distinct known actions.") from None
+        if len(set(values)) != len(values):
+            raise ProtectRulesError("Permissions must be a list of distinct known actions.")
+        return frozenset(values)
+
+    @staticmethod
+    def protect_credentials(mode: str, password: Optional[str], owner_password: Optional[str],
+                            permissions: Optional[str]) -> Tuple[str, Optional[str], Optional[frozenset]]:
+        """Check the protect mode's password and permission rules. Returns (user, owner, allowed actions).
+
+        ``open`` needs ``password`` only (allowed actions None keeps every permission); ``restrict`` needs
+        ``owner_password`` and no ``password``; ``both`` needs two different passwords. Raises ProtectRulesError,
+        or ProtectPasswordError for an invalid password to open in ``open`` mode.
+        """
+        if mode == "open":
+            if owner_password is not None or permissions is not None or not password:
+                raise ProtectRulesError("Open mode takes only a password.")
+            if not is_valid_pdf_password(password, require_non_empty=True):
+                raise ProtectPasswordError(PDF_PASSWORD_ERROR)
+            return password, None, None
+        if mode not in ("restrict", "both"):
+            raise ProtectRulesError("Unknown protect mode.")
+        if not owner_password or (mode == "restrict" and password is not None) or (mode == "both" and not password):
+            raise ProtectRulesError("The passwords do not fit the mode.")
+        if mode == "both" and password == owner_password:
+            raise ProtectRulesError("The two passwords must differ.")
+        for value in (password, owner_password):
+            if value is not None and not is_valid_pdf_password(value, require_non_empty=True):
+                raise ProtectRulesError("A password is outside the supported size.")
+        return (password or ""), owner_password, PdfSecurityEngine.parse_permissions(permissions)
 
     @staticmethod
     def permissions_for(allow) -> "pikepdf.Permissions":

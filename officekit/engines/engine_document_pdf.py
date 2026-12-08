@@ -11,12 +11,10 @@ import io
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
-import pypdfium2
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, Preformatted, Spacer
 from reportlab.platypus.doctemplate import BaseDocTemplate, PageTemplate
 from reportlab.platypus.flowables import HRFlowable, PageBreak
@@ -24,15 +22,14 @@ from reportlab.platypus.frames import Frame
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from officekit.engines import engine_markdown as md
-from officekit.engines.engine_pdf_stamp import _bundled_font_path
+from officekit.engines.engine_pdf_tool_common import bundled_font, render_page_png
 
 MAX_DOCUMENT_PAGES = 2_000
 PREVIEW_LONG_EDGE = 800
+PREVIEW_MAX_BYTES = 4 * 1024 * 1024
 MM = 72 / 25.4
 PAGE_SIZES = {"a4": A4, "letter": LETTER}
 SOURCE_FORMATS = ("markdown", "text", "html")
-BODY_FONT = "OfficeKitDocumentSans"
-BODY_FONT_FILE = "NotoSans-Regular.ttf"
 CODE_FONT = "Courier"
 BOLD_FONT = "Helvetica-Bold"
 ITALIC_FONT = "Helvetica-Oblique"
@@ -78,13 +75,6 @@ class DocumentOptions:
     title: str | None
 
 
-def _body_glyphs():
-    if BODY_FONT not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(BODY_FONT, _bundled_font_path(BODY_FONT_FILE)))
-        pdfmetrics.registerFontFamily(BODY_FONT, normal=BODY_FONT, bold=BODY_FONT, italic=BODY_FONT, boldItalic=BODY_FONT)
-    return pdfmetrics.getFont(BODY_FONT).face.charToGlyph
-
-
 def source_blocks(source: str, source_format: str) -> list:
     """The block tree for a document in one of the supported source formats."""
     if source_format not in SOURCE_FORMATS:
@@ -113,10 +103,11 @@ class _Writer:
     """Turns blocks into ReportLab flowables, checking every character against the body font."""
 
     def __init__(self, options: DocumentOptions):
-        self.glyphs = _body_glyphs()
+        self.font = bundled_font()
+        self.glyphs = pdfmetrics.getFont(self.font).face.charToGlyph
         size = options.font_size
         self.size = size
-        self.body = ParagraphStyle("body", fontName=BODY_FONT, fontSize=size, leading=size * LINE_HEIGHT, spaceAfter=size * 0.6)
+        self.body = ParagraphStyle("body", fontName=self.font, fontSize=size, leading=size * LINE_HEIGHT, spaceAfter=size * 0.6)
         self.code_size = size * CODE_SCALE
         self.headings = {
             level: ParagraphStyle(
@@ -160,7 +151,7 @@ class _Writer:
         return ParagraphStyle(f"{base.name}-{indent}", parent=base, leftIndent=indent, bulletIndent=max(0.0, indent - LIST_INDENT_PT), **changes)
 
     def _code(self, text: str, indent: float) -> list:
-        font = CODE_FONT if _latin1(text) else BODY_FONT
+        font = CODE_FONT if _latin1(text) else self.font
         self.check(text)
         width = self.width - indent - 8
         lines = []
@@ -223,8 +214,9 @@ class _Writer:
 
 
 class _Document(BaseDocTemplate):
-    def __init__(self, buffer, options: DocumentOptions, title: str):
+    def __init__(self, buffer, options: DocumentOptions, title: str, font: str):
         size = PAGE_SIZES[options.page]
+        self.font = font
         margin = options.margin_mm * MM
         super().__init__(
             buffer, pagesize=size, leftMargin=margin, rightMargin=margin, topMargin=margin, bottomMargin=margin,
@@ -239,7 +231,7 @@ class _Document(BaseDocTemplate):
             raise _TooManyPages()
         if self.options.page_numbers:
             canvas.saveState()
-            canvas.setFont(BODY_FONT, self.options.font_size * FOOTER_SCALE)
+            canvas.setFont(self.font, self.options.font_size * FOOTER_SCALE)
             canvas.setFillColor(MUTED_COLOR)
             canvas.drawCentredString(self.pagesize[0] / 2, self.options.margin_mm * MM / 2, str(document.page))
             canvas.restoreState()
@@ -269,7 +261,7 @@ def render_document_pdf(blocks, options: DocumentOptions) -> tuple[bytes, int]:
         heading = Paragraph("Contents", writer.headings[2])
         story = [heading, toc, PageBreak(), *story]
     buffer = io.BytesIO()
-    document = _Document(buffer, options, title)
+    document = _Document(buffer, options, title, writer.font)
     try:
         if options.toc:
             document.multiBuild(story)
@@ -282,16 +274,7 @@ def render_document_pdf(blocks, options: DocumentOptions) -> tuple[bytes, int]:
 
 def page_png(content: bytes, page: int) -> bytes:
     """PNG of one page (1-based) with its long edge at ``PREVIEW_LONG_EDGE`` pixels."""
-    pdf = pypdfium2.PdfDocument(content)
-    try:
-        target = pdf[page - 1]
-        width, height = target.get_size()
-        bitmap = target.render(scale=PREVIEW_LONG_EDGE / max(width, height))
-        out = io.BytesIO()
-        bitmap.to_pil().save(out, format="PNG")
-        return out.getvalue()
-    finally:
-        pdf.close()
+    return render_page_png(content, page - 1, PREVIEW_LONG_EDGE, PREVIEW_MAX_BYTES)
 
 
 def render_preview(blocks, options: DocumentOptions, page: int) -> tuple[bytes, int]:

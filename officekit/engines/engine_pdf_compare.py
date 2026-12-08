@@ -9,6 +9,7 @@ Renders check the pixel budget from page sizes first (P-165).
 import hashlib
 import io
 import math
+from contextlib import ExitStack, contextmanager
 
 import pikepdf
 import pypdfium2 as pdfium
@@ -20,7 +21,7 @@ from officekit.engines import _myers
 from officekit.engines import engine_developer as developer
 from officekit.engines.engine_pdf_images import PdfImageExportEngine
 from officekit.engines.engine_pdf_stamp import PdfStampEngine
-from officekit.engines.engine_pdf_tool_common import PdfOptionError, open_source_pdf, save_bounded
+from officekit.engines.engine_pdf_tool_common import PdfOptionError, clamped_scale, open_source_pdf, save_bounded
 
 MAX_COMPARE_PAGES = 2_000
 DIFF_THRESHOLD = 32
@@ -46,33 +47,40 @@ class DiffBudgetError(ValueError):
     """The two PDFs differ by more than the diff budgets allow (stable code ``diff_budget``)."""
 
 
-def _page_texts(content: bytes) -> list[str]:
-    document = pdfium.PdfDocument(content)
-    try:
-        count = len(document)
-        if not 1 <= count <= MAX_COMPARE_PAGES:
-            raise ValueError("Compare supports 1 to 2,000 pages.")
-        texts, total = [], 0
-        for index in range(count):
-            page = document[index]
+@contextmanager
+def _documents(*contents: bytes):
+    """Open each PDF once with pdfium, refusing a page count outside 1 to 2,000; all are closed on exit."""
+    with ExitStack() as stack:
+        documents = []
+        for content in contents:
+            document = pdfium.PdfDocument(content)
+            stack.callback(document.close)
+            if not 1 <= len(document) <= MAX_COMPARE_PAGES:
+                raise ValueError("Compare supports 1 to 2,000 pages.")
+            documents.append(document)
+        yield documents
+
+
+def _page_texts(document) -> list[str]:
+    texts, total = [], 0
+    for index in range(len(document)):
+        page = document[index]
+        try:
+            textpage = page.get_textpage()
             try:
-                textpage = page.get_textpage()
-                try:
-                    text = textpage.get_text_range()
-                finally:
-                    textpage.close()
+                text = textpage.get_text_range()
             finally:
-                page.close()
-            text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "").strip()
-            if len(text) > MAX_PAGE_TEXT_CHARS:
-                raise ValueError("A page has more text than compare supports.")
-            total += len(text)
-            if total > MAX_TOTAL_TEXT_CHARS:
-                raise ValueError("The PDF has more text than compare supports.")
-            texts.append(text)
-        return texts
-    finally:
-        document.close()
+                textpage.close()
+        finally:
+            page.close()
+        text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "").strip()
+        if len(text) > MAX_PAGE_TEXT_CHARS:
+            raise ValueError("A page has more text than compare supports.")
+        total += len(text)
+        if total > MAX_TOTAL_TEXT_CHARS:
+            raise ValueError("The PDF has more text than compare supports.")
+        texts.append(text)
+    return texts
 
 
 def _fingerprint(text: str, whitespace: str) -> str:
@@ -97,7 +105,12 @@ def compare(old: bytes, new: bytes, whitespace: str) -> dict:
     """Page-aligned comparison report (contract ``PdfComparison``)."""
     if whitespace not in WHITESPACE_MODES:
         raise PdfOptionError("Unsupported whitespace option.")
-    old_texts, new_texts = _page_texts(old), _page_texts(new)
+    with _documents(old, new) as (old_document, new_document):
+        return _compare(old_document, new_document, whitespace)
+
+
+def _compare(old_document, new_document, whitespace: str) -> dict:
+    old_texts, new_texts = _page_texts(old_document), _page_texts(new_document)
     if not any(old_texts) and not any(new_texts):
         raise NoTextError("These PDFs have no selectable text.")
     search_budget = _myers.WorkBudget(_myers.MAX_SEARCH_WORK)
@@ -153,29 +166,23 @@ def compare(old: bytes, new: bytes, whitespace: str) -> dict:
 # ----------------------------------------------------------------- visual
 
 
-def _render(content: bytes, page_number: int, dpi: int) -> Image.Image:
-    document = pdfium.PdfDocument(content)
+def _render(document, page_number: int, dpi: int) -> Image.Image:
+    """RGB render of one page (1-based) of an open pdfium document, within the per-page pixel budget."""
+    if not 1 <= page_number <= len(document):
+        raise PdfOptionError("The page is outside this PDF.")
+    page = document[page_number - 1]
     try:
-        if not 1 <= page_number <= len(document):
-            raise PdfOptionError("The page is outside this PDF.")
-        page = document[page_number - 1]
+        width, height = page.get_size()
+        if not all(math.isfinite(value) and value > 0 for value in (width, height)):
+            raise ValueError("PDF page dimensions are invalid")
+        scale = clamped_scale(dpi, width, height, MAX_RENDER_PIXELS)
+        bitmap = page.render(scale=scale, fill_color=(255, 255, 255, 255), draw_annots=True)
         try:
-            width, height = page.get_size()
-            if not all(math.isfinite(value) and value > 0 for value in (width, height)):
-                raise ValueError("PDF page dimensions are invalid")
-            scale = dpi / 72
-            pixels = width * scale * height * scale
-            if pixels > MAX_RENDER_PIXELS:
-                scale *= math.sqrt(MAX_RENDER_PIXELS / pixels)
-            bitmap = page.render(scale=scale, fill_color=(255, 255, 255, 255), draw_annots=True)
-            try:
-                return bitmap.to_pil().convert("RGB")
-            finally:
-                bitmap.close()
+            return bitmap.to_pil().convert("RGB")
         finally:
-            page.close()
+            bitmap.close()
     finally:
-        document.close()
+        page.close()
 
 
 def _normalised_pair(old_image: Image.Image, new_image: Image.Image):
@@ -197,9 +204,9 @@ def _diff_mask(old_image: Image.Image, new_image: Image.Image) -> Image.Image:
 
 def page_image(old: bytes, new: bytes, old_page: int, new_page: int, dpi: int) -> bytes:
     """Side-by-side PNG (old | new) with changed pixels tinted, at most ``MAX_PAGE_IMAGE_WIDTH`` wide."""
-    with open_source_pdf(old), open_source_pdf(new):
-        pass  # Structure and page-count checks before rendering.
-    old_image, new_image = _normalised_pair(_render(old, old_page, dpi), _render(new, new_page, dpi))
+    with _documents(old, new) as (old_document, new_document):
+        old_image, new_image = _normalised_pair(_render(old_document, old_page, dpi),
+                                                _render(new_document, new_page, dpi))
     mask = _diff_mask(old_image, new_image)
     tint = Image.new("RGBA", old_image.size, TINT_RGBA)
     empty = Image.new("RGBA", old_image.size, (0, 0, 0, 0))
@@ -294,15 +301,22 @@ def _highlight_overlay(boxes_pt, display_w, display_h) -> bytes:
 
 def report(old: bytes, new: bytes, whitespace: str) -> tuple[bytes, int]:
     """Summary page(s), then each changed or added page of the new PDF with changed areas highlighted."""
-    result = compare(old, new, whitespace)
+    if whitespace not in WHITESPACE_MODES:
+        raise PdfOptionError("Unsupported whitespace option.")
+    with _documents(old, new) as (old_document, new_document):
+        result = _compare(old_document, new_document, whitespace)
+        return _report(result, old_document, new_document, new)
+
+
+def _report(result: dict, old_document, new_document, new: bytes) -> tuple[bytes, int]:
     marked = [page for page in result["pages"] if page["status"] in ("changed", "added")]
     output = pikepdf.open(io.BytesIO(_summary_pages(result)))
     try:
         with open_source_pdf(new) as new_pdf:
             for token, page in enumerate(marked):
-                new_image = _render(new, page["new_page"], REPORT_SCAN_DPI)
+                new_image = _render(new_document, page["new_page"], REPORT_SCAN_DPI)
                 if page["status"] == "changed":
-                    old_image = _render(old, page["old_page"], REPORT_SCAN_DPI)
+                    old_image = _render(old_document, page["old_page"], REPORT_SCAN_DPI)
                     pixel_boxes = changed_regions(old_image, new_image)
                 else:
                     pixel_boxes = [(0, 0, new_image.width, new_image.height)]

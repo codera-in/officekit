@@ -5,18 +5,7 @@ import re
 
 import pikepdf
 
-from officekit.engines.engine_pdf_tool_common import inherited_value, open_source_pdf, page_rotation
-
-
-def format_ranges(pages: list[int]) -> str:
-    """Compact 1-based ranges such as ``1-3,5`` (pages arrive ascending and unique)."""
-    parts = []
-    for number in pages:
-        if parts and parts[-1][1] == number - 1:
-            parts[-1][1] = number
-        else:
-            parts.append([number, number])
-    return ",".join(str(start) if start == end else f"{start}-{end}" for start, end in parts)
+from officekit.engines.engine_pdf_tool_common import format_ranges, inherited_value, open_source_pdf, page_rotation
 
 
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")

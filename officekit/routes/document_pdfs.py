@@ -6,7 +6,6 @@
 input, the file name and parser text are never echoed.
 """
 
-import json
 import os
 from typing import Literal
 
@@ -14,7 +13,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
@@ -22,13 +21,12 @@ from officekit.engines import engine_document_pdf
 from officekit.engines.engine_document_pdf import DocumentOptions, DocumentPdfError
 from officekit.engines.engine_file_responses import content_disposition_attachment
 from officekit.engines.engine_uploads import UploadTooLargeError, read_bounded_upload
-from officekit.routes.common import MAX_MULTIPART_OVERHEAD_BYTES
+from officekit.routes.common import MAX_MULTIPART_OVERHEAD_BYTES, MAX_OPTIONS_BYTES, parse_options
 
 DOCUMENT_PDF_PATH = "/api/pdf/document-pdfs"
 DOCUMENT_PREVIEW_PATH = "/api/pdf/document-pdfs/previews"
 MAX_DOCUMENT_FILE_BYTES = 4 * 1024 * 1024
 MAX_DOCUMENT_TEXT_BYTES = 1_048_576
-MAX_OPTIONS_BYTES = 4096
 MAX_TITLE_CHARS = 200
 MIN_MARGIN_MM, MAX_MARGIN_MM = 10, 40
 MIN_FONT_SIZE, MAX_FONT_SIZE = 9, 14
@@ -107,13 +105,8 @@ class DocumentPreviewOptions(DocumentPdfOptions):
 
 
 def _options(raw: str, model) -> DocumentPdfOptions:
-    if len(raw.encode("utf-8")) > MAX_OPTIONS_BYTES:
-        raise _Refused(422, INVALID_CODE, engine_document_pdf.MESSAGES[INVALID_CODE])
-    try:
-        parsed = json.loads(raw)
-        return model.model_validate(parsed, strict=True)
-    except (ValueError, ValidationError) as error:
-        raise _Refused(422, INVALID_CODE, engine_document_pdf.MESSAGES[INVALID_CODE]) from error
+    """Strict JSON options (shared parser: byte cap, duplicate keys and NaN refused, strict DTO)."""
+    return parse_options(raw, model, lambda: _Refused(422, INVALID_CODE, engine_document_pdf.MESSAGES[INVALID_CODE]))
 
 
 async def _source(file: UploadFile | None, text: str | None, source_format: str | None) -> tuple[str, str, str]:
@@ -144,10 +137,7 @@ async def _source(file: UploadFile | None, text: str | None, source_format: str 
 
 
 def _document_options(settings: DocumentPdfOptions) -> DocumentOptions:
-    return DocumentOptions(
-        page=settings.page, margin_mm=settings.margin_mm, font_size=settings.font_size,
-        page_numbers=settings.page_numbers, toc=settings.toc, title=settings.title,
-    )
+    return DocumentOptions(**settings.model_dump(exclude={"preview_page"}))
 
 
 _ERRORS = {

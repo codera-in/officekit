@@ -182,7 +182,7 @@ class WatermarkTextTests(unittest.TestCase):
         tamil = "assets/fonts/NotoSansTamil-Regular.ttf"
         with mock.patch.object(PdfStampEngine, "WATERMARK_FONT_PATH", tamil):
             name, covers = PdfStampEngine._font()
-            self.assertTrue(name.startswith("OfficeKitWatermarkSans"))
+            self.assertTrue(name.startswith("OfficeKitSans-"))
             self.assertTrue(covers("அ"))
             self.assertFalse(covers("\U0001F600"))
         # The default bundled font keeps its own registration, so the injected Tamil file cannot shadow it.

@@ -138,6 +138,20 @@ def test_document_options_over_the_byte_cap(client):
     assert error.value.response.status_code == 422
 
 
+def test_document_options_use_the_strict_parser(client):
+    body = json.dumps(OPTIONS)[1:-1]
+    duplicate = "{" + body + ', "font_size": 12}'
+    not_a_number = "{" + body.replace('"margin_mm": 20', '"margin_mm": NaN') + "}"
+    assert "NaN" in not_a_number
+    for raw in (duplicate, not_a_number, json.dumps([OPTIONS])):
+        response = client.post(document_pdfs.DOCUMENT_PDF_PATH, data={"options": raw, "text": "x", "source_format": "text"})
+        refused(response, 422, "document_invalid")
+        with pytest.raises(document_pdfs._Refused):
+            document_pdfs._options(raw, document_pdfs.DocumentPdfOptions)
+    settings = document_pdfs._options(json.dumps({**OPTIONS, "preview_page": 2}), document_pdfs.DocumentPreviewOptions)
+    assert document_pdfs._document_options(settings) == document_pdfs.DocumentOptions(**OPTIONS, title=None)
+
+
 def test_text_cap_is_the_multipart_field_limit():
     assert MultiPartParser.max_part_size == document_pdfs.MAX_DOCUMENT_TEXT_BYTES
 

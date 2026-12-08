@@ -1632,7 +1632,14 @@ def api_cleanup_dictation(req: DictationCleanupRequest):
 # ==========================================
 # 5. PDF Password Remover & Security API
 # ==========================================
-from officekit.engines.engine_pdf_security import PDF_OUTPUT_LIMIT_ERROR, PDF_PASSWORD_ERROR, PdfOutputLimitError, PdfSecurityEngine
+from officekit.engines.engine_pdf_security import (
+    PDF_OUTPUT_LIMIT_ERROR,
+    PDF_PASSWORD_ERROR,
+    PdfOutputLimitError,
+    PdfSecurityEngine,
+    ProtectPasswordError,
+    ProtectRulesError,
+)
 
 @app.post("/api/pdf/unlock")
 async def api_unlock_pdf(file: UploadFile = File(...), password: str = Form("", max_length=MAX_PDF_PASSWORD_CHARACTERS)):
@@ -1673,18 +1680,15 @@ def _protect_refusal() -> HTTPException:
     return HTTPException(status_code=422, detail={"code": "password_rules", "message": PROTECT_PASSWORD_RULES_MESSAGE})
 
 
-def _protect_permissions(raw: Optional[str]) -> Optional[frozenset]:
-    """The allowed actions: a JSON list of distinct print|copy|edit|annotate. Absent means none."""
-    if raw is None:
-        return frozenset()
+def _protect_credentials(mode: str, password: Optional[str], owner_password: Optional[str],
+                         permissions: Optional[str]) -> tuple[str, Optional[str], Optional[frozenset]]:
+    """(user, owner, allowed actions) for the mode, or the fixed refusal; the rules live on PdfSecurityEngine."""
     try:
-        values = DevToolsEngine._parse_json(raw)
-    except (ValueError, TypeError):
+        return PdfSecurityEngine.protect_credentials(mode, password, owner_password, permissions)
+    except ProtectPasswordError:
+        raise HTTPException(status_code=422, detail=PDF_PASSWORD_ERROR) from None
+    except ProtectRulesError:
         raise _protect_refusal() from None
-    if not isinstance(values, list) or any(not isinstance(value, str) for value in values) \
-            or len(set(values)) != len(values) or not set(values) <= set(PdfSecurityEngine.PERMISSION_NAMES):
-        raise _protect_refusal()
-    return frozenset(values)
 
 
 @app.post("/api/pdf/protect")
@@ -1701,23 +1705,7 @@ async def api_protect_pdf(
     ``owner_password`` and no ``password`` and opens without one; ``both`` needs two different passwords.
     ``permissions`` lists the allowed actions for restrict and both.
     """
-    if mode == "open":
-        if owner_password is not None or permissions is not None:
-            raise _protect_refusal()
-        if not password:
-            raise _protect_refusal()
-        if not is_valid_pdf_password(password, require_non_empty=True):
-            raise HTTPException(status_code=422, detail=PDF_PASSWORD_ERROR)
-        user, owner, allow = password, None, None
-    else:
-        if not owner_password or (mode == "restrict" and password is not None) or (mode == "both" and not password):
-            raise _protect_refusal()
-        if mode == "both" and password == owner_password:
-            raise _protect_refusal()
-        for value in (password, owner_password):
-            if value is not None and not is_valid_pdf_password(value, require_non_empty=True):
-                raise _protect_refusal()
-        user, owner, allow = (password or ""), owner_password, _protect_permissions(permissions)
+    user, owner, allow = _protect_credentials(mode, password, owner_password, permissions)
     content = await read_api_upload(file)
     encrypted_bytes, success, msg = PdfSecurityEngine.protect_pdf(content, user, owner, allow=allow)
     if not success:

@@ -2,7 +2,6 @@
 
 import io
 import os
-import sys
 from functools import lru_cache
 from xml.sax.saxutils import escape
 
@@ -11,11 +10,12 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image as PdfImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from reportlab.platypus.doctemplate import LayoutError
 
 from decimal import Decimal
+
+from officekit.engines.engine_pdf_tool_common import bundled_font_path, register_font
 
 from .domain import KIND_RULES, category_subtotals, fail, money
 from .models import Currency
@@ -76,12 +76,10 @@ def format_currency(value, currency):
 
 @lru_cache(maxsize=1)
 def invoice_font():
-    root = getattr(sys, "_MEIPASS", None)
-    path = os.path.join(root, "fonts", "NotoSans-Regular.ttf") if root else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts", "NotoSans-Regular.ttf"))
+    path = bundled_font_path()
     if not os.path.isfile(path):
         fail("PDF_FONT_UNAVAILABLE", "The packaged invoice font is unavailable.", 503)
-    pdfmetrics.registerFont(TTFont("OfficeKitInvoice", path))
-    return "OfficeKitInvoice"
+    return register_font(path)
 
 
 def render_pdf(document, repository=None):

@@ -15,7 +15,7 @@ from officekit.engines.engine_pdf_security import PdfOutputLimitError
 from officekit.engines.engine_uploads import RequestBodyLimitMiddleware
 from officekit.routes import SLICES, pdf_layout, slice_body_limits, slice_expose_headers
 from officekit.routes.pdf_layout import BODY_LIMITS, ERRORS, EXPOSE_HEADERS, router
-from tests.pdf_tool_fixtures import make_pdf, make_reportlab_pdf, pdf_bytes
+from tests.pdf_tool_fixtures import make_pdf, make_reportlab_pdf, pdf_bytes, placed_source_pages
 
 SECRET = "TopSecretPayload-42"
 
@@ -105,7 +105,7 @@ class SuccessTests(unittest.TestCase):
         self.assertEqual(response.headers["content-type"], "application/pdf")
         self.assertEqual(response.headers["x-officekit-sheet-count"], "3")
         self.assertIn("n-up.pdf", response.headers["content-disposition"])
-        self.assertEqual(layout.placed_source_pages(response.content), [[1, 2], [3, 4], [5]])
+        self.assertEqual(placed_source_pages(response.content), [[1, 2], [3, 4], [5]])
 
     def test_booklet_duplex_and_zip(self):
         response = post("/api/pdf/booklets", BOOKLET, content=doc(5))

@@ -7,7 +7,13 @@ import zipfile
 
 import pypdfium2 as pdfium
 
-from officekit.engines.engine_pdf_stamp import BatesSpec, DigitsOverflowError, PdfBandStampEngine, UnsupportedScriptError
+from officekit.engines.engine_pdf_stamp import (
+    BatesSpec,
+    DigitsOverflowError,
+    PdfBandStampEngine,
+    PdfStampEngine,
+    UnsupportedScriptError,
+)
 from officekit.engines.engine_pdf_tool_common import PdfOptionError
 from tests.pdf_tool_fixtures import make_pdf, pdf_bytes
 
@@ -80,6 +86,15 @@ class BatesTests(unittest.TestCase):
     def test_preview_numbers_from_start(self):
         png = PdfBandStampEngine.bates_preview(doc(2), spec(start=7), 2)
         self.assertTrue(png.startswith(b"\x89PNG"))
+        # Only the previewed page is stamped, yet it matches that page of the real output (P-164).
+        archive, _ = PdfBandStampEngine.bates([("a.pdf", doc(2))], spec(start=7))
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            numbered = bundle.read("a-bates.pdf")
+        self.assertEqual(png, PdfStampEngine._render_png(numbered, 2))
+        self.assertEqual(PdfBandStampEngine.bates_preview(doc(2), spec(start=7), 0),
+                         PdfStampEngine._render_png(numbered, 1))
+        with self.assertRaises(PdfOptionError):
+            PdfBandStampEngine.bates_preview(doc(2), spec(start=7), 3)
         with self.assertRaises(DigitsOverflowError):
             PdfBandStampEngine.bates_preview(doc(2), spec(start=9, digits=1), 1)
 
