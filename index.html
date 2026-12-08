@@ -5050,7 +5050,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 container.appendChild(pdfOptionField(pdfProtectMode() === 'both' ? 'Password to open' : 'New PDF password', 'pdf-new-password', 'password'));
                 const help = document.createElement('p'); help.id = 'pdf-protect-password-help'; help.className = 'text-xs leading-5 text-slate-500'; help.textContent = 'Use a strong, unique password. Maximum 127 NFKC-normalized UTF-8 bytes; some characters use multiple bytes or expand during normalization. OfficeKit cannot recover it if lost.'; container.appendChild(help);
                 const count = document.createElement('p'); count.id = 'pdf-protect-password-count'; count.className = 'text-right text-xs tabular-nums text-slate-500'; count.setAttribute('aria-live', 'polite'); container.appendChild(count);
-                container.appendChild(pdfOptionField('Confirm new PDF password', 'pdf-new-password-confirm', 'password'));
+                container.appendChild(pdfOptionField(pdfProtectMode() === 'both' ? 'Confirm password to open' : 'Confirm new PDF password', 'pdf-new-password-confirm', 'password'));
                 document.getElementById('pdf-new-password-confirm').setAttribute('aria-describedby', 'pdf-protect-password-help pdf-protect-password-count pdf-protect-confirm-error');
                 const error = document.createElement('p'); error.id = 'pdf-protect-confirm-error'; error.className = 'min-h-5 text-xs text-rose-700'; error.setAttribute('role', 'status'); error.setAttribute('aria-live', 'polite'); container.appendChild(error);
                 updatePdfProtectPasswordState();
