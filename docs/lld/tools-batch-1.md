@@ -1,6 +1,6 @@
 # Tools batch 1 — LLD
 
-**Version:** 1.0.1 · 2026-12-08 · As built: the four build branches merged; documents-to-PDF routes moved to `officekit/routes/document_pdfs.py` (the Markdown work owns them, the PDF work owns the picker entry); the launcher's Finder-selection list gained the new PDF tools. Earlier: 1.0.0 · File-by-file plan for the agreed HLD (se-plan stage 5).
+**Version:** 1.0.2 · 2026-12-08 · Review round 1: `external_link_open` described as built; the launcher file rows moved to the shared intake catalogue. Earlier: 1.0.1 · 2026-12-08 · As built: the four build branches merged; documents-to-PDF routes moved to `officekit/routes/document_pdfs.py` (the Markdown work owns them, the PDF work owns the picker entry); the launcher's Finder-selection list gained the new PDF tools. Earlier: 1.0.0 · File-by-file plan for the agreed HLD (se-plan stage 5).
 
 Inputs: HLD `docs/hld/tools-batch-1.md` 1.0.1 (agreed), contract `API-CONTRACT.md` 1.111.0 → "Tools batch 1", `docs/invoices/API-CONTRACT.md` 1.3.0, approved UI `docs/ui-research/2026-12-08-tools-batch-1.md`, acceptance TB-1 … TB-11 in `docs/PRD.md`.
 
@@ -36,7 +36,7 @@ Each commit leaves `npm test` green. The single PR is raised after step 7 and `/
 | --- | --- | --- |
 | `index.html` (`officekitOpenExtensionView`, ~l.3234) | Call `openView(destination.sliceView, destination)`; core destinations may also carry `preset`, passed to the host opener | TB-11 |
 | `assets/officekit-slice-pdf-tools.js`, `assets/officekit-slice-developer.js`, `assets/officekit-slice-invoices.js` | `openView(view, destination)` reads `destination?.preset` and applies it after opening (`applyPreset`) | TB-11 |
-| `src-tauri/src/external_link.rs` (new) | `#[tauri::command] external_link_open(url: String)`: trim, ≤ 2,048 chars, `url::Url::parse`, scheme ∈ {`http`,`https`,`mailto`} (`ALLOWED_LINK_SCHEMES`), else `Err("unsupported link")`; opens with `tauri_plugin_shell::ShellExt::shell().open` | TB-9 |
+| `src-tauri/src/external_link.rs` (new) | `#[tauri::command] external_link_open(url: String)`: trim, ≤ 2,048 chars, no whitespace or control characters, case-insensitive prefix `https://`, `http://` or `mailto:` with a non-empty remainder and no host starting with `/` or `@`, else `Err("unsupported link")`; opens with `tauri_plugin_shell::ShellExt::shell().open` | TB-9 |
 | `src-tauri/src/lib.rs` | Register the command in `generate_handler!` | TB-9 |
 | `src-tauri/src/license_gate.rs` | Classify `external_link_open` as exempt | TB-9 |
 | Tests | `src-tauri/src/external_link.rs` unit tests (allowed, `javascript:`, `file:`, data, over-length, whitespace); `tests/ui-extension-presets.test.mjs` (opener receives the destination; preset applied; unknown preset key ignored) | |
