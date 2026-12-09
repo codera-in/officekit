@@ -610,6 +610,8 @@ test('the category chips show tool counts that add up to the catalogue', async (
   expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(expected);
   const developer = await page.evaluate(() => allToolsCache.filter(tool => officekitToolCategories(tool).includes('Developer & network')).length);
   await expect(page.locator('[data-tool-chip="Developer & network"] .ok-chip__count')).toHaveText(String(developer));
+  // The reminders are search-only and have no cards, so the category gets no chip (AC-2.3).
+  await expect(page.locator('[data-tool-chip="Ergonomics"]')).toHaveCount(0);
   await page.locator('.ok-chip[data-tool-chip="Calculators"]').click();
   await expect(page.locator('[data-tool-chip="Calculators"]')).toHaveAttribute('aria-pressed', 'true');
 });

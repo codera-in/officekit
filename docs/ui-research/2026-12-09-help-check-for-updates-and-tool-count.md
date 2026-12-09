@@ -1,6 +1,8 @@
 # Approved: Check for updates in the ? menu, and tool counts that include options
 
-**Version:** 1.0.0 · 2026-12-09 · Initial record of the two approved mocks.
+**Version:** 1.1.0 · 2026-12-09 · Record the owner's approval words; the update check is gated on an active licence.
+
+Owner's words: the Help menu mock was approved with "Approve" (2026-12-09); the tool count was approved as "go with b .. because sum shoudl match" (variant B, 2026-12-09). The mock pictures were removed after approval, so this text is the record.
 
 2026-12-09. The owner approved two mocks. The temporary mock HTML was removed after approval; this file is the durable record. Each screen stays within the 3-button limit (checked with `node scripts/check-mock-buttons.mjs`): the ? menu adds 0 counted buttons, the update dialog 1 (Close).
 

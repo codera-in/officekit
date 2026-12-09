@@ -14401,6 +14401,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let officekitLicenseStatus = null;
         // Set by a release profile that hides purchases; the locked notice then drops its Buy now link.
         let officekitPurchasesReleaseHidden = false;
+        // The release profile (declared here, above the licence chrome that reads it through
+        // officekitReleaseAllowsUpdates()). `var` so an early read sees "not ready" instead of a TDZ error.
+        var officekitReleaseProfile = null;
+        var officekitReleaseProfileState = 'loading';
         let officekitLicenseRead = null;
         let officekitLaunchUpdateCheckPending = false;
 
@@ -16144,7 +16148,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (text && ready) text.textContent = `Update to ${info.latest_version}`;
             }
             const check = document.getElementById('officekit-help-check-update');
-            if (check) check.hidden = ready || !unlocked || !officekitReleaseAllowsUpdates();
+            // Shown only while the licence is active (AC-1.4): 'none' (no shell, or unreadable) hides it.
+            if (check) check.hidden = ready || officekitLicenseState !== 'active' || !officekitReleaseAllowsUpdates();
             document.getElementById('update-badge-dot')?.classList.toggle('hidden', !ready);
         }
 
@@ -17059,10 +17064,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         /* RELEASE PROFILE CLIENT START */
-        // `var`, not `let`: licence chrome renders before this line runs and reads the state through
-        // officekitReleaseAllowsUpdates(); an unset state then reads as "not ready" instead of throwing.
-        var officekitReleaseProfile = null;
-        var officekitReleaseProfileState = 'loading';
         let officekitPendingStartupNavigation = null;
         function officekitQueueStartupNavigation(navigate) {
             if (officekitReleaseProfileState !== 'loading' || typeof navigate !== 'function') return false;
@@ -17083,7 +17084,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             officekitReleaseProfileState = 'ready';
             globalThis.OfficeKitFileIntake?.refresh?.();
             // The ? menu's "Check for updates…" waits for the profile (private beta has no updates).
-            if (typeof officekitRenderUpdateBanner === 'function') officekitRenderUpdateBanner();
+            officekitRenderUpdateBanner();
         }
         function officekitIsPrivateBeta() {
             return officekitReleaseProfile?.profile === 'private-beta';
