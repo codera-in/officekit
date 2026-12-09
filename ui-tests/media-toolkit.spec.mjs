@@ -5,12 +5,16 @@ import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs'
 
 // Type and task are chosen with tabs (mixed batches only) and task tiles once files are chosen. With nothing chosen they are
 // hidden state holders, so a test that only needs the state sets them and fires the change event the screen listens to.
+// The type and operation lists are hidden state; wait for capabilities to fill each one before setting it.
 async function setTask(page, kind, operationId) {
-  await page.evaluate(({ kind, operationId }) => {
-    const set = (id, value) => { const select = document.getElementById(id); if (value && select.value !== value) { select.value = value; select.dispatchEvent(new Event('change')); } };
-    set('media-toolkit-kind', kind);
-    set('media-toolkit-operation', operationId);
-  }, { kind: kind || null, operationId: operationId || null });
+  for (const [id, value] of [['media-toolkit-kind', kind], ['media-toolkit-operation', operationId]]) {
+    if (!value) continue;
+    await page.waitForFunction(({ id, value }) => [...document.getElementById(id).options].some(option => option.value === value), { id, value });
+    await page.evaluate(({ id, value }) => {
+      const select = document.getElementById(id);
+      if (select.value !== value) { select.value = value; select.dispatchEvent(new Event('change')); }
+    }, { id, value });
+  }
 }
 const tile = (page, operationId) => page.locator(`#media-toolkit-tiles button[data-operation-id="${operationId}"]`);
 // A native selection that grants these files; the app reads it through the Tauri bridge and the selection API.
@@ -588,7 +592,7 @@ test('capability-probed AV1 is available in the video result format bar', async 
   await page.locator('#media-toolkit-select').click();
   await tile(page, 'video-optimize').click();
   const format = page.locator('#media-toolkit-result-format');
-  await expect(format.locator('option')).toHaveText(['M4V', 'MOV', 'AV1']);
+  await expect(format.locator('option')).toHaveText(['MP4 (.m4v)', 'MOV', 'AV1']);
   await format.selectOption('av1');
   await expect.poll(async () => JSON.parse(await page.locator('#media-toolkit-options').inputValue()).targetFormat).toBe('av1');
   await tile(page, 'video-fit-size').click();
