@@ -26,7 +26,7 @@ test('beta exposes supported bank-statement and PDF password tools while blockin
   await expect(page.locator('#release-profile-badge')).toHaveAttribute('title', /9 PDF utilities/);
   await expect(page.locator('#release-profile-badge')).toHaveAttribute('title', /2 PDF password tools/);
   await expect(page.getByRole('button', { name: 'Activate', exact: true })).toHaveCount(0);
-  for (const selector of ['#officekit-help-update', '#license-badge-btn']) await expect(page.locator(selector)).toBeHidden();
+  for (const selector of ['#officekit-help-update', '#officekit-help-check-update', '#license-badge-btn']) await expect(page.locator(selector)).toBeHidden();
   await expect(page.getByRole('button', { name: /Statements/ })).toBeVisible();
   await page.locator('[data-tool-chip="System"]').click();
   await expect(page.locator('[data-tool-chip="System"]')).toHaveAttribute('aria-pressed', 'true');

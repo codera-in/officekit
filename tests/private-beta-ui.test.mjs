@@ -5,12 +5,15 @@ import vm from 'node:vm';
 
 const html = fs.readFileSync('index.html', 'utf8');
 const profileClient = html.match(/\/\* RELEASE PROFILE CLIENT START \*\/([\s\S]*?)\/\* RELEASE PROFILE CLIENT END \*\//)?.[1];
+// The state lives above the licence chrome, outside the client block; the client needs it in scope.
+const profileState = html.match(/var officekitReleaseProfile = null;\s*var officekitReleaseProfileState = 'loading';/)?.[0];
 const manifest = JSON.parse(fs.readFileSync('release-profile.json', 'utf8'));
 
-function load() {
+function load(extra = '') {
   assert.ok(profileClient, 'startup profile client exists');
-  const context = {};
-  vm.runInNewContext(profileClient, context);
+  assert.ok(profileState, 'release profile state is declared');
+  const context = { renders: 0, officekitRenderUpdateBanner: () => { context.renders += 1; } };
+  vm.runInNewContext(`${profileState}\n${extra}\n${profileClient}`, context);
   return context;
 }
 
@@ -21,6 +24,29 @@ test('release UI fails closed until startup profile is loaded and rejects malfor
   for (const payload of [null, {}, { profile: 'paid', tool_ids: [] }, { profile: 'private-beta', tool_ids: ['loan_emi', 'loan_emi'] }, { profile: 'private-beta', tool_ids: [] }, { profile: 'private-beta', tool_ids: [42] }, { profile: 'development', tool_ids: ['loan_emi'] }]) {
     assert.throws(() => client.officekitSetReleaseProfile(payload), /Invalid/);
   }
+});
+
+test('updates are offered only once the profile is known, and never in private beta', () => {
+  const client = load();
+  assert.equal(client.officekitReleaseAllowsUpdates(), false, 'closed while the profile is loading');
+  client.officekitSetReleaseProfile({ profile: 'private-beta', tool_ids: manifest.tool_ids });
+  assert.equal(client.officekitReleaseAllowsUpdates(), false, 'private beta has no updates');
+  client.officekitSetReleaseProfile({ profile: 'development', tool_ids: [] });
+  assert.equal(client.officekitReleaseAllowsUpdates(), true);
+});
+
+test('licence chrome may read the update gate before the profile client runs, without an error', () => {
+  // Calls the gate ahead of the client block: the state is declared above it, so the read sees "not ready".
+  const client = load('var early = officekitReleaseAllowsUpdates();');
+  assert.equal(client.early, false);
+  assert.ok(html.indexOf(profileState) < html.indexOf('function officekitRenderHelpUpdate'), 'declared before the licence chrome reads it');
+});
+
+test('setting the profile re-renders the update controls exactly once', () => {
+  const client = load();
+  client.renders = 0;
+  client.officekitSetReleaseProfile({ profile: 'development', tool_ids: [] });
+  assert.equal(client.renders, 1, 'the check item appears once the profile is known');
 });
 
 test('beta allows exactly its returned IDs and safe shared screens; development remains full', () => {
