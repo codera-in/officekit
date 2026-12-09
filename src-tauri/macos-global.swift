@@ -506,6 +506,8 @@ private final class GlobalPickerPanel: NSPanel {
     var onCommandKey: ((String) -> Bool)?
     /// Called with the key code and the control/option/shift/command mask of every key press.
     var onChipKey: ((Int, Int) -> Bool)?
+    /// A bare Space: true when it toggled the larger image view, false to let it type into the search field.
+    var onSpace: (() -> Bool)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -519,6 +521,7 @@ private final class GlobalPickerPanel: NSPanel {
             if flags.contains(.shift) { mask |= Int(globalModifierShift) }
             if flags.contains(.command) { mask |= Int(globalModifierCommand) }
             if mask != 0, onChipKey?(Int(event.keyCode), mask) == true { return }
+            if mask == 0, event.keyCode == 49, onSpace?() == true { return }
         }
         super.sendEvent(event)
     }
@@ -537,7 +540,7 @@ private final class GlobalPickerPanel: NSPanel {
 private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     static let shared = GlobalPickerController()
 
-    /// Selected item id and action: 0 paste, 1 paste plain, 2 pin or unpin, 3 delete.
+    /// Selected item id and action: 0 paste, 1 paste plain, 2 pin or unpin, 3 delete, 5 send this image row's PNG.
     var callback: (@convention(c) (UnsafePointer<UInt8>?, UInt64, Int32) -> Void)?
     private(set) var targetPID: pid_t = 0
 
@@ -554,6 +557,33 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private var content = GlobalPickerContent(style: "", title: "", placeholder: "", chips: [], items: [])
     private var visible: [GlobalPickerItem] = []
     private var iconCache: [String: NSImage] = [:]
+
+    // MARK: Image rows (approved mock 2026-12-09)
+
+    /// Small thumbnails and pixel sizes per clip id, loaded one row at a time as rows come into view.
+    private var thumbnails: [String: NSImage] = [:]
+    private var imageMeta: [String: (width: Int, height: Int, bytes: Int)] = [:]
+    private var thumbnailOrder = GlobalPickerLRU(limit: globalPickerThumbnailCacheLimit)
+    /// Full images only for the few rows most recently selected.
+    private var fullImages: [String: NSImage] = [:]
+    private var fullImageOrder = GlobalPickerLRU(limit: globalPickerFullImageCacheLimit)
+    /// Ids asked of Rust and not yet answered, so a row is never requested twice at once.
+    private var pendingImages = Set<String>()
+    /// Ids whose image could not be loaded: not asked again, so a broken image cannot loop on reload.
+    private var failedImages = Set<String>()
+    private let previewPane = NSView()
+    private let previewImage = NSImageView()
+    private let previewCaption = NSTextField(wrappingLabelWithString: "")
+    private let largeView = NSView()
+    private let largeImage = NSImageView()
+    private let largeHint = NSTextField(labelWithString: "space or esc closes   ↵ pastes")
+    private var largeViewOpen: Bool { !largeView.isHidden }
+
+    private var selectedItem: GlobalPickerItem? {
+        visible.indices.contains(table.selectedRow) ? visible[table.selectedRow] : nil
+    }
+    /// The preview pane shows beside the list only while an image row is selected in the clipboard panel.
+    private var showsPreviewPane: Bool { !isLauncher && selectedItem?.preview == true }
 
     // MARK: Tools for the files selected in Finder (approved mock 2026-12-07)
 
@@ -582,6 +612,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         buildPanelIfNeeded()
         launcherBeforeDrop = nil
         dropNotice.isHidden = true
+        // Each opening may retry images that failed or never answered last time; loaded thumbnails stay cached.
+        pendingImages.removeAll()
+        failedImages.removeAll()
         apply(newContent, keepState: false)
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
         if let frame = screen?.visibleFrame, let panel {
@@ -602,6 +635,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     }
 
     func hide() {
+        setLargeView(open: false)
         panel?.orderOut(nil)
     }
 
@@ -654,7 +688,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             ? "↵ open in OfficeKit   ⌘1–9 pick row   type to filter   esc clear files"
             : isLauncher
             ? "↵ open or paste   ⌘1–9 pick row   ⇥ filter   esc close"
-            : "↵ paste   ⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close"
+            : globalPickerFooter(readOnly: false, hasImages: false)
         chipControl.isHidden = newContent.chips.isEmpty
         dropLine.isHidden = newContent.drop == nil
         dropNames.stringValue = newContent.drop?.names ?? ""
@@ -684,6 +718,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         panel.delegate = self
         panel.onCommandKey = { [weak self] key in self?.handleCommandKey(key) ?? false }
         panel.onChipKey = { [weak self] keyCode, mask in self?.handleChipKey(keyCode: keyCode, modifierMask: mask) ?? false }
+        panel.onSpace = { [weak self] in self?.handleSpace() ?? false }
 
         let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         effect.material = .hudWindow
@@ -758,6 +793,35 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         dropNotice.isHidden = true
         effect.addSubview(dropNotice)
 
+        // Preview pane beside the list for a selected image row: the image fitted, then its size and source.
+        previewPane.wantsLayer = true
+        previewPane.layer?.borderWidth = 1
+        previewPane.layer?.borderColor = NSColor.separatorColor.cgColor
+        previewPane.layer?.cornerRadius = 8
+        previewImage.imageScaling = .scaleProportionallyDown
+        previewImage.setAccessibilityLabel("Preview of the selected image")
+        previewCaption.font = .systemFont(ofSize: 11)
+        previewCaption.textColor = .secondaryLabelColor
+        previewCaption.maximumNumberOfLines = 3
+        previewPane.addSubview(previewImage)
+        previewPane.addSubview(previewCaption)
+        previewPane.isHidden = true
+        effect.addSubview(previewPane)
+
+        // The larger view: Space shows the selected image over the panel; Space or Esc closes it.
+        largeView.wantsLayer = true
+        largeView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
+        largeView.layer?.cornerRadius = 16
+        largeImage.imageScaling = .scaleProportionallyUpOrDown
+        largeImage.setAccessibilityLabel("Larger view of the selected image")
+        largeHint.font = .systemFont(ofSize: 11)
+        largeHint.textColor = .secondaryLabelColor
+        largeHint.alignment = .center
+        largeView.addSubview(largeImage)
+        largeView.addSubview(largeHint)
+        largeView.isHidden = true
+        effect.addSubview(largeView)
+
         panel.contentView = effect
         self.panel = panel
         layoutPanel()
@@ -801,8 +865,23 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             listTop = chipsY - CGFloat(globalPickerDropLineHeight) + 4
         }
         let scrollBottom: CGFloat = isLauncher ? 26 : 30
-        scroll.frame = NSRect(x: 8, y: scrollBottom, width: size.width - 16, height: listTop - (isLauncher ? 6 : 8) - scrollBottom)
-        column.width = size.width - 28
+        let listHeight = listTop - (isLauncher ? 6 : 8) - scrollBottom
+        // An image row selected: the list keeps 58% of the width and the preview pane takes the rest.
+        let previewing = showsPreviewPane
+        let listWidth = previewing ? ((size.width - 16) * 0.58).rounded() : size.width - 16
+        scroll.frame = NSRect(x: 8, y: scrollBottom, width: listWidth, height: listHeight)
+        column.width = listWidth - 12
+        previewPane.isHidden = !previewing
+        if previewing {
+            let pane = NSRect(x: scroll.frame.maxX + 8, y: scrollBottom, width: size.width - scroll.frame.maxX - 16, height: listHeight)
+            previewPane.frame = pane
+            let captionHeight: CGFloat = 44
+            previewCaption.frame = NSRect(x: 8, y: 6, width: pane.width - 16, height: captionHeight)
+            previewImage.frame = NSRect(x: 8, y: captionHeight + 10, width: pane.width - 16, height: max(0, pane.height - captionHeight - 18))
+        }
+        largeView.frame = NSRect(x: 8, y: scrollBottom, width: size.width - 16, height: search.frame.minY - 6 - scrollBottom)
+        largeHint.frame = NSRect(x: 8, y: 6, width: largeView.frame.width - 16, height: 16)
+        largeImage.frame = NSRect(x: 10, y: 28, width: largeView.frame.width - 20, height: max(0, largeView.frame.height - 38))
         footer.frame = NSRect(x: 18, y: isLauncher ? 5 : 8, width: size.width - 36, height: 16)
     }
 
@@ -831,9 +910,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private func updateChrome() {
         guard !isLauncher else { return }
         search.placeholderString = selectedChip == "dictation" ? "Search dictation" : content.placeholder
-        footer.stringValue = readOnlySelected
-            ? "↵ paste   ⌘1–9 paste row   ⇥ filter   esc close"
-            : "↵ paste   ⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close"
+        footer.stringValue = globalPickerFooter(readOnly: readOnlySelected, hasImages: visible.contains { $0.preview })
     }
 
     /// Chip bound to this key press: switch the filter and report it handled.
@@ -915,6 +992,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     func controlTextDidChange(_ notification: Notification) {
         if showsDropNotice { dropNotice.isHidden = true }
+        setLargeView(open: false)
         applyFilter()
     }
 
@@ -946,8 +1024,8 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             applyFilter()
             return true
         case #selector(NSResponder.cancelOperation(_:)):
-            // In a drop list Esc goes back to the launcher first; the next Esc closes it.
-            if launcherBeforeDrop != nil { clearDrop() } else { hide() }
+            // Esc closes the larger image view first. In a drop list Esc goes back to the launcher first; the next Esc closes it.
+            if largeViewOpen { setLargeView(open: false) } else if launcherBeforeDrop != nil { clearDrop() } else { hide() }
             return true
         default:
             return false
@@ -1095,13 +1173,15 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         let item = visible[row]
         if isLauncher { return launcherCell(for: item, row: row) }
         var parts = [item.title]
+        // An image row names its pixel size once its PNG has loaded: "Image   1226 × 818   OfficeKit   now".
+        if item.preview, let meta = imageMeta[item.id] { parts.append(globalPickerPixelLabel(width: meta.width, height: meta.height)) }
         if !item.subtitle.isEmpty { parts.append(item.subtitle) }
         if !item.badge.isEmpty { parts.append(item.badge) }
         let label = NSTextField(labelWithString: parts.joined(separator: "   "))
         label.lineBreakMode = .byTruncatingTail
         label.font = .systemFont(ofSize: 13)
         let canPin = !readOnlySelected && globalPickerCanPin(kind: item.kind)
-        guard row < 9 || canPin else { return label }
+        guard row < 9 || canPin || item.preview else { return label }
         let cell = NSView()
         var views: [NSView] = [label]
         var constraints: [NSLayoutConstraint] = [label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)]
@@ -1127,6 +1207,27 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
                 pin.heightAnchor.constraint(equalToConstant: 22),
                 label.leadingAnchor.constraint(equalTo: pin.trailingAnchor, constant: 6),
             ]
+        } else if item.preview {
+            // Image rows lead with a 34 × 24 thumbnail; its PNG is asked for the first time the row is shown.
+            let thumb = NSImageView()
+            thumb.imageScaling = .scaleAxesIndependently
+            thumb.image = thumbnails[item.id]
+            thumb.wantsLayer = true
+            thumb.layer?.cornerRadius = 4
+            thumb.layer?.masksToBounds = true
+            thumb.layer?.borderWidth = 1
+            thumb.layer?.borderColor = NSColor.separatorColor.cgColor
+            thumb.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            thumb.setAccessibilityLabel("Image thumbnail")
+            views.append(thumb)
+            constraints += [
+                thumb.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+                thumb.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                thumb.widthAnchor.constraint(equalToConstant: 34),
+                thumb.heightAnchor.constraint(equalToConstant: 24),
+                label.leadingAnchor.constraint(equalTo: thumb.trailingAnchor, constant: 8),
+            ]
+            if thumbnails[item.id] == nil { requestImage(item.id) }
         } else {
             constraints.append(label.leadingAnchor.constraint(equalTo: cell.leadingAnchor))
         }
@@ -1159,6 +1260,107 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
                   let pin = cell.subviews.compactMap({ $0 as? NSButton }).first else { continue }
             pin.alphaValue = visible[row].pinned || row == table.selectedRow ? 1 : 0.35
         }
+        // The preview pane comes and goes with an image row's selection, and the larger view follows the selection.
+        if previewPane.isHidden == showsPreviewPane { layoutPanel() }
+        if largeViewOpen, selectedItem?.preview != true { setLargeView(open: false) }
+        updatePreview()
+    }
+
+    // MARK: Image rows: thumbnail, preview pane and larger view (approved mock 2026-12-09)
+
+    /// Asks Rust for one image row's PNG, at most once at a time per id.
+    private func requestImage(_ id: String) {
+        guard !pendingImages.contains(id), !failedImages.contains(id), let callback else { return }
+        pendingImages.insert(id)
+        let identifier = Array(id.utf8)
+        identifier.withUnsafeBufferPointer { buffer in
+            callback(buffer.baseAddress, UInt64(buffer.count), globalPickerActionImage)
+        }
+    }
+
+    /// Rust's answer to `requestImage`: an empty payload means the image could not be loaded.
+    func receiveImage(id: String, png: Data) {
+        pendingImages.remove(id)
+        guard !png.isEmpty, let bitmap = NSBitmapImageRep(data: png), bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0,
+              let small = thumbnail(of: bitmap, width: bitmap.pixelsWide, height: bitmap.pixelsHigh) else {
+            if failedImages.count >= globalPickerThumbnailCacheLimit { failedImages.removeAll() }
+            failedImages.insert(id)
+            if selectedItem?.id == id { previewCaption.stringValue = "This image could not be shown." }
+            return
+        }
+        let width = bitmap.pixelsWide, height = bitmap.pixelsHigh
+        imageMeta[id] = (width, height, png.count)
+        thumbnails[id] = small
+        for evicted in thumbnailOrder.touch(id) {
+            thumbnails.removeValue(forKey: evicted)
+            imageMeta.removeValue(forKey: evicted)
+        }
+        // The full image is kept only for the row on screen in the preview pane, plus a couple just before it.
+        if selectedItem?.id == id {
+            let image = NSImage(size: NSSize(width: width, height: height))
+            image.addRepresentation(bitmap)
+            fullImages[id] = image
+            for evicted in fullImageOrder.touch(id) { fullImages.removeValue(forKey: evicted) }
+        }
+        if let row = visible.firstIndex(where: { $0.id == id }) {
+            table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+        }
+        updatePreview()
+    }
+
+    /// A 68 × 48 pixel thumbnail (34 × 24 points at 2x), cropped to fill so every row lines up. It is drawn into
+    /// its own small bitmap, so the full image is not kept alive by the thumbnail.
+    private func thumbnail(of bitmap: NSBitmapImageRep, width: Int, height: Int) -> NSImage? {
+        let pixels = (width: 68, height: 48)
+        guard let small = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixels.width, pixelsHigh: pixels.height, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: small) else { return nil }
+        let scale = max(CGFloat(pixels.width) / CGFloat(width), CGFloat(pixels.height) / CGFloat(height))
+        let drawn = NSSize(width: CGFloat(width) * scale, height: CGFloat(height) * scale)
+        let target = NSRect(x: (CGFloat(pixels.width) - drawn.width) / 2, y: (CGFloat(pixels.height) - drawn.height) / 2, width: drawn.width, height: drawn.height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        bitmap.draw(in: target, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: NSSize(width: 34, height: 24))
+        image.addRepresentation(small)
+        return image
+    }
+
+    /// Fills the preview pane (and the larger view, when open) for the selected image row.
+    private func updatePreview() {
+        guard let item = selectedItem, item.preview, !isLauncher else {
+            previewImage.image = nil
+            largeImage.image = nil
+            return
+        }
+        let full = fullImages[item.id]
+        if full == nil { requestImage(item.id) } else { _ = fullImageOrder.touch(item.id) }
+        let shown = full ?? thumbnails[item.id]
+        previewImage.image = shown
+        largeImage.image = shown
+        if let meta = imageMeta[item.id] {
+            previewCaption.stringValue = globalPickerImageCaption(width: meta.width, height: meta.height, byteCount: meta.bytes, app: item.subtitle, age: item.badge)
+        } else {
+            previewCaption.stringValue = failedImages.contains(item.id) ? "This image could not be shown." : "Loading image…"
+        }
+    }
+
+    private func setLargeView(open: Bool) {
+        guard largeView.isHidden == open else { return }
+        largeView.isHidden = !open
+        if open { updatePreview() }
+    }
+
+    /// Space opens or closes the larger view of the selected image; otherwise it types a space.
+    private func handleSpace() -> Bool {
+        guard !isLauncher, panel?.isVisible == true else { return false }
+        let toggles = globalPickerSpaceTogglesLargeView(isOpen: largeViewOpen, searchText: search.stringValue, selectedIsImage: selectedItem?.preview == true)
+        if toggles { setLargeView(open: !largeViewOpen) }
+        return toggles
     }
 
     /// Row pin button: select that row, then toggle its pin without closing the panel.
@@ -1225,6 +1427,17 @@ public func officekitGlobalPanelUpdate(_ bytes: UnsafePointer<UInt8>?, _ length:
 @_cdecl("officekit_global_panel_hide")
 public func officekitGlobalPanelHide() {
     onMainSync { GlobalPickerController.shared.hide() }
+}
+
+/// One image row's PNG from Rust for its thumbnail, preview pane and larger view. An empty payload means it could
+/// not be loaded. The bytes are copied before returning; nothing about the image is logged.
+@_cdecl("officekit_global_panel_image")
+public func officekitGlobalPanelImage(_ id: UnsafePointer<UInt8>?, _ idLength: UInt64, _ bytes: UnsafePointer<UInt8>?, _ length: UInt64) {
+    guard let id, idLength > 0, idLength <= 128,
+          let identifier = String(bytes: UnsafeBufferPointer(start: id, count: Int(idLength)), encoding: .utf8) else { return }
+    // An oversized payload is answered as "could not load", so the row is not left waiting.
+    let png = length <= UInt64(globalPickerMaxImageBytes) ? (bytes.map { Data(bytes: $0, count: Int(length)) } ?? Data()) : Data()
+    DispatchQueue.main.async { GlobalPickerController.shared.receiveImage(id: identifier, png: png) }
 }
 
 /// Process id of the app that was frontmost when the panel opened, or 0.

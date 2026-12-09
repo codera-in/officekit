@@ -48,7 +48,11 @@ async function setup(page, files) {
 test('mixed batch retains per-type settings and retries only the failed file', async ({ page }) => {
   const submissions = [];
   await setup(page, [{ id: imageId, name: 'photo.jpg', size_bytes: 1000 }, { id: audioId, name: 'voice.wav', size_bytes: 2000 }]);
-  // A mixed batch lists its operations under one labelled group per type present.
+  // A mixed batch shows one tab per type present and run button says "Prepare 2 files"; the hidden task list keeps one group per type.
+  await expect(page.locator('#media-toolkit-kind-tabs [role="tab"]')).toHaveCount(2);
+  await expect(page.locator('#media-toolkit-tab-image')).toContainText('Images · 1');
+  await expect(page.locator('#media-toolkit-tab-audio')).toContainText('Audio · 1');
+  await expect(page.locator('#media-toolkit-run')).toHaveText('Prepare 2 files');
   await expect(page.locator('#media-toolkit-operation optgroup')).toHaveCount(2);
   await expect(page.locator('#media-toolkit-operation optgroup[label="Images (1 file)"] option[value="image-optimize"]')).toHaveCount(1);
   await expect(page.locator('#media-toolkit-operation optgroup[label="Audio (1 file)"] option[value="audio-optimize"]')).toHaveCount(1);
@@ -61,12 +65,13 @@ test('mixed batch retains per-type settings and retries only the failed file', a
     { fileId: audioId, name: 'voice.wav', state: 'failed', errorCode: 'conversion_failed' },
   ] : [{ fileId: audioId, name: 'voice.wav', state: 'ready', artifactId, outputName: 'voice_prepared.flac', inputBytes: 2000, outputBytes: 1800, attributes: {} }] } }));
   await page.locator('#media-toolkit-settings-fields [data-option-key="quality"]').fill('65');
-  await page.getByRole('button', { name: 'Settings for voice.wav', exact: true }).click();
+  await page.locator('#media-toolkit-tab-audio').click();
   await page.locator('#media-toolkit-result-format').selectOption('flac');
   await page.locator('#media-toolkit-settings-fields [data-option-key="bitrateKbps"]').fill('128');
-  await page.getByRole('button', { name: 'Settings for photo.jpg', exact: true }).click();
+  await page.locator('#media-toolkit-tab-image').click();
   await expect(page.locator('[data-option-key="quality"]')).toHaveValue('65');
   await page.locator('#media-toolkit-run').click();
+  await expect(page.locator('#media-toolkit-results-panel')).toHaveJSProperty('open', true);
   await expect(page.locator('#media-toolkit-results').getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
   // A partial job is still a result: the green card counts what worked, the failed file keeps its reason and a fix link,
   // and no error dialog hides the success (approved result states).
@@ -98,8 +103,11 @@ test('logo is explicitly staged once and unchecked batch items are omitted', asy
   await page.route('**/api/media-watermark-stagings', route => route.fulfill({ json: { stagingId: logoId, filename: 'logo.png', expiresInSeconds: 300 } }));
   await page.route('**/api/media-jobs', route => { submitted = route.request().postDataJSON(); return route.fulfill({ status: 202, json: { id: jobId } }); });
   await page.route(`**/api/media-jobs/${jobId}`, route => route.fulfill({ json: { id: jobId, state: 'ready', progress: 1, total: 1, phase: 'Complete', items: [] } }));
+  await page.locator('#media-toolkit-edit-files').click();
   await page.getByRole('checkbox', { name: 'Prepare voice.wav', exact: true }).uncheck();
-  await page.locator('#media-toolkit-operation').selectOption('image-watermark-overlay');
+  await page.locator('#media-toolkit-files-done').click();
+  await page.locator('#media-toolkit-tab-image').click();
+  await page.locator('#media-toolkit-tiles button[data-operation-id="image-watermark"]').click();
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-status')).toContainText('Choose a logo');
   await closeErrorDialog(page, 'Choose a logo before preparing watermark copies.');
@@ -119,8 +127,7 @@ test('loudness results use LUFS and handoffs require a separate explicit action'
   await page.route(`**/api/media-jobs/${jobId}`, route => route.fulfill({ json: { id: jobId, state: 'ready', progress: 1, total: 1, phase: 'Complete', items: [
     { fileId: audioId, name: 'voice.wav', state: 'ready', artifactId, outputName: 'voice_prepared.m4a', inputBytes: 2000, outputBytes: 1800, attributes: { target_lufs: -14, output_lufs: -19.5, true_peak_dbfs: -2.28, target_met: false } },
   ] } }));
-  await page.getByRole('button', { name: 'Settings for voice.wav', exact: true }).click();
-  await page.locator('#media-toolkit-operation').selectOption('audio-normalize');
+  await page.locator('#media-toolkit-tiles button[data-operation-id="audio-normalize"]').click();
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-results')).toContainText('-19.5 LUFS');
   await expect(page.locator('#media-toolkit-results')).toContainText('-2.28 dBTP');

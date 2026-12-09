@@ -479,6 +479,18 @@
 .ok-next[data-state="empty"] { border-style: dashed; }
 .ok-next[data-state="done"] { border-color: var(--ok-success); background: var(--ok-success-wash); }
 .ok-next strong { font-size: 15px; }
+/* Media Toolkit (approved 2026-12-09): task tiles, one tab per media type in a mixed batch, and a remove control per file. */
+.ok-app #media-toolkit-tiles .ok-media-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 52px; padding: 8px 10px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-surface); color: var(--ok-text); text-align: left; cursor: pointer; }
+.ok-app #media-toolkit-tiles .ok-media-tile strong { font-size: 13px; font-weight: 650; }
+.ok-app #media-toolkit-tiles .ok-media-tile small { font-size: 11px; font-weight: 400; line-height: 1.3; color: var(--ok-muted); }
+.ok-app #media-toolkit-tiles .ok-media-tile[aria-pressed="true"] { border-color: var(--ok-accent); background: var(--ok-accent-wash); }
+.ok-app #media-toolkit-tiles .ok-media-tile:disabled { opacity: 0.45; cursor: not-allowed; }
+.ok-app .ok-media-tab { padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ok-muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.ok-app .ok-media-tab small { font-size: 12px; font-weight: 400; }
+.ok-app .ok-media-tab[aria-selected="true"] { border-bottom-color: var(--ok-accent); color: var(--ok-text); }
+.ok-app .ok-row-remove { width: 24px; height: 24px; flex: none; border: 0; border-radius: 6px; background: transparent; color: var(--ok-muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.ok-app .ok-row-remove:hover:not(:disabled) { background: var(--ok-line); color: var(--ok-text); }
+.ok-app .ok-row-remove:disabled { opacity: 0.4; cursor: not-allowed; }
 .officekit-result-action-status { flex: 1 1 14rem; min-height: 20px; font-size: 13px; }
 @media (max-width: 760px) { .ok-action-dock, .officekit-result-actions { align-items: stretch; padding-inline: 12px; } .ok-action-dock { margin-inline: -16px; } .ok-action-dock :is(button, select), .officekit-result-actions button { min-height: 44px; } .ok-action-dock__controls { flex: 1 1 100%; justify-content: stretch; } .ok-action-dock__controls > :is(button, select) { flex: 1 1 auto; } }
 @media (max-width: 760px) { #converter-action-dock { margin-inline: 0; } }

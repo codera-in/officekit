@@ -2439,3 +2439,5 @@
 | 2026-12-09 | docs/lld/license-checkin.md | 1.1.0 → 1.2.0 | Legacy check-in deadline computed at build time: `BUILD_EPOCH` (commit time) + 60 days, replacing the fixed 2027-02-01 date. |
 | 2026-12-09 | docs/FIRST-MAC-RELEASE.md | 1.0.222 → 1.0.223 | Release gate 6(b): tag from a recent commit; the legacy deadline follows the commit time instead of being moved by hand. |
 | 2026-12-09 | API-CONTRACT.md | 1.112.4 → 1.112.5 | `license_status`: a legacy entitlement's `offline_until_epoch` is 60 days after the build's commit time. |
+| 2026-12-09 | docs/PRD.md | 1.0.50 → 1.0.51 | Media Toolkit drop-first layout, YouTube/X link message and clipboard image thumbnails acceptance MK-1 … MK-6. |
+| 2026-12-09 | docs/ui-research/2026-12-09-media-toolkit-and-clipboard-thumbnails.md | 1.0.0 → 1.1.0 | Items implemented; "As built" notes added; temporary mocks removed. |

@@ -76,6 +76,53 @@ def test_public_url_validation_canonicalizes_hosts_and_rejects_unsafe_authority(
             validate_public_https_url(url)
 
 
+@pytest.mark.parametrize("url,site", [
+    ("https://www.youtube.com/watch?v=abc123", "YouTube"),
+    ("https://youtube.com/watch?v=abc123", "YouTube"),
+    ("https://youtu.be/abc123", "YouTube"),
+    ("https://m.youtube.com/shorts/abc", "YouTube"),
+    ("https://music.youtube.com/watch?v=abc", "YouTube"),
+    ("https://YOUTUBE.COM./watch?v=abc", "YouTube"),
+    ("https://x.com/someone/status/1", "X"),
+    ("https://twitter.com/someone/status/1", "X"),
+    ("https://mobile.twitter.com/someone/status/1", "X"),
+])
+def test_page_links_from_youtube_and_x_get_a_clear_message(url, site):
+    with pytest.raises(MediaImportRejectedError) as error:
+        validate_public_https_url(url)
+    message = str(error.value)
+    assert f"This is a {site} page, not a video file." in message
+    assert "can't download from YouTube or X" in message
+    assert "YouTube Studio" in message and "X archive" in message
+
+
+def test_direct_media_hosts_and_lookalike_domains_are_not_mistaken_for_those_pages():
+    for url in (
+        "https://video.twimg.com/ext_tw_video/1/vid/a.mp4",
+        "https://rr1---sn-abc.googlevideo.com/videoplayback",
+        "https://notyoutube.com/a.mp4",
+        "https://fox.com/a.mp4",
+        "https://example.com/x.com/a.png",
+        "https://example.com/watch?u=youtube.com",
+    ):
+        assert validate_public_https_url(url).startswith("https://")
+
+
+def test_preview_api_explains_a_youtube_page_without_contacting_it(tmp_path):
+    imports = MediaImportStore(StubTransport(png_bytes()))
+    selections = FileSelectionStore(native_token="native")
+    jobs = MediaJobStore(selections, executor=ImmediateExecutor(), staging_root=str(tmp_path / "staging"))
+    app = FastAPI()
+    app.include_router(create_media_router(jobs, imports))
+    response = TestClient(app).post("/api/media-import-previews", json={"url": "https://www.youtube.com/watch?v=abc123"})
+    assert response.status_code == 422
+    assert "This is a YouTube page, not a video file." in response.json()["detail"]
+    assert imports.transport.urls == []
+    jobs.close()
+    imports.close()
+    selections.close()
+
+
 def test_pinned_resolver_returns_only_validated_addresses_and_filters_address_family():
     resolver = PinnedAddressResolver(["8.8.8.8", "2606:4700:4700::1111"])
     v4 = asyncio.run(resolver.resolve("media.example", 443, socket.AF_INET))

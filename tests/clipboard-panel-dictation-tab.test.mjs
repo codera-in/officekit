@@ -33,5 +33,6 @@ test('the native panel hides pin and delete on the Dictation tab and keeps trans
   assert.match(panel, /case "pin": if !readOnlySelected/);
   assert.match(panel, /case "delete": if !readOnlySelected/);
   assert.match(panel, /"Search dictation"/);
-  assert.match(panel, /"↵ paste {3}⌘1–9 paste row {3}⇥ filter {3}esc close"/);
+  assert.match(logic, /if readOnly \{ return "↵ paste {3}⌘1–9 paste row {3}⇥ filter {3}esc close" \}/);
+  assert.match(panel, /footer\.stringValue = globalPickerFooter\(readOnly: readOnlySelected,/);
 });

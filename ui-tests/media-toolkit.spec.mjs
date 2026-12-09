@@ -3,6 +3,25 @@ import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
 
+// Type and task are chosen with tabs (mixed batches only) and task tiles once files are chosen. With nothing chosen they are
+// hidden state holders, so a test that only needs the state sets them and fires the change event the screen listens to.
+async function setTask(page, kind, operationId) {
+  await page.evaluate(({ kind, operationId }) => {
+    const set = (id, value) => { const select = document.getElementById(id); if (value && select.value !== value) { select.value = value; select.dispatchEvent(new Event('change')); } };
+    set('media-toolkit-kind', kind);
+    set('media-toolkit-operation', operationId);
+  }, { kind: kind || null, operationId: operationId || null });
+}
+const tile = (page, operationId) => page.locator(`#media-toolkit-tiles button[data-operation-id="${operationId}"]`);
+// A native selection that grants these files; the app reads it through the Tauri bridge and the selection API.
+const grantedSelectionId = '9a9a9a9a-9a9a-4a9a-8a9a-9a9a9a9a9a9a';
+async function grantFiles(page, files) {
+  await page.addInitScript(({ selectionId }) => {
+    window.__TAURI__ = { core: { invoke: async command => (command === 'file_selection_open' ? { id: selectionId } : null) }, event: { listen: async () => () => {} } };
+  }, { selectionId: grantedSelectionId });
+  await page.route(`**/api/file-selections/${grantedSelectionId}`, route => route.fulfill({ json: { id: grantedSelectionId, access: 'read', hasMore: false, files } }));
+}
+
 async function getMediaCapabilities(page) {
   const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || process.env.OFFICEKIT_UI_API_PORT || '19873';
   const response = await page.request.get(`http://127.0.0.1:${apiPort}/api/media-capabilities`, {
@@ -33,7 +52,7 @@ test('Media Toolkit discovers all operations and gates them by local adapter ava
   await expect(page.locator('#media-toolkit-operation-list li')).toHaveCount(operationCount);
   await expect(page.locator('#media-toolkit-operation option[value="image-optimize"]')).toBeEnabled();
 
-  await page.locator('#media-toolkit-kind').selectOption('video');
+  await setTask(page, 'video');
   // Each video option follows the sidecar's own adapter probe. Transform operations such as mute and resize
   // also need the bundled native helper, which exists only in a built app, so the platform alone does not decide.
   const catalog = await getMediaCapabilities(page);
@@ -44,9 +63,9 @@ test('Media Toolkit discovers all operations and gates them by local adapter ava
     expect(await page.locator(`#media-toolkit-operation option[value="${id}"]`).isEnabled()).toBe(available);
   }
 
-  await page.locator('#media-toolkit-kind').selectOption('pdf');
+  await setTask(page, 'pdf');
   await expect(page.locator('#media-toolkit-operation option[value="pdf-lossless-compress"]')).toBeEnabled();
-  await page.locator('#media-toolkit-operation').selectOption('pdf-visual-optimize');
+  await setTask(page, 'pdf', 'pdf-visual-optimize');
   await expect(page.locator('#media-toolkit-fidelity-warning')).toContainText('Searchable text');
   await expect(page.locator('#media-toolkit-operation option[value="pdf-visual-optimize"]')).toBeEnabled();
   const dimensions = await page.locator('#media-toolkit-panel').evaluate(panel => ({ width: panel.scrollWidth, viewport: panel.clientWidth }));
@@ -55,28 +74,52 @@ test('Media Toolkit discovers all operations and gates them by local adapter ava
 });
 
 test('Media Toolkit keeps all expanded preparation disclosures within the visible button limit', async ({ page }, testInfo) => {
+  const fileId = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1';
+  const jobId = 'a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2';
+  const artifactId = 'a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3';
   await routeAuthenticatedApi(page);
+  await grantFiles(page, [{ id: fileId, name: 'photo.png', size_bytes: 1024, media_type: 'image/png' }]);
   await page.route('**/api/media-pipelines**', route => route.fulfill({ json: [] }));
+  await page.route('**/api/media-jobs', route => route.request().method() === 'POST' ? route.fulfill({ status: 202, json: { id: jobId, state: 'queued' } }) : route.continue());
+  await page.route(`**/api/media-jobs/${jobId}`, route => route.fulfill({ json: { id: jobId, state: 'ready', progress: 1, total: 1, phase: 'Complete', items: [
+    { fileId, name: 'photo.png', state: 'ready', artifactId, outputName: 'photo_prepared.png', outputType: 'image/png', inputBytes: 1024, outputBytes: 700, attributes: {}, errorCode: null },
+  ] } }));
   await page.goto('/');
   await waitForAppReady(page);
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
-  await page.locator('#media-toolkit-url-panel > summary').click();
-  await page.locator('section[aria-labelledby="media-toolkit-settings-heading"] > details > summary').click();
-  await page.locator('#media-toolkit-results-panel > summary').click();
-  await page.locator('#media-toolkit-results-panel details > summary').click();
-  const visibleButtons = await page.locator('#media-toolkit-panel button.btn').evaluateAll(buttons => buttons.filter(button => {
+  const visibleButtons = () => page.locator('#media-toolkit-panel button.btn').evaluateAll(buttons => buttons.filter(button => {
     const rect = button.getBoundingClientRect();
     return button.getClientRects().length && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth &&
-      !button.matches('[aria-pressed],.link,.ok-text-link,.row-act,.tl') && !button.closest('[hidden],.hidden,dialog:not([open]),details:not([open])');
+      !button.matches('[aria-pressed],.link,.ok-text-link,.row-act,.tl,.ok-row-remove,[role=tab]') && !button.closest('[hidden],.hidden,dialog:not([open]),details:not([open])');
   }).map(button => button.textContent.trim().replace(/\s+/g, ' ')));
   const actionDock = page.locator('#media-toolkit-action-dock');
   await expect(actionDock).toBeVisible();
-  await expect(actionDock.locator('.ok-action-dock__controls > :is(button,a):visible')).toHaveCount(2);
+  // Empty: the link panel open beside the drop zone is Choose files, Check link and the disabled Prepare.
+  await page.locator('#media-toolkit-url-panel > summary').click();
+  const empty = await visibleButtons();
+  expect(empty.length, empty.join(' | ')).toBeLessThanOrEqual(3);
+  // Files chosen: settings and the file list open (the link panel comes back with the list).
+  await page.locator('#media-toolkit-select').click();
+  await expect(page.locator('#media-toolkit-run')).toBeEnabled();
+  await page.locator('section[aria-labelledby="media-toolkit-settings-heading"] > details > summary').click();
+  await page.locator('#media-toolkit-edit-files').click();
+  await expect(page.locator('#media-toolkit-file-panel')).toBeVisible();
+  await expect(page.locator('#media-toolkit-url-panel')).toHaveJSProperty('open', true);
+  await expect(actionDock.locator('.ok-action-dock__controls > :is(button,a):visible')).toHaveCount(1);
   const converterLink = page.getByRole('link', { name: '← Other converter tools' });
   await expect(converterLink).toHaveAttribute('href', '#generic-converter-panel');
   await expect(converterLink).toBeVisible();
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/after/media_toolkit-expanded-disclosures-${testInfo.project.name}.png`), fullPage: true });
-  expect(visibleButtons.length, visibleButtons.join(' | ')).toBeLessThanOrEqual(3);
+  const expanded = await visibleButtons();
+  expect(expanded.length, expanded.join(' | ')).toBeLessThanOrEqual(3);
+  // Done: the shared card, the per-file results and the Download button.
+  await page.locator('#media-toolkit-files-done').click();
+  await page.locator('#media-toolkit-run').click();
+  await expect(page.locator('#media-toolkit-result .ok-result-done__headline')).toBeVisible();
+  await page.locator('#media-toolkit-results-panel').evaluate(node => { node.open = true; });
+  const done = await visibleButtons();
+  expect(done.length, done.join(' | ')).toBeLessThanOrEqual(3);
+  await expect(actionDock.locator('.ok-action-dock__controls > :is(button,a):visible')).toHaveCount(1);
   await converterLink.click();
   await expect(page.locator('#media-toolkit-panel')).toBeHidden();
   await expect(page.locator('#generic-converter-panel')).toBeVisible();
@@ -247,18 +290,19 @@ test('operation defaults persist through the shared private API and can be clear
     if (method === 'DELETE') { for (const key of Object.keys(defaults)) delete defaults[key]; return route.fulfill({ status: 204 }); }
     return route.fulfill({ status: 405 });
   });
+  await grantFiles(page, [{ id: 'b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1', name: 'photo.png', size_bytes: 1024, media_type: 'image/png' }]);
   await page.goto('/');
   await waitForAppReady(page);
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
-  await page.locator('#media-toolkit-kind').selectOption('image');
-  await page.locator('#media-toolkit-operation').selectOption('image-optimize');
+  await page.locator('#media-toolkit-select').click();
+  await tile(page, 'image-optimize').click();
   await page.locator('#media-toolkit-settings-fields [data-option-key="quality"]').fill('71');
   await page.evaluate(() => { document.getElementById('media-toolkit-options').closest('details').open = true; });
   await page.locator('#media-toolkit-save-local-default').click();
   await expect(page.locator('#media-toolkit-local-default-status')).toContainText('Saved a local default');
   expect(defaults['image-optimize']).toEqual({ quality: 71, preserveMetadata: false });
-  await page.locator('#media-toolkit-operation').selectOption('image-convert');
-  await page.locator('#media-toolkit-operation').selectOption('image-optimize');
+  await tile(page, 'image-convert').click();
+  await tile(page, 'image-optimize').click();
   await expect(page.locator('#media-toolkit-settings-fields [data-option-key="quality"]')).toHaveValue('71');
   await page.locator('#media-toolkit-tab-automations').click();
   await page.locator('#media-toolkit-local-defaults > summary').click();
@@ -460,15 +504,23 @@ test('Media Toolkit settings match validated operation choices and synchronize M
     Object.assign(artwork, { available: true, formats: ['m4a'], reason: null });
     await route.fulfill({ response, json: catalog });
   });
+  await grantFiles(page, [
+    { id: 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1', name: 'photo.png', size_bytes: 1024, media_type: 'image/png' },
+    { id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', name: 'doc.pdf', size_bytes: 2048, media_type: 'application/pdf' },
+    { id: 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3', name: 'voice.m4a', size_bytes: 4096, media_type: 'audio/mp4' },
+  ]);
   await page.goto('/');
   await waitForAppReady(page);
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
+  // A mixed selection: one tab per type, then that type's task tiles.
+  await page.locator('#media-toolkit-select').click();
+  await expect(page.locator('#media-toolkit-kind-tabs [role="tab"]')).toHaveCount(3);
 
-  await page.locator('#media-toolkit-kind').selectOption('image');
-  await page.locator('#media-toolkit-operation').selectOption('image-optimize');
+  await page.locator('#media-toolkit-tab-image').click();
+  await tile(page, 'image-optimize').click();
   await page.locator('#media-toolkit-settings-fields [data-option-key="preserveMetadata"]').check();
   await expect.poll(async () => JSON.parse(await page.locator('#media-toolkit-options').inputValue()).preserveMetadata).toBe(true);
-  await page.locator('#media-toolkit-operation').selectOption('image-fit-size');
+  await tile(page, 'image-fit-size').click();
   const targetBytes = page.locator('#media-toolkit-settings-fields [data-option-key="targetBytes"]');
   await expect(targetBytes).toHaveAttribute('min', '9.5367431640625e-7');
   await expect(targetBytes).toHaveAttribute('step', 'any');
@@ -478,21 +530,21 @@ test('Media Toolkit settings match validated operation choices and synchronize M
   const options = page.locator('#media-toolkit-options');
   await expect.poll(async () => JSON.parse(await options.inputValue()).targetBytes).toBe(5_505_024);
 
-  await page.locator('#media-toolkit-kind').selectOption('pdf');
-  await page.locator('#media-toolkit-operation').selectOption('pdf-lossless-compress');
+  await page.locator('#media-toolkit-tab-pdf').click();
+  await tile(page, 'pdf-lossless-compress').click();
   const profile = page.locator('#media-toolkit-settings-fields [data-option-key="profile"]');
   await expect(profile.locator('option')).toHaveText(['FAST', 'BALANCED', 'MAXIMUM']);
-  await page.locator('#media-toolkit-operation').selectOption('pdf-crop');
+  await tile(page, 'pdf-crop').click();
   const pageSize = page.locator('#media-toolkit-settings-fields [data-option-key="pageSize"]');
   await expect(pageSize.locator('option')).toHaveText(['A4', 'LETTER', 'MOBILE', 'TABLET']);
 
-  await page.locator('#media-toolkit-kind').selectOption('audio');
-  await page.locator('#media-toolkit-operation').selectOption('audio-artwork');
+  await page.locator('#media-toolkit-tab-audio').click();
+  await tile(page, 'audio-artwork').click();
   const artworkEdge = page.locator('#media-toolkit-settings-fields [data-option-key="maxEdge"]');
   await expect(artworkEdge).toHaveValue('1024');
   await expect(artworkEdge).toHaveAttribute('min', '64');
   await expect(artworkEdge).toHaveAttribute('max', '4096');
-  await page.locator('#media-toolkit-operation').selectOption('audio-optimize');
+  await tile(page, 'audio-optimize').click();
   const format = page.locator('#media-toolkit-result-format');
   await expect(page.locator('#media-toolkit-format-bar')).toBeVisible();
   const audioFormats = await page.evaluate(async () => {
@@ -515,8 +567,8 @@ test('Media Toolkit settings match validated operation choices and synchronize M
   await savedAudioDefault.getByRole('button', { name: 'Use settings' }).click();
   await expect(page.locator('#media-toolkit-prepare-view')).toBeVisible();
   await expect.poll(async () => JSON.parse(await page.locator('#media-toolkit-options').inputValue()).targetFormat).toBe('wav');
-  await page.locator('#media-toolkit-kind').selectOption('pdf');
-  await page.locator('#media-toolkit-operation').selectOption('pdf-lossless-compress');
+  await page.locator('#media-toolkit-tab-pdf').click();
+  await tile(page, 'pdf-lossless-compress').click();
   await expect(page.locator('#media-toolkit-format-bar')).toBeHidden();
 });
 
@@ -529,16 +581,17 @@ test('capability-probed AV1 is available in the video result format bar', async 
       { id: 'video-fit-size', label: 'Fit video to size', available: true, formats: ['m4v', 'mov', 'av1'], reason: null },
     ] }],
   } }));
+  await grantFiles(page, [{ id: 'd1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1', name: 'clip.mov', size_bytes: 4096, media_type: 'video/quicktime' }]);
   await page.goto('/');
   await waitForAppReady(page);
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
-  await page.locator('#media-toolkit-kind').selectOption('video');
-  await page.locator('#media-toolkit-operation').selectOption('video-optimize');
+  await page.locator('#media-toolkit-select').click();
+  await tile(page, 'video-optimize').click();
   const format = page.locator('#media-toolkit-result-format');
   await expect(format.locator('option')).toHaveText(['M4V', 'MOV', 'AV1']);
   await format.selectOption('av1');
   await expect.poll(async () => JSON.parse(await page.locator('#media-toolkit-options').inputValue()).targetFormat).toBe('av1');
-  await page.locator('#media-toolkit-operation').selectOption('video-fit-size');
+  await tile(page, 'video-fit-size').click();
   await expect(page.locator('#media-toolkit-result-format option[value="av1"]')).toBeAttached();
 });
 
@@ -640,8 +693,8 @@ test('Media Toolkit result compares sizes and reports an unmet target honestly',
   await page.screenshot({ path: `docs/verification/tool-unification/before/media_toolkit-initial-${testInfo.project.name}.png`, fullPage: true });
   await page.locator('#media-toolkit-select').click();
   await expect(page.locator('#media-toolkit-run')).toBeEnabled();
-  await page.locator('#media-toolkit-kind').selectOption('image');
-  await page.locator('#media-toolkit-operation').selectOption('image-fit-size');
+  await tile(page, 'image-fit-size').click();
+  await expect(page.locator('#media-toolkit-run')).toContainText('Fit');
   await page.locator('#media-toolkit-run').click();
   const result = page.locator('#media-toolkit-results');
   await expect(result).toContainText('32% smaller than original');
@@ -701,8 +754,8 @@ test('Media Toolkit Save all downloads every ready artifact with its own name an
   await mkdir('docs/verification/tool-unification/after', { recursive: true });
   await page.screenshot({ path: path.resolve(`docs/verification/tool-unification/before/media_toolkit-save-all-initial-${testInfo.project.name}.png`), fullPage: true });
   await page.locator('#media-toolkit-select').click();
-  await page.locator('#media-toolkit-kind').selectOption('image');
-  await page.locator('#media-toolkit-operation').selectOption('image-fit-size');
+  await tile(page, 'image-fit-size').click();
+  await expect(page.locator('#media-toolkit-run')).toContainText('Fit');
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-results')).toContainText('first.png');
   await expect(page.locator('#media-toolkit-results')).toContainText('second.png');
@@ -775,8 +828,8 @@ test('Media Toolkit Save all identifies an expired copy, retains completed saves
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
   await mkdir('docs/verification/tool-unification/after', { recursive: true });
   await page.locator('#media-toolkit-select').click();
-  await page.locator('#media-toolkit-kind').selectOption('image');
-  await page.locator('#media-toolkit-operation').selectOption('image-fit-size');
+  await tile(page, 'image-fit-size').click();
+  await expect(page.locator('#media-toolkit-run')).toContainText('Fit');
   await page.locator('#media-toolkit-run').click();
   await expect(page.locator('#media-toolkit-save')).toHaveText('Download 2 images');
   await page.locator('#media-toolkit-save').click();
@@ -847,7 +900,7 @@ test('a native audio selection opens in Media Toolkit without copying its path',
   const audioSelectionCalls = nativeCalls.filter(call => call.command === 'file_selection_open');
   expect(audioSelectionCalls).toHaveLength(1);
   expect(audioSelectionCalls[0]).toEqual({ command: 'file_selection_open', args: { mode: 'files', access: 'read', filterKind: 'audio' } });
-  expect(await page.locator('#media-toolkit-file-list').innerText()).not.toContain('/');
+  expect(await page.locator('#media-toolkit-file-list').evaluate(node => node.textContent)).not.toContain('/');
 });
 
 test('saved pipelines persist paused and run through the ordinary typed media job', async ({ page }) => {
@@ -886,15 +939,14 @@ test('saved pipelines persist paused and run through the ordinary typed media jo
   await waitForAppReady(page);
   await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
-  await page.locator('#media-toolkit-kind').selectOption('image');
-  await page.locator('#media-toolkit-operation').selectOption('image-resize');
+  await setTask(page, 'image', 'image-resize');
   await page.locator('#media-toolkit-tab-automations').click();
   await page.locator('#media-toolkit-pipelines summary').click();
   await expect(page.locator('#media-toolkit-pipeline-save')).toBeDisabled();
   await page.locator('#media-toolkit-pipeline-name').fill('Web images');
   await page.locator('#media-toolkit-pipeline-add-step').click();
   await page.locator('#media-toolkit-tab-prepare').click();
-  await page.locator('#media-toolkit-operation').selectOption('image-strip-metadata');
+  await setTask(page, null, 'image-strip-metadata');
   await page.locator('#media-toolkit-tab-automations').click();
   await page.locator('#media-toolkit-pipeline-add-step').click();
   await page.locator('#media-toolkit-pipeline-save').click();
@@ -909,4 +961,25 @@ test('saved pipelines persist paused and run through the ordinary typed media jo
   await expect(page.locator('#media-toolkit-recent-summary')).toContainText('1 of 1 files · ready');
   expect(submittedJob.items[0].operations.map(step => step.operationId)).toEqual(['image-resize', 'image-strip-metadata']);
   expect(submittedJob.items[0].source).toEqual({ kind: 'selection', selectionId, fileId });
+});
+
+test('a YouTube or X link says it is a page, not a video file, and adds nothing to the batch', async ({ page }) => {
+  const detail = "This is a YouTube page, not a video file. OfficeKit can't download from YouTube or X. Download your own video from YouTube Studio or your X archive, then drop the file here.";
+  let requested;
+  await routeAuthenticatedApi(page);
+  await page.route('**/api/media-import-previews', route => { requested = route.request().postDataJSON(); return route.fulfill({ status: 422, json: { detail } }); });
+  await page.goto('/');
+  await waitForAppReady(page);
+  expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
+  await page.locator('#media-toolkit-url-panel > summary').click();
+  await page.locator('#media-toolkit-url').fill('https://www.youtube.com/watch?v=abc123');
+  await expect(page.locator('#media-toolkit-preview-url')).toHaveText('Check link');
+  await page.locator('#media-toolkit-preview-url').click();
+  await expect(page.locator('#media-toolkit-import-status')).toContainText('This is a YouTube page, not a video file.');
+  expect(requested).toEqual({ url: 'https://www.youtube.com/watch?v=abc123' });
+  // Nothing was added: the drop zone stays and the run button still waits.
+  await expect(page.locator('#media-toolkit-dropzone')).toBeVisible();
+  await expect(page.locator('#media-toolkit-import-preview')).toBeHidden();
+  await expect(page.locator('#media-toolkit-run')).toHaveText('Prepare');
+  await expect(page.locator('#media-toolkit-run')).toBeDisabled();
 });

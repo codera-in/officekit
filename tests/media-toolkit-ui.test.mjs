@@ -26,8 +26,111 @@ test('Media Toolkit picks the operation type from the files and hides JPEG as a 
   assert.match(client, /kind = operationKind\(select\.value\); \$\('kind'\)\.value = kind;/, 'the chosen operation sets the type in a mixed batch');
   assert.match(client, /const allJpeg = inputExtensions\.size > 0 && \[\.\.\.inputExtensions\]\.every/, 'JPEG-only batches are detected');
   assert.match(client, /!\(allJpeg && format === 'jpeg'\)/, 'JPEG is removed from the convert targets for those batches');
-  assert.match(html, /<label class="text-sm font-semibold text-slate-700">What do you want to do\?<select id="media-toolkit-operation"/, 'the operation select has a visible label');
-  assert.match(html, /<a href="#" id="media-toolkit-select" class="link link-primary font-semibold">Select files<\/a>/, 'Select files is a text link, not a button');
+  // Drop first, then pick a task (approved 2026-12-09): the type and operation lists are hidden state; tabs and tiles are the controls.
+  assert.match(html, /<select id="media-toolkit-kind" class="hidden" aria-hidden="true" tabindex="-1">/, 'the media type list is hidden state, not a picker');
+  assert.match(html, /<select id="media-toolkit-operation" class="hidden" aria-hidden="true" tabindex="-1">/, 'the operation list is hidden state, not a dropdown');
+  assert.match(html, /id="media-toolkit-kind-tabs"[^>]*role="tablist"/, 'one tab per media type in a mixed batch');
+  assert.match(html, /id="media-toolkit-tiles"[^>]*role="group"/, 'the tasks are visible tiles');
+  assert.doesNotMatch(html, /What do you want to do\?/, 'the task dropdown label is gone');
+});
+
+test('Choose files lives in the drop zone, never in the bottom bar', () => {
+  const dropzone = html.match(/<div id="media-toolkit-dropzone"[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.match(dropzone, /<button id="media-toolkit-select" type="button" class="btn btn-outline btn-sm">Choose files…<\/button>/);
+  const dock = html.match(/<footer id="media-toolkit-action-dock"[\s\S]*?<\/footer>/)?.[0] ?? '';
+  assert.doesNotMatch(dock, /media-toolkit-select|Select files|Choose files/, 'the bar holds the action, not file choosing');
+  assert.match(dock, /id="media-toolkit-run"[^>]*>Prepare<\/button>/, 'with nothing chosen the main button just says Prepare');
+  assert.doesNotMatch(html, /Select files<\/a>/);
+});
+
+test('Media Toolkit has one Operation-free layout: no step chips, no Next card, no numbered or repeated headings', () => {
+  const start = html.indexOf('<section id="media-toolkit-panel"');
+  const end = html.indexOf('<section id="media-toolkit-automations-view"', start);
+  const panel = html.slice(start, end);
+  assert.doesNotMatch(panel, /media-toolkit-steps|media-toolkit-next|ok-steps/);
+  assert.doesNotMatch(panel, /2 · Operation|1 · Files/);
+  assert.equal((panel.match(/<h2\b/g) || []).length, 0, 'no card headings repeat what the screen already shows');
+  assert.match(panel, /id="media-toolkit-strip"/);
+  assert.match(panel, /id="media-toolkit-file-panel"/);
+  assert.match(panel, /Add or remove/);
+  assert.match(panel, /Add files…/);
+});
+
+test('opening Media Toolkit scrolls only the tool body, never the app shell', () => {
+  assert.doesNotMatch(html, /getElementById\('media-toolkit-panel'\)\.scrollIntoView/, 'scrollIntoView also scrolls the app shell');
+  assert.match(html, /const toolBody = document\.getElementById\('app-main'\);\s+toolBody\?\.scrollTo\(\{ top: 0/);
+});
+
+test('every catalogue operation has a task tile and the tile copy names no removed controls', () => {
+  const catalogue = fs.readFileSync('officekit/engines/engine_media_capabilities.py', 'utf8');
+  const ids = [...catalogue.matchAll(/^\s+\("((?:image|video|pdf|audio)-[a-z-]+)", "/gm)].map(match => match[1]);
+  assert.ok(ids.length >= 28, `found ${ids.length} operations in the catalogue`);
+  const tiles = client.slice(client.indexOf('const taskTiles = {'), client.indexOf('const variantLabels'));
+  for (const id of ids) assert.ok(tiles.includes(`'${id}'`), `operation ${id} is reachable from a task tile`);
+  assert.doesNotMatch(tiles, /Aspect ratio/, 'crop takes a pixel rectangle, not an aspect ratio');
+});
+
+function loadTaskCopy({ files = [], kind = 'image', operationId = 'image-optimize', activePipeline = null } = {}) {
+  const start = client.indexOf('const taskTiles = {');
+  const end = client.indexOf('const kindForFile');
+  const runStart = client.indexOf('function runLabel(total) {');
+  const runEnd = client.indexOf('async function saveReady()');
+  const source = `${client.slice(start, end)}\n${client.slice(runStart, runEnd)}\nreturn { runLabel, formatLabel, nounFor, tileForOperation };`;
+  const context = {
+    state: { activePipeline }, batchKinds: () => [...new Set(files)], activeOperation: () => ({ id: operationId }),
+    $: () => ({ value: kind }),
+  };
+  return vm.runInNewContext(`(() => { ${source} })()`, context);
+}
+
+test('the main button names the task and the count, and never claims a file when none is chosen', () => {
+  assert.equal(loadTaskCopy().runLabel(0), 'Prepare');
+  assert.equal(loadTaskCopy({ files: ['image'], operationId: 'image-optimize' }).runLabel(1), 'Compress 1 image');
+  assert.equal(loadTaskCopy({ files: ['image'], operationId: 'image-optimize' }).runLabel(3), 'Compress 3 images');
+  assert.equal(loadTaskCopy({ files: ['video'], kind: 'video', operationId: 'video-optimize' }).runLabel(1), 'Compress 1 video');
+  assert.equal(loadTaskCopy({ files: ['pdf'], kind: 'pdf', operationId: 'pdf-fit-size' }).runLabel(2), 'Fit 2 PDFs');
+  assert.equal(loadTaskCopy({ files: ['audio'], kind: 'audio', operationId: 'audio-normalize' }).runLabel(1), 'Normalize 1 audio file');
+  assert.equal(loadTaskCopy({ files: ['image'], operationId: 'image-watermark-overlay' }).runLabel(2), 'Watermark 2 images', 'a text or logo watermark share one verb');
+  assert.equal(loadTaskCopy({ files: ['image', 'video'], operationId: 'image-optimize' }).runLabel(3), 'Prepare 3 files', 'a mixed batch says Prepare');
+  assert.equal(loadTaskCopy({ files: ['video'], kind: 'video', operationId: 'video-speed' }).runLabel(1), 'Prepare 1 file', 'a task without a natural verb says Prepare');
+  assert.equal(loadTaskCopy({ files: ['image'], operationId: 'image-optimize', activePipeline: { id: 'p' } }).runLabel(2), 'Prepare 2 files', 'a saved pipeline says Prepare');
+  // A link alone has no file, so the type comes from the link's content type.
+  assert.equal(loadTaskCopy({ files: [], kind: 'video', operationId: 'video-optimize' }).runLabel(1), 'Compress 1 video');
+  assert.doesNotMatch(loadTaskCopy({ files: ['video'], kind: 'video', operationId: 'video-optimize' }).runLabel(1), /\/|·/, 'operation names with a slash or dot never reach the button');
+});
+
+test('result formats read as names, and M4V is called MP4 only when no real MP4 is offered', () => {
+  const { formatLabel } = loadTaskCopy();
+  assert.equal(formatLabel('m4v', ['m4v', 'mov']), 'MP4 (.m4v)');
+  assert.equal(formatLabel('m4v', ['m4v', 'mov', 'mp4']), 'M4V', 'two different "MP4" entries would be confusing');
+  assert.equal(formatLabel('mp4', ['m4v', 'mp4']), 'MP4');
+  assert.equal(formatLabel('jpeg', ['jpeg']), 'JPEG');
+  assert.equal(formatLabel('x265', ['x265']), 'HEVC (x265)');
+  assert.equal(formatLabel('unknownformat', []), 'UNKNOWNFORMAT');
+});
+
+test('Result format is an ordinary field in the settings grid, labelled like its neighbours', () => {
+  assert.match(html, /<label id="media-toolkit-format-bar" class="form-control hidden w-full gap-1"><span class="label-text text-xs font-semibold">Result format<\/span><select id="media-toolkit-result-format"/);
+  assert.match(html, /<div id="media-toolkit-settings-fields" class="contents"><\/div>/, 'its fields share one grid with the format');
+  assert.doesNotMatch(client, /bar\.classList\.add\('flex'\)/);
+});
+
+test('Smaller, Balanced and Higher is a segmented choice backed by one hidden value', () => {
+  const settings = client.slice(client.indexOf('function renderSettings()'), client.indexOf('function syncSettingsFromForm()'));
+  assert.match(settings, /const segmented = key === 'quality' && typeof raw === 'string'/);
+  assert.match(settings, /input\.type = 'hidden'/);
+  assert.match(settings, /input\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/);
+  assert.match(settings, /const label = document\.createElement\(segmented \? 'div' : 'label'\)/, 'a label would click its first option');
+});
+
+test('the drop zone and the YouTube / X link message state what OfficeKit can and cannot do', () => {
+  assert.match(html, /Drop images, videos, PDFs or audio/);
+  assert.match(html, /Up to 30 files\. Types can be mixed\. Originals are never changed\./);
+  assert.match(html, /Pages such as YouTube or X are not media files/);
+  assert.match(html, /<button id="media-toolkit-preview-url" type="button" class="btn btn-outline join-item">Check link<\/button>/);
+  const engine = fs.readFileSync('officekit/engines/engine_media_import.py', 'utf8');
+  assert.match(engine, /STREAMING_PAGE_SITES = \{"youtube\.com": "YouTube", "youtu\.be": "YouTube", "x\.com": "X", "twitter\.com": "X"\}/);
+  assert.match(engine, /This is a \{site\} page, not a video file\. OfficeKit can't download from YouTube or X\./);
 });
 
 test('Media Toolkit UI contains all desktop transform operation IDs', () => {
@@ -193,7 +296,7 @@ test('Media Toolkit labels non-operation workflows that are not implemented yet'
 
 test('Media Toolkit drag and drop imports only native opaque file grants', () => {
   assert.match(html, /id="media-toolkit-drop-target"/);
-  assert.match(html, /Drop up to 30 files here/);
+  assert.match(html, /Up to 30 files\./);
   assert.match(client, /media_toolkit_drop_set_enabled/);
   assert.match(client, /data-zone-id/);
   assert.match(client, /handlePresetZoneDrop/);
