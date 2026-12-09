@@ -1,6 +1,7 @@
 # Version history
 
 | 2026-12-09 | docs/ui-research/2026-12-09-help-check-for-updates-and-tool-count.md | 1.0.0 → 1.1.0 | Review round 1: record the owner's approval words; the update check shows only while the licence is active. |
+| 2026-12-09 | DESIGN_SYSTEM.md | 1.9.43 → 1.9.44 | Review round 2 (UX-6): the downloading view names the menu entries, not the removed button. |
 | 2026-12-09 | DESIGN_SYSTEM.md | 1.9.42 → 1.9.43 | Review round 1 (UX-1): the update dialog's entry point is the ? menu, not the removed header button; the All count is the real catalogue size. |
 | 2026-12-09 | docs/ui-research/2026-12-09-help-check-for-updates-and-tool-count.md | initial → 1.0.0 | Record the approved Check for updates… item in the ? menu and the tool counts that include search-only options (owner chose variant B). |
 | 2026-12-08 | .claude/se-rules/conventions.md | 1.0.0 → 1.0.1 | Repo rule: a pull request changes no more than 50 files; larger work is split. |
