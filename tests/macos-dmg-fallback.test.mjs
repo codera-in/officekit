@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createMacDmgFallback, shouldCreateMacDmgFallback } from '../scripts/macos-dmg-fallback.mjs';
+import { buildTargetFromArgs, bundleRootForTarget, installerArchitecture } from '../scripts/build-desktop.mjs';
 
 test('DMG fallback is limited to a fresh signed Mac app after a requested DMG build failed', () => {
   const common = {
@@ -157,3 +158,13 @@ for (const failure of ['permission', 'conversion', 'checksum']) {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 }
+
+test('the build reads --target and names the Intel installer x64 like every other script does', () => {
+  assert.equal(buildTargetFromArgs(['--target', 'x86_64-apple-darwin', '--config', 'x.json']), 'x86_64-apple-darwin');
+  assert.equal(buildTargetFromArgs(['--target=x86_64-apple-darwin']), 'x86_64-apple-darwin');
+  assert.equal(buildTargetFromArgs(['--bundles', 'dmg']), undefined);
+  assert.equal(installerArchitecture('x86_64'), 'x64');
+  assert.equal(installerArchitecture('aarch64'), 'aarch64');
+  assert.match(bundleRootForTarget('x86_64-apple-darwin'), /src-tauri\/target\/x86_64-apple-darwin\/release\/bundle$/);
+  assert.match(bundleRootForTarget(undefined), /src-tauri\/target\/release\/bundle$/);
+});

@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "node scripts/build-desktop.mjs",
+    "build:x64": "node scripts/build-desktop.mjs --target x86_64-apple-darwin --config src-tauri/tauri.x64.conf.json && npm run check:app-arch:x64",
+    "check:app-arch:x64": "node scripts/check-app-arch.mjs src-tauri/target/x86_64-apple-darwin/release/bundle/macos/OfficeKit.app --arch x86_64 --max-macos 15",
     "build:ui": "node scripts/build-ui-assets.mjs && node scripts/build-ui.mjs",
     "icons:build": "node scripts/build-app-icons.mjs",
     "build:sidecar": "node scripts/build-backend-sidecar.mjs",

@@ -14,6 +14,19 @@ pipeline; you do not need it to build, run or change the app.
 | Python | 3.14 | The local API, engines and sidecar. |
 | Rust | stable | The Tauri shell. Install with [rustup](https://rustup.rs). |
 
+## Building the Intel app
+
+The Intel app (`OfficeKit_<version>_x64.dmg`, macOS 15 or later) is built on an Apple silicon Mac, with the Python sidecar run under Rosetta. The Apple silicon build does not change. You need, on top of the table above:
+
+1. Rosetta (`softwareupdate --install-rosetta`) and the Rust target: `rustup target add x86_64-apple-darwin`. Build folders are separate (`src-tauri/target/x86_64-apple-darwin/`), but `build/` and `src-tauri/binaries/` are shared, so run one architecture's build at a time.
+2. An x86_64 Python 3.14 (the python.org installer is universal) and a virtual environment made with it: `arch -x86_64 python3.14 -m venv .venv-x64`. The sidecar build stops with this advice if the Python is not x86_64.
+3. Build `cryptography` first. It has no Intel wheel for Python 3.14, so it is built from source against a static x86_64 OpenSSL. Download one pinned OpenSSL release (3.5 LTS) source tarball, check it against the SHA-256 on openssl.org, and build it for `darwin64-x86_64-cc` with `no-shared` under `arch -x86_64`. Then: `OPENSSL_STATIC=1 OPENSSL_DIR=<its prefix> arch -x86_64 .venv-x64/bin/pip install --no-binary cryptography cryptography==50.0.2`. Record the OpenSSL version and checksum in the release notes for that build.
+4. Install the rest into the same environment, with `PYTHON=.venv-x64/bin/python`: `arch -x86_64 .venv-x64/bin/pip install -r requirements.txt -r requirements-build.txt` (the `cryptography` pin is already met; the Intel markers pick `pikepdf` 10.13.0 and leave out `onnxruntime` and `rawpy`).
+5. Build: `npm run build:x64`. It ends by running `npm run check:app-arch:x64`, which fails unless every executable is x86_64, needs macOS 15 or earlier and loads no Homebrew library. The notarize `stage` step runs the same check before anything goes to Apple.
+6. Notarize with `--target x86_64-apple-darwin` on every `scripts/macos-notarize.mjs` step; the Intel build has its own state folder (`<tag>-x64`) so it cannot touch the Apple silicon release.
+
+Speech (Dictation, Meeting Notes, Speech Coach) is not built for Intel; the shell refuses those commands there. What is left out and why is in [docs/FEATURE-LIST.md](docs/FEATURE-LIST.md).
+
 ## Get set up
 
 ```bash

@@ -38,6 +38,9 @@ test('the README lists the same features and the same macOS versions', () => {
   assert.match(line, /macOS 15 or later/);
 });
 
-test('the overview knows the Intel minimum macOS', () => {
+test('the Intel minimum macOS is the same in the bundle config and the overview', () => {
+  const config = JSON.parse(read('src-tauri/tauri.x64.conf.json'));
+  assert.equal(config.bundle.macOS.minimumSystemVersion, '15.0');
   assert.match(read('assets/officekit-system-overview.js'), /INTEL_MIN_MACOS = 15;/);
+  assert.match(read('package.json'), /--max-macos 15/);
 });
