@@ -361,8 +361,13 @@ class PiiRedactionEngine:
     @staticmethod
     def _run_ocr(image):
         try:
-            from officekit.engines.engine_rapidocr import recognize_observations
-            return recognize_observations(image)
+            from officekit.engines import engine_macos_ocr, engine_rapidocr
+            from officekit.engines.engine_ocr import ImageTextRecognitionUnavailable
+            try:
+                return engine_rapidocr.recognize_observations(image)
+            except ImageTextRecognitionUnavailable:
+                # Intel Macs ship without RapidOCR: Apple Vision supplies the same pixel boxes.
+                return engine_macos_ocr.recognize_observations(image)
         except Exception as error:
             if isinstance(error, PiiRedactionError):
                 raise

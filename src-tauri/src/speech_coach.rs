@@ -1149,6 +1149,10 @@ pub fn speech_coach_set_enabled(
     runtime: State<'_, CoachRuntime>,
     enabled: bool,
 ) -> Result<CoachStatus, String> {
+    // Never saved as on where speech cannot run (Intel); switching it off stays allowed.
+    if enabled {
+        crate::platform_features::require_speech()?;
+    }
     set_enabled_with_prepare(&runtime, enabled, || {
         coach_capture_possible()?;
         #[cfg(target_os = "macos")]
@@ -1219,6 +1223,9 @@ pub fn speech_coach_set_listen_in(
     runtime: &CoachRuntime,
     active: bool,
 ) -> Result<CoachStatus, String> {
+    if active {
+        crate::platform_features::require_speech()?;
+    }
     let mut state = runtime
         .0
         .lock()
@@ -2281,7 +2288,13 @@ mod tests {
         runtime.0.lock().unwrap().listen_in = false;
         assert!(set_meeting_coach(&runtime, true));
         let error = speech_coach_set_listen_in(&runtime, true).expect_err("refused");
-        assert!(error.contains("meeting recording"), "{error}");
+        // On Intel the platform refusal comes first; the meeting exclusion is the Apple silicon path.
+        let expected = if cfg!(target_arch = "aarch64") {
+            "meeting recording"
+        } else {
+            "Apple silicon"
+        };
+        assert!(error.contains(expected), "{error}");
         assert!(!listen_in_active(&runtime));
         assert!(meeting_coach_active(&runtime), "the meeting keeps coaching");
     }

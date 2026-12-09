@@ -87,7 +87,26 @@ pub fn is_allowed_https_url(url: &str) -> bool {
     ALLOWED_HOSTS.contains(&authority)
 }
 
+/// An Intel Mac can only run the Intel app, so it refuses a link that names the Apple Silicon one.
+fn link_fits_processor(architecture: &str, url: &str) -> bool {
+    if architecture != "x86_64" {
+        return true;
+    }
+    let lower = url.to_ascii_lowercase();
+    !lower.contains("aarch64") && !lower.contains("arm64")
+}
+
 pub fn validate_request(
+    version: &str,
+    url: &str,
+    sha256: &str,
+    size: u64,
+) -> Result<UpdateRequest, UpdateError> {
+    validate_request_for(std::env::consts::ARCH, version, url, sha256, size)
+}
+
+pub fn validate_request_for(
+    architecture: &str,
     version: &str,
     url: &str,
     sha256: &str,
@@ -101,6 +120,11 @@ pub fn validate_request(
     if !is_allowed_https_url(url) {
         return Err(UpdateError::InvalidRequest(
             "The update link is not allowed.",
+        ));
+    }
+    if !link_fits_processor(architecture, url) {
+        return Err(UpdateError::InvalidRequest(
+            "The update link is not for this Mac.",
         ));
     }
     if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -119,8 +143,18 @@ pub fn validate_request(
     })
 }
 
+/// The saved installer's name: `…_aarch64.dmg` for Apple Silicon, `…_x64.dmg` for Intel.
+pub fn installer_file_name_for(version: &str, architecture: &str) -> String {
+    let suffix = if architecture == "x86_64" {
+        "x64"
+    } else {
+        "aarch64"
+    };
+    format!("OfficeKit_{version}_{suffix}.dmg")
+}
+
 pub fn installer_file_name(version: &str) -> String {
-    format!("OfficeKit_{version}_aarch64.dmg")
+    installer_file_name_for(version, std::env::consts::ARCH)
 }
 
 /// Resolve a `Location` header against the current URL. Only absolute https URLs and root-relative paths
@@ -429,6 +463,55 @@ mod tests {
             text.push_str(&format!("{byte:02x}"));
         }
         text
+    }
+
+    #[test]
+    fn the_installer_is_named_for_the_processor_it_is_for() {
+        assert_eq!(
+            installer_file_name_for("1.0.124", "aarch64"),
+            "OfficeKit_1.0.124_aarch64.dmg"
+        );
+        assert_eq!(
+            installer_file_name_for("1.0.124", "x86_64"),
+            "OfficeKit_1.0.124_x64.dmg"
+        );
+        assert_eq!(
+            installer_file_name("1.0.124"),
+            installer_file_name_for("1.0.124", std::env::consts::ARCH)
+        );
+    }
+
+    #[test]
+    fn an_intel_mac_refuses_a_link_that_names_the_apple_silicon_installer() {
+        let intel = |url: &str| validate_request_for("x86_64", "1.0.124", url, GOOD_SHA, 10);
+        for url in [
+            "https://officekit.app/download/OfficeKit_1.0.124_aarch64.dmg",
+            "https://officekit.app/download/OfficeKit_1.0.124_arm64.dmg",
+            "https://officekit.app/download/OfficeKit_1.0.124_AARCH64.dmg",
+            "https://officekit.app/get?file=OfficeKit_1.0.124_aarch64.dmg",
+        ] {
+            assert!(
+                matches!(intel(url), Err(UpdateError::InvalidRequest(message)) if message == "The update link is not for this Mac."),
+                "{url}"
+            );
+        }
+        assert!(intel("https://officekit.app/download/OfficeKit_1.0.124_x64.dmg").is_ok());
+        assert!(intel(GOOD_URL).is_ok());
+    }
+
+    #[test]
+    fn an_apple_silicon_mac_keeps_accepting_its_own_links() {
+        let apple = |url: &str| validate_request_for("aarch64", "1.0.124", url, GOOD_SHA, 10);
+        assert!(apple("https://officekit.app/download/OfficeKit_1.0.124_aarch64.dmg").is_ok());
+        assert!(apple(GOOD_URL).is_ok());
+    }
+
+    #[test]
+    fn the_intel_link_check_comes_after_the_host_and_scheme_checks() {
+        assert!(matches!(
+            validate_request_for("x86_64", "1.0.124", "https://evil.example/x64.dmg", GOOD_SHA, 10),
+            Err(UpdateError::InvalidRequest(message)) if message == "The update link is not allowed."
+        ));
     }
 
     #[test]

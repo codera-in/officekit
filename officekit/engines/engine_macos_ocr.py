@@ -235,13 +235,13 @@ def parse_vision_output(raw_output: bytes, max_observations: int = MAX_OCR_OBSER
     return "\n".join(output_lines)
 
 
-def recognize_image(
+def _run_helper(
     image,
     helper_path: str | Path | None = None,
     runner=None,
     helper_lookup=find_vision_helper,
     timeout_seconds: float = OCR_TIMEOUT_SECONDS,
-) -> str:
+) -> bytes:
     """Send only encoded image bytes to the helper; never use paths or a shell."""
     helper = Path(helper_path) if helper_path is not None else helper_lookup()
     if helper is None:
@@ -272,7 +272,61 @@ def recognize_image(
     if getattr(result, "returncode", None) != 0:
         raise VisionOcrError()
     stdout = getattr(result, "stdout", None)
-    return parse_vision_output(stdout)
+    return stdout
+
+
+def recognize_image(image, helper_path=None, runner=None, helper_lookup=find_vision_helper, timeout_seconds: float = OCR_TIMEOUT_SECONDS) -> str:
+    """Recognize text and return it as ordered lines."""
+    return parse_vision_output(_run_helper(image, helper_path, runner, helper_lookup, timeout_seconds))
+
+
+# Vision boxes are tight; masking adds this share of the box height on every side so no glyph edge survives.
+OBSERVATION_PADDING = 0.15
+
+
+def parse_vision_observations(raw_output: bytes, width: int, height: int) -> list[dict]:
+    """Word boxes in image pixels (top-left origin), the shape RapidOCR returns, for irreversible masking."""
+    if (
+        not isinstance(raw_output, bytes)
+        or len(raw_output) > MAX_OCR_TEXT_BYTES
+        or isinstance(width, bool) or isinstance(height, bool)
+        or not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0
+    ):
+        raise VisionOcrError()
+    try:
+        decoded = json.loads(raw_output.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise VisionOcrError() from error
+    observations = []
+    for row in _decode_observations(decoded):
+        pad = row["height"] * OBSERVATION_PADDING
+        left = max(0.0, row["x"] - pad * height / width)
+        right = min(1.0, row["x"] + row["width"] + pad * height / width)
+        bottom = max(0.0, row["y"] - pad)
+        top = min(1.0, row["y"] + row["height"] + pad)
+        text = " ".join(row["text"].split())
+        box_width = (right - left) * width
+        for match in re.finditer(r"\S+", text):
+            if len(observations) >= MAX_OCR_OBSERVATIONS:
+                raise VisionOcrError()
+            start_ratio = match.start() / len(text)
+            end_ratio = match.end() / len(text)
+            observations.append({
+                "text": match.group(),
+                "x": left * width + box_width * start_ratio,
+                # Vision's origin is the bottom-left corner; the page works from the top-left.
+                "center_y": (1.0 - (bottom + top) / 2) * height,
+                "width": box_width * (end_ratio - start_ratio),
+                "height": (top - bottom) * height,
+            })
+    return observations
+
+
+def recognize_observations(image, timeout_seconds: float = OCR_TIMEOUT_SECONDS, **helper_options) -> list[dict]:
+    """Recognize words with Apple Vision and keep pixel boxes (used where RapidOCR is not shipped)."""
+    width, height = image.size
+    raw = _run_helper(image, timeout_seconds=min(timeout_seconds, OCR_TIMEOUT_SECONDS), **helper_options)
+    return parse_vision_observations(raw, width, height)
 
 
 def is_available() -> bool:

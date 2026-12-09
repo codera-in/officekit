@@ -2,6 +2,7 @@
 
 import json
 import threading
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -848,9 +849,11 @@ def test_status_and_release_bodies_keep_their_exact_field_order(client, locked):
     assert client.get("/api/license/status").text == (
         '{"activated":false,"edition":null,"features":[],"valid_until_epoch":null}'
     )
-    assert client.get("/api/release").text == (
-        f'{{"profile":"development","tool_ids":[],"version":"{api.app.version}","edition":null}}'
-    )
+    with patch.object(api, "PLATFORM_FEATURES", ()):
+        assert client.get("/api/release").text == (
+            f'{{"profile":"development","tool_ids":[],"version":"{api.app.version}","edition":null,'
+            '"unavailable_features":[]}'
+        )
 
 
 def _openapi_operation(path, method):
@@ -865,9 +868,12 @@ def _resolve(schema):
 
 def test_openapi_describes_the_release_response():
     schema = _resolve(_openapi_operation("/api/release", "get")["responses"]["200"]["content"]["application/json"]["schema"])
-    assert list(schema["properties"]) == ["profile", "tool_ids", "version", "edition"]
-    assert schema["required"] == ["profile", "tool_ids", "version", "edition"]
+    fields = ["profile", "tool_ids", "version", "edition", "unavailable_features"]
+    assert list(schema["properties"]) == fields
+    assert schema["required"] == fields
     assert {"type": "null"} in schema["properties"]["edition"]["anyOf"]
+    feature = _resolve(schema["properties"]["unavailable_features"]["items"])
+    assert list(feature["properties"]) == ["id", "label", "tool_ids"]
 
 
 def test_openapi_describes_the_license_status_response():

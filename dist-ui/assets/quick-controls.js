@@ -76,6 +76,9 @@
 
   function render() {
     if (!snapshot) return;
+    // An Intel Mac has no speech: the whole Speech group (including Meeting Recorder) is left out.
+    const speechGroup = document.querySelector('[aria-labelledby="quick-speech-heading"]');
+    if (speechGroup) speechGroup.hidden = snapshot.speechAvailable === false;
     for (const row of controls) {
       const key = row.dataset.tool;
       // A desktop Mac has no battery, so its switch is not offered.

@@ -883,6 +883,10 @@ pub fn launcher_panel(
         let Some(id) = tool["id"].as_str().filter(|id| valid_id(id)) else {
             continue;
         };
+        // A tool this Mac's processor cannot run (Intel: speech) is not offered at all.
+        if tool["unavailable"].as_bool() == Some(true) {
+            continue;
+        }
         let name = tool["name"].as_str().unwrap_or("");
         if name.is_empty() {
             continue;
@@ -2832,6 +2836,33 @@ mod tests {
             history_is_on(&json!({})),
             "a fresh store captures by default"
         );
+    }
+
+    #[test]
+    fn launcher_leaves_out_tools_the_backend_marks_unavailable() {
+        let filters = crate::global_desktop::default_launcher_filters();
+        let sources = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &[],
+            options: LauncherOptions::default(),
+        };
+        let tools = json!({"tools": [
+            {"id": "speech_coach", "name": "Speech Coach", "category": "On-device AI", "desc": "x", "unavailable": true},
+            {"id": "pdf_merge", "name": "Merge PDF", "category": "PDF", "desc": "x", "unavailable": false},
+            {"id": "pdf_split", "name": "Split PDF", "category": "PDF", "desc": "x"}
+        ]});
+        let (panel, entries) = launcher_panel(&tools, &Value::Null, &sources);
+        let ids: Vec<&str> = panel["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["id"].as_str())
+            .collect();
+        assert!(!ids.contains(&"tool-speech_coach"));
+        assert!(!entries.contains_key("tool-speech_coach"));
+        assert!(ids.contains(&"tool-pdf_merge") && ids.contains(&"tool-pdf_split"));
     }
 
     #[test]

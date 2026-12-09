@@ -9,6 +9,8 @@ The next product direction is documented in the [complete product plan](docs/PRO
 
 ---
 
+**Supported Macs:** Apple silicon (macOS 14 or later) and Intel (macOS 15 or later, separate download). Six features need Apple silicon and are turned off on Intel Macs: Dictation, Meeting Notes, Speech Coach, the Parakeet and Qwen3 speech models, power and temperature readings, and RapidOCR (Apple Vision is used instead). See [docs/FEATURE-LIST.md](docs/FEATURE-LIST.md).
+
 ## 🌟 Highlights & Capabilities
 
 Development builds include **Meeting Countdown**: opt into selected calendars from macOS Calendar to show the animated companion and a countdown during the 30 minutes before a meeting. Calendar data stays on the Mac. See the [tool guide](docs/TOOL-GUIDE.md) for setup and [testing notes](docs/TESTING.md) for native acceptance limits; the feature is excluded from private beta.

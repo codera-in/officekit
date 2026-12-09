@@ -93,7 +93,7 @@ def test_update_check_compares_manifest_version_and_uses_release_metadata(monkey
     monkeypatch.setenv("OFFICEKIT_RELEASE_MANIFEST_URL", "https://officekit.app/releases/latest.json")
     response = io.BytesIO(json.dumps(manifest).encode("utf-8"))
     with patch("officekit.engines.engine_comms.urlopen", return_value=response) as open_manifest:
-        result = CommsEngine.check_for_updates()
+        result = CommsEngine.check_for_updates(machine="arm64")
 
     assert result == {
         "status": "update_available",
@@ -142,7 +142,7 @@ def test_update_check_passes_on_the_installer_checksum_and_size_only_when_both_a
     for extra, (sha, size) in cases:
         body = json.dumps({**base, **extra}).encode("utf-8")
         with patch("officekit.engines.engine_comms.urlopen", return_value=io.BytesIO(body)):
-            result = CommsEngine.check_for_updates()
+            result = CommsEngine.check_for_updates(machine="arm64")
         assert result["status"] == "update_available", extra
         assert (result["download_sha256"], result["download_size"]) == (sha, size), extra
 
@@ -205,7 +205,7 @@ def test_update_check_only_calls_equal_version_current_and_rejects_a_stale_manif
             "officekit.engines.engine_comms.urlopen",
             return_value=io.BytesIO(json.dumps(manifest).encode("utf-8")),
         ) as open_manifest:
-            result = CommsEngine.check_for_updates()
+            result = CommsEngine.check_for_updates(machine="arm64")
         assert result["status"] == ("up_to_date" if latest_version == "1.2.0" else "unavailable")
         assert result["update_available"] is False
         assert result["latest_version"] == (latest_version if latest_version == "1.2.0" else None)

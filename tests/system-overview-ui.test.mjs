@@ -92,7 +92,61 @@ test('suggestion rules: disk over 90% links to Storage, an app over a quarter of
   assert.deepEqual(plain(older.map(item => [item.id, item.tone])), [['dictation', 'warn'], ['compatibility', 'ok']]);
   const intel = model.buildSuggestions({ info: { ...info, os_version: '13.6', architecture: 'x86_64' }, metrics: {} });
   assert.equal(intel.find(item => item.id === 'compatibility').tone, 'warn');
-  assert.match(intel.find(item => item.id === 'compatibility').detail, /macOS 14 or later on Apple silicon/);
+  assert.match(intel.find(item => item.id === 'compatibility').detail, /macOS 15 or later on an Intel Mac/);
+  assert.equal(intel.find(item => item.id === 'dictation'), undefined, 'the Apple silicon dictation line never shows on Intel');
+  const unknown = model.buildSuggestions({ info: { ...info, os_version: '15.5', architecture: 'riscv' }, metrics: {} });
+  assert.match(unknown.find(item => item.id === 'compatibility').detail, /macOS 14 or later on Apple silicon/);
+});
+
+// Intel Mac support (approved 2026-12-09, docs/ui-research/2026-12-09-approved-intel-mac-support.md).
+const intelInfo = { ...info, os_version: '15.5', architecture: 'x86_64' };
+const maskedFeatures = [
+  'Dictation', 'Meeting Notes', 'Speech Coach', 'Parakeet and Qwen3 speech models',
+  'Power and temperature readings', 'RapidOCR text recognition (Apple Vision is used instead)',
+].map((label, index) => ({ id: `feature_${index}`, label, tool_ids: [] }));
+
+test('a supported Intel Mac is shown as supported, with the features that need Apple silicon listed', () => {
+  const model = loadModel();
+  const items = plain(model.buildSuggestions({ info: intelInfo, metrics: {}, unavailable: maskedFeatures }));
+  assert.deepEqual(items.map(item => [item.id, item.tone]), [['compatibility', 'ok'], ['unavailable-features', 'note']]);
+  assert.equal(items[0].title, 'OfficeKit runs on this Mac');
+  assert.equal(items[0].detail, 'macOS 15.5 · Intel');
+  assert.equal(items[1].title, '6 features need Apple silicon');
+  assert.deepEqual(items[1].list, maskedFeatures.map(feature => feature.label));
+  assert.equal(items[1].detail, 'Everything else works on this Mac.');
+});
+
+test('the Intel feature card counts one feature in the singular and is left out when nothing is masked', () => {
+  const model = loadModel();
+  const one = plain(model.buildSuggestions({ info: intelInfo, metrics: {}, unavailable: maskedFeatures.slice(0, 1) }));
+  assert.equal(one.find(item => item.id === 'unavailable-features').title, '1 feature needs Apple silicon');
+  const none = plain(model.buildSuggestions({ info: intelInfo, metrics: {}, unavailable: [] }));
+  assert.deepEqual(none.map(item => item.id), ['compatibility']);
+  const missing = plain(model.buildSuggestions({ info: intelInfo, metrics: {} }));
+  assert.deepEqual(missing.map(item => item.id), ['compatibility']);
+});
+
+test('an Intel Mac below macOS 15 is warned, and still told what needs Apple silicon', () => {
+  const model = loadModel();
+  const items = plain(model.buildSuggestions({ info: { ...intelInfo, os_version: '14.6' }, metrics: {}, unavailable: maskedFeatures }));
+  assert.deepEqual(items.map(item => [item.id, item.tone]), [['compatibility', 'warn'], ['unavailable-features', 'note']]);
+  assert.equal(items[0].title, "This Mac is below OfficeKit's requirements");
+  assert.equal(items[0].detail, 'OfficeKit needs macOS 15 or later on an Intel Mac.');
+});
+
+test('Apple silicon never shows the Intel feature card, even when a list is passed', () => {
+  const model = loadModel();
+  const items = plain(model.buildSuggestions({ info, metrics: {}, unavailable: maskedFeatures }));
+  assert.equal(items.find(item => item.id === 'unavailable-features'), undefined);
+});
+
+test('the overview loads the release list and renders a feature list under its card', () => {
+  assert.match(source, /getJson\('\/api\/release'\)/);
+  assert.match(source, /item\.list/);
+  assert.match(source, /unavailable: state\.release\?\.unavailable_features/);
+  const css = fs.readFileSync(path.join(root, 'assets/officekit-system-overview.css'), 'utf8');
+  assert.match(css, /\.ok-sysov-rec\[data-tone="note"\]/);
+  assert.match(css, /\.ok-sysov-rec-list/);
 });
 
 test('This Mac lists model, chip, memory, storage, macOS and uptime, and nothing that identifies the owner', () => {

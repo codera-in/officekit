@@ -1,5 +1,22 @@
 # Version history
 
+| 2026-12-09 | docs/hld/intel-mac-support.md | 1.0.3 → 1.0.4 | FluidAudio not built for Intel; a stub stands in. |
+| 2026-12-09 | docs/lld/intel-mac-support.md | 1.0.1 → 1.0.2 | Same. |
+| 2026-12-09 | API-CONTRACT.md | 1.113.1 → 1.113.2 | Tool search response model; Intel section marked built. |
+| 2026-12-09 | docs/hld/intel-mac-support.md | 1.0.2 → 1.0.3 | Cross-compile spike result recorded. |
+| 2026-12-09 | API-CONTRACT.md | 1.113.0 → 1.113.1 | Intel updater rule as built: refuse a link naming the Apple Silicon installer. |
+| 2026-12-09 | docs/hld/intel-mac-support.md | 1.0.1 → 1.0.2 | Same updater rule. |
+| 2026-12-09 | docs/lld/intel-mac-support.md | 1.0.0 → 1.0.1 | Same updater rule. |
+| 2026-12-09 | docs/FEATURE-LIST.md | unversioned | New "Which Macs run what" section: the six features turned off on Intel. |
+| 2026-12-09 | README.md | unversioned | Supported Macs line. |
+| 2026-12-09 | docs/lld/intel-mac-support.md | new → 1.0.0 | Intel Mac file map, build order and test plan. |
+| 2026-12-09 | docs/hld/intel-mac-support.md | 1.0.0 → 1.0.1 | Owner agreed; Intel minimum macOS 15. |
+| 2026-12-09 | docs/hld/intel-mac-support.md | new → 1.0.0 | Intel Mac design: x86_64 installer, masked-feature table, OCR fallback, updater. |
+| 2026-12-09 | API-CONTRACT.md | 1.112.5 → 1.113.0 | Planned Intel Mac fields on release, tool search and update manifest. |
+| 2026-12-09 | docs/PRD.md | 1.0.51 → 1.0.52 | Intel: speech left out, IM-6 withdrawn. |
+| 2026-12-09 | docs/ARCHITECTURE.md | 1.2.8 → 1.2.9 | Intel ADR: speech left out instead of switched. |
+| 2026-12-09 | docs/PRD.md | 1.0.50 → 1.0.51 | Intel Mac support acceptance criteria IM-1 … IM-13 (planned). |
+| 2026-12-09 | docs/ARCHITECTURE.md | 1.2.7 → 1.2.8 | Intel Mac ADR: separate x86_64 installer, one masked-feature table. |
 | 2026-12-08 | .claude/se-rules/conventions.md | 1.0.0 → 1.0.1 | Repo rule: a pull request changes no more than 50 files; larger work is split. |
 | 2026-12-08 | API-CONTRACT.md | 1.112.3 → 1.112.4 | Merge with main: `OFFICEKIT_PARENT_PID` on the shell-to-sidecar launch (main 1.110.1), kept with this branch’s contract. |
 | 2026-12-08 | docs/TESTING.md | 1.12.432 → 1.12.433 | Merge with main: dictation overlay “No sound” and sidecar exit on app close, kept with the tools batch 1 test map. |

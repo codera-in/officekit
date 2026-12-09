@@ -15,6 +15,8 @@
   // Suggestion thresholds (spec item 12): disk over 90% full; one app over a quarter of memory.
   const DISK_FULL_PERCENT = 90;
   const APP_MEMORY_SHARE = 0.25;
+  // An Intel Mac needs macOS 15: the PDF library has no earlier Intel build (owner decision, 2026-12-09).
+  const INTEL_MIN_MACOS = 15;
   const SORTS = ['cpu', 'memory', 'energy'];
   const PRESSURE = { normal: ['Normal', 'ok'], warning: ['Warning', 'warn'], critical: ['Critical', 'bad'] };
 
@@ -152,7 +154,7 @@
    * "For this Mac": local rules only. Each has a plain sentence and, where possible, one fix-it link.
    * Things to look at come first; passing checks are listed last with a tick.
    */
-  function buildSuggestions({ info, metrics, topMemoryApp } = {}) {
+  function buildSuggestions({ info, metrics, topMemoryApp, unavailable } = {}) {
     const items = [];
     const disk = diskUsage(metrics);
     if (disk) {
@@ -169,7 +171,16 @@
         items.push({ tone: 'ok', id: 'app-memory', title: 'No app is using more than a quarter of memory', detail: `Largest: ${topMemoryApp.name}, ${formatMemory(topMemoryApp.memory_bytes)}` });
       }
     }
-    if (info) {
+    if (info && /^x86_64$/i.test(info.architecture || '')) {
+      // Intel Macs (approved 2026-12-09): supported from macOS 15, with what needs Apple silicon listed once.
+      items.push(macosMajor(info) >= INTEL_MIN_MACOS
+        ? { tone: 'ok', id: 'compatibility', title: 'OfficeKit runs on this Mac', detail: `macOS ${info.os_version} · Intel` }
+        : { tone: 'warn', id: 'compatibility', title: "This Mac is below OfficeKit's requirements", detail: `OfficeKit needs macOS ${INTEL_MIN_MACOS} or later on an Intel Mac.` });
+      const labels = Array.isArray(unavailable) ? unavailable.map(feature => feature?.label).filter(label => typeof label === 'string' && label) : [];
+      if (labels.length) {
+        items.push({ tone: 'note', id: 'unavailable-features', title: `${labels.length} ${labels.length === 1 ? 'feature needs' : 'features need'} Apple silicon`, list: labels, detail: 'Everything else works on this Mac.' });
+      }
+    } else if (info) {
       const major = macosMajor(info);
       const appleSilicon = /^arm64$/i.test(info.architecture || '');
       const chip = metrics?.cpu_topology?.model || (appleSilicon ? 'This Mac' : null);
@@ -292,10 +303,15 @@
       const row = make('div', 'ok-sysov-rec');
       row.dataset.suggestion = item.id;
       row.dataset.tone = item.tone;
-      const icon = make('span', 'ok-sysov-rec-icon', item.tone === 'warn' ? '!' : '✓');
+      const icon = make('span', 'ok-sysov-rec-icon', item.tone === 'warn' ? '!' : item.tone === 'note' ? 'i' : '✓');
       icon.setAttribute('aria-hidden', 'true');
       const body = make('div');
       body.append(make('b', '', item.title));
+      if (Array.isArray(item.list)) {
+        const list = make('ul', 'ok-sysov-rec-list');
+        item.list.forEach(label => list.append(make('li', '', label)));
+        body.append(list);
+      }
       const detail = make('small', '', item.detail);
       if (item.link) {
         const link = make('button', 'ok-text-link link', item.link.label);
@@ -357,6 +373,10 @@
     if (!state.info) {
       try { state.info = await getJson('/api/system/info'); } catch { state.info = null; }
     }
+    if (!state.release) {
+      // The features this Mac cannot run; the list is empty on Apple silicon. A failed read shows no card.
+      try { state.release = await getJson('/api/release'); } catch { state.release = null; }
+    }
     if (!state.resources) {
       try { state.resources = await getJson('/api/system/resources'); } catch { state.resources = null; }
       const about = el('system-about');
@@ -386,7 +406,7 @@
       const apps = Array.isArray(list?.applications) ? list.applications : [];
       if (list) { state.apps = apps; renderApps(apps); }
       const topMemoryApp = (state.sort === 'memory' ? apps : memoryList?.applications || [])[0] || null;
-      renderSuggestions(buildSuggestions({ info: state.info, metrics, topMemoryApp }));
+      renderSuggestions(buildSuggestions({ info: state.info, metrics, topMemoryApp, unavailable: state.release?.unavailable_features }));
       el('tab-system').dataset.loaded = 'true';
       el('system-copy-summary').disabled = false;
       const status = el('system-status');

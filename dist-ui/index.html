@@ -15230,7 +15230,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             ergonomics_posture: { tab: 'settings', settingsCategory: 'ergonomics', settingsRow: '#ergonomics-row-posture' }
         });
         // Catalogue entries marked `search_only` are found by search but not listed when browsing (UI items 18 and 19).
-        const officekitBrowsableTools = tools => tools.filter(tool => !tool.search_only);
+        // Browsing also leaves out tools this Mac cannot run; a search still lists them, labelled.
+        const officekitBrowsableTools = tools => tools.filter(tool => !tool.search_only && !OfficeKitPlatformFeatures.isUnavailable(tool));
         // The category a tool is filed under, plus any other it is also shown in (the catalogue's `also_in`).
         const officekitToolCategories = tool => [String(tool.category || 'Other'), ...(Array.isArray(tool.also_in) ? tool.also_in.map(String) : [])];
 
@@ -15253,17 +15254,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 ? (tools.length ? '<div class="ok-search-group__title">Tools</div>' : '')
                 : `<div class="px-2 pb-1 pt-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">${tools.length} ${tools.length === 1 ? 'Result' : 'Results'}</div>`;
             container.innerHTML = `${groups}${toolsHeading}${tools.map(t => {
-                const available = Boolean(officekitToolDestination(t.id));
+                const needsAppleSilicon = OfficeKitPlatformFeatures.isUnavailable(t);
+                const available = Boolean(officekitToolDestination(t.id)) && !needsAppleSilicon;
                 const lock = typeof officekitToolLockView === 'function' ? officekitToolLockView(t, available) : null;
                 return `
-                <div data-tool-id="${officekitEscapeHtml(t.id)}" role="${available ? 'button' : 'listitem'}" tabindex="${available ? '0' : '-1'}" aria-disabled="${!available}"${lock?.busy ? ' aria-busy="true"' : ''} aria-label="${lock?.label ? officekitEscapeHtml(lock.label) : `${available ? 'Open ' : ''}${officekitEscapeHtml(t.name)}${available ? '' : ' — not available in this build'}`}" class="group flex min-h-12 items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 ${available ? 'cursor-pointer hover:border-slate-200 hover:bg-slate-100/80 dark:hover:border-white/10 dark:hover:bg-white/5' : 'cursor-not-allowed opacity-60'}">
+                <div data-tool-id="${officekitEscapeHtml(t.id)}" role="${available ? 'button' : 'listitem'}" tabindex="${available ? '0' : '-1'}" aria-disabled="${!available}"${lock?.busy ? ' aria-busy="true"' : ''} aria-label="${lock?.label ? officekitEscapeHtml(lock.label) : `${available ? 'Open ' : ''}${officekitEscapeHtml(t.name)}${available ? '' : needsAppleSilicon ? ` — ${OfficeKitPlatformFeatures.NOTE}` : ' — not available in this build'}`}" class="group flex min-h-12 items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 ${available ? 'cursor-pointer hover:border-slate-200 hover:bg-slate-100/80 dark:hover:border-white/10 dark:hover:bg-white/5' : 'cursor-not-allowed opacity-60'}">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs text-sky-600 dark:border-white/10 dark:bg-white/5 dark:text-sky-400">
                         <i class="fa-solid ${officekitEscapeHtml(t.icon)}" aria-hidden="true"></i>
                     </span>
                     <span class="min-w-0 flex-1">
                         <span class="flex min-w-0 items-center gap-2">
                             <span class="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">${officekitEscapeHtml(t.name)}</span>
-                            ${available ? '' : '<span class="shrink-0 rounded bg-slate-200 px-1 py-0.5 text-[9px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">Unavailable</span>'}
+                            ${available ? '' : '<span class="shrink-0 rounded bg-slate-200 px-1 py-0.5 text-[9px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">' + (needsAppleSilicon ? OfficeKitPlatformFeatures.NOTE : 'Unavailable') + '</span>'}
                             ${lock?.chip ? OFFICEKIT_LOCK_CHIP_HTML : ''}
                         </span>
                         <span class="block truncate text-[11px] text-slate-500 dark:text-slate-400">${officekitEscapeHtml(t.desc)}</span>
@@ -15507,9 +15509,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function toolCardMarkup(tool, options = {}) {
             const { hint = '', describe = false, reorder = false } = options;
             const id = officekitEscapeHtml(tool.id);
-            const available = Boolean(officekitToolDestination(tool.id));
+            // A tool this Mac cannot run shows in search with its reason and opens nothing.
+            const needsAppleSilicon = OfficeKitPlatformFeatures.isUnavailable(tool);
+            const available = Boolean(officekitToolDestination(tool.id)) && !needsAppleSilicon;
             const favorite = officekitToolsFavoriteIds().includes(tool.id);
-            const favoriteControl = `<button type="button" data-favorite-tool="${id}" aria-label="${favorite ? 'Remove from' : 'Add to'} favorites: ${officekitEscapeHtml(tool.name)}" aria-pressed="${favorite}" class="ok-tool-tile__star favorite-star ${favorite ? 'starred' : ''}"><i class="fa-solid fa-star" aria-hidden="true"></i></button>`;
+            // A tool that opens nothing cannot be starred: it would sit in Favorites and Recents unopenable.
+            const favoriteControl = needsAppleSilicon ? '' : `<button type="button" data-favorite-tool="${id}" aria-label="${favorite ? 'Remove from' : 'Add to'} favorites: ${officekitEscapeHtml(tool.name)}" aria-pressed="${favorite}" class="ok-tool-tile__star favorite-star ${favorite ? 'starred' : ''}"><i class="fa-solid fa-star" aria-hidden="true"></i></button>`;
             const categoryTones = {
                 'PDF & Documents': 'ok-tone-indigo', 'Images': 'ok-tone-purple', 'Calculators': 'ok-tone-green', 'Unit Converters': 'ok-tone-sky',
                 'File Utilities': 'ok-tone-blue', 'Storage & Cleanup': 'ok-tone-amber', 'Developer Tools': 'ok-tone-cyan',
@@ -15523,9 +15528,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const openLabel = lock?.label ? officekitEscapeHtml(lock.label) : null;
             // Mac features have no tool page: their tile opens the Settings category (2026-12-04).
             const macFeature = officekitToolDestination(tool.id)?.tab === 'settings';
-            const sub = hint || (macFeature ? 'Mac feature · opens in Settings' : (describe ? (tool.desc || '') : ''));
-            const subKind = hint ? 'hint' : (macFeature ? 'mac-feature' : 'tool');
-            const openName = available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`) : `Coming soon: ${officekitEscapeHtml(tool.name)}`;
+            const sub = needsAppleSilicon ? OfficeKitPlatformFeatures.NOTE : hint || (macFeature ? 'Mac feature · opens in Settings' : (describe ? (tool.desc || '') : ''));
+            const subKind = needsAppleSilicon || hint ? 'hint' : (macFeature ? 'mac-feature' : 'tool');
+            const openName = available ? (openLabel || `Open ${officekitEscapeHtml(tool.name)}`)
+                : needsAppleSilicon ? `${officekitEscapeHtml(tool.name)}: ${OfficeKitPlatformFeatures.NOTE}`
+                : `Coming soon: ${officekitEscapeHtml(tool.name)}`;
             return `<article${lockBusy} class="ok-tool-tile${describe ? ' ok-tool-tile--described' : ''}" data-card-tool="${id}" title="${officekitEscapeHtml(tool.desc || tool.name)}"${reorder ? ' draggable="true" data-favorite-draggable' : ''}>
               <button type="button" data-open-tool="${id}" aria-label="${openName}" ${available ? '' : 'disabled'} class="ok-tool-tile__open">
                 <span class="ok-tool-tile__icon ${tone}"><i class="fa-solid ${officekitEscapeHtml(tool.icon)}" aria-hidden="true"></i></span>
@@ -15592,7 +15599,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 container.innerHTML = '<p class="ok-tools-empty">Favorites are unavailable because local storage could not be read.</p>';
                 return;
             }
-            const items = loaded.state.favorites.map(id => tools.find(tool => tool.id === id)).filter(Boolean);
+            // A tool this Mac cannot run (e.g. Dictation on Intel) stays in the saved list but is not shown,
+            // because its tile has no star to remove it with.
+            const items = loaded.state.favorites.map(id => tools.find(tool => tool.id === id))
+                .filter(tool => tool && !OfficeKitPlatformFeatures.isUnavailable(tool));
             if (!items.length) {
                 container.innerHTML = '<p class="ok-tools-empty">Star a tool to keep it here</p>';
                 return;
@@ -17069,7 +17079,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 data.tool_ids.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(id)) ||
                 new Set(data.tool_ids).size !== data.tool_ids.length ||
                 (data.profile === 'private-beta' ? data.tool_ids.length === 0 : data.tool_ids.length !== 0)) throw new Error('Invalid OfficeKit release profile.');
-            officekitReleaseProfile = { profile: data.profile, tool_ids: [...data.tool_ids] };
+            // The features this Mac cannot run (empty on Apple silicon); a malformed list rejects the whole payload.
+            const unavailableFeatures = OfficeKitPlatformFeatures.parseFeatures(data.unavailable_features);
+            officekitReleaseProfile = {
+                profile: data.profile,
+                tool_ids: [...data.tool_ids],
+                unavailableFeatures,
+                unavailableToolIds: OfficeKitPlatformFeatures.toolIds(unavailableFeatures),
+            };
             officekitReleaseProfileState = 'ready';
             globalThis.OfficeKitFileIntake?.refresh?.();
         }
@@ -17078,6 +17095,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
         function officekitReleaseAllowsTool(id) {
             return officekitReleaseProfileState === 'ready' && officekitReleaseProfile !== null &&
+                !officekitReleaseProfile.unavailableToolIds.has(id) &&
                 (officekitReleaseProfile.profile === 'development' || officekitReleaseProfile.tool_ids.includes(id)
                     // The File inspector replaces the two released checksum and file type tools, so it ships with them.
                     || (id === 'file_inspector' && ['file_hash', 'file_type'].some(old => officekitReleaseProfile.tool_ids.includes(old)))
@@ -17089,6 +17107,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitReleaseAllowsTab(tab) {
             if (officekitReleaseProfileState !== 'ready' || officekitReleaseProfile === null) return false;
             if (tab === 'file-intake') return true;
+            // Speech is left out on Intel Macs: the dictation page never opens there.
+            if (tab === 'dictate' && officekitReleaseProfile.unavailableToolIds.has('voice_transcription')) return false;
             if (['home', 'recents', 'tools', 'favorites', 'history', 'activity', 'settings'].includes(tab)) return true;
             if (tab === 'quick-stats') return officekitReleaseAllowsTool('system_resources');
             const workspaceTools = ['batch_rename', 'dup_finder', 'storage_analyzer', 'file_split_join', 'folder_compare', 'file_hash', 'file_type'];
@@ -17652,6 +17672,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-tool-layout.js"></script>
 <link rel="stylesheet" href="./assets/officekit-system-overview.css">
 <link rel="stylesheet" href="./assets/officekit-color.css">
+<script src="./assets/officekit-platform-features.js"></script>
 <script src="./assets/officekit-system-overview.js"></script>
 <script src="./assets/officekit-color.js"></script>
 <script src="./assets/officekit-file-tools.js"></script>
