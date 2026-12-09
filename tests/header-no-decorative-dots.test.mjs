@@ -35,6 +35,10 @@ test('the ? menu holds the tour, shortcuts, report a problem, appearance, the ve
   const html = read('index.html');
   const menu = html.slice(html.indexOf('id="officekit-help-menu"'), html.indexOf('</header>'));
   assert.match(menu, /id="officekit-help-update"[^>]*hidden/, 'the update entry starts hidden');
+  // Approved 2026-12-09: a manual check shares the top slot; it starts hidden until the licence and profile are known.
+  assert.match(menu, /id="officekit-help-check-update" type="button" role="menuitem" hidden data-officekit-click="checkAppUpdates\(true\)">Check for updates…<\/button>/);
+  assert.ok(menu.indexOf('id="officekit-help-check-update"') < menu.indexOf('startAppTour()'), 'the check sits above the tour');
+  assert.doesNotMatch(html, /click the refresh button/, 'no copy points at the removed refresh button');
   assert.match(menu, /startAppTour\(\)">Take the tour/);
   assert.match(menu, /id="officekit-help-shortcuts"[^>]*>Keyboard shortcuts<kbd>⌘\/<\/kbd>/);
   assert.match(menu, /openSupportModal\(\)">Report a problem…/);

@@ -1010,6 +1010,7 @@
                 <button id="officekit-help-button" type="button" class="ok-topbar__icon" aria-label="Help and more" title="Help" aria-haspopup="menu" aria-expanded="false" aria-controls="officekit-help-menu"><i class="fa-solid fa-circle-question" aria-hidden="true"></i><span id="update-badge-dot" class="hidden ok-topbar__dot" aria-hidden="true"></span></button>
                 <div id="officekit-help-menu" role="menu" hidden class="ok-help-menu" aria-label="Help">
                     <button id="officekit-help-update" type="button" role="menuitem" hidden data-officekit-click="openUpdateFromBanner()"><span id="officekit-help-update-text">Update available</span><span class="ok-help-menu__dot" aria-hidden="true"></span></button>
+                    <button id="officekit-help-check-update" type="button" role="menuitem" hidden data-officekit-click="checkAppUpdates(true)">Check for updates…</button>
                     <button type="button" role="menuitem" data-officekit-click="startAppTour()">Take the tour</button>
                     <button type="button" role="menuitem" id="officekit-help-shortcuts">Keyboard shortcuts<kbd>⌘/</kbd></button>
                     <button type="button" role="menuitem" data-officekit-click="openSupportModal()">Report a problem…</button>
@@ -15409,9 +15410,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function officekitToolsCategoryCounts() {
+            // A chip exists only for a category with cards; search-only entries (the ergonomics reminders, UI item 18)
+            // never get one of their own. Its count includes the options a search finds there (owner, 2026-12-09).
             const counts = new Map();
-            // Search-only entries (the ergonomics reminders, UI item 18) get no chip; a search still finds them.
-            officekitBrowsableTools(allToolsCache).forEach(tool => { for (const name of officekitToolCategories(tool)) counts.set(name, (counts.get(name) || 0) + 1); });
+            officekitBrowsableTools(allToolsCache).forEach(tool => { for (const name of officekitToolCategories(tool)) counts.set(name, 0); });
+            allToolsCache.forEach(tool => { for (const name of officekitToolCategories(tool)) if (counts.has(name)) counts.set(name, counts.get(name) + 1); });
             return counts;
         }
 
@@ -15422,7 +15425,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const counts = officekitToolsCategoryCounts();
             const favorites = officekitToolsFavoriteIds().filter(id => allToolsCache.some(tool => tool.id === id));
             const chip = (value, label, count) => `<button type="button" class="ok-chip" data-tool-chip="${officekitEscapeHtml(value)}" aria-pressed="${toolGalleryCategory === value}">${officekitEscapeHtml(label)}<span class="ok-chip__count">${count}</span></button>`;
-            container.innerHTML = chip('', 'All', officekitBrowsableTools(allToolsCache).length)
+            // All, like each category chip, counts every tool and option search can find (owner, 2026-12-09).
+            container.innerHTML = chip('', 'All', allToolsCache.length)
                 + chip(OFFICEKIT_TOOLS_FAVORITES_CHIP, '★ Favorites', favorites.length)
                 + [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => chip(name, name, count)).join('');
         }
@@ -16129,13 +16133,22 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // The banner shows a found update unless the app is locked or × hid this version.
         // The ? menu's "Update to …" entry and the dot on ?: shown while an update is ready and the app is unlocked.
+        // Otherwise the same top slot offers "Check for updates…" (approved 2026-12-09); private beta has no updates.
         function officekitRenderHelpUpdate(info) {
-            const ready = Boolean(info?.update_available && info.latest_version) && officekitLicenseUnlocked();
+            const unlocked = officekitLicenseUnlocked();
+            const ready = Boolean(info?.update_available && info.latest_version) && unlocked;
             const entry = document.getElementById('officekit-help-update');
             if (entry) {
                 entry.hidden = !ready;
                 const text = document.getElementById('officekit-help-update-text');
                 if (text && ready) text.textContent = `Update to ${info.latest_version}`;
+            }
+            const check = document.getElementById('officekit-help-check-update');
+            if (check) {
+                // Licence chrome can render before the release profile below is declared; hide until it is known.
+                let beta = true;
+                try { beta = officekitReleaseProfile === null || officekitIsPrivateBeta(); } catch { /* not declared yet */ }
+                check.hidden = ready || !unlocked || beta;
             }
             document.getElementById('update-badge-dot')?.classList.toggle('hidden', !ready);
         }
@@ -16317,7 +16330,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitUpdateRender({
                     title: `Downloading OfficeKit ${status.version}`,
                     progress: { received: status.received, total: status.total },
-                    hint: 'You can keep working. Close this and the download continues; click the refresh button to see it again.',
+                    hint: 'You can keep working. Close this and the download continues; choose Check for updates… in the Help menu to see it again.',
                     actions: [{ label: 'Cancel download', action: 'cancelUpdateDownload()' }]
                 });
             } else if (status.state === 'ready') {
@@ -17072,6 +17085,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             officekitReleaseProfile = { profile: data.profile, tool_ids: [...data.tool_ids] };
             officekitReleaseProfileState = 'ready';
             globalThis.OfficeKitFileIntake?.refresh?.();
+            // The ? menu's "Check for updates…" waits for the profile (private beta has no updates).
+            if (typeof officekitRenderUpdateBanner === 'function') officekitRenderUpdateBanner();
         }
         function officekitIsPrivateBeta() {
             return officekitReleaseProfile?.profile === 'private-beta';
@@ -17142,6 +17157,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             });
             // The license renderer re-shows Buy entries on state changes, so mark them rather than only hiding them.
             officekitPurchasesReleaseHidden = true;
+            if (typeof officekitRenderUpdateBanner === 'function') officekitRenderUpdateBanner();
             officekitRenderLicenseNotice();
             document.querySelectorAll('[data-officekit-buy]').forEach(entry => {
                 entry.dataset.releaseHidden = 'true';

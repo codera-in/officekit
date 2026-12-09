@@ -582,13 +582,14 @@ test('an on switch is filled in both themes', async ({ page }) => {
 });
 
 test('every tool count on screen matches the catalogue this build offers', async ({ page }) => {
-  // Search-only entries (the ergonomics reminders, UI item 18) are not counted as catalogue tools.
-  const total = await page.evaluate(() => officekitBrowsableTools(allToolsCache).length);
+  // All counts every entry search can find, options included (owner, 2026-12-09); the heading counts the cards.
+  const { total, cards } = await page.evaluate(() => ({ total: allToolsCache.length, cards: officekitBrowsableTools(allToolsCache).length }));
+  expect(total).toBeGreaterThan(cards);
   // The old Home and sidebar counters are gone; the chip, the heading count and the search hint remain.
   await expect(page.locator('#catalog-capability-count, [data-tool-count], #all-capabilities-count')).toHaveCount(0);
-  await expect(page.locator('[data-tool-chip=""]')).toContainText(String(total));
+  await expect(page.locator('[data-tool-chip=""] .ok-chip__count')).toHaveText(String(total));
   // The heading count is for screen readers only, and the search hint names no number (approved 2026-12-05).
-  await expect(page.locator('#tool-gallery-status')).toHaveText(`${total} tools`);
+  await expect(page.locator('#tool-gallery-status')).toHaveText(`${cards} tools`);
   await expect(page.locator('#tool-gallery-status')).toHaveClass(/ok-visually-hidden/);
   await expect(page.locator('#global-search-trigger')).not.toContainText(/\d+ tools/);
   await expect(page.locator('#tab-tools')).not.toContainText('124');
@@ -600,9 +601,16 @@ test('the category chips show tool counts that add up to the catalogue', async (
   const counts = await page.locator('.ok-chip[data-tool-chip]:not([data-tool-chip=""]):not([data-tool-chip="★ Favorites"]) .ok-chip__count').allTextContents();
   const total = Number((await page.locator('[data-tool-chip=""] .ok-chip__count').textContent()).trim());
   expect(counts.length).toBeGreaterThan(5);
-  // Compare is listed under Developer & network as well as Files (UI item 21), so it counts in both chips.
-  const extra = await page.evaluate(() => officekitBrowsableTools(allToolsCache).reduce((n, tool) => n + officekitToolCategories(tool).length - 1, 0));
-  expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(total + extra);
+  // Chips count options too (owner, 2026-12-09). Compare is listed under Developer & network as well as Files
+  // (UI item 21), so it counts in both chips; a category with no cards (the ergonomics reminders) has no chip.
+  const expected = await page.evaluate(() => {
+    const chips = new Set(officekitBrowsableTools(allToolsCache).flatMap(tool => officekitToolCategories(tool)));
+    return allToolsCache.reduce((n, tool) => n + officekitToolCategories(tool).filter(name => chips.has(name)).length, 0);
+  });
+  expect(total).toBe(await page.evaluate(() => allToolsCache.length));
+  expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(expected);
+  const developer = await page.evaluate(() => allToolsCache.filter(tool => officekitToolCategories(tool).includes('Developer & network')).length);
+  await expect(page.locator('[data-tool-chip="Developer & network"] .ok-chip__count')).toHaveText(String(developer));
   await page.locator('.ok-chip[data-tool-chip="Calculators"]').click();
   await expect(page.locator('[data-tool-chip="Calculators"]')).toHaveAttribute('aria-pressed', 'true');
 });
