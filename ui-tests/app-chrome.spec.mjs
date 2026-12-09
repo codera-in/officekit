@@ -205,7 +205,10 @@ test('a private beta build has no manual update check, even with an active licen
   await page.route('**/api/release', route => route.fulfill({ json: { profile: 'private-beta', tool_ids: ['bank_statement'] } }));
   await page.goto('/');
   await waitForAppReady(page);
-  await page.waitForFunction(() => officekitReleaseProfileState === 'ready' && officekitLicenseState === 'active');
+  await page.waitForFunction(() => officekitReleaseProfileState === 'ready');
+  // A private-beta build never starts the licence lock, so the state stays 'none'. Make the licence active so only
+  // the private-beta gate can keep the item hidden.
+  await page.evaluate(() => officekitSetLicenseState('active'));
   await page.locator('#officekit-help-button').click();
   await expect(page.locator('#officekit-help-check-update')).toHaveCount(1);
   await expect(page.locator('#officekit-help-check-update')).toBeHidden();
