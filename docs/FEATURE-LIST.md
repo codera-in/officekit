@@ -2,7 +2,7 @@
 
 ## Which Macs run what
 
-OfficeKit runs on Apple silicon Macs (macOS 14 or later) and on Intel Macs (macOS 15 or later). The Intel app is a separate download, `OfficeKit_<version>_x64.dmg`. Everything in the lists below works on both, except these six features, which are turned off on Intel Macs and shown there as "Needs Apple silicon":
+OfficeKit runs on Apple silicon Macs (macOS 14 or later) and on Intel Macs (macOS 15 or later). The Intel app is a separate download, `OfficeKit_<version>_x64.dmg`. Every tool in the lists below is available on both (subject to its edition, see the note at the end), except these six features, which are turned off on Intel Macs and shown there as "Needs Apple silicon":
 
 | Feature | Why it is off on Intel | What an Intel Mac does instead |
 |---|---|---|
@@ -11,7 +11,7 @@ OfficeKit runs on Apple silicon Macs (macOS 14 or later) and on Intel Macs (macO
 | Speech Coach | Needs the speech engines. | Nothing. |
 | Parakeet and Qwen3 speech models | Built on Apple silicon-only machine-learning code. | Nothing. |
 | Power and temperature readings | Read from Apple silicon sensors. | The System overview shows the other readings. |
-| RapidOCR text recognition | Its runtime has no Intel Mac build. | Apple Vision reads the text instead (same results for masking and the PDF editor). |
+| RapidOCR text recognition | Its runtime has no Intel Mac build. | Apple Vision reads the text instead (its boxes are padded a little, so masked regions can differ slightly). |
 
 The same list is shown in the app under System overview › For this Mac, and is served by `GET /api/release` (`unavailable_features`); `platform-features.json` is the one source for both. The list is checked against this page by `tests/platform-features-docs.test.mjs`.
 

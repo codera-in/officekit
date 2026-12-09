@@ -59,7 +59,7 @@ test('a search for Speech Coach shows it as needing Apple silicon, with no star,
   await openAsIntel(page);
   await page.evaluate(() => switchTab('tools'));
   await page.locator('#tool-gallery-search').fill('speech coach');
-  const tile = page.locator('#tool-gallery-results [data-tool-id="speech_coach"]');
+  const tile = page.locator('#tool-gallery-results [data-card-tool="speech_coach"]');
   await expect(tile).toBeVisible();
   await expect(tile).toContainText('Needs Apple silicon');
   await expect(tile.locator('[data-favorite-tool]')).toHaveCount(0);
@@ -70,8 +70,8 @@ test('a search for Speech Coach shows it as needing Apple silicon, with no star,
 test('browsing the Tools page without a search leaves the speech tools out', async ({ page }) => {
   await openAsIntel(page);
   await page.evaluate(() => switchTab('tools'));
-  await expect(page.locator('#tool-gallery-results [data-tool-id="pdf_merge"]')).toBeVisible();
-  for (const id of MASKED) await expect(page.locator(`#tool-gallery-results [data-tool-id="${id}"]`)).toHaveCount(0);
+  await expect(page.locator('#tool-gallery-results [data-card-tool="pdf_merge"]')).toBeVisible();
+  for (const id of MASKED) await expect(page.locator(`#tool-gallery-results [data-card-tool="${id}"]`)).toHaveCount(0);
 });
 
 test('the Dictation page cannot be opened on an Intel Mac', async ({ page }) => {

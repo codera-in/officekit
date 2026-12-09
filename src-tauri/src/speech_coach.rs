@@ -2288,7 +2288,13 @@ mod tests {
         runtime.0.lock().unwrap().listen_in = false;
         assert!(set_meeting_coach(&runtime, true));
         let error = speech_coach_set_listen_in(&runtime, true).expect_err("refused");
-        assert!(error.contains("meeting recording"), "{error}");
+        // On Intel the platform refusal comes first; the meeting exclusion is the Apple silicon path.
+        let expected = if cfg!(target_arch = "aarch64") {
+            "meeting recording"
+        } else {
+            "Apple silicon"
+        };
+        assert!(error.contains(expected), "{error}");
         assert!(!listen_in_active(&runtime));
         assert!(meeting_coach_active(&runtime), "the meeting keeps coaching");
     }

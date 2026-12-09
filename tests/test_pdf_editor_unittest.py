@@ -202,6 +202,19 @@ def test_image_move_is_instance_specific_and_delete():
     assert len(list_objects(result, 1)['objects']) == 1
 
 
+def test_ocr_boxes_on_the_page_edge_survive_float_rounding_but_real_overflow_is_refused():
+    # Bottom-edge box from Vision's y-flip arithmetic: top + height misses the page height by ~1e-13.
+    height = 400
+    box_height = 0.02 * height
+    regions = recognize_regions(fixture_pdf(), [1], recognize=lambda image, language: [
+        {'left': 0, 'top': height - box_height + 1e-13, 'width': 300.0000000001, 'height': box_height, 'text': 'Edge'}])
+    assert regions[0]['rect'][1] == 0.0 and regions[0]['rect'][2] == 300.0 and regions[0]['rect'][3] == pytest.approx(box_height)
+    for off_page in ({'left': 0, 'top': 395, 'width': 10, 'height': 8, 'text': 'x'},
+                     {'left': 295, 'top': 0, 'width': 10, 'height': 8, 'text': 'x'}):
+        with pytest.raises(PdfEditorError):
+            recognize_regions(fixture_pdf(), [1], recognize=lambda image, language, box=off_page: [box])
+
+
 def test_ocr_review_coordinates_and_failure(monkeypatch):
     import officekit.engines.engine_pdf_editor as engine
     regions = recognize_regions(fixture_pdf(), [1], recognize=lambda image, language: [

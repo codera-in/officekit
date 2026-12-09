@@ -135,3 +135,8 @@ test('the page loads the helper, ships it, and uses it at every place a tool can
   assert.match(html, /officekitBrowsableTools = tools => tools\.filter\(tool => !tool\.search_only && !OfficeKitPlatformFeatures\.isUnavailable\(tool\)\)/);
   assert.match(html, /OfficeKitPlatformFeatures\.NOTE/);
 });
+
+test('Favorites does not show a tool this Mac cannot run (the starter list holds Dictation on a fresh Intel install)', () => {
+  const favorites = html.slice(html.indexOf('loaded.state.favorites.map('), html.indexOf('loaded.state.favorites.map(') + 400);
+  assert.match(favorites, /!OfficeKitPlatformFeatures\.isUnavailable\(tool\)/);
+});

@@ -440,6 +440,17 @@ def apply_operations(data, operations, revision=0):
     return result
 
 
+_EDGE_TOLERANCE = 1e-6
+
+
+def _snap_to_page(value, limit):
+    if -_EDGE_TOLERANCE <= value < 0:
+        return 0.0
+    if limit < value <= limit + _EDGE_TOLERANCE:
+        return float(limit)
+    return value
+
+
 def recognize_regions(data, pages, language='eng', recognize=None):
     """Return reviewed geometry candidates; provider must return image_to_data fields."""
     if len(pages) > 20 or not pages:
@@ -468,6 +479,11 @@ def recognize_regions(data, pages, language='eng', recognize=None):
                 if not text.strip():
                     continue
                 rect = [x, image.height - y - height, x + width, image.height - y]
+                if all(math.isfinite(v) for v in rect):
+                    # A box on the page edge can land a hair outside after the y-flip arithmetic (-1e-13);
+                    # snap that rounding error to the edge, and still refuse anything materially outside.
+                    rect = [_snap_to_page(rect[0], image.width), _snap_to_page(rect[1], image.height),
+                            _snap_to_page(rect[2], image.width), _snap_to_page(rect[3], image.height)]
                 if not all(math.isfinite(v) for v in rect) or min(rect) < 0 or rect[2] > image.width or rect[3] > image.height or len(text) > 100000:
                     raise ValueError()
                 regions.append({'id': f'{page}:{len(regions)}', 'page': page, 'rect': rect, 'text': text})

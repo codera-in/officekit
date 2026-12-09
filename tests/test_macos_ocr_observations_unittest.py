@@ -2,7 +2,7 @@
 
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
@@ -103,9 +103,29 @@ class FallbackTests(unittest.TestCase):
 
     def test_a_non_english_pdf_language_never_uses_vision(self):
         image = Image.new("RGB", (100, 50), "white")
+        # A stand-in Tesseract, so the result does not depend on what the host has installed.
+        tesseract = MagicMock()
+        tesseract.get_languages.return_value = ["eng", "tam"]
+        tesseract.Output.DICT = "dict"
+        tesseract.image_to_data.return_value = {
+            "left": [1], "top": [2], "width": [3], "height": [4], "text": ["வணக்கம்"]}
         with patch.object(engine_rapidocr, "is_available", return_value=False), \
                 patch.object(engine_macos_ocr, "is_available", return_value=True), \
-                patch.object(engine_macos_ocr, "recognize_observations") as vision:
+                patch.object(engine_macos_ocr, "recognize_observations") as vision, \
+                patch.dict("sys.modules", {"pytesseract": tesseract}):
+            words = engine_pdf_editor._default_recognizer(image, "tam")
+        self.assertEqual(words, [{"left": 1, "top": 2, "width": 3, "height": 4, "text": "வணக்கம்"}])
+        tesseract.image_to_data.assert_called_once()
+        vision.assert_not_called()
+
+    def test_a_missing_non_english_language_is_refused_without_vision(self):
+        image = Image.new("RGB", (100, 50), "white")
+        tesseract = MagicMock()
+        tesseract.get_languages.return_value = ["eng"]
+        with patch.object(engine_rapidocr, "is_available", return_value=False), \
+                patch.object(engine_macos_ocr, "is_available", return_value=True), \
+                patch.object(engine_macos_ocr, "recognize_observations") as vision, \
+                patch.dict("sys.modules", {"pytesseract": tesseract}):
             with self.assertRaises(engine_pdf_editor.PdfEditorError):
                 engine_pdf_editor._default_recognizer(image, "tam")
         vision.assert_not_called()

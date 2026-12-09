@@ -4,7 +4,7 @@
 
 ## Intel Mac support acceptance
 
-Planned, not built. Requirements and the masked-feature list are in `review/intel-mac-support/requirements.md`.
+App side built (masking, Vision OCR, updater, UI); installer, Rosetta smoke and real Intel Mac checks pending (build PR and `docs/TESTING.md`). Requirements and the masked-feature list are in `review/intel-mac-support/requirements.md`.
 
 - **IM-1 Intel installer.** One command builds `OfficeKit_<version>_x64.dmg` on an Apple Silicon Mac; every Mach-O file in the app is x86_64, including `7zz`, and a test fails the build otherwise.
 - **IM-2 Apple Silicon unchanged.** The arm64 build keeps its file name, tool list and behaviour.
