@@ -223,12 +223,16 @@ test('offline RapidOCR runtime and ONNX models are pinned and collected into eac
     ['Shapely', '2.1.2'],
   ]) {
     // onnxruntime has no Intel macOS build, so its pin carries a marker leaving that Mac out.
-    assert.match(requirements, new RegExp(`^${name}==${version}(?:; not \\(sys_platform == "darwin" and platform_machine == "x86_64"\\))?$`, 'm'));
+    assert.match(requirements, new RegExp(`^${name}==${version}(?:; sys_platform != "darwin" or platform_machine != "x86_64")?$`, 'm'));
   }
-  assert.match(requirements, /^onnxruntime==1\.25\.1; not \(sys_platform == "darwin" and platform_machine == "x86_64"\)$/m);
+  assert.match(requirements, /^onnxruntime==1\.25\.1; sys_platform != "darwin" or platform_machine != "x86_64"$/m);
   assert.match(requirements, /^pikepdf==10\.13\.0; sys_platform == "darwin" and platform_machine == "x86_64"$/m);
-  assert.match(requirements, /^pikepdf==10\.18\.3; not \(sys_platform == "darwin" and platform_machine == "x86_64"\)$/m);
-  assert.match(fs.readFileSync('requirements-build.txt', 'utf8'), /^rawpy==0\.27\.1; not \(sys_platform == "darwin" and platform_machine == "x86_64"\)$/m);
+  assert.match(requirements, /^pikepdf==10\.18\.3; sys_platform != "darwin" or platform_machine != "x86_64"$/m);
+  assert.match(fs.readFileSync('requirements-build.txt', 'utf8'), /^rawpy==0\.27\.1; sys_platform != "darwin" or platform_machine != "x86_64"$/m);
+  // PEP 508 markers have no `not`: pip rejects the whole file (CI caught this on the first push).
+  for (const file of ['requirements.txt', 'requirements-build.txt']) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /;\s*not\b/);
+  }
   for (const plan of [mac, linux]) {
     assert.ok(plan.args.includes('--collect-submodules'));
     assert.ok(plan.args.includes('rapidocr'));
