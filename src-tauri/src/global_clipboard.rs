@@ -546,6 +546,24 @@ pub fn clip_title(text: &str, content_type: &str) -> String {
     }
 }
 
+/// Panel action for "send this image row's PNG": thumbnails, the preview pane and the larger view load it lazily.
+pub const PANEL_ACTION_IMAGE: i32 = 5;
+/// Largest PNG handed to the panel. Capture stores at most 4 MiB; the margin covers re-encoding differences.
+pub const MAX_PANEL_IMAGE_BYTES: usize = 6 * 1024 * 1024;
+
+/// The PNG bytes of a clip answer (`{"clip": {"image_data": base64}}`), when present, valid and within the bound.
+pub fn clip_image_png(response: &Value) -> Option<Vec<u8>> {
+    let encoded = response["clip"]["image_data"].as_str()?;
+    // Base64 is 4/3 of the payload: refuse oversized answers before decoding them.
+    if encoded.is_empty() || encoded.len() > MAX_PANEL_IMAGE_BYTES / 3 * 4 + 4 {
+        return None;
+    }
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
+    (png.len() <= MAX_PANEL_IMAGE_BYTES && png.starts_with(b"\x89PNG\r\n\x1a\n")).then_some(png)
+}
+
 pub fn clip_kind(content_type: &str) -> &'static str {
     match content_type {
         "link" => "link",
@@ -671,6 +689,8 @@ pub fn clips_panel(history: &Value, now_seconds: f64) -> (Value, HashMap<String,
             "badge": age_label(now_seconds, clip["created_at"].as_f64().unwrap_or(now_seconds)),
             "kind": clip_kind(content_type),
             "pinned": clip["pinned"].as_i64().unwrap_or(0) == 1,
+            // The panel asks for the PNG of these rows one at a time (PANEL_ACTION_IMAGE) as they come into view.
+            "preview": has_image,
         }));
     }
     let panel = json!({
@@ -1235,6 +1255,12 @@ mod native {
         fn officekit_global_panel_show_drop(bytes: *const u8, length: u64) -> i32;
         fn officekit_global_panel_drop_notice(bytes: *const u8, length: u64);
         fn officekit_global_panel_target_pid() -> i32;
+        fn officekit_global_panel_image(
+            id: *const u8,
+            id_length: u64,
+            bytes: *const u8,
+            length: u64,
+        );
         fn officekit_global_panel_target_is_finder() -> i32;
         fn officekit_global_clipboard_set_callback(
             callback: extern "C" fn(i32, *const u8, u64, *const u8, u64, *const u8, u64),
@@ -1286,6 +1312,17 @@ mod native {
     }
     pub fn panel_target_pid() -> i32 {
         unsafe { officekit_global_panel_target_pid() }
+    }
+    /// Hands one image row's PNG to the panel; an empty payload tells it the image could not be loaded.
+    pub fn panel_image(id: &str, png: &[u8]) {
+        unsafe {
+            officekit_global_panel_image(
+                id.as_ptr(),
+                id.len() as u64,
+                png.as_ptr(),
+                png.len() as u64,
+            )
+        }
     }
     pub fn panel_target_is_finder() -> bool {
         unsafe { officekit_global_panel_target_is_finder() == 1 }
@@ -1365,6 +1402,7 @@ mod native {
     pub fn panel_target_pid() -> i32 {
         0
     }
+    pub fn panel_image(_id: &str, _png: &[u8]) {}
     pub fn panel_target_is_finder() -> bool {
         false
     }
@@ -1926,6 +1964,7 @@ impl Worker {
         let target = native::panel_target_pid();
         match (entry, action) {
             (PanelEntry::Clip { has_image }, 0 | 1) => self.paste_clip(id, has_image, target),
+            (PanelEntry::Clip { has_image: true }, PANEL_ACTION_IMAGE) => self.send_clip_image(id),
             (PanelEntry::Clip { .. }, 2) => {
                 if let Some(sidecar) = self.sidecar() {
                     let _ = sidecar.request(
@@ -2178,6 +2217,20 @@ impl Worker {
             4 => self.notice("paste-target", "Nothing here accepts a paste. The item is on your clipboard."),
             _ => self.notice("paste-failed", "OfficeKit could not paste. Try copying the item again."),
         }
+    }
+
+    /// One image row's PNG for its thumbnail, preview pane or larger view. Nothing about the image is logged.
+    fn send_clip_image(&self, id: &str) {
+        let png = self
+            .sidecar()
+            .and_then(|sidecar| {
+                sidecar
+                    .ok("GET", &format!("/api/clipboard/clips/{id}"), None)
+                    .ok()
+            })
+            .and_then(|response| clip_image_png(&response))
+            .unwrap_or_default();
+        native::panel_image(id, &png);
     }
 
     fn paste_clip(&self, id: &str, has_image: bool, target: i32) {
@@ -2557,6 +2610,62 @@ mod tests {
             clips_panel(&with_data, 0.0).1["d4"],
             PanelEntry::Clip { has_image: true }
         );
+    }
+
+    #[test]
+    fn image_rows_are_marked_for_a_lazy_preview_and_text_rows_are_not() {
+        let history = json!({"clips": [
+            {"id": "img1", "content_type": "image", "text_content": "", "has_image": 1, "source_app": "OfficeKit", "created_at": 40.0},
+            {"id": "txt1", "content_type": "text", "text_content": "hello", "created_at": 40.0},
+            {"id": "lnk1", "content_type": "link", "text_content": "https://example.com", "created_at": 40.0},
+        ]});
+        let (panel, _) = clips_panel(&history, 100.0);
+        let items = panel["items"].as_array().unwrap();
+        assert_eq!(items[0]["preview"], true);
+        assert_eq!(items[0]["subtitle"], "OfficeKit");
+        assert_eq!(items[0]["badge"], "1m");
+        assert_eq!(items[1]["preview"], false);
+        assert_eq!(items[2]["preview"], false);
+        // The history list never carries image bytes; the panel fetches each one by id.
+        assert!(items.iter().all(|item| item.get("image_data").is_none()));
+    }
+
+    #[test]
+    fn clip_image_png_accepts_only_bounded_png_answers() {
+        let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[0u8; 16]].concat();
+        let answer = json!({"clip": {"image_data": encode(&png)}});
+        assert_eq!(clip_image_png(&answer), Some(png.clone()));
+        // Not a PNG, not base64, empty, missing, or over the bound: nothing is sent to the panel.
+        assert_eq!(
+            clip_image_png(&json!({"clip": {"image_data": encode(b"GIF89a....")}})),
+            None
+        );
+        assert_eq!(
+            clip_image_png(&json!({"clip": {"image_data": "%%%not base64"}})),
+            None
+        );
+        assert_eq!(clip_image_png(&json!({"clip": {"image_data": ""}})), None);
+        assert_eq!(clip_image_png(&json!({"clip": {}})), None);
+        assert_eq!(clip_image_png(&Value::Null), None);
+        let mut oversized = png.clone();
+        oversized.resize(MAX_PANEL_IMAGE_BYTES + 1, 0);
+        assert_eq!(
+            clip_image_png(&json!({"clip": {"image_data": encode(&oversized)}})),
+            None
+        );
+        let mut largest = png;
+        largest.resize(MAX_PANEL_IMAGE_BYTES, 0);
+        assert_eq!(
+            clip_image_png(&json!({"clip": {"image_data": encode(&largest)}}))
+                .map(|bytes| bytes.len()),
+            Some(MAX_PANEL_IMAGE_BYTES)
+        );
+    }
+
+    #[test]
+    fn the_image_action_is_distinct_from_paste_pin_and_delete() {
+        assert!(![0, 1, 2, 3].contains(&PANEL_ACTION_IMAGE));
     }
 
     #[test]

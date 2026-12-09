@@ -376,6 +376,19 @@ class MediaImportStore:
             self.preview_timestamps.clear()
 
 
+# Pages of sites OfficeKit does not download from. Direct media hosts (video.twimg.com, googlevideo.com) are not listed.
+STREAMING_PAGE_SITES = {"youtube.com": "YouTube", "youtu.be": "YouTube", "x.com": "X", "twitter.com": "X"}
+
+
+def streaming_page_site(host: str) -> str | None:
+    """Return the site name when the host serves web pages (not media files) of a service OfficeKit does not download from."""
+    host = host.lower().rstrip(".")
+    for domain, name in STREAMING_PAGE_SITES.items():
+        if host == domain or host.endswith(f".{domain}"):
+            return name
+    return None
+
+
 def validate_public_https_url(value: str) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= MAX_MEDIA_IMPORT_URL_LENGTH:
         raise MediaImportRejectedError("Enter an HTTPS media URL up to 2048 characters.")
@@ -396,6 +409,12 @@ def validate_public_https_url(value: str) -> str:
             host = host.rstrip(".").encode("idna").decode("ascii").lower()
             if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".home", ".test", ".invalid")):
                 raise MediaImportUnsafeTargetError("The media URL must use a public host.")
+            site = streaming_page_site(host)
+            if site:
+                raise MediaImportRejectedError(
+                    f"This is a {site} page, not a video file. OfficeKit can't download from YouTube or X. "
+                    "Download your own video from YouTube Studio or your X archive, then drop the file here."
+                )
         else:
             if not _is_public_address(address):
                 raise MediaImportUnsafeTargetError("The media URL must use a public host.")

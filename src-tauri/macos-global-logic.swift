@@ -62,6 +62,72 @@ struct GlobalPickerItem: Equatable {
     let pinned: Bool
     /// "app:<path to a .app bundle>" for an application icon, or a glyph name such as "tool".
     let icon: String
+    /// An image clip: the row shows a thumbnail, and selecting it shows the preview pane (approved mock 2026-12-09).
+    var preview = false
+}
+
+// MARK: - Image rows (approved mock 2026-12-09)
+
+/// Panel action asking Rust for one image row's PNG.
+let globalPickerActionImage: Int32 = 5
+/// Largest PNG the panel accepts from Rust.
+let globalPickerMaxImageBytes = 6 * 1024 * 1024
+/// Thumbnails kept across openings (the history lists at most 100 clips), and full images kept at once.
+let globalPickerThumbnailCacheLimit = 120
+let globalPickerFullImageCacheLimit = 3
+
+/// "412 KB", "1.6 MB": decimal units, as Finder shows file sizes.
+func globalPickerByteLabel(_ bytes: Int) -> String {
+    let value = Double(max(bytes, 0))
+    if value < 1_000 { return "\(Int(value)) B" }
+    if value < 1_000_000 { return "\(Int((value / 1_000).rounded())) KB" }
+    return String(format: "%.1f MB", value / 1_000_000)
+}
+
+/// The pixel size shown beside "Image" on a row: "1226 × 818".
+func globalPickerPixelLabel(width: Int, height: Int) -> String {
+    "\(width) × \(height)"
+}
+
+/// The line under the preview: "1226 × 818 · PNG · 412 KB · copied in OfficeKit, now".
+func globalPickerImageCaption(width: Int, height: Int, byteCount: Int, app: String, age: String) -> String {
+    var parts = [globalPickerPixelLabel(width: width, height: height), "PNG", globalPickerByteLabel(byteCount)]
+    let source = app.isEmpty ? "" : "copied in \(app)"
+    let when = [source, age].filter { !$0.isEmpty }.joined(separator: ", ")
+    if !when.isEmpty { parts.append(when) }
+    return parts.joined(separator: " · ")
+}
+
+/// Space opens or closes the larger view only when it cannot be meant as typing: the larger view is already open,
+/// or nothing is typed and an image row is selected. Otherwise it types a space in the search field.
+func globalPickerSpaceTogglesLargeView(isOpen: Bool, searchText: String, selectedIsImage: Bool) -> Bool {
+    isOpen || (searchText.isEmpty && selectedIsImage)
+}
+
+/// Footer key hints for the clipboard and snippets panels; image rows add "space larger view".
+func globalPickerFooter(readOnly: Bool, hasImages: Bool) -> String {
+    if readOnly { return "↵ paste   ⌘1–9 paste row   ⇥ filter   esc close" }
+    let space = hasImages ? "space larger view   " : ""
+    return "↵ paste   \(space)⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close"
+}
+
+/// A small least-recently-used key order: `touch` returns the keys that fall out past the limit.
+struct GlobalPickerLRU: Equatable {
+    let limit: Int
+    private(set) var keys: [String] = []
+
+    init(limit: Int) { self.limit = max(limit, 0) }
+
+    mutating func touch(_ key: String) -> [String] {
+        keys.removeAll { $0 == key }
+        keys.append(key)
+        guard keys.count > limit else { return [] }
+        let evicted = Array(keys.prefix(keys.count - limit))
+        keys.removeFirst(keys.count - limit)
+        return evicted
+    }
+
+    mutating func remove(_ key: String) { keys.removeAll { $0 == key } }
 }
 
 /// Only copied text and links can be pinned from the clipboard panel; images, launcher rows and transcripts cannot.
@@ -171,7 +237,8 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
             badge: clippedField(raw["badge"]),
             kind: clippedField(raw["kind"]),
             pinned: (raw["pinned"] as? Bool) ?? false,
-            icon: clippedField(raw["icon"])
+            icon: clippedField(raw["icon"]),
+            preview: (raw["preview"] as? Bool) ?? false
         ))
     }
     var quick = GlobalQuickSwitches.all

@@ -89,6 +89,52 @@
   state.lastItems = [];
   state.retainedItems = [];
   state.saveOutcomes = new Map();
+  state.panelOpen = false;
+  state.layoutKey = '';
+  // The task tiles (approved Media Toolkit layout, 2026-12-09). A tile names one operation, or groups two that are
+  // the same job done two ways (a watermark is either text or a logo). `verb` words the main button: "Compress 2 images".
+  const taskTiles = {
+    image: [
+      { ops: ['image-optimize'], title: 'Make smaller', hint: 'Optimize', verb: 'Compress' },
+      { ops: ['image-convert'], title: 'Convert', hint: 'JPG, PNG, WebP…', verb: 'Convert' },
+      { ops: ['image-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['image-resize'], title: 'Resize', hint: 'Maximum width and height', verb: 'Resize' },
+      { ops: ['image-crop'], title: 'Crop', hint: 'Pixel rectangle', verb: 'Crop' },
+      { ops: ['image-strip-metadata'], title: 'Remove metadata', hint: 'GPS, camera', verb: 'Clean' },
+      { ops: ['image-watermark', 'image-watermark-overlay'], title: 'Watermark', hint: 'Text or logo', verb: 'Watermark' },
+    ],
+    video: [
+      { ops: ['video-optimize'], title: 'Make smaller', hint: 'Optimize, convert', verb: 'Compress' },
+      { ops: ['video-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['video-hevc-convert'], title: 'Convert to HEVC', hint: 'Smaller, modern', verb: 'Convert' },
+      { ops: ['video-to-gif'], title: 'Make a GIF', hint: 'Short clip', verb: 'Convert' },
+      { ops: ['video-resize'], title: 'Resize', hint: 'Pixels', verb: 'Resize' },
+      { ops: ['video-crop'], title: 'Crop', hint: 'Pixel rectangle', verb: 'Crop' },
+      { ops: ['video-speed'], title: 'Change speed', hint: '0.25× to 4×', verb: '' },
+      { ops: ['video-mute'], title: 'Remove audio', hint: 'Silent copy', verb: 'Mute' },
+      { ops: ['video-strip-metadata'], title: 'Remove metadata', hint: 'Location, device', verb: 'Clean' },
+      { ops: ['video-watermark-overlay'], title: 'Watermark', hint: 'Logo', verb: 'Watermark' },
+    ],
+    pdf: [
+      { ops: ['pdf-lossless-compress'], title: 'Lossless compression', hint: 'Keeps text and links', verb: 'Compress' },
+      { ops: ['pdf-visual-optimize'], title: 'Visual compression', hint: 'Smaller, pages become images', verb: 'Compress' },
+      { ops: ['pdf-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['pdf-crop'], title: 'Fit pages', hint: 'A4, Letter, mobile', verb: 'Fit' },
+      { ops: ['pdf-uncrop'], title: 'Restore crop', hint: 'Undo Fit pages', verb: 'Restore' },
+    ],
+    audio: [
+      { ops: ['audio-optimize'], title: 'Make smaller', hint: 'Optimize, convert', verb: 'Compress' },
+      { ops: ['audio-convert'], title: 'Convert', hint: 'M4A, WAV, FLAC…', verb: 'Convert' },
+      { ops: ['audio-fit-size'], title: 'Fit to a size', hint: 'Under a size limit', verb: 'Fit' },
+      { ops: ['audio-normalize'], title: 'Normalize loudness', hint: 'Even volume', verb: 'Normalize' },
+      { ops: ['audio-artwork'], title: 'Resize artwork', hint: 'Cover image', verb: 'Resize artwork of' },
+    ],
+  };
+  const variantLabels = { 'image-watermark': 'Text', 'image-watermark-overlay': 'Logo' };
+  const tileForOperation = operationId => Object.values(taskTiles).flat().find(tile => tile.ops.includes(operationId)) || null;
+  const nounFor = (kind, count) => ({ image: ['image', 'images'], video: ['video', 'videos'], pdf: ['PDF', 'PDFs'], audio: ['audio file', 'audio files'] }[kind]?.[count === 1 ? 0 : 1]) || (count === 1 ? 'file' : 'files');
+  // M4V is what the Mac's own encoder writes and plays everywhere MP4 does; it is only called "MP4" when no real MP4 is offered.
+  const formatLabel = (format, offered) => ({ m4v: offered.includes('mp4') ? 'M4V' : 'MP4 (.m4v)', mov: 'MOV', mp4: 'MP4', webm: 'WebM', x265: 'HEVC (x265)', av1: 'AV1', jpeg: 'JPEG', jxl: 'JPEG XL', tiff: 'TIFF', avif: 'AVIF', webp: 'WebP', png: 'PNG', gif: 'GIF', pdf: 'PDF', m4a: 'M4A', wav: 'WAV', aiff: 'AIFF', flac: 'FLAC', mp3: 'MP3', bmp: 'BMP', ico: 'ICO' }[format] || format.toUpperCase());
   const kindForFile = file => kinds.find(kind => mediaTypeMatchesKind(kind, file.media_type));
   function rememberSettings() {
     if (state.activePipeline) return;
@@ -112,49 +158,44 @@
   let bypassClipboardOnce = false;
   let clipboardProcessing = false;
   const status = (message, state = 'info', recovery = '') => { officekitOutcome.show($('status'), { state, text: message, recovery }); syncNext(); };
-  // The step strip and the highlighted "Next" panel always say what to do now.
+  // One place decides what the screen shows: the drop zone, the file strip, the task area, or the results.
   function syncNext() {
-    const panel = $('next'), action = $('next-action');
-    if (!panel || !action) return;
-    const hasInput = state.files.some(file => file.checked !== false) || Boolean(state.importPreview || state.stagedImage);
+    const run = $('run');
+    if (!run) return;
+    const present = state.files.length > 0 || Boolean(state.importPreview || state.stagedImage);
+    if (!present) state.panelOpen = false;
     const finished = !state.running && state.finished && state.lastItems?.length > 0;
-    const set = (mode, title, detail, label, disabled) => {
-      panel.dataset.state = mode; action.dataset.mode = mode;
-      $('next-title').textContent = title; $('next-detail').textContent = detail;
-      action.textContent = label; action.disabled = disabled;
-    };
     const total = state.files.filter(file => file.checked !== false).length + (state.importPreview ? 1 : 0) + (state.stagedImage ? 1 : 0);
     const missingArtifact = finished ? state.lastItems.find(item => item.state === 'ready' && item.artifactId && state.saveOutcomes.get(item.artifactId)?.state === 'missing' && state.files.some(file => file.id === item.fileId)) : null;
-    if (state.running) set('running', 'Running…', $('status').textContent, 'Cancel', false);
-    else if (finished) {
-      const ready = state.lastItems.filter(item => item.state === 'ready').length;
-      set('done', missingArtifact ? `${missingArtifact.name} needs a new copy` : ready ? `${ready} ${ready === 1 ? 'result' : 'results'} ready` : 'Nothing was prepared', missingArtifact ? 'Its prepared copy is unavailable. Run this file again to create a fresh copy.' : ready ? 'Save puts each result where you choose. Originals are unchanged.' : 'Review each file result under Recent results.', 'Show results', false);
-    } else if (!hasInput) set('empty', 'Next: choose files', 'Drop them anywhere on this screen, or use Choose files below.', 'Run', true);
-    else set('ready', `Ready: ${total} ${total === 1 ? 'file' : 'files'} → ${activeOperation()?.label || 'choose an operation'}`, `Press ${runLabel(total)} below. Your original stays as it is; the result is a new file.`, 'Run', $('run').disabled);
-    const current = state.running || finished ? '3' : hasInput ? '3' : '1';
-    for (const item of $('steps').children) {
-      const step = item.dataset.step;
-      item.dataset.status = step === current ? 'current' : step < current ? 'done' : 'todo';
-      if (item.dataset.status === 'done') item.firstElementChild.textContent = '✓';
-      else item.firstElementChild.textContent = step;
-    }
+    const idle = present && !state.running && !finished;
+    $('files').hidden = !idle;
+    $('strip').hidden = state.panelOpen;
+    $('file-panel').hidden = !state.panelOpen;
+    $('edit-files').setAttribute('aria-expanded', String(state.panelOpen));
+    // The drop zone shows only while nothing is chosen. The link panel stays while a link is chosen or the file list is open.
+    $('intake').hidden = present && (!idle || (!state.panelOpen && !state.importPreview));
+    $('dropzone').hidden = present;
+    $('work').hidden = !idle;
+    $('after').hidden = !(finished || state.running);
+    $('change-tasks').parentElement.hidden = !finished;
     // The bar never shows more than three buttons: what it offers depends on where the job is.
     const readyCount = finished ? state.lastItems.filter(item => item.state === 'ready' && item.artifactId && !['saved', 'download-started', 'missing'].includes(state.saveOutcomes.get(item.artifactId)?.state)).length : 0;
     const retryName = missingArtifact ? (state.files.find(file => file.id === missingArtifact.fileId)?.name || missingArtifact.name) : '';
     // Done (approved result states, 2026-12-04): the action leaves the bar and Download takes it; "Do another" is a
     // link in the green card. Only an expired copy brings back a Retry for that one file.
-    $('run').textContent = finished && missingArtifact ? `Retry ${retryName}` : runLabel(total);
-    $('select').hidden = finished;
-    $('select').setAttribute('aria-disabled', String(state.running));
-    $('run').hidden = state.running || (finished && !missingArtifact);
+    run.textContent = finished && missingArtifact ? `Retry ${retryName}` : runLabel(total);
+    $('select').disabled = state.running;
+    run.hidden = state.running || (finished && !missingArtifact);
     $('cancel').hidden = !state.running;
     $('reset').hidden = true;
     $('save').hidden = !finished || !readyCount;
     const [savedNoun, savedNouns] = resultNoun();
     $('save').textContent = window.OfficeKitResultState ? window.OfficeKitResultState.downloadLabel(savedNoun, readyCount, savedNouns) : readyCount > 1 ? 'Save all' : 'Save';
     $('save').className = finished && !missingArtifact ? 'btn btn-primary' : 'btn btn-outline';
-    panel.hidden = finished;
     if (!finished && $('result') && !$('result').hidden) window.OfficeKitResultState?.clear($('result'));
+    // The native drop target is this block's rectangle; tell the shell when its size changes with the layout.
+    const layout = [present, state.panelOpen, finished, state.running, Boolean(state.importPreview)].join(':');
+    if (layout !== state.layoutKey) { state.layoutKey = layout; syncMediaDrop(); }
   }
   // What the finished job made, for the done card and the Download label: [singular, plural].
   function resultNoun(items = state.lastItems || []) {
@@ -220,13 +261,14 @@
       again: { label: `Prepare more ${nouns}`, onClick: () => { void reset(); } },
     });
   }
-  // The main button names what will happen to what: "Optimize 1 image", not "Prepare copies".
+  // The main button names what will happen to what: "Compress 2 images". A mixed batch, a saved pipeline or a task
+  // without a natural verb says "Prepare 3 files"; with nothing chosen it just says "Prepare" (and is disabled).
   function runLabel(total) {
-    const label = activeOperation()?.label || '';
-    const count = Math.max(total, 1);
-    const match = label.match(/^(\S+)\s+(image|video|audio|PDF|file|document)s?$/i);
-    if (match) return `${match[1]} ${count} ${match[2]}${count === 1 ? '' : 's'}`;
-    return label ? `${label} · ${count} ${count === 1 ? 'file' : 'files'}` : 'Run';
+    if (!total) return 'Prepare';
+    const groups = batchKinds();
+    const kind = groups.length === 1 ? groups[0] : (!groups.length && !state.activePipeline ? $('kind').value : null);
+    const verb = !state.activePipeline && kind ? tileForOperation(activeOperation()?.id)?.verb : '';
+    return verb ? `${verb} ${total} ${nounFor(kind, total)}` : `Prepare ${total} ${total === 1 ? 'file' : 'files'}`;
   }
   async function saveReady() {
     const ready = (state.lastItems || []).filter(item => item.state === 'ready' && item.artifactId && !['saved', 'download-started', 'missing'].includes(state.saveOutcomes.get(item.artifactId)?.state));
@@ -405,12 +447,13 @@
     if (!offered.length) { bar.classList.add('hidden'); return; }
     select.replaceChildren();
     for (const format of offered) {
-      const option = document.createElement('option'); option.value = format; option.textContent = format.toUpperCase(); select.append(option);
+      const option = document.createElement('option'); option.value = format; option.textContent = formatLabel(format, offered); select.append(option);
     }
     const selected = target.step?.options.targetFormat ?? target.options.targetFormat;
     select.value = offered.includes(selected) ? selected : offered[0];
+    const note = $('format-note');
+    if (note) note.textContent = offered.includes('m4v') && offered.includes('mov') ? 'MOV is also offered.' : 'Applies to the prepared copy. The original stays unchanged.';
     bar.classList.remove('hidden');
-    bar.classList.add('flex');
   }
   function setResultFormat(format) {
     if (!state.activePipeline && !syncSettingsFromForm()) return;
@@ -433,9 +476,27 @@
     root.replaceChildren();
     for (const [key, raw] of Object.entries(values)) {
       if (key === 'targetFormat') continue;
-      const label = document.createElement('label'); label.className = 'form-control w-full gap-1';
+      // Smaller / Balanced / Higher is a segmented choice, not a dropdown (a group, not a label: a label would click its first option).
+      const segmented = key === 'quality' && typeof raw === 'string' && Boolean(choicesFor(key, operationId));
+      const label = document.createElement(segmented ? 'div' : 'label'); label.className = 'form-control w-full gap-1';
       const caption = document.createElement('span'); caption.className = 'label-text text-xs font-semibold'; caption.textContent = settingLabels[key] || key;
       let input;
+      if (segmented) {
+        input = document.createElement('input'); input.type = 'hidden'; input.value = raw; input.dataset.optionKey = key;
+        const group = document.createElement('div'); group.className = 'ok-segmented w-fit'; group.setAttribute('role', 'group'); group.setAttribute('aria-label', caption.textContent);
+        for (const choice of choicesFor(key, operationId)) {
+          const option = document.createElement('button'); option.type = 'button'; option.className = 'ok-segment'; option.textContent = choice[0].toUpperCase() + choice.slice(1);
+          option.setAttribute('aria-pressed', String(choice === raw));
+          option.addEventListener('click', () => {
+            input.value = choice;
+            for (const sibling of group.children) sibling.setAttribute('aria-pressed', String(sibling === option));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          group.append(option);
+        }
+        label.append(caption, group, input); root.append(label);
+        continue;
+      }
       if (typeof raw === 'boolean') { input = document.createElement('input'); input.type = 'checkbox'; input.className = 'toggle toggle-primary'; input.checked = raw; label.classList.add('flex', 'items-center', 'justify-between', 'gap-3'); }
       else if (choicesFor(key, operationId) && typeof raw === 'string') {
         input = document.createElement('select'); input.className = 'select select-bordered select-sm w-full';
@@ -740,7 +801,7 @@
     $('options').value = JSON.stringify(draft?.operationId === current?.id ? draft.options : state.localDefaults[current?.id] || defaults[current?.id] || {}, null, 2);
     renderSettings();
     $('save-local-default').disabled = !operation?.available || Boolean(state.activePipeline);
-    $('options-help').textContent = operation?.id === 'image-optimize' ? 'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.' : operation?.id === 'pdf-crop' ? 'Pages are centered to the selected aspect and content outside the new page boundary is hidden. The original remains unchanged.' : operation?.id?.endsWith('-crop') ? 'Crop coordinates are in pixels; the rectangle must fit inside each selected file.' : 'Settings are validated locally. Choose an operation to see its defaults.';
+    $('options-help').textContent = operation?.id === 'image-optimize' ? 'Metadata is removed by default. Turning this on preserves EXIF and color profile data, which may include camera or location details.' : operation?.id === 'pdf-crop' ? 'Pages are centered to the selected aspect and content outside the new page boundary is hidden. The original remains unchanged.' : operation?.id?.endsWith('-crop') ? 'Crop coordinates are in pixels; the rectangle must fit inside each selected file.' : 'Checked on this Mac. The original stays unchanged.';
     const warning = $('fidelity-warning');
     const visualPdf = ['pdf-visual-optimize', 'pdf-fit-size'].includes(operation?.id);
     warning.hidden = !visualPdf && operation?.id !== 'pdf-crop';
@@ -752,13 +813,103 @@
     warning.className = visualPdf
       ? 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-950'
       : 'rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700';
+    // Only an unavailable task needs this note; available ones just work.
     $('capability').textContent = operation?.available ? `Available for ${operation.formats.join(', ')}. Processing runs locally and creates a separate output.` : (operation?.reason || 'No local adapter is available.');
-    $('run').disabled = (!state.files.length && !state.importPreview && !state.stagedImage) || !selectedOperationsAvailable() || state.running || Boolean(state.activePipeline && state.importPreview);
+    $('capability').hidden = Boolean(operation?.available);
+    $('run').disabled = (!state.files.some(file => file.checked !== false) && !state.importPreview && !state.stagedImage) || !selectedOperationsAvailable() || state.running || Boolean(state.activePipeline && state.importPreview);
+    renderTasks();
     syncNext();
+  }
+  // Tabs: one per media type in a mixed batch (none for a single type). Picking one asks for that type's task and settings.
+  function selectKind(kind) {
+    if (state.running || !kinds.includes(kind)) return;
+    try { if (!syncSettingsFromForm()) return; } catch { return; }
+    rememberSettings();
+    state.activePipeline = null; state.preferredKind = kind; $('kind').value = kind;
+    renderPipelines(); renderOperations();
+  }
+  // Picking a tile asks the (hidden) operation list for that task; the existing change handling saves the other type's draft.
+  function selectTask(operationId) {
+    const select = $('operation');
+    if (state.running || select.value === operationId || !operationById(operationId)?.available) return;
+    select.value = operationId;
+    select.dispatchEvent(new Event('change'));
+  }
+  function renderTasks() {
+    const tabs = $('kind-tabs'), tiles = $('tiles'), variants = $('variants');
+    if (!tabs || !tiles || !variants) return;
+    tabs.replaceChildren(); tiles.replaceChildren(); variants.replaceChildren();
+    if (!state.capabilities) { tabs.hidden = true; variants.hidden = true; return; }
+    const groups = batchKinds();
+    const kind = $('kind').value;
+    tabs.hidden = groups.length < 2;
+    for (const groupKind of groups.length > 1 ? groups : []) {
+      const count = state.files.filter(file => kindForFile(file) === groupKind).length;
+      const chosen = tileForOperation(groupKind === kind ? $('operation').value : state.kindDrafts[groupKind]?.operationId || firstAvailableOperation(groupKind))?.title;
+      const tab = document.createElement('button'); tab.type = 'button'; tab.id = `media-toolkit-tab-${groupKind}`; tab.className = 'ok-media-tab';
+      tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(groupKind === kind)); tab.tabIndex = groupKind === kind ? 0 : -1;
+      const name = document.createElement('span'); name.textContent = `${kindLabels[groupKind]} · ${count}`;
+      tab.append(name);
+      if (chosen) { const task = document.createElement('small'); task.textContent = ` · ${chosen}`; tab.append(task); }
+      tab.addEventListener('click', () => selectKind(groupKind));
+      tabs.append(tab);
+    }
+    const current = $('operation').value;
+    for (const tile of taskTiles[kind] || []) {
+      const operations = tile.ops.map(operationById).filter(Boolean);
+      if (!operations.length) continue;
+      const available = operations.some(operation => operation.available);
+      const active = tile.ops.includes(current);
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'ok-segment ok-media-tile';
+      button.setAttribute('aria-pressed', String(active)); button.disabled = !available || state.running; button.dataset.operationId = tile.ops[0];
+      const title = document.createElement('strong'); title.textContent = tile.title;
+      const hint = document.createElement('small'); hint.textContent = available ? tile.hint : (operations[0].reason || 'Not available on this Mac');
+      button.append(title, hint);
+      if (!available) button.title = operations[0].reason || 'Not available on this Mac';
+      button.addEventListener('click', () => selectTask(tile.ops.find(id => operationById(id)?.available) || tile.ops[0]));
+      tiles.append(button);
+    }
+    // Text or logo: one tile, two operations.
+    const active = (taskTiles[kind] || []).find(tile => tile.ops.includes(current));
+    const choices = active && active.ops.length > 1 ? active.ops.filter(id => operationById(id)) : [];
+    variants.hidden = choices.length < 2;
+    if (choices.length > 1) {
+      const caption = document.createElement('span'); caption.textContent = active.title;
+      const group = document.createElement('div'); group.className = 'ok-segmented'; group.setAttribute('role', 'group'); group.setAttribute('aria-label', `${active.title} type`);
+      for (const id of choices) {
+        const option = document.createElement('button'); option.type = 'button'; option.className = 'ok-segment'; option.textContent = variantLabels[id] || id;
+        option.setAttribute('aria-pressed', String(id === current)); option.disabled = !operationById(id)?.available || state.running;
+        option.addEventListener('click', () => selectTask(id));
+        group.append(option);
+      }
+      variants.append(caption, group);
+    }
+  }
+  function firstAvailableOperation(kind) {
+    return state.capabilities?.media.find(entry => entry.id === kind)?.operations.find(operation => operation.available)?.id || '';
   }
   // Previews (thumbnails, larger preview, expanded viewer) live in officekit-media-preview.js.
   const previews = window.officekitMediaPreview.create({ apiFetch, getFiles: () => state.files, onChange: () => renderFiles() });
   const renderPreviewPanel = () => previews.renderPanel($('preview'), state.previewFileId);
+  // The collapsed file summary: up to three thumbnails, the count and size, and what is left out or still to be fetched.
+  function renderStrip() {
+    const thumbs = $('strip-thumbs'), summary = $('strip-summary');
+    if (!thumbs || !summary) return;
+    thumbs.replaceChildren();
+    for (const file of state.files.slice(0, 3)) {
+      const { tile } = previews.thumb(file);
+      tile.classList.remove('h-12', 'w-12'); tile.classList.add('h-8', 'w-10');
+      thumbs.append(tile);
+    }
+    const count = state.files.length + (state.importPreview ? 1 : 0) + (state.stagedImage ? 1 : 0);
+    const bytes = state.files.reduce((sum, file) => sum + (Number.isSafeInteger(file.size_bytes) ? file.size_bytes : 0), 0)
+      + (Number.isSafeInteger(state.importPreview?.sizeBytes) ? state.importPreview.sizeBytes : 0) + (Number.isSafeInteger(state.stagedImage?.sizeBytes) ? state.stagedImage.sizeBytes : 0);
+    const leftOut = state.files.filter(file => file.checked === false).length;
+    const text = [`${count} ${count === 1 ? 'file' : 'files'}`, bytes ? window.OfficeKitFormatters.fileSize(bytes) : '', leftOut ? `${leftOut} left out` : '',
+      state.importPreview ? `link from ${state.importPreview.host}, fetched when you prepare` : ''].filter(Boolean).join(' · ');
+    summary.textContent = text;
+    const title = $('file-panel-title'); if (title) title.textContent = text;
+  }
   function renderFiles() {
     // The type comes from the files: one type selects that type's operations, so a JPEG gets image operations.
     const batchKey = batchKinds().join(',');
@@ -771,26 +922,31 @@
     const list = $('file-list');
     list.replaceChildren();
     if (!state.files.length) { previews.close(); previews.clear(); }
-    if (!state.files.length && !state.importPreview && !state.stagedImage) {
-      const item = document.createElement('li'); item.className = 'rounded-lg bg-slate-50 p-3 text-slate-500'; item.textContent = 'No files selected.'; list.append(item);
-    } else for (const file of state.files) {
-      // Rows wrap in a narrow column: the Settings button drops under the name rather than squeezing it.
+    for (const file of state.files) {
+      // Rows wrap in a narrow column: the name stays on one line (full name on hover) and the size sits under it.
       const item = document.createElement('li'); item.className = 'flex flex-wrap items-center gap-2 rounded-lg bg-base-200 p-3';
       const thumb = previews.thumb(file);
       thumb.tile.addEventListener('dblclick', () => previews.openViewer(file.id));
-      const name = document.createElement('span'); name.className = 'block min-w-0 break-all'; name.textContent = file.name;
-      const size = document.createElement('span'); size.className = 'block text-xs text-base-content/70';
+      const name = document.createElement('span'); name.className = 'block min-w-0 truncate'; name.textContent = file.name; name.title = file.name;
+      const size = document.createElement('span'); size.className = 'block truncate text-xs text-base-content/70';
       size.textContent = previews.describe(file, thumb.entry, window.OfficeKitFormatters.fileSize(file.size_bytes));
-      const text = document.createElement('span'); text.className = 'min-w-[5rem] flex-1'; text.append(name, size);
+      const text = document.createElement('span'); text.className = 'min-w-0 flex-1'; text.append(name, size);
       const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'checkbox checkbox-sm'; check.checked = file.checked !== false; check.disabled = state.running;
       check.setAttribute('aria-label', `Prepare ${file.name}`);
       check.addEventListener('change', () => { file.checked = check.checked; renderFiles(); });
       const edit = text; const editable = !state.running && Boolean(kindForFile(file));
       edit.setAttribute('role', 'button'); edit.tabIndex = editable ? 0 : -1; edit.setAttribute('aria-disabled', String(!editable)); edit.classList.toggle('cursor-pointer', editable);
-      edit.setAttribute('aria-label', `Settings for ${file.name}`); edit.title = 'Click to edit the settings for this file’s type';
+      edit.setAttribute('aria-label', `Settings for ${file.name}`);
       edit.addEventListener('keydown', event => { if (editable && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); edit.click(); } });
-      edit.addEventListener('click', () => { if (!editable) return; if (!syncSettingsFromForm()) return; rememberSettings(); state.activePipeline = null; state.previewFileId = file.id; $('kind').value = kindForFile(file); state.preferredKind = kindForFile(file); renderPipelines(); renderOperations(); renderPreviewPanel(); $('operation').focus(); });
-      item.append(check, thumb.tile, text); list.append(item);
+      edit.addEventListener('click', () => { if (!editable) return; if (!syncSettingsFromForm()) return; rememberSettings(); state.activePipeline = null; state.previewFileId = file.id; $('kind').value = kindForFile(file); state.preferredKind = kindForFile(file); renderPipelines(); renderOperations(); renderPreviewPanel(); });
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'ok-row-remove'; remove.textContent = '×'; remove.disabled = state.running;
+      remove.setAttribute('aria-label', `Remove ${file.name} from this batch`); remove.title = 'Remove from this batch';
+      remove.addEventListener('click', () => {
+        state.files = state.files.filter(other => other.id !== file.id);
+        if (state.previewFileId === file.id) state.previewFileId = null;
+        state.batchKey = null; renderFiles();
+      });
+      item.append(check, thumb.tile, text, remove); list.append(item);
     }
     if (state.importPreview) {
       const item = document.createElement('li'); item.className = 'flex items-center justify-between gap-2 rounded-lg bg-emerald-50 p-3';
@@ -804,6 +960,7 @@
       const size = document.createElement('span'); size.className = 'shrink-0 text-xs text-indigo-800'; size.textContent = `${window.OfficeKitFormatters.fileSize(state.stagedImage.sizeBytes)} · expires in ${state.stagedImage.expiresInSeconds} seconds`;
       item.append(name, size); list.append(item);
     }
+    renderStrip();
     renderPreviewPanel();
     $('run').disabled = (!state.files.some(file => file.checked !== false) && !state.importPreview && !state.stagedImage) || !selectedOperationsAvailable() || state.running || Boolean(state.activePipeline && state.importPreview);
     const signature = state.files.map(file => `${file.id}:${file.checked !== false}`).join(',');
@@ -1227,7 +1384,7 @@
       const summary = $('import-summary'); summary.replaceChildren();
       const text = document.createElement('span');
       text.textContent = `${preview.host} · ${preview.contentType} · ${preview.sizeBytes == null ? 'size unknown' : window.OfficeKitFormatters.fileSize(preview.sizeBytes)} · expires in ${preview.expiresInSeconds} seconds`;
-      summary.append(text); $('import-preview').classList.remove('hidden'); officekitOutcome.show($('import-status'), { state: 'success', text: 'Link preview ready. The file is not downloaded until you press Run.' });
+      summary.append(text); $('import-preview').classList.remove('hidden'); officekitOutcome.show($('import-status'), { state: 'success', text: 'Link checked. The file is not downloaded until you press Prepare.' });
       const kind = preview.contentType.startsWith('image/') ? 'image' : preview.contentType === 'application/pdf' ? 'pdf' : preview.contentType.startsWith('audio/') ? 'audio' : preview.contentType.startsWith('video/') ? 'video' : null;
       if (kind) { $('kind').value = kind; renderOperations(); }
       renderFiles();
@@ -1247,13 +1404,14 @@
     }
     $('coverage').textContent = `${available} of ${total} operations available in this build.`;
   }
-  async function chooseFiles() {
+  // "Choose files…" starts a batch; "Add files…" in the file list adds to it.
+  async function chooseFiles({ append = false } = {}) {
     if (typeof window.__TAURI__?.core?.invoke !== 'function') { status('Choose media from the OfficeKit desktop app to grant direct local access.'); return; }
     let pendingSelection = null;
     try {
       pendingSelection = await window.__TAURI__.core.invoke('file_selection_open', { mode: 'files', access: 'read' });
       if (!pendingSelection) return;
-      const count = await acceptSelection(pendingSelection);
+      const count = await acceptSelection(pendingSelection, { append });
       pendingSelection = null;
       status(`${count} file${count === 1 ? '' : 's'} ready. The originals will not be modified.`);
     } catch (error) {
@@ -1472,10 +1630,8 @@
       const automations = view === 'automations';
       $('prepare-view').classList.toggle('hidden', automations);
       $('automations-view').classList.toggle('hidden', !automations);
-      $('tab-prepare').classList.toggle('btn-primary', !automations);
-      $('tab-prepare').classList.toggle('btn-outline', automations);
-      $('tab-automations').classList.toggle('btn-primary', automations);
-      $('tab-automations').classList.toggle('btn-outline', !automations);
+      // Each view links to the other: "Automations" while preparing, "Back to Prepare" while automating.
+      $('tab-automations').hidden = automations;
       $('tab-prepare').setAttribute('aria-pressed', String(!automations));
       $('tab-automations').setAttribute('aria-pressed', String(automations));
     };
@@ -1491,17 +1647,17 @@
     initClipboardAutomation();
     initClipboardHotkey();
     initFinderAction();
-    $('select').addEventListener('click', event => { event.preventDefault(); if (!state.running) chooseFiles(); }); $('preview-url').addEventListener('click', previewImport); $('clear-url').addEventListener('click', clearImport); $('run').addEventListener('click', () => {
+    $('select').addEventListener('click', event => { event.preventDefault(); if (!state.running) chooseFiles(); });
+    $('add-files').addEventListener('click', event => { event.preventDefault(); if (!state.running) chooseFiles({ append: true }); });
+    $('edit-files').addEventListener('click', () => { state.panelOpen = true; renderFiles(); $('add-files').focus(); });
+    $('files-done').addEventListener('click', () => { state.panelOpen = false; renderFiles(); $('edit-files').focus(); });
+    // After a run the results replace the tasks; this brings the tasks back for the same files.
+    $('change-tasks').addEventListener('click', () => { state.finished = false; state.saveOutcomes.clear(); renderOperations(); renderFiles(); $('tiles').querySelector('[aria-pressed="true"]')?.focus(); });
+    $('preview-url').addEventListener('click', previewImport); $('clear-url').addEventListener('click', clearImport); $('run').addEventListener('click', () => {
       const missing = state.lastItems.find(item => item.state === 'ready' && item.artifactId && state.saveOutcomes.get(item.artifactId)?.state === 'missing' && state.files.some(file => file.id === item.fileId));
       void run(missing ? { retryFileId: missing.fileId } : {});
     }); $('cancel').addEventListener('click', cancel); $('reset').addEventListener('click', reset);
     $('save').addEventListener('click', () => { void saveReady(); });
-    $('next-action').addEventListener('click', () => {
-      const mode = $('next-action').dataset.mode;
-      if (mode === 'running') void cancel();
-      else if (mode === 'done') { const panel = $('results-panel'); panel.open = true; panel.scrollIntoView({ block: 'nearest' }); $('results').querySelector('button')?.focus(); }
-      else void run();
-    });
     $('pipeline-add-step').addEventListener('click', addPipelineStep); $('pipeline-save').addEventListener('click', savePipeline);
     void enableMediaDrop();
     initPromise = (async () => {
@@ -1511,7 +1667,7 @@
         catch (error) { state.localDefaults = {}; officekitOutcome.show($('local-default-status'), { state: 'error', text: error.message || 'Saved operation defaults could not be loaded.' }); }
         renderCoverage(); renderOperations(); renderLocalDefaults(); renderPipelineDraft(); await loadPipelines();
       }
-      catch (error) { $('capability').textContent = error.message || 'Operation availability could not be loaded.'; $('coverage').textContent = 'Availability unavailable.'; }
+      catch (error) { $('capability').textContent = error.message || 'Operation availability could not be loaded.'; $('capability').hidden = false; $('coverage').textContent = 'Availability unavailable.'; }
     })();
     window.officekitMediaReady = initPromise;
     return initPromise;

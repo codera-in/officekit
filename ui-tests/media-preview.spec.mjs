@@ -27,6 +27,10 @@ async function openToolkit(page, files, previewRoute) {
   await page.goto('/'); await waitForAppReady(page);
   expect(await page.evaluate(() => selectSearchTool('media_toolkit'))).toBe(true);
   await page.locator('#media-toolkit-select').click();
+  // The file list and its previews live in the "Add or remove" panel; the strip shows only thumbnails and a count.
+  await expect(page.locator('#media-toolkit-strip')).toBeVisible();
+  await page.locator('#media-toolkit-edit-files').click();
+  await expect(page.locator('#media-toolkit-file-panel')).toBeVisible();
 }
 
 const fileEntries = [
