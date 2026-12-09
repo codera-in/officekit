@@ -1331,7 +1331,12 @@ async function smoke(dmgPath) {
 }
 
 try {
-  await smoke(process.argv[2] || latestDmg(bundleDir));
+  // `--target x86_64-apple-darwin` smoke-tests the Intel DMG from its own bundle folder.
+  const args = process.argv.slice(2);
+  const targetAt = args.indexOf('--target');
+  const target = targetAt >= 0 ? args.splice(targetAt, 2)[1] : undefined;
+  const dmgFolder = target ? path.join(root, 'src-tauri', 'target', target, 'release', 'bundle', 'dmg') : bundleDir;
+  await smoke(args[0] || latestDmg(dmgFolder));
 } catch (error) {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;

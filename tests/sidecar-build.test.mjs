@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { findPythonWithPyInstaller, resolveTargetTriple, sidecarPlan as createSidecarPlan } from '../scripts/build-backend-sidecar.mjs';
+import { assertPythonMatchesTarget, findPythonWithPyInstaller, resolveTargetTriple, sidecarPlan as createSidecarPlan } from '../scripts/build-backend-sidecar.mjs';
 
 function sidecarPlan(options) {
   const fixtureRoot = options.root !== process.cwd();
@@ -222,7 +222,16 @@ test('offline RapidOCR runtime and ONNX models are pinned and collected into eac
     ['pyclipper', '1.4.0'],
     ['Shapely', '2.1.2'],
   ]) {
-    assert.match(requirements, new RegExp(`^${name}==${version}$`, 'm'));
+    // onnxruntime has no Intel macOS build, so its pin carries a marker leaving that Mac out.
+    assert.match(requirements, new RegExp(`^${name}==${version}(?:; sys_platform != "darwin" or platform_machine != "x86_64")?$`, 'm'));
+  }
+  assert.match(requirements, /^onnxruntime==1\.25\.1; sys_platform != "darwin" or platform_machine != "x86_64"$/m);
+  assert.match(requirements, /^pikepdf==10\.13\.0; sys_platform == "darwin" and platform_machine == "x86_64"$/m);
+  assert.match(requirements, /^pikepdf==10\.18\.3; sys_platform != "darwin" or platform_machine != "x86_64"$/m);
+  assert.match(fs.readFileSync('requirements-build.txt', 'utf8'), /^rawpy==0\.27\.1; sys_platform != "darwin" or platform_machine != "x86_64"$/m);
+  // PEP 508 markers have no `not`: pip rejects the whole file (CI caught this on the first push).
+  for (const file of ['requirements.txt', 'requirements-build.txt']) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /;\s*not\b/);
   }
   for (const plan of [mac, linux]) {
     assert.ok(plan.args.includes('--collect-submodules'));
@@ -279,4 +288,53 @@ test('Tauri, Rust and API health versions stay in sync', () => {
   // The sidecar reports the version the shell passes it, so a version bump never needs an edit in app.py.
   assert.match(api, /^\s+version\s*=\s*resolve_api_version\(\),/m);
   assert.match(api, /OFFICEKIT_APP_VERSION/);
+});
+
+test('every sidecar bundles the platform feature table next to the release profile', () => {
+  for (const [platform, targetTriple] of [['darwin', 'aarch64-apple-darwin'], ['darwin', 'x86_64-apple-darwin'], ['linux', 'x86_64-unknown-linux-gnu']]) {
+    const plan = sidecarPlan({ root: '/work/officekit', targetTriple, platform });
+    const data = plan.args.filter((arg, index) => plan.args[index - 1] === '--add-data');
+    assert.ok(data.includes('/work/officekit/platform-features.json:.'), `${targetTriple} bundles platform-features.json`);
+    assert.ok(data.includes('/work/officekit/release-profile.json:.'));
+  }
+});
+
+test('Intel macOS sidecar leaves RapidOCR out and Apple Silicon keeps it', () => {
+  const intel = sidecarPlan({ root: '/work/officekit', targetTriple: 'x86_64-apple-darwin', platform: 'darwin' });
+  const arm = sidecarPlan({ root: '/work/officekit', targetTriple: 'aarch64-apple-darwin', platform: 'darwin' });
+  const linux = sidecarPlan({ root: '/work/officekit', targetTriple: 'x86_64-unknown-linux-gnu', platform: 'linux' });
+  assert.ok(!intel.args.includes('rapidocr'));
+  assert.ok(arm.args.includes('rapidocr'));
+  assert.ok(linux.args.includes('rapidocr'));
+});
+
+test('Intel macOS sidecar ships a real x86_64 7-Zip, staged under the name the app looks for', () => {
+  const intel = sidecarPlan({ root: '/work/officekit', targetTriple: 'x86_64-apple-darwin', platform: 'darwin' });
+  assert.deepEqual(intel.archiveEngineStage, {
+    from: '/work/officekit/node_modules/7zip-bin-full/mac/x64/7zzc',
+    to: '/work/officekit/.build/backend-sidecar/archive-engines-x64/7zz',
+  });
+  const binaries = intel.args.filter((arg, index) => intel.args[index - 1] === '--add-binary');
+  assert.deepEqual(binaries, ['/work/officekit/.build/backend-sidecar/archive-engines-x64/7zz:archive-engines']);
+  const arm = sidecarPlan({ root: '/work/officekit', targetTriple: 'aarch64-apple-darwin', platform: 'darwin' });
+  assert.equal(arm.archiveEngineStage, null);
+  assert.deepEqual(arm.args.filter((arg, index) => arm.args[index - 1] === '--add-binary'),
+    ['/work/officekit/node_modules/7zip-bin-full/mac/arm64/7zz:archive-engines']);
+});
+
+test('the build names the processor its Python must run on', () => {
+  const machine = (targetTriple, platform = 'darwin') => sidecarPlan({ root: '/work/officekit', targetTriple, platform }).pythonMachine;
+  assert.equal(machine('x86_64-apple-darwin'), 'x86_64');
+  assert.equal(machine('aarch64-apple-darwin'), 'arm64');
+  assert.equal(machine('x86_64-pc-windows-msvc', 'win32'), null);
+  assert.equal(machine('x86_64-unknown-linux-gnu', 'linux'), null);
+});
+
+test('a Python on the wrong processor stops the build with the fix', () => {
+  const run = (machine) => () => ({ status: 0, stdout: `${machine}\n` });
+  assert.doesNotThrow(() => assertPythonMatchesTarget('python3', 'x86_64', run('x86_64')));
+  assert.doesNotThrow(() => assertPythonMatchesTarget('python3', null, run('arm64')));
+  assert.throws(() => assertPythonMatchesTarget('python3', 'x86_64', run('arm64')), /x86_64.*arm64|arm64.*x86_64/s);
+  assert.throws(() => assertPythonMatchesTarget('python3', 'x86_64', () => ({ status: 1, stdout: '' })), /could not report/);
+  assert.throws(() => assertPythonMatchesTarget('python3', 'x86_64', () => ({ error: new Error('missing') })), /could not report/);
 });

@@ -60,6 +60,25 @@ export function macDmgRequested(args) {
   return value.split(',').some(bundle => ['all', 'dmg'].includes(bundle.trim().toLowerCase()));
 }
 
+/** The `--target <triple>` (or `--target=<triple>`) passed through to `tauri build`, if any. */
+export function buildTargetFromArgs(args) {
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === '--target' || args[index] === '-t') return args[index + 1];
+    if (args[index].startsWith('--target=')) return args[index].slice('--target='.length);
+  }
+  return undefined;
+}
+
+/** The installer name's processor part: Tauri and the release scripts call Intel `x64`, not `x86_64`. */
+export function installerArchitecture(rustArchitecture) {
+  return rustArchitecture === 'x86_64' ? 'x64' : rustArchitecture;
+}
+
+/** Where `tauri build` writes the bundle: the target's own folder when cross-targeting. */
+export function bundleRootForTarget(target) {
+  return path.join(root, 'src-tauri', 'target', ...(target ? [target] : []), 'release', 'bundle');
+}
+
 function tryMacDmgFallback({ appBundle, buildStartedAtMs, args, tauriExitCode }) {
   const executablePath = path.join(appBundle, 'Contents', 'MacOS', 'officekit');
   const executable = fs.statSync(executablePath, { throwIfNoEntry: false });
@@ -76,11 +95,17 @@ function tryMacDmgFallback({ appBundle, buildStartedAtMs, args, tauriExitCode })
   })) return null;
 
   const config = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'));
-  const target = spawnSync('rustc', ['--print', 'host-tuple'], { cwd: root, encoding: 'utf8' });
-  if (target.status !== 0) throw new Error(target.stderr || 'Unable to determine the Mac installer architecture.');
-  const architecture = target.stdout.trim().split('-', 1)[0];
-  const bundleDir = path.join(root, 'src-tauri', 'target', 'release', 'bundle');
-  const outputPath = path.join(bundleDir, 'dmg', `${config.productName}_${config.version}_${architecture}.dmg`);
+  const requested = buildTargetFromArgs(args);
+  let architecture;
+  if (requested) {
+    architecture = requested.split('-', 1)[0];
+  } else {
+    const host = spawnSync('rustc', ['--print', 'host-tuple'], { cwd: root, encoding: 'utf8' });
+    if (host.status !== 0) throw new Error(host.stderr || 'Unable to determine the Mac installer architecture.');
+    architecture = host.stdout.trim().split('-', 1)[0];
+  }
+  const bundleDir = bundleRootForTarget(requested);
+  const outputPath = path.join(bundleDir, 'dmg', `${config.productName}_${config.version}_${installerArchitecture(architecture)}.dmg`);
   return createMacDmgFallback({ appBundle, outputPath });
 }
 
@@ -100,7 +125,7 @@ function build() {
     const status = result.status ?? 1;
     if (status !== 0 && process.platform === 'darwin') {
       try {
-        const appBundle = path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'macos', 'OfficeKit.app');
+        const appBundle = path.join(bundleRootForTarget(buildTargetFromArgs(args)), 'macos', 'OfficeKit.app');
         const fallback = tryMacDmgFallback({ appBundle, buildStartedAtMs, args, tauriExitCode: result.status });
         if (fallback) {
           process.stdout.write(`Tauri DMG bundling failed after producing a signed app; created and verified fallback installer: ${fallback}\n`);

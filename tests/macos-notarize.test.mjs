@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  assertAppArchitecture,
+  main,
   classifyStatus,
   credentials,
   dmgFileName,
@@ -243,4 +245,40 @@ test('the DMG name matches the pattern the smoke test looks for', () => {
   assert.match(dmgFileName('1.0.93', 'arm64'), /^OfficeKit_.*\.dmg$/i);
   assert.equal(dmgFileName('1.0.93', 'arm64'), 'OfficeKit_1.0.93_aarch64.dmg');
   assert.equal(dmgFileName('1.0.93', 'x64'), 'OfficeKit_1.0.93_x64.dmg');
+});
+
+test('an Intel build is checked for x86_64 code before it is staged, and a bare --target is refused', async () => {
+  const bad = ['Contents/MacOS/x has no x86_64 code (it is arm64).'];
+  assert.doesNotThrow(() => assertAppArchitecture('/app', undefined, () => { throw new Error('not called'); }));
+  assert.doesNotThrow(() => assertAppArchitecture('/app', 'x86_64-apple-darwin', () => ({ problems: [] })));
+  assert.throws(() => assertAppArchitecture('/app', 'x86_64-apple-darwin', (app, options) => {
+    assert.deepEqual(options, { architecture: 'x86_64', maximumMacos: 15 });
+    return { problems: bad };
+  }), /x86_64 for macOS 15:\nContents\/MacOS\/x has no x86_64/);
+  assert.throws(() => assertAppArchitecture('/app', 'aarch64-apple-darwin', () => ({ problems: [] })), /not a supported build target/);
+  await assert.rejects(main(['stage', '--tag', TAG, '--target'], {}), /--target must be x86_64-apple-darwin/);
+  await assert.rejects(main(['stage', '--tag', TAG, '--target', 'aarch64-apple-darwin'], {}), /--target must be/);
+});
+
+// Intel Mac support (docs/hld/intel-mac-support.md): the Intel build keeps its own state and bundle folder,
+// so it never touches the Apple silicon release of the same tag.
+test('an Intel build has its own state folder and finishes into the x86_64 bundle folder as an x64 DMG', () => {
+  const target = 'x86_64-apple-darwin';
+  assert.equal(releaseDirectory(TAG, '/r', target), path.join('/r', `${TAG}-x64`));
+  assert.equal(releaseDirectory(TAG, '/r'), path.join('/r', TAG));
+  assert.throws(() => releaseDirectory(TAG, '/r', 'riscv64-unknown-linux'), /not a supported build target/);
+
+  const box = sandbox();
+  const repoRoot = path.join(box.base, 'repo');
+  fs.mkdirSync(repoRoot);
+  stage({ tag: TAG, appPath: box.app, root: box.root, run: box.run() });
+  stage({ tag: TAG, appPath: box.app, root: box.root, run: box.run(), target });
+  assert.ok(fs.existsSync(path.join(box.root, TAG, 'state.json')));
+  assert.ok(fs.existsSync(path.join(box.root, `${TAG}-x64`, 'state.json')));
+  submit({ tag: TAG, root: box.root, environment: box.environment, target, run: box.run({ 'notarytool submit': JSON.stringify({ id: ID }) }) });
+  assert.equal(readState(path.join(box.root, TAG)).stage, 'built', 'the Apple silicon release is untouched');
+  const state = finish({ tag: TAG, version: '1.0.93', repoRoot, root: box.root, run: box.run(), environment: box.environment, target });
+  assert.equal(path.basename(state.dmg), 'OfficeKit_1.0.93_x64.dmg');
+  assert.ok(state.dmg.startsWith(path.join(repoRoot, 'src-tauri/target', target, 'release/bundle/dmg')));
+  box.cleanup();
 });

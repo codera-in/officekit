@@ -13,8 +13,16 @@ export function sidecarPlan({
   pythonCommand,
   env = process.env,
   exists = fs.existsSync,
+  hostArch = process.arch,
 }) {
   if (!targetTriple) throw new Error('A Rust target triple is required');
+  const isMac = platform === 'darwin' && targetTriple.includes('apple-darwin');
+  const isIntelMac = isMac && targetTriple.startsWith('x86_64-');
+  // The processor the build's Python must run on: PyInstaller packages the Python that runs it,
+  // so an arm64 Python cannot produce an x86_64 sidecar.
+  const pythonMachine = isMac ? (isIntelMac ? 'x86_64' : 'arm64') : null;
+  // An Apple Silicon Mac runs an x86_64 Python through Rosetta, and `arch` makes that explicit for a universal one.
+  const pythonPrefix = isIntelMac && hostArch === 'arm64' ? ['arch', '-x86_64'] : [];
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
   const workRoot = pathApi.join(root, '.build', 'backend-sidecar');
   const virtualenvPython = platform === 'win32'
@@ -64,6 +72,8 @@ export function sidecarPlan({
     '--specpath', pathApi.join(workRoot, 'spec'),
     '--add-data', `${pathApi.join(root, 'index.html')}${dataSeparator}.`,
     '--add-data', `${pathApi.join(root, 'release-profile.json')}${dataSeparator}.`,
+    // The table of features this processor cannot run; the backend refuses to start without it.
+    '--add-data', `${pathApi.join(root, 'platform-features.json')}${dataSeparator}.`,
     '--add-data', `${pathApi.join(fontDirectory, 'NotoSansTamil-Regular.ttf')}${dataSeparator}fonts`,
     '--add-data', `${pathApi.join(fontDirectory, 'OFL-NotoSansTamil.txt')}${dataSeparator}fonts`,
     '--add-data', `${pathApi.join(fontDirectory, 'NotoSans-Regular.ttf')}${dataSeparator}fonts`,
@@ -79,10 +89,19 @@ export function sidecarPlan({
     ? pathApi.join(root, 'node_modules', '7zip-bin-full', archiveOs, archiveArch)
     : null;
   const archiveEngineFiles = archiveOs === 'win' ? ['7z.exe', '7z.dll'] : archiveOs === 'mac' ? ['7zz'] : [];
+  // The pinned package's `mac/x64/7zz` is an arm64 file (verified with `file`; it is byte-identical to
+  // `mac/arm64/7zz`). Its `mac/x64/7zzc` is the real x86_64 build, so Intel ships that one under the name
+  // the app looks for.
+  const archiveEngineStage = isIntelMac && archiveOs === 'mac'
+    ? {
+      from: pathApi.join(archiveEngineRoot, '7zzc'),
+      to: pathApi.join(workRoot, 'archive-engines-x64', '7zz'),
+    }
+    : null;
   for (const file of archiveEngineFiles) {
-    const source = pathApi.join(archiveEngineRoot, file);
+    const source = archiveEngineStage ? archiveEngineStage.from : pathApi.join(archiveEngineRoot, file);
     if (!exists(source)) throw new Error(`Pinned 7-Zip engine is missing: ${source}. Run npm ci.`);
-    args.push('--add-binary', `${source}${dataSeparator}archive-engines`);
+    args.push('--add-binary', `${archiveEngineStage ? archiveEngineStage.to : source}${dataSeparator}archive-engines`);
   }
   if (archiveEngineRoot) {
     const license = pathApi.join(archiveEngineRoot, 'License.txt');
@@ -96,7 +115,8 @@ export function sidecarPlan({
   }
   // RapidOCR loads its ONNX inference provider by engine type and stores the
   // pinned offline models as package data. Preserve both in every sidecar.
-  args.push('--collect-submodules', 'rapidocr', '--collect-data', 'rapidocr');
+  // Intel Macs have no onnxruntime build, so RapidOCR is left out there and Apple Vision does the OCR.
+  if (!isIntelMac) args.push('--collect-submodules', 'rapidocr', '--collect-data', 'rapidocr');
   args.push('--collect-submodules', 'mcp.server', '--collect-submodules', 'mcp.shared',
     '--collect-submodules', 'mcp.types', '--collect-submodules', 'mcp_types');
   // Certificate parsing, validation and PKCS#11 are loaded lazily by signing workers.
@@ -109,7 +129,30 @@ export function sidecarPlan({
   const launcherSource = platform === 'darwin' ? pathApi.join(root, 'src-tauri', 'sidecar-launcher.rs') : null;
   return { python, pythonCandidates, args, output, distRoot, workRoot, extension, resourceDir, bundleResourceDir,
     launcherSource, mediaCliSource, mediaCliOutput, visionSource, visionOutput, visionArgs,
-    mediaTransformSource, mediaTransformOutput, mediaTransformArgs, targetTriple, archiveEngineRoot, archiveEngineFiles };
+    mediaTransformSource, mediaTransformOutput, mediaTransformArgs, targetTriple, archiveEngineRoot, archiveEngineFiles,
+    archiveEngineStage, pythonMachine, pythonPrefix };
+}
+
+/** Run `python args` through the plan's prefix (Rosetta's `arch -x86_64` for an Intel build on Apple Silicon). */
+export function pythonInvocation(plan, python, args) {
+  const [command, ...prefixArgs] = plan.pythonPrefix.length ? plan.pythonPrefix : [python];
+  return { command, args: [...prefixArgs, ...(plan.pythonPrefix.length ? [python] : []), ...args] };
+}
+
+/** Stop before a long build when the Python runs on a different processor than the target. */
+export function assertPythonMatchesTarget(python, expectedMachine, run = spawnSync, prefix = []) {
+  if (!expectedMachine) return;
+  const [command, ...prefixArgs] = prefix.length ? prefix : [python];
+  const result = run(command, [...prefixArgs, ...(prefix.length ? [python] : []), '-c', 'import platform;print(platform.machine())'],
+    { encoding: 'utf8' });
+  if (result.error || result.status !== 0) {
+    throw new Error(`Python (${python}) could not report its processor. Check that it starts.`);
+  }
+  const actual = String(result.stdout).trim();
+  if (actual !== expectedMachine) {
+    throw new Error(`This build needs a Python that runs on ${expectedMachine}, but ${python} runs on ${actual}. `
+      + `For an Intel build, create an x86_64 environment (arch -x86_64 python3 -m venv .venv-x64) and set PYTHON to it.`);
+  }
 }
 
 export function findPythonWithPyInstaller(candidates, run = spawnSync) {
@@ -141,14 +184,24 @@ function main() {
     return;
   }
 
-  const installedPython = findPythonWithPyInstaller(plan.pythonCandidates);
+  const installedPython = findPythonWithPyInstaller(plan.pythonCandidates, (python, args, options) => {
+    const { command, args: all } = pythonInvocation(plan, python, args);
+    return spawnSync(command, all, options);
+  });
   if (!installedPython) {
     throw new Error('PyInstaller is not installed. Install the pinned build dependencies with: python -m pip install -r requirements-build.txt');
   }
   plan.python = installedPython;
+  assertPythonMatchesTarget(plan.python, plan.pythonMachine, spawnSync, plan.pythonPrefix);
   fs.mkdirSync(path.dirname(plan.output), { recursive: true });
   fs.mkdirSync(path.join(plan.workRoot, 'spec'), { recursive: true });
-  const build = spawnSync(plan.python, plan.args, { cwd: REPO_ROOT, stdio: 'inherit' });
+  if (plan.archiveEngineStage) {
+    fs.mkdirSync(path.dirname(plan.archiveEngineStage.to), { recursive: true });
+    fs.copyFileSync(plan.archiveEngineStage.from, plan.archiveEngineStage.to);
+    fs.chmodSync(plan.archiveEngineStage.to, 0o755);
+  }
+  const invocation = pythonInvocation(plan, plan.python, plan.args);
+  const build = spawnSync(invocation.command, invocation.args, { cwd: REPO_ROOT, stdio: 'inherit' });
   if (build.status !== 0) throw new Error(`PyInstaller failed with exit code ${build.status}`);
 
   if (plan.visionSource) {
