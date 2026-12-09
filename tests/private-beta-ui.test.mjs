@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import vm from 'node:vm';
+import vm from './helpers/vm.mjs';
 
 const html = fs.readFileSync('index.html', 'utf8');
 const profileClient = html.match(/\/\* RELEASE PROFILE CLIENT START \*\/([\s\S]*?)\/\* RELEASE PROFILE CLIENT END \*\//)?.[1];

@@ -21,7 +21,7 @@ from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject
 from reportlab.pdfgen.canvas import Canvas
 
 from .pdf_editor_models import Operation, RevisionCreate
-from . import engine_rapidocr
+from . import engine_macos_ocr, engine_rapidocr
 from .engine_ocr import ImageTextRecognitionUnavailable
 
 MAX_PDF_BYTES = 64 * 1024 * 1024
@@ -489,9 +489,12 @@ def recognize_regions(data, pages, language='eng', recognize=None):
 
 def _default_recognizer(image, language):
     """Use installed local models only; this boundary never downloads models."""
-    if language == 'eng' and engine_rapidocr.is_available():
+    if language == 'eng' and (engine_rapidocr.is_available() or engine_macos_ocr.is_available()):
         try:
-            observations = engine_rapidocr.recognize_observations(image, timeout_seconds=120)
+            # RapidOCR when shipped (Apple silicon); Apple Vision otherwise (Intel).
+            recognize = engine_rapidocr.recognize_observations if engine_rapidocr.is_available() \
+                else engine_macos_ocr.recognize_observations
+            observations = recognize(image, timeout_seconds=120)
             return [{'left': item['x'], 'top': item['center_y']-item['height']/2,
                      'width': item['width'], 'height': item['height'], 'text': item['text']}
                     for item in observations]

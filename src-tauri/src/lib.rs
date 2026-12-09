@@ -183,8 +183,13 @@ use crate::license_client::{
 };
 use crate::license_gate::{CheckInKeys, CheckInRun, LicenseGate, LockState};
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use fluidaudio_rs::FluidAudio;
+// Intel Macs build without the speech library; a stub with the same calls keeps the speech code compiling.
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+mod fluid_stub;
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+use fluid_stub::FluidAudio;
 
 #[cfg(target_os = "macos")]
 enum DictationEngine {
@@ -335,6 +340,7 @@ mod licensing;
 mod meeting_calendar;
 mod menu_stats;
 mod panic_log;
+mod platform_features;
 mod quick_pause;
 mod quit_guard;
 mod raw_audio;
@@ -1916,6 +1922,7 @@ fn dictation_request_accessibility_permission() -> DictationAccessibilityStatus 
 fn dictation_capture_start(
     runtime: State<'_, DictationRuntime>,
 ) -> Result<DictationCaptureStatus, String> {
+    platform_features::require_speech()?;
     let mut current = runtime
         .0
         .lock()
@@ -2576,6 +2583,7 @@ fn parse_mono_f32_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
 async fn dictation_transcribe_audio_file(
     app: tauri::AppHandle,
 ) -> Result<DictationTranscript, String> {
+    platform_features::require_speech()?;
     tauri::async_runtime::spawn_blocking(move || {
         let selected = app
             .dialog()
@@ -3149,6 +3157,9 @@ extern "C" fn on_coach_menu_row(code: i32) {
 
 /// The menu bar's Show / Hide Speech Coach row. Swift does the work on the main thread.
 pub(crate) fn toggle_coach_panel_from_menu() {
+    if !platform_features::speech_available() {
+        return;
+    }
     #[cfg(target_os = "macos")]
     unsafe {
         officekit_dictation_coach_menu_toggle()
@@ -3504,6 +3515,7 @@ fn dictation_meeting_record_start(
     runtime: State<'_, DictationRuntime>,
     source: Option<String>,
 ) -> Result<DictationMeetingStatus, String> {
+    platform_features::require_speech()?;
     let source_str = source.unwrap_or_else(|| "microphone".into());
     let is_dual = source_str == "dual";
 
@@ -3886,6 +3898,7 @@ fn dictation_hotkey_enable(
     app: tauri::AppHandle,
     runtime: State<'_, DictationRuntime>,
 ) -> Result<DictationHotkeyStatus, String> {
+    platform_features::require_speech()?;
     let mut current = runtime
         .0
         .lock()
@@ -4087,6 +4100,8 @@ struct QuickControlsSnapshot {
     desktops_current: Option<String>,
     /// False on a desktop Mac, so the panel leaves out the Battery switch.
     has_battery: bool,
+    /// False on an Intel Mac, so the panel leaves out the whole Speech group (speech runs on Apple silicon only).
+    speech_available: bool,
     hud_position: speech_coach::CoachPlacement,
     /// The key held for speech to text ("Right Option", or a custom shortcut's label), shown under its switch.
     speech_to_text_shortcut: Option<String>,
@@ -4148,6 +4163,7 @@ fn quick_controls_snapshot(app: &tauri::AppHandle) -> Result<QuickControlsSnapsh
     let (speech_to_text, meeting_recorder, speech_to_text_shortcut) = (false, false, None);
     let menu = menu_stats::status(app);
     Ok(QuickControlsSnapshot {
+        speech_available: platform_features::speech_available(),
         speech_coach: coach.settings.enabled && !coach.settings.paused,
         listen_in: coach.settings.enabled
             && !coach.settings.paused
@@ -4224,6 +4240,10 @@ async fn quick_controls_set_tool(
     tool: String,
     enabled: bool,
 ) -> Result<QuickControlsSnapshot, String> {
+    // Speech cannot be switched on from Quick controls on an Intel Mac; turning it off is always allowed.
+    if enabled && matches!(tool.as_str(), "speechCoach" | "listenIn" | "speechToText") {
+        platform_features::require_speech()?;
+    }
     match tool.as_str() {
         "speechCoach" => {
             speech_coach::speech_coach_set_enabled(app.clone(), app.state(), enabled)?;
@@ -5786,6 +5806,7 @@ fn dictation_prepare_model(
     app: tauri::AppHandle,
     runtime: State<'_, DictationRuntime>,
 ) -> Result<DictationModelStatus, String> {
+    platform_features::require_speech()?;
     let mut current = runtime
         .0
         .lock()
@@ -6539,16 +6560,19 @@ pub fn run() {
             model_directory.as_deref(),
             apple_silicon,
         ));
+        // Speech Coach is left out on Intel Macs, so its analyzer never starts there.
         #[cfg(target_os = "macos")]
-        thread::Builder::new()
-            .name("officekit-speech-coach-asr".into())
-            .spawn({
-                let handle = app.handle().clone();
-                move || run_speech_coach_analyzer(handle)
-            })
-            .map_err(|error| {
-                std::io::Error::other(format!("Speech Coach analyzer could not start: {error}"))
-            })?;
+        if platform_features::speech_available() {
+            thread::Builder::new()
+                .name("officekit-speech-coach-asr".into())
+                .spawn({
+                    let handle = app.handle().clone();
+                    move || run_speech_coach_analyzer(handle)
+                })
+                .map_err(|error| {
+                    std::io::Error::other(format!("Speech Coach analyzer could not start: {error}"))
+                })?;
+        }
 
         let address = select_backend_address()?;
         app.manage(BackendApiAddress(address));

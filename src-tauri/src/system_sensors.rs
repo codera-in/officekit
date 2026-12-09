@@ -59,7 +59,8 @@ extern "C" fn collect_sensor(context: *mut c_void, name: *const c_char, current_
 
 #[tauri::command]
 pub fn system_sensor_metrics() -> Option<Vec<SystemSensorMetric>> {
-    #[cfg(target_os = "macos")]
+    // The readers are written for Apple Silicon's sensor hub; an Intel Mac reports no readings.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
         let mut readings = Vec::with_capacity(16);
         let result = unsafe {
@@ -77,7 +78,19 @@ pub fn system_sensor_metrics() -> Option<Vec<SystemSensorMetric>> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_sensor;
+    use super::{system_sensor_metrics, valid_sensor};
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn an_intel_mac_reports_no_sensor_readings() {
+        assert!(system_sensor_metrics().is_none());
+    }
+
+    #[test]
+    fn the_sensor_command_never_panics_on_this_machine() {
+        let readings = system_sensor_metrics();
+        assert!(readings.is_none_or(|rows| rows.len() <= 16));
+    }
 
     #[test]
     fn sensor_values_are_finite_bounded_and_named() {

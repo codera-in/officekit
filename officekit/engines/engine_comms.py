@@ -9,6 +9,7 @@ Handles:
 
 import os
 import json
+import platform
 import time
 import uuid
 import re
@@ -72,6 +73,32 @@ def _is_officekit_https_url(value: Any) -> bool:
         )
     except ValueError:
         return False
+
+
+INTEL_INSTALLER_KEY = "x86_64"
+INTEL_INSTALLER_FIELDS = frozenset({"download_url", "sha256", "size"})
+
+
+def _is_valid_installer_size(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= UPDATE_INSTALLER_MAX_BYTES
+
+
+def _intel_installer(installers: Any) -> Optional[tuple]:
+    """The Intel installer `(url, sha256, size)` from the manifest, or None unless all of it is valid.
+
+    An Intel Mac never reads the top-level (Apple Silicon) installer, and never installs one it cannot verify."""
+    entry = installers.get(INTEL_INSTALLER_KEY) if isinstance(installers, dict) else None
+    if not isinstance(entry, dict) or set(entry) != INTEL_INSTALLER_FIELDS:
+        return None
+    url, sha256, size = entry["download_url"], entry["sha256"], entry["size"]
+    if (
+        not _is_officekit_https_url(url)
+        or not isinstance(sha256, str)
+        or UPDATE_SHA256_PATTERN.fullmatch(sha256) is None
+        or not _is_valid_installer_size(size)
+    ):
+        return None
+    return url, sha256.lower(), size
 
 
 def _unavailable_update_status(current_version: str = APP_CURRENT_VERSION) -> Dict[str, Any]:
@@ -336,8 +363,12 @@ def _search_term_prefix_matches(token: str, terms: set[str], min_prefix: int = M
     return len(token) >= min_prefix and any(term.startswith(token) for term in terms)
 
 
-def _tool_search_record(tool: Dict[str, Any]) -> Dict[str, Any]:
-    return {**tool, "keywords": TOOL_SEARCH_KEYWORDS.get(tool["id"], [])}
+def _tool_search_record(tool: Dict[str, Any], unavailable_tool_ids: frozenset = frozenset()) -> Dict[str, Any]:
+    return {
+        **tool,
+        "keywords": TOOL_SEARCH_KEYWORDS.get(tool["id"], []),
+        "unavailable": tool["id"] in unavailable_tool_ids,
+    }
 
 
 class SupportStoreError(RuntimeError):
@@ -538,8 +569,11 @@ class SupportEngine:
 class CommsEngine:
 
     @staticmethod
-    def check_for_updates() -> Dict[str, Any]:
-        """Check a bounded HTTPS release manifest without sending usage or file data."""
+    def check_for_updates(machine: Optional[str] = None) -> Dict[str, Any]:
+        """Check a bounded HTTPS release manifest without sending usage or file data.
+
+        An Intel Mac reads only the manifest's Intel installer; Apple Silicon reads the top-level one."""
+        intel = (platform.machine() if machine is None else machine).lower() == INTEL_INSTALLER_KEY
         current_version = os.environ.get("OFFICEKIT_APP_VERSION", APP_CURRENT_VERSION)
         current_key = _release_version_key(current_version)
         manifest_url = os.environ.get(UPDATE_MANIFEST_URL, "").strip()
@@ -567,13 +601,11 @@ class CommsEngine:
             latest_version = manifest.get("version")
             latest_key = _release_version_key(latest_version)
             release_notes = manifest.get("release_notes")
-            download_url = manifest.get("download_url")
             if (
                 latest_key is None
                 or not isinstance(release_notes, str)
                 or not release_notes.strip()
                 or len(release_notes) > 4000
-                or not _is_officekit_https_url(download_url)
             ):
                 return _unavailable_update_status(current_version)
 
@@ -581,17 +613,26 @@ class CommsEngine:
             if latest_key < current_key:
                 return _unavailable_update_status(current_version)
 
-            # The in-app download needs both the checksum and the size, or neither: a manifest that
-            # carries only one is treated as having no verifiable installer.
-            sha256 = manifest.get("sha256")
-            size = manifest.get("size")
-            verifiable = (
-                isinstance(sha256, str)
-                and UPDATE_SHA256_PATTERN.fullmatch(sha256) is not None
-                and isinstance(size, int)
-                and not isinstance(size, bool)
-                and 0 < size <= UPDATE_INSTALLER_MAX_BYTES
-            )
+            if intel:
+                # Never the Apple Silicon installer, and never one that cannot be verified.
+                installer = _intel_installer(manifest.get("installers"))
+                if installer is None:
+                    return _unavailable_update_status(current_version)
+                download_url, sha256, size = installer
+                verifiable = True
+            else:
+                download_url = manifest.get("download_url")
+                if not _is_officekit_https_url(download_url):
+                    return _unavailable_update_status(current_version)
+                # The in-app download needs both the checksum and the size, or neither: a manifest that
+                # carries only one is treated as having no verifiable installer.
+                sha256 = manifest.get("sha256")
+                size = manifest.get("size")
+                verifiable = (
+                    isinstance(sha256, str)
+                    and UPDATE_SHA256_PATTERN.fullmatch(sha256) is not None
+                    and _is_valid_installer_size(size)
+                )
 
             update_available = latest_key > current_key
             return {
@@ -619,7 +660,7 @@ class CommsEngine:
         }
 
     @staticmethod
-    def search_tools(query: str = "") -> List[Dict[str, Any]]:
+    def search_tools(query: str = "", unavailable_tool_ids: frozenset = frozenset()) -> List[Dict[str, Any]]:
         """Search stable tool records by all meaningful query terms and known aliases."""
         if not isinstance(query, str):
             raise ValueError("Search query must be text")
@@ -628,7 +669,7 @@ class CommsEngine:
 
         query = query.strip()
         if not query:
-            return [_tool_search_record(tool) for tool in TOOL_REGISTRY]
+            return [_tool_search_record(tool, unavailable_tool_ids) for tool in TOOL_REGISTRY]
 
         tokens = _search_phrase(query).split()
         if not tokens:
@@ -655,7 +696,7 @@ class CommsEngine:
                 continue
             if tool["id"] == "image_converter" and "pdf" in source_format_terms and "image" not in source_format_terms:
                 continue
-            record = _tool_search_record(tool)
+            record = _tool_search_record(tool, unavailable_tool_ids)
             name_tokens = _search_tokens(tool["name"])
             category_tokens = _search_tokens(tool["category"])
             # Negative capability copy must not advertise the unsupported action.

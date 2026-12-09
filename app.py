@@ -48,6 +48,7 @@ from officekit.engines.engine_api_security import (
 )
 from officekit.engines.engine_api_errors import internal_error_payload
 from officekit.engines.engine_release_profile import load_release_profile, ReleaseScopeMiddleware
+from officekit.engines.engine_platform_features import load_platform_features
 from officekit.engines.engine_license_gate import (
     GATE_STATE,
     MAX_ENTITLEMENT_BODY_BYTES,
@@ -56,6 +57,7 @@ from officekit.engines.engine_license_gate import (
     ErrorEnvelope,
     LicenseStatusResponse,
     ReleaseResponse,
+    ToolSearchResponse,
     feature_for_route,
     feature_not_licensed_payload,
     invalid_entitlement_payload,
@@ -136,6 +138,7 @@ WorkspaceFileName = Annotated[str, StringConstraints(min_length=1, max_length=10
 API_AUTH_TOKEN = resolve_api_auth_token(os.environ)
 DEV_UNLOCK = dev_unlock_enabled(os.environ)
 RELEASE_PROFILE = load_release_profile()
+PLATFORM_FEATURES = load_platform_features()
 _APP_VERSION_PATTERN = re.compile(r"\d{1,4}\.\d{1,5}\.\d{1,6}")
 
 
@@ -263,6 +266,7 @@ def api_release():
         **RELEASE_PROFILE.payload(),
         "version": app.version,
         "edition": None if entitlement is None else entitlement.edition,
+        "unavailable_features": [feature.payload() for feature in PLATFORM_FEATURES],
     }
 
 
@@ -3941,9 +3945,10 @@ def api_clear_workspace(workspace_id: str):
 # ==========================================
 from officekit.engines.engine_comms import SupportEngine, SupportStoreError, CommsEngine
 
-@app.get("/api/tools/search")
+@app.get("/api/tools/search", response_model=ToolSearchResponse, response_model_exclude_none=True)
 def api_search_tools(q: str = Query(default="", max_length=256)):
-    tools = CommsEngine.search_tools(q)
+    unavailable_tool_ids = frozenset(tool_id for feature in PLATFORM_FEATURES for tool_id in feature.tool_ids)
+    tools = CommsEngine.search_tools(q, unavailable_tool_ids)
     if RELEASE_PROFILE.name == "private-beta":
         tools = [tool for tool in tools if tool["id"] in RELEASE_PROFILE.tool_ids]
     return {"tools": tools}

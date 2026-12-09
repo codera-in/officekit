@@ -514,14 +514,42 @@ class EntitlementPushRequest(BaseModel):
         return value
 
 
+class UnavailableFeatureResponse(BaseModel):
+    """One feature this Mac's processor cannot run (see `platform-features.json`)."""
+
+    id: str
+    label: str
+    tool_ids: list[str]
+
+
+class ToolSearchRecord(BaseModel):
+    """One tool in `GET /api/tools/search`; `unavailable` is true when this Mac's processor cannot run it."""
+
+    id: str
+    name: str
+    category: str
+    tab: str
+    desc: str
+    icon: str
+    keywords: list[str]
+    unavailable: bool
+    search_only: bool = False
+    also_in: list[str] | None = None
+
+
+class ToolSearchResponse(BaseModel):
+    tools: list[ToolSearchRecord]
+
+
 class ReleaseResponse(BaseModel):
-    """GET /api/release: the release profile (what this build ships), build identity and the active
-    edition (None while locked)."""
+    """GET /api/release: the release profile (what this build ships), build identity, the features this Mac
+    cannot run (empty on Apple Silicon) and the active edition (None while locked)."""
 
     profile: Literal["development", "private-beta"]
     tool_ids: list[str]
     version: str
     edition: Literal["paid"] | None
+    unavailable_features: list[UnavailableFeatureResponse]
 
 
 class LicenseStatusResponse(BaseModel):

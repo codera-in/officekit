@@ -1,0 +1,12 @@
+{
+  "x86_64": {
+    "unavailable": [
+      { "id": "dictation", "label": "Dictation", "tool_ids": ["voice_transcription"] },
+      { "id": "meeting_notes", "label": "Meeting Notes", "tool_ids": ["meeting_notes"] },
+      { "id": "speech_coach", "label": "Speech Coach", "tool_ids": ["speech_coach"] },
+      { "id": "neural_speech_models", "label": "Parakeet and Qwen3 speech models", "tool_ids": [] },
+      { "id": "hardware_sensors", "label": "Power and temperature readings", "tool_ids": [] },
+      { "id": "rapidocr", "label": "RapidOCR text recognition (Apple Vision is used instead)", "tool_ids": [] }
+    ]
+  }
+}
