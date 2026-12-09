@@ -15412,9 +15412,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitToolsCategoryCounts() {
             // A chip exists only for a category with cards; search-only entries (the ergonomics reminders, UI item 18)
             // never get one of their own. Its count includes the options a search finds there (owner, 2026-12-09).
+            const chips = new Set(officekitBrowsableTools(allToolsCache).flatMap(officekitToolCategories));
             const counts = new Map();
-            officekitBrowsableTools(allToolsCache).forEach(tool => { for (const name of officekitToolCategories(tool)) counts.set(name, 0); });
-            allToolsCache.forEach(tool => { for (const name of officekitToolCategories(tool)) if (counts.has(name)) counts.set(name, counts.get(name) + 1); });
+            allToolsCache.forEach(tool => { for (const name of officekitToolCategories(tool).filter(name => chips.has(name))) counts.set(name, (counts.get(name) || 0) + 1); });
             return counts;
         }
 
@@ -16144,12 +16144,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (text && ready) text.textContent = `Update to ${info.latest_version}`;
             }
             const check = document.getElementById('officekit-help-check-update');
-            if (check) {
-                // Licence chrome can render before the release profile below is declared; hide until it is known.
-                let beta = true;
-                try { beta = officekitReleaseProfile === null || officekitIsPrivateBeta(); } catch { /* not declared yet */ }
-                check.hidden = ready || !unlocked || beta;
-            }
+            if (check) check.hidden = ready || !unlocked || !officekitReleaseAllowsUpdates();
             document.getElementById('update-badge-dot')?.classList.toggle('hidden', !ready);
         }
 
@@ -17064,8 +17059,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         /* RELEASE PROFILE CLIENT START */
-        let officekitReleaseProfile = null;
-        let officekitReleaseProfileState = 'loading';
+        // `var`, not `let`: licence chrome renders before this line runs and reads the state through
+        // officekitReleaseAllowsUpdates(); an unset state then reads as "not ready" instead of throwing.
+        var officekitReleaseProfile = null;
+        var officekitReleaseProfileState = 'loading';
         let officekitPendingStartupNavigation = null;
         function officekitQueueStartupNavigation(navigate) {
             if (officekitReleaseProfileState !== 'loading' || typeof navigate !== 'function') return false;
@@ -17090,6 +17087,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
         function officekitIsPrivateBeta() {
             return officekitReleaseProfile?.profile === 'private-beta';
+        }
+        // Updates are offered only once the profile is known, and never in private beta.
+        function officekitReleaseAllowsUpdates() {
+            return officekitReleaseProfileState === 'ready' && !officekitIsPrivateBeta();
         }
         function officekitReleaseAllowsTool(id) {
             return officekitReleaseProfileState === 'ready' && officekitReleaseProfile !== null &&
@@ -17157,7 +17158,6 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             });
             // The license renderer re-shows Buy entries on state changes, so mark them rather than only hiding them.
             officekitPurchasesReleaseHidden = true;
-            if (typeof officekitRenderUpdateBanner === 'function') officekitRenderUpdateBanner();
             officekitRenderLicenseNotice();
             document.querySelectorAll('[data-officekit-buy]').forEach(entry => {
                 entry.dataset.releaseHidden = 'true';

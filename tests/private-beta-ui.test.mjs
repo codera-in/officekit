@@ -23,6 +23,17 @@ test('release UI fails closed until startup profile is loaded and rejects malfor
   }
 });
 
+test('updates are offered only once the profile is known, and never in private beta', () => {
+  const client = load();
+  assert.equal(client.officekitReleaseAllowsUpdates(), false, 'closed while the profile is loading');
+  // Licence chrome may render before the client runs: the state is a hoisted var, read as unset, not a ReferenceError.
+  assert.match(profileClient, /var officekitReleaseProfile = null;\s*var officekitReleaseProfileState = 'loading';/);
+  client.officekitSetReleaseProfile({ profile: 'private-beta', tool_ids: manifest.tool_ids });
+  assert.equal(client.officekitReleaseAllowsUpdates(), false, 'private beta has no updates');
+  client.officekitSetReleaseProfile({ profile: 'development', tool_ids: [] });
+  assert.equal(client.officekitReleaseAllowsUpdates(), true);
+});
+
 test('beta allows exactly its returned IDs and safe shared screens; development remains full', () => {
   const client = load();
   client.officekitSetReleaseProfile({ profile: 'private-beta', tool_ids: manifest.tool_ids });

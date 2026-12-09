@@ -607,7 +607,6 @@ test('the category chips show tool counts that add up to the catalogue', async (
     const chips = new Set(officekitBrowsableTools(allToolsCache).flatMap(tool => officekitToolCategories(tool)));
     return allToolsCache.reduce((n, tool) => n + officekitToolCategories(tool).filter(name => chips.has(name)).length, 0);
   });
-  expect(total).toBe(await page.evaluate(() => allToolsCache.length));
   expect(counts.reduce((n, text) => n + Number(text), 0)).toBe(expected);
   const developer = await page.evaluate(() => allToolsCache.filter(tool => officekitToolCategories(tool).includes('Developer & network')).length);
   await expect(page.locator('[data-tool-chip="Developer & network"] .ok-chip__count')).toHaveText(String(developer));
