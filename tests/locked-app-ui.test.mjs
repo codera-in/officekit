@@ -600,6 +600,9 @@ test('license_required rejections and 403 responses are recognised and re-read t
 
 test('real entry points call the guard: switchTab, selectSearchTool and openPdfTool hold locked destinations', () => {
   const app = loadLockApp();
+  // Startup has loaded the release profile by the time a user can navigate; a 'loading' profile queues navigation instead.
+  app.context.officekitReleaseProfileState = 'ready';
+  app.context.officekitReleaseProfile = { profile: 'development', tool_ids: [] };
   app.context.officekitSetLicenseState('locked');
   const visible = new Set();
   const tabs = ['tools', 'settings', 'calculators', 'pdf', 'screenshot', 'workspace'].map(id => [`tab-${id}`, { classList: { add: () => visible.delete(id), remove: () => visible.add(id) } }]);

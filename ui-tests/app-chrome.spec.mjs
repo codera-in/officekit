@@ -86,8 +86,9 @@ test('the ? menu lists the tour, shortcuts, report a problem, appearance, versio
   await expect(page.locator('#app-build-version')).toHaveText(/^Version \d+\.\d+\.\d+$/);
   await expect(page.locator('#officekit-help-licence-state')).toHaveText('Activated');
   await expect(menu(page)).toContainText('Files stay on this Mac');
-  // The update entry is not there with no update.
+  // With no update found, the top slot offers a manual check instead of "Update to …" (approved 2026-12-09).
   await expect(page.locator('#officekit-help-update')).toBeHidden();
+  await expect(menu(page).locator('[role="menuitem"]:visible').first()).toHaveText('Check for updates…');
   // The ? menu adds no counted buttons to the page.
   expect(await menu(page).locator('.btn:visible:not(.ok-segment)').count()).toBe(0);
   await page.keyboard.press('Escape');
@@ -153,8 +154,86 @@ test('an available update puts a dot on ? and adds Update to … at the top of t
   await expect(entry).toContainText('Update to 9.9.1');
   const first = await menu(page).locator('[role="menuitem"]:visible').first().getAttribute('id');
   expect(first).toBe('officekit-help-update');
+  // One update row at a time: the manual check gives way to the found update.
+  await expect(page.locator('#officekit-help-check-update')).toHaveCount(1);
+  await expect(page.locator('#officekit-help-check-update')).toBeHidden();
   await entry.click();
   await expect(page.getByText('OfficeKit 9.9.1 is available', { exact: true })).toBeVisible();
+});
+
+test('Check for updates… in the ? menu runs a check and shows the result in the update dialog', async ({ page }) => {
+  await openApp(page);
+  await page.locator('#officekit-help-button').click();
+  await menu(page).getByRole('menuitem', { name: 'Check for updates…' }).click();
+  await expect(menu(page)).toBeHidden();
+  await expect(page.locator('#update-dialog')).toBeVisible();
+  await expect(page.getByText("You're up to date", { exact: true })).toBeVisible();
+  await expect(page.getByText('OfficeKit 1.0.0 is the latest release.')).toBeVisible();
+  // The dialog adds one button (Close) to the page.
+  expect(await page.locator('#update-dialog .btn:visible').count()).toBe(1);
+});
+
+test('Check for updates… finds a new release and the menu then offers Update to …', async ({ page }) => {
+  await openApp(page, 'active');
+  await page.route('**/api/system/check-update', route => route.fulfill({
+    json: { status: 'ok', update_available: true, current_version: '1.0.0', latest_version: '9.9.2', release_notes: 'Fixes.' },
+  }));
+  await page.locator('#officekit-help-button').click();
+  await menu(page).getByRole('menuitem', { name: 'Check for updates…' }).click();
+  await expect(page.getByText('OfficeKit 9.9.2 is available', { exact: true })).toBeVisible();
+  await page.locator('#update-dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('#update-dialog')).toBeHidden();
+  await page.locator('#officekit-help-button').click();
+  await expect(page.locator('#officekit-help-update')).toContainText('Update to 9.9.2');
+  await expect(page.locator('#officekit-help-check-update')).toHaveCount(1);
+  await expect(page.locator('#officekit-help-check-update')).toBeHidden();
+});
+
+test('Check for updates… is hidden while the licence is not active', async ({ page }) => {
+  await openApp(page, 'locked');
+  await page.locator('#officekit-help-button').click();
+  await expect(menu(page)).toBeVisible();
+  await expect(page.locator('#officekit-help-check-update')).toHaveCount(1);
+  await expect(page.locator('#officekit-help-check-update')).toBeHidden();
+  await expect(page.locator('#officekit-help-update')).toBeHidden();
+});
+
+test('a private beta build has no manual update check, even with an active licence', async ({ page }) => {
+  await stubNativeLicense(page, 'active');
+  await routeAuthenticatedApi(page);
+  // Routes added later win: this build's release profile is the private beta, which has no updates.
+  await page.route('**/api/release', route => route.fulfill({ json: { profile: 'private-beta', tool_ids: ['bank_statement'] } }));
+  await page.goto('/');
+  await waitForAppReady(page);
+  await page.waitForFunction(() => officekitReleaseProfileState === 'ready');
+  // A private-beta build never starts the licence lock, so the state stays 'none'. Make the licence active so only
+  // the private-beta gate can keep the item hidden.
+  await page.evaluate(() => officekitSetLicenseState('active'));
+  await page.locator('#officekit-help-button').click();
+  await expect(page.locator('#officekit-help-check-update')).toHaveCount(1);
+  await expect(page.locator('#officekit-help-check-update')).toBeHidden();
+});
+
+test('while an update downloads, Check for updates… reopens its progress and names the new entry', async ({ page }) => {
+  await stubNativeLicense(page, 'active');
+  // Answers the download state only; every other native command keeps the licence stub's answer.
+  await page.addInitScript(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (command, args) => (command === 'update_download_status'
+      ? Promise.resolve({ state: 'downloading', version: '9.9.3', received: 1000000, total: 10000000 })
+      : invoke(command, args));
+  });
+  await routeAuthenticatedApi(page);
+  await page.route('**/api/system/check-update', route => route.fulfill({
+    json: { status: 'ok', update_available: false, current_version: '1.0.0', latest_version: '1.0.0' },
+  }));
+  await page.goto('/');
+  await waitForAppReady(page);
+  await page.waitForFunction(() => officekitLicenseState === 'active');
+  await page.locator('#officekit-help-button').click();
+  await menu(page).getByRole('menuitem', { name: 'Check for updates…' }).click();
+  await expect(page.getByText('Downloading OfficeKit 9.9.3', { exact: true })).toBeVisible();
+  await expect(page.getByText('choose Check for updates… in the Help menu to see it again.')).toBeVisible();
 });
 
 test('with no update there is no dot on ?', async ({ page }) => {
