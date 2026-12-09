@@ -2436,3 +2436,6 @@
 | 2026-12-08 | docs/TESTING.md | 1.12.431 → 1.12.432 | Dictation overlay says "No sound" / "Only silence" from the named input; backend sidecar exits when the app is gone. |
 | 2026-12-08 | API-CONTRACT.md | 1.110.0 → 1.110.1 | `OFFICEKIT_PARENT_PID` in the shell-to-sidecar launch environment (macOS). |
 | 2026-12-08 | docs/TEST-PLAN.md | 1.0.29 → 1.0.30 | Test map row for the dictation no-sound overlay and the sidecar parent watch. |
+| 2026-12-09 | docs/lld/license-checkin.md | 1.1.0 → 1.2.0 | Legacy check-in deadline computed at build time: `BUILD_EPOCH` (commit time) + 60 days, replacing the fixed 2027-02-01 date. |
+| 2026-12-09 | docs/FIRST-MAC-RELEASE.md | 1.0.222 → 1.0.223 | Release gate 6(b): tag from a recent commit; the legacy deadline follows the commit time instead of being moved by hand. |
+| 2026-12-09 | API-CONTRACT.md | 1.112.4 → 1.112.5 | `license_status`: a legacy entitlement's `offline_until_epoch` is 60 days after the build's commit time. |

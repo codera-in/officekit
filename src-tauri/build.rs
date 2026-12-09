@@ -18,6 +18,7 @@ fn main() {
         env::var("OFFICEKIT_LICENSE_PUBLIC_KEYS_JSON").unwrap_or_else(|_| "{}".into());
     println!("cargo:rustc-env=OFFICEKIT_LICENSE_API_BASE_URL={api_base_url}");
     println!("cargo:rustc-env=OFFICEKIT_LICENSE_PUBLIC_KEYS_JSON={public_keys}");
+    println!("cargo:rustc-env=OFFICEKIT_BUILD_EPOCH={}", build_epoch());
     println!("cargo:rerun-if-changed=macos-dictation.swift");
     println!("cargo:rerun-if-changed=macos-dictation-context.swift");
     println!("cargo:rerun-if-changed=macos-dictation-polish.swift");
@@ -49,6 +50,47 @@ fn main() {
     }
     ensure_sidecar_stubs();
     tauri_build::build()
+}
+
+/// The time this build's source was committed, which sets the legacy check-in deadline
+/// (`license_checkin::BUILD_EPOCH`): `SOURCE_DATE_EPOCH` when set, else the `HEAD` commit time,
+/// else now. The commit time keeps rebuilds of one tag identical.
+fn build_epoch() -> u64 {
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    if let Some(epoch) = env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        return epoch;
+    }
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .filter(|text| !text.is_empty())
+    };
+    // Rerun when HEAD moves (a new commit or checkout). Only existing files are watched: a missing
+    // one would rerun this script, and its Swift build, on every build.
+    let mut watched = vec![git(&["rev-parse", "--git-path", "HEAD"])];
+    if let Some(reference) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watched.push(git(&["rev-parse", "--git-path", &reference]));
+    }
+    for path in watched.into_iter().flatten() {
+        if std::path::Path::new(&path).exists() {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    }
+    git(&["log", "-1", "--format=%ct"])
+        .and_then(|text| text.parse::<u64>().ok())
+        .unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_secs())
+                .unwrap_or(0)
+        })
 }
 
 fn ensure_sidecar_stubs() {

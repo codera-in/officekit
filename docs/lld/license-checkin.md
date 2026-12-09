@@ -1,6 +1,6 @@
 # License check-in (low-level design)
 
-**Version:** 1.1.0 · Review round 1: a legacy entitlement without `exp` is bounded by a build-pinned deadline, an `active` answer must carry `exp` and name the stored licence and activation, a retry time too far ahead is ignored, a clock out of step has its own error, unknown answer fields are ignored, the removal reason survives a relaunch, activation and deactivation take the gate's cycle lock, and the tick pushes before it checks in, 2026-12-03. Earlier: 1.0.0 · Client side of the weekly license check-in: when an activated Mac checks in, how each answer is applied, what the app shows, and the file-by-file map. Server contract: `API-CONTRACT.md`, "Hosted licensing API" and the licence commands table.
+**Version:** 1.2.0 · The legacy check-in deadline is computed at build time as the commit time plus 60 days, instead of a fixed date, 2026-12-09. Earlier: 1.1.0 · Review round 1: a legacy entitlement without `exp` is bounded by a build-pinned deadline, an `active` answer must carry `exp` and name the stored licence and activation, a retry time too far ahead is ignored, a clock out of step has its own error, unknown answer fields are ignored, the removal reason survives a relaunch, activation and deactivation take the gate's cycle lock, and the tick pushes before it checks in, 2026-12-03. Earlier: 1.0.0 · Client side of the weekly license check-in: when an activated Mac checks in, how each answer is applied, what the app shows, and the file-by-file map. Server contract: `API-CONTRACT.md`, "Hosted licensing API" and the licence commands table.
 
 ## Purpose
 
@@ -16,7 +16,9 @@ An activated Mac checks in with the licence service once a week, proving possess
 | `CLOCK_ROLLBACK_TOLERANCE_SECONDS` | 1 day | A clock behind the high-water mark by more than this is a rollback. |
 | `HIGH_WATER_WRITE_INTERVAL_SECONDS` | 1 hour | The high-water mark is written at most hourly. |
 | `CHECKED_AT_FUTURE_SKEW_SECONDS` | 5 minutes | The entitlement's issue skew (`licensing::MAX_FUTURE_ISSUED_AT_SKEW_SECONDS`). A server check time further ahead means this Mac's clock is behind (`ClockSkew`). |
-| `LEGACY_CHECK_IN_DEADLINE_EPOCH` | 2027-02-01T00:00:00Z | End of the offline window for an entitlement issued before check-in existed (no `exp`). Built in; it must stay at least 60 days after the release that ships it (`docs/FIRST-MAC-RELEASE.md`). |
+| `BUILD_EPOCH` | commit time | When this build's source was committed: `SOURCE_DATE_EPOCH` when set, else the `HEAD` commit time, else the build time (`src-tauri/build.rs`, `OFFICEKIT_BUILD_EPOCH`). Rebuilding one tag gives the same value. |
+| `LEGACY_CHECK_IN_WINDOW_SECONDS` | 60 days | How long after `BUILD_EPOCH` an entitlement without `exp` keeps working offline. |
+| `LEGACY_CHECK_IN_DEADLINE_EPOCH` | `BUILD_EPOCH` + 60 days | End of the offline window for an entitlement issued before check-in existed (no `exp`). Built in, so nothing on the Mac can move it; each release carries its own deadline 60 days after its commit. |
 | `CHECK_CHALLENGE_PATH` | `/v1/license-activation-check-challenges` | Issues the nonce for a check (C1). |
 | `CHECK_PATH` | `/v1/license-activation-checks` | Submits the signed check (C2). |
 | `CHECK_MESSAGE_PREFIX` | `officekit.activation-check.v1\n` | Prefix signed before the raw nonce bytes. |

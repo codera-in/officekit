@@ -33,11 +33,37 @@ pub const CHECK_CHALLENGE_PATH: &str = "/v1/license-activation-check-challenges"
 pub const CHECK_PATH: &str = "/v1/license-activation-checks";
 /// Domain separator signed before the raw nonce bytes (the nonce is decoded from base64url first).
 pub const CHECK_MESSAGE_PREFIX: &[u8] = b"officekit.activation-check.v1\n";
+/// When this build's source was committed (`build.rs`: `SOURCE_DATE_EPOCH`, else the `HEAD` commit
+/// time, else the build time). Rebuilding the same commit gives the same value.
+pub const BUILD_EPOCH: u64 = parse_epoch(env!("OFFICEKIT_BUILD_EPOCH"));
+/// How long after `BUILD_EPOCH` a legacy entitlement keeps working without a check-in.
+pub const LEGACY_CHECK_IN_WINDOW_SECONDS: u64 = 60 * 24 * 60 * 60;
 /// Entitlements issued before check-in existed carry no `exp`. This build bounds them: from this
-/// moment (2027-02-01T00:00:00Z) such a receipt reads as expired until a check-in replaces it with
-/// an `exp`-bearing one. Built in, so nothing on the Mac can move it. It must stay at least 60 days
-/// after this release ships (docs/FIRST-MAC-RELEASE.md checks it before each release).
-pub const LEGACY_CHECK_IN_DEADLINE_EPOCH: u64 = 1_801_440_000;
+/// moment (`BUILD_EPOCH` + 60 days) such a receipt reads as expired until a check-in replaces it
+/// with an `exp`-bearing one. Built in, so nothing on the Mac can move it, and every release
+/// carries its own deadline 60 days after its commit.
+pub const LEGACY_CHECK_IN_DEADLINE_EPOCH: u64 = BUILD_EPOCH + LEGACY_CHECK_IN_WINDOW_SECONDS;
+
+/// Parses the decimal epoch `build.rs` passes in; a malformed value fails the build.
+const fn parse_epoch(text: &str) -> u64 {
+    let bytes = text.as_bytes();
+    assert!(
+        !bytes.is_empty() && bytes.len() <= 12,
+        "OFFICEKIT_BUILD_EPOCH must be 1 to 12 digits"
+    );
+    let mut value = 0u64;
+    let mut index = 0;
+    while index < bytes.len() {
+        let digit = bytes[index];
+        assert!(
+            digit.is_ascii_digit(),
+            "OFFICEKIT_BUILD_EPOCH must be decimal digits"
+        );
+        value = value * 10 + (digit - b'0') as u64;
+        index += 1;
+    }
+    value
+}
 
 /// When Pro tools pause without a check-in: the signed `exp`, or the legacy deadline without one.
 pub fn offline_until(expires_at: Option<u64>) -> u64 {
@@ -831,9 +857,31 @@ mod tests {
             None
         ));
         assert_eq!(
-            LEGACY_CHECK_IN_DEADLINE_EPOCH, 1_801_440_000,
-            "2027-02-01T00:00:00Z; move it only with the release checklist"
+            LEGACY_CHECK_IN_DEADLINE_EPOCH,
+            BUILD_EPOCH + 60 * DAY,
+            "the legacy deadline is 60 days after this build's commit"
         );
+        // Never earlier than the fixed deadline the first check-in release shipped with.
+        assert!(LEGACY_CHECK_IN_DEADLINE_EPOCH >= 1_801_440_000);
+    }
+
+    #[test]
+    fn the_build_epoch_parses_decimal_digits() {
+        assert_eq!(parse_epoch("0"), 0);
+        assert_eq!(parse_epoch("1796746236"), 1_796_746_236);
+        assert_eq!(parse_epoch("999999999999"), 999_999_999_999);
+    }
+
+    #[test]
+    #[should_panic(expected = "decimal digits")]
+    fn a_build_epoch_with_a_non_digit_is_refused() {
+        parse_epoch("17967a6236");
+    }
+
+    #[test]
+    #[should_panic(expected = "1 to 12 digits")]
+    fn an_empty_build_epoch_is_refused() {
+        parse_epoch("");
     }
 
     #[test]
