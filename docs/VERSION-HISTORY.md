@@ -2450,3 +2450,10 @@
 | 2026-12-10 | docs/hld/screenshot-mask-pii.md | new → 1.0.0 | HLD draft for owner review (se-plan stage 4). |
 | 2026-12-10 | docs/PRD.md | 1.0.52 → 1.0.53 | Dictation mic-ready cue acceptance MR-1 … MR-7: warming pill, ready only on evidence, warm press opens ready, optional ready sound with a 120 ms tick guard, Keep mic ready 2 s by default (se-plan mic-ready (agent)). |
 | 2026-12-10 | API-CONTRACT.md | 1.112.5 → 1.113.0 | Add the native `dictation_set_mic_ready` command (Paid): Ready sound and Keep mic ready (0, 1, 2, 5 or 30 s) (se-plan mic-ready (agent)). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.0.0 → 1.0.1 | Owner agreed the HLD ("Agree, continue"; no cache in v1). |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | new → 1.0.0 | File-by-file plan for Mask PII (se-plan stage 5). |
+| 2026-12-10 | API-CONTRACT.md | 1.113.0 → 1.114.0 | `image-pii-mask` media operation; `capture_bar_settings.privacy`; `ErgonomicsState.away`/`naturalBreak`, active-time `nextDue`. |
+| 2026-12-10 | docs/PRD.md | 1.0.53 → 1.0.54 | Acceptance for ergonomics active time (EA), window layout shortcuts (WL), settings row component (SR) and Speech Coach inline fixes (SC). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.0.1 → 1.1.0 | As-built section §10 (catalogue, entity text, over-cap failure, chained counts, card state, measured speed). |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.0.0 → 1.1.0 | As built: points to HLD §10. |
+| 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |

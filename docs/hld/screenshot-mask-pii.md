@@ -1,6 +1,6 @@
 # Screenshot capture bar: one-click Mask PII
 
-Version: 1.0.0 · First draft for owner review: Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag re-applied on every transform, 2026-12-10.
+Version: 1.1.0 · As built (§10): no capabilities-catalogue entry, helper entities carry their text, over-cap detections fail instead of truncating, card JSON adds `masking`, chained jobs keep the mask counts, 2026-12-10. Earlier: 1.0.1 · Owner agreed the HLD ("Agree, continue"; no cache in v1), 2026-12-10. Earlier: 1.0.0 · First draft for owner review: Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag re-applied on every transform, 2026-12-10.
 
 Requirements and owner decisions: `review/screenshot-mask-pii/requirements.md`. Acceptance: `docs/PRD.md` → *Screenshot capture bar: Mask PII acceptance* (MP-1 … MP-11). Approved mock: `design/mocks/screenshot-capture-mask-pii.html` ("Approve as shown", 2026-12-10). ADR: `docs/ARCHITECTURE.md` → 2026-12-10. Builds on `docs/hld/screenshot-capture-bar.md`.
 
@@ -171,3 +171,15 @@ Masking adds no new file on disk. The unmasked original lives only in the existi
 - **False positives.** Dates and places may black out harmless text. The owner accepted this ("Sure + possible"), and Off or Restore undoes it.
 - **Settings help text.** "Check the result before sharing" is extra copy beyond the mock. It needs a UX reviewer's nod, or it gets dropped.
 - **Older settings files.** An older app build that reads a settings file containing `privacy` fails, because of `deny_unknown_fields`. That matters only on a downgrade. The same applies to every settings addition so far, so it is accepted.
+
+## 10. As built (2026-12-10)
+
+- **Not in the media capabilities catalogue.** A catalogue entry would add a "Mask personal details" tile to the Media Toolkit and the file-intake list, which the approved mock does not include. The capture bar calls the job API directly. `engine_pii_image_mask.is_available()` exists for a later tile.
+- **Helper entities carry their `text`.** Partial style needs the exact value to draw its hint. The text stays in memory and never reaches attributes or logs.
+- **Over-cap detections fail.** More than 2,000 entities, 200 faces or 200 codes makes the helper exit 65 and the original is kept, instead of truncating the list and leaving details unmasked (`piiCountsWithinCaps`).
+- **Duplicates counted once.** When Apple and OfficeKit both find a value (boxes overlapping ≥ 60 %), it counts once in `maskedText`; every box is still painted.
+- **Chained jobs keep the counts.** The four mask attributes survive to the final artifact of `[image-pii-mask, …]`; a later step's `no_op` is dropped when the mask changed pixels.
+- **Card state.** The privacy flag, recipe and summary are committed only when a file is written; card JSON adds `masking` (job in flight) so the row and "Masking personal details…" show while it runs. Restore also clears the recipe. Off with no recipe restores the original without a job. A failure in any masked transform reports "Couldn't mask — original kept". Edit on a masked card never falls back to the unmasked backup.
+- **No `Policy::Privacy`.** Masked auto-compress uses the existing keep-larger rule, which still refuses to overwrite a file changed meanwhile.
+- **Settings help text.** "Check the result before sharing" was left out (not in the mock; §9).
+- **Measured speed** (2880 × 1800, warm, loaded machine): helper 0.43 s median; whole mask 0.51–0.53 s median, p95 ≤ 0.67 s. RapidOCR fallback 1.37 s median, p95 up to 1.75 s, over MP-10 on the fallback path only.
