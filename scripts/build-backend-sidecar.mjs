@@ -6,6 +6,26 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
 
+// System frameworks the Vision OCR helper links. The shipped build and the native test runner
+// (scripts/run-macos-vision-ocr-tests.mjs) both compile from visionHelperArgs, so they cannot drift.
+export const VISION_HELPER_FRAMEWORKS = Object.freeze(['Vision', 'ImageIO', 'CoreGraphics', 'NaturalLanguage']);
+
+/**
+ * swiftc arguments for the Vision OCR helper. With no extras this is exactly the shipped build;
+ * the test runner adds its defines, test sources and frameworks on top of the same flags.
+ */
+export function visionHelperArgs({ source, arch, output, defines = [], extraSources = [], extraFrameworks = [] }) {
+  return [
+    '-parse-as-library',
+    ...defines.flatMap((name) => ['-D', name]),
+    source,
+    ...extraSources,
+    '-O', '-target', `${arch}-apple-macosx14.0`,
+    ...[...VISION_HELPER_FRAMEWORKS, ...extraFrameworks].flatMap((name) => ['-framework', name]),
+    '-o', output,
+  ];
+}
+
 export function sidecarPlan({
   root = REPO_ROOT,
   targetTriple,
@@ -50,7 +70,7 @@ export function sidecarPlan({
   const swiftArch = targetTriple.startsWith('aarch64-') ? 'arm64' : targetTriple.startsWith('x86_64-') ? 'x86_64' : null;
   if (platform === 'darwin' && !swiftArch) throw new Error(`Unsupported macOS Swift helper target: ${targetTriple}`);
   const visionArgs = platform === 'darwin'
-    ? ['-parse-as-library', visionSource, '-O', '-target', `${swiftArch}-apple-macosx14.0`, '-framework', 'Vision', '-framework', 'ImageIO', '-framework', 'CoreGraphics', '-framework', 'NaturalLanguage', '-o', visionOutput]
+    ? visionHelperArgs({ source: visionSource, arch: swiftArch, output: visionOutput })
     : null;
   const mediaTransformArgs = platform === 'darwin'
     ? ['-parse-as-library', mediaTransformSource, '-O', '-target', `${swiftArch}-apple-macosx14.0`, '-framework', 'AVFoundation', '-framework', 'CoreMedia', '-framework', 'Vision', '-framework', 'ImageIO', '-o', mediaTransformOutput]

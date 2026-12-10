@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { visionHelperArgs } from './build-backend-sidecar.mjs';
 
 if (process.platform !== 'darwin') {
   process.stdout.write('Skipping native Vision OCR PII tests; macOS is required.\n');
@@ -12,7 +13,8 @@ const outputDirectory = path.join(root, '.build', 'tests');
 const helperSource = path.join(root, 'src-tauri', 'macos-vision-ocr.swift');
 const helper = path.join(outputDirectory, 'officekit-vision-ocr');
 const testBinary = path.join(outputDirectory, 'macos-vision-ocr-pii-tests');
-const frameworks = ['-framework', 'Vision', '-framework', 'ImageIO', '-framework', 'CoreGraphics', '-framework', 'NaturalLanguage'];
+// The shipped build targets the release architecture; here it is this Mac's, with every other flag shared.
+const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
 mkdirSync(outputDirectory, { recursive: true });
 
 function compile(args) {
@@ -24,15 +26,18 @@ function compile(args) {
   return result.status ?? 1;
 }
 
-// The real helper, built as it ships, for the end-to-end run.
-let status = compile(['-parse-as-library', helperSource, ...frameworks, '-o', helper]);
-// The same source with its @main entry compiled out, linked with the pure-function tests.
+// The real helper, built with the shipped flags and frameworks, for the end-to-end run.
+let status = compile(visionHelperArgs({ source: helperSource, arch, output: helper }));
+// The same source and flags with its @main entry compiled out, linked with the pure-function tests.
 if (status === 0) {
-  status = compile([
-    '-parse-as-library', '-D', 'OFFICEKIT_VISION_OCR_TESTS',
-    helperSource, path.join(root, 'tests', 'macos-vision-ocr-pii-tests.swift'),
-    ...frameworks, '-framework', 'AppKit', '-o', testBinary,
-  ]);
+  status = compile(visionHelperArgs({
+    source: helperSource,
+    arch,
+    output: testBinary,
+    defines: ['OFFICEKIT_VISION_OCR_TESTS'],
+    extraSources: [path.join(root, 'tests', 'macos-vision-ocr-pii-tests.swift')],
+    extraFrameworks: ['AppKit', 'CoreImage'],
+  }));
 }
 if (status !== 0) {
   process.exitCode = status;

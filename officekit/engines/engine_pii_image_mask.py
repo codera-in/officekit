@@ -17,10 +17,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .engine_conversion_errors import ConversionInputError
 from .engine_macos_ocr import VisionOcrUnavailable, recognize_pii
-from .engine_macos_ocr import is_available as vision_helper_available
 from .engine_pii_redaction import PiiRedactionEngine, group_ocr_lines, mask_hint, matches_on_lines
 from .engine_rapidocr import recognize_observations
-from .engine_rapidocr import is_available as rapidocr_available
 
 
 MASK_FAILED_MESSAGE = "Couldn't read this screenshot for masking."
@@ -48,17 +46,14 @@ _FORMATS = {
     "TIFF": ("TIFF", "tiff", "image/tiff"),
 }
 _EXIF_ORIENTATION = 0x0112
+_ICC_HEADER_BYTES = 128
+_ICC_RGB_SPACE = b"RGB "
 
 
 class MediaOperationError(ConversionInputError):
     """Masking could not run; the original is kept. The message never names detected content."""
 
     public_message = MASK_FAILED_MESSAGE
-
-
-def is_available() -> bool:
-    """Masking needs a text reader: the Vision helper, or RapidOCR as the fallback."""
-    return vision_helper_available() or rapidocr_available()
 
 
 def _padded(box, width: int, height: int):
@@ -128,6 +123,11 @@ def _distinct(candidates) -> list[int]:
     return kept
 
 
+def _is_rgb_profile(profile) -> bool:
+    """True when an ICC profile's header names RGB as its data colour space (bytes 16-20)."""
+    return isinstance(profile, bytes) and len(profile) >= _ICC_HEADER_BYTES and profile[16:20] == _ICC_RGB_SPACE
+
+
 def _decode(input_bytes: bytes):
     if not isinstance(input_bytes, bytes) or not input_bytes:
         raise MediaOperationError()
@@ -143,11 +143,18 @@ def _decode(input_bytes: bytes):
                 raise MediaOperationError()
             orientation = source.getexif().get(_EXIF_ORIENTATION)
             keep = {key: source.info[key] for key in ("dpi", "icc_profile") if key in source.info}
+            # The pixels below are always RGB or RGBA, so only an RGB profile still describes them.
+            # A gray or CMYK profile copied onto converted pixels would misrender (or fail to save).
+            if not _is_rgb_profile(keep.get("icc_profile")):
+                keep.pop("icc_profile", None)
             has_alpha = source.mode in {"RGBA", "LA", "PA"} or (source.mode == "P" and "transparency" in source.info)
             upright = source if orientation in (None, 1) else ImageOps.exif_transpose(source)
             # convert() always returns a new, decoded image (a copy when the mode already matches),
             # which is what lets the pixels outlive the closed source.
             image = upright.convert("RGBA" if has_alpha and format_name in {"PNG", "WEBP", "TIFF"} else "RGB")
+            # convert() copies the source's info, and encoders fall back to it (a PNG writes
+            # info["icc_profile"]); only what ``keep`` names may reach the output.
+            image.info = {}
     except MediaOperationError:
         raise
     except Exception as error:

@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageCms, ImageDraw, ImageFont
 
 from officekit.engines import engine_pii_image_mask as mask_module
 from officekit.engines.engine_macos_ocr import (
@@ -175,6 +175,9 @@ def test_each_style_changes_only_pixels_inside_the_merged_boxes(style, fake_visi
     assert all(inside(point, boxes) for point in changed), "no pixel outside the boxes changed"
     for x0, y0, x1, y1 in boxes:
         assert any(x0 <= x < x1 and y0 <= y < y1 for x, y in changed), "every box changed"
+        # Full coverage, not a partial blur: every row and every column of the box has a changed pixel.
+        assert all(any((x, y) in changed for x in range(x0, x1)) for y in range(y0, y1)), "every row of the box changed"
+        assert all(any((x, y) in changed for y in range(y0, y1)) for x in range(x0, x1)), "every column of the box changed"
     assert attributes == {"maskedText": 2, "maskedFaces": 1, "maskedCodes": 1, "degraded": False}
 
 
@@ -370,6 +373,119 @@ def test_masked_output_carries_no_exif(fake_vision, no_rapidocr):
     data, *_ = mask_image(encode(textured(), "JPEG", quality=95, exif=exif.tobytes()), "box", True, True)
     with Image.open(io.BytesIO(data)) as masked:
         assert not masked.getexif()
+
+
+def icc_with_colour_space(signature: bytes) -> bytes:
+    """An ICC profile whose header names ``signature`` as its data colour space (bytes 16-20)."""
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    return srgb[:16] + signature + srgb[20:]
+
+
+def test_an_rgb_colour_profile_is_kept_on_an_rgb_image(fake_vision, no_rapidocr):
+    fake_vision()
+    profile = icc_with_colour_space(b"RGB ")
+    data, *_ = mask_image(encode(textured(), "PNG", icc_profile=profile), "box", True, True)
+    with Image.open(io.BytesIO(data)) as masked:
+        assert masked.info.get("icc_profile") == profile
+
+
+def test_a_grayscale_profile_is_not_copied_onto_pixels_converted_to_rgb(fake_vision, no_rapidocr):
+    fake_vision()
+    source = encode(textured(mode="L"), "PNG", icc_profile=icc_with_colour_space(b"GRAY"))
+    data, extension, _type, attributes = mask_image(source, "box", True, True)
+    assert extension == "png" and attributes["maskedText"] == 2
+    with Image.open(io.BytesIO(data)) as masked:
+        assert masked.mode == "RGB"
+        assert "icc_profile" not in masked.info, "a gray profile on RGB pixels misrenders colours"
+
+
+def test_a_cmyk_jpeg_profile_is_not_copied_onto_pixels_converted_to_rgb(fake_vision, no_rapidocr):
+    fake_vision()
+    source = encode(textured(mode="CMYK"), "JPEG", quality=95, icc_profile=icc_with_colour_space(b"CMYK"))
+    data, extension, _type, attributes = mask_image(source, "box", True, True)
+    assert extension == "jpg" and attributes["maskedText"] == 2
+    with Image.open(io.BytesIO(data)) as masked:
+        assert masked.mode == "RGB"
+        assert "icc_profile" not in masked.info, "a CMYK profile on RGB pixels misrenders colours"
+
+
+def animated_webp():
+    return encode(textured(), "WEBP", save_all=True, append_images=[textured(mode="RGB").rotate(180)], duration=100)
+
+
+def two_page_tiff():
+    return encode(textured(), "TIFF", save_all=True, append_images=[textured()])
+
+
+@pytest.mark.parametrize("make", [animated_webp, two_page_tiff], ids=["animated-webp", "two-page-tiff"])
+def test_multi_frame_webp_and_tiff_are_refused_before_detection(make, fake_vision, no_rapidocr):
+    calls = fake_vision()
+    content = make()
+    with Image.open(io.BytesIO(content)) as check:
+        assert check.n_frames == 2
+    with pytest.raises(MediaOperationError) as error:
+        mask_image(content, "box", True, True)
+    assert str(error.value) == MASK_FAILED_MESSAGE
+    assert calls == []
+
+
+def test_an_mpo_is_accepted_and_masked_as_a_jpeg(fake_vision, no_rapidocr):
+    fake_vision()
+    content = encode(textured(), "MPO", save_all=True, append_images=[textured()], quality=95)
+    with Image.open(io.BytesIO(content)) as check:
+        assert check.format == "MPO" and check.n_frames == 2
+    data, extension, media_type, attributes = mask_image(content, "box", True, True)
+    assert (extension, media_type) == ("jpg", "image/jpeg")
+    assert attributes["maskedText"] == 2
+    with Image.open(io.BytesIO(data)) as masked:
+        assert masked.format == "JPEG" and masked.size == (WIDTH, HEIGHT)
+
+
+def test_an_encoder_failure_is_the_fixed_mask_error(fake_vision, no_rapidocr, monkeypatch):
+    fake_vision()
+    content = encode(textured())
+
+    def broken(self, *args, **kwargs):
+        raise OSError(f"encoder broke near {EMAIL}")
+
+    monkeypatch.setattr(Image.Image, "save", broken)
+    with pytest.raises(MediaOperationError) as error:
+        mask_image(content, "box", True, True)
+    assert str(error.value) == MASK_FAILED_MESSAGE
+    assert EMAIL not in str(error.value)
+
+
+def test_a_long_hint_in_a_narrow_box_shrinks_to_the_smallest_font_and_stays_inside(fake_vision, no_rapidocr, monkeypatch):
+    long_email = "jane.appleseed@a-very-long-company-domain-name.example.com"
+    # A 150 px word pads to a 154 px box, leaving 150 px for the hint after the 2 px insets.
+    narrow = [{"text": long_email, "x": 200, "y": 100, "width": 150, "height": 20}]
+    fake_vision(helper_result(lines=(narrow,), entities=(), faces=(), codes=()))
+    sizes = []
+    real_load_default = mask_module.ImageFont.load_default
+
+    def spy(size=None):
+        sizes.append(size)
+        return real_load_default(size=size)
+
+    # A text width with a fixed overhang, so the proportional first guess still overflows and only the
+    # one-point shrink loop brings it down: 16 -> 9 (guess) -> 8 -> 7 -> 6 (floor). Deterministic,
+    # independent of the font's real metrics.
+    def measured(self, text, font=None, *args, **kwargs):
+        return 10 * font.size + 100
+
+    monkeypatch.setattr(mask_module.ImageFont, "load_default", spy)
+    monkeypatch.setattr(mask_module.ImageDraw.ImageDraw, "textlength", measured)
+    source = textured()
+    data, _ext, _type, attributes = mask_image(encode(source), "partial", True, True)
+    assert attributes["maskedText"] == 1
+    assert sizes == [16, 9, 8, 7, mask_module.HINT_MIN_FONT_SIZE], "the shrink loop ran down to the floor"
+    (box,) = merge_boxes([(200, 100, 350, 120)], WIDTH, HEIGHT)
+    with Image.open(io.BytesIO(data)) as masked:
+        rgb = masked.convert("RGB")
+        changed = changed_pixels(source, masked)
+    assert changed and all(inside(point, [box]) for point in changed), "the hint never spills outside the padded box"
+    colours = {rgb.getpixel((x, y)) for x in range(box[0], box[2]) for y in range(box[1], box[3])}
+    assert len(colours - {mask_module.MASK_FILL}) > 0, "the hint was drawn on the box"
 
 
 @pytest.mark.parametrize("orientation", [None, 1, 6])

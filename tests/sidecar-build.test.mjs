@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { findPythonWithPyInstaller, resolveTargetTriple, sidecarPlan as createSidecarPlan } from '../scripts/build-backend-sidecar.mjs';
+import {
+  VISION_HELPER_FRAMEWORKS,
+  findPythonWithPyInstaller,
+  resolveTargetTriple,
+  sidecarPlan as createSidecarPlan,
+  visionHelperArgs,
+} from '../scripts/build-backend-sidecar.mjs';
 
 function sidecarPlan(options) {
   const fixtureRoot = options.root !== process.cwd();
@@ -125,6 +131,31 @@ test('Intel macOS Vision helper uses the supported macOS 14 deployment target', 
   const plan = sidecarPlan({ root: '/work/officekit', targetTriple: 'x86_64-apple-darwin', platform: 'darwin' });
   assert.equal(plan.visionArgs[plan.visionArgs.indexOf('-target') + 1], 'x86_64-apple-macosx14.0');
   assert.equal(plan.mediaTransformArgs[plan.mediaTransformArgs.indexOf('-target') + 1], 'x86_64-apple-macosx14.0');
+});
+
+test('the Vision helper test build uses the shipped flags plus only its test extras', () => {
+  const shipped = sidecarPlan({ root: '/work/officekit', targetTriple: 'aarch64-apple-darwin', platform: 'darwin' }).visionArgs;
+  assert.deepEqual(shipped, visionHelperArgs({
+    source: '/work/officekit/src-tauri/macos-vision-ocr.swift',
+    arch: 'arm64',
+    output: '/work/officekit/.build/backend-sidecar/dist/officekit-backend/officekit-vision-ocr',
+  }));
+  const tests = visionHelperArgs({
+    source: 'helper.swift', arch: 'arm64', output: 'tests-bin',
+    defines: ['OFFICEKIT_VISION_OCR_TESTS'], extraSources: ['tests.swift'], extraFrameworks: ['AppKit'],
+  });
+  for (const flag of ['-parse-as-library', '-O', '-target', 'arm64-apple-macosx14.0', ...VISION_HELPER_FRAMEWORKS]) {
+    assert.ok(tests.includes(flag), `the test build keeps the shipped ${flag}`);
+  }
+  assert.deepEqual(tests.slice(1, 5), ['-D', 'OFFICEKIT_VISION_OCR_TESTS', 'helper.swift', 'tests.swift']);
+  assert.ok(tests.includes('AppKit'));
+});
+
+test('the native Vision test runner builds from the shared helper arguments, not its own list', () => {
+  const runner = fs.readFileSync('scripts/run-macos-vision-ocr-tests.mjs', 'utf8');
+  assert.match(runner, /import \{[^}]*visionHelperArgs[^}]*\} from '\.\/build-backend-sidecar\.mjs'/);
+  assert.doesNotMatch(runner, /'-framework'/, 'frameworks come only from VISION_HELPER_FRAMEWORKS');
+  assert.doesNotMatch(runner, /'-target'|'-O'/, 'optimisation and deployment target come only from visionHelperArgs');
 });
 
 test('non-macOS sidecar remains a single executable until its packaging is ported', () => {
