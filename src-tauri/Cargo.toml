@@ -1,6 +1,6 @@
 [package]
 name = "officekit"
-version = "1.0.163"
+version = "1.0.164"
 description = "OfficeKit — The Everyday Toolbox for your Computer"
 authors = ["OfficeKit Team <support@officekit.app>"]
 edition = "2021"
