@@ -50,7 +50,7 @@ function element() {
   };
 }
 
-function buildPage({ refuseMicReady = false } = {}) {
+function buildPage({ refuseMicReady = false, refuseReadySound = false } = {}) {
   const elements = new Map();
   const saved = new Map([['officekit.dictation.raw-audio', '1']]);
   const getElementById = id => {
@@ -67,6 +67,7 @@ function buildPage({ refuseMicReady = false } = {}) {
     }
     if (command === 'raw_audio_status') return { count: 0, bytes: 0, oldestExpiresAt: null };
     if (command === 'dictation_set_mic_ready' && refuseMicReady && args.keepSeconds !== 2) throw new Error('refused');
+    if (command === 'dictation_set_mic_ready' && refuseReadySound && args.readySound) throw new Error('refused');
     return true;
   };
   const storage = {
@@ -129,6 +130,19 @@ test('a hold the native side refuses goes back to the saved choice', async () =>
   await flush();
   assert.equal(page.saved.get('officekit.dictation.keep-mic-ready-seconds'), '2', 'the saved hold is restored');
   assert.equal(select.value, '2', 'the select shows the hold that is in force');
+});
+
+test('a Ready sound the native side refuses goes back to the saved choice', async () => {
+  const page = buildPage({ refuseReadySound: true });
+  page.api.initDictationSmartPreferences();
+  await flush();
+  const sound = page.elements.get('dictation-ready-sound');
+  assert.equal(sound.checked, false, 'Ready sound is off by default');
+  sound.checked = true;
+  for (const listener of sound.listeners.change) await listener();
+  await flush();
+  assert.notEqual(page.saved.get('officekit.dictation.ready-sound'), '1', 'a refused Ready sound is not saved as on');
+  assert.equal(sound.checked, false, 'the switch shows the setting that is in force');
 });
 
 test('raw audio and dictation settings are re-sent when the licence becomes active', async () => {
