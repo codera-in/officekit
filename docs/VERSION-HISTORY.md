@@ -2466,3 +2466,4 @@
 | 2026-12-10 | docs/hld/pending-tools-and-ergonomics.md | 1.0.10 → 1.0.11 | Review round 1: sleep measured with `CLOCK_MONOTONIC`; stalls and clock changes. |
 | 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.1 → 1.1.2 | Review round 2 (PM nit): card copy matches the build. |
 | 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |
+| 2026-12-10 | docs/TESTING.md | 1.12.433 → 1.12.434 | UI suite runs in 4 CI shards (5 macOS jobs with verify = the free plan's macOS concurrency). |

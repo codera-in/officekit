@@ -81,14 +81,16 @@ jobs:
   ui-suite:
     # The whole Playwright suite. Before this job only locked-app ran in CI, so the other specs went stale
     # unnoticed (257 of 1006 failing on main in November 2026). One run takes about 97 minutes, so it is
-    # split into 5 shards that run in parallel (the free plan's macOS concurrency).
-    name: UI tests (shard ${{ matrix.shard }} of 5)
+    # split into 4 shards that run in parallel. With the verify job that is 5 macOS jobs, the free
+    # plan's macOS concurrency, so no job waits for another to free a runner (with 5 shards one always
+    # queued, and under macOS capacity limits queued jobs were cancelled without running).
+    name: UI tests (shard ${{ matrix.shard }} of 4)
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     env:
       PYTHONUTF8: '1'
 
@@ -128,7 +130,7 @@ jobs:
         run: defaults write -g AppleKeyboardUIMode -int 2
 
       - name: Run UI test shard
-        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --shard=${{ matrix.shard }}/5
+        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --shard=${{ matrix.shard }}/4
 
       - name: Keep failure screenshots and traces
         if: failure()
