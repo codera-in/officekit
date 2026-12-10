@@ -12,6 +12,7 @@ const SETTINGS = {
   keepOriginalsDays: 7,
   corner: 'bottom-right',
   trimCopiedText: false,
+  privacy: { maskStyle: 'partial', maskFaces: true, maskBarcodes: true, maskNew: false },
 };
 
 const WEB_PIPELINE_ID = '0b1c4f3e-8a2d-4c6b-9e7f-1a2b3c4d5e6f';
@@ -32,7 +33,7 @@ async function mockTauri(page, { settings = SETTINGS, folder = '/Users/tester/De
     const merge = (current, update) => {
       const next = JSON.parse(JSON.stringify(current));
       for (const [field, value] of Object.entries(update)) {
-        if (field === 'sources') next.sources = { ...next.sources, ...value };
+        if (field === 'sources' || field === 'privacy') next[field] = { ...next[field], ...value };
         else next[field] = value;
       }
       return next;
@@ -99,7 +100,7 @@ async function countedButtons(scope) {
   return buttons.filter(button => button.btn || !button.pressed).length;
 }
 
-test('the Capture bar section renders its nine rows with the saved values', async ({ page }) => {
+test('the Capture bar section renders its twelve rows with the saved values', async ({ page }) => {
   await mockTauri(page);
   await openSettings(page);
   await expect(section(page)).toBeVisible();
@@ -109,7 +110,7 @@ test('the Capture bar section renders its nine rows with the saved values', asyn
   await expect(heading).toHaveCSS('font-size', '15px');
   await expect(page.locator('[data-settings-pane="screenshots"] #screenshot-shortcut-settings + #screenshot-capture-bar-settings')).toHaveCount(1);
   await expect(section(page).getByText('Each change saves as soon as you make it.')).toHaveCount(0);
-  await expect(section(page).locator('[data-cb-row]')).toHaveCount(8);
+  await expect(section(page).locator('[data-cb-row]')).toHaveCount(12);
   await expect(section(page).getByRole('checkbox', { name: 'Show the capture bar' })).toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'OfficeKit capture shortcut' })).toBeChecked();
   await expect(section(page).getByRole('checkbox', { name: 'macOS screenshots (⌘⇧3 / 4 / 5)' })).toBeChecked();
@@ -323,8 +324,40 @@ test('with the bar on every row shows, sources first, then behaviour', async ({ 
   await openSettings(page);
   await expect(section(page).locator('#cb-details')).toBeVisible();
   const shown = await section(page).locator('[data-cb-row]').evaluateAll(nodes => nodes.filter(node => node.checkVisibility()).map(node => node.dataset.cbRow));
-  expect(shown).toEqual(['enabled', 'folder', 'shortcut', 'clipboard', 'autoAction', 'closeAfterSeconds', 'keepOriginalsDays', 'corner']);
-  await expect(section(page).locator('.ok-gs-sub')).toHaveText(['Show it for', 'Behaviour']);
+  expect(shown).toEqual(['enabled', 'folder', 'shortcut', 'clipboard', 'autoAction', 'closeAfterSeconds', 'keepOriginalsDays', 'corner', 'maskStyle', 'maskFaces', 'maskBarcodes', 'maskNew']);
+  await expect(section(page).locator('.ok-gs-sub')).toHaveText(['Show it for', 'Behaviour', 'Privacy']);
+});
+
+// Mask PII (MP-9, approved mock 2026-12-10): the Privacy group with its defaults, saving each field on its own.
+test('the Privacy group shows its defaults and each control saves only its field', async ({ page }) => {
+  await mockTauri(page);
+  await openSettings(page);
+  const style = section(page).getByRole('combobox', { name: 'Mask style' });
+  await expect(style).toHaveValue('partial');
+  await expect(style.locator('option')).toHaveText(['Partial (p•••@acme.com)', 'Black box', 'Pixelate', 'Blur']);
+  await expect(section(page).getByRole('checkbox', { name: 'Also mask faces' })).toBeChecked();
+  await expect(section(page).getByRole('checkbox', { name: 'Also mask QR codes and barcodes' })).toBeChecked();
+  await expect(section(page).getByRole('checkbox', { name: 'Mask every new screenshot' })).not.toBeChecked();
+  await expect(section(page).getByText('Runs before auto-compress. Restore original still undoes it')).toBeVisible();
+  await style.selectOption('blur');
+  await section(page).getByRole('checkbox', { name: 'Mask every new screenshot' }).check();
+  await section(page).getByRole('checkbox', { name: 'Also mask faces' }).uncheck();
+  expect(await saveCalls(page)).toEqual([
+    { update: { privacy: { maskStyle: 'blur' } } },
+    { update: { privacy: { maskNew: true } } },
+    { update: { privacy: { maskFaces: false } } },
+  ]);
+  await expect(section(page).getByRole('checkbox', { name: 'Also mask QR codes and barcodes' })).toBeChecked();
+  expect(await countedButtons(section(page))).toBe(0);
+});
+
+test('settings saved before Mask PII show the Privacy defaults', async ({ page }) => {
+  const { privacy: _privacy, ...older } = SETTINGS;
+  await mockTauri(page, { settings: older });
+  await openSettings(page);
+  await expect(section(page).getByRole('combobox', { name: 'Mask style' })).toHaveValue('partial');
+  await expect(section(page).getByRole('checkbox', { name: 'Also mask faces' })).toBeChecked();
+  await expect(section(page).getByRole('checkbox', { name: 'Mask every new screenshot' })).not.toBeChecked();
 });
 
 test('turning the bar on with no source on also turns on macOS screenshots', async ({ page }) => {
