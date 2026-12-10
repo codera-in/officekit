@@ -1,6 +1,6 @@
 # Screenshot capture bar: one-click Mask PII — LLD
 
-Version: 1.1.0 · As built: deviations are listed in `docs/hld/screenshot-mask-pii.md` §10; Step B adds no catalogue row, Step C adds `masking` and `pending_privacy` instead of `Policy::Privacy`, 2026-12-10. Earlier: 1.0.0 · File-by-file plan for `docs/hld/screenshot-mask-pii.md` 1.0.1 (owner agreed the HLD, 2026-12-10).
+Version: 1.1.1 · `maskSummary` is structured `{head, detail, found}` (Rust `MaskSummary`, Swift `CaptureBarMaskSummary`); the string-joined form and Swift's leading-digit check below are superseded, 2026-12-10. Earlier: 1.1.0 · As built: deviations are listed in `docs/hld/screenshot-mask-pii.md` §10; Step B adds no catalogue row, Step C adds `masking` and `pending_privacy` instead of `Policy::Privacy`, 2026-12-10. Earlier: 1.0.0 · File-by-file plan for `docs/hld/screenshot-mask-pii.md` 1.0.1 (owner agreed the HLD, 2026-12-10).
 
 References: HLD §n = `docs/hld/screenshot-mask-pii.md`; MP-n = `docs/PRD.md` acceptance; approved mock `design/mocks/screenshot-capture-mask-pii.html`.
 
@@ -150,7 +150,7 @@ Changes in `macos-capture-bar.swift`:
 - ⌘M in `keyDown` sends `privacy:mask` or `privacy:off` (a toggle).
 - The working overlay text is "Masking personal details…" when the pending action is `privacy:mask`.
 - The rows are disabled while working (existing behaviour).
-- The meta label uses `maskSummary` when present, coloured `0x5fe39a` when it starts with a digit.
+- The meta label uses `maskSummary` when present, coloured `0x5fe39a` when `found` is true (as built; the first draft sniffed a leading digit).
 - The legend reads "⌘C copy · ⌘E edit · ⌘M mask · right-click for more".
 
 ### Step E: Settings UI (mock §4; MP-9)

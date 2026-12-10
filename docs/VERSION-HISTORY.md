@@ -2456,4 +2456,6 @@
 | 2026-12-10 | docs/PRD.md | 1.0.53 → 1.0.54 | Acceptance for ergonomics active time (EA), window layout shortcuts (WL), settings row component (SR) and Speech Coach inline fixes (SC). |
 | 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.0.1 → 1.1.0 | As-built section §10 (catalogue, entity text, over-cap failure, chained counts, card state, measured speed). |
 | 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.0.0 → 1.1.0 | As built: points to HLD §10. |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.0 → 1.1.1 | Card `maskSummary` is structured `{head, detail, found}` (simplify pass). |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.0 → 1.1.1 | Same: structured `maskSummary`; colour from `found`. |
 | 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |

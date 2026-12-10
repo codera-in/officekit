@@ -1,6 +1,6 @@
 # Screenshot capture bar: one-click Mask PII
 
-Version: 1.1.0 · As built (§10): no capabilities-catalogue entry, helper entities carry their text, over-cap detections fail instead of truncating, card JSON adds `masking`, chained jobs keep the mask counts, 2026-12-10. Earlier: 1.0.1 · Owner agreed the HLD ("Agree, continue"; no cache in v1), 2026-12-10. Earlier: 1.0.0 · First draft for owner review: Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag re-applied on every transform, 2026-12-10.
+Version: 1.1.1 · Simplify pass: card `maskSummary` is `{head, detail, found}` instead of a joined string, 2026-12-10. Earlier: 1.1.0 · As built (§10): no capabilities-catalogue entry, helper entities carry their text, over-cap detections fail instead of truncating, card JSON adds `masking`, chained jobs keep the mask counts, 2026-12-10. Earlier: 1.0.1 · Owner agreed the HLD ("Agree, continue"; no cache in v1), 2026-12-10. Earlier: 1.0.0 · First draft for owner review: Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag re-applied on every transform, 2026-12-10.
 
 Requirements and owner decisions: `review/screenshot-mask-pii/requirements.md`. Acceptance: `docs/PRD.md` → *Screenshot capture bar: Mask PII acceptance* (MP-1 … MP-11). Approved mock: `design/mocks/screenshot-capture-mask-pii.html` ("Approve as shown", 2026-12-10). ADR: `docs/ARCHITECTURE.md` → 2026-12-10. Builds on `docs/hld/screenshot-capture-bar.md`.
 
@@ -119,7 +119,7 @@ The block uses `#[serde(default)]`, so settings files written by earlier version
 
 **4.4 Card JSON (Rust → Swift)**
 
-The card gains `privacy: "off" | "mask"` and `maskSummary: string | null`. The summary is built in Rust, for example "7 items masked · 1 face, 1 QR code", "No personal details found" or "Faces and codes not checked".
+The card gains `privacy: "off" | "mask"` and `maskSummary: {head, detail, found} | null` (structured since 1.1.1, so Swift never parses display text; `found` drives the green colour). The summary is built in Rust, reading for example "7 items masked · 1 face, 1 QR code", "No personal details found" or "Faces and codes not checked".
 
 Swift decodes both fields as optional, so an old card still decodes.
 
