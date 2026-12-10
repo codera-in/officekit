@@ -1,0 +1,422 @@
+{
+  "on, privacy saved, no pipelines": {
+    "rows": "<div class=\"ok-gs-row\" data-cb-row=\"enabled\"><label class=\"ok-setup-copy\" for=\"cb-enabled\"><strong>Show the capture bar</strong><small id=\"cb-enabled-help\">A floating preview in the corner after each screenshot</small></label><input id=\"cb-enabled\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"enabled\" aria-label=\"Show the capture bar\" aria-describedby=\"cb-enabled-help\"></div><div id=\"cb-details\" class=\"ok-capture-bar__details grid gap-2\" hidden><div class=\"ok-gs-sub\">Show it for</div><div class=\"ok-gs-row\" data-cb-row=\"folder\"><label class=\"ok-setup-copy\" for=\"cb-folder\"><strong>macOS screenshots (⌘⇧3 / 4 / 5)</strong><small id=\"cb-folder-help\"></small></label><input id=\"cb-folder\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"folder\" aria-label=\"macOS screenshots (⌘⇧3 / 4 / 5)\" aria-describedby=\"cb-folder-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"shortcut\"><label class=\"ok-setup-copy\" for=\"cb-shortcut\"><strong>OfficeKit capture shortcut</strong><small id=\"cb-shortcut-help\">⌃⇧4 opens the preview instead of the main window</small></label><input id=\"cb-shortcut\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"shortcut\" aria-label=\"OfficeKit capture shortcut\" aria-describedby=\"cb-shortcut-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"clipboard\"><label class=\"ok-setup-copy\" for=\"cb-clipboard\"><strong>Images copied to the clipboard</strong><small id=\"cb-clipboard-help\">Compresses and puts the smaller image back on the clipboard</small></label><input id=\"cb-clipboard\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"clipboard\" aria-label=\"Images copied to the clipboard\" aria-describedby=\"cb-clipboard-help\"></div><div class=\"ok-gs-sub\">Behaviour</div><div class=\"ok-gs-row\" data-cb-row=\"autoAction\"><span class=\"ok-setup-copy\"><strong>Auto-compress</strong><small id=\"cb-autoAction-help\">Runs as soon as the screenshot lands</small></span><select id=\"cb-autoAction\" class=\"select select-sm\" data-cb-select=\"autoAction\" aria-label=\"Auto-compress\" aria-describedby=\"cb-autoAction-help\"><option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"closeAfterSeconds\"><span class=\"ok-setup-copy\"><strong>Close the preview after</strong><small id=\"cb-closeAfterSeconds-help\">Hovering or right-clicking pauses it</small></span><select id=\"cb-closeAfterSeconds\" class=\"select select-sm\" data-cb-select=\"closeAfterSeconds\" aria-label=\"Close the preview after\" aria-describedby=\"cb-closeAfterSeconds-help\"><option value=\"30\">30 seconds</option><option value=\"60\">1 minute</option><option value=\"120\">2 minutes</option><option value=\"300\">5 minutes</option><option value=\"0\">Never — until dismissed</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"keepOriginalsDays\"><span class=\"ok-setup-copy\"><strong>Keep originals</strong><small id=\"cb-keepOriginalsDays-help\">For Restore original. Stored privately in OfficeKit&#39;s app data</small></span><select id=\"cb-keepOriginalsDays\" class=\"select select-sm\" data-cb-select=\"keepOriginalsDays\" aria-label=\"Keep originals\" aria-describedby=\"cb-keepOriginalsDays-help\"><option value=\"7\">7 days</option><option value=\"1\">1 day</option><option value=\"30\">30 days</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"corner\"><span class=\"ok-setup-copy\"><strong id=\"cb-corner-label\">Corner</strong></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"cb-corner-label\"><button type=\"button\" data-cb-corner=\"top-left\" aria-label=\"Top left\" aria-pressed=\"false\">↖</button><button type=\"button\" data-cb-corner=\"top-right\" aria-label=\"Top right\" aria-pressed=\"false\">↗</button><button type=\"button\" data-cb-corner=\"bottom-left\" aria-label=\"Bottom left\" aria-pressed=\"false\">↙</button><button type=\"button\" data-cb-corner=\"bottom-right\" aria-label=\"Bottom right\" aria-pressed=\"false\">↘</button></div></div><div class=\"ok-gs-sub\">Privacy</div><div class=\"ok-gs-row\" data-cb-row=\"maskStyle\"><span class=\"ok-setup-copy\"><strong>Mask style</strong><small id=\"cb-maskStyle-help\">How Mask PII covers what it finds</small></span><select id=\"cb-maskStyle\" class=\"select select-sm\" data-cb-select=\"maskStyle\" aria-label=\"Mask style\" aria-describedby=\"cb-maskStyle-help\"><option value=\"partial\">Partial (p•••@acme.com)</option><option value=\"box\">Black box</option><option value=\"pixelate\">Pixelate</option><option value=\"blur\">Blur</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"maskFaces\"><label class=\"ok-setup-copy\" for=\"cb-maskFaces\"><strong>Also mask faces</strong><small id=\"cb-maskFaces-help\">Found with Apple Vision on this Mac</small></label><input id=\"cb-maskFaces\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskFaces\" aria-label=\"Also mask faces\" aria-describedby=\"cb-maskFaces-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskBarcodes\"><label class=\"ok-setup-copy\" for=\"cb-maskBarcodes\"><strong>Also mask QR codes and barcodes</strong><small id=\"cb-maskBarcodes-help\">They often hold links, names or account numbers</small></label><input id=\"cb-maskBarcodes\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskBarcodes\" aria-label=\"Also mask QR codes and barcodes\" aria-describedby=\"cb-maskBarcodes-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskNew\"><label class=\"ok-setup-copy\" for=\"cb-maskNew\"><strong>Mask every new screenshot</strong><small id=\"cb-maskNew-help\">Runs before auto-compress. Restore original still undoes it</small></label><input id=\"cb-maskNew\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskNew\" aria-label=\"Mask every new screenshot\" aria-describedby=\"cb-maskNew-help\"></div></div>",
+    "trim": "<div class=\"ok-gs-row\" data-cb-row=\"trimCopiedText\"><label class=\"ok-setup-copy\" for=\"cb-trimCopiedText\"><strong>Trim copied text</strong><small id=\"cb-trimCopiedText-help\">Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.</small></label><input id=\"cb-trimCopiedText\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"trimCopiedText\" aria-label=\"Trim copied text\" aria-describedby=\"cb-trimCopiedText-help\"></div>",
+    "controls": {
+      "cb-enabled": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-folder": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-shortcut": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-clipboard": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-trimCopiedText": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskFaces": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskBarcodes": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskNew": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-autoAction": {
+        "checked": false,
+        "disabled": false,
+        "value": "compress",
+        "options": "<option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option>"
+      },
+      "cb-closeAfterSeconds": {
+        "checked": false,
+        "disabled": false,
+        "value": "30",
+        "options": ""
+      },
+      "cb-keepOriginalsDays": {
+        "checked": false,
+        "disabled": false,
+        "value": "7",
+        "options": ""
+      },
+      "cb-maskStyle": {
+        "checked": false,
+        "disabled": false,
+        "value": "pixelate",
+        "options": ""
+      }
+    },
+    "help": {
+      "folder": "Watches ~/Desktop/Shots (from Screenshot.app › Options › Save to)",
+      "shortcut": "⌃⇧4 opens the preview instead of the main window"
+    },
+    "detailsHidden": false,
+    "sectionHidden": false
+  },
+  "off, older settings without privacy": {
+    "rows": "<div class=\"ok-gs-row\" data-cb-row=\"enabled\"><label class=\"ok-setup-copy\" for=\"cb-enabled\"><strong>Show the capture bar</strong><small id=\"cb-enabled-help\">A floating preview in the corner after each screenshot</small></label><input id=\"cb-enabled\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"enabled\" aria-label=\"Show the capture bar\" aria-describedby=\"cb-enabled-help\"></div><div id=\"cb-details\" class=\"ok-capture-bar__details grid gap-2\" hidden><div class=\"ok-gs-sub\">Show it for</div><div class=\"ok-gs-row\" data-cb-row=\"folder\"><label class=\"ok-setup-copy\" for=\"cb-folder\"><strong>macOS screenshots (⌘⇧3 / 4 / 5)</strong><small id=\"cb-folder-help\"></small></label><input id=\"cb-folder\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"folder\" aria-label=\"macOS screenshots (⌘⇧3 / 4 / 5)\" aria-describedby=\"cb-folder-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"shortcut\"><label class=\"ok-setup-copy\" for=\"cb-shortcut\"><strong>OfficeKit capture shortcut</strong><small id=\"cb-shortcut-help\">Your capture shortcut opens the preview instead of the main window</small></label><input id=\"cb-shortcut\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"shortcut\" aria-label=\"OfficeKit capture shortcut\" aria-describedby=\"cb-shortcut-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"clipboard\"><label class=\"ok-setup-copy\" for=\"cb-clipboard\"><strong>Images copied to the clipboard</strong><small id=\"cb-clipboard-help\">Compresses and puts the smaller image back on the clipboard</small></label><input id=\"cb-clipboard\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"clipboard\" aria-label=\"Images copied to the clipboard\" aria-describedby=\"cb-clipboard-help\"></div><div class=\"ok-gs-sub\">Behaviour</div><div class=\"ok-gs-row\" data-cb-row=\"autoAction\"><span class=\"ok-setup-copy\"><strong>Auto-compress</strong><small id=\"cb-autoAction-help\">Runs as soon as the screenshot lands</small></span><select id=\"cb-autoAction\" class=\"select select-sm\" data-cb-select=\"autoAction\" aria-label=\"Auto-compress\" aria-describedby=\"cb-autoAction-help\"><option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"closeAfterSeconds\"><span class=\"ok-setup-copy\"><strong>Close the preview after</strong><small id=\"cb-closeAfterSeconds-help\">Hovering or right-clicking pauses it</small></span><select id=\"cb-closeAfterSeconds\" class=\"select select-sm\" data-cb-select=\"closeAfterSeconds\" aria-label=\"Close the preview after\" aria-describedby=\"cb-closeAfterSeconds-help\"><option value=\"30\">30 seconds</option><option value=\"60\">1 minute</option><option value=\"120\">2 minutes</option><option value=\"300\">5 minutes</option><option value=\"0\">Never — until dismissed</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"keepOriginalsDays\"><span class=\"ok-setup-copy\"><strong>Keep originals</strong><small id=\"cb-keepOriginalsDays-help\">For Restore original. Stored privately in OfficeKit&#39;s app data</small></span><select id=\"cb-keepOriginalsDays\" class=\"select select-sm\" data-cb-select=\"keepOriginalsDays\" aria-label=\"Keep originals\" aria-describedby=\"cb-keepOriginalsDays-help\"><option value=\"7\">7 days</option><option value=\"1\">1 day</option><option value=\"30\">30 days</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"corner\"><span class=\"ok-setup-copy\"><strong id=\"cb-corner-label\">Corner</strong></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"cb-corner-label\"><button type=\"button\" data-cb-corner=\"top-left\" aria-label=\"Top left\" aria-pressed=\"false\">↖</button><button type=\"button\" data-cb-corner=\"top-right\" aria-label=\"Top right\" aria-pressed=\"false\">↗</button><button type=\"button\" data-cb-corner=\"bottom-left\" aria-label=\"Bottom left\" aria-pressed=\"false\">↙</button><button type=\"button\" data-cb-corner=\"bottom-right\" aria-label=\"Bottom right\" aria-pressed=\"false\">↘</button></div></div><div class=\"ok-gs-sub\">Privacy</div><div class=\"ok-gs-row\" data-cb-row=\"maskStyle\"><span class=\"ok-setup-copy\"><strong>Mask style</strong><small id=\"cb-maskStyle-help\">How Mask PII covers what it finds</small></span><select id=\"cb-maskStyle\" class=\"select select-sm\" data-cb-select=\"maskStyle\" aria-label=\"Mask style\" aria-describedby=\"cb-maskStyle-help\"><option value=\"partial\">Partial (p•••@acme.com)</option><option value=\"box\">Black box</option><option value=\"pixelate\">Pixelate</option><option value=\"blur\">Blur</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"maskFaces\"><label class=\"ok-setup-copy\" for=\"cb-maskFaces\"><strong>Also mask faces</strong><small id=\"cb-maskFaces-help\">Found with Apple Vision on this Mac</small></label><input id=\"cb-maskFaces\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskFaces\" aria-label=\"Also mask faces\" aria-describedby=\"cb-maskFaces-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskBarcodes\"><label class=\"ok-setup-copy\" for=\"cb-maskBarcodes\"><strong>Also mask QR codes and barcodes</strong><small id=\"cb-maskBarcodes-help\">They often hold links, names or account numbers</small></label><input id=\"cb-maskBarcodes\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskBarcodes\" aria-label=\"Also mask QR codes and barcodes\" aria-describedby=\"cb-maskBarcodes-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskNew\"><label class=\"ok-setup-copy\" for=\"cb-maskNew\"><strong>Mask every new screenshot</strong><small id=\"cb-maskNew-help\">Runs before auto-compress. Restore original still undoes it</small></label><input id=\"cb-maskNew\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskNew\" aria-label=\"Mask every new screenshot\" aria-describedby=\"cb-maskNew-help\"></div></div>",
+    "trim": "<div class=\"ok-gs-row\" data-cb-row=\"trimCopiedText\"><label class=\"ok-setup-copy\" for=\"cb-trimCopiedText\"><strong>Trim copied text</strong><small id=\"cb-trimCopiedText-help\">Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.</small></label><input id=\"cb-trimCopiedText\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"trimCopiedText\" aria-label=\"Trim copied text\" aria-describedby=\"cb-trimCopiedText-help\"></div>",
+    "controls": {
+      "cb-enabled": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-folder": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-shortcut": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-clipboard": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-trimCopiedText": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskFaces": {
+        "checked": true,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskBarcodes": {
+        "checked": true,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskNew": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-autoAction": {
+        "checked": false,
+        "disabled": true,
+        "value": "compress",
+        "options": "<option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option>"
+      },
+      "cb-closeAfterSeconds": {
+        "checked": false,
+        "disabled": true,
+        "value": "30",
+        "options": ""
+      },
+      "cb-keepOriginalsDays": {
+        "checked": false,
+        "disabled": true,
+        "value": "7",
+        "options": ""
+      },
+      "cb-maskStyle": {
+        "checked": false,
+        "disabled": true,
+        "value": "partial",
+        "options": ""
+      }
+    },
+    "help": {
+      "folder": "Watches ~/Desktop/Shots (from Screenshot.app › Options › Save to)",
+      "shortcut": "Your capture shortcut opens the preview instead of the main window"
+    },
+    "detailsHidden": true,
+    "sectionHidden": false
+  },
+  "on, pipelines listed, saved pipeline chosen": {
+    "rows": "<div class=\"ok-gs-row\" data-cb-row=\"enabled\"><label class=\"ok-setup-copy\" for=\"cb-enabled\"><strong>Show the capture bar</strong><small id=\"cb-enabled-help\">A floating preview in the corner after each screenshot</small></label><input id=\"cb-enabled\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"enabled\" aria-label=\"Show the capture bar\" aria-describedby=\"cb-enabled-help\"></div><div id=\"cb-details\" class=\"ok-capture-bar__details grid gap-2\" hidden><div class=\"ok-gs-sub\">Show it for</div><div class=\"ok-gs-row\" data-cb-row=\"folder\"><label class=\"ok-setup-copy\" for=\"cb-folder\"><strong>macOS screenshots (⌘⇧3 / 4 / 5)</strong><small id=\"cb-folder-help\"></small></label><input id=\"cb-folder\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"folder\" aria-label=\"macOS screenshots (⌘⇧3 / 4 / 5)\" aria-describedby=\"cb-folder-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"shortcut\"><label class=\"ok-setup-copy\" for=\"cb-shortcut\"><strong>OfficeKit capture shortcut</strong><small id=\"cb-shortcut-help\">⌥⇧S opens the preview instead of the main window</small></label><input id=\"cb-shortcut\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"shortcut\" aria-label=\"OfficeKit capture shortcut\" aria-describedby=\"cb-shortcut-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"clipboard\"><label class=\"ok-setup-copy\" for=\"cb-clipboard\"><strong>Images copied to the clipboard</strong><small id=\"cb-clipboard-help\">Compresses and puts the smaller image back on the clipboard</small></label><input id=\"cb-clipboard\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"clipboard\" aria-label=\"Images copied to the clipboard\" aria-describedby=\"cb-clipboard-help\"></div><div class=\"ok-gs-sub\">Behaviour</div><div class=\"ok-gs-row\" data-cb-row=\"autoAction\"><span class=\"ok-setup-copy\"><strong>Auto-compress</strong><small id=\"cb-autoAction-help\">Runs as soon as the screenshot lands</small></span><select id=\"cb-autoAction\" class=\"select select-sm\" data-cb-select=\"autoAction\" aria-label=\"Auto-compress\" aria-describedby=\"cb-autoAction-help\"><option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"closeAfterSeconds\"><span class=\"ok-setup-copy\"><strong>Close the preview after</strong><small id=\"cb-closeAfterSeconds-help\">Hovering or right-clicking pauses it</small></span><select id=\"cb-closeAfterSeconds\" class=\"select select-sm\" data-cb-select=\"closeAfterSeconds\" aria-label=\"Close the preview after\" aria-describedby=\"cb-closeAfterSeconds-help\"><option value=\"30\">30 seconds</option><option value=\"60\">1 minute</option><option value=\"120\">2 minutes</option><option value=\"300\">5 minutes</option><option value=\"0\">Never — until dismissed</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"keepOriginalsDays\"><span class=\"ok-setup-copy\"><strong>Keep originals</strong><small id=\"cb-keepOriginalsDays-help\">For Restore original. Stored privately in OfficeKit&#39;s app data</small></span><select id=\"cb-keepOriginalsDays\" class=\"select select-sm\" data-cb-select=\"keepOriginalsDays\" aria-label=\"Keep originals\" aria-describedby=\"cb-keepOriginalsDays-help\"><option value=\"7\">7 days</option><option value=\"1\">1 day</option><option value=\"30\">30 days</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"corner\"><span class=\"ok-setup-copy\"><strong id=\"cb-corner-label\">Corner</strong></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"cb-corner-label\"><button type=\"button\" data-cb-corner=\"top-left\" aria-label=\"Top left\" aria-pressed=\"false\">↖</button><button type=\"button\" data-cb-corner=\"top-right\" aria-label=\"Top right\" aria-pressed=\"false\">↗</button><button type=\"button\" data-cb-corner=\"bottom-left\" aria-label=\"Bottom left\" aria-pressed=\"false\">↙</button><button type=\"button\" data-cb-corner=\"bottom-right\" aria-label=\"Bottom right\" aria-pressed=\"false\">↘</button></div></div><div class=\"ok-gs-sub\">Privacy</div><div class=\"ok-gs-row\" data-cb-row=\"maskStyle\"><span class=\"ok-setup-copy\"><strong>Mask style</strong><small id=\"cb-maskStyle-help\">How Mask PII covers what it finds</small></span><select id=\"cb-maskStyle\" class=\"select select-sm\" data-cb-select=\"maskStyle\" aria-label=\"Mask style\" aria-describedby=\"cb-maskStyle-help\"><option value=\"partial\">Partial (p•••@acme.com)</option><option value=\"box\">Black box</option><option value=\"pixelate\">Pixelate</option><option value=\"blur\">Blur</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"maskFaces\"><label class=\"ok-setup-copy\" for=\"cb-maskFaces\"><strong>Also mask faces</strong><small id=\"cb-maskFaces-help\">Found with Apple Vision on this Mac</small></label><input id=\"cb-maskFaces\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskFaces\" aria-label=\"Also mask faces\" aria-describedby=\"cb-maskFaces-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskBarcodes\"><label class=\"ok-setup-copy\" for=\"cb-maskBarcodes\"><strong>Also mask QR codes and barcodes</strong><small id=\"cb-maskBarcodes-help\">They often hold links, names or account numbers</small></label><input id=\"cb-maskBarcodes\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskBarcodes\" aria-label=\"Also mask QR codes and barcodes\" aria-describedby=\"cb-maskBarcodes-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskNew\"><label class=\"ok-setup-copy\" for=\"cb-maskNew\"><strong>Mask every new screenshot</strong><small id=\"cb-maskNew-help\">Runs before auto-compress. Restore original still undoes it</small></label><input id=\"cb-maskNew\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskNew\" aria-label=\"Mask every new screenshot\" aria-describedby=\"cb-maskNew-help\"></div></div>",
+    "trim": "<div class=\"ok-gs-row\" data-cb-row=\"trimCopiedText\"><label class=\"ok-setup-copy\" for=\"cb-trimCopiedText\"><strong>Trim copied text</strong><small id=\"cb-trimCopiedText-help\">Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.</small></label><input id=\"cb-trimCopiedText\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"trimCopiedText\" aria-label=\"Trim copied text\" aria-describedby=\"cb-trimCopiedText-help\"></div>",
+    "controls": {
+      "cb-enabled": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-folder": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-shortcut": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-clipboard": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-trimCopiedText": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskFaces": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskBarcodes": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskNew": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-autoAction": {
+        "checked": false,
+        "disabled": false,
+        "value": "pipeline:p2",
+        "options": "<option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"pipeline:p1\">Run pipeline: Shrink for Slack</option><option value=\"pipeline:p2\">Run pipeline: Odd &lt;name&gt; &amp; &quot;quotes&quot;</option><option value=\"off\">Off — just show the preview</option>"
+      },
+      "cb-closeAfterSeconds": {
+        "checked": false,
+        "disabled": false,
+        "value": "0",
+        "options": ""
+      },
+      "cb-keepOriginalsDays": {
+        "checked": false,
+        "disabled": false,
+        "value": "30",
+        "options": ""
+      },
+      "cb-maskStyle": {
+        "checked": false,
+        "disabled": false,
+        "value": "box",
+        "options": ""
+      }
+    },
+    "help": {
+      "folder": "Watches ~/Desktop/Shots (from Screenshot.app › Options › Save to)",
+      "shortcut": "⌥⇧S opens the preview instead of the main window"
+    },
+    "detailsHidden": false,
+    "sectionHidden": false
+  },
+  "on, pipelines listed, deleted pipeline saved": {
+    "rows": "<div class=\"ok-gs-row\" data-cb-row=\"enabled\"><label class=\"ok-setup-copy\" for=\"cb-enabled\"><strong>Show the capture bar</strong><small id=\"cb-enabled-help\">A floating preview in the corner after each screenshot</small></label><input id=\"cb-enabled\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"enabled\" aria-label=\"Show the capture bar\" aria-describedby=\"cb-enabled-help\"></div><div id=\"cb-details\" class=\"ok-capture-bar__details grid gap-2\" hidden><div class=\"ok-gs-sub\">Show it for</div><div class=\"ok-gs-row\" data-cb-row=\"folder\"><label class=\"ok-setup-copy\" for=\"cb-folder\"><strong>macOS screenshots (⌘⇧3 / 4 / 5)</strong><small id=\"cb-folder-help\"></small></label><input id=\"cb-folder\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"folder\" aria-label=\"macOS screenshots (⌘⇧3 / 4 / 5)\" aria-describedby=\"cb-folder-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"shortcut\"><label class=\"ok-setup-copy\" for=\"cb-shortcut\"><strong>OfficeKit capture shortcut</strong><small id=\"cb-shortcut-help\">Your capture shortcut opens the preview instead of the main window</small></label><input id=\"cb-shortcut\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"shortcut\" aria-label=\"OfficeKit capture shortcut\" aria-describedby=\"cb-shortcut-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"clipboard\"><label class=\"ok-setup-copy\" for=\"cb-clipboard\"><strong>Images copied to the clipboard</strong><small id=\"cb-clipboard-help\">Compresses and puts the smaller image back on the clipboard</small></label><input id=\"cb-clipboard\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"clipboard\" aria-label=\"Images copied to the clipboard\" aria-describedby=\"cb-clipboard-help\"></div><div class=\"ok-gs-sub\">Behaviour</div><div class=\"ok-gs-row\" data-cb-row=\"autoAction\"><span class=\"ok-setup-copy\"><strong>Auto-compress</strong><small id=\"cb-autoAction-help\">Runs as soon as the screenshot lands</small></span><select id=\"cb-autoAction\" class=\"select select-sm\" data-cb-select=\"autoAction\" aria-label=\"Auto-compress\" aria-describedby=\"cb-autoAction-help\"><option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"closeAfterSeconds\"><span class=\"ok-setup-copy\"><strong>Close the preview after</strong><small id=\"cb-closeAfterSeconds-help\">Hovering or right-clicking pauses it</small></span><select id=\"cb-closeAfterSeconds\" class=\"select select-sm\" data-cb-select=\"closeAfterSeconds\" aria-label=\"Close the preview after\" aria-describedby=\"cb-closeAfterSeconds-help\"><option value=\"30\">30 seconds</option><option value=\"60\">1 minute</option><option value=\"120\">2 minutes</option><option value=\"300\">5 minutes</option><option value=\"0\">Never — until dismissed</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"keepOriginalsDays\"><span class=\"ok-setup-copy\"><strong>Keep originals</strong><small id=\"cb-keepOriginalsDays-help\">For Restore original. Stored privately in OfficeKit&#39;s app data</small></span><select id=\"cb-keepOriginalsDays\" class=\"select select-sm\" data-cb-select=\"keepOriginalsDays\" aria-label=\"Keep originals\" aria-describedby=\"cb-keepOriginalsDays-help\"><option value=\"7\">7 days</option><option value=\"1\">1 day</option><option value=\"30\">30 days</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"corner\"><span class=\"ok-setup-copy\"><strong id=\"cb-corner-label\">Corner</strong></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"cb-corner-label\"><button type=\"button\" data-cb-corner=\"top-left\" aria-label=\"Top left\" aria-pressed=\"false\">↖</button><button type=\"button\" data-cb-corner=\"top-right\" aria-label=\"Top right\" aria-pressed=\"false\">↗</button><button type=\"button\" data-cb-corner=\"bottom-left\" aria-label=\"Bottom left\" aria-pressed=\"false\">↙</button><button type=\"button\" data-cb-corner=\"bottom-right\" aria-label=\"Bottom right\" aria-pressed=\"false\">↘</button></div></div><div class=\"ok-gs-sub\">Privacy</div><div class=\"ok-gs-row\" data-cb-row=\"maskStyle\"><span class=\"ok-setup-copy\"><strong>Mask style</strong><small id=\"cb-maskStyle-help\">How Mask PII covers what it finds</small></span><select id=\"cb-maskStyle\" class=\"select select-sm\" data-cb-select=\"maskStyle\" aria-label=\"Mask style\" aria-describedby=\"cb-maskStyle-help\"><option value=\"partial\">Partial (p•••@acme.com)</option><option value=\"box\">Black box</option><option value=\"pixelate\">Pixelate</option><option value=\"blur\">Blur</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"maskFaces\"><label class=\"ok-setup-copy\" for=\"cb-maskFaces\"><strong>Also mask faces</strong><small id=\"cb-maskFaces-help\">Found with Apple Vision on this Mac</small></label><input id=\"cb-maskFaces\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskFaces\" aria-label=\"Also mask faces\" aria-describedby=\"cb-maskFaces-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskBarcodes\"><label class=\"ok-setup-copy\" for=\"cb-maskBarcodes\"><strong>Also mask QR codes and barcodes</strong><small id=\"cb-maskBarcodes-help\">They often hold links, names or account numbers</small></label><input id=\"cb-maskBarcodes\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskBarcodes\" aria-label=\"Also mask QR codes and barcodes\" aria-describedby=\"cb-maskBarcodes-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskNew\"><label class=\"ok-setup-copy\" for=\"cb-maskNew\"><strong>Mask every new screenshot</strong><small id=\"cb-maskNew-help\">Runs before auto-compress. Restore original still undoes it</small></label><input id=\"cb-maskNew\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskNew\" aria-label=\"Mask every new screenshot\" aria-describedby=\"cb-maskNew-help\"></div></div>",
+    "trim": "<div class=\"ok-gs-row\" data-cb-row=\"trimCopiedText\"><label class=\"ok-setup-copy\" for=\"cb-trimCopiedText\"><strong>Trim copied text</strong><small id=\"cb-trimCopiedText-help\">Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.</small></label><input id=\"cb-trimCopiedText\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"trimCopiedText\" aria-label=\"Trim copied text\" aria-describedby=\"cb-trimCopiedText-help\"></div>",
+    "controls": {
+      "cb-enabled": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-folder": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-shortcut": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-clipboard": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-trimCopiedText": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskFaces": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskBarcodes": {
+        "checked": true,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskNew": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-autoAction": {
+        "checked": false,
+        "disabled": false,
+        "value": "pipeline:gone",
+        "options": "<option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"pipeline:p1\">Run pipeline: Shrink for Slack</option><option value=\"pipeline:p2\">Run pipeline: Odd &lt;name&gt; &amp; &quot;quotes&quot;</option><option value=\"pipeline:gone\">Run pipeline: saved pipeline</option><option value=\"off\">Off — just show the preview</option>"
+      },
+      "cb-closeAfterSeconds": {
+        "checked": false,
+        "disabled": false,
+        "value": "30",
+        "options": ""
+      },
+      "cb-keepOriginalsDays": {
+        "checked": false,
+        "disabled": false,
+        "value": "7",
+        "options": ""
+      },
+      "cb-maskStyle": {
+        "checked": false,
+        "disabled": false,
+        "value": "partial",
+        "options": ""
+      }
+    },
+    "help": {
+      "folder": "Watches ~/Desktop/Shots (from Screenshot.app › Options › Save to)",
+      "shortcut": "Your capture shortcut opens the preview instead of the main window"
+    },
+    "detailsHidden": false,
+    "sectionHidden": false
+  },
+  "off, dropped convert format saved": {
+    "rows": "<div class=\"ok-gs-row\" data-cb-row=\"enabled\"><label class=\"ok-setup-copy\" for=\"cb-enabled\"><strong>Show the capture bar</strong><small id=\"cb-enabled-help\">A floating preview in the corner after each screenshot</small></label><input id=\"cb-enabled\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"enabled\" aria-label=\"Show the capture bar\" aria-describedby=\"cb-enabled-help\"></div><div id=\"cb-details\" class=\"ok-capture-bar__details grid gap-2\" hidden><div class=\"ok-gs-sub\">Show it for</div><div class=\"ok-gs-row\" data-cb-row=\"folder\"><label class=\"ok-setup-copy\" for=\"cb-folder\"><strong>macOS screenshots (⌘⇧3 / 4 / 5)</strong><small id=\"cb-folder-help\"></small></label><input id=\"cb-folder\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"folder\" aria-label=\"macOS screenshots (⌘⇧3 / 4 / 5)\" aria-describedby=\"cb-folder-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"shortcut\"><label class=\"ok-setup-copy\" for=\"cb-shortcut\"><strong>OfficeKit capture shortcut</strong><small id=\"cb-shortcut-help\">Your capture shortcut opens the preview instead of the main window</small></label><input id=\"cb-shortcut\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"shortcut\" aria-label=\"OfficeKit capture shortcut\" aria-describedby=\"cb-shortcut-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"clipboard\"><label class=\"ok-setup-copy\" for=\"cb-clipboard\"><strong>Images copied to the clipboard</strong><small id=\"cb-clipboard-help\">Compresses and puts the smaller image back on the clipboard</small></label><input id=\"cb-clipboard\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"clipboard\" aria-label=\"Images copied to the clipboard\" aria-describedby=\"cb-clipboard-help\"></div><div class=\"ok-gs-sub\">Behaviour</div><div class=\"ok-gs-row\" data-cb-row=\"autoAction\"><span class=\"ok-setup-copy\"><strong>Auto-compress</strong><small id=\"cb-autoAction-help\">Runs as soon as the screenshot lands</small></span><select id=\"cb-autoAction\" class=\"select select-sm\" data-cb-select=\"autoAction\" aria-label=\"Auto-compress\" aria-describedby=\"cb-autoAction-help\"><option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"off\">Off — just show the preview</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"closeAfterSeconds\"><span class=\"ok-setup-copy\"><strong>Close the preview after</strong><small id=\"cb-closeAfterSeconds-help\">Hovering or right-clicking pauses it</small></span><select id=\"cb-closeAfterSeconds\" class=\"select select-sm\" data-cb-select=\"closeAfterSeconds\" aria-label=\"Close the preview after\" aria-describedby=\"cb-closeAfterSeconds-help\"><option value=\"30\">30 seconds</option><option value=\"60\">1 minute</option><option value=\"120\">2 minutes</option><option value=\"300\">5 minutes</option><option value=\"0\">Never — until dismissed</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"keepOriginalsDays\"><span class=\"ok-setup-copy\"><strong>Keep originals</strong><small id=\"cb-keepOriginalsDays-help\">For Restore original. Stored privately in OfficeKit&#39;s app data</small></span><select id=\"cb-keepOriginalsDays\" class=\"select select-sm\" data-cb-select=\"keepOriginalsDays\" aria-label=\"Keep originals\" aria-describedby=\"cb-keepOriginalsDays-help\"><option value=\"7\">7 days</option><option value=\"1\">1 day</option><option value=\"30\">30 days</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"corner\"><span class=\"ok-setup-copy\"><strong id=\"cb-corner-label\">Corner</strong></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"cb-corner-label\"><button type=\"button\" data-cb-corner=\"top-left\" aria-label=\"Top left\" aria-pressed=\"false\">↖</button><button type=\"button\" data-cb-corner=\"top-right\" aria-label=\"Top right\" aria-pressed=\"false\">↗</button><button type=\"button\" data-cb-corner=\"bottom-left\" aria-label=\"Bottom left\" aria-pressed=\"false\">↙</button><button type=\"button\" data-cb-corner=\"bottom-right\" aria-label=\"Bottom right\" aria-pressed=\"false\">↘</button></div></div><div class=\"ok-gs-sub\">Privacy</div><div class=\"ok-gs-row\" data-cb-row=\"maskStyle\"><span class=\"ok-setup-copy\"><strong>Mask style</strong><small id=\"cb-maskStyle-help\">How Mask PII covers what it finds</small></span><select id=\"cb-maskStyle\" class=\"select select-sm\" data-cb-select=\"maskStyle\" aria-label=\"Mask style\" aria-describedby=\"cb-maskStyle-help\"><option value=\"partial\">Partial (p•••@acme.com)</option><option value=\"box\">Black box</option><option value=\"pixelate\">Pixelate</option><option value=\"blur\">Blur</option></select></div><div class=\"ok-gs-row\" data-cb-row=\"maskFaces\"><label class=\"ok-setup-copy\" for=\"cb-maskFaces\"><strong>Also mask faces</strong><small id=\"cb-maskFaces-help\">Found with Apple Vision on this Mac</small></label><input id=\"cb-maskFaces\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskFaces\" aria-label=\"Also mask faces\" aria-describedby=\"cb-maskFaces-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskBarcodes\"><label class=\"ok-setup-copy\" for=\"cb-maskBarcodes\"><strong>Also mask QR codes and barcodes</strong><small id=\"cb-maskBarcodes-help\">They often hold links, names or account numbers</small></label><input id=\"cb-maskBarcodes\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskBarcodes\" aria-label=\"Also mask QR codes and barcodes\" aria-describedby=\"cb-maskBarcodes-help\"></div><div class=\"ok-gs-row\" data-cb-row=\"maskNew\"><label class=\"ok-setup-copy\" for=\"cb-maskNew\"><strong>Mask every new screenshot</strong><small id=\"cb-maskNew-help\">Runs before auto-compress. Restore original still undoes it</small></label><input id=\"cb-maskNew\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"maskNew\" aria-label=\"Mask every new screenshot\" aria-describedby=\"cb-maskNew-help\"></div></div>",
+    "trim": "<div class=\"ok-gs-row\" data-cb-row=\"trimCopiedText\"><label class=\"ok-setup-copy\" for=\"cb-trimCopiedText\"><strong>Trim copied text</strong><small id=\"cb-trimCopiedText-help\">Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.</small></label><input id=\"cb-trimCopiedText\" class=\"toggle\" type=\"checkbox\" data-cb-switch=\"trimCopiedText\" aria-label=\"Trim copied text\" aria-describedby=\"cb-trimCopiedText-help\"></div>",
+    "controls": {
+      "cb-enabled": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-folder": {
+        "checked": true,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-shortcut": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-clipboard": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-trimCopiedText": {
+        "checked": false,
+        "disabled": false,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskFaces": {
+        "checked": true,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskBarcodes": {
+        "checked": true,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-maskNew": {
+        "checked": false,
+        "disabled": true,
+        "value": "",
+        "options": ""
+      },
+      "cb-autoAction": {
+        "checked": false,
+        "disabled": true,
+        "value": "convert:png",
+        "options": "<option value=\"compress\">Compress, keep format</option><option value=\"convert:jpeg\">Compress and convert to JPEG</option><option value=\"convert:webp\">Compress and convert to WebP</option><option value=\"convert:avif\">Compress and convert to AVIF</option><option value=\"convert:heic\">Compress and convert to HEIC</option><option value=\"convert:png\">Compress and convert to PNG</option><option value=\"off\">Off — just show the preview</option>"
+      },
+      "cb-closeAfterSeconds": {
+        "checked": false,
+        "disabled": true,
+        "value": "30",
+        "options": ""
+      },
+      "cb-keepOriginalsDays": {
+        "checked": false,
+        "disabled": true,
+        "value": "1",
+        "options": ""
+      },
+      "cb-maskStyle": {
+        "checked": false,
+        "disabled": true,
+        "value": "blur",
+        "options": ""
+      }
+    },
+    "help": {
+      "folder": "Watches ~/Desktop/Shots (from Screenshot.app › Options › Save to)",
+      "shortcut": "Your capture shortcut opens the preview instead of the main window"
+    },
+    "detailsHidden": true,
+    "sectionHidden": false
+  }
+}

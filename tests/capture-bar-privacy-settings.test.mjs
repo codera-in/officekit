@@ -7,6 +7,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const script = fs.readFileSync('assets/officekit-capture-bar.js', 'utf8');
+// The card builds its rows with the shared settings-row builder, which index.html loads first.
+const builder = fs.readFileSync('assets/officekit-settings-row.js', 'utf8');
 
 const BASE = {
   version: 1,
@@ -75,7 +77,9 @@ async function load(settings) {
     },
   };
   window.window = window;
-  vm.runInNewContext(script, { window, document: window.document });
+  const context = vm.createContext({ window, document: window.document });
+  vm.runInContext(builder, context);
+  vm.runInContext(script, context);
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
   return { byId, saves, root: byId('screenshot-capture-bar-settings'), markup: byId('screenshot-capture-bar-rows').innerHTML };
@@ -98,7 +102,7 @@ test('the Privacy group follows Behaviour with the mock rows, labels and help te
   ]) {
     assert.ok(markup.includes(text), text);
   }
-  const options = [...markup.matchAll(/<select id="cb-maskStyle"[^>]*>(.*?)<\/select>/g)][0][1];
+  const options = [...markup.matchAll(/<select\b[^>]*\bid="cb-maskStyle"[^>]*>(.*?)<\/select>/g)][0][1];
   assert.deepEqual([...options.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map(([, value, label]) => [value, label]), [
     ['partial', 'Partial (p•••@acme.com)'],
     ['box', 'Black box'],
