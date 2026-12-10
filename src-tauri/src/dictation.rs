@@ -788,6 +788,124 @@ pub fn microphone_permission_from_code(code: i32) -> MicrophonePermission {
     }
 }
 
+/// How long a held-key dictation waits for the microphone to deliver real sound before it
+/// says so on the overlay, while the key is still held. Bluetooth headsets can take 1–2 s
+/// to switch to their microphone; approved mock 2026-12-10.
+pub const MIC_START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(3_000);
+
+/// What the native capture has delivered since this dictation started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicSignal {
+    /// No dictation capture is running.
+    NotCapturing,
+    /// The engine is starting; no buffer has arrived yet.
+    Waiting,
+    /// Buffers arrive, but every sample is exactly zero (muted or dead input).
+    DigitalSilence,
+    /// At least one non-zero sample arrived: the microphone is live.
+    Live,
+}
+
+pub fn mic_signal_from_code(code: i32) -> MicSignal {
+    match code {
+        0 => MicSignal::Waiting,
+        1 => MicSignal::DigitalSilence,
+        2 => MicSignal::Live,
+        _ => MicSignal::NotCapturing,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicStartVerdict {
+    /// Keep "Starting microphone…" up and check again.
+    Wait,
+    /// Switch the overlay to "Listening…": speech from now on is captured.
+    Listening,
+    /// Nothing arrived in time: report it now, not after the person has spoken.
+    NoSound,
+    /// Only exact zeros arrived in time.
+    OnlySilence,
+    /// The capture already ended (released, cancelled); stop watching.
+    StopWatching,
+}
+
+/// Decides, while the key is held, whether the microphone is ready, still starting or broken.
+pub fn mic_start_verdict(signal: MicSignal, elapsed: std::time::Duration) -> MicStartVerdict {
+    match signal {
+        MicSignal::NotCapturing => MicStartVerdict::StopWatching,
+        MicSignal::Live => MicStartVerdict::Listening,
+        _ if elapsed < MIC_START_TIMEOUT => MicStartVerdict::Wait,
+        MicSignal::DigitalSilence => MicStartVerdict::OnlySilence,
+        MicSignal::Waiting => MicStartVerdict::NoSound,
+    }
+}
+
+#[cfg(test)]
+mod mic_start_tests {
+    use super::{
+        mic_signal_from_code, mic_start_verdict, MicSignal, MicStartVerdict, MIC_START_TIMEOUT,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn native_signal_codes_map_without_assuming_a_live_microphone() {
+        assert_eq!(mic_signal_from_code(0), MicSignal::Waiting);
+        assert_eq!(mic_signal_from_code(1), MicSignal::DigitalSilence);
+        assert_eq!(mic_signal_from_code(2), MicSignal::Live);
+        assert_eq!(mic_signal_from_code(-1), MicSignal::NotCapturing);
+        assert_eq!(mic_signal_from_code(7), MicSignal::NotCapturing);
+    }
+
+    #[test]
+    fn listening_is_shown_only_once_real_sound_arrives() {
+        assert_eq!(
+            mic_start_verdict(MicSignal::Waiting, Duration::ZERO),
+            MicStartVerdict::Wait
+        );
+        assert_eq!(
+            mic_start_verdict(MicSignal::DigitalSilence, Duration::from_millis(200)),
+            MicStartVerdict::Wait
+        );
+        assert_eq!(
+            mic_start_verdict(MicSignal::Live, Duration::from_millis(1)),
+            MicStartVerdict::Listening
+        );
+        // A late but live microphone is still accepted.
+        assert_eq!(
+            mic_start_verdict(MicSignal::Live, MIC_START_TIMEOUT * 2),
+            MicStartVerdict::Listening
+        );
+    }
+
+    #[test]
+    fn a_dead_microphone_is_reported_while_the_key_is_still_held() {
+        let just_before = MIC_START_TIMEOUT - Duration::from_millis(1);
+        assert_eq!(
+            mic_start_verdict(MicSignal::Waiting, just_before),
+            MicStartVerdict::Wait
+        );
+        assert_eq!(
+            mic_start_verdict(MicSignal::Waiting, MIC_START_TIMEOUT),
+            MicStartVerdict::NoSound
+        );
+        assert_eq!(
+            mic_start_verdict(MicSignal::DigitalSilence, MIC_START_TIMEOUT),
+            MicStartVerdict::OnlySilence
+        );
+        assert!(MIC_START_TIMEOUT <= Duration::from_secs(3));
+    }
+
+    #[test]
+    fn an_ended_capture_stops_the_watch_at_any_time() {
+        for elapsed in [Duration::ZERO, MIC_START_TIMEOUT * 3] {
+            assert_eq!(
+                mic_start_verdict(MicSignal::NotCapturing, elapsed),
+                MicStartVerdict::StopWatching
+            );
+        }
+    }
+}
+
 pub fn model_cache_directory(home: &Path, model: DictationModel) -> PathBuf {
     model.cache_directory(home)
 }

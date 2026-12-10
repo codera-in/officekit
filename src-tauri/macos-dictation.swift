@@ -88,6 +88,28 @@ func dictationAudioInputDeviceIsUsable(status: OSStatus, device: AudioDeviceID) 
     status == noErr && device != kAudioObjectUnknown
 }
 
+/// The overlay says "Listening…" only once the microphone delivers real sound; until then the
+/// person is told it is still starting, so they do not speak into a microphone that is not on yet.
+let dictationOverlayStartingText = "Starting microphone…"
+let dictationOverlayListeningText = "Listening…"
+
+func dictationOverlayStatusText(microphoneLive: Bool) -> String {
+    microphoneLive ? dictationOverlayListeningText : dictationOverlayStartingText
+}
+
+/// Native code for the Rust mic-start watch (dictation::mic_signal_from_code):
+/// -1 not capturing, 0 no buffer yet, 1 only exact-zero samples, 2 real sound.
+func dictationCaptureSignalCode(capturing: Bool, receivedBuffer: Bool, heardSignal: Bool) -> Int32 {
+    guard capturing else { return -1 }
+    if heardSignal { return 2 }
+    return receivedBuffer ? 1 : 0
+}
+
+/// A muted or dead input still delivers buffers, but of exact zeros; any energy is real sound.
+func dictationBufferHasSignal(energy: Float) -> Bool {
+    energy.isFinite && energy > 0
+}
+
 func dictationCoachWindowShouldDrain(
     sampleCount: Int,
     minimum: Int,
@@ -398,6 +420,7 @@ private final class OfficeKitDictationOverlay: NSObject {
     private var active = false
     private var cancelled = false
     private var dictationVisible = false
+    private var microphoneLive = false
     private var targetPID: pid_t?
     private var panel: DictationOverlayPanel?
     private var label: NSTextField?
@@ -456,6 +479,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         let showCoach = dictationCoachPanelMayShow(coachEnabled: coachEnabled, overlayVisible: visible, hiddenByUser: coachHiddenByUser) && !dictationVisible
         let showDictation = visible && dictationVisible
         let value = generation
+        let statusText = dictationOverlayStatusText(microphoneLive: microphoneLive)
         lock.unlock()
         notifyCoachMenu()
         DispatchQueue.main.async {
@@ -463,7 +487,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             if !visible { self.panel?.orderOut(nil) }
             else if showCoach { self.showCoachPanel("Speech Coach · Listening", generation: self.current()) }
             else if showDictation {
-                if self.panel == nil { self.show("Listening…", generation: value) }
+                if self.panel == nil { self.show(statusText, generation: value) }
                 else { self.positionPanel(); self.panel?.orderFrontRegardless() }
             }
         }
@@ -560,11 +584,25 @@ private final class OfficeKitDictationOverlay: NSObject {
         active = true
         cancelled = false
         dictationVisible = true
+        microphoneLive = false
         targetPID = foregroundPID
         let value = generation
         lock.unlock()
-        show("Listening…", generation: value)
+        show(dictationOverlayStartingText, generation: value)
         return value
+    }
+
+    /// The microphone delivered real sound for this session: tell the person to speak now.
+    /// Only replaces the starting text, never a preview transcript or a failure.
+    func listening(_ value: UInt64) {
+        lock.lock()
+        guard value == generation, active, !microphoneLive else { lock.unlock(); return }
+        microphoneLive = true
+        lock.unlock()
+        DispatchQueue.main.async {
+            guard self.isVisible(value), self.label?.stringValue == dictationOverlayStartingText else { return }
+            self.label?.stringValue = dictationOverlayListeningText
+        }
     }
 
     func showTranscript(_ text: String, generation value: UInt64) {
@@ -955,6 +993,8 @@ public func officekitDictationOverlayBegin() -> UInt64 { OfficeKitDictationOverl
 public func officekitDictationOverlayGeneration() -> UInt64 { OfficeKitDictationOverlay.shared.current() }
 @_cdecl("officekit_dictation_overlay_valid")
 public func officekitDictationOverlayValid(_ generation: UInt64) -> Int32 { OfficeKitDictationOverlay.shared.valid(generation) ? 1 : 0 }
+@_cdecl("officekit_dictation_overlay_listening")
+public func officekitDictationOverlayListening(_ generation: UInt64) { OfficeKitDictationOverlay.shared.listening(generation) }
 @_cdecl("officekit_dictation_overlay_processing")
 public func officekitDictationOverlayProcessing(_ generation: UInt64) { OfficeKitDictationOverlay.shared.show("Transcribing…", generation: generation) }
 @_cdecl("officekit_dictation_overlay_transcript")
@@ -1236,6 +1276,8 @@ private final class OfficeKitAudioCapture {
     private let coachWindowMinimum = Int(dictationSampleRate * 10.0)
     private var systemAudioCapture: Any?
     private var receivedBuffer = false
+    /// A non-zero sample arrived since this dictation started (see dictationCaptureSignalCode).
+    private var heardSignal = false
     private var lastVoiceActivityUptime: Double = 0
     private var configObserver: NSObjectProtocol?
 
@@ -1293,6 +1335,7 @@ private final class OfficeKitAudioCapture {
                 overflowed = false
                 conversionFailed = false
                 receivedBuffer = false
+                heardSignal = false
                 isMeetingMode = false
                 dictationActive = true
                 coachVoiceSeconds = 0
@@ -1322,6 +1365,7 @@ private final class OfficeKitAudioCapture {
         conversionFailed = false
         isMeetingMode = meetingMode
         receivedBuffer = false
+        heardSignal = false
         dictationActive = true
         lock.unlock()
 
@@ -1725,6 +1769,7 @@ private final class OfficeKitAudioCapture {
         let rms = energy.isFinite ? sqrt(energy / Float(frameCount)) : 0
         if energy.isFinite { OfficeKitDictationOverlay.shared.level(rms) }
         lock.lock()
+        if dictationBufferHasSignal(energy: energy) { heardSignal = true }
         if rms >= voiceActivityRmsThreshold {
             lastVoiceActivityUptime = ProcessInfo.processInfo.systemUptime
             if coachActive { coachVoiceSeconds += Double(frameCount) / dictationSampleRate }
@@ -1760,6 +1805,16 @@ private final class OfficeKitAudioCapture {
             samples.append(max(-1.0, min(1.0, sample)))
         }
         lock.unlock()
+    }
+
+    func signalCode() -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        return dictationCaptureSignalCode(
+            capturing: dictationActive && engine != nil,
+            receivedBuffer: receivedBuffer,
+            heardSignal: heardSignal
+        )
     }
 
     func voiceActivityAgeSeconds() -> Double {
@@ -1804,6 +1859,11 @@ public func officekitDictationRequestMicrophonePermission() -> Int32 {
 @_cdecl("officekit_dictation_start_capture")
 public func officekitDictationStartCapture() -> Int32 {
     OfficeKitAudioCapture.shared.start()
+}
+
+@_cdecl("officekit_dictation_capture_signal_state")
+public func officekitDictationCaptureSignalState() -> Int32 {
+    OfficeKitAudioCapture.shared.signalCode()
 }
 
 @_cdecl("officekit_dictation_coach_start")
