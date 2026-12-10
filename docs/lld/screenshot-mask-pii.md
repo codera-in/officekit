@@ -1,6 +1,6 @@
 # Screenshot capture bar: one-click Mask PII — LLD
 
-Version: 1.1.1 · `maskSummary` is structured `{head, detail, found}` (Rust `MaskSummary`, Swift `CaptureBarMaskSummary`); the string-joined form and Swift's leading-digit check below are superseded, 2026-12-10. Earlier: 1.1.0 · As built: deviations are listed in `docs/hld/screenshot-mask-pii.md` §10; Step B adds no catalogue row, Step C adds `masking` and `pending_privacy` instead of `Policy::Privacy`, 2026-12-10. Earlier: 1.0.0 · File-by-file plan for `docs/hld/screenshot-mask-pii.md` 1.0.1 (owner agreed the HLD, 2026-12-10).
+Version: 1.1.2 · Review round 1 copy: "code" not "QR code", "No face or code check", 2026-12-10. Earlier: 1.1.1 · `maskSummary` is structured `{head, detail, found}` (Rust `MaskSummary`, Swift `CaptureBarMaskSummary`); the string-joined form and Swift's leading-digit check below are superseded, 2026-12-10. Earlier: 1.1.0 · As built: deviations are listed in `docs/hld/screenshot-mask-pii.md` §10; Step B adds no catalogue row, Step C adds `masking` and `pending_privacy` instead of `Policy::Privacy`, 2026-12-10. Earlier: 1.0.0 · File-by-file plan for `docs/hld/screenshot-mask-pii.md` 1.0.1 (owner agreed the HLD, 2026-12-10).
 
 References: HLD §n = `docs/hld/screenshot-mask-pii.md`; MP-n = `docs/PRD.md` acceptance; approved mock `design/mocks/screenshot-capture-mask-pii.html`.
 
@@ -114,9 +114,11 @@ The helper is faked with a runner stub, plus one real run that is skipped when t
   - For a HEIC recipe with the mask, run the job `[mask]` to a temporary file, then `convert_heic(temp)`.
 - **`replace_decision`:** a new `Policy::Privacy`, which always writes, as `Menu` does. With the mask on, an AutoShrink result is always written (§5).
 - **`finish`:** builds `mask_summary` from the attributes, using a pure `mask_summary(attrs, degraded) -> String`:
-  - "7 items masked · 1 face, 1 QR code"
+  - "7 items masked · 1 face, 1 code"
   - "No personal details found"
-  - "… · Faces and codes not checked"
+  - "… · No face or code check" (fallback; "No details found" when nothing is found there)
+
+  As built after review round 1: the parts travel as `MaskSummary {head, detail, found}` and the card shows them on the meta line.
 
   On error with `privacy` set from Off to Mask in this action, it reverts `privacy` to false.
 - **`card_view`** adds `privacy` and `maskSummary`. While Mask is on, the meta line shows the summary in place of the saving label.

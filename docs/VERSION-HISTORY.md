@@ -2464,4 +2464,5 @@
 | 2026-12-10 | docs/PRD.md | 1.0.54 → 1.0.55 | Review round 1: Mask PII card copy, MP-10 scope, Speech Coach SC-3/SC-4. |
 | 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.2 → 1.1.3 | Review round 1: card copy and layout, `is_available()` removed, HEIC original. |
 | 2026-12-10 | docs/hld/pending-tools-and-ergonomics.md | 1.0.10 → 1.0.11 | Review round 1: sleep measured with `CLOCK_MONOTONIC`; stalls and clock changes. |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.1 → 1.1.2 | Review round 2 (PM nit): card copy matches the build. |
 | 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |
