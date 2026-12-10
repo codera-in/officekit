@@ -47,6 +47,18 @@ func dictationKeepsMicrophoneWarm(meetingMode: Bool, heardSignal: Bool, discardi
     !meetingMode && heardSignal && !discardingSilentCapture && !failed
 }
 
+/// A dictation key press reuses a running engine (Listen In's, or a warm one) instead of starting
+/// a new one. A meeting always gets its own engine; a second dictation is "busy".
+func dictationCanReuseEngine(engineRunning: Bool, meetingMode: Bool, coachActive: Bool, warmIdle: Bool, dictationActive: Bool) -> Bool {
+    engineRunning && !meetingMode && (coachActive || warmIdle) && !dictationActive
+}
+
+/// A release closes the warm microphone only while it is still idle and, for a timer, only the warm
+/// period that timer belongs to (`token` nil: release whatever is warm).
+func dictationWarmReleaseApplies(warmIdle: Bool, token: UInt64?, currentToken: UInt64, dictationActive: Bool, coachActive: Bool) -> Bool {
+    warmIdle && (token == nil || token == currentToken) && !dictationActive && !coachActive
+}
+
 /// Speech Coach joins a dictation that is already recording; it never opens the microphone itself.
 func dictationCoachCanAttach(engineRunning: Bool, dictationActive: Bool, coachActive: Bool) -> Bool {
     engineRunning && dictationActive && !coachActive
@@ -616,9 +628,15 @@ private final class OfficeKitDictationOverlay: NSObject {
     func listening() {
         lock.lock()
         guard active, !cancelled, lastShownText == dictationOverlayStartingText else { lock.unlock(); return }
+        // Checked and claimed in one lock section, so a transcript or failure shown meanwhile wins.
+        lastShownText = dictationOverlayListeningText
         let value = generation
         lock.unlock()
-        show(dictationOverlayListeningText, generation: value)
+        // Queued after begin's show, so the panel exists; skipped if newer text was shown meanwhile.
+        DispatchQueue.main.async {
+            guard self.isVisible(value), self.shownText() == dictationOverlayListeningText else { return }
+            self.label?.stringValue = dictationOverlayListeningText
+        }
     }
 
     func shownText() -> String {
@@ -1353,11 +1371,14 @@ private final class OfficeKitAudioCapture {
 
     private func startLocked(meetingMode: Bool, captureSystemAudio: Bool) -> Int32 {
         dictationDiagnosticLogger.notice("Audio capture start requested")
-        // A meeting needs its own engine (system audio, longer limit): never reuse a warm one.
-        if meetingMode { releaseWarmMicrophoneLocked(token: nil) }
+        // A meeting needs its own engine (system audio, longer limit): never reuse a warm one. A warm
+        // engine that stopped (device change, sleep) is closed so this press starts cold, not silent.
+        if meetingMode || !warmEngineStillUsable() { releaseWarmMicrophoneLocked(token: nil) }
         lock.lock()
         if engine != nil {
-            if meetingMode == false && (coachActive || warmIdle) && !dictationActive {
+            if dictationCanReuseEngine(
+                engineRunning: true, meetingMode: meetingMode, coachActive: coachActive,
+                warmIdle: warmIdle, dictationActive: dictationActive) {
                 warmIdle = false
                 for index in samples.indices { samples[index] = 0.0 }
                 samples.removeAll(keepingCapacity: true)
@@ -1490,13 +1511,15 @@ private final class OfficeKitAudioCapture {
             let token = warmToken
             let hasSamples = !samples.isEmpty
             lock.unlock()
-            DispatchQueue.global().asyncAfter(deadline: .now() + dictationWarmMicrophoneSeconds) { [weak self] in
+            // Wall-clock deadline: a Mac that sleeps does not stretch the warm period past 30 s.
+            DispatchQueue.global().asyncAfter(wallDeadline: .now() + dictationWarmMicrophoneSeconds) { [weak self] in
                 self?.releaseWarmMicrophone(token: token)
             }
             return hasSamples ? 0 : 5
         }
         let activeEngine = engine
         engine = nil
+        warmIdle = false
         let activeSystem = systemAudioCapture
         systemAudioCapture = nil
         isMeetingMode = false
@@ -1532,9 +1555,20 @@ private final class OfficeKitAudioCapture {
         lifecycleLock.withLock { releaseWarmMicrophoneLocked(token: token) }
     }
 
+    /// True unless a warm engine exists that can no longer deliver audio.
+    private func warmEngineStillUsable() -> Bool {
+        lock.lock()
+        let warmEngine = warmIdle ? engine : nil
+        lock.unlock()
+        guard let warmEngine else { return true }
+        return warmEngine.isRunning && dictationHasDefaultAudioInput()
+    }
+
     private func releaseWarmMicrophoneLocked(token: UInt64?) {
         lock.lock()
-        guard warmIdle, token == nil || token == warmToken, !dictationActive, !coachActive else {
+        guard dictationWarmReleaseApplies(
+            warmIdle: warmIdle, token: token, currentToken: warmToken,
+            dictationActive: dictationActive, coachActive: coachActive) else {
             lock.unlock()
             return
         }
@@ -1547,11 +1581,6 @@ private final class OfficeKitAudioCapture {
         configObserver = nil
         activeEngine?.inputNode.removeTap(onBus: 0)
         activeEngine?.stop()
-    }
-
-    func isMicrophoneWarm() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return warmIdle && engine != nil
     }
 
     private func stopAll() -> Int32 {
@@ -1658,6 +1687,7 @@ private final class OfficeKitAudioCapture {
         }
         let activeEngine = engine
         engine = nil
+        warmIdle = false
         let activeSystem = systemAudioCapture
         systemAudioCapture = nil
         isMeetingMode = false
@@ -1811,6 +1841,12 @@ private final class OfficeKitAudioCapture {
         converter: AVAudioConverter,
         outputFormat: AVAudioFormat
     ) {
+        // A warm, idle microphone has no owner: its audio is dropped unread, before any conversion,
+        // and drives no meter, no voice activity and no samples.
+        lock.lock()
+        let owned = dictationCaptureHasActiveOwner(coachActive: coachActive, dictationActive: dictationActive)
+        lock.unlock()
+        guard owned else { return }
         let ratio = outputFormat.sampleRate / inputBuffer.format.sampleRate
         let capacity = AVAudioFrameCount(ceil(Double(inputBuffer.frameLength) * ratio) + 32)
         guard capacity > 0,
@@ -1847,11 +1883,7 @@ private final class OfficeKitAudioCapture {
         let firstSignal = dictationFirstSignal(
             hasSignal: hasSignal, alreadyHeard: heardSignal, dictationActive: dictationActive, meetingMode: isMeetingMode)
         if hasSignal { heardSignal = true }
-        // A warm, idle microphone has no owner: its audio is dropped unread, drives no meter and
-        // counts as no voice activity.
-        let owned = dictationCaptureHasActiveOwner(coachActive: coachActive, dictationActive: dictationActive)
         lock.unlock()
-        guard owned else { return }
         if firstSignal { OfficeKitDictationOverlay.shared.listening() }
         let rms = energy.isFinite ? sqrt(energy / Float(frameCount)) : 0
         if energy.isFinite { OfficeKitDictationOverlay.shared.level(rms) }

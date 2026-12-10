@@ -88,6 +88,33 @@ class TauriBackendSidecarTests(unittest.TestCase):
         # The first-buffer grace is skipped only for a capture already known to be silent.
         self.assertIn("if waitForFirstBuffer && !Thread.isMainThread {", stop)
 
+    def test_microphone_start_check_is_wired_into_both_dictation_paths(self):
+        # CR-391 (QA-6): the tested helpers only help if the threads call them.
+        lib = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
+        swift = (ROOT / "src-tauri/macos-dictation.swift").read_text(encoding="utf-8")
+
+        monitor = lib.split("fn run_dictation_hotkey_monitor(", 1)[1].split("\nfn ", 1)[0]
+        self.assertIn("mic_watch = Some((generation, Instant::now()))", monitor)
+        self.assertIn("started.elapsed() >= MIC_START_TIMEOUT", monitor)
+        self.assertIn("CaptureOwner::HeldKey", monitor)
+        self.assertNotIn("CaptureOwner::Tray", monitor)
+
+        end = lib.split("fn end_capture_if_microphone_silent(", 1)[1].split("\nfn ", 1)[0]
+        self.assertLess(
+            end.index("abandon_silent_capture("),
+            end.index("officekit_dictation_discard_silent_capture()"),
+        )
+
+        tray = lib.split("fn abandon_silent_tray_capture(", 1)[1].split("\nfn ", 1)[0]
+        self.assertIn("CaptureOwner::Tray(generation)", tray)
+        preview = lib.split("fn run_dictation_preview(", 1)[1].split("\nfn ", 1)[0]
+        self.assertIn("abandon_silent_tray_capture(&app, generation)", preview)
+        self.assertLess(preview.index("!= MicSignal::Live"), preview.index("commit_ready_segment(&app, generation)"))
+
+        # The audio tap drops unowned (warm, idle) buffers before any conversion or sample work.
+        consume = swift.split("private func consume(", 1)[1].split("converter.convert(", 1)[0]
+        self.assertIn("guard owned else { return }", consume)
+
     def test_parakeet_model_download_repairs_required_vocabulary(self):
         package = (ROOT / "src-tauri/vendor/fluidaudio-rs/Package.swift").read_text(encoding="utf-8")
         resolution = json.loads(

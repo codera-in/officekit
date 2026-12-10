@@ -29,7 +29,10 @@ After a dictation that heard real sound, the microphone stays open for 30 second
 (`dictationWarmMicrophoneSeconds`), so the next key press shows **Listening…** at once and
 the first words are caught. While warm, nothing is recorded or kept: the audio tap drops every
 buffer that has no owner, drives no level meter and counts as no voice activity. The macOS
-microphone indicator stays on for those 30 seconds.
+microphone indicator stays on for those 30 seconds. A Bluetooth headset stays in its
+headset (call) profile for the same 30 seconds, so its playback quality is lower until the
+microphone closes. The period is wall-clock time, so sleep does not stretch it. A warm engine that
+stopped (device change, sleep) is closed on the next key press, which then starts cold.
 
 The microphone is closed at once, never kept warm, after a meeting recording, after a silent or
 dead input (including the 3 s abandon), after a failed capture, when dictation is turned off,
