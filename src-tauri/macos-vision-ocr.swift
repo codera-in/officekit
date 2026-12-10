@@ -317,20 +317,37 @@ struct OfficeKitVisionOcr {
             fail(invalidInputExit)
         }
 
+        // stdout carries only the JSON result. System frameworks (Vision, Natural Language) can log
+        // to stdout on some machines, so keep a private handle for the result and send everything
+        // else written to stdout to stderr while the requests run.
+        let result = reserveResultOutput()
         switch mode {
         case .words:
-            let result = observations(from: image)
+            let observed = observations(from: image)
             let output: Data
             do {
-                output = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+                output = try JSONSerialization.data(withJSONObject: observed, options: [.sortedKeys])
             } catch {
                 fail(unavailableExit)
             }
             guard output.count <= maxOutputBytes else { fail(invalidInputExit) }
-            FileHandle.standardOutput.write(output)
+            result.write(output)
         case let .pii(faces, barcodes):
-            FileHandle.standardOutput.write(piiOutput(from: image, faces: faces, barcodes: barcodes))
+            result.write(piiOutput(from: image, faces: faces, barcodes: barcodes))
         }
+        try? result.close()
+    }
+
+    /// A private duplicate of stdout for the JSON result; fd 1 is pointed at stderr afterwards.
+    /// Falls back to plain stdout if the descriptors cannot be duplicated.
+    static func reserveResultOutput() -> FileHandle {
+        fflush(stdout)
+        let saved = dup(STDOUT_FILENO)
+        guard saved >= 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else {
+            if saved >= 0 { close(saved) }
+            return FileHandle.standardOutput
+        }
+        return FileHandle(fileDescriptor: saved, closeOnDealloc: true)
     }
 }
 #endif

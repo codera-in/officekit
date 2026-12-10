@@ -9,7 +9,9 @@ import { setTheme } from './theme-helper.mjs';
 const VIEWPORTS = [{ width: 1280, height: 900 }, { width: 420, height: 900 }];
 const THEMES = ['light', 'dark'];
 const RECORD_LABELS = ['Record shortcut', 'Change shortcut', 'Press shortcut… (Esc to cancel)'];
-// Categories whose cards use their own markup and draw no .ok-gs-row; every other category must show a row before it is audited.
+// Categories whose cards are mostly their own markup and may draw no .ok-gs-row (Clipboard shows
+// only its feature switch row, depending on native state); every other category must show a row
+// before it is audited. Any rows these panes do draw are still audited.
 const NO_GS_ROWS = new Set(['agents', 'clipboard', 'ergonomics']);
 
 // A native side where every Settings category renders its rows: set up, a custom dictation key, a mix of permissions.
@@ -150,7 +152,7 @@ for (const theme of THEMES) {
         await showCategory(page, category);
         // Panes fill in after their native reads. An empty pane has nothing to flag, so wait for a row to show first.
         const pane = page.locator(`[data-settings-pane="${category}"]`);
-        if (NO_GS_ROWS.has(category)) await expect(pane.locator('.ok-gs-row'), `Settings › ${category} has gained settings rows: remove it from NO_GS_ROWS`).toHaveCount(0);
+        if (NO_GS_ROWS.has(category)) await expect(pane, `Settings › ${category} is shown`).toBeVisible();
         else await expect(pane.locator('.ok-gs-row:visible').first(), `Settings › ${category} shows its rows`).toBeVisible();
         await expect.poll(() => audit(page), { message: `Settings › ${category} (${theme}, ${viewport.width}px)`, timeout: 5_000 }).toEqual([]);
       }

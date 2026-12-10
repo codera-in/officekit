@@ -102,7 +102,9 @@ test('just opened: explains what will happen, nothing to fix, copy disabled, two
 test('each fix is drawn on its words with a numbered rule, and the key names each rule once without an example', async ({ page }) => {
   await openWorkspace(page, withRules);
   const fixes = page.locator('#ws-box .fx');
-  await expect(fixes).toHaveCount(3);
+  // "teh" is not in the transcript the snapshot marked, so it is not drawn inline; it still counts in the key (SC-2).
+  await expect(fixes).toHaveCount(2);
+  await expect(page.locator('#ws-box')).not.toContainText('teh');
   await expect(fixes.nth(1).locator('s')).toHaveText('prices is');
   await expect(fixes.nth(1).locator('em')).toHaveText('prices are');
   await expect(fixes.nth(1).locator('sup')).toHaveText('2');

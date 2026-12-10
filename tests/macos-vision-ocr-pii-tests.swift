@@ -142,6 +142,9 @@ struct MacOSVisionOcrPiiTests {
         let stderrText = String(decoding: pii.stderr + words.stderr, as: UTF8.self)
         require(!stderrText.contains("Appleseed") && !stderrText.contains("555"), "stderr never contains recognised text")
         guard let object = try? JSONSerialization.jsonObject(with: pii.stdout) as? [String: Any] else {
+            // Shape only, never the content: the byte count and where the JSON object starts.
+            let firstBrace = pii.stdout.firstIndex(of: UInt8(ascii: "{")).map { String($0) } ?? "none"
+            print("PII stdout: \(pii.stdout.count) bytes, first '{' at \(firstBrace)")
             require(false, "The PII output is a JSON object")
             return
         }
