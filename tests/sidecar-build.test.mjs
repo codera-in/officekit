@@ -116,6 +116,8 @@ test('macOS sidecar uses an onedir bundle to avoid per-launch extraction', () =>
   assert.equal(plan.visionArgs[plan.visionArgs.indexOf('-target') + 1], 'arm64-apple-macosx14.0');
   assert.ok(plan.visionArgs.includes('Vision'));
   assert.ok(plan.visionArgs.includes('ImageIO'));
+  assert.ok(plan.visionArgs.includes('NaturalLanguage'), 'the PII mode tags names with Apple Natural Language');
+  assert.ok(plan.visionArgs.includes('-parse-as-library'), 'the helper has an @main entry so its tests can compile it as a library');
   assert.ok(!plan.args.includes('--collect-all'));
 });
 

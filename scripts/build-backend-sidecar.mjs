@@ -50,7 +50,7 @@ export function sidecarPlan({
   const swiftArch = targetTriple.startsWith('aarch64-') ? 'arm64' : targetTriple.startsWith('x86_64-') ? 'x86_64' : null;
   if (platform === 'darwin' && !swiftArch) throw new Error(`Unsupported macOS Swift helper target: ${targetTriple}`);
   const visionArgs = platform === 'darwin'
-    ? [visionSource, '-O', '-target', `${swiftArch}-apple-macosx14.0`, '-framework', 'Vision', '-framework', 'ImageIO', '-framework', 'CoreGraphics', '-o', visionOutput]
+    ? ['-parse-as-library', visionSource, '-O', '-target', `${swiftArch}-apple-macosx14.0`, '-framework', 'Vision', '-framework', 'ImageIO', '-framework', 'CoreGraphics', '-framework', 'NaturalLanguage', '-o', visionOutput]
     : null;
   const mediaTransformArgs = platform === 'darwin'
     ? ['-parse-as-library', mediaTransformSource, '-O', '-target', `${swiftArch}-apple-macosx14.0`, '-framework', 'AVFoundation', '-framework', 'CoreMedia', '-framework', 'Vision', '-framework', 'ImageIO', '-o', mediaTransformOutput]
