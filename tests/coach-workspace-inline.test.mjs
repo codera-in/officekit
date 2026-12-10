@@ -1,7 +1,7 @@
 // Speech Coach Live Workspace, variant B (owner approved 2026-12-10, design/mocks/coach-workspace-variants.html,
 // review/coach-workspace-inline/requirements.md): one panel, each fix drawn inline on the words it fixes, and a
 // rule key under the pad. Runs assets/coach-workspace.js against a small fake DOM and a fake native invoke
-// (UI specs run in CI only), so the layout, the key, follow/jump, dismissal and the button count are checked here.
+// (UI specs run in CI only), so the layout, the key, following, dismissal and the button count are checked here.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -213,7 +213,33 @@ test('layoutInlineFixes leaves out a fix whose words are gone, and ignores a mar
   assert.deepEqual(layoutInlineFixes([], [buyed]), []);
 });
 
-test('ruleKey lists each rule once, numbered in order of first appearance, grouping by rule and falling back to category and hint', async () => {
+test('ruleKey numbers rules by where their words first appear in the transcript, not by the order of the fixes list', async () => {
+  const { ruleKey } = await pureApi();
+  // "buyed" comes first in the words but last in the fixes list: it is rule 1.
+  const listedLate = [pricesIs, teh, buyed];
+  const key = ruleKey(listedLate, withFixes.parts);
+  assert.deepEqual(key.map(entry => [entry.number, entry.name, entry.fixIds]), [
+    [1, 'Irregular forms', [1]],
+    [2, 'Subject–verb agreement', [2]],
+    [3, 'Grammar', [3]]
+  ]);
+  // A fix the pad does not draw (its words were not marked) comes after the drawn ones, in list order.
+  const unmarked = fix(7, 'adn', 'and', null, { hint: 'Unmarked', category: 'Wording' });
+  const parts = [plain('See '), marked('teh', teh), plain(' and the '), marked('prices is', pricesIs), plain('.')];
+  assert.deepEqual(ruleKey([unmarked, buyed, pricesIs, teh], parts).map(entry => [entry.number, entry.fixIds]), [
+    [1, [3]], [2, [2]], [3, [7]], [4, [1]]
+  ]);
+});
+
+test('the pad and the key agree on the numbers when the fixes list is not in transcript order', async () => {
+  const { inline, doc } = await load({ ...withFixes, fixes: [pricesIs, teh, buyed] });
+  assert.deepEqual(inline().map(mark => mark.children.find(child => child.tagName === 'SUP').textContent), ['1', '2', '3']);
+  assert.ok(inline()[0].classList.contains('k1'), '"buyed", first in the words, wears rule 1\'s colour');
+  const bold = row => [...row.walk()].find(element => element.tagName === 'B').textContent;
+  assert.deepEqual(doc.getElementById('ws-key').children.map(bold), ['1 Irregular forms', '2 Subject–verb agreement', '3 Grammar']);
+});
+
+test('ruleKey with no marks lists each rule once in list order, grouping by rule and falling back to category and hint', async () => {
   const { ruleKey } = await pureApi();
   const second = fix(4, 'apples is', 'apples are', subjectVerb);
   const slip = fix(5, 'adn', 'and', null, { hint: 'A wording slip' });
@@ -226,14 +252,6 @@ test('ruleKey lists each rule once, numbered in order of first appearance, group
     [4, 'Word choice', 'Vague', [6]]
   ]);
   assert.deepEqual(ruleKey([]), []);
-});
-
-test('followAction scrolls while following and offers the jump only when new text arrives after scrolling up', async () => {
-  const { followAction } = await pureApi();
-  assert.deepEqual(followAction(true, true), { scroll: true, showJump: false });
-  assert.deepEqual(followAction(true, false), { scroll: true, showJump: false });
-  assert.deepEqual(followAction(false, true), { scroll: false, showJump: true });
-  assert.deepEqual(followAction(false, false), { scroll: false, showJump: false });
 });
 
 test('the pad draws each fix inline: struck words, the suggestion, and a numbered badge per rule; no separate Improvements list', async () => {
@@ -272,8 +290,27 @@ test('the rule key shows one line per rule with a dot, the number and name in bo
     assert.ok(!text.includes(subjectVerb.wrong) && !text.includes(subjectVerb.right) && !text.includes(irregular.wrong));
   }
   assert.doesNotMatch(script, /rule\.(wrong|right)/);
-  // The key shows the newest rule when it scrolls.
-  assert.equal(key.scrollTop, key.scrollHeight);
+  // Every rule fits at its natural height here, so there is nothing to fade.
+  assert.equal(key.classList.contains('more-above'), false);
+  assert.equal(key.classList.contains('more-below'), false);
+});
+
+test('only when the key has to scroll: it shows the newest rule, and a fade marks the side with more rules', async () => {
+  const { doc, tick } = await load(withFixes);
+  const key = doc.getElementById('ws-key');
+  // The pad is at its minimum and the rules are taller than the room left: the key scrolls inside itself.
+  key.scrollHeight = 300; key.clientHeight = 120;
+  await tick({ ...withFixes, fixes: [buyed, pricesIs], parts: [plain('We '), marked('buyed', buyed), plain(' and the '), marked('prices is', pricesIs)] });
+  assert.equal(key.scrollTop, 300, 'the newest rule is in view');
+  assert.equal(key.classList.contains('more-above'), true);
+  assert.equal(key.classList.contains('more-below'), false);
+  // Scrolling back to the top fades the bottom edge instead.
+  key.scrollTop = 0; key.dispatch('scroll');
+  assert.equal(key.classList.contains('more-above'), false);
+  assert.equal(key.classList.contains('more-below'), true);
+  // Halfway: both edges.
+  key.scrollTop = 90; key.dispatch('scroll');
+  assert.ok(key.classList.contains('more-above') && key.classList.contains('more-below'));
 });
 
 test('empty states: the hint before any words, and words without fixes show no key', async () => {
@@ -296,36 +333,30 @@ test('the summary counts improvements', async () => {
   assert.equal(doc.getElementById('ws-summary').textContent, '');
 });
 
-test('the pad follows the newest words; after scrolling up it stops and the New pill brings it back', async () => {
+test('the pad follows the newest words; after scrolling up it stays put, and scrolling back to the bottom follows again', async () => {
   const { box, doc, tick } = await load(withFixes);
-  const jump = doc.getElementById('ws-jump');
+  // No jump pill: it was not in the approved variant B.
+  assert.equal(doc.getElementById('ws-jump'), null);
+  assert.doesNotMatch(html, /ws-jump|↓ New|&#8595;/);
+  assert.doesNotMatch(script, /ws-jump|setJump|showJump/);
   box.scrollHeight = 900; box.clientHeight = 330;
   await tick({ ...withFixes, parts: [...withFixes.parts, plain(' More words.')] });
   assert.equal(box.scrollTop, 900);
-  assert.equal(jump.hidden, true);
-  // The person scrolls up to read.
+  // The person scrolls up to read; new words do not pull the pad away.
   box.scrollTop = 100; box.dispatch('scroll');
   box.scrollHeight = 1000;
   await tick({ ...withFixes, parts: [...withFixes.parts, plain(' More words. And more.')] });
   assert.equal(box.scrollTop, 100);
-  assert.equal(jump.hidden, false);
-  assert.ok(jump.classList.contains('row-act'), 'the jump pill is an uncounted row action');
-  jump.dispatch('click');
-  assert.equal(box.scrollTop, 1000);
-  assert.equal(jump.hidden, true);
-  // Scrolling back to the bottom by hand also resumes following.
-  box.scrollTop = 0; box.dispatch('scroll');
+  // Scrolling back to the bottom by hand resumes following.
   box.scrollTop = 670; box.dispatch('scroll');
   box.scrollHeight = 1100;
   await tick({ ...withFixes, parts: [...withFixes.parts, plain(' More words. And more. Still more.')] });
   assert.equal(box.scrollTop, 1100);
-  assert.equal(jump.hidden, true);
-  // Scrolled up, then cleared: the next words start a short pad that is followed again, with no stale pill.
+  // Scrolled up, then cleared: the next words start a short pad that is followed again.
   box.scrollTop = 0; box.dispatch('scroll');
   box.scrollHeight = 330;
   await tick(empty);
   await tick({ ...withFixes, parts: [plain('Fresh start.')], fixes: [] });
-  assert.equal(jump.hidden, true);
   assert.equal(box.scrollTop, 330);
 });
 
@@ -388,21 +419,38 @@ test('transcript and model text only ever reach the page as text, never as marku
   assert.match(doc.getElementById('ws-key').textContent, /<script>x<\/script>/);
 });
 
-test('the page keeps two counted buttons: the pill, the inline fixes and the popover action are not counted', () => {
+test('the page keeps two counted buttons: the inline fixes and the popover action are not counted', () => {
   const counted = [...html.matchAll(/<button\b([^>]*)>/g)].map(([, attributes]) => attributes)
     .filter(attributes => !/\bclass="[^"]*\b(row-act|dismiss)\b/.test(attributes) && !/role="menuitem"/.test(attributes));
   assert.equal(counted.length, 2);
   assert.match(html, /id="ws-done"/);
   assert.match(html, /id="ws-copy"[^>]*>Copy corrected</);
-  assert.match(html, /<button type="button" class="row-act jump" id="ws-jump"/);
   assert.match(html, /<a href="#" class="dismiss" id="ws-pop-dismiss">Not a mistake<\/a>/);
   assert.doesNotMatch(script, /createElement\('button'\)|node\('button'/);
 });
 
-test('the pad is taller, the key caps its height and scrolls, and motion honours reduced-motion', () => {
+test('a fixed-height column: the pad takes the room the key leaves, the key keeps its natural height, Done and Copy stay put', () => {
   const css = fs.readFileSync('assets/coach-workspace.css', 'utf8');
-  assert.match(css, /\.box \{[^}]*height:330px/);
-  assert.match(css, /\.key \{[^}]*max-height:\d+px[^}]*overflow-y:auto/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.jump/);
-  assert.doesNotMatch(css, /\.list \{|\.row \.rule/);
+  const rule = selector => {
+    const match = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css);
+    assert.ok(match, `${selector} has a rule`);
+    return match[1];
+  };
+  // The panel never changes height, so the bar at its foot never moves.
+  assert.match(rule('.ws'), /height:600px/);
+  assert.match(rule('.ws'), /display:flex; flex-direction:column/);
+  assert.match(rule('.ws > *'), /flex:none/);
+  // The pad grows into what is left, down to a floor; the transcript box fills the pad.
+  assert.match(rule('.ws > .pad'), /flex:1 1 0/);
+  assert.match(rule('.ws > .pad'), /min-height:200px/);
+  assert.match(rule('.box'), /flex:1 1 0/);
+  assert.doesNotMatch(rule('.box'), /(^|[^-])height:\d/);
+  // The key takes its natural height: no cap that cuts rows. It may only shrink below that (and then scroll, snapping whole rows).
+  assert.match(rule('.ws > .key'), /flex:0 1 auto/);
+  assert.doesNotMatch(rule('.ws > .key'), /max-height/);
+  assert.match(rule('.ws > .key'), /scroll-snap-type:y mandatory/);
+  assert.match(rule('.key-row'), /scroll-snap-align:end/);
+  assert.match(css, /\.key\.more-above \{[^}]*mask-image/);
+  assert.match(css, /\.key\.more-below \{[^}]*mask-image/);
+  assert.doesNotMatch(css, /\.jump|\.list \{|\.row \.rule/);
 });

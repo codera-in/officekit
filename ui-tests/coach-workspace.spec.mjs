@@ -116,23 +116,73 @@ test('each fix is drawn on its words with a numbered rule, and the key names eac
   // The fixed wrong → right example is gone everywhere.
   await expect(page.getByText('The prices is low.')).toHaveCount(0);
   await expect(page.getByText('We buyed fruit.')).toHaveCount(0);
-  // The pad, the key and the bar fit the window without the page scrolling.
-  const layout = await page.evaluate(() => ({ box: document.getElementById('ws-box').getBoundingClientRect().height, key: document.getElementById('ws-key').getBoundingClientRect().height, doc: document.documentElement.scrollHeight, view: window.innerHeight }));
-  expect(Math.round(layout.box)).toBe(330);
-  expect(layout.key).toBeLessThanOrEqual(64);
+  // Every rule row shows whole (the key does not scroll), and the pad, the key and the bar fit the window.
+  expect(await keyLayout(page)).toMatchObject({ keyScrolls: false, rowsWhole: true });
+  const layout = await page.evaluate(() => ({ box: document.getElementById('ws-box').getBoundingClientRect().height, doc: document.documentElement.scrollHeight, view: window.innerHeight }));
+  expect(layout.box).toBeGreaterThanOrEqual(190);
   expect(layout.doc).toBeLessThanOrEqual(layout.view);
   await expect(countedButtons(page)).toHaveCount(2);
 });
 
-test('many rules: the key keeps its height, scrolls inside and shows the newest rule', async ({ page }) => {
+// Where Done sits, how tall the panel is, and whether every rule row in the key is whole and in view.
+const keyLayout = page => page.evaluate(() => {
+  const key = document.getElementById('ws-key');
+  const keyBox = key.getBoundingClientRect();
+  const rows = [...key.children].map(row => row.getBoundingClientRect());
+  return {
+    keyScrolls: key.scrollHeight > key.clientHeight + 1,
+    rowsWhole: rows.every(row => row.top >= keyBox.top - 1 && row.bottom <= keyBox.bottom + 1),
+    lastRowWhole: rows.length > 0 && rows.at(-1).bottom <= keyBox.bottom + 1 && rows.at(-1).top >= keyBox.top - 1,
+    pad: document.getElementById('ws-pad').getBoundingClientRect().height,
+    panel: document.getElementById('coach-workspace').getBoundingClientRect().height,
+    doneTop: document.getElementById('ws-done').getBoundingClientRect().top,
+    fade: ['more-above', 'more-below'].filter(name => key.classList.contains(name)),
+  };
+});
+
+test('Done and Copy stay put and the panel keeps its height as rules arrive', async ({ page }) => {
+  await openWorkspace(page, { ...withFixes, fixes: [], parts: [{ text: 'We buyed fruit and the prices is low', fixId: null, suggestion: null }] });
+  await expect(page.locator('#ws-key')).toBeHidden();
+  const before = await keyLayout(page);
+  await page.evaluate(snapshot => { window.__snapshot = snapshot; }, withRules);
+  await expect(page.locator('#ws-key li')).toHaveCount(3);
+  const after = await keyLayout(page);
+  expect(after.doneTop).toBe(before.doneTop);
+  expect(after.panel).toBe(before.panel);
+  expect(after.pad).toBeLessThan(before.pad);
+  expect(after).toMatchObject({ keyScrolls: false, rowsWhole: true, fade: [] });
+});
+
+test('many rules: all eight show whole, the pad gives up the room, Done stays put', async ({ page }) => {
   const fixes = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, quote: `w${i}x`, suggestion: `w${i}`, hint: `Hint ${i}`, category: 'Grammar', patternId: 'grammar.harper', rule: null }));
   const parts = fixes.flatMap(fix => [{ text: fix.quote, fixId: fix.id, suggestion: fix.suggestion }, { text: ' and ', fixId: null, suggestion: null }]);
-  await openWorkspace(page, { ...withFixes, wordCount: 16, parts, fixes });
-  const key = page.locator('#ws-key');
-  await expect(key.locator('li')).toHaveCount(8);
-  expect(await key.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBeLessThanOrEqual(64);
-  await expect.poll(() => key.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 2)).toBe(true);
+  await openWorkspace(page, { ...withFixes, wordCount: 16, parts: [], fixes: [] });
+  const before = await keyLayout(page);
+  await page.evaluate(snapshot => { window.__snapshot = snapshot; }, { ...withFixes, wordCount: 16, parts, fixes });
+  await expect(page.locator('#ws-key li')).toHaveCount(8);
+  const after = await keyLayout(page);
+  expect(after).toMatchObject({ keyScrolls: false, rowsWhole: true, fade: [] });
+  expect(after.doneTop).toBe(before.doneTop);
+  expect(after.pad).toBeGreaterThanOrEqual(200);
   await expect(page.locator('#ws-summary')).toHaveText('8 improvements');
+});
+
+test('rules past what fits: the pad keeps its floor, the key scrolls with the newest row whole and a fade above', async ({ page }) => {
+  const long = 'A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.';
+  const fixes = Array.from({ length: 24 }, (_, i) => ({ id: i + 1, quote: `w${i}x`, suggestion: `w${i}`, hint: `${long} (${i})`, category: `Rule ${i}`, patternId: 'grammar.harper', rule: null }));
+  const parts = fixes.flatMap(fix => [{ text: fix.quote, fixId: fix.id, suggestion: fix.suggestion }, { text: ' and ', fixId: null, suggestion: null }]);
+  await openWorkspace(page, { ...withFixes, wordCount: 48, parts: [], fixes: [] });
+  const before = await keyLayout(page);
+  await page.evaluate(snapshot => { window.__snapshot = snapshot; }, { ...withFixes, wordCount: 48, parts, fixes });
+  await expect(page.locator('#ws-key li')).toHaveCount(24);
+  await expect.poll(async () => (await keyLayout(page)).fade).toEqual(['more-above']);
+  const after = await keyLayout(page);
+  expect(after.keyScrolls).toBe(true);
+  expect(after.lastRowWhole).toBe(true);
+  expect(Math.round(after.pad)).toBeGreaterThanOrEqual(200);
+  expect(after.doneTop).toBe(before.doneTop);
+  expect(after.panel).toBe(before.panel);
+  await expect(page.locator('#ws-key')).toHaveCSS('scroll-snap-type', 'y mandatory');
 });
 
 test('Auto-clear remembers the selected delay and clears only after its timer fires', async ({ page }) => {
@@ -276,28 +326,30 @@ test('Turn on Apple Intelligence opens System Settings through the app', async (
   expect(calls).toBe(1);
 });
 
-test('the pad has a fixed height, scrolls, and follows the newest words', async ({ page }) => {
+test('the pad fills the panel, scrolls, and follows the newest words', async ({ page }) => {
   const long = { ...withFixes, wordCount: 200, parts: [{ text: Array.from({ length: 200 }, (_, i) => `word${i}`).join(' '), fixId: null, suggestion: null }], fixes: [] };
   await openWorkspace(page, long);
   const box = page.locator('#ws-box');
   await expect(box).toHaveCSS('overflow-y', 'auto');
   await expect(box).toContainText('word199');
   await expect.poll(() => box.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 24)).toBe(true);
-  expect(await box.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(330);
+  expect(await box.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(190);
   await box.evaluate(el => { el.scrollTop = 0; });
   await page.waitForTimeout(1200);
   expect(await box.evaluate(el => el.scrollTop)).toBe(0);
-  // New words while scrolled up: the pad stays put and offers "↓ New", which resumes following.
-  const jump = page.locator('#ws-jump');
-  await expect(jump).toBeHidden();
-  await page.evaluate(() => { window.__snapshot = { ...window.__snapshot, wordCount: 201, parts: [{ ...window.__snapshot.parts[0], text: window.__snapshot.parts[0].text + ' word200' }] }; });
-  await expect(jump).toBeVisible();
-  await expect(jump).toHaveText('↓ New');
+  // New words while scrolled up: the pad stays put, with no jump pill (not in the approved variant B).
+  const grow = word => page.evaluate(next => { window.__snapshot = { ...window.__snapshot, wordCount: window.__snapshot.wordCount + 1, parts: [{ ...window.__snapshot.parts[0], text: `${window.__snapshot.parts[0].text} ${next}` }] }; }, word);
+  await grow('word200');
+  await expect(box).toContainText('word200');
   expect(await box.evaluate(el => el.scrollTop)).toBe(0);
+  await expect(page.locator('#ws-jump')).toHaveCount(0);
+  await expect(page.getByText('↓ New')).toHaveCount(0);
   await expect(countedButtons(page)).toHaveCount(2);
-  await jump.click();
+  // Scrolling back to the bottom by hand follows the newest words again.
+  await box.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await grow('word201 word202 word203 word204 word205 word206 word207 word208 word209 word210 word211 word212');
+  await expect(box).toContainText('word212');
   await expect.poll(() => box.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 24)).toBe(true);
-  await expect(jump).toBeHidden();
 });
 
 test('Clear now appears in the ⋯ menu with text, empties the pad and keeps the panel open', async ({ page }) => {

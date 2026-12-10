@@ -56,12 +56,15 @@
     }));
   };
 
-  // One entry per rule, numbered in order of first appearance. A fix without a written rule groups by its
-  // category and hint, and the hint stands in for the rule text.
-  const ruleKey = fixes => {
+  // One entry per rule, numbered in order of first appearance in the transcript: fixes drawn on the pad count in
+  // the order their words appear, then fixes with no mark, in the order the snapshot lists them. A fix without a
+  // written rule groups by its category and hint, and the hint stands in for the rule text.
+  const ruleKey = (fixes, parts = []) => {
     const entries = [];
     const byKey = new Map();
-    for (const fix of fixes) {
+    const placed = layoutInlineFixes(parts, fixes).filter(segment => segment.fix).map(segment => segment.fix);
+    const placedIds = new Set(placed.map(fix => fix.id));
+    for (const fix of [...placed, ...fixes.filter(fix => !placedIds.has(fix.id))]) {
       const key = fix.rule ? `rule:${fix.rule.id}` : `hint:${fix.category}|${fix.hint}`;
       let entry = byKey.get(key);
       if (!entry) {
@@ -80,20 +83,15 @@
     return entries;
   };
 
-  // Follow the newest words unless the person scrolled up to read; then offer a jump back when more arrive.
-  const followAction = (following, grew) => ({ scroll: following, showJump: !following && grew });
-
+  // Follow the newest words unless the person scrolled up to read; scrolling back to the bottom follows again.
   const colourClass = number => `k${((number - 1) % RULE_COLOURS) + 1}`;
   let following = true;
   let padSignature = null;
-  let padLength = 0;
-  let seenFixIds = new Set();
   let openFixId = null;
   const fixNodes = new Map();
   const entriesByFix = new Map();
   const fixesById = new Map();
 
-  const setJump = show => { el('ws-jump').hidden = !show; };
   const toBottom = () => {
     const box = el('ws-box');
     box.scrollTop = box.scrollHeight;
@@ -182,9 +180,18 @@
       row.append(node('span', `dot ${colourClass(entry.number)}`), words);
       return row;
     }));
-    // Many rules scroll inside the key; the newest stays in view.
+    // Every rule shows whole at the key's natural height. Only if the rules would squeeze the pad below its minimum
+    // does the key scroll; then the newest stays in view and a fade marks the side with more rules.
     key.scrollTop = key.scrollHeight;
+    syncKeyFade();
   };
+
+  function syncKeyFade() {
+    const key = el('ws-key');
+    const hiddenBelow = key.scrollHeight - key.scrollTop - key.clientHeight;
+    key.classList.toggle('more-above', key.scrollTop > 1);
+    key.classList.toggle('more-below', hiddenBelow > 1);
+  }
 
   // Everything the pad and the key are drawn from: the transcript, where the parts break and which fix each marks,
   // and each fix's own fields. Built as one string, so an unchanged poll is a single comparison.
@@ -204,15 +211,11 @@
     if (signature === padSignature) return;
     padSignature = signature;
     const segments = layoutInlineFixes(snapshot.parts, snapshot.fixes);
-    const entries = ruleKey(snapshot.fixes);
+    const entries = ruleKey(snapshot.fixes, snapshot.parts);
     entriesByFix.clear();
     fixesById.clear();
     for (const entry of entries) for (const id of entry.fixIds) entriesByFix.set(id, entry);
     for (const fix of snapshot.fixes) fixesById.set(fix.id, fix);
-    const length = transcript.length;
-    const grew = length > padLength || snapshot.fixes.some(fix => !seenFixIds.has(fix.id));
-    padLength = length;
-    seenFixIds = new Set(snapshot.fixes.map(fix => fix.id));
     const focusedFix = box.contains(document.activeElement) ? document.activeElement.dataset?.fixId : undefined;
     fixNodes.clear();
     box.replaceChildren();
@@ -225,7 +228,6 @@
       box.append(node('span', 'empty', 'Your words appear here as you speak. Fixes show up right on your words.'));
       closePopover(false);
       following = true;
-      setJump(false);
       return;
     }
     for (const segment of segments) {
@@ -238,12 +240,10 @@
     if (openFixId != null) placePopover();
     // Nothing to scroll (a short or just-cleared pad): there is nothing to fall behind, so follow again.
     if (box.scrollHeight - box.clientHeight < FOLLOW_SLACK_PX) following = true;
-    const action = followAction(following, grew);
-    if (action.scroll) toBottom();
-    if (action.showJump) setJump(true);
+    if (following) toBottom();
   };
 
-  window.OfficeKitCoachWorkspace = Object.freeze({ layoutInlineFixes, ruleKey, followAction });
+  window.OfficeKitCoachWorkspace = Object.freeze({ layoutInlineFixes, ruleKey });
 
   const render = snapshot => {
     const now = Date.now();
@@ -365,14 +365,9 @@
   el('ws-box').addEventListener('scroll', () => {
     const box = el('ws-box');
     following = box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_SLACK_PX;
-    if (following) setJump(false);
     if (openFixId != null) placePopover();
   });
-  el('ws-jump').addEventListener('click', () => {
-    following = true;
-    setJump(false);
-    toBottom();
-  });
+  el('ws-key').addEventListener('scroll', syncKeyFade);
   el('ws-pop-dismiss').addEventListener('click', event => {
     event.preventDefault();
     const fixId = openFixId;

@@ -9,6 +9,8 @@ import { setTheme } from './theme-helper.mjs';
 const VIEWPORTS = [{ width: 1280, height: 900 }, { width: 420, height: 900 }];
 const THEMES = ['light', 'dark'];
 const RECORD_LABELS = ['Record shortcut', 'Change shortcut', 'Press shortcut… (Esc to cancel)'];
+// Categories whose cards use their own markup and draw no .ok-gs-row; every other category must show a row before it is audited.
+const NO_GS_ROWS = new Set(['agents', 'clipboard', 'ergonomics']);
 
 // A native side where every Settings category renders its rows: set up, a custom dictation key, a mix of permissions.
 async function mockNative(page) {
@@ -117,6 +119,21 @@ async function showCategory(page, category) {
 
 const audit = page => page.evaluate(() => window.__okSettingsLayoutAudit());
 
+// The audit must be able to fail: squeeze one row button narrower than its label and it is reported.
+test('the layout audit reports a row button whose label overflows', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-webkit', 'this spec sets its own window sizes');
+  await mockNative(page);
+  await page.setViewportSize(VIEWPORTS[0]);
+  await openSettings(page);
+  await showCategory(page, 'dictation');
+  const row = page.locator('#dictation-custom-hotkey-controls');
+  await row.evaluate(element => element.classList.remove('hidden'));
+  await expect(page.locator('#dictation-hotkey-record')).toBeVisible();
+  await expect.poll(() => audit(page)).toEqual([]);
+  await page.addStyleTag({ content: '#dictation-hotkey-record { white-space: normal !important; width: 40px !important; min-width: 0 !important; max-width: 40px !important; }' });
+  await expect.poll(() => audit(page)).toContainEqual(expect.stringMatching(/^label overflows: button#dictation-hotkey-record/));
+});
+
 for (const theme of THEMES) {
   for (const viewport of VIEWPORTS) {
     test(`every Settings category lays out cleanly · ${theme} · ${viewport.width}px`, async ({ page }, testInfo) => {
@@ -131,7 +148,10 @@ for (const theme of THEMES) {
       expect(categories.length).toBeGreaterThan(5);
       for (const category of categories) {
         await showCategory(page, category);
-        // Panes fill in after their native reads; the audit settles once they have.
+        // Panes fill in after their native reads. An empty pane has nothing to flag, so wait for a row to show first.
+        const pane = page.locator(`[data-settings-pane="${category}"]`);
+        if (NO_GS_ROWS.has(category)) await expect(pane.locator('.ok-gs-row'), `Settings › ${category} has gained settings rows: remove it from NO_GS_ROWS`).toHaveCount(0);
+        else await expect(pane.locator('.ok-gs-row:visible').first(), `Settings › ${category} shows its rows`).toBeVisible();
         await expect.poll(() => audit(page), { message: `Settings › ${category} (${theme}, ${viewport.width}px)`, timeout: 5_000 }).toEqual([]);
       }
     });

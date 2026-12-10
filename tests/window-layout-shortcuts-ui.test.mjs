@@ -170,6 +170,10 @@ test('the shortcuts panel is not scroll-capped and its reset link names no third
   const panel = html.match(/<div id="global-windows-shortcuts-panel"[\s\S]*?<div id="global-windows-shortcut-rows"[^>]*>/)[0];
   assert.doesNotMatch(panel, /max-h-|overflow-y-auto/);
   assert.match(panel, /Click a shortcut to record a new one/);
+  // One help line (approved mock design/mocks/window-layout-shortcuts.html): the row above the panel no longer repeats it.
+  const windowsSection = html.slice(html.indexOf('<section id="global-windows-section"'), html.indexOf('id="global-windows-status"'));
+  assert.doesNotMatch(windowsSection, /Record, change or reset any layout/);
+  assert.equal(windowsSection.match(/Click a shortcut to record a new one/g).length, 1);
   assert.match(panel, /<button type="button" id="global-windows-shortcuts-reset"[^>]*ok-text-link[^>]*>Reset to default shortcuts<\/button>/);
   const section = html.slice(html.indexOf('<section id="global-windows-section"'), html.indexOf('id="global-windows-status"'));
   assert.doesNotMatch(section, /Rectangle/);
