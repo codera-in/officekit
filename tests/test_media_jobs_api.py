@@ -358,6 +358,8 @@ def test_media_capabilities_disclose_every_operation_and_current_unavailable_ada
     operations = {operation["id"]: operation for media in payload["media"] for operation in media["operations"]}
     assert len(operations) == 28
     assert operations["image-optimize"]["available"] is True
+    # image-pii-mask is run by the capture bar only; it has no Media Toolkit tile, so it is not in this catalogue.
+    assert "image-pii-mask" not in operations
     from officekit.engines.engine_file_converter import avif_encoder_available
     from officekit.engines.engine_file_converter import jxl_encoder_available
     assert ("avif" in operations["image-convert"]["formats"]) is avif_encoder_available()
@@ -448,5 +450,92 @@ def test_media_job_routes_map_limits_and_queue_conflicts(tmp_path, monkeypatch):
     response = client.post("/api/media-jobs", json=request_for(selected))
     assert response.status_code == 422
     assert "private validation" not in response.text
+    jobs.close()
+    selections.close()
+
+
+def test_media_job_masks_then_optimizes_a_png_and_reports_counts_only(tmp_path, monkeypatch):
+    from officekit.engines import engine_pii_image_mask
+
+    client, jobs, selections, _selected, _source_path = make_client(tmp_path)
+    source_path = tmp_path / "shot.png"
+    source = io.BytesIO()
+    Image.new("RGB", (200, 100), (240, 240, 240)).save(source, format="PNG", compress_level=0)
+    source_path.write_bytes(source.getvalue())
+    grant = selections.register_native([str(source_path)], access="read", credential="native")
+    selected = next(selections.iter_files(grant["id"]))
+    original = source_path.read_bytes()
+
+    def recognize(image, faces, barcodes, encoded=None):
+        assert (faces, barcodes) == (True, False)
+        return {
+            "width": 200, "height": 100,
+            "lines": [{"text": "Mail jane@example.com", "words": [
+                {"text": "Mail", "x": 10, "y": 10, "width": 40, "height": 20},
+                {"text": "jane@example.com", "x": 60, "y": 10, "width": 120, "height": 20},
+            ]}],
+            "entities": [], "faces": [{"x": 20, "y": 60, "width": 30, "height": 30}], "codes": [],
+        }
+
+    monkeypatch.setattr(engine_pii_image_mask, "recognize_pii", recognize)
+    response = client.post("/api/media-jobs", json={"items": [{
+        "source": {"kind": "selection", "selectionId": selected.selection_id, "fileId": selected.id},
+        "operations": [
+            {"operationId": "image-pii-mask", "options": {"style": "box", "barcodes": False}},
+            {"operationId": "image-optimize", "options": {"quality": 90}},
+        ],
+    }]})
+    assert response.status_code == 202
+    job = client.get(response.headers["location"]).json()
+    assert job["state"] == "ready"
+    item = job["items"][0]
+    assert item["attributes"]["maskedText"] == 1
+    assert item["attributes"]["maskedFaces"] == 1
+    assert item["attributes"]["maskedCodes"] == 0
+    assert item["attributes"]["degraded"] is False
+    assert "jane" not in str(job)
+    artifact = client.get(f"/api/media-artifacts/{item['artifactId']}")
+    assert artifact.headers["content-type"] == "image/png"
+    with Image.open(io.BytesIO(artifact.content)) as output:
+        assert output.format == "PNG" and output.size == (200, 100)
+        assert output.convert("RGB").getpixel((100, 20)) == (0x11, 0x11, 0x11)
+        assert output.convert("RGB").getpixel((190, 95)) == (240, 240, 240)
+    assert source_path.read_bytes() == original
+    jobs.close()
+    selections.close()
+
+
+def test_media_job_mask_failure_is_a_failed_item_without_detected_text(tmp_path, monkeypatch):
+    from officekit.engines import engine_pii_image_mask
+    from officekit.engines.engine_macos_ocr import VisionOcrError
+
+    client, jobs, selections, selected, source_path = make_client(tmp_path)
+    original = source_path.read_bytes()
+
+    def broken(image, faces, barcodes, encoded=None):
+        raise VisionOcrError()
+
+    monkeypatch.setattr(engine_pii_image_mask, "recognize_pii", broken)
+    response = client.post("/api/media-jobs", json=request_for(selected, "image-pii-mask", {"style": "partial"}))
+    assert response.status_code == 202
+    job = client.get(response.headers["location"]).json()
+    assert job["state"] == "failed"
+    assert job["items"][0]["state"] == "failed"
+    assert job["items"][0]["errorCode"] == "invalid_media"
+    assert source_path.read_bytes() == original
+    jobs.close()
+    selections.close()
+
+
+@pytest.mark.parametrize("options", [
+    {"style": "box", "faces": True, "secret": "x"},
+    {"style": "box", "faces": "true"},
+    {"style": "sharpie"},
+    {},
+])
+def test_media_job_rejects_invalid_mask_options(tmp_path, options):
+    client, jobs, selections, selected, _source_path = make_client(tmp_path)
+    response = client.post("/api/media-jobs", json=request_for(selected, "image-pii-mask", options))
+    assert response.status_code == 422
     jobs.close()
     selections.close()

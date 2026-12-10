@@ -117,6 +117,12 @@ class ImageWatermarkOverlayOptions(StrictModel):
     opacity_percent: StrictInt = Field(default=72, alias="opacityPercent", ge=10, le=100)
 
 
+class ImagePiiMaskOptions(StrictModel):
+    style: Literal["partial", "box", "pixelate", "blur"]
+    faces: StrictBool = True
+    barcodes: StrictBool = True
+
+
 class VideoOptimizeOptions(StrictModel):
     target_format: Literal["m4v", "mov", "mp4", "webm", "x265", "av1"] = Field(default="m4v", alias="targetFormat")
     quality: Literal["smaller", "balanced", "higher"] = "balanced"
@@ -271,6 +277,7 @@ OPERATION_OPTIONS = {
     "image-strip-metadata": EmptyOptions,
     "image-watermark": WatermarkOptions,
     "image-watermark-overlay": ImageWatermarkOverlayOptions,
+    "image-pii-mask": ImagePiiMaskOptions,
     "video-optimize": VideoOptimizeOptions,
     "video-hevc-convert": EmptyOptions,
     "video-fit-size": VideoFitOptions,

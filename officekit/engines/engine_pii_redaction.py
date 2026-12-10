@@ -370,6 +370,11 @@ class PiiRedactionEngine:
 
     @classmethod
     def _matches_in_ocr(cls, observations: list[dict], location: str) -> list[dict]:
+        return cls._matches_on_lines(cls._group_ocr_lines(observations), location)
+
+    @staticmethod
+    def _group_ocr_lines(observations: list[dict]) -> list[list[dict]]:
+        """Group word observations (pixel ``x``, ``width``, ``center_y``, ``height``) into left-to-right lines."""
         ordered = sorted(observations, key=lambda item: (item["center_y"], item["x"]))
         lines = []
         for observation in ordered:
@@ -378,9 +383,13 @@ class PiiRedactionEngine:
                 lines[-1]["center_y"] = sum(item["center_y"] for item in lines[-1]["items"]) / len(lines[-1]["items"])
             else:
                 lines.append({"center_y": observation["center_y"], "height": observation["height"], "items": [observation]})
+        return [sorted(line["items"], key=lambda item: item["x"]) for line in lines]
+
+    @classmethod
+    def _matches_on_lines(cls, lines: list[list[dict]], location: str) -> list[dict]:
+        """Run the PII rules on each line of words and box every match from the words it covers."""
         matches = []
-        for index, line in enumerate(lines, 1):
-            items = sorted(line["items"], key=lambda item: item["x"])
+        for index, items in enumerate(lines, 1):
             text = " ".join(item["text"] for item in items)
             for match in cls._find_matches(text, f"{location} · line {index}", f"{location}:{index}"):
                 start, end = match["_start"], match["_end"]
@@ -652,3 +661,18 @@ class PiiRedactionEngine:
         nodes[0].text = replacement
         for node in nodes[1:]:
             node.text = ""
+
+
+def mask_hint(value: str, kind: str) -> str:
+    """The partial hint the PII tool's Mask shows for a value (for example ``j•••@acme.com``)."""
+    return PiiRedactionEngine._mask_value(value, kind)
+
+
+def group_ocr_lines(observations: list[dict]) -> list[list[dict]]:
+    """Group OCR word observations into left-to-right lines, as the image scan does."""
+    return PiiRedactionEngine._group_ocr_lines(observations)
+
+
+def matches_on_lines(lines: list[list[dict]], location: str = "Image") -> list[dict]:
+    """OfficeKit's PII rules and English cues on lines of boxed words; each match carries ``_box``."""
+    return PiiRedactionEngine._matches_on_lines(lines, location)
