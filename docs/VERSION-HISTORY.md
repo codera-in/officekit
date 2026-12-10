@@ -2445,3 +2445,6 @@
 | 2026-12-09 | API-CONTRACT.md | 1.112.4 → 1.112.5 | `license_status`: a legacy entitlement's `offline_until_epoch` is 60 days after the build's commit time. |
 | 2026-12-09 | docs/PRD.md | 1.0.50 → 1.0.51 | Media Toolkit drop-first layout, YouTube/X link message and clipboard image thumbnails acceptance MK-1 … MK-6. |
 | 2026-12-09 | docs/ui-research/2026-12-09-media-toolkit-and-clipboard-thumbnails.md | 1.0.0 → 1.1.0 | Items implemented; "As built" notes added; temporary mocks removed. |
+| 2026-12-10 | docs/PRD.md | 1.0.51 → 1.0.52 | Screenshot capture bar one-click Mask PII acceptance MP-1 … MP-11 (se-plan, owner decisions 2026-12-10). |
+| 2026-12-10 | docs/ARCHITECTURE.md | 1.2.7 → 1.2.8 | ADR: Screenshot Mask PII — Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag (se-plan). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | new → 1.0.0 | HLD draft for owner review (se-plan stage 4). |

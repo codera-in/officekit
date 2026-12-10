@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capture card: Mask PII</title>
+<style>
+  :root { --bg:#eef0f5; --ink:#1d2333; --muted:#5d6577; --line:#d9dde7; --accent:#4f8cff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:36px 0 10px; }
+  p.lead { color:var(--muted); margin:0 0 20px; max-width:860px; }
+  .row { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; }
+  .frame { background:#cfd5e2; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .frame-head { display:flex; justify-content:space-between; gap:12px; font-size:12px; font-weight:600; color:#2c3346; }
+  .count { font-weight:500; color:#4b5468; }
+  .note { font-size:12px; color:var(--muted); max-width:300px; }
+  .new { outline:2px dashed #ffb020; outline-offset:2px; border-radius:7px; }
+
+  /* Native capture card, 1:1 with CaptureBarMetrics (300 x 368 after, 300 x 340 before) */
+  .card { position:relative; width:300px; background:rgba(28,28,34,.97); border:1px solid rgba(255,255,255,.13); border-radius:12px; color:#f1f1f4; font-size:11px; box-shadow:0 12px 32px rgba(0,0,0,.35); }
+  .card.before { height:340px; } .card.after { height:368px; }
+  .abs { position:absolute; }
+  .thumb { left:10px; top:10px; width:280px; height:150px; border-radius:8px; overflow:hidden; background:#dfe7f5; }
+  .name { left:10px; top:168px; font-size:12px; font-weight:600; }
+  .x { left:268px; top:164px; width:22px; height:22px; border:0; background:none; color:#8c8c96; font-size:15px; padding:0; }
+  .meta { left:10px; top:188px; display:flex; gap:6px; align-items:center; color:#a3a3ad; }
+  .badge { font-size:10px; font-weight:700; color:#cfd2da; border:1px solid rgba(255,255,255,.2); border-radius:4px; padding:0 4px; }
+  .dims { left:10px; top:204px; color:#a3a3ad; }
+  .restore { left:190px; top:202px; width:100px; text-align:right; color:#7fb0ff; background:none; border:0; font-size:11px; padding:0; }
+  .seg { left:10px; width:280px; height:22px; display:flex; background:#2b2b33; border-radius:6px; padding:2px; gap:2px; }
+  .seg span { flex:1; display:flex; align-items:center; justify-content:center; border-radius:4px; color:#d7d7de; font-size:11px; }
+  .seg span[aria-pressed="true"] { background:#5b5b67; color:#fff; font-weight:600; }
+  .seg span.dim { color:#5d5d68; }
+  .seg span.dim[aria-pressed="true"] { background:#3a3a44; color:#9a9aa5; }
+  .seg .lbl { flex:0 0 52px; color:#8c8c96; justify-content:flex-start; padding-left:6px; }
+  .btn { position:absolute; width:136px; height:26px; border-radius:7px; border:0; font-size:12px; color:#fff; }
+  .btn.copy { left:10px; background:#4f8cff; } .btn.edit { left:154px; background:#26262e; color:#f1f1f4; }
+  .divider { left:10px; width:280px; height:1px; background:rgba(255,255,255,.1); }
+  .legend { left:10px; width:280px; color:#a3a3ad; }
+  .ok { color:#5fe39a; }
+  .busy { position:absolute; inset:0; background:rgba(28,28,34,.7); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; color:#fff; }
+
+  /* Fake screenshot inside the thumbnail */
+  .shot { position:absolute; inset:0; background:#fff; color:#1d2333; padding:10px 12px; font-size:9.5px; line-height:1.6; }
+  .shot .top { display:flex; gap:8px; align-items:center; margin-bottom:4px; }
+  .face { width:30px; height:30px; border-radius:50%; background:radial-gradient(circle at 50% 38%, #f2c9a0 0 34%, transparent 35%), radial-gradient(circle at 50% 110%, #6a7fd6 0 55%, transparent 56%), #dfe6f7; flex:none; }
+  .face.px { background:repeating-conic-gradient(#c9a988 0 25%, #8796cc 0 50%) 0 0/8px 8px; border-radius:4px; }
+  .who b { font-size:10.5px; } .who small { display:block; color:#6a7282; font-size:8.5px; }
+  .qr { position:absolute; right:12px; bottom:10px; width:34px; height:34px; background:repeating-conic-gradient(#111 0 25%, #fff 0 50%) 0 0/7px 7px; border:2px solid #111; }
+  .qr.masked { background:#111; }
+  .m { background:#111; color:#fff; padding:0 3px; border-radius:1px; }
+  .m.box { color:transparent; }
+  .m.blur { background:none; color:transparent; text-shadow:0 0 5px rgba(0,0,0,.75); }
+  .m.pix { color:transparent; background:repeating-linear-gradient(90deg,#9aa0ad 0 5px,#c8ccd5 5px 10px); }
+
+  /* Settings (web UI, Settings > Screenshots) */
+  .settings { width:min(560px, 100%); background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .settings h3 { margin:0 0 8px; font-size:15px; }
+  .sub { margin:14px 0 4px; font-size:11px; font-weight:700; color:#7a8296; text-transform:uppercase; letter-spacing:.04em; }
+  .srow { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 0; border-top:1px solid #f0f2f6; }
+  .srow strong { display:block; font-size:13px; } .srow small { color:var(--muted); font-size:12px; }
+  select { font:inherit; font-size:13px; border:1px solid #ccd1df; border-radius:7px; padding:5px 8px; background:#fff; max-width:200px; }
+  .toggle { width:34px; height:20px; border-radius:10px; background:#cdd2dd; position:relative; flex:none; }
+  .toggle::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; }
+  .toggle.on { background:#34c759; } .toggle.on::after { left:16px; }
+  .ok-segmented { display:flex; gap:2px; background:#eef0f5; border-radius:7px; padding:2px; }
+  .ok-segmented span { padding:2px 8px; border-radius:5px; font-size:12px; } .ok-segmented span[aria-pressed="true"] { background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.12); }
+
+  .pipeline { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; max-width:860px; }
+  .pipeline ol { margin:6px 0 0; padding-left:20px; } .pipeline li { margin:4px 0; }
+  .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:4px; background:#e8eefc; color:#2c4fa3; margin-right:4px; }
+  .styles { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; max-width:860px; }
+  .style { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; }
+  .style b { display:block; margin-bottom:4px; }
+  @media (max-width:420px) { .card { transform:scale(.96); transform-origin:left top; } }
+</style>
+</head>
+<body>
+<h1>Capture card: one-click Mask PII</h1>
+<p class="lead">A new <b>Privacy</b> row (Off | Mask PII) sits under Format and Compression. Picking Mask PII finds personal details in the screenshot on this Mac and covers them. Masking is applied again on top of every later format or compression change, and <b>Restore original</b> (⌘Z) undoes it. New controls have an orange dashed outline.</p>
+
+<h2>1. Hover card: before and after</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Before: today's card (300 × 340)</span><span class="count">Buttons: 2</span></div>
+    <div class="card before">
+      <div class="abs thumb"><div class="shot">
+        <div class="top"><div class="face"></div><div class="who"><b>Priya Raman</b><small>Acme Corp · Account manager</small></div></div>
+        <div>priya.raman@acme.com</div><div>+1 (415) 555-0132</div><div>Card 4111 1111 1111 1111</div><div>221B Baker Street, London</div>
+        <div class="qr"></div>
+      </div></div>
+      <div class="abs name">Screenshot 2026-12-10 at 10.42.png</div>
+      <button class="abs x" aria-label="Dismiss">×</button>
+      <div class="abs meta"><span class="badge">PNG</span><span>412 KB → 168 KB · saved 59%</span></div>
+      <div class="abs dims">1440 × 900</div>
+      <button class="abs restore link">Restore original</button>
+      <div class="abs seg" style="top:224px"><span aria-pressed="true">PNG</span><span aria-pressed="false">JPEG</span><span aria-pressed="false">WebP</span><span aria-pressed="false">AVIF</span><span aria-pressed="false">HEIC</span></div>
+      <div class="abs seg" style="top:252px"><span aria-pressed="false">Lossless</span><span aria-pressed="true">Balanced</span><span aria-pressed="false">Smallest</span></div>
+      <button class="btn copy" style="top:282px">Copy</button>
+      <button class="btn edit" style="top:282px">Edit</button>
+      <div class="abs divider" style="top:318px"></div>
+      <div class="abs legend" style="top:324px">⌘C copy · ⌘E edit · right-click for more</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="frame-head"><span>After: Privacy row added (300 × 368)</span><span class="count">Buttons: 2</span></div>
+    <div class="card after">
+      <div class="abs thumb"><div class="shot">
+        <div class="top"><div class="face"></div><div class="who"><b>Priya Raman</b><small>Acme Corp · Account manager</small></div></div>
+        <div>priya.raman@acme.com</div><div>+1 (415) 555-0132</div><div>Card 4111 1111 1111 1111</div><div>221B Baker Street, London</div>
+        <div class="qr"></div>
+      </div></div>
+      <div class="abs name">Screenshot 2026-12-10 at 10.42.png</div>
+      <button class="abs x" aria-label="Dismiss">×</button>
+      <div class="abs meta"><span class="badge">PNG</span><span>412 KB → 168 KB · saved 59%</span></div>
+      <div class="abs dims">1440 × 900</div>
+      <button class="abs restore link">Restore original</button>
+      <div class="abs seg" style="top:224px"><span aria-pressed="true">PNG</span><span aria-pressed="false">JPEG</span><span aria-pressed="false">WebP</span><span aria-pressed="false">AVIF</span><span aria-pressed="false">HEIC</span></div>
+      <div class="abs seg" style="top:252px"><span aria-pressed="false">Lossless</span><span aria-pressed="true">Balanced</span><span aria-pressed="false">Smallest</span></div>
+      <div class="abs seg new" style="top:280px"><span class="lbl">Privacy</span><span aria-pressed="true">Off</span><span aria-pressed="false">Mask PII</span></div>
+      <button class="btn copy" style="top:310px">Copy</button>
+      <button class="btn edit" style="top:310px">Edit</button>
+      <div class="abs divider" style="top:346px"></div>
+      <div class="abs legend" style="top:352px">⌘C copy · ⌘E edit · ⌘M mask · right-click for more</div>
+    </div>
+    <div class="note">The row stays at Off on each new card unless "Mask every new screenshot" is on in Settings. Only the legend text changes; no new buttons.</div>
+  </div>
+</div>
+
+<h2>2. After one click on Mask PII</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Working (usually under 1 s)</span><span class="count">Buttons: 2</span></div>
+    <div class="card after">
+      <div class="abs thumb"><div class="shot">
+        <div class="top"><div class="face"></div><div class="who"><b>Priya Raman</b><small>Acme Corp · Account manager</small></div></div>
+        <div>priya.raman@acme.com</div><div>+1 (415) 555-0132</div><div>Card 4111 1111 1111 1111</div><div>221B Baker Street, London</div>
+        <div class="qr"></div>
+      </div><div class="busy">Masking personal details…</div></div>
+      <div class="abs name">Screenshot 2026-12-10 at 10.42.png</div>
+      <button class="abs x" aria-label="Dismiss">×</button>
+      <div class="abs meta"><span class="badge">PNG</span><span>Scanning on this Mac…</span></div>
+      <div class="abs dims">1440 × 900</div>
+      <button class="abs restore link">Restore original</button>
+      <div class="abs seg" style="top:224px"><span class="dim" aria-pressed="true">PNG</span><span class="dim" aria-pressed="false">JPEG</span><span class="dim" aria-pressed="false">WebP</span><span class="dim" aria-pressed="false">AVIF</span><span class="dim" aria-pressed="false">HEIC</span></div>
+      <div class="abs seg" style="top:252px"><span class="dim" aria-pressed="false">Lossless</span><span class="dim" aria-pressed="true">Balanced</span><span class="dim" aria-pressed="false">Smallest</span></div>
+      <div class="abs seg new" style="top:280px"><span class="lbl">Privacy</span><span class="dim" aria-pressed="false">Off</span><span aria-pressed="true">Mask PII</span></div>
+      <button class="btn copy" style="top:310px">Copy</button>
+      <button class="btn edit" style="top:310px">Edit</button>
+      <div class="abs divider" style="top:346px"></div>
+      <div class="abs legend" style="top:352px">⌘C copy · ⌘E edit · ⌘M mask · right-click for more</div>
+    </div>
+    <div class="note">Uses the same one-job-per-card lock as Compress, so the other rows are disabled while it runs.</div>
+  </div>
+
+  <div class="frame">
+    <div class="frame-head"><span>Done: 7 items masked (style: Partial)</span><span class="count">Buttons: 2</span></div>
+    <div class="card after">
+      <div class="abs thumb"><div class="shot">
+        <div class="top"><div class="face px"></div><div class="who"><b><span class="m">P•••• R••••</span></b><small><span class="m">A••• Corp</span> · Account manager</small></div></div>
+        <div><span class="m">p•••@acme.com</span></div><div><span class="m">+1 ••• •••-0132</span></div><div>Card <span class="m">•••• 1111</span></div><div><span class="m">2••• •••••, London</span></div>
+        <div class="qr masked"></div>
+      </div></div>
+      <div class="abs name">Screenshot 2026-12-10 at 10.42.png</div>
+      <button class="abs x" aria-label="Dismiss">×</button>
+      <div class="abs meta"><span class="badge">PNG</span><span class="ok">7 items masked</span><span>· 171 KB</span></div>
+      <div class="abs dims">1440 × 900 · 1 face, 1 QR code</div>
+      <button class="abs restore link">Restore original</button>
+      <div class="abs seg" style="top:224px"><span aria-pressed="true">PNG</span><span aria-pressed="false">JPEG</span><span aria-pressed="false">WebP</span><span aria-pressed="false">AVIF</span><span aria-pressed="false">HEIC</span></div>
+      <div class="abs seg" style="top:252px"><span aria-pressed="false">Lossless</span><span aria-pressed="true">Balanced</span><span aria-pressed="false">Smallest</span></div>
+      <div class="abs seg new" style="top:280px"><span class="lbl">Privacy</span><span aria-pressed="false">Off</span><span aria-pressed="true">Mask PII</span></div>
+      <button class="btn copy" style="top:310px">Copy</button>
+      <button class="btn edit" style="top:310px">Edit</button>
+      <div class="abs divider" style="top:346px"></div>
+      <div class="abs legend" style="top:352px">⌘C copy · ⌘E edit · ⌘M mask · right-click for more</div>
+    </div>
+    <div class="note">The file and, for clipboard captures, the clipboard now hold the masked image. Picking Off, or Restore original, brings back the unmasked screenshot.</div>
+  </div>
+
+  <div class="frame">
+    <div class="frame-head"><span>Nothing found / failed</span><span class="count">Buttons: 2</span></div>
+    <div class="card after">
+      <div class="abs thumb"><div class="shot" style="display:flex;align-items:center;justify-content:center;color:#6a7282">(a chart with no personal details)</div></div>
+      <div class="abs name">Screenshot 2026-12-10 at 10.44.png</div>
+      <button class="abs x" aria-label="Dismiss">×</button>
+      <div class="abs meta"><span class="badge">PNG</span><span>No personal details found</span></div>
+      <div class="abs dims">1440 × 900</div>
+      <button class="abs restore link">Restore original</button>
+      <div class="abs seg" style="top:224px"><span aria-pressed="true">PNG</span><span aria-pressed="false">JPEG</span><span aria-pressed="false">WebP</span><span aria-pressed="false">AVIF</span><span aria-pressed="false">HEIC</span></div>
+      <div class="abs seg" style="top:252px"><span aria-pressed="false">Lossless</span><span aria-pressed="true">Balanced</span><span aria-pressed="false">Smallest</span></div>
+      <div class="abs seg new" style="top:280px"><span class="lbl">Privacy</span><span aria-pressed="false">Off</span><span aria-pressed="true">Mask PII</span></div>
+      <button class="btn copy" style="top:310px">Copy</button>
+      <button class="btn edit" style="top:310px">Edit</button>
+      <div class="abs divider" style="top:346px"></div>
+      <div class="abs legend" style="top:352px">⌘C copy · ⌘E edit · ⌘M mask · right-click for more</div>
+    </div>
+    <div class="note">On a failure the pill reads <i>"Couldn't mask — original kept"</i>, the row returns to Off, and the file is untouched.</div>
+  </div>
+</div>
+
+<h2>3. Mask style options (chosen in Settings)</h2>
+<div class="styles">
+  <div class="style"><b>Partial (default)</b><span class="m">p•••@acme.com</span><br>Black box with a short hint. Same as the PII tool's default.</div>
+  <div class="style"><b>Black box</b><span class="m box">priya.raman@acme.com</span><br>Solid box, nothing readable.</div>
+  <div class="style"><b>Pixelate</b><span class="m pix">priya.raman@acme.com</span><br>Large blocks (the editor's pixelate, 16 px).</div>
+  <div class="style"><b>Blur</b><span class="m blur">priya.raman@acme.com</span><br>Heavy blur. Looks softer but hides less reliably.</div>
+</div>
+
+<h2>4. Settings › Screenshots › Capture bar</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Before</span><span class="count">Buttons: 0</span></div>
+    <div class="settings">
+      <h3>Capture bar</h3>
+      <div class="sub">Behaviour</div>
+      <div class="srow"><div><strong>Auto-compress</strong><small>Runs as soon as the screenshot lands</small></div><select><option>Balanced</option></select></div>
+      <div class="srow"><div><strong>Close the preview after</strong><small>Hovering or right-clicking pauses it</small></div><select><option>8 seconds</option></select></div>
+      <div class="srow"><div><strong>Keep originals</strong><small>For Restore original. Stored privately in OfficeKit's app data</small></div><select><option>7 days</option></select></div>
+      <div class="srow"><div><strong>Corner</strong></div><div class="ok-segmented"><span aria-pressed="false">↖</span><span aria-pressed="false">↗</span><span aria-pressed="false">↙</span><span aria-pressed="true">↘</span></div></div>
+    </div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: new Privacy group</span><span class="count">Buttons: 0</span></div>
+    <div class="settings">
+      <h3>Capture bar</h3>
+      <div class="sub">Behaviour</div>
+      <div class="srow"><div><strong>Auto-compress</strong><small>Runs as soon as the screenshot lands</small></div><select><option>Balanced</option></select></div>
+      <div class="srow"><div><strong>Close the preview after</strong><small>Hovering or right-clicking pauses it</small></div><select><option>8 seconds</option></select></div>
+      <div class="srow"><div><strong>Keep originals</strong><small>For Restore original. Stored privately in OfficeKit's app data</small></div><select><option>7 days</option></select></div>
+      <div class="srow"><div><strong>Corner</strong></div><div class="ok-segmented"><span aria-pressed="false">↖</span><span aria-pressed="false">↗</span><span aria-pressed="false">↙</span><span aria-pressed="true">↘</span></div></div>
+      <div class="new" style="padding:0 6px 4px">
+        <div class="sub">Privacy</div>
+        <div class="srow"><div><strong>Mask style</strong><small>How Mask PII covers what it finds</small></div><select><option>Partial (p•••@acme.com)</option><option>Black box</option><option>Pixelate</option><option>Blur</option></select></div>
+        <div class="srow"><div><strong>Also mask faces</strong><small>Found with Apple Vision on this Mac</small></div><div class="toggle on" role="switch" aria-checked="true"></div></div>
+        <div class="srow"><div><strong>Also mask QR codes and barcodes</strong><small>They often hold links, names or account numbers</small></div><div class="toggle on" role="switch" aria-checked="true"></div></div>
+        <div class="srow"><div><strong>Mask every new screenshot</strong><small>Runs before auto-compress. Restore original still undoes it</small></div><div class="toggle" role="switch" aria-checked="false"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>5. How it finds personal details (all on this Mac, no network)</h2>
+<div class="pipeline">
+  <ol>
+    <li><span class="tag">Apple Vision</span> Text recognition (accurate mode, automatic language) gives every line and word with its box. Face and barcode detection run in the same pass.</li>
+    <li><span class="tag">Apple Data Detectors</span> Phone numbers, postal addresses, links, email addresses and dates in the recognised text.</li>
+    <li><span class="tag">Apple Natural Language</span> Person names, organisations and places.</li>
+    <li><span class="tag">OfficeKit PII rules</span> The PII tool's existing checks: email, card (Luhn checksum), IBAN (mod-97), SSN, passport, tax ID, date of birth and labelled fields (for example "Name:" or "DOB:").</li>
+    <li><span class="tag">Merge</span> Every match from every source is masked (sure and possible). Overlapping matches merge into one box, padded so no glyph edges show.</li>
+  </ol>
+  <p class="note" style="max-width:none;margin-top:8px">Fallback: if Vision is unavailable, OfficeKit's bundled RapidOCR does the text recognition and the PII rules still run. No result means "No personal details found", never a silent pass.</p>
+</div>
+</body>
+</html>
