@@ -64,6 +64,52 @@ pub enum Corner {
     BottomRight,
 }
 
+/// How Mask PII covers what it finds (the `image-pii-mask` operation's `style`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MaskStyle {
+    /// A black box with the PII tool's short hint (owner default, 2026-12-10).
+    #[default]
+    Partial,
+    Box,
+    Pixelate,
+    Blur,
+}
+
+impl MaskStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Partial => "partial",
+            Self::Box => "box",
+            Self::Pixelate => "pixelate",
+            Self::Blur => "blur",
+        }
+    }
+}
+
+/// Settings › Screenshots › Capture bar › Privacy (MP-9). A file written before this block
+/// existed loads these defaults.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct PrivacySettings {
+    pub mask_style: MaskStyle,
+    pub mask_faces: bool,
+    pub mask_barcodes: bool,
+    /// Mask every new screenshot, before auto-compress.
+    pub mask_new: bool,
+}
+
+impl Default for PrivacySettings {
+    fn default() -> Self {
+        Self {
+            mask_style: MaskStyle::Partial,
+            mask_faces: true,
+            mask_barcodes: true,
+            mask_new: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct CaptureBarSettings {
@@ -75,6 +121,7 @@ pub struct CaptureBarSettings {
     pub keep_originals_days: u32,
     pub corner: Corner,
     pub trim_copied_text: bool,
+    pub privacy: PrivacySettings,
 }
 
 impl Default for CaptureBarSettings {
@@ -88,8 +135,18 @@ impl Default for CaptureBarSettings {
             keep_originals_days: 7,
             corner: Corner::default(),
             trim_copied_text: false,
+            privacy: PrivacySettings::default(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrivacyUpdate {
+    pub mask_style: Option<MaskStyle>,
+    pub mask_faces: Option<bool>,
+    pub mask_barcodes: Option<bool>,
+    pub mask_new: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -111,6 +168,7 @@ pub struct CaptureBarSettingsUpdate {
     pub keep_originals_days: Option<u32>,
     pub corner: Option<Corner>,
     pub trim_copied_text: Option<bool>,
+    pub privacy: Option<PrivacyUpdate>,
 }
 
 impl CaptureBarSettings {
@@ -161,6 +219,20 @@ impl CaptureBarSettings {
         }
         if let Some(v) = update.trim_copied_text {
             self.trim_copied_text = v;
+        }
+        if let Some(privacy) = update.privacy {
+            if let Some(v) = privacy.mask_style {
+                self.privacy.mask_style = v;
+            }
+            if let Some(v) = privacy.mask_faces {
+                self.privacy.mask_faces = v;
+            }
+            if let Some(v) = privacy.mask_barcodes {
+                self.privacy.mask_barcodes = v;
+            }
+            if let Some(v) = privacy.mask_new {
+                self.privacy.mask_new = v;
+            }
         }
         Ok(())
     }
@@ -553,6 +625,109 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn privacy_defaults_are_partial_with_faces_and_codes_and_no_auto_mask() {
+        let privacy = CaptureBarSettings::default().privacy;
+        assert_eq!(privacy.mask_style, MaskStyle::Partial);
+        assert!(privacy.mask_faces && privacy.mask_barcodes);
+        assert!(!privacy.mask_new);
+        assert_eq!(
+            serde_json::to_value(&privacy).unwrap(),
+            serde_json::json!({"maskStyle":"partial","maskFaces":true,"maskBarcodes":true,"maskNew":false})
+        );
+    }
+
+    #[test]
+    fn a_settings_file_written_before_privacy_loads_the_privacy_defaults() {
+        let dir = scratch("no-privacy");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut stored = serde_json::to_value(CaptureBarSettings {
+            enabled: true,
+            keep_originals_days: 30,
+            ..CaptureBarSettings::default()
+        })
+        .unwrap();
+        stored.as_object_mut().unwrap().remove("privacy");
+        std::fs::write(dir.join(FILE), serde_json::to_vec(&stored).unwrap()).unwrap();
+        let loaded = load(&dir);
+        assert!(loaded.enabled, "the rest of the file is kept");
+        assert_eq!(loaded.keep_originals_days, 30);
+        assert_eq!(loaded.privacy, PrivacySettings::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn privacy_settings_round_trip_through_the_file() {
+        let dir = scratch("privacy-roundtrip");
+        let mut s = CaptureBarSettings::default();
+        s.privacy = PrivacySettings {
+            mask_style: MaskStyle::Pixelate,
+            mask_faces: false,
+            mask_barcodes: true,
+            mask_new: true,
+        };
+        save(&dir, &s).unwrap();
+        assert_eq!(load(&dir), s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_mask_style_uses_its_kebab_case_name() {
+        for (name, style) in [
+            ("partial", MaskStyle::Partial),
+            ("box", MaskStyle::Box),
+            ("pixelate", MaskStyle::Pixelate),
+            ("blur", MaskStyle::Blur),
+        ] {
+            let json = format!(r#""{name}""#);
+            assert_eq!(serde_json::to_string(&style).unwrap(), json);
+            assert_eq!(serde_json::from_str::<MaskStyle>(&json).unwrap(), style);
+            assert_eq!(style.as_str(), name);
+        }
+    }
+
+    #[test]
+    fn a_privacy_update_merges_only_the_fields_it_names() {
+        let mut s = CaptureBarSettings::default();
+        s.apply(update(r#"{"privacy":{"maskStyle":"blur"}}"#))
+            .unwrap();
+        s.apply(update(r#"{"privacy":{"maskNew":true}}"#)).unwrap();
+        assert_eq!(
+            s.privacy,
+            PrivacySettings {
+                mask_style: MaskStyle::Blur,
+                mask_faces: true,
+                mask_barcodes: true,
+                mask_new: true,
+            }
+        );
+        s.apply(update(
+            r#"{"privacy":{"maskFaces":false,"maskBarcodes":false}}"#,
+        ))
+        .unwrap();
+        assert!(!s.privacy.mask_faces && !s.privacy.mask_barcodes);
+        assert_eq!(s.privacy.mask_style, MaskStyle::Blur, "kept");
+    }
+
+    #[test]
+    fn an_unknown_mask_style_or_privacy_field_is_rejected() {
+        assert!(serde_json::from_str::<CaptureBarSettingsUpdate>(
+            r#"{"privacy":{"maskStyle":"scribble"}}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<CaptureBarSettingsUpdate>(
+            r#"{"privacy":{"maskEverything":true}}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<CaptureBarSettings>(
+            r#"{"privacy":{"maskStyle":"box","bogus":1}}"#
+        )
+        .is_err());
+        assert!(
+            serde_json::from_str::<CaptureBarSettings>(r#"{"privacy":{"maskNew":"yes"}}"#).is_err()
+        );
     }
 
     #[test]

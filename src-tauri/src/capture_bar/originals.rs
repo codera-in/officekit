@@ -25,6 +25,8 @@ pub enum CaptureError {
     /// Restore would overwrite a different file now saved under the original's name.
     NameTaken,
     Io,
+    /// Mask PII failed (or would pass the operation limit); the file is unchanged (MP-8).
+    MaskFailed,
 }
 
 impl CaptureError {
@@ -37,6 +39,7 @@ impl CaptureError {
             Self::OriginalMissing => "Original no longer available",
             Self::NameTaken => "Another file now has the original's name",
             Self::Io => "Couldn't save the file — original kept",
+            Self::MaskFailed => "Couldn't mask — original kept",
         }
     }
 }

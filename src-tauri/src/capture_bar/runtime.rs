@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::filters;
 use super::media::{self, MediaAction, Sidecar};
 use super::originals::{self, CaptureError, RealFs};
-use super::settings::{self, CaptureBarSettings, CaptureBarSettingsUpdate};
+use super::settings::{self, CaptureBarSettings, CaptureBarSettingsUpdate, PrivacySettings};
 use super::sources::{self, ClipboardAction, FolderScan, PasteboardKind};
 use super::stack::{self, CardStack, CardState, Effect, Event, Source};
 
@@ -73,6 +73,28 @@ struct CardInfo {
     /// Size of the original. Every transform runs on the original, so Downscale scales this.
     original_dims: Option<(u32, u32)>,
     error: Option<CaptureError>,
+    /// The Privacy row reads Mask PII: every transform masks first (MP-3). It changes only
+    /// with the file, so a failed job leaves it as it was (MP-8).
+    privacy: bool,
+    /// The last transform chosen for the card (auto-compress, then each format, compression or
+    /// menu choice). The Privacy row re-runs it from the original with or without the mask.
+    recipe: Option<MediaAction>,
+    /// "7 items masked · 1 face, 1 QR code", from the committed job's counts (P-001: only on
+    /// evidence).
+    mask_summary: Option<String>,
+    /// The Privacy choice a running job is applying, so the row and the working text show it.
+    pending_privacy: Option<bool>,
+}
+
+/// What one card job asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CardRequest {
+    /// A format, compression or right-click transform.
+    Transform(MediaAction),
+    /// The Privacy row: Mask PII (`true`) or Off.
+    Privacy(bool),
+    /// Auto-compress on a new capture (`None` when auto-compress is off).
+    Auto(Option<MediaAction>),
 }
 
 #[derive(Default)]
@@ -267,6 +289,10 @@ impl CaptureBarRuntime {
                     dims: None,
                     original_dims: None,
                     error: None,
+                    privacy: false,
+                    recipe: None,
+                    mask_summary: None,
+                    pending_privacy: None,
                 },
             );
             let effects = stack::step(
@@ -404,68 +430,41 @@ impl CaptureBarRuntime {
             let _ = std::fs::remove_file(&backup);
             return self.finish(id, Err(CaptureError::Changed));
         }
-        if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
-            entry.backup = Some(backup.clone());
-        }
-        let Some(action) = action else {
-            return self.finish(id, Ok(None));
+        let privacy = self.settings().privacy;
+        let info = {
+            let mut inner = lock(&self.inner);
+            let Some(entry) = inner.info.get_mut(&id) else {
+                return;
+            };
+            entry.backup = Some(backup);
+            // "Mask every new screenshot": the card says "Masking personal details…".
+            entry.pending_privacy = privacy.mask_new.then_some(true);
+            entry.clone()
         };
-        let result = self.transform(id, &backup, &info, &action, auto_policy(&action));
+        if privacy.mask_new {
+            self.render(id);
+        }
+        let (next, result) = card_job(&self.sidecar, &privacy, &info, &CardRequest::Auto(action));
+        self.store(id, next);
         self.finish(id, result);
     }
 
-    /// Runs one media action on the original (`source`) and replaces the card's file.
-    /// Returns the new size, or `None` when the result was not smaller (auto-compress only).
-    fn transform(
-        &self,
-        id: Uuid,
-        source: &Path,
-        info: &CardInfo,
-        action: &MediaAction,
-        policy: Policy,
-    ) -> Result<Option<u64>, CaptureError> {
-        let input_len = std::fs::metadata(source)
-            .map_err(|_| CaptureError::OriginalMissing)?
-            .len();
-        let (bytes, extension) = match action {
-            MediaAction::Convert("heic") => (convert_heic(source)?, "heic".to_string()),
-            _ => {
-                let operations = match action {
-                    MediaAction::Pipeline(pipeline) => self.sidecar.pipeline(*pipeline)?,
-                    other => job_operations(other, info).ok_or(CaptureError::CompressFailed)?,
-                };
-                let output = self.sidecar.run(source, operations)?;
-                let extension = Path::new(&output.output_name)
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .map(str::to_ascii_lowercase)
-                    .unwrap_or_else(|| extension_of(source));
-                (output.bytes, extension)
-            }
+    /// Runs one card request on its own job thread and reports the result.
+    fn run_card(self: &Arc<Self>, id: Uuid, request: CardRequest) {
+        let Some(info) = lock(&self.inner).info.get(&id).cloned() else {
+            return;
         };
-        let same_format =
-            normalize_ext(&extension) == normalize_ext(&extension_of(&info.original_path));
-        let unchanged = policy == Policy::Menu || same_contents(&info.current, source);
-        match replace_decision(
-            policy,
-            same_format,
-            input_len,
-            bytes.len() as u64,
-            unchanged,
-        ) {
-            Replace::Discard => return Ok(None),
-            Replace::Changed => return Err(CaptureError::Changed),
-            Replace::Write => {}
-        }
-        let (target, published) = commit(info, &bytes, &extension, same_format, policy)?;
-        let dims = image_dims(&target);
+        let privacy = self.settings().privacy;
+        let (next, result) = card_job(&self.sidecar, &privacy, &info, &request);
+        self.store(id, next);
+        self.finish(id, result);
+    }
+
+    /// Puts a finished job's card info in place, unless the card closed meanwhile.
+    fn store(&self, id: Uuid, next: CardInfo) {
         if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
-            entry.current = target.clone();
-            entry.current_len = bytes.len() as u64;
-            entry.current_id = published;
-            entry.dims = dims;
+            *entry = next;
         }
-        Ok(Some(bytes.len() as u64))
     }
 
     fn finish(self: &Arc<Self>, id: Uuid, result: Result<Option<u64>, CaptureError>) {
@@ -514,8 +513,12 @@ impl CaptureBarRuntime {
                 }
                 let runtime = self.clone();
                 std::thread::spawn(move || {
-                    let result = runtime.restore(id);
-                    runtime.finish(id, result.map(Some));
+                    let Some(info) = lock(&runtime.inner).info.get(&id).cloned() else {
+                        return;
+                    };
+                    let (next, result) = restore_card(&info);
+                    runtime.store(id, next);
+                    runtime.finish(id, result);
                 });
             }
             "edit" | "crop" => {
@@ -530,48 +533,26 @@ impl CaptureBarRuntime {
             // Handled entirely by the panel (pasteboard, Save panel, Finder, Quick Look).
             "copy" | "save" | "finder" | "quicklook" | "compare" => {}
             other => {
-                let Some(media_action) = media::parse_action(other) else {
-                    return;
+                let request = match media::parse_privacy(other) {
+                    Some(on) => CardRequest::Privacy(on),
+                    None => match media::parse_action(other) {
+                        Some(action) => CardRequest::Transform(action),
+                        None => return,
+                    },
                 };
                 if !self.begin_work(id) {
                     return;
                 }
+                if let CardRequest::Privacy(on) = request {
+                    if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
+                        entry.pending_privacy = Some(on);
+                    }
+                    self.render(id);
+                }
                 let runtime = self.clone();
-                std::thread::spawn(move || {
-                    let Some(info) = lock(&runtime.inner).info.get(&id).cloned() else {
-                        return;
-                    };
-                    let result = match info.backup.clone() {
-                        Some(backup) => {
-                            runtime.transform(id, &backup, &info, &media_action, Policy::Menu)
-                        }
-                        None => Err(CaptureError::OriginalMissing),
-                    };
-                    runtime.finish(id, result);
-                });
+                std::thread::spawn(move || runtime.run_card(id, request));
             }
         }
-    }
-
-    fn restore(&self, id: Uuid) -> Result<u64, CaptureError> {
-        let info = lock(&self.inner)
-            .info
-            .get(&id)
-            .cloned()
-            .ok_or(CaptureError::OriginalMissing)?;
-        let backup = info.backup.clone().ok_or(CaptureError::OriginalMissing)?;
-        let published = restore_files(&info, &backup)?;
-        let len = std::fs::metadata(&info.original_path)
-            .map(|metadata| metadata.len())
-            .map_err(|_| CaptureError::OriginalMissing)?;
-        let dims = image_dims(&info.original_path);
-        if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
-            entry.current = info.original_path.clone();
-            entry.current_len = len;
-            entry.current_id = published;
-            entry.dims = dims;
-        }
-        Ok(len)
     }
 
     fn open_editor(&self, id: Uuid, crop: bool) {
@@ -729,7 +710,11 @@ fn card_view(
         ),
     };
     let close_after = settings.close_after_ms().unwrap_or(0);
+    let privacy = info.pending_privacy.unwrap_or(info.privacy);
     json!({
+        "privacy": if privacy { "mask" } else { "off" },
+        "maskSummary": info.mask_summary,
+        "masking": info.pending_privacy == Some(true),
         "id": card.id.to_string(),
         "imagePath": info.current,
         "originalPath": info.backup,
@@ -855,6 +840,269 @@ fn job_operations(action: &MediaAction, info: &CardInfo) -> Option<Vec<Value>> {
     media::operations_for(action, info.original_dims, &format)
 }
 
+/// Runs one card request from the original backup and returns the card's next info with the
+/// result `finish` reports. The Privacy flag, recipe and summary change only with the file, so
+/// a failed job leaves them as they were: a failed Mask PII leaves the row at Off (MP-8).
+///
+/// While the flag is on, every job starts with `image-pii-mask` (MP-3): each transform runs
+/// from the unmasked original, so the mask has to be part of every one of them.
+fn card_job(
+    sidecar: &Sidecar,
+    privacy: &PrivacySettings,
+    info: &CardInfo,
+    request: &CardRequest,
+) -> (CardInfo, Result<Option<u64>, CaptureError>) {
+    let mut next = info.clone();
+    next.pending_privacy = None;
+    let (recipe, mask_on, policy) = match request {
+        CardRequest::Transform(action) => (Some(action.clone()), info.privacy, Policy::Menu),
+        CardRequest::Privacy(on) => (info.recipe.clone(), *on, Policy::Menu),
+        CardRequest::Auto(action) => (
+            action.clone(),
+            privacy.mask_new,
+            action.as_ref().map_or(Policy::AutoKeep, auto_policy),
+        ),
+    };
+    if !mask_on && recipe.is_none() {
+        return match request {
+            // Off with nothing to re-run is the untouched original.
+            CardRequest::Privacy(false) => restore_card(info),
+            // Auto-compress is off: the screenshot stays as it is.
+            _ => (next, Ok(None)),
+        };
+    }
+    let Some(source) = info.backup.clone() else {
+        return (next, Err(CaptureError::OriginalMissing));
+    };
+    let input_len = match std::fs::metadata(&source) {
+        Ok(metadata) => metadata.len(),
+        Err(_) => return (next, Err(CaptureError::OriginalMissing)),
+    };
+    let mask = mask_on.then(|| media::mask_operation(privacy));
+    let job = match run_job(sidecar, &source, info, recipe.as_ref(), mask) {
+        Ok(job) => job,
+        Err(error) => return (next, Err(mask_error(mask_on, error))),
+    };
+    let counts = job.counts;
+    let nothing_found = counts.is_some_and(|counts| !counts.found());
+    // Nothing to mask: Mask PII (or a new card with only the mask to run) keeps the file it has.
+    let keep = mask_on
+        && nothing_found
+        && (matches!(request, CardRequest::Privacy(true)) || recipe.is_none());
+    // A masked result must always be written; an automatic one still never overwrites a file
+    // that changed meanwhile (§5).
+    let policy = if mask_on && !nothing_found && policy == Policy::AutoShrink {
+        Policy::AutoKeep
+    } else {
+        policy
+    };
+    let written = if keep {
+        Ok(None)
+    } else {
+        write_result(&source, input_len, info, &job, policy)
+    };
+    let written = match written {
+        Ok(written) => written,
+        Err(error) => return (next, Err(mask_error(mask_on, error))),
+    };
+    next.privacy = mask_on;
+    next.recipe = recipe;
+    next.mask_summary = if mask_on {
+        counts.map(|counts| mask_summary(&counts))
+    } else {
+        None
+    };
+    let result = match written {
+        Some(file) => {
+            next.current = file.target;
+            next.current_len = file.len;
+            next.current_id = file.id;
+            next.dims = file.dims;
+            Ok(Some(file.len))
+        }
+        None if keep => Ok(Some(info.current_len)),
+        None => Ok(None),
+    };
+    (next, result)
+}
+
+/// A job that included the mask failed: the card says "Couldn't mask — original kept".
+fn mask_error(mask_on: bool, error: CaptureError) -> CaptureError {
+    if mask_on && error == CaptureError::CompressFailed {
+        CaptureError::MaskFailed
+    } else {
+        error
+    }
+}
+
+/// Puts the backup back under the original name. The card returns to the plain original:
+/// Privacy Off, no recipe, no summary.
+fn restore_card(info: &CardInfo) -> (CardInfo, Result<Option<u64>, CaptureError>) {
+    let mut next = info.clone();
+    next.pending_privacy = None;
+    let restored = info
+        .backup
+        .clone()
+        .ok_or(CaptureError::OriginalMissing)
+        .and_then(|backup| restore_files(info, &backup))
+        .and_then(|published| {
+            std::fs::metadata(&info.original_path)
+                .map(|metadata| (published, metadata.len()))
+                .map_err(|_| CaptureError::OriginalMissing)
+        });
+    match restored {
+        Ok((published, len)) => {
+            next.current = info.original_path.clone();
+            next.current_len = len;
+            next.current_id = published;
+            next.dims = image_dims(&info.original_path);
+            next.privacy = false;
+            next.recipe = None;
+            next.mask_summary = None;
+            (next, Ok(Some(len)))
+        }
+        Err(error) => (next, Err(error)),
+    }
+}
+
+/// One job's output, before anything is written.
+struct JobResult {
+    bytes: Vec<u8>,
+    extension: String,
+    /// What the mask covered; `None` without the mask or when the counts were not reported.
+    counts: Option<media::MaskCounts>,
+}
+
+/// Runs the recipe on `source`, with the mask first when it is on.
+fn run_job(
+    sidecar: &Sidecar,
+    source: &Path,
+    info: &CardInfo,
+    recipe: Option<&MediaAction>,
+    mask: Option<Value>,
+) -> Result<JobResult, CaptureError> {
+    let masked = mask.is_some();
+    let counts_of = |output: &media::JobOutput| {
+        masked
+            .then(|| media::MaskCounts::from_attributes(&output.attributes))
+            .flatten()
+    };
+    let extension_from = |output: &media::JobOutput| {
+        Path::new(&output.output_name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_else(|| extension_of(source))
+    };
+    if recipe == Some(&MediaAction::Convert("heic")) {
+        // HEIC is converted natively with `sips`; a masked HEIC masks first, to a temporary file.
+        let Some(mask) = mask else {
+            return Ok(JobResult {
+                bytes: convert_heic(source)?,
+                extension: "heic".into(),
+                counts: None,
+            });
+        };
+        let output = sidecar.run(source, vec![mask])?;
+        let temporary = std::env::temp_dir().join(format!(
+            "officekit-capture-mask-{}.{}",
+            Uuid::new_v4(),
+            extension_from(&output)
+        ));
+        std::fs::write(&temporary, &output.bytes).map_err(|_| CaptureError::Io)?;
+        let bytes = convert_heic(&temporary);
+        let _ = std::fs::remove_file(&temporary);
+        return Ok(JobResult {
+            bytes: bytes?,
+            extension: "heic".into(),
+            counts: counts_of(&output),
+        });
+    }
+    let recipe_ops = match recipe {
+        None => Vec::new(),
+        Some(MediaAction::Pipeline(pipeline)) => sidecar.pipeline(*pipeline)?,
+        Some(other) => job_operations(other, info).ok_or(CaptureError::CompressFailed)?,
+    };
+    let operations = media::with_mask(mask, recipe_ops).ok_or(CaptureError::CompressFailed)?;
+    if operations.is_empty() {
+        return Err(CaptureError::CompressFailed);
+    }
+    let output = sidecar.run(source, operations)?;
+    Ok(JobResult {
+        extension: extension_from(&output),
+        counts: counts_of(&output),
+        bytes: output.bytes,
+    })
+}
+
+/// The file a job wrote and what the card records about it.
+struct Written {
+    target: PathBuf,
+    len: u64,
+    id: Option<FileId>,
+    dims: Option<(u32, u32)>,
+}
+
+/// Replaces the card's file with a job's output, or `None` when auto-compress made nothing
+/// smaller.
+fn write_result(
+    source: &Path,
+    input_len: u64,
+    info: &CardInfo,
+    job: &JobResult,
+    policy: Policy,
+) -> Result<Option<Written>, CaptureError> {
+    let same_format =
+        normalize_ext(&job.extension) == normalize_ext(&extension_of(&info.original_path));
+    let unchanged = policy == Policy::Menu || same_contents(&info.current, source);
+    match replace_decision(
+        policy,
+        same_format,
+        input_len,
+        job.bytes.len() as u64,
+        unchanged,
+    ) {
+        Replace::Discard => return Ok(None),
+        Replace::Changed => return Err(CaptureError::Changed),
+        Replace::Write => {}
+    }
+    let (target, id) = commit(info, &job.bytes, &job.extension, same_format, policy)?;
+    let dims = image_dims(&target);
+    Ok(Some(Written {
+        target,
+        len: job.bytes.len() as u64,
+        id,
+        dims,
+    }))
+}
+
+/// The card's line about a mask, from the committed job's counts.
+fn mask_summary(counts: &media::MaskCounts) -> String {
+    let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut extras = Vec::new();
+    if counts.faces > 0 {
+        extras.push(plural(counts.faces, "face", "faces"));
+    }
+    if counts.codes > 0 {
+        extras.push(plural(counts.codes, "QR code", "QR codes"));
+    }
+    let mut parts = Vec::new();
+    if !counts.found() {
+        parts.push("No personal details found".to_string());
+    } else if counts.text > 0 {
+        parts.push(format!("{} masked", plural(counts.text, "item", "items")));
+        if !extras.is_empty() {
+            parts.push(extras.join(", "));
+        }
+    } else {
+        parts.push(format!("{} masked", extras.join(", ")));
+    }
+    if counts.degraded {
+        parts.push("Faces and codes not checked".to_string());
+    }
+    parts.join(" · ")
+}
+
 /// Only a clipboard card that finished with a new file puts that file back on the clipboard.
 fn writes_back_to_clipboard(source: Source, state: CardState) -> bool {
     source == Source::Clipboard && state == CardState::Ready
@@ -880,8 +1128,14 @@ const EDITOR_FORMATS: &[(&str, &str)] = &[
 ];
 
 /// The file Edit and Crop hand to the editor, with its MIME type. After a convert to a format
-/// the editor cannot open (AVIF, HEIC, PDF), the backed-up original is used instead.
+/// the editor cannot open (AVIF, HEIC, PDF), the backed-up original is used instead, except on
+/// a masked card, whose original holds the details it hides (MP-3).
 fn editor_source(info: &CardInfo) -> Option<(PathBuf, &'static str)> {
+    let fallbacks = if info.privacy {
+        [None, None]
+    } else {
+        [info.backup.as_ref(), Some(&info.original_path)]
+    };
     let mime_of = |path: &Path| {
         let extension = normalize_ext(&extension_of(path));
         EDITOR_FORMATS
@@ -889,14 +1143,10 @@ fn editor_source(info: &CardInfo) -> Option<(PathBuf, &'static str)> {
             .find(|(format, _)| *format == extension)
             .map(|(_, mime)| *mime)
     };
-    [
-        Some(&info.current),
-        info.backup.as_ref(),
-        Some(&info.original_path),
-    ]
-    .into_iter()
-    .flatten()
-    .find_map(|path| mime_of(path).map(|mime| (path.clone(), mime)))
+    std::iter::once(Some(&info.current))
+        .chain(fallbacks)
+        .flatten()
+        .find_map(|path| mime_of(path).map(|mime| (path.clone(), mime)))
 }
 
 fn extension_of(path: &Path) -> String {
@@ -1431,6 +1681,10 @@ mod tests {
             dims: Some((400, 200)),
             original_dims: Some((2880, 1800)),
             error: None,
+            privacy: false,
+            recipe: None,
+            mask_summary: None,
+            pending_privacy: None,
         }
     }
 
@@ -2171,5 +2425,407 @@ mod tests {
         assert_eq!(normalize_ext("jpeg"), "jpeg");
         assert_eq!(normalize_ext("tif"), "tiff");
         assert_eq!(normalize_ext("png"), "png");
+    }
+
+    // --- Mask PII (MP-1 … MP-3, MP-8, MP-11) ----------------------------------------------
+
+    fn counts(text: u64, faces: u64, codes: u64, degraded: bool) -> media::MaskCounts {
+        media::MaskCounts {
+            text,
+            faces,
+            codes,
+            degraded,
+        }
+    }
+
+    #[test]
+    fn the_mask_summary_says_what_was_covered_and_what_was_not_checked() {
+        for (counts, expected) in [
+            (counts(7, 1, 1, false), "7 items masked · 1 face, 1 QR code"),
+            (counts(1, 0, 0, false), "1 item masked"),
+            (counts(2, 0, 3, false), "2 items masked · 3 QR codes"),
+            (counts(0, 2, 0, false), "2 faces masked"),
+            (counts(0, 0, 0, false), "No personal details found"),
+            (
+                counts(3, 0, 0, true),
+                "3 items masked · Faces and codes not checked",
+            ),
+            (
+                counts(0, 0, 0, true),
+                "No personal details found · Faces and codes not checked",
+            ),
+        ] {
+            assert_eq!(mask_summary(&counts), expected, "{counts:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_mask_has_its_own_message() {
+        assert_eq!(
+            CaptureError::MaskFailed.message(),
+            "Couldn't mask — original kept"
+        );
+    }
+
+    #[test]
+    fn card_view_reports_the_privacy_row_and_the_mask_summary() {
+        let settings = CaptureBarSettings::default();
+        let plain = card_view(
+            &card(CardState::Ready, Some(4_000)),
+            &info("/Desktop/Shot.png", "/Desktop/Shot.png"),
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(plain["privacy"], "off");
+        assert_eq!(plain["maskSummary"], Value::Null);
+        assert_eq!(plain["masking"], false);
+
+        let mut masked = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        masked.privacy = true;
+        masked.mask_summary = Some("7 items masked · 1 face, 1 QR code".into());
+        let view = card_view(
+            &card(CardState::Ready, Some(4_000)),
+            &masked,
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(view["privacy"], "mask");
+        assert_eq!(view["maskSummary"], "7 items masked · 1 face, 1 QR code");
+
+        // While a privacy job runs, the row shows the choice being applied.
+        let mut pending = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        pending.pending_privacy = Some(true);
+        let working = card_view(
+            &card(CardState::Compressing, None),
+            &pending,
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(working["privacy"], "mask");
+        assert_eq!(working["masking"], true);
+        masked.pending_privacy = Some(false);
+        let turning_off = card_view(
+            &card(CardState::Compressing, None),
+            &masked,
+            0,
+            &settings,
+            &[],
+            0,
+        );
+        assert_eq!(turning_off["privacy"], "off");
+        assert_eq!(turning_off["masking"], false);
+    }
+
+    #[test]
+    fn a_masked_card_never_opens_the_unmasked_original_in_the_editor() {
+        let mut avif = info("/Desktop/Shot.avif", "/Desktop/Shot.png");
+        avif.privacy = true;
+        assert_eq!(editor_source(&avif), None, "no fallback to the backup");
+        let mut png = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        png.privacy = true;
+        assert_eq!(
+            editor_source(&png),
+            Some((PathBuf::from("/Desktop/Shot.png"), "image/png"))
+        );
+    }
+
+    const PIPELINE: &str = "4f2a7c1e-8d3b-4e5f-9a6b-7c8d9e0f1a2b";
+
+    /// A fake sidecar: every job is ready with `state`, reports `attributes`, and returns a
+    /// real PNG. The image pipeline holds `pipeline_ops`.
+    fn fake_sidecar(
+        state: &'static str,
+        attributes: Value,
+        pipeline_ops: Vec<Value>,
+    ) -> (Sidecar, Arc<Mutex<Vec<media::fake_sidecar::Seen>>>) {
+        use media::fake_sidecar::{json_body, stub};
+        let png = one_pixel_png();
+        stub(Arc::new(move |method, path| match (method, path) {
+            ("POST", "/api/file-selections") => json_body(json!({ "id": "sel-1" })),
+            ("GET", "/api/file-selections/sel-1") => {
+                json_body(json!({ "files": [{ "id": "file-1" }] }))
+            }
+            ("DELETE", "/api/file-selections/sel-1") => (204, Vec::new()),
+            ("GET", "/api/media-pipelines") => json_body(json!([
+                { "id": PIPELINE, "name": "Web", "media": "image", "operations": pipeline_ops.clone() }
+            ])),
+            ("POST", "/api/media-jobs") => json_body(json!({ "id": "job-1" })),
+            ("GET", "/api/media-jobs/job-1") => json_body(json!({
+                "state": state,
+                "items": [{ "artifactId": "art-1", "outputName": "Shot.png", "attributes": attributes.clone() }],
+            })),
+            ("GET", "/api/media-artifacts/art-1") => (200, png.clone()),
+            _ => (404, b"{}".to_vec()),
+        }))
+    }
+
+    fn found() -> Value {
+        json!({"maskedText": 7, "maskedFaces": 1, "maskedCodes": 1, "degraded": false})
+    }
+
+    /// A card adopted from Shot.png whose backup holds `original`, after auto-compress chose
+    /// Balanced.
+    fn masked_card_fixture(original: &[u8]) -> (PathBuf, CardInfo) {
+        let (dir, backup, mut card) = commit_fixture("Shot.png", "Shot.png", original);
+        std::fs::write(&backup, original).unwrap();
+        card.current_len = original.len() as u64;
+        card.recipe = Some(MediaAction::Optimize(media::Preset::Balanced));
+        (dir, card)
+    }
+
+    fn mask_op() -> Value {
+        media::mask_operation(&settings::PrivacySettings::default())
+    }
+
+    fn starts_with_mask(ops: &[Value]) -> bool {
+        ops.first() == Some(&mask_op())
+    }
+
+    /// MP-3: once the row reads Mask PII, every later transform on the card masks first,
+    /// because each runs from the original backup. Off and Restore return the unmasked image.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn every_transform_after_mask_pii_masks_first_until_off_or_restore() {
+        let pipeline_ops = vec![json!({ "operationId": "image-optimize", "options": {} })];
+        let (sidecar, seen) = fake_sidecar("ready", found(), pipeline_ops.clone());
+        let (dir, mut card) = masked_card_fixture(b"ORIGINAL SCREENSHOT");
+        let privacy = settings::PrivacySettings::default();
+        let jobs = || media::fake_sidecar::job_operations(&seen);
+
+        let (next, result) = card_job(&sidecar, &privacy, &card, &CardRequest::Privacy(true));
+        assert!(result.is_ok(), "{result:?}");
+        card = next;
+        assert!(card.privacy);
+        assert_eq!(
+            jobs().last().unwrap(),
+            &vec![
+                mask_op(),
+                json!({"operationId":"image-optimize","options":{"quality":82,"lossyPng":true}})
+            ],
+            "the mask, then the card's recipe"
+        );
+        assert_eq!(
+            card.mask_summary.as_deref(),
+            Some("7 items masked · 1 face, 1 QR code")
+        );
+        assert_eq!(std::fs::read(&card.current).unwrap(), one_pixel_png());
+
+        let actions = [
+            "compression:smallest",
+            "compression:lossless",
+            "compression:balanced",
+            "convert:jpeg",
+            "convert:webp",
+            "convert:avif",
+            "convert:png",
+            "downscale:75",
+            "downscale:50",
+            "downscale:25",
+            "fit:500000",
+            "fit:10000000",
+            "strip",
+            "aggressive",
+        ];
+        for action in actions
+            .iter()
+            .map(|a| a.to_string())
+            .chain([format!("pipeline:{PIPELINE}")])
+        {
+            let request = CardRequest::Transform(media::parse_action(&action).unwrap());
+            let before = jobs().len();
+            let (next, result) = card_job(&sidecar, &privacy, &card, &request);
+            assert!(result.is_ok(), "{action}: {result:?}");
+            card = next;
+            let all = jobs();
+            assert_eq!(all.len(), before + 1, "{action} ran one job");
+            assert!(
+                starts_with_mask(all.last().unwrap()),
+                "{action} masked first"
+            );
+            assert!(card.privacy, "{action} keeps the row at Mask PII");
+            assert!(card.mask_summary.is_some(), "{action}");
+        }
+        assert_eq!(
+            jobs().last().unwrap(),
+            &[vec![mask_op()], pipeline_ops.clone()].concat(),
+            "a saved pipeline is masked too"
+        );
+        assert_eq!(
+            card.recipe,
+            Some(MediaAction::Pipeline(Uuid::parse_str(PIPELINE).unwrap()))
+        );
+
+        // Off re-runs the last recipe without the mask.
+        let (next, result) = card_job(&sidecar, &privacy, &card, &CardRequest::Privacy(false));
+        assert!(result.is_ok(), "{result:?}");
+        card = next;
+        assert!(!card.privacy);
+        assert_eq!(card.mask_summary, None);
+        assert_eq!(jobs().last().unwrap(), &pipeline_ops, "no mask after Off");
+        let (next, _) = card_job(
+            &sidecar,
+            &privacy,
+            &card,
+            &CardRequest::Transform(MediaAction::Strip),
+        );
+        card = next;
+        assert!(!starts_with_mask(jobs().last().unwrap()));
+
+        // Mask again, then Restore: the original comes back and the row returns to Off.
+        let (next, _) = card_job(&sidecar, &privacy, &card, &CardRequest::Privacy(true));
+        card = next;
+        assert!(card.privacy);
+        let (next, result) = restore_card(&card);
+        assert!(result.is_ok(), "{result:?}");
+        card = next;
+        assert!(!card.privacy);
+        assert_eq!(card.mask_summary, None);
+        assert_eq!(card.recipe, None);
+        assert_eq!(
+            std::fs::read(&card.current).unwrap(),
+            b"ORIGINAL SCREENSHOT"
+        );
+        // With no recipe, Mask PII runs the mask alone.
+        let (next, _) = card_job(&sidecar, &privacy, &card, &CardRequest::Privacy(true));
+        assert_eq!(jobs().last().unwrap(), &vec![mask_op()]);
+        // And Off with no recipe puts the untouched original back without a job.
+        let before = jobs().len();
+        let (off, result) = card_job(&sidecar, &privacy, &next, &CardRequest::Privacy(false));
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(jobs().len(), before, "no job");
+        assert!(!off.privacy);
+        assert_eq!(std::fs::read(&off.current).unwrap(), b"ORIGINAL SCREENSHOT");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_privacy_settings_shape_the_mask_operation_every_job_sends() {
+        let privacy = settings::PrivacySettings {
+            mask_style: settings::MaskStyle::Box,
+            mask_faces: false,
+            mask_barcodes: false,
+            mask_new: false,
+        };
+        assert_eq!(
+            media::mask_operation(&privacy)["options"],
+            json!({"style":"box","faces":false,"barcodes":false})
+        );
+    }
+
+    /// MP-8: a failed mask keeps the file, and the row returns to Off.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_mask_keeps_the_file_and_turns_the_row_back_off() {
+        let (sidecar, _) = fake_sidecar("failed", found(), vec![]);
+        let (dir, card) = masked_card_fixture(b"ORIGINAL SCREENSHOT");
+        let before = std::fs::read(&card.current).unwrap();
+        let (next, result) = card_job(
+            &sidecar,
+            &settings::PrivacySettings::default(),
+            &card,
+            &CardRequest::Privacy(true),
+        );
+        assert_eq!(result, Err(CaptureError::MaskFailed));
+        assert!(!next.privacy, "the row returns to Off");
+        assert_eq!(next.mask_summary, None);
+        assert_eq!(next.pending_privacy, None);
+        assert_eq!(std::fs::read(&card.current).unwrap(), before);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A job that would pass the 8-operation limit with the mask is refused before the sidecar
+    /// runs anything.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_pipeline_with_no_room_for_the_mask_is_refused_before_any_job() {
+        let full = vec![json!({ "operationId": "image-optimize", "options": {} }); 8];
+        let (sidecar, seen) = fake_sidecar("ready", found(), full);
+        let (dir, mut card) = masked_card_fixture(b"ORIGINAL SCREENSHOT");
+        card.recipe = Some(MediaAction::Pipeline(Uuid::parse_str(PIPELINE).unwrap()));
+        let (next, result) = card_job(
+            &sidecar,
+            &settings::PrivacySettings::default(),
+            &card,
+            &CardRequest::Privacy(true),
+        );
+        assert_eq!(result, Err(CaptureError::MaskFailed));
+        assert!(!next.privacy);
+        assert!(media::fake_sidecar::job_operations(&seen).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// MP-8: nothing found keeps the current file, says so, and keeps the row at Mask PII.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nothing_found_keeps_the_file_and_says_so() {
+        let none = json!({"maskedText": 0, "maskedFaces": 0, "maskedCodes": 0, "degraded": false, "no_op": true});
+        let (sidecar, _) = fake_sidecar("ready", none, vec![]);
+        let (dir, card) = masked_card_fixture(b"ORIGINAL SCREENSHOT");
+        let before = std::fs::read(&card.current).unwrap();
+        let (next, result) = card_job(
+            &sidecar,
+            &settings::PrivacySettings::default(),
+            &card,
+            &CardRequest::Privacy(true),
+        );
+        assert_eq!(result, Ok(Some(card.current_len)));
+        assert!(next.privacy, "later actions stay protected");
+        assert_eq!(
+            next.mask_summary.as_deref(),
+            Some("No personal details found")
+        );
+        assert_eq!(
+            std::fs::read(&card.current).unwrap(),
+            before,
+            "not rewritten"
+        );
+        assert_eq!(next.current_id, card.current_id);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// "Mask every new screenshot": auto-compress masks first and always keeps the masked
+    /// result, even when it is not smaller.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mask_every_new_screenshot_masks_before_auto_compress_and_always_writes() {
+        let (sidecar, seen) = fake_sidecar("ready", found(), vec![]);
+        // A tiny original, so the masked PNG is larger: AutoShrink would discard it.
+        let (dir, mut card) = masked_card_fixture(b"TINY");
+        card.recipe = None;
+        let auto = CardRequest::Auto(Some(MediaAction::Optimize(media::Preset::Balanced)));
+        let off = settings::PrivacySettings::default();
+        let (plain, result) = card_job(&sidecar, &off, &card, &auto);
+        assert_eq!(
+            result,
+            Ok(None),
+            "without the mask a larger result is discarded"
+        );
+        assert!(!plain.privacy);
+        assert_eq!(
+            plain.recipe,
+            Some(MediaAction::Optimize(media::Preset::Balanced))
+        );
+        assert!(!starts_with_mask(
+            media::fake_sidecar::job_operations(&seen).last().unwrap()
+        ));
+
+        let on = settings::PrivacySettings {
+            mask_new: true,
+            ..settings::PrivacySettings::default()
+        };
+        let (next, result) = card_job(&sidecar, &on, &card, &auto);
+        assert_eq!(result, Ok(Some(one_pixel_png().len() as u64)));
+        assert!(next.privacy, "the new card's row reads Mask PII");
+        assert!(starts_with_mask(
+            media::fake_sidecar::job_operations(&seen).last().unwrap()
+        ));
+        assert_eq!(std::fs::read(&next.current).unwrap(), one_pixel_png());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
