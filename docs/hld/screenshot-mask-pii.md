@@ -1,6 +1,6 @@
 # Screenshot capture bar: one-click Mask PII
 
-Version: 1.1.1 · Simplify pass: card `maskSummary` is `{head, detail, found}` instead of a joined string, 2026-12-10. Earlier: 1.1.0 · As built (§10): no capabilities-catalogue entry, helper entities carry their text, over-cap detections fail instead of truncating, card JSON adds `masking`, chained jobs keep the mask counts, 2026-12-10. Earlier: 1.0.1 · Owner agreed the HLD ("Agree, continue"; no cache in v1), 2026-12-10. Earlier: 1.0.0 · First draft for owner review: Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag re-applied on every transform, 2026-12-10.
+Version: 1.1.2 · Review round 1: HEIC arrives as PNG; the masked-HEIC temporary file is stated, 2026-12-10. Earlier: 1.1.1 · Simplify pass: card `maskSummary` is `{head, detail, found}` instead of a joined string, 2026-12-10. Earlier: 1.1.0 · As built (§10): no capabilities-catalogue entry, helper entities carry their text, over-cap detections fail instead of truncating, card JSON adds `masking`, chained jobs keep the mask counts, 2026-12-10. Earlier: 1.0.1 · Owner agreed the HLD ("Agree, continue"; no cache in v1), 2026-12-10. Earlier: 1.0.0 · First draft for owner review: Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag re-applied on every transform, 2026-12-10.
 
 Requirements and owner decisions: `review/screenshot-mask-pii/requirements.md`. Acceptance: `docs/PRD.md` → *Screenshot capture bar: Mask PII acceptance* (MP-1 … MP-11). Approved mock: `design/mocks/screenshot-capture-mask-pii.html` ("Approve as shown", 2026-12-10). ADR: `docs/ARCHITECTURE.md` → 2026-12-10. Builds on `docs/hld/screenshot-capture-bar.md`.
 
@@ -80,7 +80,7 @@ No new route. Two internal contracts change.
 | `faces` | bool | default `true` |
 | `barcodes` | bool | default `true` |
 
-- **Input formats:** PNG, JPEG, WebP, TIFF, HEIC (decoded by the helper's ImageIO, or by Pillow as a fallback). Single frame only, at most 40 M pixels (the helper's existing bound).
+- **Input formats:** PNG, JPEG, WebP, TIFF; a HEIC screenshot reaches the operation already converted to PNG (as built), and a HEIC result is produced afterwards by `sips`. Single frame only, at most 40 M pixels (the helper's existing bound).
 - **Output:** the same format as the input (PNG lossless; JPEG, WebP and HEIC re-encoded at quality 95). The next operation in the job then compresses as usual.
 - **Artifact attributes:** `{maskedText: int, maskedFaces: int, maskedCodes: int, degraded: bool}`. These are counts only, never values.
 - **Nothing found:** the input bytes are returned unchanged, with `no_op: true` and zero counts (the same pattern as `image-convert`).
@@ -149,7 +149,7 @@ No database. The only state:
 - in-memory card info (§5)
 - the existing private original backups (mode 0600, pruned after 1, 7 or 30 days)
 
-Masking adds no new file on disk. The unmasked original lives only in the existing backup.
+Masking adds no new lasting file on disk. The unmasked original lives only in the existing backup. One exception, as built: converting a masked card to HEIC writes the already-masked image to a uniquely named file in the per-user temporary folder (`$TMPDIR`, owner-only on macOS) for `sips`, and removes it when the conversion ends.
 
 ## 7. Security and privacy
 

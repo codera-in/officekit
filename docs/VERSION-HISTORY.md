@@ -2458,4 +2458,7 @@
 | 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.0.0 → 1.1.0 | As built: points to HLD §10. |
 | 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.0 → 1.1.1 | Card `maskSummary` is structured `{head, detail, found}` (simplify pass). |
 | 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.0 → 1.1.1 | Same: structured `maskSummary`; colour from `found`. |
+| 2026-12-10 | docs/hld/pending-tools-and-ergonomics.md | 1.0.9 → 1.0.10 | Active-time reminders: away after 120 s, natural break after 300 s, sleep counts as away (review ARCH-1). |
+| 2026-12-10 | API-CONTRACT.md | 1.114.0 → 1.114.1 | Capture bar close-delay choices and message corrected; `privacy` partial update (review ARCH-2). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.1 → 1.1.2 | HEIC arrives as PNG; masked-HEIC temporary file stated (review ARCH-3). |
 | 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |
