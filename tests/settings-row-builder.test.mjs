@@ -23,7 +23,7 @@ const ESCAPED = '&lt;img src=x onerror=&quot;alert(&#39;x&#39;)&quot;&gt; &amp; 
 test('the builder is one frozen object on window', () => {
   const { row } = load();
   assert.ok(Object.isFrozen(row));
-  for (const name of ['escape', 'attrs', 'copy', 'row', 'switchRow', 'select', 'selectRow', 'actionButton', 'actionRow', 'segmented', 'subHeading', 'rowElement', 'subHeadingElement']) {
+  for (const name of ['escape', 'attrs', 'copy', 'row', 'switchRow', 'options', 'select', 'actionButton', 'actionRow', 'segmented', 'subHeading', 'rowElement', 'subHeadingElement']) {
     assert.equal(typeof row[name], 'function', `${name} is exported`);
   }
 });
@@ -52,13 +52,14 @@ test('switch row: label wraps copy, key and toggle; the toggle is named by the l
     '<div class="ok-gs-row"><label class="ok-gs-tool"><span class="ok-setup-copy"><strong>Open at login</strong><small class="">Ready</small></span><input class="toggle" type="checkbox" data-gs-tool="login" aria-label="Open at login"></label></div>');
 });
 
-test('select row: the copy is the select\'s label (for/id) and its note describes it (aria-describedby)', () => {
+test('options and select: every value and text is escaped and only the option equal to the value is selected', () => {
   const { row } = load();
-  const markup = row.selectRow({ id: 'keep-for', label: 'Keep <for>', note: 'Older ones & more', noteId: 'keep-for-note', options: [[7, '7 days'], [30, '30 <days>']], value: 30 });
-  assert.equal(markup, '<div class="ok-gs-row"><label for="keep-for" class="ok-setup-copy"><strong>Keep &lt;for&gt;</strong><small id="keep-for-note">Older ones &amp; more</small></label><select class="select select-sm ok-gs-select" id="keep-for" aria-describedby="keep-for-note"><option value="7">7 days</option><option value="30" selected>30 &lt;days&gt;</option></select></div>');
-  // Without a note there is no small and no aria-describedby.
-  const plain = row.selectRow({ id: 'scope', label: 'Scope', options: [['home', 'Home']], value: 'other' });
-  assert.doesNotMatch(plain, /<small|aria-describedby|selected/);
+  assert.equal(row.options([[7, '7 days'], [30, '30 <days>']], 30), '<option value="7">7 days</option><option value="30" selected>30 &lt;days&gt;</option>');
+  // No value, or a value that matches nothing: no option is selected.
+  assert.equal(row.options([['a"b', 'A']]), '<option value="a&quot;b">A</option>');
+  assert.doesNotMatch(row.options([['home', 'Home']], 'other'), /selected/);
+  assert.equal(row.options(), '');
+  assert.equal(row.select({ options: [['x', 'X']], value: 'x', attrs: { id: 'pick' } }), '<select class="select select-sm" id="pick"><option value="x" selected>X</option></select>');
 });
 
 test('action row: a row action button (btn-sm ok-row-action, type=button) after the copy, never a counted button', () => {

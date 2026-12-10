@@ -50,19 +50,14 @@
     return `<div class="ok-gs-row"${attrs(rowAttrs)}><label class="ok-gs-tool">${copy({ label, note, noteClass })}${keyMarkup}${toggle}</label>${after}</div>`;
   }
 
-  /** options: [[value, text], …]; the option equal to `value` is selected. */
-  function select({ options = [], value, className = 'select select-sm', attrs: selectAttrs } = {}) {
-    const items = options.map(([optionValue, text]) => `<option value="${escape(optionValue)}"${given(value) && String(optionValue) === String(value) ? ' selected' : ''}>${escape(text)}</option>`).join('');
-    return `<select class="${escape(className)}"${attrs(selectAttrs)}>${items}</select>`;
+  /** list: [[value, text], …] as <option> markup; the option equal to `value` (when given) is selected. */
+  function options(list = [], value) {
+    return list.map(([optionValue, text]) => `<option value="${escape(optionValue)}"${given(value) && String(optionValue) === String(value) ? ' selected' : ''}>${escape(text)}</option>`).join('');
   }
 
-  function selectRow({ id, label, note, noteId, options, value, className = 'select select-sm ok-gs-select', attrs: selectAttrs, rowAttrs } = {}) {
-    const describedBy = given(note) && noteId ? noteId : undefined;
-    return row({
-      rowAttrs,
-      copy: copy({ tag: 'label', htmlFor: id, label, note, noteId: describedBy }),
-      controls: select({ options, value, className, attrs: { id, 'aria-describedby': describedBy, ...selectAttrs } }),
-    });
+  /** options: [[value, text], …]; the option equal to `value` is selected. */
+  function select({ options: list = [], value, className = 'select select-sm', attrs: selectAttrs } = {}) {
+    return `<select class="${escape(className)}"${attrs(selectAttrs)}>${options(list, value)}</select>`;
   }
 
   /** A row action: small, outlined, never one of the page's counted buttons (AGENTS.md button limit). */
@@ -111,7 +106,7 @@
   }
 
   global.OfficeKitSettingsRow = Object.freeze({
-    escape, attrs, copy, row, switchRow, select, selectRow, actionButton, actionRow, segmented, subHeading,
+    escape, attrs, copy, row, switchRow, options, select, actionButton, actionRow, segmented, subHeading,
     rowElement, subHeadingElement,
   });
 })(window);

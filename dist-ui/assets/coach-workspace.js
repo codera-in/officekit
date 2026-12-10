@@ -41,32 +41,19 @@
     return merged;
   }, []);
 
-  // The transcript as plain and fixed segments. The snapshot already marks each fix's words, using the same
-  // spans as Copy corrected; a mark whose text is no longer the fix's quote is ignored. A fix the snapshot did
-  // not mark claims the first free occurrence of its quote, in fix order; a quote that is gone is not drawn.
+  // The transcript as plain and fixed segments. The snapshot marks each fix's words with the same spans Copy
+  // corrected uses (each fix claims the first free occurrence of its quote), so the pad draws only those marks;
+  // a mark whose text is no longer the fix's quote is ignored. A fix with no mark is not drawn but still counts
+  // in the rule key.
   const layoutInlineFixes = (parts, fixes) => {
     const byId = new Map(fixes.map(fix => [fix.id, fix]));
     const placed = new Set();
-    let segments = mergePlain(parts.map(part => {
+    return mergePlain(parts.map(part => {
       const fix = part.fixId == null ? null : byId.get(part.fixId);
       if (!fix || placed.has(fix.id) || part.text !== fix.quote) return { text: part.text, fix: null };
       placed.add(fix.id);
       return { text: part.text, fix };
     }));
-    for (const fix of fixes) {
-      if (placed.has(fix.id) || !fix.quote) continue;
-      const index = segments.findIndex(segment => !segment.fix && segment.text.includes(fix.quote));
-      if (index < 0) continue;
-      const { text } = segments[index];
-      const at = text.indexOf(fix.quote);
-      segments.splice(index, 1, ...[
-        { text: text.slice(0, at), fix: null },
-        { text: fix.quote, fix },
-        { text: text.slice(at + fix.quote.length), fix: null }
-      ].filter(segment => segment.text));
-      placed.add(fix.id);
-    }
-    return segments;
   };
 
   // One entry per rule, numbered in order of first appearance. A fix without a written rule groups by its
@@ -165,14 +152,25 @@
     mark.setAttribute('aria-label', `Fix: ${fix.quote} → ${fix.suggestion} (${entry.name})`);
     mark.dataset.fixId = String(fix.id);
     mark.append(node('s', '', fix.quote), document.createTextNode(' '), node('em', '', fix.suggestion), node('sup', '', String(entry.number)));
-    mark.addEventListener('click', () => togglePopover(fix.id));
-    mark.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      togglePopover(fix.id);
-    });
     return mark;
   };
+
+  // One pair of listeners on the pad serves every inline fix, however often the pad is rebuilt.
+  const fixIdOf = event => {
+    const mark = event.target.closest?.('.fx');
+    return mark && el('ws-box').contains(mark) ? Number(mark.dataset.fixId) : null;
+  };
+  el('ws-box').addEventListener('click', event => {
+    const fixId = fixIdOf(event);
+    if (fixId != null) togglePopover(fixId);
+  });
+  el('ws-box').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const fixId = fixIdOf(event);
+    if (fixId == null) return;
+    event.preventDefault();
+    togglePopover(fixId);
+  });
 
   const renderKey = entries => {
     const key = el('ws-key');
@@ -188,29 +186,41 @@
     key.scrollTop = key.scrollHeight;
   };
 
-  const renderTranscript = snapshot => {
+  // Everything the pad and the key are drawn from: the transcript, where the parts break and which fix each marks,
+  // and each fix's own fields. Built as one string, so an unchanged poll is a single comparison.
+  const SEP = '\u0000';
+  const padSignatureOf = (transcript, snapshot) => [
+    transcript,
+    snapshot.parts.map(part => `${part.text.length}:${part.fixId ?? ''}`).join(','),
+    ...snapshot.fixes.map(fix => [fix.id, fix.quote, fix.suggestion, fix.category, fix.hint, fix.rule ? `${fix.rule.id}${SEP}${fix.rule.title}${SEP}${fix.rule.rule}` : ''].join(SEP))
+  ].join(`${SEP}${SEP}`);
+  const keySignatureOf = entries => entries.map(entry => `${entry.number}${SEP}${entry.name}${SEP}${entry.text}`).join(`${SEP}${SEP}`);
+  let keySignature = null;
+
+  const renderTranscript = (snapshot, transcript) => {
     const box = el('ws-box');
+    const signature = padSignatureOf(transcript, snapshot);
+    // Polling repeats the same snapshot; rebuilding it would drop focus and the open popover.
+    if (signature === padSignature) return;
+    padSignature = signature;
     const segments = layoutInlineFixes(snapshot.parts, snapshot.fixes);
     const entries = ruleKey(snapshot.fixes);
     entriesByFix.clear();
     fixesById.clear();
     for (const entry of entries) for (const id of entry.fixIds) entriesByFix.set(id, entry);
     for (const fix of snapshot.fixes) fixesById.set(fix.id, fix);
-    const signature = JSON.stringify([
-      segments.map(segment => (segment.fix ? [segment.text, segment.fix.id, segment.fix.suggestion, entriesByFix.get(segment.fix.id).number, entriesByFix.get(segment.fix.id).name] : segment.text)),
-      entries.map(entry => [entry.number, entry.name, entry.text])
-    ]);
-    // Polling repeats the same snapshot; rebuilding it would drop focus and the open popover.
-    if (signature === padSignature) return;
-    padSignature = signature;
-    const length = segments.reduce((total, segment) => total + segment.text.length, 0);
+    const length = transcript.length;
     const grew = length > padLength || snapshot.fixes.some(fix => !seenFixIds.has(fix.id));
     padLength = length;
     seenFixIds = new Set(snapshot.fixes.map(fix => fix.id));
     const focusedFix = box.contains(document.activeElement) ? document.activeElement.dataset?.fixId : undefined;
     fixNodes.clear();
     box.replaceChildren();
-    renderKey(entries);
+    const nextKeySignature = keySignatureOf(entries);
+    if (nextKeySignature !== keySignature) {
+      keySignature = nextKeySignature;
+      renderKey(entries);
+    }
     if (!segments.length) {
       box.append(node('span', 'empty', 'Your words appear here as you speak. Fixes show up right on your words.'));
       closePopover(false);
@@ -254,7 +264,7 @@
     pace.hidden = snapshot.paceWpm == null;
     pace.textContent = snapshot.paceWpm == null ? '' : `Pace ${snapshot.paceWpm} WPM`;
     el('ws-bars').classList.toggle('speaking', now - lastGrowth < SPEAKING_MS && snapshot.wordCount > 0);
-    renderTranscript(snapshot);
+    renderTranscript(snapshot, transcript);
     const copy = el('ws-copy');
     // The copied text is the corrected text; the label stays short.
     copy.textContent = 'Copy';

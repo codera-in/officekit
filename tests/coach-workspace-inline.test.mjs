@@ -164,17 +164,44 @@ test('layoutInlineFixes keeps the snapshot marks: each fix sits on its own words
   assert.equal(segments.map(segment => segment.text).join(''), 'We buyed fruit and the prices is low. See teh list.');
 });
 
-test('layoutInlineFixes finds a quote the snapshot did not mark, and a repeated quote is claimed once per fix, first free occurrence', async () => {
-  const { layoutInlineFixes } = await pureApi();
+test('layoutInlineFixes draws only what the snapshot marked: an unmarked fix is not drawn inline, but still counts in the key', async () => {
+  const { layoutInlineFixes, ruleKey } = await pureApi();
   const first = fix(7, 'is is', 'is', null);
-  const segments = layoutInlineFixes([plain('It is is fine and it is is late.')], [first, fix(8, 'is is', 'is', null)]);
-  // Two fixes with the same quote: each claims its own free occurrence (the same rule Copy corrected uses).
+  const second = fix(8, 'is is', 'is', null);
+  // The snapshot places repeated quotes (each fix claims its own first free occurrence, as Copy corrected does).
+  const segments = layoutInlineFixes([plain('It '), marked('is is', first), plain(' fine and it '), marked('is is', second), plain(' late.')], [first, second]);
   assert.deepEqual(segments.map(segment => [segment.text, segment.fix?.id ?? null]), [
     ['It ', null], ['is is', 7], [' fine and it ', null], ['is is', 8], [' late.', null]
   ]);
-  const once = layoutInlineFixes([plain('It is is fine and it is is late.')], [first]);
-  assert.deepEqual(once.filter(segment => segment.fix).map(segment => segment.text), ['is is']);
-  assert.equal(once[1].fix.id, 7);
+  // A fix the snapshot did not mark is not searched for in the plain text.
+  const unmarked = layoutInlineFixes([plain('It is is fine.')], [first]);
+  assert.deepEqual(unmarked.map(segment => [segment.text, segment.fix?.id ?? null]), [['It is is fine.', null]]);
+  assert.deepEqual(ruleKey([first]).map(entry => entry.fixIds), [[7]]);
+});
+
+test('an unmarked fix still shows in the key and the summary, with nothing drawn on the pad', async () => {
+  const { inline, doc, box } = await load({ ...withFixes, parts: [plain('We buyed fruit.')], fixes: [buyed] });
+  assert.equal(inline().length, 0);
+  assert.equal(box.textContent, 'We buyed fruit.');
+  assert.equal(doc.getElementById('ws-key').children.length, 1);
+  assert.equal(doc.getElementById('ws-summary').textContent, '1 improvement');
+});
+
+test('the rule key is rebuilt only when its entries change', async () => {
+  const { doc, tick } = await load(withFixes);
+  const key = doc.getElementById('ws-key');
+  const firstRow = key.children[0];
+  await tick({ ...withFixes, parts: [...withFixes.parts, plain(' More words.')] });
+  assert.equal(key.children[0], firstRow, 'new words alone keep the key');
+  await tick({ ...withFixes, fixes: [buyed], parts: [plain('We '), marked('buyed', buyed), plain(' fruit.')] });
+  assert.equal(key.children.length, 1);
+  assert.notEqual(key.children[0], firstRow);
+});
+
+test('a same-length change to the words still redraws the pad', async () => {
+  const { box, tick } = await load({ ...empty, wordCount: 3, parts: [plain('We went home.')] });
+  await tick({ ...empty, wordCount: 3, parts: [plain('We sent home.')] });
+  assert.equal(box.textContent, 'We sent home.');
 });
 
 test('layoutInlineFixes leaves out a fix whose words are gone, and ignores a mark whose text no longer matches the quote', async () => {

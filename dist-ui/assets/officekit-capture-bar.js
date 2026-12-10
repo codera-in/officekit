@@ -94,7 +94,7 @@
     });
   }
 
-  // The copy is a <span> and the select is named by aria-label (the builder's selectRow uses a <label for>).
+  // The copy is a <span> and the select is named by aria-label.
   function selectRow(key, label, help, options) {
     return ui().row({
       rowAttrs: { 'data-cb-row': key },
@@ -170,7 +170,7 @@
       input.disabled = !on && key !== 'enabled' && key !== 'trimCopiedText';
     }
     const auto = byId('cb-autoAction');
-    auto.innerHTML = autoOptions(settings.autoAction).map(([value, text]) => `<option value="${ui().escape(value)}">${ui().escape(text)}</option>`).join('');
+    auto.innerHTML = ui().options(autoOptions(settings.autoAction));
     auto.value = autoValue(settings.autoAction);
     auto.disabled = !on;
     byId('cb-closeAfterSeconds').value = String(settings.closeAfterSeconds);
