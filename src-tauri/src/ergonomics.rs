@@ -18,7 +18,15 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, Runtime as TauriRuntime};
 const KINDS: [&str; 3] = ["break", "eyes", "water"];
 const READY_SECONDS: u64 = 60;
-const ACTIVE_INPUT_WINDOW_SECONDS: f64 = 300.0;
+// Reminder timers count active time only. The person is away once there has been no hardware
+// keyboard, mouse or trackpad input (and no dictation) for this long; while away the timers hold
+// still and nothing opens (owner decision, 2026-12-10).
+const AWAY_AFTER_SECONDS: u64 = 120;
+// Away for this long counts as a break: eye rest and move & stretch start again from full.
+// Water keeps its own timer.
+const NATURAL_BREAK_SECONDS: u64 = 300;
+// How long the status line says "Break taken while you were away" after the person is back.
+const NATURAL_BREAK_NOTICE_SECONDS: u64 = 60;
 // A wellness reminder fades in over the last two minutes before it is due, a meeting over the
 // 25 minutes from 30 to 5 minutes out. The bubble is not shown below 5% so it never blocks a click.
 const TEASER_SECONDS: u64 = 120;
@@ -179,11 +187,22 @@ pub struct Snapshot {
     settings: Settings,
     activity_supported: bool,
     paused_remaining_seconds: Option<u64>,
+    /// Active seconds left per reminder: they count down only while the person is at the Mac.
     next_due: Vec<NextDue>,
+    /// No hardware input or dictation for AWAY_AFTER_SECONDS: timers hold still, nothing opens.
+    away: bool,
+    /// The person came back from a natural break in the last NATURAL_BREAK_NOTICE_SECONDS.
+    natural_break: bool,
     prompt: Option<Prompt>,
     motion: MotionSnapshot,
     error: Option<String>,
     calendar: Option<CalendarSnapshot>,
+}
+/// One stretch of time away from the Mac, from the last input until the person is back.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Away {
+    seconds: u64,
+    break_taken: bool,
 }
 struct Core {
     settings: Settings,
@@ -196,6 +215,8 @@ struct Core {
     dwell_since: Option<u64>,
     posture_after: u64,
     active_input: bool,
+    away: Option<Away>,
+    natural_break_until: Option<u64>,
     error: Option<String>,
 }
 impl Core {
@@ -211,6 +232,8 @@ impl Core {
             dwell_since: None,
             posture_after: now,
             active_input: true,
+            away: None,
+            natural_break_until: None,
             error: None,
         };
         s.rearm(now);
@@ -276,17 +299,57 @@ impl Core {
     }
     fn observe_wall(&mut self, wall: u64, now: u64) {
         // On macOS Instant excludes sleep. Wall time is solely a wake/clock-change
-        // detector; every actual reminder deadline stays on the monotonic clock.
-        if self
-            .last_wall
-            .is_some_and(|last| wall < last || wall.saturating_sub(last) > 60)
-        {
-            self.rearm(now);
-            if !self.prompt.as_ref().is_some_and(|p| p.preview) {
-                self.prompt = None;
+        // detector; every actual reminder deadline stays on the monotonic clock, which did
+        // not advance during sleep, so the timers already held still. A forward jump is time
+        // away (a long one is a natural break); a backward jump cannot be measured and rearms.
+        if let Some(last) = self.last_wall {
+            let jump = wall.saturating_sub(last);
+            if wall < last || jump > 60 {
+                if wall < last {
+                    self.rearm(now);
+                } else {
+                    self.add_away(jump, 0);
+                    self.take_natural_break(now);
+                }
+                if !self.prompt.as_ref().is_some_and(|p| p.preview) {
+                    self.prompt = None;
+                }
             }
         }
         self.last_wall = Some(wall);
+    }
+    /// Counts seconds of one stretch away. `already_idle` is how long there had been no input
+    /// when the stretch began (the away threshold itself, or nothing for a sleep or a stall).
+    fn add_away(&mut self, seconds: u64, already_idle: u64) {
+        let away = self.away.get_or_insert(Away {
+            seconds: already_idle,
+            break_taken: false,
+        });
+        away.seconds = away.seconds.saturating_add(seconds);
+    }
+    /// Away for NATURAL_BREAK_SECONDS or more counts as a break: eye rest and move & stretch
+    /// start again from full. Water keeps its timer. Applied once per stretch away.
+    fn take_natural_break(&mut self, now: u64) {
+        if let Some(away) = self
+            .away
+            .as_mut()
+            .filter(|a| a.seconds >= NATURAL_BREAK_SECONDS && !a.break_taken)
+        {
+            away.break_taken = true;
+            for kind in ["break", "eyes"] {
+                let i = KINDS.iter().position(|k| *k == kind).unwrap();
+                let r = self.settings.reminders()[i];
+                self.due[i] = (!self.settings.quick_controls_paused && r.enabled)
+                    .then_some(now + u64::from(r.interval_minutes) * 60);
+            }
+        }
+    }
+    /// Time that did not count: every active-time deadline moves later by the same amount.
+    fn hold_timers(&mut self, seconds: u64) {
+        for due in self.due.iter_mut().flatten() {
+            *due = due.saturating_add(seconds);
+        }
+        self.posture_after = self.posture_after.saturating_add(seconds);
     }
     #[cfg(test)]
     fn tick(&mut self, now: u64, minute: u16, motion: Option<&MotionSnapshot>) {
@@ -301,8 +364,21 @@ impl Core {
     ) {
         self.active_input = active_input;
         let elapsed = now.saturating_sub(self.last_tick);
-        let gap = elapsed > 60 || now < self.last_tick;
+        let regressed = now < self.last_tick;
+        let gap = elapsed > 60 || regressed;
         self.last_tick = now;
+        // Timers count active time only. Time away, or a stall the loop slept through, holds
+        // every deadline still. Coming back ends the stretch away, as a natural break if long.
+        if !active_input || gap {
+            self.hold_timers(elapsed);
+            self.add_away(elapsed, if active_input { 0 } else { AWAY_AFTER_SECONDS });
+        }
+        if active_input {
+            self.take_natural_break(now);
+            if self.away.take().is_some_and(|a| a.break_taken) {
+                self.natural_break_until = Some(now + NATURAL_BREAK_NOTICE_SECONDS);
+            }
+        }
         if self.settings.quick_controls_paused {
             self.prompt = None;
             self.dwell_since = None;
@@ -315,7 +391,9 @@ impl Core {
             self.paused_until = None;
         }
         if gap || quiet != self.quiet || resumed {
-            self.rearm(now);
+            if regressed || quiet != self.quiet || resumed {
+                self.rearm(now);
+            }
             if !self
                 .prompt
                 .as_ref()
@@ -542,6 +620,8 @@ impl Core {
                     },
                 }))
                 .collect(),
+            away: cfg!(target_os = "macos") && !self.active_input,
+            natural_break: self.natural_break_until.is_some_and(|t| now < t),
             prompt: self
                 .prompt
                 .as_ref()
@@ -1220,9 +1300,10 @@ fn with_calendar(
 }
 #[cfg(target_os = "macos")]
 fn native_activity_active() -> bool {
+    // Hardware keyboard, mouse and trackpad only: events that apps generate do not count.
     let (keyboard_idle, mic_idle) = unsafe {
         (
-            officekit_user_activity_idle_seconds(),
+            officekit_user_hardware_idle_seconds(),
             officekit_dictation_voice_activity_age_seconds(),
         )
     };
@@ -1232,7 +1313,7 @@ fn activity_active(keyboard_idle: f64, mic_idle: f64) -> bool {
     input_age_is_recent(keyboard_idle) || input_age_is_recent(mic_idle)
 }
 fn input_age_is_recent(seconds: f64) -> bool {
-    seconds.is_finite() && (0.0..=ACTIVE_INPUT_WINDOW_SECONDS).contains(&seconds)
+    seconds.is_finite() && (0.0..=AWAY_AFTER_SECONDS as f64).contains(&seconds)
 }
 #[cfg(not(target_os = "macos"))]
 fn native_activity_active() -> bool {
@@ -1240,7 +1321,7 @@ fn native_activity_active() -> bool {
 }
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
-    fn officekit_user_activity_idle_seconds() -> f64;
+    fn officekit_user_hardware_idle_seconds() -> f64;
     fn officekit_dictation_voice_activity_age_seconds() -> f64;
 }
 pub fn start<R: TauriRuntime>(app: &AppHandle<R>) {
@@ -2285,11 +2366,208 @@ mod tests {
     fn recent_keyboard_pointer_or_voice_input_enables_delivery_but_silent_mic_does_not() {
         assert!(!activity_active(f64::INFINITY, f64::INFINITY));
         assert!(activity_active(0.0, f64::INFINITY));
-        assert!(activity_active(300.0, f64::INFINITY));
-        assert!(!activity_active(300.01, f64::INFINITY));
+        assert!(activity_active(119.0, f64::INFINITY), "input 119 s ago");
+        assert!(activity_active(120.0, f64::INFINITY), "input 120 s ago");
+        assert!(!activity_active(121.0, f64::INFINITY), "away after 2 min");
+        assert!(!activity_active(120.01, f64::INFINITY));
         assert!(activity_active(f64::INFINITY, 10.0));
+        assert!(activity_active(f64::INFINITY, 119.0), "dictation 119 s ago");
+        assert!(
+            !activity_active(f64::INFINITY, 121.0),
+            "dictation 121 s ago"
+        );
         assert!(!activity_active(f64::INFINITY, f64::INFINITY));
         assert!(!activity_active(f64::NAN, -1.0));
+    }
+
+    #[test]
+    fn only_hardware_input_counts_so_app_generated_events_keep_the_person_away() {
+        // An AI tool or automation posting synthetic events leaves the hardware idle time large.
+        assert!(!activity_active(10_000.0, f64::INFINITY));
+        let swift = include_str!("../macos-user-activity.swift");
+        let start = swift
+            .find("officekit_user_hardware_idle_seconds")
+            .expect("a hardware-only idle reader exists");
+        let body = &swift[start..];
+        let body = &body[..body.find('}').unwrap()];
+        assert!(
+            body.contains(".hidSystemState"),
+            "hardware (HID) events only"
+        );
+        assert!(!body.contains(".combinedSessionState"));
+        let native = include_str!("ergonomics.rs");
+        let reader = native
+            .find("fn native_activity_active() -> bool {")
+            .unwrap();
+        assert!(native[reader..reader + 300].contains("officekit_user_hardware_idle_seconds()"));
+    }
+
+    fn run(c: &mut Core, from: u64, to: u64, active: bool) {
+        for n in from..=to {
+            c.tick_with_activity(n, 720, None, active);
+        }
+    }
+    fn due_in(c: &Core, now: u64, kind: &str) -> Option<u64> {
+        c.snapshot(now, headphone_motion::snapshot())
+            .next_due
+            .into_iter()
+            .find(|d| d.kind == kind)
+            .and_then(|d| d.seconds)
+    }
+
+    #[test]
+    fn timers_hold_still_while_away_and_report_active_seconds_left() {
+        let mut settings = enabled();
+        settings.posture.enabled = true;
+        let mut c = Core::new(settings, 0);
+        run(&mut c, 1, 100, true);
+        assert_eq!(due_in(&c, 100, "eyes"), Some(1100));
+        // A short time away (under the natural-break threshold) holds every timer still.
+        run(&mut c, 101, 170, false);
+        let away = c.snapshot(170, headphone_motion::snapshot());
+        assert!(away.away);
+        assert_eq!(due_in(&c, 170, "eyes"), Some(1100));
+        assert_eq!(due_in(&c, 170, "break"), Some(2900));
+        assert_eq!(due_in(&c, 170, "water"), Some(3500));
+        assert_eq!(
+            due_in(&c, 170, "posture"),
+            Some(200),
+            "posture cooldown too"
+        );
+        run(&mut c, 171, 200, true);
+        let back = c.snapshot(200, headphone_motion::snapshot());
+        assert!(!back.away);
+        assert!(!back.natural_break, "70 s away is not a break");
+        assert_eq!(due_in(&c, 200, "eyes"), Some(1070));
+        assert_eq!(due_in(&c, 200, "water"), Some(3470));
+        // A long time away holds water still too.
+        run(&mut c, 201, 5000, false);
+        assert_eq!(due_in(&c, 5000, "water"), Some(3470));
+        assert!(c.prompt.is_none(), "nothing opens while away");
+    }
+
+    #[test]
+    fn a_reminder_is_due_after_its_active_minutes_spread_across_idle_gaps() {
+        let mut settings = Settings::default();
+        settings.quiet_hours.enabled = false;
+        settings.eyes.enabled = true; // 20 active minutes
+        let mut c = Core::new(settings, 0);
+        run(&mut c, 1, 500, true);
+        run(&mut c, 501, 600, false);
+        run(&mut c, 601, 1000, true);
+        run(&mut c, 1001, 1100, false);
+        run(&mut c, 1101, 1399, true);
+        assert!(c.prompt.is_none(), "1199 active seconds so far");
+        assert_eq!(due_in(&c, 1399, "eyes"), Some(1));
+        run(&mut c, 1400, 1400, true);
+        assert_eq!(c.prompt.as_ref().map(|p| p.kind.as_str()), Some("eyes"));
+    }
+
+    #[test]
+    fn coming_back_after_five_minutes_away_resets_eyes_and_breaks_but_not_water() {
+        // Away starts AWAY_AFTER_SECONDS after the last input, so 180 s of "away" ticks is 300 s idle.
+        let mut short = Core::new(enabled(), 0);
+        run(&mut short, 1, 600, true);
+        run(&mut short, 601, 779, false); // 299 s without input
+        run(&mut short, 780, 780, true);
+        assert_eq!(due_in(&short, 780, "eyes"), Some(599));
+        assert!(
+            !short
+                .snapshot(780, headphone_motion::snapshot())
+                .natural_break
+        );
+
+        let mut c = Core::new(enabled(), 0);
+        run(&mut c, 1, 600, true);
+        run(&mut c, 601, 780, false); // 300 s without input
+        assert_eq!(due_in(&c, 780, "eyes"), Some(600), "held while still away");
+        run(&mut c, 781, 781, true);
+        assert_eq!(due_in(&c, 781, "eyes"), Some(1200), "eye rest from full");
+        assert_eq!(
+            due_in(&c, 781, "break"),
+            Some(3000),
+            "move & stretch from full"
+        );
+        assert_eq!(
+            due_in(&c, 781, "water"),
+            Some(2999),
+            "water keeps its timer"
+        );
+        let back = c.snapshot(781, headphone_motion::snapshot());
+        assert!(back.natural_break && !back.away);
+        let json = serde_json::to_value(&back).unwrap();
+        assert_eq!(json["naturalBreak"], true);
+        assert_eq!(json["away"], false);
+        run(&mut c, 782, 840, true);
+        assert!(c.snapshot(840, headphone_motion::snapshot()).natural_break);
+        run(&mut c, 841, 841, true);
+        assert!(
+            !c.snapshot(841, headphone_motion::snapshot()).natural_break,
+            "the note clears after a minute"
+        );
+        assert_eq!(due_in(&c, 841, "eyes"), Some(1140));
+    }
+
+    #[test]
+    fn a_snooze_counts_active_time_only() {
+        let mut settings = Settings::default();
+        settings.quiet_hours.enabled = false;
+        settings.water.enabled = true;
+        let mut c = Core::new(settings, 0);
+        c.open("water", 0, false);
+        let id = c.prompt.as_ref().unwrap().id.clone();
+        c.action(&id, "snooze", 0).unwrap(); // 5 active minutes
+        run(&mut c, 1, 100, true);
+        run(&mut c, 101, 1100, false);
+        assert_eq!(due_in(&c, 1100, "water"), Some(200));
+        run(&mut c, 1101, 1299, true);
+        assert!(c.prompt.is_none());
+        run(&mut c, 1300, 1300, true);
+        assert_eq!(c.prompt.as_ref().map(|p| p.kind.as_str()), Some("water"));
+    }
+
+    #[test]
+    fn sleep_is_time_away_and_a_long_sleep_is_a_natural_break() {
+        let mut c = Core::new(enabled(), 0);
+        c.observe_wall(10_000, 0);
+        run(&mut c, 1, 600, true);
+        // Monotonic time stops during sleep; the wall clock jump is the time away.
+        c.observe_wall(10_200, 600);
+        run(&mut c, 601, 601, true);
+        assert_eq!(
+            due_in(&c, 601, "eyes"),
+            Some(599),
+            "a short sleep holds timers"
+        );
+        assert!(!c.snapshot(601, headphone_motion::snapshot()).natural_break);
+        c.observe_wall(11_000, 601);
+        run(&mut c, 602, 602, true);
+        assert_eq!(due_in(&c, 602, "eyes"), Some(1199));
+        assert_eq!(due_in(&c, 602, "break"), Some(2999));
+        assert_eq!(
+            due_in(&c, 602, "water"),
+            Some(2998),
+            "water held, not reset"
+        );
+        assert!(c.snapshot(602, headphone_motion::snapshot()).natural_break);
+    }
+
+    #[test]
+    fn meeting_countdowns_run_on_clock_time_while_away() {
+        let mut settings = enabled();
+        settings.meetings.enabled = true;
+        let mut c = Core::new(settings, 0);
+        run(&mut c, 1, 1000, false);
+        let wall = 50_000;
+        let snapshot = with_calendar(
+            c.snapshot(1000, headphone_motion::snapshot()),
+            &meeting_in(wall, 120),
+            wall,
+            720,
+        );
+        let prompt = snapshot.prompt.unwrap();
+        assert_eq!(prompt.kind, "meeting");
+        assert_eq!(prompt.remaining_seconds, Some(120));
     }
 
     #[test]
@@ -2611,22 +2889,28 @@ mod tests {
         assert_eq!(c.prompt.as_ref().unwrap().phase, "complete");
     }
     #[test]
-    fn overdue_reminders_wait_until_input_returns() {
+    fn reminders_due_together_open_once_and_do_not_cascade() {
         let mut settings = Settings::default();
         settings.water.enabled = true;
         settings.eyes.enabled = true;
         settings.breaks.enabled = true;
+        settings.eyes.interval_minutes = 60;
+        settings.breaks.interval_minutes = 60;
         let mut c = Core::new(settings, 0);
-        for now in (60..=3600).step_by(60) {
+        // Two minutes away (not long enough for a natural break) push all three back together.
+        for now in [60, 120] {
             c.tick_with_activity(now, 720, None, false);
         }
-        assert!(c.prompt.is_none());
-        c.tick_with_activity(3601, 720, None, true);
+        for now in (180..=3660).step_by(60) {
+            c.tick_with_activity(now, 720, None, true);
+            assert!(c.prompt.is_none(), "time away does not count ({now})");
+        }
+        c.tick_with_activity(3720, 720, None, true);
         assert!(c.prompt.is_some());
-        assert!(c.due.iter().flatten().all(|deadline| *deadline > 3601));
+        assert!(c.due.iter().flatten().all(|deadline| *deadline > 3720));
         let id = c.prompt.as_ref().unwrap().id.clone();
-        c.action(&id, "dismiss", 3602).unwrap();
-        c.tick_with_activity(3603, 720, None, true);
+        c.action(&id, "dismiss", 3721).unwrap();
+        c.tick_with_activity(3722, 720, None, true);
         assert!(
             c.prompt.is_none(),
             "old reminders must not cascade after dismissal"

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ergonomics active time</title>
+<style>
+  :root { --bg:#eef0f5; --ink:#1d2333; --muted:#5d6577; --line:#d9dde7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 10px; }
+  p.lead { color:var(--muted); margin:0 0 16px; max-width:860px; }
+  .row { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
+  .frame { background:#cfd5e2; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; width:min(560px,100%); }
+  .frame-head { display:flex; justify-content:space-between; gap:12px; font-size:12px; font-weight:600; color:#2c3346; }
+  .count { font-weight:500; color:#4b5468; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .status { display:flex; gap:10px; align-items:flex-start; font-size:13px; }
+  .dot { width:9px; height:9px; border-radius:50%; margin-top:5px; flex:none; }
+  .on { background:#34c759; } .idle { background:#a0a6b4; }
+  .new { outline:2px dashed #ffb020; outline-offset:3px; border-radius:8px; }
+  .note { font-size:12px; color:var(--muted); }
+  table { border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; font-size:13px; max-width:860px; width:100%; }
+  td, th { text-align:left; padding:8px 10px; border-top:1px solid #f0f2f6; vertical-align:top; } th { background:#f6f7fa; font-size:12px; }
+</style>
+</head>
+<body>
+<h1>Ergonomics: count only the time you're actually working</h1>
+<p class="lead">Break timers count only <b>active time</b>, meaning minutes with keyboard, mouse or trackpad input (or dictation), not time the Mac is simply awake running AI jobs. Reminders appear only while you're at the keyboard. The only visible change is the status line at the top of Ergonomics settings. New text has an orange dashed outline.</p>
+
+<h2>Status line</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Before</span><span class="count">Buttons: 0</span></div>
+    <div class="card"><div class="status"><span class="dot on"></span><span>On · Rest your eyes in 12 min · Move &amp; stretch in 38 min · Have some water in 52 min</span></div></div>
+    <div class="note">The minutes run down whether or not you're there.</div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: you're working</span><span class="count">Buttons: 0</span></div>
+    <div class="card"><div class="status"><span class="dot on"></span><span>On · Rest your eyes in 12 min · Move &amp; stretch in 38 min · Have some water in 52 min <span class="new">· active time only</span></span></div></div>
+    <div class="note">The minutes are active minutes: they only run down while you use the keyboard, mouse or trackpad.</div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: no input for 2 min or more</span><span class="count">Buttons: 0</span></div>
+    <div class="card"><div class="status"><span class="dot idle"></span><span class="new">Paused while you're away · Rest your eyes in 12 min · Move &amp; stretch in 38 min · Have some water in 52 min</span></div></div>
+    <div class="note">The timers hold still. Nothing pops up until you touch the keyboard, mouse or trackpad again.</div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: back from 5+ minutes away</span><span class="count">Buttons: 0</span></div>
+    <div class="card"><div class="status"><span class="dot on"></span><span>On · <span class="new">Break taken while you were away ·</span> Rest your eyes in 20 min · Move &amp; stretch in 50 min · Have some water in 52 min · active time only</span></div></div>
+    <div class="note">Time away counts as a break: eye rest and move &amp; stretch start again from full. Water keeps its own timer. The note clears after a minute.</div>
+  </div>
+</div>
+
+<h2>Behaviour (no other UI changes)</h2>
+<table>
+  <tr><th>What</th><th>Today</th><th>After</th></tr>
+  <tr><td>What counts as "you're here"</td><td>Any input event in the last 5 min, including input that apps generate</td><td>Real keyboard, mouse or trackpad input (hardware only) in the last <b>2 min</b>, or dictation (owner, 2026-12-10)</td></tr>
+  <tr><td>How timers run</td><td>Real clock time while the Mac is awake</td><td>Active time only. They hold still while you're away.</td></tr>
+  <tr><td>When a reminder can appear</td><td>Within 5 min of your last input</td><td>Only within 2 min of your last real input</td></tr>
+  <tr><td>Away 5 min or longer</td><td>Timers keep running, so a break is often overdue on return</td><td>Counted as a break: eye rest and move &amp; stretch reset</td></tr>
+  <tr><td>Meeting countdowns</td><td>From the calendar</td><td>Unchanged (meetings run on clock time)</td></tr>
+</table>
+</body>
+</html>

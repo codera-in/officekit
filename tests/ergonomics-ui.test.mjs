@@ -120,7 +120,7 @@ test('the status line says what is on, when the next reminders are, and why noth
   assert.deepEqual(plainCopy(summary(state())),{on:false,paused:false,text:'Off · switch on a reminder below'});
   const on = state({nextDue:[{kind:'break',seconds:2040},{kind:'eyes',seconds:700},{kind:'water',seconds:2460}]});
   on.settings.eyes.enabled = on.settings.breaks.enabled = on.settings.water.enabled = true;
-  assert.deepEqual(plainCopy(summary(on)),{on:true,paused:false,text:'On · Eye rest in 12 min · Break in 34 min · Water in 41 min'});
+  assert.deepEqual(plainCopy(summary(on)),{on:true,paused:false,away:false,text:'On · Rest your eyes in 12 min · Move & stretch in 34 min · Have some water in 41 min · active time only'});
   const quiet = state({nextDue:[{kind:'eyes',seconds:null}]}); quiet.settings.eyes.enabled = true;
   assert.match(summary(quiet).text,/^On · waiting for quiet hours to end or for you to be back$/);
   const meetings = state(); meetings.settings.meetings.enabled = true;
@@ -133,6 +133,32 @@ test('the status line says what is on, when the next reminders are, and why noth
   assert.equal(summary(off,new Date(2026,11,5,8).getTime(),now).text,'Paused until 8:00 AM tomorrow');
   assert.equal(summary(off,new Date(2026,11,4,20).getTime(),now).text,'Paused until 8:00 PM today');
   assert.equal(summary(off,now - 1000,now).text,'Paused until you turn reminders back on','a passed resume time is not shown');
+});
+
+test('the status line counts active time: working, away and back from a natural break match the approved mock',()=>{
+  // Copy from design/mocks/ergonomics-active-time.html (approved 2026-12-10).
+  const state = extra => {
+    const next = {settings:defaults(),pausedRemainingSeconds:null,away:false,naturalBreak:false,nextDue:[{kind:'break',seconds:2280},{kind:'eyes',seconds:720},{kind:'water',seconds:3120},{kind:'posture',seconds:null}],...extra};
+    next.settings.eyes.enabled = next.settings.breaks.enabled = next.settings.water.enabled = true;
+    return next;
+  };
+  assert.deepEqual(plainCopy(summary(state())),{on:true,paused:false,away:false,text:'On · Rest your eyes in 12 min · Move & stretch in 38 min · Have some water in 52 min · active time only'});
+  assert.deepEqual(plainCopy(summary(state({away:true}))),{on:true,paused:false,away:true,text:'Paused while you\'re away · Rest your eyes in 12 min · Move & stretch in 38 min · Have some water in 52 min'});
+  const back = state({naturalBreak:true,nextDue:[{kind:'break',seconds:3000},{kind:'eyes',seconds:1200},{kind:'water',seconds:3120}]});
+  assert.deepEqual(plainCopy(summary(back)),{on:true,paused:false,away:false,text:'On · Break taken while you were away · Rest your eyes in 20 min · Move & stretch in 50 min · Have some water in 52 min · active time only'});
+  assert.equal(summary(state({away:true,naturalBreak:true})).text.startsWith('Paused while you\'re away · '),true,'away wins until the person is back');
+  // Only timed reminders are active time: a meeting countdown alone runs on clock time and is never "away".
+  const meetings = {settings:defaults(),pausedRemainingSeconds:null,away:true,nextDue:[]}; meetings.settings.meetings.enabled = true;
+  assert.deepEqual(plainCopy(summary(meetings)),{on:true,paused:false,away:false,text:'On · Meeting countdown on'});
+  // Quiet hours, a pause and quick controls keep their own copy whether or not the person is away.
+  const quiet = state({away:true,nextDue:[{kind:'eyes',seconds:null}]});
+  assert.equal(summary(quiet).text,'On · waiting for quiet hours to end or for you to be back');
+  assert.equal(summary(state({away:true,pausedRemainingSeconds:300})).text,'Paused · back in 5 min');
+  const off = state({away:true}); off.settings.quickControlsPaused = true;
+  assert.equal(summary(off,null).text,'Paused until you turn reminders back on');
+  // A snapshot from an older native side (no away flags) reads as working.
+  const legacy = state(); delete legacy.away; delete legacy.naturalBreak;
+  assert.equal(summary(legacy).away,false);
 });
 
 test('a quick-controls pause value must be a boolean when present',()=>{
