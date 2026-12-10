@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Window layout shortcuts</title>
+<style>
+  :root { --bg:#0f1720; --panel:#1d2630; --card:#232d38; --line:#334150; --ink:#e7ecf2; --muted:#93a1b1; --accent:#5aa2ff; --fill:#5aa2ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#e9edf3; color:#1d2333; font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:28px 0 10px; }
+  p.lead { color:#5d6577; margin:0 0 16px; max-width:900px; }
+  .row { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
+  .frame { background:#cfd5e2; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; max-width:100%; }
+  .frame-head { display:flex; justify-content:space-between; gap:12px; font-size:12px; font-weight:600; color:#2c3346; }
+  .count { font-weight:500; color:#4b5468; }
+  .note { font-size:12px; color:#5d6577; max-width:900px; }
+  .app { background:var(--panel); color:var(--ink); border-radius:14px; padding:14px; width:min(920px, 100%); }
+  .app.old { width:min(520px,100%); }
+  .hdr { display:flex; justify-content:space-between; align-items:center; font-size:12px; padding:4px 6px 10px; }
+  .hdr b { display:block; font-size:13px; } .hdr span.sub { color:var(--muted); }
+  .link { color:var(--accent); font-size:12px; text-decoration:underline; background:none; border:0; padding:0; cursor:pointer; }
+  .row-act { background:none; border:1px solid var(--line); color:var(--ink); border-radius:8px; }
+  /* before */
+  .old-list { border:1px solid var(--line); border-radius:8px; padding:6px; max-height:224px; overflow:auto; }
+  .old-row { display:flex; justify-content:space-between; align-items:center; padding:4px 8px; font-size:12px; }
+  .old-row .row-act { font:10px ui-monospace, monospace; padding:4px 6px; min-width:48px; }
+  /* after */
+  .group { margin-top:14px; }
+  .group h4 { margin:0 0 8px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap:8px; }
+  .item { display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid transparent; border-radius:10px; padding:10px 12px; min-height:58px; }
+  .item:hover { border-color:var(--line); }
+  .item svg { flex:none; }
+  .item .name { flex:1; font-size:14px; font-weight:500; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .keys { flex:none; }
+  .keys { display:flex; gap:4px; align-items:center; }
+  kbd { font:600 13px -apple-system, system-ui; min-width:26px; height:28px; padding:0 7px; display:inline-flex; align-items:center; justify-content:center; background:#2f3b48; border:1px solid #435366; border-bottom-width:2px; border-radius:6px; color:#f2f5f9; }
+  .item .row-act.rec { padding:3px; border-style:dashed; border-color:transparent; display:flex; }
+  .item .row-act.rec:hover { border-color:var(--accent); }
+  .notset { font-size:12px; color:var(--muted); padding:5px 10px; border:1px dashed #4a5a6c; border-radius:6px; }
+  .clear { width:26px; height:26px; border:0 !important; color:var(--muted) !important; font-size:13px; }
+  .new { outline:2px dashed #ffb020; outline-offset:4px; border-radius:10px; }
+  .recording { border-color:var(--accent) !important; box-shadow:0 0 0 3px rgba(90,162,255,.25); }
+  .press { font-size:12px; color:var(--accent); }
+</style>
+</head>
+<body>
+<h1>Window layouts: shortcuts you can read, with a picture of each layout</h1>
+<p class="lead">The Shortcuts panel becomes a grouped grid. Each layout has a small screen diagram showing where the window goes, a readable name (14 pt) and its shortcut as separate keys (13 pt, 28 px tall) instead of one tiny monospace string. The panel no longer scrolls inside a 224 px box. Clicking the keys records a new shortcut, as today.</p>
+
+<h2>Before (today)</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Settings › Window layouts › Shortcuts › Edit</span><span class="count">Buttons: 0</span></div>
+    <div class="app old">
+      <div class="hdr"><span><b>Shortcuts</b><span class="sub">Record, change or reset any layout</span></span></div>
+      <div class="old-list">
+        <div class="old-row"><span>Left half</span><button class="row-act">⌃⌥←</button></div>
+        <div class="old-row"><span>Right half</span><button class="row-act">⌃⌥→</button></div>
+        <div class="old-row"><span>Move up</span><button class="row-act">Not set</button></div>
+        <div class="old-row"><span>Move down</span><button class="row-act">Not set</button></div>
+        <div class="old-row"><span>Restore</span><button class="row-act">⌃⌥⌫</button></div>
+        <div class="old-row"><span>Next display</span><button class="row-act">⌃⌥⌘→</button></div>
+      </div>
+      <button class="link" style="margin-top:8px">Reset to Rectangle shortcuts</button>
+    </div>
+    <div class="note">27 rows in a box that shows about 5 at a time. 10 px monospace keys, and no hint of what "First two thirds" or "Almost maximize" looks like.</div>
+  </div>
+</div>
+
+<h2>After</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Settings › Window layouts › Shortcuts › Edit (full width, no inner scroll)</span><span class="count">Buttons: 0</span></div>
+    <div class="app new" id="after">
+      <div class="hdr"><span><b>Shortcuts</b><span class="sub">Click a shortcut to record a new one</span></span><button class="link">Reset to default shortcuts</button></div>
+    </div>
+    <div class="note">Keys and × are row actions, as today, and don't count toward the 3-button limit. The "Restore" row shows the recording state: the keys outline in blue and read "Press keys…". The reset link drops the third-party product name.</div>
+  </div>
+</div>
+
+<h2>Narrow window (≈ 420 px)</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>One column when the settings panel is narrow</span><span class="count">Buttons: 0</span></div>
+    <div class="app" id="narrow" style="width:420px;max-width:100%"><div class="hdr"><span><b>Shortcuts</b><span class="sub">Click a shortcut to record a new one</span></span></div></div>
+  </div>
+</div>
+
+<script>
+// Mock-only renderer: the diagrams are the same small inline SVGs the real panel would use.
+const S = 'var(--fill)';
+function screen(inner) {
+  return `<svg width="44" height="30" viewBox="0 0 44 30" aria-hidden="true"><rect x="1" y="1" width="42" height="28" rx="4" fill="#16202a" stroke="#5c6d80" stroke-width="1.5"/>${inner}</svg>`;
+}
+const box = (x, y, w, h) => `<rect x="${3 + x * 38}" y="${3 + y * 24}" width="${w * 38}" height="${h * 24}" rx="2" fill="${S}"/>`;
+const arrow = (d) => `<path d="${d}" fill="none" stroke="#e7ecf2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+const ICONS = {
+  'left-half': box(0, 0, .5, 1), 'right-half': box(.5, 0, .5, 1), 'top-half': box(0, 0, 1, .5), 'bottom-half': box(0, .5, 1, .5),
+  'top-left': box(0, 0, .5, .5), 'top-right': box(.5, 0, .5, .5), 'bottom-left': box(0, .5, .5, .5), 'bottom-right': box(.5, .5, .5, .5),
+  'maximize': box(0, 0, 1, 1), 'almost-maximize': box(.06, .08, .88, .84), 'maximize-height': box(.3, 0, .4, 1), 'center': box(.22, .2, .56, .6), 'center-half': box(.25, 0, .5, 1),
+  'first-third': box(0, 0, 1/3, 1), 'center-third': box(1/3, 0, 1/3, 1), 'last-third': box(2/3, 0, 1/3, 1),
+  'first-two-thirds': box(0, 0, 2/3, 1), 'last-two-thirds': box(1/3, 0, 2/3, 1),
+  'larger': box(.15, .15, .7, .7) + arrow('M8 8 L4 4 M36 8 L40 4 M8 22 L4 26 M36 22 L40 26'),
+  'smaller': box(.3, .3, .4, .4) + arrow('M5 5 L11 11 M39 5 L33 11 M5 25 L11 19 M39 25 L33 19'),
+  'move-left': box(.05, .2, .45, .6) + arrow('M36 15 L26 15 M30 11 L26 15 L30 19'),
+  'move-right': box(.5, .2, .45, .6) + arrow('M8 15 L18 15 M14 11 L18 15 L14 19'),
+  'move-up': box(.25, .04, .5, .5) + arrow('M22 26 L22 19 M19 22 L22 19 L25 22'),
+  'move-down': box(.25, .46, .5, .5) + arrow('M22 4 L22 11 M19 8 L22 11 L25 8'),
+  'restore': box(.2, .2, .6, .6) + arrow('M17 15 a5 5 0 1 0 5 -5 M22 10 L19 8 M22 10 L20 13'),
+};
+function displays(dir) {
+  const a = dir > 0 ? 'M17 15 L27 15 M24 12 L27 15 L24 18' : 'M27 15 L17 15 M20 12 L17 15 L20 18';
+  return `<svg width="44" height="30" viewBox="0 0 44 30" aria-hidden="true"><rect x="1" y="5" width="17" height="13" rx="2" fill="${dir > 0 ? S : '#16202a'}" stroke="#5c6d80" stroke-width="1.5"/><rect x="26" y="5" width="17" height="13" rx="2" fill="${dir > 0 ? '#16202a' : S}" stroke="#5c6d80" stroke-width="1.5"/><path d="M7 22 h5 M32 22 h5" stroke="#5c6d80" stroke-width="1.5"/>${arrow(a)}</svg>`;
+}
+const GROUPS = [
+  ['Halves', [['left-half','Left half','⌃⌥←'],['right-half','Right half','⌃⌥→'],['top-half','Top half','⌃⌥↑'],['bottom-half','Bottom half','⌃⌥↓'],['center-half','Center half','']]],
+  ['Corners', [['top-left','Top left','⌃⌥U'],['top-right','Top right','⌃⌥I'],['bottom-left','Bottom left','⌃⌥J'],['bottom-right','Bottom right','⌃⌥K']]],
+  ['Thirds', [['first-third','First third','⌃⌥D'],['center-third','Center third','⌃⌥F'],['last-third','Last third','⌃⌥G'],['first-two-thirds','First two thirds','⌃⌥E'],['last-two-thirds','Last two thirds','⌃⌥T']]],
+  ['Size', [['maximize','Maximize','⌃⌥↩'],['almost-maximize','Almost maximize',''],['maximize-height','Maximize height','⌃⌥⇧↑'],['center','Center','⌃⌥C'],['larger','Larger','⌃⌥='],['smaller','Smaller','⌃⌥-'],['restore','Restore','⌃⌥⌫']]],
+  ['Move', [['move-left','Move left',''],['move-right','Move right',''],['move-up','Move up',''],['move-down','Move down','']]],
+  ['Displays', [['next-display','Next display','⌃⌥⌘→'],['previous-display','Previous display','⌃⌥⌘←']]],
+];
+function render(target, limit) {
+  const root = document.getElementById(target);
+  for (const [title, items] of GROUPS.slice(0, limit)) {
+    const g = document.createElement('div'); g.className = 'group';
+    g.innerHTML = `<h4>${title}</h4><div class="grid">${items.map(([id, name, keys]) => {
+      const icon = id.endsWith('display') ? displays(id === 'next-display' ? 1 : -1) : screen(ICONS[id]);
+      const recording = target === 'after' && id === 'restore';
+      const chips = recording ? '<span class="press">Press keys…</span>' : keys ? [...keys].map(k => `<kbd>${k}</kbd>`).join('') : '<span class="notset">Not set</span>';
+      const clear = keys && !recording ? '<button class="row-act clear" aria-label="Clear">✕</button>' : '';
+      return `<div class="item">${icon}<span class="name">${name}</span><div class="keys"><button class="row-act rec${recording ? ' recording' : ''}" aria-label="${name} shortcut">${chips}</button>${clear}</div></div>`;
+    }).join('')}</div>`;
+    root.append(g);
+  }
+}
+render('after', GROUPS.length);
+render('narrow', 2);
+</script>
+</body>
+</html>

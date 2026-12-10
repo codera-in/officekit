@@ -30,9 +30,14 @@
     return glyphs[code] || code;
   }
 
-  function shortcutLabel(shortcut) {
+  // One entry per key: each modifier glyph, then the key itself (shown as separate keycaps).
+  function shortcutParts(shortcut) {
     const glyphs = MODIFIER_GLYPHS.filter(([bit]) => (shortcut.modifierMask & bit) !== 0).map(([, glyph]) => glyph);
-    return `${glyphs.join('')}${keyName(shortcut.keyCode)}`;
+    return [...glyphs, keyName(shortcut.keyCode)];
+  }
+
+  function shortcutLabel(shortcut) {
+    return shortcutParts(shortcut).join('');
   }
 
   function parseSkipList(text) {
@@ -99,48 +104,141 @@
     ['next-display', 'Next display'], ['previous-display', 'Previous display'],
   ];
   const LOCAL_EDGE_KEY = 'officekit.window-snap-edge-enabled';
+  const LAYOUT_LABELS = new Map(WINDOW_LAYOUTS);
+
+  // Shortcuts panel groups, in the approved mock's order (design/mocks/window-layout-shortcuts.html, 2026-12-10).
+  const WINDOW_LAYOUT_GROUPS = [
+    ['Halves', ['left-half', 'right-half', 'top-half', 'bottom-half', 'center-half']],
+    ['Corners', ['top-left', 'top-right', 'bottom-left', 'bottom-right']],
+    ['Thirds', ['first-third', 'center-third', 'last-third', 'first-two-thirds', 'last-two-thirds']],
+    ['Size', ['maximize', 'almost-maximize', 'maximize-height', 'center', 'larger', 'smaller', 'restore']],
+    ['Move', ['move-left', 'move-right', 'move-up', 'move-down']],
+    ['Displays', ['next-display', 'previous-display']],
+  ];
+
+  // Each layout's diagram: where the window sits as fractions of the screen [x, y, width, height],
+  // plus an optional arrow path in the 44 by 30 view box.
+  const LAYOUT_DIAGRAMS = {
+    'left-half': [[0, 0, 0.5, 1]], 'right-half': [[0.5, 0, 0.5, 1]], 'top-half': [[0, 0, 1, 0.5]], 'bottom-half': [[0, 0.5, 1, 0.5]],
+    'center-half': [[0.25, 0, 0.5, 1]],
+    'top-left': [[0, 0, 0.5, 0.5]], 'top-right': [[0.5, 0, 0.5, 0.5]], 'bottom-left': [[0, 0.5, 0.5, 0.5]], 'bottom-right': [[0.5, 0.5, 0.5, 0.5]],
+    'first-third': [[0, 0, 1 / 3, 1]], 'center-third': [[1 / 3, 0, 1 / 3, 1]], 'last-third': [[2 / 3, 0, 1 / 3, 1]],
+    'first-two-thirds': [[0, 0, 2 / 3, 1]], 'last-two-thirds': [[1 / 3, 0, 2 / 3, 1]],
+    maximize: [[0, 0, 1, 1]], 'almost-maximize': [[0.06, 0.08, 0.88, 0.84]], 'maximize-height': [[0.3, 0, 0.4, 1]],
+    center: [[0.22, 0.2, 0.56, 0.6]],
+    larger: [[0.15, 0.15, 0.7, 0.7], 'M8 8 L4 4 M36 8 L40 4 M8 22 L4 26 M36 22 L40 26'],
+    smaller: [[0.3, 0.3, 0.4, 0.4], 'M5 5 L11 11 M39 5 L33 11 M5 25 L11 19 M39 25 L33 19'],
+    restore: [[0.2, 0.2, 0.6, 0.6], 'M17 15 a5 5 0 1 0 5 -5 M22 10 L19 8 M22 10 L20 13'],
+    'move-left': [[0.05, 0.2, 0.45, 0.6], 'M36 15 L26 15 M30 11 L26 15 L30 19'],
+    'move-right': [[0.5, 0.2, 0.45, 0.6], 'M8 15 L18 15 M14 11 L18 15 L14 19'],
+    'move-up': [[0.25, 0.04, 0.5, 0.5], 'M22 26 L22 19 M19 22 L22 19 L25 22'],
+    'move-down': [[0.25, 0.46, 0.5, 0.5], 'M22 4 L22 11 M19 8 L22 11 L25 8'],
+  };
+  // Two monitors, the window's destination filled, with an arrow towards it.
+  const DISPLAY_DIAGRAMS = {
+    'next-display': { target: 'right', arrow: 'M17 15 L27 15 M24 12 L27 15 L24 18' },
+    'previous-display': { target: 'left', arrow: 'M27 15 L17 15 M20 12 L17 15 L20 18' },
+  };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function svgNode(tag, attributes) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    return node;
+  }
+
+  const round = value => Math.round(value * 100) / 100;
+
+  // A small screen picture showing where the layout puts the window. Decorative: the name says it.
+  function layoutDiagram(layout) {
+    const svg = svgNode('svg', { width: 44, height: 30, viewBox: '0 0 44 30', 'aria-hidden': 'true', focusable: 'false', class: 'ok-wl-diagram' });
+    const display = DISPLAY_DIAGRAMS[layout];
+    if (display) {
+      svg.append(
+        svgNode('rect', { x: 1, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'left' ? ' is-active' : ''}` }),
+        svgNode('rect', { x: 26, y: 5, width: 17, height: 13, rx: 2, class: `ok-wl-screen${display.target === 'right' ? ' is-active' : ''}` }),
+        svgNode('path', { d: 'M7 22 h5 M32 22 h5', class: 'ok-wl-stand' }),
+        svgNode('path', { d: display.arrow, class: 'ok-wl-arrow' }),
+      );
+      return svg;
+    }
+    const [[x, y, width, height], arrow] = LAYOUT_DIAGRAMS[layout] || [[0, 0, 1, 1]];
+    svg.append(
+      svgNode('rect', { x: 1, y: 1, width: 42, height: 28, rx: 4, class: 'ok-wl-screen' }),
+      svgNode('rect', { x: round(3 + x * 38), y: round(3 + y * 24), width: round(width * 38), height: round(height * 24), rx: 2, class: 'ok-wl-window' }),
+    );
+    if (arrow) svg.append(svgNode('path', { d: arrow, class: 'ok-wl-arrow' }));
+    return svg;
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // One layout: diagram, name, and the record control showing each key as its own keycap.
+  // The keycaps and the clear control are list-row actions, so they do not count towards the button limit.
+  function windowShortcutItem(layout, shortcuts, failures) {
+    const label = LAYOUT_LABELS.get(layout);
+    const action = `window.${layout}`;
+    const shortcut = shortcuts[action];
+    const item = element('div', 'ok-wl-item');
+    const controls = element('div', 'ok-wl-keys');
+    const record = element('button', `ok-wl-record ok-row-action${failures.includes(action) ? ' is-error' : ''}`);
+    record.type = 'button';
+    record.dataset.globalAction = action;
+    record.setAttribute('aria-label', `${label} shortcut, press to change`);
+    if (shortcut) record.append(...shortcutParts(shortcut).map(key => element('kbd', 'ok-wl-key', key)));
+    else record.append(element('span', 'ok-wl-notset', 'Not set'));
+    record.addEventListener('click', () => beginCapture(action));
+    controls.append(record);
+    if (shortcut) {
+      const clear = element('button', 'ok-wl-clear ok-row-action', '✕');
+      clear.type = 'button';
+      clear.setAttribute('aria-label', `Clear ${label} shortcut`);
+      clear.addEventListener('click', event => {
+        // The rows are rebuilt after saving; without this the menu's outside-click handler sees a
+        // detached target and closes the menu.
+        event.stopPropagation();
+        const next = Object.assign({}, state.desktop.settings.shortcuts);
+        delete next[action];
+        saveDesktop({ shortcuts: next }, 'windows');
+      });
+      controls.append(clear);
+    }
+    item.append(layoutDiagram(layout), element('span', 'ok-wl-name', label), controls);
+    return item;
+  }
+
+  function windowShortcutGroups(shortcuts, failures) {
+    return WINDOW_LAYOUT_GROUPS.map(([title, layouts]) => {
+      const group = element('div', 'ok-wl-group');
+      const headingId = `global-windows-group-${title.toLowerCase()}`;
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-labelledby', headingId);
+      const heading = element('h4', 'ok-wl-group-title', title);
+      heading.setAttribute('id', headingId);
+      const grid = element('div', 'ok-wl-grid');
+      grid.append(...layouts.map(layout => windowShortcutItem(layout, shortcuts, failures)));
+      group.append(heading, grid);
+      return group;
+    });
+  }
 
   function renderWindowShortcutRows() {
     const rows = byId('global-windows-shortcut-rows');
     if (!rows || state.capturing?.startsWith('window.')) return;
-    rows.replaceChildren();
-    for (const [layout, label] of WINDOW_LAYOUTS) {
-      const action = `window.${layout}`;
-      const shortcut = state.desktop.settings.shortcuts[action];
-      const row = document.createElement('div');
-      row.className = 'flex items-center justify-between gap-2 rounded-lg px-2 py-1';
-      const name = document.createElement('span');
-      name.className = 'min-w-0 truncate text-xs';
-      name.textContent = label;
-      const controls = document.createElement('div');
-      controls.className = 'flex shrink-0 items-center gap-1';
-      const record = document.createElement('button');
-      record.type = 'button';
-      record.className = `btn btn-xs btn-outline font-mono${state.desktop.registrationFailures.includes(action) ? ' btn-error' : ''}`;
-      record.dataset.globalAction = action;
-      record.textContent = shortcut ? shortcutLabel(shortcut) : 'Not set';
-      record.setAttribute('aria-label', `${label} shortcut, press to change`);
-      record.addEventListener('click', () => beginCapture(action));
-      controls.append(record);
-      if (shortcut) {
-        const clear = document.createElement('button');
-        clear.type = 'button';
-        clear.className = 'btn btn-ghost btn-xs';
-        clear.textContent = '✕';
-        clear.setAttribute('aria-label', `Clear ${label} shortcut`);
-        clear.addEventListener('click', event => {
-          // The rows are rebuilt after saving; without this the menu's outside-click handler sees a
-          // detached target and closes the menu.
-          event.stopPropagation();
-          const shortcuts = Object.assign({}, state.desktop.settings.shortcuts);
-          delete shortcuts[action];
-          saveDesktop({ shortcuts }, 'windows');
-        });
-        controls.append(clear);
-      }
-      row.append(name, controls);
-      rows.append(row);
-    }
+    rows.replaceChildren(...windowShortcutGroups(state.desktop.settings.shortcuts, state.desktop.registrationFailures));
+  }
+
+  // While a layout's shortcut is being recorded its keys read "Press keys…" in an accent outline (approved mock).
+  function showWindowRecording(target) {
+    target.replaceChildren(element('span', 'ok-wl-press', 'Press keys…'));
+    target.classList.add('is-recording');
+    const clear = target.nextElementSibling;
+    if (clear) clear.hidden = true;
   }
 
   function syncLocalEdgeSnap(edgeDragOn) {
@@ -377,7 +475,8 @@
   function beginCapture(action) {
     state.capturing = action;
     const target = captureTarget(action);
-    if (target) target.textContent = 'Press shortcut… (Esc cancels)';
+    if (target && action.startsWith('window.')) showWindowRecording(target);
+    else if (target) target.textContent = 'Press shortcut… (Esc cancels)';
     say('Press the combination to use. It needs a modifier key.', scopeOf(action));
   }
 
@@ -587,7 +686,9 @@
     load();
   }
 
-  window.officekitGlobalDesktop = { shortcutLabel, parseSkipList, parseRetention, pauseBannerText, reload: load };
+  window.officekitGlobalDesktop = {
+    shortcutLabel, shortcutParts, layoutDiagram, windowShortcutGroups,
+    windowLayouts: WINDOW_LAYOUTS, windowLayoutGroups: WINDOW_LAYOUT_GROUPS, parseSkipList, parseRetention, pauseBannerText, reload: load };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();
 })();
