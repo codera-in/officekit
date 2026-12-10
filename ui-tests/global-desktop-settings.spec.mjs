@@ -411,8 +411,8 @@ test('window shortcuts can be recorded, cleared, conflict-checked and reset', as
   await expect(page.locator('[data-global-action="window.move-up"]')).toHaveText('Not set');
   const rows = page.locator('#global-windows-shortcut-rows');
   expect(await rows.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
-  await expect(page.getByRole('button', { name: 'Reset to default shortcuts' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reset to Rectangle shortcuts' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Reset to default shortcuts' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Rectangle/ })).toHaveCount(0);
 
   // Button limit (AGENTS.md): keycaps and ✕ are row actions and Reset is a text link, so the section counts 0 buttons.
   const counted = await page.locator('#global-windows-section button').evaluateAll(nodes => nodes.filter(node => node.offsetParent !== null

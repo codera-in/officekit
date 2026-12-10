@@ -126,7 +126,7 @@ test('shortcut pills record a new key in place, refuse a used key, and reset to 
   await card.locator('h2').click();
   await expect(pill('center')).toHaveText(`${modifier}C`);
 
-  await page.getByRole('button', { name: 'Reset to Rectangle shortcuts' }).click();
+  await card.getByRole('button', { name: 'Reset to default shortcuts' }).click();
   const rectangleDefaults = {
     'Left half': `${modifier}←`,
     'Right half': `${modifier}→`,
