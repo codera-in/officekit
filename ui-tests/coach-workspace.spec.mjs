@@ -86,7 +86,7 @@ test('just opened: explains what will happen, nothing to fix, copy disabled, two
   await openWorkspace(page, empty);
   await expect(page.getByRole('heading', { name: 'Live Workspace' })).toBeVisible();
   await expect(page.locator('#ws-state')).toHaveText('Listening · speak naturally');
-  await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak. Improvements appear below.');
+  await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak. Fixes show up right on your words.');
   // One panel (variant B, approved 2026-12-10): no Improvements list, and no rule key before any fix.
   await expect(page.locator('#ws-list')).toHaveCount(0);
   await expect(page.locator('#ws-key')).toBeHidden();

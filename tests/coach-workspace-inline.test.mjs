@@ -251,7 +251,7 @@ test('the rule key shows one line per rule with a dot, the number and name in bo
 
 test('empty states: the hint before any words, and words without fixes show no key', async () => {
   const opened = await load(empty);
-  assert.equal(opened.box.textContent, 'Your words appear here as you speak. Improvements appear below.');
+  assert.equal(opened.box.textContent, 'Your words appear here as you speak. Fixes show up right on your words.');
   assert.equal(opened.doc.getElementById('ws-key').hidden, true);
   const words = await load({ ...empty, wordCount: 4, parts: [plain('We went home early.')] });
   assert.equal(words.box.textContent, 'We went home early.');

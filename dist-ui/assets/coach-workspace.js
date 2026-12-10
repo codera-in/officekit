@@ -212,7 +212,7 @@
     box.replaceChildren();
     renderKey(entries);
     if (!segments.length) {
-      box.append(node('span', 'empty', 'Your words appear here as you speak. Improvements appear below.'));
+      box.append(node('span', 'empty', 'Your words appear here as you speak. Fixes show up right on your words.'));
       closePopover(false);
       following = true;
       setJump(false);
