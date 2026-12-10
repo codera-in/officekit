@@ -860,6 +860,12 @@ mod mic_start_tests {
     }
 
     #[test]
+    fn the_microphone_gets_three_seconds_the_approved_limit() {
+        // Long enough for a Bluetooth headset to switch on, short enough to beat a sentence.
+        assert_eq!(super::MIC_START_TIMEOUT, std::time::Duration::from_secs(3));
+    }
+
+    #[test]
     fn a_live_or_ended_capture_is_left_alone() {
         assert_eq!(mic_start_failure(MicSignal::Live), None);
         assert_eq!(mic_start_failure(MicSignal::NotCapturing), None);

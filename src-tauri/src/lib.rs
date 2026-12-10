@@ -175,7 +175,7 @@ use crate::dictation::{
     collect_audio_samples, dictation_preview_range, hotkey_monitor_start_error_from_code,
     merge_qwen3_transcript_chunks, mic_signal_from_code, mic_start_failure, transition_hotkey,
     validate_transcript, CaptureStartError, CaptureStopError, HotkeyAction, HotkeyEvent,
-    HotkeyMonitorStartError, MicStartFailure, DICTATION_SAMPLE_RATE, MIC_START_TIMEOUT,
+    HotkeyMonitorStartError, MicSignal, MicStartFailure, DICTATION_SAMPLE_RATE, MIC_START_TIMEOUT,
 };
 use crate::license_client::{
     activate_license, configured_license_api_base_url, current_license_status, deactivate_license,
@@ -200,6 +200,8 @@ unsafe extern "C" {
     fn officekit_dictation_request_microphone_permission() -> i32;
     fn officekit_dictation_start_capture() -> i32;
     fn officekit_dictation_capture_signal_state() -> i32;
+    fn officekit_dictation_discard_silent_capture();
+    fn officekit_dictation_release_warm_microphone();
     fn officekit_dictation_start_meeting_capture(capture_system_audio: i32) -> i32;
     fn officekit_dictation_stop_capture() -> i32;
     fn officekit_dictation_sample_count() -> u64;
@@ -1519,31 +1521,71 @@ fn mic_start_failure_text(
     }
 }
 
-/// Called once, `MIC_START_TIMEOUT` after a capture started, under the runtime lock. Abandons the
-/// capture when the microphone never delivered real sound and returns what to report; the
-/// caller reports it with `report_silent_microphone` after releasing the lock.
+/// Who started a capture, so a check only ever ends its own.
 #[cfg(target_os = "macos")]
-fn abandon_if_microphone_silent(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaptureOwner {
+    /// The held dictation key; it must still be recording.
+    HeldKey,
+    /// Menu-bar quick dictation with this overlay generation.
+    Tray(u64),
+}
+
+/// What the history records for an early failure; both are filed as capture errors.
+const MIC_ONLY_SILENCE_MESSAGE: &str =
+    "Audio capture heard only silence from the microphone; check the input device";
+
+/// Runs once, `MIC_START_TIMEOUT` after a capture started, under the runtime lock. When the
+/// microphone never delivered real sound, ends the owner's capture state (the caller then
+/// discards the native capture and reports with `report_silent_microphone` after the lock) and
+/// returns the failure and its history payload. Leaves everything alone otherwise.
+#[cfg(target_os = "macos")]
+fn abandon_silent_capture(
     current: &mut DictationRuntimeState,
-    generation: u64,
+    signal: MicSignal,
+    owner: CaptureOwner,
 ) -> Option<(MicStartFailure, serde_json::Value)> {
-    if !current.capture_active || unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
+    let owned = match owner {
+        CaptureOwner::HeldKey => current.hotkey_state == HotkeyState::Recording,
+        CaptureOwner::Tray(generation) => current.tray_capture_generation == Some(generation),
+    };
+    if !owned || !current.capture_active {
         return None;
     }
-    let failure = mic_start_failure(mic_signal_from_code(unsafe {
-        officekit_dictation_capture_signal_state()
-    }))?;
-    unsafe {
-        officekit_dictation_stop_capture();
-        officekit_dictation_clear_samples();
+    let failure = mic_start_failure(signal)?;
+    match owner {
+        // Releasing the key later has nothing to transcribe.
+        CaptureOwner::HeldKey => {
+            current.hotkey_state =
+                transition_hotkey(HotkeyState::Recording, HotkeyEvent::CaptureFailed).state;
+        }
+        CaptureOwner::Tray(_) => current.tray_capture_generation = None,
     }
     current.set_capture_active(false);
     current.clear_session_text();
     current.last_failure_capture = None;
-    Some((
-        failure,
-        attempt_failure_payload(current, NO_AUDIO_CAPTURED_MESSAGE),
-    ))
+    let message = match failure {
+        MicStartFailure::NoSound => NO_AUDIO_CAPTURED_MESSAGE,
+        MicStartFailure::OnlySilence => MIC_ONLY_SILENCE_MESSAGE,
+    };
+    Some((failure, attempt_failure_payload(current, message)))
+}
+
+/// The timeout check for one capture: reads the native signal and, when it was silent, ends the
+/// capture at once (no first-buffer grace). Called under the runtime lock.
+#[cfg(target_os = "macos")]
+fn end_capture_if_microphone_silent(
+    current: &mut DictationRuntimeState,
+    generation: u64,
+    owner: CaptureOwner,
+) -> Option<(MicStartFailure, serde_json::Value)> {
+    if unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
+        return None;
+    }
+    let signal = mic_signal_from_code(unsafe { officekit_dictation_capture_signal_state() });
+    let abandoned = abandon_silent_capture(current, signal, owner)?;
+    unsafe { officekit_dictation_discard_silent_capture() };
+    Some(abandoned)
 }
 
 #[cfg(target_os = "macos")]
@@ -2933,6 +2975,16 @@ fn transcribe_samples_buffer(
     }
 }
 
+/// Tells the menu bar that quick dictation is no longer recording.
+#[cfg(target_os = "macos")]
+fn show_tray_recording_stopped(app: &tauri::AppHandle) {
+    let _ = workspace_native::quick_access_recording(app.clone(), false);
+    let _ = app.emit(
+        "quick-access-recording",
+        serde_json::json!({"recording":false}),
+    );
+}
+
 /// Quick dictation from the menu bar gets the held key's microphone check, run once by its preview
 /// thread at `MIC_START_TIMEOUT`. Only its own tray capture is touched, under the runtime lock the
 /// stop click also takes. True when the capture was abandoned.
@@ -2941,22 +2993,13 @@ fn abandon_silent_tray_capture(app: &tauri::AppHandle, generation: u64) -> bool 
     let Some(runtime) = app.try_state::<DictationRuntime>() else {
         return false;
     };
-    let Ok(mut current) = runtime.0.lock() else {
+    let abandoned = runtime.0.lock().ok().and_then(|mut current| {
+        end_capture_if_microphone_silent(&mut current, generation, CaptureOwner::Tray(generation))
+    });
+    let Some((failure, history)) = abandoned else {
         return false;
     };
-    if current.tray_capture_generation != Some(generation) {
-        return false;
-    }
-    let Some((failure, history)) = abandon_if_microphone_silent(&mut current, generation) else {
-        return false;
-    };
-    current.tray_capture_generation = None;
-    drop(current);
-    let _ = workspace_native::quick_access_recording(app.clone(), false);
-    let _ = app.emit(
-        "quick-access-recording",
-        serde_json::json!({"recording":false}),
-    );
+    show_tray_recording_stopped(app);
     report_silent_microphone(app, generation, failure, history);
     true
 }
@@ -2983,11 +3026,7 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                         current.set_capture_active(false);
                         current.clear_session_text();
                         current.tray_capture_generation = None;
-                        let _ = workspace_native::quick_access_recording(app.clone(), false);
-                        let _ = app.emit(
-                            "quick-access-recording",
-                            serde_json::json!({"recording":false}),
-                        );
+                        show_tray_recording_stopped(&app);
                         let _ = app.emit(
                             "dictation-error",
                             "Dictation cancelled; no text was pasted.",
@@ -3009,6 +3048,13 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
             .unwrap_or(false);
         if !capture_is_active {
             break;
+        }
+        // Nothing worth decoding before real sound; this also keeps the menu-bar timeout check
+        // from waiting behind a preview of silence.
+        if mic_signal_from_code(unsafe { officekit_dictation_capture_signal_state() })
+            != MicSignal::Live
+        {
+            continue;
         }
         commit_ready_segment(&app, generation);
         let available_samples = unsafe { officekit_dictation_sample_count() };
@@ -4149,7 +4195,11 @@ fn dictation_hotkey_disable(
     let key = current.hotkey_key;
     let custom_binding = current.custom_hotkey.clone();
     drop(current);
-    unsafe { officekit_dictation_stop_hotkey_monitor() };
+    unsafe {
+        officekit_dictation_stop_hotkey_monitor();
+        // Dictation is off: no reason to keep the microphone open for a next key press.
+        officekit_dictation_release_warm_microphone();
+    }
     let status = DictationHotkeyStatus {
         state: HotkeyState::Disabled,
         key,
@@ -4903,10 +4953,11 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
             } else if started.elapsed() >= MIC_START_TIMEOUT {
                 mic_watch = None;
                 let abandoned = runtime.0.lock().ok().and_then(|mut current| {
-                    let failure = abandon_if_microphone_silent(&mut current, generation)?;
-                    // Releasing the key later has nothing to transcribe.
-                    current.hotkey_state =
-                        transition_hotkey(HotkeyState::Recording, HotkeyEvent::CaptureFailed).state;
+                    let failure = end_capture_if_microphone_silent(
+                        &mut current,
+                        generation,
+                        CaptureOwner::HeldKey,
+                    )?;
                     Some((failure, hotkey_status(&current)))
                 });
                 if let Some(((failure, history), status)) = abandoned {
@@ -6349,7 +6400,10 @@ fn stop_dictation(app: &tauri::AppHandle) {
             unsafe { officekit_dictation_clear_samples() };
         }
     }
-    unsafe { officekit_dictation_stop_hotkey_monitor() };
+    unsafe {
+        officekit_dictation_stop_hotkey_monitor();
+        officekit_dictation_release_warm_microphone();
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -7355,6 +7409,121 @@ mod tests {
         // No capture numbers at all is not "silence".
         let (text, _) = super::stop_failure_report(&mut current, no_speech, Some("Mic"));
         assert_eq!(text.as_deref(), Some(no_speech));
+    }
+
+    #[cfg(target_os = "macos")]
+    fn recording_runtime(owner: super::CaptureOwner) -> super::DictationRuntime {
+        let runtime = super::DictationRuntime::new(None, true);
+        {
+            let mut current = runtime.0.lock().unwrap();
+            current.set_capture_active(true);
+            match owner {
+                super::CaptureOwner::HeldKey => {
+                    current.hotkey_state = crate::dictation::HotkeyState::Recording
+                }
+                super::CaptureOwner::Tray(generation) => {
+                    current.tray_capture_generation = Some(generation)
+                }
+            }
+        }
+        runtime
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_silent_held_key_capture_ends_now_and_the_later_release_does_nothing() {
+        use super::{abandon_silent_capture, CaptureOwner, MicStartFailure};
+        use crate::dictation::{transition_hotkey, HotkeyAction, HotkeyEvent, MicSignal};
+        for (signal, failure, message) in [
+            (
+                MicSignal::Waiting,
+                MicStartFailure::NoSound,
+                super::NO_AUDIO_CAPTURED_MESSAGE,
+            ),
+            (
+                MicSignal::DigitalSilence,
+                MicStartFailure::OnlySilence,
+                super::MIC_ONLY_SILENCE_MESSAGE,
+            ),
+        ] {
+            let runtime = recording_runtime(CaptureOwner::HeldKey);
+            let mut current = runtime.0.lock().unwrap();
+            let (reported, history) =
+                abandon_silent_capture(&mut current, signal, CaptureOwner::HeldKey)
+                    .expect("a silent capture is abandoned");
+            assert_eq!(reported, failure);
+            assert!(!current.capture_active);
+            assert_eq!(current.hotkey_state, crate::dictation::HotkeyState::Ready);
+            assert_eq!(history["kind"], "capture-error");
+            assert_eq!(history["message"], message);
+            assert!(history["capture"].is_null());
+            // AC4: releasing the key afterwards starts nothing.
+            let release = transition_hotkey(current.hotkey_state, HotkeyEvent::KeyUp);
+            assert_eq!(release.state, crate::dictation::HotkeyState::Ready);
+            assert_eq!(release.action, HotkeyAction::None);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_live_ended_or_foreign_capture_is_left_alone() {
+        use super::{abandon_silent_capture, CaptureOwner};
+        use crate::dictation::MicSignal;
+        for signal in [MicSignal::Live, MicSignal::NotCapturing] {
+            let runtime = recording_runtime(CaptureOwner::HeldKey);
+            let mut current = runtime.0.lock().unwrap();
+            assert!(abandon_silent_capture(&mut current, signal, CaptureOwner::HeldKey).is_none());
+            assert!(current.capture_active);
+            assert_eq!(
+                current.hotkey_state,
+                crate::dictation::HotkeyState::Recording
+            );
+        }
+        // Already released (Processing): the stop path owns it now.
+        let runtime = recording_runtime(CaptureOwner::HeldKey);
+        let mut current = runtime.0.lock().unwrap();
+        current.hotkey_state = crate::dictation::HotkeyState::Processing;
+        assert!(
+            abandon_silent_capture(&mut current, MicSignal::Waiting, CaptureOwner::HeldKey)
+                .is_none()
+        );
+        assert!(current.capture_active);
+        assert_eq!(
+            current.hotkey_state,
+            crate::dictation::HotkeyState::Processing
+        );
+        // A held-key capture is never ended by a menu-bar check, and vice versa.
+        assert!(
+            abandon_silent_capture(&mut current, MicSignal::Waiting, CaptureOwner::Tray(7))
+                .is_none()
+        );
+        let tray = recording_runtime(CaptureOwner::Tray(7));
+        let mut tray_state = tray.0.lock().unwrap();
+        assert!(
+            abandon_silent_capture(&mut tray_state, MicSignal::Waiting, CaptureOwner::Tray(8))
+                .is_none()
+        );
+        assert!(
+            abandon_silent_capture(&mut tray_state, MicSignal::Waiting, CaptureOwner::HeldKey)
+                .is_none()
+        );
+        assert!(tray_state.capture_active);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_silent_menu_bar_capture_ends_like_the_held_key() {
+        use super::{abandon_silent_capture, CaptureOwner, MicStartFailure};
+        use crate::dictation::MicSignal;
+        let runtime = recording_runtime(CaptureOwner::Tray(7));
+        let mut current = runtime.0.lock().unwrap();
+        let (failure, history) =
+            abandon_silent_capture(&mut current, MicSignal::Waiting, CaptureOwner::Tray(7))
+                .expect("the tray's own silent capture is abandoned");
+        assert_eq!(failure, MicStartFailure::NoSound);
+        assert_eq!(history["kind"], "capture-error");
+        assert!(!current.capture_active);
+        assert_eq!(current.tray_capture_generation, None);
     }
 
     #[test]

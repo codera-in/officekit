@@ -75,12 +75,18 @@ class TauriBackendSidecarTests(unittest.TestCase):
 
     def test_native_audio_stop_preserves_shared_coach_engine_and_waits_for_solo_stop(self):
         source = (ROOT / "src-tauri/macos-dictation.swift").read_text(encoding="utf-8")
-        stop = source.split("private func stopLocked() -> Int32 {", 1)[1].split("private func stopAll()", 1)[0]
+        stop = source.split("private func stopLocked(waitForFirstBuffer: Bool) -> Int32 {", 1)[1].split(
+            "func releaseWarmMicrophone(", 1
+        )[0]
 
+        # A shared engine (coach) and a warm one (CR-391) both keep running; only teardown stops it.
         shared_capture = stop.split("if dictationCaptureHasActiveOwner", 1)[1].split("let activeEngine", 1)[0]
         self.assertIn("let hasSamples = !samples.isEmpty", shared_capture)
+        self.assertIn("dictationKeepsMicrophoneWarm(", shared_capture)
         self.assertNotIn("activeEngine.stop()", shared_capture)
         self.assertLess(stop.index("let activeEngine"), stop.rindex("activeEngine.stop()"))
+        # The first-buffer grace is skipped only for a capture already known to be silent.
+        self.assertIn("if waitForFirstBuffer && !Thread.isMainThread {", stop)
 
     def test_parakeet_model_download_repairs_required_vocabulary(self):
         package = (ROOT / "src-tauri/vendor/fluidaudio-rs/Package.swift").read_text(encoding="utf-8")
