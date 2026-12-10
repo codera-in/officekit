@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @main
@@ -35,6 +36,35 @@ struct MacOSCaptureBarLogicTests {
         let again = CaptureBarCopyFeedback(result: .copied, at: 101.2)
         require(captureBarCopyButton(feedback: again, at: 102.5).title == "Copied ✓", "A repeat press restarts the 1.5 second timer")
         require(captureBarCopyButton(feedback: again, at: 102.7).title == "Copy", "The restarted timer still ends")
+
+        // Privacy row (Mask PII, approved mock 2026-12-10).
+        require(captureBarPrivacySegmentIndex(privacy: "mask") == 1, "Mask PII is the second segment")
+        require(captureBarPrivacySegmentIndex(privacy: "off") == 0, "Off is the first segment")
+        require(captureBarPrivacySegmentIndex(privacy: nil) == 0, "A card from an older build reads Off")
+        require(captureBarPrivacySegmentIndex(privacy: "bogus") == 0, "An unknown value reads Off")
+        require(captureBarPrivacyActions == ["privacy:off", "privacy:mask"], "Each segment sends its own action")
+        require(captureBarPrivacyToggleAction(privacy: "off") == "privacy:mask", "⌘M on an unmasked card masks it")
+        require(captureBarPrivacyToggleAction(privacy: nil) == "privacy:mask", "⌘M on an older card masks it")
+        require(captureBarPrivacyToggleAction(privacy: "mask") == "privacy:off", "⌘M on a masked card turns it off")
+        require(captureBarWorkingText(masking: true) == "Masking personal details…", "Masking says what it is doing")
+        require(captureBarWorkingText(masking: false) == "Compressing…", "Other jobs still say Compressing…")
+        require(captureBarScanningText == "Scanning on this Mac…", "The meta line says the scan is local")
+
+        // The summary splits as the mock shows it: the count on the meta line, faces and codes after the size.
+        let found = captureBarMaskSummaryParts("7 items masked · 1 face, 1 QR code")
+        require(found.head == "7 items masked" && found.tail == "1 face, 1 QR code", "A count splits from the extras")
+        require(found.isCount, "A count is shown in green")
+        let none = captureBarMaskSummaryParts("No personal details found")
+        require(none.head == "No personal details found" && none.tail == nil && !none.isCount, "Nothing found is plain text")
+        let degraded = captureBarMaskSummaryParts("No personal details found · Faces and codes not checked")
+        require(degraded.tail == "Faces and codes not checked", "The fallback note goes to the second line")
+        let faces = captureBarMaskSummaryParts("2 faces masked")
+        require(faces.isCount && faces.tail == nil, "A faces-only count is green with no extras")
+
+        // The legend fits the card's 280 pt line at 11 pt.
+        require(captureBarLegendText == "⌘C copy · ⌘E edit · ⌘M mask · right-click for more", "The legend names ⌘M")
+        let legendWidth = (captureBarLegendText as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width
+        require(legendWidth <= 280, "The legend fits 280 pt (measured \(legendWidth))")
 
         print("macOS capture bar logic tests passed: \(passed)")
     }

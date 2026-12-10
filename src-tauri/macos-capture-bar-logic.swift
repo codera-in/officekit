@@ -59,3 +59,39 @@ func captureBarCopyButton(feedback: CaptureBarCopyFeedback?, at now: TimeInterva
     }
     return ("Copy", 0x4f8cff)
 }
+
+// MARK: - Privacy row (Mask PII, approved mock design/mocks/screenshot-capture-mask-pii.html, 2026-12-10)
+
+/// The one line of shortcuts under the buttons; the right-click menu still lists them all.
+let captureBarLegendText = "⌘C copy · ⌘E edit · ⌘M mask · right-click for more"
+
+/// What the Privacy row's segments send, in order: Off, Mask PII.
+let captureBarPrivacyActions = ["privacy:off", "privacy:mask"]
+
+/// The selected segment for the card's `privacy` ("off" or "mask"); a card from an older build reads Off.
+func captureBarPrivacySegmentIndex(privacy: String?) -> Int {
+    privacy == "mask" ? 1 : 0
+}
+
+/// ⌘M turns the row to the other choice.
+func captureBarPrivacyToggleAction(privacy: String?) -> String {
+    privacy == "mask" ? "privacy:off" : "privacy:mask"
+}
+
+/// The working overlay's text.
+func captureBarWorkingText(masking: Bool) -> String {
+    masking ? "Masking personal details…" : "Compressing…"
+}
+
+/// The meta line while the mask runs.
+let captureBarScanningText = "Scanning on this Mac…"
+
+/// Splits a mask summary the way the mock shows it: the count ("7 items masked") on the meta line, in green when it
+/// is a count, and the rest ("1 face, 1 QR code") after the dimensions.
+func captureBarMaskSummaryParts(_ summary: String) -> (head: String, tail: String?, isCount: Bool) {
+    let parts = summary.components(separatedBy: " · ")
+    let head = parts.first ?? summary
+    let tail = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
+    let isCount = head.first?.isNumber ?? false
+    return (head, tail, isCount)
+}
