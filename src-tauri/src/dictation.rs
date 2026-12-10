@@ -788,6 +788,90 @@ pub fn microphone_permission_from_code(code: i32) -> MicrophonePermission {
     }
 }
 
+/// How long a held-key dictation waits for the microphone to deliver real sound before it
+/// says so on the overlay, while the key is still held. Bluetooth headsets can take 1–2 s
+/// to switch to their microphone; approved mock 2026-12-10.
+pub const MIC_START_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(3_000);
+
+/// What the native capture has delivered since this dictation started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicSignal {
+    /// No dictation capture is running.
+    NotCapturing,
+    /// The engine is starting; no buffer has arrived yet.
+    Waiting,
+    /// Buffers arrive, but every sample is exactly zero (muted or dead input).
+    DigitalSilence,
+    /// At least one non-zero sample arrived: the microphone is live.
+    Live,
+}
+
+pub fn mic_signal_from_code(code: i32) -> MicSignal {
+    match code {
+        0 => MicSignal::Waiting,
+        1 => MicSignal::DigitalSilence,
+        2 => MicSignal::Live,
+        _ => MicSignal::NotCapturing,
+    }
+}
+
+/// Why a dictation is abandoned at `MIC_START_TIMEOUT` while the key is still held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicStartFailure {
+    /// Nothing arrived: report it now, not after the person has spoken.
+    NoSound,
+    /// Only exact zeros arrived.
+    OnlySilence,
+}
+
+/// Checked once, at `MIC_START_TIMEOUT`. A live microphone already switched the overlay to
+/// "Listening…" itself; an ended capture has nothing left to report.
+pub fn mic_start_failure(signal: MicSignal) -> Option<MicStartFailure> {
+    match signal {
+        MicSignal::Waiting => Some(MicStartFailure::NoSound),
+        MicSignal::DigitalSilence => Some(MicStartFailure::OnlySilence),
+        MicSignal::Live | MicSignal::NotCapturing => None,
+    }
+}
+
+#[cfg(test)]
+mod mic_start_tests {
+    use super::{mic_signal_from_code, mic_start_failure, MicSignal, MicStartFailure};
+
+    #[test]
+    fn native_signal_codes_map_without_assuming_a_live_microphone() {
+        assert_eq!(mic_signal_from_code(0), MicSignal::Waiting);
+        assert_eq!(mic_signal_from_code(1), MicSignal::DigitalSilence);
+        assert_eq!(mic_signal_from_code(2), MicSignal::Live);
+        assert_eq!(mic_signal_from_code(-1), MicSignal::NotCapturing);
+        assert_eq!(mic_signal_from_code(7), MicSignal::NotCapturing);
+    }
+
+    #[test]
+    fn a_dead_microphone_is_reported_while_the_key_is_still_held() {
+        assert_eq!(
+            mic_start_failure(MicSignal::Waiting),
+            Some(MicStartFailure::NoSound)
+        );
+        assert_eq!(
+            mic_start_failure(MicSignal::DigitalSilence),
+            Some(MicStartFailure::OnlySilence)
+        );
+    }
+
+    #[test]
+    fn the_microphone_gets_three_seconds_the_approved_limit() {
+        // Long enough for a Bluetooth headset to switch on, short enough to beat a sentence.
+        assert_eq!(super::MIC_START_TIMEOUT, std::time::Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_live_or_ended_capture_is_left_alone() {
+        assert_eq!(mic_start_failure(MicSignal::Live), None);
+        assert_eq!(mic_start_failure(MicSignal::NotCapturing), None);
+    }
+}
+
 pub fn model_cache_directory(home: &Path, model: DictationModel) -> PathBuf {
     model.cache_directory(home)
 }

@@ -3,6 +3,16 @@ import AVFoundation
 import CoreAudio
 import AppKit
 
+func officekitDictationOverlayTranscriptText(_ text: String, _ generation: UInt64) {
+    let bytes = Array(text.utf8)
+    bytes.withUnsafeBufferPointer { officekitDictationOverlayTranscript($0.baseAddress, UInt64($0.count), generation) }
+}
+
+func officekitDictationOverlayFailText(_ text: String, _ generation: UInt64) {
+    let bytes = Array(text.utf8)
+    bytes.withUnsafeBufferPointer { officekitDictationOverlayFail($0.baseAddress, UInt64($0.count), generation) }
+}
+
 func captureLifecycleLockSerializesCompetingCallers() -> Bool {
     let lifecycleLock = DictationCaptureLifecycleLock()
     let stateLock = NSLock()
@@ -105,6 +115,54 @@ struct MacOSDictationHotkeyStateTests {
         require(officekitDictationOverlayValid(third) == 1, "Old completion must not dismiss a new session")
         officekitDictationOverlayFinish(third)
         require(officekitDictationOverlayValid(third) == 0, "Finished sessions must reject another paste")
+        // P-001: key down must not say Listening before the microphone delivers sound.
+        let starting = officekitDictationOverlayBegin()
+        require(dictationOverlayShownText() == "Starting microphone…", "Key down shows Starting microphone, not Listening")
+        dictationOverlayMicrophoneLive()
+        require(dictationOverlayShownText() == "Listening…", "The first real sound switches the overlay to Listening")
+        officekitDictationOverlayTranscriptText("partial words", starting)
+        dictationOverlayMicrophoneLive()
+        require(dictationOverlayShownText() == "partial words", "A late Listening must never replace a preview transcript")
+        officekitDictationOverlayCancel()
+        let next = officekitDictationOverlayBegin()
+        require(dictationOverlayShownText() == "Starting microphone…", "Every new dictation starts by waiting for the microphone")
+        officekitDictationOverlayFailText("No sound from the microphone", next)
+        dictationOverlayMicrophoneLive()
+        require(dictationOverlayShownText() == "⚠︎ No sound from the microphone", "A late first sound must not hide the failure")
+        officekitDictationOverlayCancel()
+        dictationOverlayMicrophoneLive()
+        require(officekitDictationOverlayValid(next) == 0, "A first sound after cancel must not revive the session")
+        require(dictationFirstSignal(hasSignal: true, alreadyHeard: false, dictationActive: true, meetingMode: false), "The first real sound of a dictation flips the overlay")
+        require(!dictationFirstSignal(hasSignal: true, alreadyHeard: true, dictationActive: true, meetingMode: false), "Only the first sound flips the overlay")
+        require(!dictationFirstSignal(hasSignal: true, alreadyHeard: false, dictationActive: false, meetingMode: false), "Coach-only audio never touches the dictation overlay")
+        require(!dictationFirstSignal(hasSignal: true, alreadyHeard: false, dictationActive: true, meetingMode: true), "Meeting recordings never touch the dictation overlay")
+        require(!dictationFirstSignal(hasSignal: false, alreadyHeard: false, dictationActive: true, meetingMode: false), "Exact zeros do not count as the microphone being live")
+        // CR-392 folded into CR-391: the microphone stays warm only after a normal, working dictation.
+        require(dictationWarmMicrophoneSeconds == 30, "The microphone stays warm for 30 s, the approved period")
+        require(dictationKeepsMicrophoneWarm(meetingMode: false, heardSignal: true, discardingSilentCapture: false, failed: false), "A working dictation keeps the microphone warm for the next key press")
+        require(!dictationKeepsMicrophoneWarm(meetingMode: true, heardSignal: true, discardingSilentCapture: false, failed: false), "A meeting recording never leaves the microphone open")
+        require(!dictationKeepsMicrophoneWarm(meetingMode: false, heardSignal: false, discardingSilentCapture: false, failed: false), "A silent or dead input is released, not kept warm")
+        require(!dictationKeepsMicrophoneWarm(meetingMode: false, heardSignal: true, discardingSilentCapture: true, failed: false), "A capture abandoned at the timeout is released at once")
+        require(!dictationKeepsMicrophoneWarm(meetingMode: false, heardSignal: true, discardingSilentCapture: false, failed: true), "A failed capture is released at once")
+        require(dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: false, warmIdle: true, dictationActive: false), "A key press within the warm period starts at once")
+        require(dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: true, warmIdle: false, dictationActive: false), "A key press joins Listen In's running engine")
+        require(!dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: false, warmIdle: false, dictationActive: false), "An engine nobody owns or keeps warm is not reused")
+        require(!dictationCanReuseEngine(engineRunning: true, meetingMode: true, coachActive: false, warmIdle: true, dictationActive: false), "A meeting never reuses a warm dictation engine")
+        require(!dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: false, warmIdle: true, dictationActive: true), "A second dictation while one records is busy")
+        require(!dictationCanReuseEngine(engineRunning: false, meetingMode: false, coachActive: false, warmIdle: true, dictationActive: false), "No engine, nothing to reuse")
+        require(dictationWarmReleaseApplies(warmIdle: true, token: 4, currentToken: 4, dictationActive: false, coachActive: false), "Its own timer closes an idle warm microphone")
+        require(dictationWarmReleaseApplies(warmIdle: true, token: nil, currentToken: 4, dictationActive: false, coachActive: false), "Turning dictation off closes whatever is warm")
+        require(!dictationWarmReleaseApplies(warmIdle: true, token: 3, currentToken: 4, dictationActive: false, coachActive: false), "A stale timer never closes a newer warm period")
+        require(!dictationWarmReleaseApplies(warmIdle: true, token: 4, currentToken: 4, dictationActive: true, coachActive: false), "A release never closes a microphone a dictation is using")
+        require(!dictationWarmReleaseApplies(warmIdle: true, token: nil, currentToken: 4, dictationActive: false, coachActive: true), "A release never closes Listen In's microphone")
+        require(!dictationWarmReleaseApplies(warmIdle: false, token: nil, currentToken: 4, dictationActive: false, coachActive: false), "Nothing warm, nothing to release")
+        require(dictationCaptureSignalCode(capturing: false, receivedBuffer: true, heardSignal: true) == -1, "An ended capture reports not capturing")
+        require(dictationCaptureSignalCode(capturing: true, receivedBuffer: false, heardSignal: false) == 0, "A starting engine reports no buffer yet")
+        require(dictationCaptureSignalCode(capturing: true, receivedBuffer: true, heardSignal: false) == 1, "Only-zero buffers report digital silence")
+        require(dictationCaptureSignalCode(capturing: true, receivedBuffer: true, heardSignal: true) == 2, "A non-zero sample reports a live microphone")
+        require(!dictationBufferHasSignal(energy: 0), "A muted input's exact zeros are not sound")
+        require(!dictationBufferHasSignal(energy: .nan) && !dictationBufferHasSignal(energy: .infinity), "Non-finite energy is not sound")
+        require(dictationBufferHasSignal(energy: 1e-9), "Room noise from a live microphone counts as sound")
         require(!dictationAudioInputDeviceIsUsable(status: noErr, device: kAudioObjectUnknown), "No default microphone must be rejected before constructing an audio engine")
         require(!dictationAudioInputDeviceIsUsable(status: -1, device: 72), "A failed hardware lookup must not claim a usable microphone")
         require(dictationAudioInputDeviceIsUsable(status: noErr, device: 72), "A successfully discovered input may start capture")
