@@ -84,7 +84,12 @@ class TauriBackendSidecarTests(unittest.TestCase):
         self.assertIn("let hasSamples = !samples.isEmpty", shared_capture)
         self.assertIn("dictationKeepsMicrophoneWarm(", shared_capture)
         self.assertNotIn("activeEngine.stop()", shared_capture)
-        self.assertLess(stop.index("let activeEngine"), stop.rindex("activeEngine.stop()"))
+        self.assertNotIn("shutDown(", shared_capture)
+        # Teardown goes through the one shutDown(_:) helper, which removes the tap and stops the engine.
+        self.assertLess(stop.index("let activeEngine"), stop.rindex("shutDown(activeEngine)"))
+        shut_down = source.split("private func shutDown(_ activeEngine: AVAudioEngine?) {", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn("activeEngine.inputNode.removeTap(onBus: 0)", shut_down)
+        self.assertIn("activeEngine.stop()", shut_down)
         # The first-buffer grace is skipped only for a capture already known to be silent.
         self.assertIn("if waitForFirstBuffer && !Thread.isMainThread {", stop)
 

@@ -17,6 +17,9 @@ from .engine_media_pdf import MediaPdfCancelledError, MediaPdfEngine
 from .engine_screenshot_editor import ScreenshotEditError, ScreenshotEditorEngine
 
 
+MASK_ATTRIBUTE_KEYS = ("maskedText", "maskedFaces", "maskedCodes", "degraded")
+
+
 class MediaOperationUnavailableError(RuntimeError):
     """The requested typed operation has no packaged adapter on this build."""
 
@@ -68,11 +71,20 @@ class MediaOptimizerEngine:
 
         current = input_bytes
         output = None
+        mask_attributes = None
         for operation in operations:
             if not isinstance(operation, MediaOperation):
                 raise ConversionInputError()
             current, output = cls._apply(current, filename, operation, cancel_event, watermark_image, source_is_heif)
             source_is_heif = False
+            if operation.operation_id == "image-pii-mask":
+                mask_attributes = dict(output.attributes)
+        if mask_attributes is not None and operations[-1].operation_id != "image-pii-mask":
+            # The job keeps only the last step's attributes; the mask's counts must survive later steps.
+            attributes = {**output.attributes, **{key: mask_attributes[key] for key in MASK_ATTRIBUTE_KEYS}}
+            if not mask_attributes.get("no_op"):
+                attributes.pop("no_op", None)
+            output = MediaOutput(output.data, output.extension, output.media_type, attributes)
         return output
 
     @classmethod
@@ -128,6 +140,13 @@ class MediaOptimizerEngine:
             return data, MediaOutput(data, extension, media_type, attributes)
         if not operation_id.startswith("image-"):
             raise MediaOperationUnavailableError("This media operation is not available in this build.")
+        if operation_id == "image-pii-mask":
+            from .engine_pii_image_mask import mask_image
+
+            data, extension, media_type, attributes = mask_image(
+                input_bytes, options["style"], options.get("faces", True), options.get("barcodes", True),
+            )
+            return data, MediaOutput(data, extension, media_type, attributes)
 
         format_name, width, height, frame_count = cls._image_info(input_bytes)
         if operation_id == "image-convert":

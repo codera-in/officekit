@@ -20,5 +20,22 @@
     { "action": "fit:2000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 2000000, "targetFormat": "webp" } }] },
     { "action": "fit:5000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 5000000, "targetFormat": "webp" } }] },
     { "action": "fit:10000000", "operations": [{ "operationId": "image-fit-size", "options": { "targetBytes": 10000000, "targetFormat": "webp" } }] }
-  ]
+  ],
+  "masked": {
+    "description": "Jobs on a card whose Privacy row reads Mask PII (MP-3): image-pii-mask always runs first, then the card's last recipe. action null is a card with no recipe (auto-compress Off), where the mask runs alone. The Rust test (masked_operations_match_the_shared_contract_fixture) asserts media::with_mask(mask_operation(privacy), operations(action)) builds exactly these.",
+    "privacy": { "maskStyle": "partial", "maskFaces": true, "maskBarcodes": true, "maskNew": false },
+    "actions": [
+      { "action": null, "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }] },
+      { "action": "compression:lossless", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-optimize", "options": {} }] },
+      { "action": "compression:balanced", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-optimize", "options": { "quality": 82, "lossyPng": true } }] },
+      { "action": "compression:smallest", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-optimize", "options": { "quality": 60, "lossyPng": true } }] },
+      { "action": "aggressive", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-optimize", "options": { "quality": 60, "lossyPng": true } }] },
+      { "action": "strip", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-strip-metadata", "options": {} }] },
+      { "action": "convert:jpeg", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-convert", "options": { "targetFormat": "jpeg" } }] },
+      { "action": "convert:webp", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-convert", "options": { "targetFormat": "webp" } }] },
+      { "action": "convert:avif", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-convert", "options": { "targetFormat": "avif" } }] },
+      { "action": "downscale:50", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-resize", "options": { "maxWidth": 1440, "maxHeight": 900 } }] },
+      { "action": "fit:1000000", "operations": [{ "operationId": "image-pii-mask", "options": { "style": "partial", "faces": true, "barcodes": true } }, { "operationId": "image-fit-size", "options": { "targetBytes": 1000000, "targetFormat": "webp" } }] }
+    ]
+  }
 }

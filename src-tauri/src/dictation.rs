@@ -825,7 +825,7 @@ pub enum MicStartFailure {
 }
 
 /// Checked once, at `MIC_START_TIMEOUT`. A live microphone already switched the overlay to
-/// "Listening…" itself; an ended capture has nothing left to report.
+/// "Listening — speak now" itself; an ended capture has nothing left to report.
 pub fn mic_start_failure(signal: MicSignal) -> Option<MicStartFailure> {
     match signal {
         MicSignal::Waiting => Some(MicStartFailure::NoSound),
@@ -869,6 +869,45 @@ mod mic_start_tests {
     fn a_live_or_ended_capture_is_left_alone() {
         assert_eq!(mic_start_failure(MicSignal::Live), None);
         assert_eq!(mic_start_failure(MicSignal::NotCapturing), None);
+    }
+}
+
+/// Settings › Dictation › Keep mic ready: how long the microphone stays open after a dictation
+/// (0 is "Close at once"). Owner decision 2026-12-10: configurable, 2 seconds by default. Rust
+/// applies no default: Settings always sends both values, and the default lives where it is
+/// used (Swift `dictationDefaultWarmMicrophoneSeconds`, the UI's `keepMicReadySeconds`).
+pub const KEEP_MIC_READY_SECONDS: [u32; 5] = [0, 1, 2, 5, 30];
+
+pub fn validate_keep_mic_ready_seconds(seconds: u32) -> Result<u32, String> {
+    if KEEP_MIC_READY_SECONDS.contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err("Keep mic ready must be 0, 1, 2, 5 or 30 seconds".into())
+    }
+}
+
+#[cfg(test)]
+mod mic_ready_tests {
+    use super::{validate_keep_mic_ready_seconds, KEEP_MIC_READY_SECONDS};
+
+    #[test]
+    fn keep_mic_ready_offers_close_at_once_and_four_holds() {
+        assert_eq!(KEEP_MIC_READY_SECONDS, [0, 1, 2, 5, 30]);
+    }
+
+    #[test]
+    fn every_listed_hold_is_accepted() {
+        for seconds in [0, 1, 2, 5, 30] {
+            assert_eq!(validate_keep_mic_ready_seconds(seconds), Ok(seconds));
+        }
+    }
+
+    #[test]
+    fn any_other_hold_is_rejected_with_a_message() {
+        for seconds in [3, 4, 10, 29, 31, 60, u32::MAX] {
+            let error = validate_keep_mic_ready_seconds(seconds).unwrap_err();
+            assert!(error.contains("Keep mic ready"), "{error}");
+        }
     }
 }
 

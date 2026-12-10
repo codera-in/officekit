@@ -491,7 +491,7 @@ test('Settings › Ergonomics has a status line, one row per reminder and no cou
   await mockNative(page, { accessibility: 'granted', ergonomics: ergonomicsState() });
   await openSettings(page, 'ergonomics');
   const ergonomics = pane(page, 'ergonomics');
-  await expect(ergonomics.locator('#ergonomics-now-text')).toHaveText('On · Eye rest in 12 min · Break in 34 min · Water in 41 min');
+  await expect(ergonomics.locator('#ergonomics-now-text')).toHaveText('On · Rest your eyes in 12 min · Move & stretch in 34 min · Have some water in 41 min · active time only');
   // A change saves itself through the native settings command.
   await ergonomics.locator('[data-setting="water.intervalMinutes"]').selectOption('90');
   await expect.poll(() => page.evaluate(() => window.__state.ergonomics.settings.water.intervalMinutes)).toBe(90);

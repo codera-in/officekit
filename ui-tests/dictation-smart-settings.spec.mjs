@@ -103,6 +103,38 @@ test('changing context switches tells the native layer and cleanup mode follows 
   expect(modes).toEqual(['smart', 'rules']);
 });
 
+test('Ready sound and Keep mic ready default to off and 2 s, persist and reach the native layer', async ({ page }) => {
+  await openDictation(page);
+  const readySound = page.locator('#dictation-ready-sound');
+  const keep = page.locator('#dictation-keep-mic-ready');
+  await expect(readySound).not.toBeChecked();
+  await expect(keep).toHaveValue('2');
+  await expect(page.getByText('Plays a short, quiet tick the moment the microphone is ready')).toBeVisible();
+  await expect(page.getByText('Nothing is recorded while it waits.')).toBeVisible();
+  await expect(keep.locator('option')).toHaveText(['Close at once', '1 second', '2 seconds', '5 seconds', '30 seconds']);
+  // The two new rows are a switch and a select: the card still has no buttons of its own.
+  await expect(page.locator('#dictation-smart-card .divide-y button')).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.__nativeCalls = [];
+    window.__TAURI__ = { core: { invoke: async (command, args) => { window.__nativeCalls.push([command, args]); return null; } } };
+  });
+  await readySound.check();
+  await keep.selectOption('0');
+  await keep.selectOption('30');
+  const micCalls = await page.evaluate(() => window.__nativeCalls.filter(([command]) => command === 'dictation_set_mic_ready'));
+  expect(micCalls.map(([, args]) => args)).toEqual([
+    { readySound: true, keepSeconds: 2 },
+    { readySound: true, keepSeconds: 0 },
+    { readySound: true, keepSeconds: 30 },
+  ]);
+
+  await page.reload();
+  await page.evaluate(() => officekitOpenSettings('dictation'));
+  await expect(page.locator('#dictation-ready-sound')).toBeChecked();
+  await expect(page.locator('#dictation-keep-mic-ready')).toHaveValue('30');
+});
+
 test('a switch goes back to its saved state when the native side rejects the change', async ({ page }) => {
   await openDictation(page);
   await page.evaluate(() => {

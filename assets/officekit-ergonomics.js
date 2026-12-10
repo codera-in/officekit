@@ -81,8 +81,10 @@
     if (date.getTime() <= nowMs) date.setDate(date.getDate() + 1);
     return date.getTime();
   }
-  const REMINDER_LABELS = [['eyes','Eye rest','eyes'],['break','Break','breaks'],['water','Water','water']];
-  // The status line: what's on and when the next reminders are, or why nothing will come.
+  const REMINDER_LABELS = [['eyes','Rest your eyes','eyes'],['break','Move & stretch','breaks'],['water','Have some water','water']];
+  // The status line: what's on and when the next reminders are, or why nothing will come. The minutes are active
+  // minutes (keyboard, mouse, trackpad or dictation): while the person is away they hold still (approved mock
+  // design/mocks/ergonomics-active-time.html, 2026-12-10).
   function summary(next,resumeAt,nowMs = Date.now()) {
     const settings = next?.settings;
     if (!settings) return {on:false,paused:false,text:'Checking reminders…'};
@@ -105,10 +107,14 @@
       const due = next.nextDue?.find(item=>item.kind === kind);
       if (Number.isFinite(due?.seconds)) parts.push(`${label} in ${formatMinutes(Math.max(1,Math.ceil(due.seconds/60)))}`);
     }
+    const timed = parts.length > 0;
     if (settings.posture.enabled) parts.push('Head angle on');
     if (settings.meetings?.enabled) parts.push('Meeting countdown on');
-    const waiting = REMINDER_LABELS.some(([,,key])=>settings[key].enabled) && !REMINDER_LABELS.some(([kind,,key])=>settings[key].enabled && Number.isFinite(next.nextDue?.find(item=>item.kind === kind)?.seconds));
-    return {on:true,paused:false,text:`On · ${waiting ? 'waiting for quiet hours to end or for you to be back · ' : ''}${parts.join(' · ')}`.replace(/ · $/,'')};
+    if (timed && next.away === true) return {on:true,paused:false,away:true,text:`Paused while you're away · ${parts.join(' · ')}`};
+    const waiting = REMINDER_LABELS.some(([,,key])=>settings[key].enabled) && !timed;
+    const lead = waiting ? 'waiting for quiet hours to end or for you to be back · ' : timed && next.naturalBreak === true ? 'Break taken while you were away · ' : '';
+    const tail = timed ? ' · active time only' : '';
+    return {on:true,paused:false,away:false,text:`On · ${lead}${parts.join(' · ')}`.replace(/ · $/,'') + tail};
   }
   const invoke = (command,args = {}) => global.__TAURI__?.core?.invoke(command,args);
   global.OfficeKitErgonomicsCore = {defaults,validate,time,minutes,motionText,STEPS,stepOptions,formatMinutes,formatSeconds,clockLabel,nextMorning,summary};
@@ -269,7 +275,9 @@
   function renderStatus() {
     const info = summary(state,readResumeAt());
     el('now-text').textContent = info.text;
-    el('now-dot').classList.toggle('on', info.on);
+    // Away keeps the controls (reminders are still on) but the dot turns grey: the timers are holding still.
+    el('now-dot').classList.toggle('on', info.on && !info.away);
+    el('now-dot').classList.toggle('away', !!info.away);
     el('now-dot').classList.toggle('paused', info.paused);
     el('pause').hidden = !info.on;
     el('resume').hidden = !info.paused;

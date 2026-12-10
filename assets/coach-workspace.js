@@ -12,7 +12,6 @@
   let autoClearTimer = 0;
   let autoClearDeadline = 0;
   let snapshotEpoch = 0;
-  const fixRows = new Map();
 
   const node = (tag, className, text) => {
     const created = document.createElement(tag);
@@ -27,72 +26,224 @@
     unsupported: "This Mac can't run Apple Intelligence (it needs an Apple Silicon Mac on macOS 26 or later), so word-choice suggestions are off. Basic grammar checks are on."
   };
 
-  const renderTranscript = snapshot => {
-    const box = el('ws-box');
-    // Follow the newest words unless the person scrolled up to read.
-    const following = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-    box.replaceChildren();
-    if (following) queueMicrotask(() => { box.scrollTop = box.scrollHeight; });
-    if (!snapshot.parts.length) {
-      box.append(node('span', 'empty', 'Your words appear here as you speak. Improvements appear below.'));
-      return;
-    }
-    // Improvements owns the proposed rewrite and dismissal action. Keep this pad a
-    // readable, faithful record of what was spoken rather than repeating that advice.
-    for (const part of snapshot.parts) box.append(document.createTextNode(part.text));
+  // Variant B (owner approved 2026-12-10, design/mocks/coach-workspace-variants.html): one panel. Each fix is drawn
+  // on the words it fixes, and a key under the pad names each rule once in plain words, with no fixed example.
+  // This supersedes the earlier choice to keep the pad a plain record; Copy corrected still gives clean text.
+  const RULE_COLOURS = 6;
+  const FOLLOW_SLACK_PX = 24;
+  const POPOVER_GAP_PX = 4;
+
+  const mergePlain = segments => segments.reduce((merged, segment) => {
+    const last = merged[merged.length - 1];
+    if (!segment.text) return merged;
+    if (!segment.fix && last && !last.fix) last.text += segment.text;
+    else merged.push({ text: segment.text, fix: segment.fix });
+    return merged;
+  }, []);
+
+  // The transcript as plain and fixed segments. The snapshot marks each fix's words with the same spans Copy
+  // corrected uses (each fix claims the first free occurrence of its quote), so the pad draws only those marks;
+  // a mark whose text is no longer the fix's quote is ignored. A fix with no mark is not drawn but still counts
+  // in the rule key.
+  const layoutInlineFixes = (parts, fixes) => {
+    const byId = new Map(fixes.map(fix => [fix.id, fix]));
+    const placed = new Set();
+    return mergePlain(parts.map(part => {
+      const fix = part.fixId == null ? null : byId.get(part.fixId);
+      if (!fix || placed.has(fix.id) || part.text !== fix.quote) return { text: part.text, fix: null };
+      placed.add(fix.id);
+      return { text: part.text, fix };
+    }));
   };
 
-  const renderFixes = snapshot => {
-    const list = el('ws-list');
-    if (!snapshot.fixes.length) {
-      for (const row of fixRows.values()) row.remove();
-      fixRows.clear();
-      let row = list.firstElementChild;
-      if (!row || !row.classList.contains('empty-row')) {
-        row?.remove();
-        row = node('li', 'row empty-row');
-        list.append(row);
+  // One entry per rule, numbered in order of first appearance in the transcript: fixes drawn on the pad count in
+  // the order their words appear, then fixes with no mark, in the order the snapshot lists them. A fix without a
+  // written rule groups by its category and hint, and the hint stands in for the rule text.
+  const ruleKey = (fixes, parts = []) => {
+    const entries = [];
+    const byKey = new Map();
+    const placed = layoutInlineFixes(parts, fixes).filter(segment => segment.fix).map(segment => segment.fix);
+    const placedIds = new Set(placed.map(fix => fix.id));
+    for (const fix of [...placed, ...fixes.filter(fix => !placedIds.has(fix.id))]) {
+      const key = fix.rule ? `rule:${fix.rule.id}` : `hint:${fix.category}|${fix.hint}`;
+      let entry = byKey.get(key);
+      if (!entry) {
+        entry = {
+          key,
+          number: entries.length + 1,
+          name: fix.rule ? fix.rule.title || fix.hint : fix.category,
+          text: fix.rule ? fix.rule.rule : fix.hint,
+          fixIds: []
+        };
+        entries.push(entry);
+        byKey.set(key, entry);
       }
-      row.replaceChildren(node('span', 'empty', snapshot.checksAvailable ? 'Nothing to fix yet.' : 'Not checked.'));
+      entry.fixIds.push(fix.id);
+    }
+    return entries;
+  };
+
+  // Follow the newest words unless the person scrolled up to read; scrolling back to the bottom follows again.
+  const colourClass = number => `k${((number - 1) % RULE_COLOURS) + 1}`;
+  let following = true;
+  let padSignature = null;
+  let openFixId = null;
+  const fixNodes = new Map();
+  const entriesByFix = new Map();
+  const fixesById = new Map();
+
+  const toBottom = () => {
+    const box = el('ws-box');
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const closePopover = returnFocus => {
+    const anchor = openFixId == null ? null : fixNodes.get(openFixId);
+    openFixId = null;
+    el('ws-pop').hidden = true;
+    if (anchor) {
+      anchor.setAttribute('aria-expanded', 'false');
+      if (returnFocus) anchor.focus();
+    }
+  };
+
+  const placePopover = () => {
+    const anchor = openFixId == null ? null : fixNodes.get(openFixId);
+    if (!anchor) { closePopover(false); return; }
+    const pop = el('ws-pop');
+    const pad = el('ws-pad').getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
+    const below = at.bottom - pad.top + POPOVER_GAP_PX;
+    const top = below + pop.offsetHeight > pad.height ? at.top - pad.top - pop.offsetHeight - POPOVER_GAP_PX : below;
+    const left = Math.min(Math.max(POPOVER_GAP_PX, at.left - pad.left), Math.max(POPOVER_GAP_PX, pad.width - pop.offsetWidth - POPOVER_GAP_PX));
+    pop.style.top = `${Math.max(0, top)}px`;
+    pop.style.left = `${left}px`;
+  };
+
+  const openPopover = fixId => {
+    const fix = fixesById.get(fixId);
+    const entry = entriesByFix.get(fixId);
+    if (!fix || !entry) return;
+    if (openFixId != null && openFixId !== fixId) closePopover(false);
+    openFixId = fixId;
+    const rule = el('ws-pop-rule');
+    rule.replaceChildren(node('b', '', entry.name), document.createTextNode(` · ${entry.text}`));
+    el('ws-pop-dismiss').setAttribute('aria-label', `Not a mistake: ${fix.quote}`);
+    el('ws-pop').hidden = false;
+    fixNodes.get(fixId).setAttribute('aria-expanded', 'true');
+    placePopover();
+    el('ws-pop-dismiss').focus();
+  };
+
+  const togglePopover = fixId => {
+    if (openFixId === fixId) closePopover(true);
+    else openPopover(fixId);
+  };
+
+  const inlineFix = (fix, entry) => {
+    const mark = node('span', `fx ${colourClass(entry.number)}`);
+    mark.setAttribute('role', 'button');
+    mark.tabIndex = 0;
+    mark.setAttribute('aria-haspopup', 'dialog');
+    mark.setAttribute('aria-controls', 'ws-pop');
+    mark.setAttribute('aria-expanded', String(openFixId === fix.id));
+    mark.setAttribute('aria-label', `Fix: ${fix.quote} → ${fix.suggestion} (${entry.name})`);
+    mark.dataset.fixId = String(fix.id);
+    mark.append(node('s', '', fix.quote), document.createTextNode(' '), node('em', '', fix.suggestion), node('sup', '', String(entry.number)));
+    return mark;
+  };
+
+  // One pair of listeners on the pad serves every inline fix, however often the pad is rebuilt.
+  const fixIdOf = event => {
+    const mark = event.target.closest?.('.fx');
+    return mark && el('ws-box').contains(mark) ? Number(mark.dataset.fixId) : null;
+  };
+  el('ws-box').addEventListener('click', event => {
+    const fixId = fixIdOf(event);
+    if (fixId != null) togglePopover(fixId);
+  });
+  el('ws-box').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const fixId = fixIdOf(event);
+    if (fixId == null) return;
+    event.preventDefault();
+    togglePopover(fixId);
+  });
+
+  const renderKey = entries => {
+    const key = el('ws-key');
+    key.hidden = !entries.length;
+    key.replaceChildren(...entries.map(entry => {
+      const row = node('li', 'key-row');
+      const words = node('span');
+      words.append(node('b', '', `${entry.number} ${entry.name}`), document.createTextNode(` · ${entry.text}`));
+      row.append(node('span', `dot ${colourClass(entry.number)}`), words);
+      return row;
+    }));
+    // Every rule shows whole at the key's natural height. Only if the rules would squeeze the pad below its minimum
+    // does the key scroll; then the newest stays in view and a fade marks the side with more rules.
+    key.scrollTop = key.scrollHeight;
+    syncKeyFade();
+  };
+
+  function syncKeyFade() {
+    const key = el('ws-key');
+    const hiddenBelow = key.scrollHeight - key.scrollTop - key.clientHeight;
+    key.classList.toggle('more-above', key.scrollTop > 1);
+    key.classList.toggle('more-below', hiddenBelow > 1);
+  }
+
+  // Everything the pad and the key are drawn from: the transcript, where the parts break and which fix each marks,
+  // and each fix's own fields. Built as one string, so an unchanged poll is a single comparison.
+  const SEP = '\u0000';
+  const padSignatureOf = (transcript, snapshot) => [
+    transcript,
+    snapshot.parts.map(part => `${part.text.length}:${part.fixId ?? ''}`).join(','),
+    ...snapshot.fixes.map(fix => [fix.id, fix.quote, fix.suggestion, fix.category, fix.hint, fix.rule ? `${fix.rule.id}${SEP}${fix.rule.title}${SEP}${fix.rule.rule}` : ''].join(SEP))
+  ].join(`${SEP}${SEP}`);
+  const keySignatureOf = entries => entries.map(entry => `${entry.number}${SEP}${entry.name}${SEP}${entry.text}`).join(`${SEP}${SEP}`);
+  let keySignature = null;
+
+  const renderTranscript = (snapshot, transcript) => {
+    const box = el('ws-box');
+    const signature = padSignatureOf(transcript, snapshot);
+    // Polling repeats the same snapshot; rebuilding it would drop focus and the open popover.
+    if (signature === padSignature) return;
+    padSignature = signature;
+    const segments = layoutInlineFixes(snapshot.parts, snapshot.fixes);
+    const entries = ruleKey(snapshot.fixes, snapshot.parts);
+    entriesByFix.clear();
+    fixesById.clear();
+    for (const entry of entries) for (const id of entry.fixIds) entriesByFix.set(id, entry);
+    for (const fix of snapshot.fixes) fixesById.set(fix.id, fix);
+    const focusedFix = box.contains(document.activeElement) ? document.activeElement.dataset?.fixId : undefined;
+    fixNodes.clear();
+    box.replaceChildren();
+    const nextKeySignature = keySignatureOf(entries);
+    if (nextKeySignature !== keySignature) {
+      keySignature = nextKeySignature;
+      renderKey(entries);
+    }
+    if (!segments.length) {
+      box.append(node('span', 'empty', 'Your words appear here as you speak. Fixes show up right on your words.'));
+      closePopover(false);
+      following = true;
       return;
     }
-    list.querySelector('.empty-row')?.remove();
-    const wanted = new Set(snapshot.fixes.map(fix => fix.id));
-    for (const [id, row] of fixRows) {
-      if (!wanted.has(id)) { row.remove(); fixRows.delete(id); }
+    for (const segment of segments) {
+      if (!segment.fix) { box.append(document.createTextNode(segment.text)); continue; }
+      const mark = inlineFix(segment.fix, entriesByFix.get(segment.fix.id));
+      fixNodes.set(segment.fix.id, mark);
+      box.append(mark);
     }
-    snapshot.fixes.forEach((fix, index) => {
-      let row = fixRows.get(fix.id);
-      const signature = JSON.stringify([fix.quote, fix.suggestion, fix.hint, fix.category, fix.rule]);
-      if (!row || row.dataset.signature !== signature) {
-        row?.remove();
-        row = node('li', 'row');
-        const text = node('span', 'fix');
-        text.append(node('s', '', fix.quote), document.createTextNode(' → '), node('em', '', fix.suggestion));
-        const why = node('span', 'why');
-        why.append(node('span', 'pill', fix.category), document.createTextNode(fix.hint));
-        const dismiss = node('a', 'dismiss', 'Not a mistake');
-        dismiss.href = '#';
-        dismiss.setAttribute('aria-label', `Not a mistake: ${fix.quote}`);
-        dismiss.addEventListener('click', event => { event.preventDefault(); void dismissFix(fix.id); });
-        row.append(text, why, dismiss);
-        // The rule behind the fix, so the speaker learns why and not only what to say instead.
-        if (fix.rule) {
-          const rule = node('p', 'rule');
-          rule.append(node('b', '', 'Rule: '), document.createTextNode(fix.rule.rule));
-          const example = node('span', 'ex');
-          example.append(node('i', '', fix.rule.wrong), document.createTextNode(' → '), node('u', '', fix.rule.right));
-          rule.append(example);
-          row.append(rule);
-        }
-        row.dataset.fixId = String(fix.id);
-        row.dataset.signature = signature;
-        fixRows.set(fix.id, row);
-      }
-      const atIndex = list.children[index];
-      if (atIndex !== row) list.insertBefore(row, atIndex || null);
-    });
+    if (focusedFix !== undefined) fixNodes.get(Number(focusedFix))?.focus({ preventScroll: true });
+    if (openFixId != null) placePopover();
+    // Nothing to scroll (a short or just-cleared pad): there is nothing to fall behind, so follow again.
+    if (box.scrollHeight - box.clientHeight < FOLLOW_SLACK_PX) following = true;
+    if (following) toBottom();
   };
+
+  window.OfficeKitCoachWorkspace = Object.freeze({ layoutInlineFixes, ruleKey });
 
   const render = snapshot => {
     const now = Date.now();
@@ -113,18 +264,16 @@
     pace.hidden = snapshot.paceWpm == null;
     pace.textContent = snapshot.paceWpm == null ? '' : `Pace ${snapshot.paceWpm} WPM`;
     el('ws-bars').classList.toggle('speaking', now - lastGrowth < SPEAKING_MS && snapshot.wordCount > 0);
-    renderTranscript(snapshot);
-    renderFixes(snapshot);
-    // Never claim "0 mistakes" when nothing was checked.
-    el('ws-count').textContent = snapshot.checksAvailable ? String(snapshot.fixes.length) : '—';
+    renderTranscript(snapshot, transcript);
     const copy = el('ws-copy');
     // The copied text is the corrected text; the label stays short.
     copy.textContent = 'Copy';
     copy.title = snapshot.checksAvailable ? 'Copy the corrected text' : 'Copy the text';
     copy.disabled = snapshot.wordCount === 0;
     if (!copyTimer) {
+      // Never claim "0 mistakes" when nothing was checked: no count unless checks ran and found something.
       const count = snapshot.fixes.length;
-      el('ws-summary').textContent = snapshot.checksAvailable && count ? `${count} ${count === 1 ? 'fix' : 'fixes'}` : '';
+      el('ws-summary').textContent = snapshot.checksAvailable && count ? `${count} ${count === 1 ? 'improvement' : 'improvements'}` : '';
     }
     syncAutoClear(snapshot);
   };
@@ -205,9 +354,26 @@
   el('ws-more').addEventListener('click', () => setMoreMenu(el('ws-menu').hidden));
   document.addEventListener('click', event => {
     if (!event.target.closest('#ws-more, #ws-menu')) setMoreMenu(false);
+    if (openFixId != null && !event.target.closest('#ws-pop, .fx')) closePopover(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !el('ws-menu').hidden) setMoreMenu(false);
+    if (event.key !== 'Escape') return;
+    if (openFixId != null) closePopover(true);
+    else if (!el('ws-menu').hidden) setMoreMenu(false);
+  });
+
+  el('ws-box').addEventListener('scroll', () => {
+    const box = el('ws-box');
+    following = box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_SLACK_PX;
+    if (openFixId != null) placePopover();
+  });
+  el('ws-key').addEventListener('scroll', syncKeyFade);
+  el('ws-pop-dismiss').addEventListener('click', event => {
+    event.preventDefault();
+    const fixId = openFixId;
+    closePopover(false);
+    el('ws-box').focus();
+    if (fixId != null) void dismissFix(fixId);
   });
 
   el('ws-auto-clear').addEventListener('change', event => {

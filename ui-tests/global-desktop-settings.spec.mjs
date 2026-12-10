@@ -395,7 +395,34 @@ test('window shortcuts can be recorded, cleared, conflict-checked and reset', as
   const leftHalf = page.locator('[data-global-action="window.left-half"]');
   await expect(leftHalf).toHaveText('⌃⌥←');
 
+  // Approved mock 2026-12-10: grouped grid, a diagram per layout, readable names and keycaps, no inner scroll.
+  const panel = page.locator('#global-windows-shortcuts-panel');
+  await expect(panel.getByRole('group')).toHaveCount(6);
+  for (const title of ['Halves', 'Corners', 'Thirds', 'Size', 'Move', 'Displays']) {
+    await expect(panel.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  }
+  await expect(panel.locator('.ok-wl-item')).toHaveCount(27);
+  await expect(panel.locator('.ok-wl-item svg[aria-hidden="true"]')).toHaveCount(27);
+  await expect(panel).toContainText('Click a shortcut to record a new one');
+  await expect(leftHalf.locator('kbd')).toHaveText(['⌃', '⌥', '←']);
+  await expect(leftHalf.locator('kbd').first()).toHaveCSS('font-size', '13px');
+  expect((await leftHalf.locator('kbd').first().boundingBox()).height).toBeGreaterThanOrEqual(28);
+  await expect(panel.locator('.ok-wl-name').first()).toHaveCSS('font-size', '14px');
+  await expect(page.locator('[data-global-action="window.move-up"]')).toHaveText('Not set');
+  const rows = page.locator('#global-windows-shortcut-rows');
+  expect(await rows.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
+  await expect(panel.getByRole('button', { name: 'Reset to default shortcuts' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Rectangle/ })).toHaveCount(0);
+
+  // Button limit (AGENTS.md): keycaps and ✕ are row actions and Reset is a text link, so the section counts 0 buttons.
+  const counted = await page.locator('#global-windows-section button').evaluateAll(nodes => nodes.filter(node => node.offsetParent !== null
+    && !/\b(ok-text-link|ok-segment|ok-row-action)\b/.test(node.className)).length);
+  expect(counted).toBe(0);
+
   await leftHalf.click();
+  await expect(leftHalf).toHaveText('Press keys…');
+  await expect(leftHalf).toHaveClass(/is-recording/);
+  await expect(page.getByRole('button', { name: 'Clear Left half shortcut' })).toBeHidden();
   await page.keyboard.press('Control+Alt+KeyH');
   await expect(leftHalf).toHaveText('⌃⌥H');
 

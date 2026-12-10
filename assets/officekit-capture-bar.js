@@ -16,6 +16,11 @@
   const CLOSE_OPTIONS = [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [0, 'Never — until dismissed']];
   const KEEP_OPTIONS = [[7, '7 days'], [1, '1 day'], [30, '30 days']];
   const CORNERS = [['top-left', '↖', 'Top left'], ['top-right', '↗', 'Top right'], ['bottom-left', '↙', 'Bottom left'], ['bottom-right', '↘', 'Bottom right']];
+  // Mask PII styles (approved mock 2026-12-10). The values are the native MaskStyle names.
+  const MASK_STYLES = [['partial', 'Partial (p•••@acme.com)'], ['box', 'Black box'], ['pixelate', 'Pixelate'], ['blur', 'Blur']];
+  // A settings object from a build before Mask PII has no privacy block; these are the native defaults.
+  const PRIVACY_DEFAULTS = { maskStyle: 'partial', maskFaces: true, maskBarcodes: true, maskNew: false };
+  const privacyOf = settings => ({ ...PRIVACY_DEFAULTS, ...(settings?.privacy || {}) });
 
   // The capture shortcut is chosen in the Screenshot screen's "Screenshot shortcut" select; its label names the key.
   function shortcutHelp() {
@@ -31,12 +36,16 @@
     folder: { label: 'macOS screenshots (⌘⇧3 / 4 / 5)', help: '', read: s => s.sources.folder, write: v => ({ sources: { folder: v } }) },
     clipboard: { label: 'Images copied to the clipboard', help: 'Compresses and puts the smaller image back on the clipboard', read: s => s.sources.clipboard, write: v => ({ sources: { clipboard: v } }) },
     trimCopiedText: { label: 'Trim copied text', help: 'Removes spaces, tabs and blank lines from the start and end of text you copy. Spaces inside the text are kept.', read: s => s.trimCopiedText, write: v => ({ trimCopiedText: v }) },
+    maskFaces: { label: 'Also mask faces', help: 'Found with Apple Vision on this Mac', read: s => privacyOf(s).maskFaces, write: v => ({ privacy: { maskFaces: v } }) },
+    maskBarcodes: { label: 'Also mask QR codes and barcodes', help: 'They often hold links, names or account numbers', read: s => privacyOf(s).maskBarcodes, write: v => ({ privacy: { maskBarcodes: v } }) },
+    maskNew: { label: 'Mask every new screenshot', help: 'Runs before auto-compress. Restore original still undoes it', read: s => privacyOf(s).maskNew, write: v => ({ privacy: { maskNew: v } }) },
   };
   const SWITCH_KEYS = Object.keys(SWITCHES);
 
   const state = { settings: null, folder: FOLDER_FALLBACK, pipelines: [], seq: 0, reveal: false };
 
-  const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  // Rows come from the shared settings-row builder (assets/officekit-settings-row.js, loaded first).
+  const ui = () => global.OfficeKitSettingsRow;
   const invoke = () => global.__TAURI__?.core?.invoke;
   const byId = id => document.getElementById(id);
   const section = () => byId(ROOT_ID);
@@ -72,31 +81,57 @@
     return options;
   }
 
+  // A switch row whose copy is the <label for> of the toggle, with the help read through aria-describedby. Not the
+  // builder's switchRow: that wraps copy and toggle in one .ok-gs-tool label, which this card has never used.
   function switchRow(key) {
     const spec = SWITCHES[key];
     const help = typeof spec.help === 'function' ? spec.help() : spec.help;
-    return `<div class="ok-gs-row" data-cb-row="${key}"><label class="ok-setup-copy" for="cb-${key}"><strong>${escapeText(spec.label)}</strong><small id="cb-${key}-help">${escapeText(help)}</small></label><input id="cb-${key}" class="toggle" type="checkbox" data-cb-switch="${key}" aria-label="${escapeText(spec.label)}" aria-describedby="cb-${key}-help"></div>`;
+    const toggle = `<input${ui().attrs({ id: `cb-${key}`, class: 'toggle', type: 'checkbox', 'data-cb-switch': key, 'aria-label': spec.label, 'aria-describedby': `cb-${key}-help` })}>`;
+    return ui().row({
+      rowAttrs: { 'data-cb-row': key },
+      copy: ui().copy({ tag: 'label', htmlFor: `cb-${key}`, label: spec.label, note: help, noteId: `cb-${key}-help` }),
+      controls: toggle,
+    });
   }
 
+  // The copy is a <span> and the select is named by aria-label.
   function selectRow(key, label, help, options) {
-    const rows = options.map(([value, text]) => `<option value="${escapeText(value)}">${escapeText(text)}</option>`).join('');
-    return `<div class="ok-gs-row" data-cb-row="${key}"><span class="ok-setup-copy"><strong>${escapeText(label)}</strong><small id="cb-${key}-help">${escapeText(help)}</small></span><select id="cb-${key}" class="select select-sm" data-cb-select="${key}" aria-label="${escapeText(label)}" aria-describedby="cb-${key}-help">${rows}</select></div>`;
+    return ui().row({
+      rowAttrs: { 'data-cb-row': key },
+      copy: ui().copy({ label, note: help, noteId: `cb-${key}-help` }),
+      controls: ui().select({ options, className: 'select select-sm', attrs: { id: `cb-${key}`, 'data-cb-select': key, 'aria-label': label, 'aria-describedby': `cb-${key}-help` } }),
+    });
+  }
+
+  // The corner buttons are plain buttons in .ok-segmented (styled by .ok-capture-bar .ok-segmented button), not the
+  // builder's .ok-segment buttons, so the group is built here from escaped attributes.
+  function cornerRow() {
+    const buttons = CORNERS.map(([value, arrow, name]) => `<button${ui().attrs({ type: 'button', 'data-cb-corner': value, 'aria-label': name, 'aria-pressed': 'false' })}>${ui().escape(arrow)}</button>`).join('');
+    return ui().row({
+      rowAttrs: { 'data-cb-row': 'corner' },
+      copy: ui().copy({ label: 'Corner', labelId: 'cb-corner-label' }),
+      controls: `<div class="ok-segmented" role="group"${ui().attrs({ 'aria-labelledby': 'cb-corner-label' })}>${buttons}</div>`,
+    });
   }
 
   function rowsMarkup() {
-    const corners = CORNERS.map(([value, arrow, name]) => `<button type="button" data-cb-corner="${value}" aria-label="${name}" aria-pressed="false">${arrow}</button>`).join('');
     return [
       switchRow('enabled'),
       '<div id="cb-details" class="ok-capture-bar__details grid gap-2" hidden>',
-      '<div class="ok-gs-sub">Show it for</div>',
+      ui().subHeading('Show it for'),
       switchRow('folder'),
       switchRow('shortcut'),
       switchRow('clipboard'),
-      '<div class="ok-gs-sub">Behaviour</div>',
+      ui().subHeading('Behaviour'),
       selectRow('autoAction', 'Auto-compress', 'Runs as soon as the screenshot lands', autoOptions(null)),
       selectRow('closeAfterSeconds', 'Close the preview after', 'Hovering or right-clicking pauses it', CLOSE_OPTIONS.map(([value, text]) => [String(value), text])),
       selectRow('keepOriginalsDays', 'Keep originals', 'For Restore original. Stored privately in OfficeKit\'s app data', KEEP_OPTIONS.map(([value, text]) => [String(value), text])),
-      `<div class="ok-gs-row" data-cb-row="corner"><span class="ok-setup-copy"><strong id="cb-corner-label">Corner</strong></span><div class="ok-segmented" role="group" aria-labelledby="cb-corner-label">${corners}</div></div>`,
+      cornerRow(),
+      ui().subHeading('Privacy'),
+      selectRow('maskStyle', 'Mask style', 'How Mask PII covers what it finds', MASK_STYLES),
+      switchRow('maskFaces'),
+      switchRow('maskBarcodes'),
+      switchRow('maskNew'),
       '</div>',
     ].join('');
   }
@@ -104,8 +139,9 @@
   function applyUpdate(settings, update) {
     const next = JSON.parse(JSON.stringify(settings));
     for (const [field, value] of Object.entries(update)) {
-      // sources is a group of switches, so its fields merge; every other field is replaced whole.
+      // sources and privacy are groups, so their fields merge; every other field is replaced whole.
       if (field === 'sources') next.sources = { ...next.sources, ...value };
+      else if (field === 'privacy') next.privacy = { ...privacyOf(next), ...value };
       else next[field] = value;
     }
     return next;
@@ -134,13 +170,15 @@
       input.disabled = !on && key !== 'enabled' && key !== 'trimCopiedText';
     }
     const auto = byId('cb-autoAction');
-    auto.innerHTML = autoOptions(settings.autoAction).map(([value, text]) => `<option value="${escapeText(value)}">${escapeText(text)}</option>`).join('');
+    auto.innerHTML = ui().options(autoOptions(settings.autoAction));
     auto.value = autoValue(settings.autoAction);
     auto.disabled = !on;
     byId('cb-closeAfterSeconds').value = String(settings.closeAfterSeconds);
     byId('cb-closeAfterSeconds').disabled = !on;
     byId('cb-keepOriginalsDays').value = String(settings.keepOriginalsDays);
     byId('cb-keepOriginalsDays').disabled = !on;
+    byId('cb-maskStyle').value = privacyOf(settings).maskStyle;
+    byId('cb-maskStyle').disabled = !on;
     for (const button of section().querySelectorAll('[data-cb-corner]')) {
       button.setAttribute('aria-pressed', String(button.dataset.cbCorner === settings.corner));
       button.disabled = !on;
@@ -234,6 +272,7 @@
     if (target.dataset?.cbSelect === 'autoAction') change({ autoAction: autoFromValue(target.value) });
     else if (target.dataset?.cbSelect === 'closeAfterSeconds') change({ closeAfterSeconds: Number(target.value) });
     else if (target.dataset?.cbSelect === 'keepOriginalsDays') change({ keepOriginalsDays: Number(target.value) });
+    else if (target.dataset?.cbSelect === 'maskStyle' && MASK_STYLES.some(([style]) => style === target.value)) change({ privacy: { maskStyle: target.value } });
   }
 
   function onClick(event) {

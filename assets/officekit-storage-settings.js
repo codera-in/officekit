@@ -29,12 +29,9 @@
     return result;
   }
 
-  function row(id, title, sub, control) {
-    const wrap = node('div', '', 'ok-gs-row'); wrap.id = `${id}-row`;
-    const copy = node('label', '', 'ok-setup-copy'); copy.htmlFor = id;
-    copy.append(node('strong', title)); if (sub) copy.append(node('small', sub));
-    wrap.append(copy, control); return wrap;
-  }
+  // Rows and sub-headings come from the one settings-row component (officekit-settings-row.js), as DOM nodes.
+  const ui = () => global.OfficeKitSettingsRow;
+  const row = (id, title, sub, control) => ui().rowElement({ id: `${id}-row`, labelFor: id, label: title, note: sub, control });
   function select(id, key, label) {
     const element = node('select', '', 'select select-sm'); element.id = id; element.title = label;
     for (const [value, text] of choices[key]) { const option = node('option', text); option.value = String(value); element.append(option); }
@@ -51,7 +48,7 @@
     const toggle = node('input', '', 'toggle toggle-primary toggle-sm shrink-0'); toggle.type = 'checkbox'; toggle.id = 'storage-auto-check'; toggle.checked = settings.autoCheck;
     toggle.onchange = () => save({ autoCheck: toggle.checked });
     const auto = [
-      node('h3', 'Automatic checks', 'ok-gs-sub'),
+      ui().subHeadingElement('Automatic checks'),
       row('storage-auto-check', 'Check storage automatically', 'A quiet, low-priority scan. Only when the Mac is idle and on power. Nothing is removed.', toggle),
       row('storage-frequency', 'How often', '', select('storage-frequency', 'frequencyDays', 'How often')),
       row('storage-free-percent', 'Notify me when free space is', 'Or under 20 GB, whichever comes first', select('storage-free-percent', 'freePercent', 'Notify me when free space is')),
@@ -59,11 +56,12 @@
     ];
     for (const element of auto.slice(2)) for (const control of element.querySelectorAll('select')) control.disabled = !settings.autoCheck;
     const count = settings.skipFolders.length;
-    const skip = node('div', '', 'ok-gs-row'); skip.id = 'storage-skip-row';
-    const copy = node('div', '', 'ok-setup-copy'); copy.append(node('strong', 'Folders to skip'), node('small', count ? `${count} folder${count === 1 ? '' : 's'}` : 'None'));
-    skip.append(copy, link(editing ? 'Done' : 'Edit', () => { editing = !editing; render(); }, 'storage-skip-edit'));
+    const skip = ui().rowElement({
+      id: 'storage-skip-row', copyTag: 'div', label: 'Folders to skip', note: count ? `${count} folder${count === 1 ? '' : 's'}` : 'None',
+      control: link(editing ? 'Done' : 'Edit', () => { editing = !editing; render(); }, 'storage-skip-edit'),
+    });
     const scope = [
-      node('h3', 'What to look at', 'ok-gs-sub'),
+      ui().subHeadingElement('What to look at'),
       row('storage-scope', 'Scope', '', select('storage-scope', 'scope', 'Scope')),
       row('storage-older-than', 'Old downloads', 'Listed as “Your files”, never pre-selected', select('storage-older-than', 'olderThanDays', 'Old downloads')),
       skip,

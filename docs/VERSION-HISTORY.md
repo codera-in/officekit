@@ -2445,3 +2445,24 @@
 | 2026-12-09 | API-CONTRACT.md | 1.112.4 → 1.112.5 | `license_status`: a legacy entitlement's `offline_until_epoch` is 60 days after the build's commit time. |
 | 2026-12-09 | docs/PRD.md | 1.0.50 → 1.0.51 | Media Toolkit drop-first layout, YouTube/X link message and clipboard image thumbnails acceptance MK-1 … MK-6. |
 | 2026-12-09 | docs/ui-research/2026-12-09-media-toolkit-and-clipboard-thumbnails.md | 1.0.0 → 1.1.0 | Items implemented; "As built" notes added; temporary mocks removed. |
+| 2026-12-10 | docs/PRD.md | 1.0.51 → 1.0.52 | Screenshot capture bar one-click Mask PII acceptance MP-1 … MP-11 (se-plan, owner decisions 2026-12-10). |
+| 2026-12-10 | docs/ARCHITECTURE.md | 1.2.7 → 1.2.8 | ADR: Screenshot Mask PII — Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag (se-plan). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | new → 1.0.0 | HLD draft for owner review (se-plan stage 4). |
+| 2026-12-10 | docs/PRD.md | 1.0.52 → 1.0.53 | Dictation mic-ready cue acceptance MR-1 … MR-7: warming pill, ready only on evidence, warm press opens ready, optional ready sound with a 120 ms tick guard, Keep mic ready 2 s by default (se-plan mic-ready (agent)). |
+| 2026-12-10 | API-CONTRACT.md | 1.112.5 → 1.113.0 | Add the native `dictation_set_mic_ready` command (Paid): Ready sound and Keep mic ready (0, 1, 2, 5 or 30 s) (se-plan mic-ready (agent)). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.0.0 → 1.0.1 | Owner agreed the HLD ("Agree, continue"; no cache in v1). |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | new → 1.0.0 | File-by-file plan for Mask PII (se-plan stage 5). |
+| 2026-12-10 | API-CONTRACT.md | 1.113.0 → 1.114.0 | `image-pii-mask` media operation; `capture_bar_settings.privacy`; `ErgonomicsState.away`/`naturalBreak`, active-time `nextDue`. |
+| 2026-12-10 | docs/PRD.md | 1.0.53 → 1.0.54 | Acceptance for ergonomics active time (EA), window layout shortcuts (WL), settings row component (SR) and Speech Coach inline fixes (SC). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.0.1 → 1.1.0 | As-built section §10 (catalogue, entity text, over-cap failure, chained counts, card state, measured speed). |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.0.0 → 1.1.0 | As built: points to HLD §10. |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.0 → 1.1.1 | Card `maskSummary` is structured `{head, detail, found}` (simplify pass). |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.0 → 1.1.1 | Same: structured `maskSummary`; colour from `found`. |
+| 2026-12-10 | docs/hld/pending-tools-and-ergonomics.md | 1.0.9 → 1.0.10 | Active-time reminders: away after 120 s, natural break after 300 s, sleep counts as away (review ARCH-1). |
+| 2026-12-10 | API-CONTRACT.md | 1.114.0 → 1.114.1 | Capture bar close-delay choices and message corrected; `privacy` partial update (review ARCH-2). |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.1 → 1.1.2 | HEIC arrives as PNG; masked-HEIC temporary file stated (review ARCH-3). |
+| 2026-12-10 | docs/PRD.md | 1.0.54 → 1.0.55 | Review round 1: Mask PII card copy, MP-10 scope, Speech Coach SC-3/SC-4. |
+| 2026-12-10 | docs/hld/screenshot-mask-pii.md | 1.1.2 → 1.1.3 | Review round 1: card copy and layout, `is_available()` removed, HEIC original. |
+| 2026-12-10 | docs/hld/pending-tools-and-ergonomics.md | 1.0.10 → 1.0.11 | Review round 1: sleep measured with `CLOCK_MONOTONIC`; stalls and clock changes. |
+| 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.1 → 1.1.2 | Review round 2 (PM nit): card copy matches the build. |
+| 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |

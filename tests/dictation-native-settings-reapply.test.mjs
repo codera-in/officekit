@@ -25,10 +25,12 @@ const functionNames = [
   ['applyDictationContextOptions', /async function applyDictationContextOptions\(\) \{[\s\S]*?\n        }/],
   ['applyDictationSpeedOption', /async function applyDictationSpeedOption\(\) \{[\s\S]*?\n        }/],
   ['applyDictationRawAudioOption', /async function applyDictationRawAudioOption\(\) \{[\s\S]*?\n        }/],
+  ['applyDictationMicReadyOption', /async function applyDictationMicReadyOption\(\) \{[\s\S]*?\n        }/],
   ['refreshDictationRawAudioStatus', /async function refreshDictationRawAudioStatus\(note\) \{[\s\S]*?\n        }/],
   ['showDictationRawAudioFolder', /async function showDictationRawAudioFolder\(\) \{[\s\S]*?\n        }/],
   ['clearDictationRawAudio', /async function clearDictationRawAudio\(\) \{[\s\S]*?\n        }/],
   ['initDictationSmartPreferences', /function initDictationSmartPreferences\(\) \{[\s\S]*?\n        }/],
+  ['changeDictationSmartPreference', /async function changeDictationSmartPreference\(name, input\) \{[\s\S]*?\n        }/],
 ];
 
 function flush() {
@@ -48,8 +50,9 @@ function element() {
   };
 }
 
-function buildPage() {
+function buildPage({ refuseMicReady = false, refuseReadySound = false } = {}) {
   const elements = new Map();
+  const saved = new Map([['officekit.dictation.raw-audio', '1']]);
   const getElementById = id => {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
@@ -63,12 +66,14 @@ function buildPage() {
       throw Object.assign(new Error('license_required'), { code: 'license_required' });
     }
     if (command === 'raw_audio_status') return { count: 0, bytes: 0, oldestExpiresAt: null };
+    if (command === 'dictation_set_mic_ready' && refuseMicReady && args.keepSeconds !== 2) throw new Error('refused');
+    if (command === 'dictation_set_mic_ready' && refuseReadySound && args.readySound) throw new Error('refused');
     return true;
   };
   const storage = {
-    getItem: key => (key === 'officekit.dictation.raw-audio' ? '1' : null),
-    setItem() {},
-    removeItem() {},
+    getItem: key => (saved.has(key) ? saved.get(key) : null),
+    setItem: (key, value) => { saved.set(key, String(value)); },
+    removeItem: key => { saved.delete(key); },
   };
   const context = {
     window: {
@@ -89,8 +94,56 @@ function buildPage() {
   // The page functions run as one sloppy-mode script in the sandbox so they share globals.
   const body = functionNames.map(([name, pattern]) => extract(pattern, name)).join('\n');
   vm.runInNewContext(`${body}\nthis.__api = { initDictationSmartPreferences, refreshDictationRawAudioStatus };`, context);
-  return { context, calls, windowListeners, elements, api: context.__api };
+  return { context, calls, windowListeners, elements, saved, api: context.__api };
 }
+
+test('changing Keep mic ready or Ready sound is saved and sent to native at once', async () => {
+  const page = buildPage();
+  page.api.initDictationSmartPreferences();
+  await flush();
+  const select = page.elements.get('dictation-keep-mic-ready');
+  assert.equal(select.value, '2', 'the select shows the 2 s default');
+  select.value = '5';
+  for (const listener of select.listeners.change) await listener();
+  await flush();
+  const sound = page.elements.get('dictation-ready-sound');
+  sound.checked = true;
+  for (const listener of sound.listeners.change) await listener();
+  await flush();
+  const sent = page.calls.filter(call => call.command === 'dictation_set_mic_ready').map(call => ({ ...call.args }));
+  assert.deepEqual(sent, [
+    { readySound: false, keepSeconds: 2 },
+    { readySound: false, keepSeconds: 5 },
+    { readySound: true, keepSeconds: 5 },
+  ]);
+  assert.equal(page.saved.get('officekit.dictation.keep-mic-ready-seconds'), '5');
+  assert.equal(page.saved.get('officekit.dictation.ready-sound'), '1');
+});
+
+test('a hold the native side refuses goes back to the saved choice', async () => {
+  const page = buildPage({ refuseMicReady: true });
+  page.api.initDictationSmartPreferences();
+  await flush();
+  const select = page.elements.get('dictation-keep-mic-ready');
+  select.value = '30';
+  for (const listener of select.listeners.change) await listener();
+  await flush();
+  assert.equal(page.saved.get('officekit.dictation.keep-mic-ready-seconds'), '2', 'the saved hold is restored');
+  assert.equal(select.value, '2', 'the select shows the hold that is in force');
+});
+
+test('a Ready sound the native side refuses goes back to the saved choice', async () => {
+  const page = buildPage({ refuseReadySound: true });
+  page.api.initDictationSmartPreferences();
+  await flush();
+  const sound = page.elements.get('dictation-ready-sound');
+  assert.equal(sound.checked, false, 'Ready sound is off by default');
+  sound.checked = true;
+  for (const listener of sound.listeners.change) await listener();
+  await flush();
+  assert.notEqual(page.saved.get('officekit.dictation.ready-sound'), '1', 'a refused Ready sound is not saved as on');
+  assert.equal(sound.checked, false, 'the switch shows the setting that is in force');
+});
 
 test('raw audio and dictation settings are re-sent when the licence becomes active', async () => {
   const page = buildPage();
@@ -100,6 +153,10 @@ test('raw audio and dictation settings are re-sent when the licence becomes acti
   const firstRaw = page.calls.filter(call => call.command === 'dictation_set_raw_audio');
   assert.equal(firstRaw.length, 1, 'raw audio is sent once at load');
   assert.deepEqual({ ...firstRaw[0].args }, { enabled: true });
+
+  const firstMicReady = page.calls.filter(call => call.command === 'dictation_set_mic_ready');
+  assert.equal(firstMicReady.length, 1, 'mic-ready settings are sent once at load');
+  assert.deepEqual({ ...firstMicReady[0].args }, { readySound: false, keepSeconds: 2 }, 'defaults: no ready sound, 2 s hold');
 
   const listeners = page.windowListeners.get('officekit-license-active') || [];
   assert.equal(listeners.length, 1, 'one licence-active listener is registered');
@@ -114,6 +171,7 @@ test('raw audio and dictation settings are re-sent when the licence becomes acti
   assert.deepEqual({ ...rawAgain.args }, { enabled: true });
   assert.ok(after.includes('dictation_set_context_options'), 'context options are re-applied');
   assert.ok(after.includes('dictation_set_streaming_commit'), 'speed option is re-applied');
+  assert.ok(after.includes('dictation_set_mic_ready'), 'ready sound and keep mic ready are re-applied');
   assert.ok(after.includes('raw_audio_status'), 'raw audio status is refreshed after re-applying');
 
   // Re-running init must not stack a second listener.

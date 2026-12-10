@@ -202,6 +202,7 @@ unsafe extern "C" {
     fn officekit_dictation_capture_signal_state() -> i32;
     fn officekit_dictation_discard_silent_capture();
     fn officekit_dictation_release_warm_microphone();
+    fn officekit_dictation_set_mic_ready(ready_sound: i32, keep_seconds: i32) -> i32;
     fn officekit_dictation_start_meeting_capture(capture_system_audio: i32) -> i32;
     fn officekit_dictation_stop_capture() -> i32;
     fn officekit_dictation_sample_count() -> u64;
@@ -5834,6 +5835,27 @@ fn dictation_set_streaming_commit(
     Ok(enabled)
 }
 
+/// Settings › Dictation: "Ready sound" (a quiet tick when the microphone is ready, off by default)
+/// and "Keep mic ready" (0, 1, 2, 5 or 30 seconds after a dictation; 2 by default). Any other hold
+/// is refused and nothing changes. A microphone already kept warm follows the new hold at once.
+#[tauri::command]
+fn dictation_set_mic_ready(
+    ready_sound: bool,
+    keep_seconds: u32,
+) -> Result<serde_json::Value, String> {
+    let keep_seconds = dictation::validate_keep_mic_ready_seconds(keep_seconds)?;
+    #[cfg(target_os = "macos")]
+    {
+        let code = unsafe {
+            officekit_dictation_set_mic_ready(i32::from(ready_sound), keep_seconds as i32)
+        };
+        if code != 0 {
+            return Err("The microphone settings could not be changed".into());
+        }
+    }
+    Ok(serde_json::json!({"readySound": ready_sound, "keepSeconds": keep_seconds}))
+}
+
 fn raw_audio_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     app.path()
         .app_data_dir()
@@ -6982,6 +7004,7 @@ pub fn run() {
                 dictation_set_vocabulary,
                 dictation_set_context_options,
                 dictation_set_streaming_commit,
+                dictation_set_mic_ready,
                 dictation_set_raw_audio,
                 raw_audio_status,
                 raw_audio_clear,
@@ -7427,6 +7450,27 @@ mod tests {
             }
         }
         runtime
+    }
+
+    #[test]
+    fn mic_ready_settings_take_only_the_listed_holds() {
+        use super::dictation_set_mic_ready;
+        for seconds in [3, 10, 60] {
+            assert!(
+                dictation_set_mic_ready(true, seconds).is_err(),
+                "{seconds} s is refused"
+            );
+        }
+        let taken = dictation_set_mic_ready(false, 0).expect("Close at once is taken");
+        assert_eq!(
+            taken,
+            serde_json::json!({"readySound": false, "keepSeconds": 0})
+        );
+        let default = dictation_set_mic_ready(false, 2).expect("the 2 s default is taken");
+        assert_eq!(
+            default,
+            serde_json::json!({"readySound": false, "keepSeconds": 2})
+        );
     }
 
     #[cfg(target_os = "macos")]

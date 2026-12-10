@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coach workspace variants</title>
+<style>
+  :root { --surface:#1c1f26; --raised:#252a33; --line:rgba(255,255,255,.1); --text:#eef1f5; --muted:#9aa3b2; --accent:#7aa7ff; --wash:rgba(122,167,255,.12); --err:#ff8a80; --ok:#5fe39a; --c1:#7aa7ff; --c2:#f2c36b; --c3:#c49bff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#e9edf3; color:#1d2333; font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; } p.lead { color:#5d6577; margin:0 0 18px; max-width:1000px; }
+  .row { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
+  .frame { background:#cfd5e2; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; width:432px; max-width:100%; }
+  .frame-head { display:flex; justify-content:space-between; gap:12px; font-size:13px; font-weight:700; color:#2c3346; }
+  .count { font-weight:500; color:#4b5468; font-size:12px; }
+  .pc { font-size:12.5px; color:#2c3346; background:#fff; border-radius:10px; padding:10px 12px; }
+  .pc b { display:block; margin-top:4px; } .pc ul { margin:2px 0 0; padding-left:18px; } .pc li { margin:2px 0; }
+  .rec { outline:3px solid #34c759; outline-offset:2px; }
+  .tag { font-size:11px; font-weight:700; color:#14683f; background:#d8f5e3; border-radius:99px; padding:1px 8px; }
+
+  .ws { width:400px; max-width:100%; background:var(--surface); color:var(--text); border:1px solid rgba(255,255,255,.12); border-radius:18px; box-shadow:0 14px 40px rgba(0,0,0,.35); font-size:13px; }
+  .ws header { display:flex; align-items:center; gap:8px; padding:12px 14px 6px; font-weight:650; }
+  .ws header .priv { margin-left:auto; font-size:11px; color:var(--muted); font-weight:500; }
+  .state { margin:0 14px; color:var(--muted); font-size:12px; }
+  .pane { margin:8px 12px 0; background:var(--raised); border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:14px; line-height:1.75; height:330px; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; }
+  .box { margin:6px 12px 0; background:var(--raised); border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:14px; line-height:1.65; height:100px; overflow:hidden; }
+  .sec { display:flex; justify-content:space-between; margin:10px 14px 6px; font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); font-weight:650; }
+  .bar { display:flex; align-items:center; gap:8px; padding:10px 12px 12px; margin-top:8px; border-top:1px solid var(--line); }
+  .bar .sp { flex:1; font-size:11.5px; color:var(--muted); }
+  .bar .btn { font:600 13px -apple-system,system-ui,sans-serif; height:34px; padding:0 14px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--text); }
+  .bar .btn.primary { background:var(--accent); color:#0b1220; border-color:transparent; }
+  .bar .row-act { width:30px; height:30px; border:0; background:transparent; color:var(--muted); font-size:16px; }
+  s { color:var(--err); } em { color:var(--ok); font-style:normal; font-weight:600; }
+  .pill { display:inline-block; font-size:10.5px; padding:0 6px; border-radius:99px; background:var(--wash); color:var(--accent); margin-right:6px; font-weight:600; }
+  /* A: grouped */
+  .glist { margin:0 12px; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; height:214px; overflow:hidden; }
+  .group { background:var(--raised); border:1px solid var(--line); border-radius:10px; padding:7px 10px; flex:none; }
+  .ghead { display:flex; gap:6px; align-items:center; font-size:12.5px; } .ghead .n { margin-left:auto; color:var(--muted); font-size:11px; }
+  .grule { margin:2px 0 4px; font-size:11.5px; color:var(--muted); }
+  .gi { font-size:12.5px; border-left:2px solid var(--line); padding-left:8px; }
+  /* B: inline */
+  .fx { background:rgba(255,138,128,.10); border-radius:4px; padding:0 2px; }
+  .fx s { text-decoration-thickness:1.5px; }
+  .fx sup { font-size:9.5px; font-weight:700; margin-left:2px; padding:0 4px; border-radius:99px; color:#0b1220; vertical-align:2px; }
+  .k1 sup { background:var(--c1); } .k2 sup { background:var(--c2); } .k3 sup { background:var(--c3); }
+  .legend { margin:8px 12px 0; display:grid; gap:4px; font-size:11.5px; color:var(--muted); }
+  .legend div { display:flex; gap:6px; align-items:baseline; } .legend .dot { width:9px; height:9px; border-radius:50%; flex:none; transform:translateY(1px); }
+  .legend b { color:var(--text); font-weight:600; }
+  /* C: stream */
+  .said { color:var(--text); }
+  .under { display:flex; flex-wrap:wrap; gap:4px; margin:3px 0 8px; }
+  .chip { font-size:11.5px; line-height:1.5; background:#2d3440; border:1px solid var(--line); border-radius:8px; padding:2px 7px; }
+  .chip .r { color:var(--muted); font-size:10.5px; margin-left:4px; }
+  .first { display:block; color:var(--muted); font-size:10.5px; }
+  /* D: tabs */
+  .tabs { display:flex; gap:4px; margin:8px 12px 0; background:#2a2f38; border-radius:9px; padding:3px; }
+  .tabs span { flex:1; text-align:center; font-size:12px; padding:4px 0; border-radius:7px; color:var(--muted); }
+  .tabs span[aria-pressed="true"] { background:#3a414d; color:var(--text); font-weight:600; }
+  table { border-collapse:collapse; background:#fff; border:1px solid #d9dde7; border-radius:10px; font-size:13px; max-width:1000px; width:100%; margin-top:24px; }
+  td, th { text-align:left; padding:8px 10px; border-top:1px solid #f0f2f6; vertical-align:top; } th { background:#f6f7fa; font-size:12px; }
+</style>
+</head>
+<body>
+<h1>Speech Coach workspace: four layouts</h1>
+<p class="lead">The same moment of the same session in each variant: four fixes across three rules, while you're still talking. Every variant keeps today's bottom bar (Done, Copy corrected, ⋯) and lists each rule once, in plain words, with no fixed example. <b>A</b> keeps two panels. <b>B, C and D</b> combine them. The recommended variant has a green outline.</p>
+
+<div class="row">
+  <!-- A -->
+  <div class="frame">
+    <div class="frame-head"><span>A · Two panels, grouped</span><span class="count">Buttons: 2</span></div>
+    <div class="ws">
+      <header>Live Workspace <span class="priv">🔒 Private</span></header>
+      <p class="state">Listening · speak naturally</p>
+      <div class="box">…so basically we want to kind of ship the build today and, you know, the tests is passing so I think we can go ahead.</div>
+      <div class="sec"><span>Improvements</span><span>4 · 3 rules</span></div>
+      <div class="glist">
+        <div class="group"><div class="ghead"><span class="pill">Grammar</span><b>Subject–verb agreement</b><span class="n">1</span></div><p class="grule">A plural subject takes a plural verb.</p><div class="gi"><s>the tests is</s> → <em>the tests are</em></div></div>
+        <div class="group"><div class="ghead"><span class="pill">Filler</span><b>Filler words</b><span class="n">1</span></div><p class="grule">Drop "you know". A short pause works better.</p><div class="gi"><s>you know</s> → <em>(drop it)</em></div></div>
+        <div class="group"><div class="ghead"><span class="pill">Clarity</span><b>Clearer phrasing</b><span class="n">2</span></div><p class="grule">Fewer fillers and a more direct structure.</p><div class="gi"><s>so basically we want to kind of ship</s> → <em>we'll ship</em><br><s>I think we can go ahead</s> → <em>we can go ahead</em></div></div>
+      </div>
+      <div class="bar"><button class="row-act">⋯</button><span class="sp">4 improvements</span><button class="btn">Done</button><button class="btn primary">Copy corrected</button></div>
+    </div>
+    <div class="pc"><b>Pros</b><ul><li>The transcript stays a clean, faithful record.</li><li>Rules are easy to scan once a session gets long.</li><li>Smallest change from today.</li></ul><b>Cons</b><ul><li>Still two places to look while talking.</li><li>A fix is far from the words it fixes.</li><li>Each panel gets less height.</li></ul></div>
+  </div>
+
+  <!-- B -->
+  <div class="frame">
+    <div class="frame-head"><span>B · One panel, fixes inline + rule key <span class="tag">Recommended</span></span><span class="count">Buttons: 2</span></div>
+    <div class="ws rec">
+      <header>Live Workspace <span class="priv">🔒 Private</span></header>
+      <p class="state">Listening · speak naturally</p>
+      <div class="pane"><div><span class="fx k3"><s>So basically we want to kind of ship</s> <em>We'll ship</em><sup>3</sup></span> the build today and, <span class="fx k2"><s>you know,</s><sup>2</sup></span> <span class="fx k1"><s>the tests is</s> <em>the tests are</em><sup>1</sup></span> passing, so <span class="fx k3"><s>I think we can go ahead</s> <em>we can go ahead</em><sup>3</sup></span>.</div></div>
+      <div class="legend">
+        <div><span class="dot" style="background:var(--c1)"></span><span><b>1 Subject–verb agreement</b> · a plural subject takes a plural verb</span></div>
+        <div><span class="dot" style="background:var(--c2)"></span><span><b>2 Filler words</b> · drop them; pause instead</span></div>
+        <div><span class="dot" style="background:var(--c3)"></span><span><b>3 Clearer phrasing</b> · fewer fillers, more direct</span></div>
+      </div>
+      <div class="bar"><button class="row-act">⋯</button><span class="sp">4 improvements</span><button class="btn">Done</button><button class="btn primary">Copy corrected</button></div>
+    </div>
+    <div class="pc"><b>Pros</b><ul><li>One place to look. The fix sits on the exact words, so you see it as you speak.</li><li>One scroll that follows the newest words (already built for the transcript).</li><li>Each rule appears once in a fixed key, so nothing repeats.</li><li>"Copy corrected" matches what you see.</li></ul><b>Cons</b><ul><li>The transcript is no longer a plain record (the old decision kept it plain).</li><li>Dense when almost every sentence has a fix.</li><li>"Not a mistake" moves to a click on the fix, a small popover.</li></ul></div>
+  </div>
+
+  <!-- C -->
+  <div class="frame">
+    <div class="frame-head"><span>C · One panel, fixes under each sentence</span><span class="count">Buttons: 2</span></div>
+    <div class="ws">
+      <header>Live Workspace <span class="priv">🔒 Private</span></header>
+      <p class="state">Listening · speak naturally</p>
+      <div class="pane" style="font-size:13.5px;line-height:1.6"><div>
+        <div class="said">So basically we want to kind of ship the build today and, you know, the tests is passing.</div>
+        <div class="under"><span class="chip"><s>the tests is</s> → <em>are</em><span class="r">Subject–verb agreement</span><span class="first">A plural subject takes a plural verb.</span></span><span class="chip"><s>you know</s> → <em>(drop)</em><span class="r">Filler words</span></span><span class="chip"><s>basically… kind of ship</s> → <em>We'll ship</em><span class="r">Clearer phrasing</span><span class="first">Fewer fillers, more direct.</span></span></div>
+        <div class="said">So I think we can go ahead.</div>
+        <div class="under"><span class="chip"><s>I think we can</s> → <em>we can</em><span class="r">Clearer phrasing</span></span></div>
+      </div></div>
+      <div class="bar"><button class="row-act">⋯</button><span class="sp">4 improvements</span><button class="btn">Done</button><button class="btn primary">Copy corrected</button></div>
+    </div>
+    <div class="pc"><b>Pros</b><ul><li>One scrolling feed, like a chat, so following the bottom is natural.</li><li>Each fix sits right under the sentence it belongs to.</li><li>A rule's explanation shows only the first time; after that, just its name.</li></ul><b>Cons</b><ul><li>Splitting speech into sentences live can be wrong or late.</li><li>The feed grows twice as fast as the transcript.</li><li>Hard to see "what do I keep getting wrong" at a glance.</li></ul></div>
+  </div>
+
+  <!-- D -->
+  <div class="frame">
+    <div class="frame-head"><span>D · One panel, Transcript | Improvements toggle</span><span class="count">Buttons: 2</span></div>
+    <div class="ws">
+      <header>Live Workspace <span class="priv">🔒 Private</span></header>
+      <p class="state">Listening · speak naturally</p>
+      <div class="tabs" role="tablist"><span role="tab" aria-pressed="false">Transcript</span><span role="tab" aria-pressed="true">Improvements · 4</span></div>
+      <div class="glist" style="height:330px;margin-top:8px">
+        <div class="group"><div class="ghead"><span class="pill">Grammar</span><b>Subject–verb agreement</b><span class="n">1</span></div><p class="grule">A plural subject takes a plural verb.</p><div class="gi"><s>the tests is</s> → <em>the tests are</em></div></div>
+        <div class="group"><div class="ghead"><span class="pill">Filler</span><b>Filler words</b><span class="n">1</span></div><p class="grule">Drop "you know". A short pause works better.</p><div class="gi"><s>you know</s> → <em>(drop it)</em></div></div>
+        <div class="group"><div class="ghead"><span class="pill">Clarity</span><b>Clearer phrasing</b><span class="n">2</span></div><p class="grule">Fewer fillers and a more direct structure.</p><div class="gi"><s>so basically we want to kind of ship</s> → <em>we'll ship</em><br><s>I think we can go ahead</s> → <em>we can go ahead</em></div></div>
+      </div>
+      <div class="bar"><button class="row-act">⋯</button><span class="sp">4 improvements</span><button class="btn">Done</button><button class="btn primary">Copy corrected</button></div>
+    </div>
+    <div class="pc"><b>Pros</b><ul><li>Full height for whichever view you pick.</li><li>Simple: one thing on screen at a time.</li></ul><b>Cons</b><ul><li>Hides one half. While talking you won't switch views, so you'll miss either your words or the fixes.</li><li>An extra control to learn.</li></ul></div>
+  </div>
+</div>
+
+<table>
+  <tr><th>Variant</th><th>Places to look</th><th>Fix next to its words</th><th>Rule once</th><th>Plain transcript</th><th>Effort</th></tr>
+  <tr><td>A · Two panels, grouped</td><td>2</td><td>No</td><td>Yes</td><td>Yes</td><td>S</td></tr>
+  <tr><td><b>B · Inline + rule key</b> (recommended)</td><td>1</td><td>Yes</td><td>Yes</td><td>No (fixes are drawn on it; Copy corrected still gives clean text)</td><td>M</td></tr>
+  <tr><td>C · Fixes under each sentence</td><td>1</td><td>Nearby</td><td>First time only</td><td>Mostly</td><td>M</td></tr>
+  <tr><td>D · Toggle</td><td>1 at a time</td><td>No</td><td>Yes</td><td>Yes</td><td>S</td></tr>
+</table>
+</body>
+</html>

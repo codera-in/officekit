@@ -35,6 +35,15 @@ private struct CaptureBarCard: Decodable {
     /// False for JPEG, AVIF and HEIC originals, which have no pixel-exact re-encode.
     let losslessAvailable: Bool
     let pipelines: [CaptureBarPipeline]
+    /// The Privacy row: "off" or "mask". Optional so a card from an older build still decodes.
+    let privacy: String?
+    /// What the last mask covered, or nil.
+    let maskSummary: CaptureBarMaskSummary?
+    /// A Mask PII job is running.
+    let masking: Bool?
+
+    /// A Mask PII job is running and the card is still showing its progress.
+    var isMasking: Bool { masking == true && state == "compressing" }
 }
 
 private enum CaptureBarMetrics {
@@ -43,8 +52,9 @@ private enum CaptureBarMetrics {
     static let stackGap: CGFloat = 8
     static let previewSize = NSSize(width: 220, height: 138)
     static let olderSize = NSSize(width: 176, height: 110)
-    // 340 pt: the format and compression rows fit between the details and the Copy and Edit buttons (2026-12-05).
-    static let detailSize = NSSize(width: 300, height: 340)
+    // 368 pt: the format, compression and Privacy rows fit between the details and the Copy and Edit buttons
+    // (2026-12-05; Privacy row added by the approved Mask PII mock, 2026-12-10).
+    static let detailSize = NSSize(width: 300, height: 368)
     static let timerHeight: CGFloat = 3
     static let fadeDuration = 0.2
     static let growDuration = 0.15
@@ -229,6 +239,9 @@ private final class CaptureBarContentView: NSView {
     // Detail card (hovered)
     private let detail = NSView()
     private let detailImage = CaptureBarDragView()
+    /// "Masking personal details…" over the preview while the mask runs.
+    private let detailOverlay = NSView()
+    private let detailOverlayLabel = captureBarLabel(size: 12, weight: .semibold)
     private let nameLabel = captureBarLabel(size: 12, weight: .semibold, color: captureBarColor(0xf1f1f4))
     private let badgeLabel = captureBarLabel(size: 10, weight: .bold, color: captureBarColor(0xcfd2da))
     private let sizeLabel = captureBarLabel(color: captureBarColor(0xa3a3ad))
@@ -240,9 +253,12 @@ private final class CaptureBarContentView: NSView {
     private let editButton = captureBarButton("Edit", fill: 0x26262e, size: 12, color: 0xf1f1f4)
     private let formatControl = NSSegmentedControl(labels: ["PNG", "JPEG", "WebP", "AVIF", "HEIC"], trackingMode: .selectOne, target: nil, action: nil)
     private let compressionControl = NSSegmentedControl(labels: ["Lossless", "Balanced", "Smallest"], trackingMode: .selectOne, target: nil, action: nil)
+    private let privacyLabel = captureBarLabel("Privacy", color: captureBarColor(0x8c8c96))
+    private let privacyControl = NSSegmentedControl(labels: ["Off", "Mask PII"], trackingMode: .selectOne, target: nil, action: nil)
     private let restoreButton = captureBarButton("Restore original", fill: nil, size: 11, color: 0x7fb0ff)
     private let formatPick = CaptureBarSegmentPick(actions: ["convert:png", "convert:jpeg", "convert:webp", "convert:avif", "convert:heic"])
     private let compressionPick = CaptureBarSegmentPick(actions: ["compression:lossless", "compression:balanced", "compression:smallest"])
+    private let privacyPick = CaptureBarSegmentPick(actions: captureBarPrivacyActions)
     private let pickRestore = CaptureBarPick(cardId: "", action: "restore")
     /// The compression the person last chose; a new card starts with it. It is not stored on disk.
     private var compressionChoice = "balanced"
@@ -297,6 +313,14 @@ private final class CaptureBarContentView: NSView {
         detailImage.layer?.masksToBounds = true
         detailImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
         detail.addSubview(detailImage)
+        detailOverlay.wantsLayer = true
+        detailOverlay.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.7).cgColor
+        detailOverlay.layer?.cornerRadius = 8
+        detailOverlayLabel.stringValue = captureBarWorkingText(masking: true)
+        detailOverlayLabel.alignment = .center
+        detailOverlay.addSubview(detailOverlayLabel)
+        detailOverlay.isHidden = true
+        detail.addSubview(detailOverlay)
         detail.addSubview(nameLabel)
         detail.addSubview(closeButton)
         badgeLabel.alignment = .center
@@ -311,11 +335,17 @@ private final class CaptureBarContentView: NSView {
         detail.addSubview(editButton)
         detail.addSubview(formatControl)
         detail.addSubview(compressionControl)
+        detail.addSubview(privacyLabel)
+        detail.addSubview(privacyControl)
         detail.addSubview(restoreButton)
         formatControl.segmentStyle = .rounded
         compressionControl.segmentStyle = .rounded
+        privacyControl.segmentStyle = .rounded
         formatControl.controlSize = .small
         compressionControl.controlSize = .small
+        privacyControl.controlSize = .small
+        privacyControl.target = privacyPick
+        privacyControl.action = #selector(CaptureBarSegmentPick.chose(_:))
         formatControl.target = formatPick
         formatControl.action = #selector(CaptureBarSegmentPick.chose(_:))
         compressionControl.target = compressionPick
@@ -328,6 +358,7 @@ private final class CaptureBarContentView: NSView {
         // The rows say what they change, so a VoiceOver user hears a format and a compression, not two bare segments.
         formatControl.setAccessibilityLabel("Format")
         compressionControl.setAccessibilityLabel("Compression")
+        privacyControl.setAccessibilityLabel("Privacy")
         divider.wantsLayer = true
         divider.layer?.backgroundColor = captureBarColor(0xffffff, alpha: 0.1).cgColor
         detail.addSubview(divider)
@@ -351,10 +382,11 @@ private final class CaptureBarContentView: NSView {
         editButton.action = #selector(CaptureBarPick.runAction)
     }
 
-    /// One line on the card (approved 2026-12-05). The shortcuts still work; the right-click menu lists them all.
+    /// One line on the card (approved 2026-12-05; ⌘M added with Mask PII, 2026-12-10). The shortcuts still work; the
+    /// right-click menu lists them all.
     private func captureBarLegend() -> NSAttributedString {
         return NSAttributedString(
-            string: "⌘C copy · ⌘E edit · right-click for more",
+            string: captureBarLegendText,
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: captureBarColor(0xa3a3ad)]
         )
     }
@@ -422,12 +454,12 @@ private final class CaptureBarContentView: NSView {
         badgeLabel.stringValue = card.format.uppercased()
         sizeLabel.attributedStringValue = detailSizeText(card)
         applyControls(card)
-        // A failed or "Already optimal" card says why on the hover card too.
-        if let message = card.message, !message.isEmpty, card.state == "failed" || card.state == "optimal" {
-            dimsLabel.stringValue = card.dims.isEmpty ? message : message + " · " + card.dims
-        } else {
-            dimsLabel.stringValue = card.dims
-        }
+        let masking = card.isMasking
+        overlayLabel.stringValue = captureBarWorkingText(masking: masking)
+        detailOverlay.isHidden = !masking
+        // A failed or "Already optimal" card says why on the hover card too. A mask's detail is on the meta line.
+        let says = card.state == "failed" || card.state == "optimal" ? card.message : nil
+        dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: says)
         let imageLabel = "Screenshot " + card.name
         restingImage.setAccessibilityLabel(imageLabel)
         detailImage.setAccessibilityLabel(imageLabel)
@@ -466,8 +498,8 @@ private final class CaptureBarContentView: NSView {
         }
     }
 
-    /// Shows the card's current format and compression on the two rows. Busy cards lock both rows, and Lossless is
-    /// offered only for formats that can be re-encoded exactly.
+    /// Shows the card's current format, compression and Privacy on the three rows. Busy cards lock every row, and
+    /// Lossless is offered only for formats that can be re-encoded exactly.
     private func applyControls(_ card: CaptureBarCard) {
         let formats = ["png", "jpeg", "webp", "avif", "heic"]
         formatPick.cardId = card.id
@@ -480,9 +512,12 @@ private final class CaptureBarContentView: NSView {
         if !card.losslessAvailable && compressionChoice == "lossless" {
             compressionControl.selectedSegment = 1
         }
+        privacyPick.cardId = card.id
+        privacyControl.selectedSegment = captureBarPrivacySegmentIndex(privacy: card.privacy)
         let busy = card.state == "compressing"
         formatControl.isEnabled = !busy
         compressionControl.isEnabled = !busy
+        privacyControl.isEnabled = !busy
         restoreButton.isHidden = card.originalPath == nil
         restoreButton.isEnabled = !busy
     }
@@ -521,7 +556,13 @@ private final class CaptureBarContentView: NSView {
             return NSAttributedString(string: card.message ?? "", attributes: base)
         }
         let text = NSMutableAttributedString(string: card.sizeLabel, attributes: base)
-        if let saving = card.savingLabel {
+        if let summary = card.maskSummary {
+            // A masked card says what was covered instead of what was saved.
+            text.append(NSAttributedString(string: " " + summary.head, attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                .foregroundColor: summary.found ? captureBarColor(0x5fe39a) : NSColor.white,
+            ]))
+        } else if let saving = card.savingLabel {
             text.append(NSAttributedString(string: " " + saving, attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: .bold),
                 .foregroundColor: captureBarColor(0x5fe39a),
@@ -531,6 +572,29 @@ private final class CaptureBarContentView: NSView {
     }
 
     private func detailSizeText(_ card: CaptureBarCard) -> NSAttributedString {
+        let plain: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: captureBarColor(0xa3a3ad),
+        ]
+        if card.isMasking {
+            return NSAttributedString(string: captureBarScanningText, attributes: plain)
+        }
+        if let summary = card.maskSummary {
+            // "7 items masked · 1 face, 1 code · 171 KB" (the count in green; the size only when it fits), or
+            // "No personal details found" (mock §2).
+            let headFont = NSFont.systemFont(ofSize: captureBarDetailTextSize, weight: .semibold)
+            badgeLabel.sizeToFit()
+            let width = captureBarMetaLineWidth(badgeWidth: badgeLabel.frame.width + 8)
+            let tail = captureBarMaskMetaTail(summary: summary, sizeLabel: card.sizeLabel) { line in
+                (line as NSString).size(withAttributes: [.font: headFont]).width + captureBarLabelPadding <= width
+            }
+            let text = NSMutableAttributedString(string: summary.head, attributes: summary.found ? [
+                .font: headFont,
+                .foregroundColor: captureBarColor(0x5fe39a),
+            ] : plain)
+            text.append(NSAttributedString(string: tail, attributes: plain))
+            return text
+        }
         let text = NSMutableAttributedString(string: card.detailSize, attributes: [
             .font: NSFont.systemFont(ofSize: 11),
             .foregroundColor: captureBarColor(0xa3a3ad),
@@ -610,13 +674,21 @@ private final class CaptureBarContentView: NSView {
         )
     }
 
-    /// Fixed positions inside the 300 x 310 detail card (top-down offsets).
+    /// Fixed positions inside the 300 x 368 detail card (top-down offsets, as the approved Mask PII mock).
     private func layoutDetail() {
         let size = CaptureBarMetrics.detailSize
         func place(_ view: NSView, x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
             view.frame = NSRect(x: x, y: size.height - top - height, width: width, height: height)
         }
         place(detailImage, x: 10, top: 10, width: 280, height: 150)
+        place(detailOverlay, x: 10, top: 10, width: 280, height: 150)
+        detailOverlayLabel.sizeToFit()
+        detailOverlayLabel.frame = NSRect(
+            x: 0,
+            y: (150 - detailOverlayLabel.frame.height) / 2,
+            width: 280,
+            height: detailOverlayLabel.frame.height
+        )
         place(nameLabel, x: 10, top: 168, width: 252, height: 16)
         place(closeButton, x: 268, top: 164, width: 22, height: 22)
         badgeLabel.sizeToFit()
@@ -627,10 +699,13 @@ private final class CaptureBarContentView: NSView {
         place(restoreButton, x: 190, top: 202, width: 100, height: 18)
         place(formatControl, x: 10, top: 224, width: 280, height: 22)
         place(compressionControl, x: 10, top: 252, width: 280, height: 22)
-        place(copyButton, x: 10, top: 282, width: 136, height: 26)
-        place(editButton, x: 154, top: 282, width: 136, height: 26)
-        place(divider, x: 10, top: 318, width: 280, height: 1)
-        place(legendLabel, x: 10, top: 324, width: 280, height: 14)
+        // The Privacy row: its label takes the first 52 pt of the row, the two segments the rest.
+        place(privacyLabel, x: 16, top: 283, width: 46, height: 16)
+        place(privacyControl, x: 62, top: 280, width: 228, height: 22)
+        place(copyButton, x: 10, top: 310, width: 136, height: 26)
+        place(editButton, x: 154, top: 310, width: 136, height: 26)
+        place(divider, x: 10, top: 346, width: 280, height: 1)
+        place(legendLabel, x: 10, top: 352, width: 280, height: 14)
     }
 }
 
@@ -785,6 +860,7 @@ private final class CaptureBarPanel: NSPanel {
             case "1": action = "convert:jpeg"
             case "2": action = "convert:webp"
             case "3": action = "convert:avif"
+            case "m": action = captureBarPrivacyToggleAction(privacy: card.privacy)
             default: action = nil
             }
         }

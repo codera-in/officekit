@@ -717,10 +717,28 @@ test('a failed first state read at startup shows inline and never opens the erro
   expect(await page.evaluate(()=>window.calls.map(call=>call.command))).toEqual(['ergonomics_get_state']);
 });
 
+test('the status line counts active time: grey and paused while away, a natural break noted on return',async({page})=>{
+  // Copy from design/mocks/ergonomics-active-time.html (approved 2026-12-10). No buttons are added.
+  await mount(page);
+  const send = extra => page.evaluate(extra=>{const s=window.testState;s.settings.eyes.enabled=s.settings.breaks.enabled=s.settings.water.enabled=true;Object.assign(s,{away:false,naturalBreak:false,nextDue:[{kind:'break',seconds:2280},{kind:'eyes',seconds:720},{kind:'water',seconds:3120}]},extra);window.nativeEvent({payload:structuredClone(s)});},extra);
+  const text = page.locator('#ergonomics-now-text'), dot = page.locator('#ergonomics-now-dot');
+  await send({});
+  await expect(text).toHaveText('On · Rest your eyes in 12 min · Move & stretch in 38 min · Have some water in 52 min · active time only');
+  await expect(dot).toHaveClass(/\bon\b/);
+  await send({away:true});
+  await expect(text).toHaveText('Paused while you\'re away · Rest your eyes in 12 min · Move & stretch in 38 min · Have some water in 52 min');
+  await expect(dot).not.toHaveClass(/\bon\b/);
+  await expect(dot).not.toHaveClass(/\bpaused\b/);
+  await expect(page.locator('#ergonomics-pause')).toBeVisible();
+  await send({naturalBreak:true,nextDue:[{kind:'break',seconds:3000},{kind:'eyes',seconds:1200},{kind:'water',seconds:3120}]});
+  await expect(text).toHaveText('On · Break taken while you were away · Rest your eyes in 20 min · Move & stretch in 50 min · Have some water in 52 min · active time only');
+  await expect(dot).toHaveClass(/\bon\b/);
+});
+
 test('the status line names the next reminders; Pause offers 1 hour, until tomorrow and until turned back on',async({page})=>{
   await mount(page);
   await page.evaluate(()=>{const s=window.testState;s.settings.eyes.enabled=s.settings.breaks.enabled=s.settings.water.enabled=true;s.nextDue=[{kind:'break',seconds:2040},{kind:'eyes',seconds:700},{kind:'water',seconds:2460}];window.nativeEvent({payload:structuredClone(s)});});
-  await expect(page.locator('#ergonomics-now-text')).toHaveText('On · Eye rest in 12 min · Break in 34 min · Water in 41 min');
+  await expect(page.locator('#ergonomics-now-text')).toHaveText('On · Rest your eyes in 12 min · Move & stretch in 34 min · Have some water in 41 min · active time only');
   await expect(page.locator('#ergonomics-now-dot')).toHaveClass(/\bon\b/);
   const pause = page.locator('#ergonomics-pause');
   const menu = page.getByRole('menu',{name:'Pause reminders'});

@@ -643,11 +643,10 @@
 #screenshot-toolbar details > div button { color: var(--ok-text); text-align: left; white-space: nowrap; }
 #screenshot-toolbar details > div button:hover, #screenshot-toolbar details > div button[aria-pressed="true"] { background: var(--ok-accent-wash); color: var(--ok-accent); }
 .ok-screenshot-inline-text { background: var(--ok-surface); color: var(--ok-text); border: 2px solid var(--ok-focus); padding: 8px; }
-.dictation-history-retention { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto; align-items: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--ok-line); border-radius: var(--ok-radius-panel); background: var(--ok-bg); }
-.dictation-history-retention-copy { display: grid; gap: 3px; color: var(--ok-text); font-size: 13px; }
-.dictation-history-retention-copy span, .dictation-history-retention-note { color: var(--ok-muted); font-size: 11px; line-height: 1.45; }
+/* Settings › Dictation › Transcript history is a plain .ok-gs-card (heading, then rows); its card-level grid was
+   removed 2026-12-10 (it squeezed the heading into a column). Only the "Keep for" row's text styles remain. */
+.dictation-history-retention-note { color: var(--ok-muted); font-size: 11px; line-height: 1.45; margin: 0; }
 .dictation-history-days-label { color: var(--ok-muted); font-size: 12px; }
-.dictation-history-retention-note { grid-column: 1/-1; margin: 0; }
 .dictation-history-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 4px; }
 .dictation-history-list { display: grid; gap: 9px; margin-top: 10px; }
 .dictation-history-card { min-width: 0; padding: 13px 14px; border: 1px solid var(--ok-line); border-radius: var(--ok-radius-panel); background: var(--ok-surface); }
@@ -697,7 +696,7 @@
 .dictation-step-pieces { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .dictation-step-piece { padding: 0 6px; border: 1px dashed var(--ok-line); border-radius: 6px; color: var(--ok-text); font-size: 13px; }
 .dictation-history-flag { margin-left: 6px; padding: 1px 7px; border-radius: 99px; font-size: 10px; font-weight: 600; }
-@media(max-width:760px){.ok-action-dock :is(button,select),.officekit-result-actions button{min-height:44px}.dictation-history-retention{grid-template-columns:minmax(0,1fr) auto;gap:9px}.dictation-history-days-label{grid-column:1}.dictation-history-card-header{align-items:flex-start;flex-direction:column}.dictation-history-actions{width:100%}.dictation-history-actions button,.dictation-history-actions .dictation-history-icon-action{min-height:44px;width:44px}.dictation-history-actions .dictation-history-open{width:auto;flex:1}}
+@media(max-width:760px){.ok-action-dock :is(button,select),.officekit-result-actions button{min-height:44px}.dictation-history-card-header{align-items:flex-start;flex-direction:column}.dictation-history-actions{width:100%}.dictation-history-actions button,.dictation-history-actions .dictation-history-icon-action{min-height:44px;width:44px}.dictation-history-actions .dictation-history-open{width:auto;flex:1}}
 @media(max-width:760px){#tab-screenshot:not(.hidden){height:auto}}
 
 /* Ice Blue glass material — shared app chrome and tool surfaces. */
@@ -1526,3 +1525,44 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 .ok-app .ok-window-layout .menu li.ok-snap-row > .ok-snap-pill.is-conflict { border-color: var(--color-warning); }
 .ok-window-layout .ok-snap-hint { margin: 6px 4px 0; font-size: 12px; color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
 .ok-window-layout .ok-snap-hint.is-warn { color: var(--color-warning); }
+/* Windows in every app › Shortcuts: grouped grid, a screen diagram per layout, keys as separate keycaps (approved 2026-12-10). */
+.ok-wl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0 2px 4px; font-size: 12px; }
+.ok-wl-sub { color: color-mix(in oklab, var(--color-base-content) 60%, transparent); }
+.ok-app .ok-wl-head .ok-wl-reset { min-height: 0; min-width: 0; padding: 0; font-size: 12px; color: var(--color-primary); }
+.ok-wl-group { margin-top: 14px; }
+.ok-wl-group-title { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in oklab, var(--color-base-content) 60%, transparent); }
+.ok-wl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 8px; }
+.ok-wl-item {
+  display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 58px; padding: 10px 12px; border-radius: 10px;
+  background: color-mix(in oklab, var(--color-base-content) 5%, transparent); border: 1px solid transparent;
+}
+.ok-wl-item:hover { border-color: color-mix(in oklab, var(--color-base-content) 15%, transparent); }
+.ok-wl-diagram { flex: none; }
+.ok-wl-screen { fill: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100)); stroke: color-mix(in oklab, var(--color-base-content) 40%, transparent); stroke-width: 1.5; }
+.ok-wl-screen.is-active, .ok-wl-window { fill: var(--color-primary); }
+.ok-wl-stand { fill: none; stroke: color-mix(in oklab, var(--color-base-content) 40%, transparent); stroke-width: 1.5; }
+.ok-wl-arrow { fill: none; stroke: var(--color-base-content); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ok-wl-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 500; }
+.ok-wl-keys { flex: none; display: flex; align-items: center; gap: 4px; }
+.ok-app .ok-wl-record {
+  display: flex; align-items: center; gap: 4px; min-height: 0; min-width: 0; padding: 3px; border-radius: 8px;
+  border: 1px dashed transparent; background: none; color: inherit; cursor: pointer;
+}
+.ok-app .ok-wl-record:hover { border-color: var(--color-primary); }
+.ok-app .ok-wl-record.is-recording { border-style: solid; border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 25%, transparent); }
+.ok-app .ok-wl-record.is-error { border-style: solid; border-color: var(--color-error); }
+.ok-app .ok-wl-record.is-error .ok-wl-key { border-color: var(--color-error); color: var(--color-error); }
+.ok-app .ok-wl-record:disabled { cursor: not-allowed; opacity: 0.5; }
+.ok-wl-key {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 28px; padding: 0 7px; border-radius: 6px;
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; color: var(--color-base-content);
+  background: color-mix(in oklab, var(--color-base-content) 9%, var(--color-base-100));
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent); border-bottom-width: 2px;
+}
+.ok-wl-notset { padding: 5px 10px; border: 1px dashed color-mix(in oklab, var(--color-base-content) 35%, transparent); border-radius: 6px; font-size: 12px; color: color-mix(in oklab, var(--color-base-content) 60%, transparent); }
+.ok-wl-press { padding: 5px 6px; font-size: 12px; color: var(--color-primary); }
+.ok-app .ok-wl-clear {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-height: 0; min-width: 0; padding: 0;
+  border: 0; border-radius: 6px; background: none; font-size: 13px; color: color-mix(in oklab, var(--color-base-content) 60%, transparent); cursor: pointer;
+}
+.ok-app .ok-wl-clear:hover { background: color-mix(in oklab, var(--color-base-content) 10%, transparent); color: var(--color-base-content); }

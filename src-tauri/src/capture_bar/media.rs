@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::originals::CaptureError;
-use super::settings::{AutoAction, ConvertFormat};
+use super::settings::{AutoAction, ConvertFormat, PrivacySettings};
+
+/// The media job API's operation limit (`MAX_MEDIA_OPERATIONS` in the sidecar).
+pub const MAX_MEDIA_OPERATIONS: usize = 8;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 350 });
 const JOB_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 60_000 });
@@ -90,6 +93,62 @@ fn op(id: &str, options: Value) -> Value {
     json!({ "operationId": id, "options": options })
 }
 
+/// The card's Privacy row: `privacy:mask` is `Some(true)`, `privacy:off` is `Some(false)`.
+/// Privacy is a per-card flag, not a `MediaAction`.
+pub fn parse_privacy(action: &str) -> Option<bool> {
+    match action {
+        "privacy:mask" => Some(true),
+        "privacy:off" => Some(false),
+        _ => None,
+    }
+}
+
+/// The `image-pii-mask` operation for the saved Privacy settings.
+pub fn mask_operation(privacy: &PrivacySettings) -> Value {
+    op(
+        "image-pii-mask",
+        json!({
+            "style": privacy.mask_style,
+            "faces": privacy.mask_faces,
+            "barcodes": privacy.mask_barcodes,
+        }),
+    )
+}
+
+/// Puts the mask (when on) in front of a recipe's operations, so every job on a masked card
+/// masks first (MP-3). `None` when the job would exceed the operation limit.
+pub fn with_mask(mask: Option<Value>, ops: Vec<Value>) -> Option<Vec<Value>> {
+    let ops: Vec<Value> = mask.into_iter().chain(ops).collect();
+    (ops.len() <= MAX_MEDIA_OPERATIONS).then_some(ops)
+}
+
+/// What `image-pii-mask` reports on its artifact: counts and a flag, never values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaskCounts {
+    pub text: u64,
+    pub faces: u64,
+    pub codes: u64,
+    /// Apple Vision was unavailable, so faces and codes were not checked.
+    pub degraded: bool,
+}
+
+impl MaskCounts {
+    /// Reads the counts from a job item's `attributes`; anything missing or of the wrong type is
+    /// `None`, so the card never claims a count it was not given.
+    pub fn from_attributes(attributes: &Value) -> Option<Self> {
+        Some(Self {
+            text: attributes["maskedText"].as_u64()?,
+            faces: attributes["maskedFaces"].as_u64()?,
+            codes: attributes["maskedCodes"].as_u64()?,
+            degraded: attributes["degraded"].as_bool()?,
+        })
+    }
+
+    pub fn found(&self) -> bool {
+        self.text + self.faces + self.codes > 0
+    }
+}
+
 /// Formats Compression › Lossless can keep pixel-exact. JPEG, AVIF and HEIC have no lossless
 /// re-encode here, so the menu hides Lossless for them (owner, 2026-11-28: "WebP lossless,
 /// hide for JPEG").
@@ -166,6 +225,8 @@ pub struct Sidecar {
 pub struct JobOutput {
     pub bytes: Vec<u8>,
     pub output_name: String,
+    /// The job item's artifact attributes (`{}` when it has none).
+    pub attributes: Value,
 }
 
 /// Every sidecar request has a deadline, so a hung sidecar can never stall a job past
@@ -329,31 +390,42 @@ impl Sidecar {
         Ok(JobOutput {
             bytes,
             output_name: item["outputName"].as_str().unwrap_or_default().to_string(),
+            attributes: match &item["attributes"] {
+                Value::Object(map) => Value::Object(map.clone()),
+                _ => json!({}),
+            },
         })
     }
 }
 
+/// A loopback fake of the sidecar's job API, shared with the runtime tests (MP-3 records the
+/// operations of every job a card runs).
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) mod fake_sidecar {
+    use super::Sidecar;
+    use serde_json::Value;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
     /// One request the stub saw: method, path, and the two auth headers.
     #[derive(Debug, Clone)]
-    struct Seen {
-        method: String,
-        path: String,
-        bearer: Option<String>,
-        grant: Option<String>,
-        body: Value,
+    pub struct Seen {
+        pub method: String,
+        pub path: String,
+        pub bearer: Option<String>,
+        pub grant: Option<String>,
+        pub body: Value,
     }
 
-    type Route = dyn Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync;
+    pub type Route = dyn Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync;
+
+    pub fn json_body(value: Value) -> (u16, Vec<u8>) {
+        (200, value.to_string().into_bytes())
+    }
 
     /// A loopback HTTP stub answering each request from `route(method, path)`.
-    fn stub(route: Arc<Route>) -> (Sidecar, Arc<Mutex<Vec<Seen>>>) {
+    pub fn stub(route: Arc<Route>) -> (Sidecar, Arc<Mutex<Vec<Seen>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -410,9 +482,29 @@ mod tests {
         (sidecar, seen)
     }
 
-    fn json_body(value: Value) -> (u16, Vec<u8>) {
-        (200, value.to_string().into_bytes())
+    /// The operations of every media job the stub was asked to run, in order.
+    pub fn job_operations(seen: &Mutex<Vec<Seen>>) -> Vec<Vec<Value>> {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.method == "POST" && request.path == "/api/media-jobs")
+            .map(|request| {
+                request.body["items"][0]["operations"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect()
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::settings::MaskStyle;
+    use super::fake_sidecar::{json_body, stub, Route};
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::Arc;
 
     /// The selection → manifest → job → status → artifact sequence, with a chosen job state.
     fn job_route(state: &'static str, artifact: &'static [u8]) -> Arc<Route> {
@@ -759,6 +851,22 @@ mod tests {
         }
     }
 
+    /// ARCH-4: the operation limit is the sidecar's own, read from its Python source, so the
+    /// two cannot drift apart silently.
+    #[test]
+    fn the_operation_limit_matches_the_sidecar() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../officekit/engines/engine_media_models.py");
+        let source = std::fs::read_to_string(path).unwrap();
+        let limits: Vec<usize> = source
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("MAX_MEDIA_OPERATIONS"))
+            .filter_map(|rest| rest.trim().strip_prefix('='))
+            .map(|value| value.trim().parse().expect("a plain integer limit"))
+            .collect();
+        assert_eq!(limits, vec![MAX_MEDIA_OPERATIONS], "one definition, equal");
+    }
+
     /// The fixture the Python contract test validates against the media engine, so a renamed
     /// option fails in both suites instead of on a user's screenshot.
     #[test]
@@ -844,5 +952,176 @@ mod tests {
             json!({"targetBytes":1_000_000,"targetFormat":"webp"})
         );
         assert!(operations(&MediaAction::Convert("heic"), None).is_none());
+    }
+
+    fn privacy(style: MaskStyle, faces: bool, barcodes: bool) -> PrivacySettings {
+        PrivacySettings {
+            mask_style: style,
+            mask_faces: faces,
+            mask_barcodes: barcodes,
+            mask_new: false,
+        }
+    }
+
+    #[test]
+    fn the_mask_operation_carries_the_style_and_both_switches() {
+        assert_eq!(
+            mask_operation(&PrivacySettings::default()),
+            json!({"operationId":"image-pii-mask","options":{"style":"partial","faces":true,"barcodes":true}})
+        );
+        assert_eq!(
+            mask_operation(&privacy(MaskStyle::Blur, false, true)),
+            json!({"operationId":"image-pii-mask","options":{"style":"blur","faces":false,"barcodes":true}})
+        );
+        // The sidecar's style names, exactly as before (see STYLES in engine_pii_image_mask.py).
+        for (style, name) in [
+            (MaskStyle::Partial, "partial"),
+            (MaskStyle::Box, "box"),
+            (MaskStyle::Pixelate, "pixelate"),
+            (MaskStyle::Blur, "blur"),
+        ] {
+            assert_eq!(
+                mask_operation(&privacy(style, true, true))["options"]["style"],
+                json!(name)
+            );
+        }
+    }
+
+    #[test]
+    fn the_mask_always_runs_first_and_never_past_the_operation_limit() {
+        let mask = mask_operation(&PrivacySettings::default());
+        let optimize = op("image-optimize", json!({}));
+        assert_eq!(
+            with_mask(Some(mask.clone()), vec![optimize.clone()]),
+            Some(vec![mask.clone(), optimize.clone()])
+        );
+        assert_eq!(
+            with_mask(Some(mask.clone()), vec![]),
+            Some(vec![mask.clone()]),
+            "no recipe: the mask alone"
+        );
+        assert_eq!(
+            with_mask(None, vec![optimize.clone()]),
+            Some(vec![optimize.clone()]),
+            "off: the recipe unchanged"
+        );
+        let seven = vec![optimize.clone(); MAX_MEDIA_OPERATIONS - 1];
+        assert_eq!(
+            with_mask(Some(mask.clone()), seven).map(|ops| ops.len()),
+            Some(MAX_MEDIA_OPERATIONS)
+        );
+        let eight = vec![optimize.clone(); MAX_MEDIA_OPERATIONS];
+        assert_eq!(with_mask(Some(mask), eight.clone()), None, "9 is refused");
+        assert_eq!(with_mask(None, eight).map(|ops| ops.len()), Some(8));
+        assert_eq!(
+            with_mask(None, vec![optimize; MAX_MEDIA_OPERATIONS + 1]),
+            None
+        );
+    }
+
+    #[test]
+    fn only_the_two_privacy_actions_parse_as_privacy_and_neither_is_a_media_action() {
+        assert_eq!(parse_privacy("privacy:mask"), Some(true));
+        assert_eq!(parse_privacy("privacy:off"), Some(false));
+        for other in [
+            "privacy:",
+            "privacy:on",
+            "privacy:mask;rm",
+            "mask",
+            "compression:balanced",
+        ] {
+            assert_eq!(parse_privacy(other), None, "{other}");
+        }
+        assert!(parse_action("privacy:mask").is_none());
+        assert!(parse_action("privacy:off").is_none());
+    }
+
+    #[test]
+    fn mask_counts_come_only_from_well_formed_attributes() {
+        assert_eq!(
+            MaskCounts::from_attributes(
+                &json!({"maskedText":7,"maskedFaces":1,"maskedCodes":1,"degraded":false})
+            ),
+            Some(MaskCounts {
+                text: 7,
+                faces: 1,
+                codes: 1,
+                degraded: false
+            })
+        );
+        let none = MaskCounts::from_attributes(
+            &json!({"maskedText":0,"maskedFaces":0,"maskedCodes":0,"degraded":true,"no_op":true}),
+        )
+        .unwrap();
+        assert!(!none.found() && none.degraded);
+        for bad in [
+            json!({}),
+            json!(null),
+            json!({"maskedText":"7","maskedFaces":0,"maskedCodes":0,"degraded":false}),
+            json!({"maskedText":-1,"maskedFaces":0,"maskedCodes":0,"degraded":false}),
+            json!({"maskedText":1.5,"maskedFaces":0,"maskedCodes":0,"degraded":false}),
+            json!({"maskedText":1,"maskedFaces":0,"maskedCodes":0}),
+            json!({"maskedText":1,"maskedFaces":0,"maskedCodes":0,"degraded":"no"}),
+        ] {
+            assert_eq!(MaskCounts::from_attributes(&bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_ready_job_reports_the_artifact_attributes() {
+        let (sidecar, _) = stub(Arc::new(|method, path| match (method, path) {
+            ("GET", "/api/media-jobs/job-1") => json_body(json!({
+                "state": "ready",
+                "items": [{ "artifactId": "art-1", "outputName": "Shot.png",
+                            "attributes": { "maskedText": 2, "maskedFaces": 0, "maskedCodes": 1, "degraded": false } }],
+            })),
+            _ => job_route("ready", b"\x89PNG\r\n\x1a\nmasked")(method, path),
+        }));
+        let (dir, file) = screenshot();
+        let output = sidecar.run(&file, vec![]).unwrap();
+        assert_eq!(output.attributes["maskedText"], 2);
+        assert_eq!(output.attributes["maskedCodes"], 1);
+        // An item without attributes reads as an empty object, never a failure.
+        let (plain, _) = stub(job_route("ready", b"RIFF0000WEBPdata"));
+        assert_eq!(plain.run(&file, vec![]).unwrap().attributes, json!({}));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The mask-prefixed jobs in the shared fixture, which the media contract test also reads.
+    #[test]
+    fn masked_operations_match_the_shared_contract_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/capture-bar-operations.json");
+        let fixture: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let dims = (
+            fixture["dims"][0].as_u64().unwrap() as u32,
+            fixture["dims"][1].as_u64().unwrap() as u32,
+        );
+        let masked = &fixture["masked"];
+        let settings: PrivacySettings =
+            serde_json::from_value(masked["privacy"].clone()).expect("fixture privacy parses");
+        let entries = masked["actions"].as_array().unwrap();
+        assert!(entries.len() >= 8);
+        for entry in entries {
+            let recipe = match entry["action"].as_str() {
+                Some(input) => operations(
+                    &parse_action(input).unwrap_or_else(|| panic!("{input} parses")),
+                    Some(dims),
+                )
+                .unwrap(),
+                None => vec![],
+            };
+            let ops = with_mask(Some(mask_operation(&settings)), recipe).unwrap();
+            assert_eq!(
+                Value::Array(ops),
+                entry["operations"],
+                "{}",
+                entry["action"]
+            );
+            assert_eq!(
+                entry["operations"][0]["operationId"], "image-pii-mask",
+                "the mask runs first"
+            );
+        }
     }
 }
