@@ -27,7 +27,8 @@
   const state = { current: null, badges: {}, features: {}, stopReveal: null };
   const doc = () => global.document;
   const byId = id => doc().getElementById(id);
-  const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  // The same escaping as every settings row (officekit-settings-row.js).
+  const escapeText = value => global.OfficeKitSettingsRow.escape(value);
 
   function readLast() {
     try { const value = global.localStorage.getItem(LAST_KEY); return IDS.includes(value) ? value : null; } catch (_) { return null; }

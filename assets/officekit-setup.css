@@ -31,7 +31,20 @@
 .ok-gs-card h2, .ok-gs-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
 .ok-gs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ok-gs-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ok-muted, #5b6878); margin-top: 4px; }
-.ok-gs-row { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 9px 12px; background: rgba(128, 144, 160, .14); }
+/* Settings row: one component on every screen (built by officekit-settings-row.js; 2026-12-10).
+   Anatomy: .ok-setup-copy (title and note) grows from a 12rem basis and may shrink (min-width: 0); every other
+   child is a control that keeps its natural width and never wraps its label. When the copy's basis and the
+   controls do not fit side by side, the controls wrap below the copy, left-aligned, instead of being squeezed.
+   It follows the row's own width, so no breakpoint is needed (a container query on the card would make it the
+   containing block of fixed pop-ups inside it). .hidden must win over the row's display: Tailwind's utility sits
+   in a cascade layer, which an unlayered rule beats. */
+.ok-gs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-radius: 12px; padding: 9px 12px; background: rgba(128, 144, 160, .14); }
+.ok-gs-row.hidden { display: none; }
+.ok-gs-row > .ok-setup-copy { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.ok-gs-row > .ok-gs-tool { flex: 1 1 12rem; }
+.ok-gs-row > :not(.ok-setup-copy, .ok-gs-tool) { flex: none; max-width: 100%; }
+.ok-gs-tool > :not(.ok-setup-copy) { flex: none; }
+.ok-gs-row :is(button, .btn, select, .ok-segmented, .ok-setup-chip, .ok-setup-key, .ok-gs-link, .ok-setup-link) { white-space: nowrap; }
 .ok-gs-card .ok-setup-chip.warn { background: rgba(154, 106, 0, .14); color: #9a6a00; }
 .ok-setup-strip { display: grid; gap: 6px; border-radius: 12px; padding: 8px 12px; font-size: 12px; background: rgba(47, 111, 168, .14); }
 /* Readable chips, keys and small text in both themes (the dark values sit on dark cards). */

@@ -9,7 +9,9 @@
 
   const invoke = () => global.__TAURI__?.core?.invoke;
   const setup = () => global.officekitSetup;
-  const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  // Rows, sub-headings and escaping come from the one settings-row component (officekit-settings-row.js).
+  const ui = () => global.OfficeKitSettingsRow;
+  const escapeText = value => ui().escape(value);
 
   const state = { desktops: null, finder: null, crashRestart: null, crashRestartError: '', saved: null, desktop: null, model: null, shortcut: 'disabled', message: '', timer: null, modelMessage: '', modelError: false, modelTimer: null, resumeShortcut: false };
 
@@ -45,16 +47,21 @@
     const summary = setup().modelSummary(state.model);
     const failed = state.model?.state === 'failed';
     const title = current.size ? `${current.label} · ${current.size}` : current.label;
-    const options = models.map(model => `<option value="${model.id}"${model.id === current.id ? ' selected' : ''}>${escapeText(model.size ? `${model.label} · ${model.size}` : model.label)}</option>`).join('');
+    const select = ui().select({
+      options: models.map(model => [model.id, model.size ? `${model.label} · ${model.size}` : model.label]),
+      value: current.id,
+      attrs: { 'data-gs-model': true, 'aria-label': 'Speech model', disabled: Boolean(summary.busy) },
+    });
     const chip = summary.ready ? '<span class="ok-setup-chip ok">Downloaded</span>'
       : summary.busy ? `<span class="ok-setup-chip warn">Downloading${summary.fraction === null ? '…' : ` ${summary.fraction}%`}</span>`
         : `<span class="ok-setup-chip warn">${failed ? 'Download failed' : 'Not downloaded'}</span>`;
-    const download = !summary.ready && !summary.busy ? '<button type="button" class="btn btn-sm ok-row-action" data-gs-download>Download</button>' : '';
+    const download = !summary.ready && !summary.busy ? ui().actionButton({ text: 'Download', attrs: { 'data-gs-download': true } }) : '';
     const bar = summary.busy ? `<div class="ok-setup-bar" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${summary.fraction ?? 0}"><b style="width:${summary.fraction ?? 0}%"></b></div>` : '';
     const line = state.modelMessage || (summary.busy ? `${summary.text} It keeps going if you leave this page.` : (failed ? state.model.message : ''));
-    return `<div class="ok-gs-row ok-gs-model"><span class="ok-setup-copy"><strong>${escapeText(title)}</strong><small>${escapeText(current.note)}</small></span>
-      <select class="select select-sm" data-gs-model aria-label="Speech model"${summary.busy ? ' disabled' : ''}>${options}</select>
-      ${chip}${download}</div>${line ? `<p class="ok-setup-status ${failed || state.modelError ? 'warn' : ''}" role="status" aria-live="polite" data-gs-model-status>${escapeText(line)}</p>` : ''}${bar}`;
+    const row = ui().row({ className: 'ok-gs-model', copy: ui().copy({ label: title, note: current.note }), controls: `
+      ${select}
+      ${chip}${download}` });
+    return `${row}${line ? `<p class="ok-setup-status ${failed || state.modelError ? 'warn' : ''}" role="status" aria-live="polite" data-gs-model-status>${escapeText(line)}</p>` : ''}${bar}`;
   }
 
   // The settings come over the wire in camelCase (windowsEnabled, openAtLogin); anything else is refused by the native side.
@@ -65,7 +72,10 @@
     const blocked = (needs && setup().accessAction(needs) !== null) || failed;
     const warning = blocked && !failed ? `Needs ${setup().PERMISSIONS.find(permission => permission.id === needs).label} · allow it in Permissions` : note;
     const link = configure ? `<a href="#" class="ok-gs-link" data-gs-configure="${id}" aria-label="Configure ${escapeText(label)}">Configure</a>` : '';
-    return `<div class="ok-gs-row"><label class="ok-gs-tool"><span class="ok-setup-copy"><strong>${escapeText(label)}</strong><small class="${blocked ? 'warn' : ''}">${escapeText(warning)}</small></span>${key ? `<span class="ok-setup-key">${escapeText(key)}</span>` : ''}<input class="toggle" type="checkbox" data-gs-tool="${id}" aria-label="${escapeText(label)}"${checked ? ' checked' : ''}${blocked && !checked ? ' disabled' : ''}></label>${link}</div>`;
+    return ui().switchRow({
+      label, note: warning, noteClass: blocked ? 'warn' : '', key,
+      input: { 'data-gs-tool': id }, checked: Boolean(checked), disabled: Boolean(blocked && !checked), after: link,
+    });
   }
 
   // Switches and shortcut keys come from the same read as setup (setup().readTools), so every place shows the
@@ -93,14 +103,18 @@
     const tools = state.tools;
     const waiting = tools?.pending ? 'Turns on when the speech model is ready' : 'Hold a key to dictate anywhere';
     const shortcut = tools?.settings ? toolRow('dictation', 'Speech to text shortcut', waiting, tools.keys.dictation, tools.on.dictation, 'microphone', false) : NOT_IN_BROWSER;
-    return `${shortcut}<div class="ok-gs-sub">Speech model</div>${modelRow()}`;
+    return `${shortcut}${ui().subHeading('Speech model')}${modelRow()}`;
   }
 
   // Appearance is the same preference as the ? menu's Appearance: light, dark or follow macOS.
   function appearanceRow() {
     const current = global.document.documentElement.dataset.themePreference || 'system';
-    const option = (value, label) => `<button type="button" class="ok-segment" data-gs-theme="${value}" aria-pressed="${current === value}">${label}</button>`;
-    return `<div class="ok-gs-row" data-gs-row="theme"><span class="ok-setup-copy"><strong id="gs-theme-label">Theme</strong><small>Also in the ? menu</small></span><div class="ok-segmented" role="group" aria-labelledby="gs-theme-label">${option('light', 'Light')}${option('dark', 'Dark')}${option('system', 'Follow macOS')}</div></div>`;
+    const option = (value, text) => ({ text, attrs: { 'data-gs-theme': value, 'aria-pressed': String(current === value) } });
+    return ui().row({
+      rowAttrs: { 'data-gs-row': 'theme' },
+      copy: ui().copy({ label: 'Theme', labelId: 'gs-theme-label', note: 'Also in the ? menu' }),
+      controls: ui().segmented({ labelledBy: 'gs-theme-label', buttons: [option('light', 'Light'), option('dark', 'Dark'), option('system', 'Follow macOS')] }),
+    });
   }
 
   function generalRows() {
@@ -109,8 +123,8 @@
       toolRow('login', 'Open at login', 'So shortcuts and the menu-bar items are always ready', '', tools.on.login, null, false),
       ...(state.crashRestart === null ? [] : [toolRow('crash_restart', 'Restart after a crash', state.crashRestartError || 'If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.', '', state.crashRestart, null, false, Boolean(state.crashRestartError))]),
     ].join('') : NOT_IN_BROWSER;
-    const finder = state.finder === null ? '' : `<div class="ok-gs-sub">Finder</div>${toolRow('finder', 'Open in OfficeKit', 'Adds it to Finder\'s right-click menu, under Quick Actions and Services', '', state.finder, null, false)}`;
-    return `<div class="ok-gs-sub">Startup</div>${startup}<div class="ok-gs-sub">Appearance</div>${appearanceRow()}${finder}`;
+    const finder = state.finder === null ? '' : `${ui().subHeading('Finder')}${toolRow('finder', 'Open in OfficeKit', 'Adds it to Finder\'s right-click menu, under Quick Actions and Services', '', state.finder, null, false)}`;
+    return `${ui().subHeading('Startup')}${startup}${ui().subHeading('Appearance')}${appearanceRow()}${finder}`;
   }
 
   // Window layouts are configured in the Window layout card below, in this category; the launcher in Settings › Launcher.
@@ -132,10 +146,14 @@
     const reportsDenied = permission.id === 'microphone' || permission.id === 'calendar';
     const label = reportsDenied && status === 'denied' ? 'Denied in System Settings'
       : reportsDenied && status === 'undetermined' ? 'Not asked yet' : STATUS_TEXT[status];
-    const button = action === 'allow' ? `<button type="button" class="btn btn-sm ok-row-action" data-gs-allow="${permission.id}">Allow</button>`
-      : action === 'settings' ? `<button type="button" class="btn btn-sm ok-row-action" data-gs-allow="${permission.id}">Open System Settings</button>` : '';
+    const buttonText = { allow: 'Allow', settings: 'Open System Settings' }[action];
     const optional = permission.optional ? ' · optional' : '';
-    return `<div class="ok-gs-row" data-gs-permission="${permission.id}"><span class="ok-setup-copy"><strong>${permission.label}</strong><small class="${action ? 'warn' : ''}">${escapeText(permission.features.join(', ') + optional)}</small></span><span class="ok-setup-chip ${chipClass}">${label}</span>${button}</div>`;
+    return ui().actionRow({
+      rowAttrs: { 'data-gs-permission': permission.id },
+      label: permission.label, note: permission.features.join(', ') + optional, noteClass: action ? 'warn' : '',
+      before: `<span class="ok-setup-chip ${chipClass}">${escapeText(label)}</span>`,
+      button: buttonText ? { text: buttonText, attrs: { 'data-gs-allow': permission.id } } : null,
+    });
   }
 
   function permissionRows() {
@@ -172,12 +190,16 @@
     const chip = done
       ? `<span class="ok-setup-chip ok">Setup done${saved?.setupCompletedAt ? ` · ${escapeText(dateText(saved.setupCompletedAt))}` : ''}</span>`
       : '<span class="ok-setup-chip warn">Setup not done</span>';
-    const notice = done ? `<div class="ok-gs-row" data-gs-row="setup"><span class="ok-setup-copy"><strong>First-run setup</strong><small>Done${saved?.setupCompletedAt ? ` · ${escapeText(dateText(saved.setupCompletedAt))}` : ''}. Your choices are kept if you run it again.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup again</a></div>`
+    const notice = done ? ui().row({
+      rowAttrs: { 'data-gs-row': 'setup' },
+      copy: ui().copy({ label: 'First-run setup', note: `Done${saved?.setupCompletedAt ? ` · ${dateText(saved.setupCompletedAt)}` : ''}. Your choices are kept if you run it again.` }),
+      controls: '<a href="#" class="ok-setup-link" data-gs-setup>Run setup again</a>',
+    })
       : `<div class="ok-access-banner" data-gs-row="setup"><span class="ok-setup-copy"><strong>This Mac is not set up yet</strong><small>The launcher, clipboard, window layouts and speech model are off until you run setup.</small></span><a href="#" class="ok-setup-link" data-gs-setup>Run setup</a></div>`;
     const status = `<p class="ok-setup-status" role="status" aria-live="polite">${escapeText(state.message)}</p>`;
     fill(PANES.general, `<div class="ok-gs-head"><h2 id="general-settings-heading">General</h2>${chip}</div>
       ${generalRows()}
-      <div class="ok-gs-sub">Setup</div>${notice}${status}`);
+      ${ui().subHeading('Setup')}${notice}${status}`);
     fill(PANES.permissions, `<div class="ok-gs-head"><h2 id="permissions-settings-heading">Permissions</h2></div>
       <p class="ok-setup-fine">Read from macOS each time you open Settings.</p>
       ${permissionRows()}

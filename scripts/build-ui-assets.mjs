@@ -84,7 +84,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-pdf-editor.js'), path.join(stage, 'officekit-pdf-editor.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-pdf-editor.css'), path.join(stage, 'officekit-pdf-editor.css')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-tour.js'), path.join(stage, 'officekit-tour.js')),
-      ...['officekit-setup.js', 'officekit-setup.css', 'officekit-settings.js', 'officekit-settings-index.js', 'officekit-settings-search.js', 'officekit-general-settings.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
+      ...['officekit-settings-row.js', 'officekit-setup.js', 'officekit-setup.css', 'officekit-settings.js', 'officekit-settings-index.js', 'officekit-settings-search.js', 'officekit-general-settings.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       copyFile(path.join(resolvedRoot, 'assets', 'quick-controls.js'), path.join(stage, 'quick-controls.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-agents.js'), path.join(stage, 'officekit-agents.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-clipboard.js'), path.join(stage, 'officekit-clipboard.js')),

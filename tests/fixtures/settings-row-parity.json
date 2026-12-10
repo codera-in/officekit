@@ -1,0 +1,1051 @@
+{
+  "general": {
+    "all allowed, set up, model ready, dark": {
+      "general-settings": "<div class=\"ok-gs-head\"><h2 id=\"general-settings-heading\">General</h2><span class=\"ok-setup-chip ok\">Setup done · 23 Oct 2026</span></div>\n      <div class=\"ok-gs-sub\">Startup</div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Open at login</strong><small class=\"\">So shortcuts and the menu-bar items are always ready</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"login\" aria-label=\"Open at login\"></label></div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Restart after a crash</strong><small class=\"\">If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"crash_restart\" aria-label=\"Restart after a crash\"></label></div><div class=\"ok-gs-sub\">Appearance</div><div class=\"ok-gs-row\" data-gs-row=\"theme\"><span class=\"ok-setup-copy\"><strong id=\"gs-theme-label\">Theme</strong><small>Also in the ? menu</small></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"gs-theme-label\"><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"light\" aria-pressed=\"false\">Light</button><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"dark\" aria-pressed=\"true\">Dark</button><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"system\" aria-pressed=\"false\">Follow macOS</button></div></div><div class=\"ok-gs-sub\">Finder</div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Open in OfficeKit</strong><small class=\"\">Adds it to Finder&#39;s right-click menu, under Quick Actions and Services</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"finder\" aria-label=\"Open in OfficeKit\" checked></label></div>\n      <div class=\"ok-gs-sub\">Setup</div><div class=\"ok-gs-row\" data-gs-row=\"setup\"><span class=\"ok-setup-copy\"><strong>First-run setup</strong><small>Done · 23 Oct 2026. Your choices are kept if you run it again.</small></span><a href=\"#\" class=\"ok-setup-link\" data-gs-setup>Run setup again</a></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "permissions-settings": "<div class=\"ok-gs-head\"><h2 id=\"permissions-settings-heading\">Permissions</h2></div>\n      <p class=\"ok-setup-fine\">Read from macOS each time you open Settings.</p>\n      <div class=\"ok-gs-row\" data-gs-permission=\"microphone\"><span class=\"ok-setup-copy\"><strong>Microphone</strong><small class=\"\">Speech to text, Speech Coach</small></span><span class=\"ok-setup-chip ok\">Allowed</span></div><div class=\"ok-gs-row\" data-gs-permission=\"accessibility\"><span class=\"ok-setup-copy\"><strong>Accessibility</strong><small class=\"\">Launcher, Clipboard history, Window layouts</small></span><span class=\"ok-setup-chip ok\">Allowed</span></div><div class=\"ok-gs-row\" data-gs-permission=\"screen\"><span class=\"ok-setup-copy\"><strong>Screen Recording</strong><small class=\"\">Screenshots</small></span><span class=\"ok-setup-chip ok\">Allowed</span></div><div class=\"ok-gs-row\" data-gs-permission=\"calendar\"><span class=\"ok-setup-copy\"><strong>Calendar</strong><small class=\"\">Meeting notes · optional</small></span><span class=\"ok-setup-chip ok\">Allowed</span></div>\n      <p class=\"ok-setup-fine\">Allow shows the macOS prompt when macOS still asks. After a refusal macOS never asks again, so the button opens System Settings instead. Files and folders, Finder (Trash) control and AirPods motion are asked the first time you use them and are not listed.</p>",
+      "launcher-general-settings": "<div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Use OfficeKit from any app</strong><small class=\"\">Turns on the launcher, clipboard history and snippets</small></span><span class=\"ok-setup-key\">⌥Space · ⌥V</span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"desktop\" aria-label=\"Use OfficeKit from any app\" checked></label></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "dictation-settings": "<div class=\"ok-gs-head\"><h2 id=\"dictation-settings-heading\">Dictation</h2></div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Speech to text shortcut</strong><small class=\"\">Hold a key to dictate anywhere</small></span><span class=\"ok-setup-key\">Left Option</span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"dictation\" aria-label=\"Speech to text shortcut\" checked></label></div><div class=\"ok-gs-sub\">Speech model</div><div class=\"ok-gs-row ok-gs-model\"><span class=\"ok-setup-copy\"><strong>Parakeet v3 · 460 MB</strong><small>Recommended · 25 European languages</small></span>\n      <select class=\"select select-sm\" data-gs-model aria-label=\"Speech model\"><option value=\"parakeet_v3\" selected>Parakeet v3 · 460 MB</option><option value=\"parakeet_v2\">Parakeet v2</option><option value=\"whisper_small\">Whisper &lt;Small&gt; &amp; &quot;fast&quot; · 488 MB</option></select>\n      <span class=\"ok-setup-chip ok\">Downloaded</span></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "windows-settings": "<div class=\"ok-gs-head\"><h2 id=\"windows-settings-heading\">Windows &amp; desktops</h2></div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Window layouts</strong><small class=\"\">Halves, corners, maximize · shortcuts are in the Window layout menu</small></span><span class=\"ok-setup-key\">⌃⌥</span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"windows\" aria-label=\"Window layouts\" checked></label><a href=\"#\" class=\"ok-gs-link\" data-gs-configure=\"windows\" aria-label=\"Configure Window layouts\">Configure</a></div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Desktops in the menu bar</strong><small class=\"\">Name your desktops and go to any of them, including full-screen apps</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"desktops\" aria-label=\"Desktops in the menu bar\" checked></label></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>"
+    },
+    "not set up, access denied, model missing, light": {
+      "general-settings": "<div class=\"ok-gs-head\"><h2 id=\"general-settings-heading\">General</h2><span class=\"ok-setup-chip warn\">Setup not done</span></div>\n      <div class=\"ok-gs-sub\">Startup</div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Open at login</strong><small class=\"\">So shortcuts and the menu-bar items are always ready</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"login\" aria-label=\"Open at login\" checked></label></div><div class=\"ok-gs-sub\">Appearance</div><div class=\"ok-gs-row\" data-gs-row=\"theme\"><span class=\"ok-setup-copy\"><strong id=\"gs-theme-label\">Theme</strong><small>Also in the ? menu</small></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"gs-theme-label\"><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"light\" aria-pressed=\"true\">Light</button><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"dark\" aria-pressed=\"false\">Dark</button><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"system\" aria-pressed=\"false\">Follow macOS</button></div></div>\n      <div class=\"ok-gs-sub\">Setup</div><div class=\"ok-access-banner\" data-gs-row=\"setup\"><span class=\"ok-setup-copy\"><strong>This Mac is not set up yet</strong><small>The launcher, clipboard, window layouts and speech model are off until you run setup.</small></span><a href=\"#\" class=\"ok-setup-link\" data-gs-setup>Run setup</a></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "permissions-settings": "<div class=\"ok-gs-head\"><h2 id=\"permissions-settings-heading\">Permissions</h2></div>\n      <p class=\"ok-setup-fine\">Read from macOS each time you open Settings.</p>\n      <div class=\"ok-gs-row\" data-gs-permission=\"microphone\"><span class=\"ok-setup-copy\"><strong>Microphone</strong><small class=\"warn\">Speech to text, Speech Coach</small></span><span class=\"ok-setup-chip warn\">Denied in System Settings</span><button type=\"button\" class=\"btn btn-sm ok-row-action\" data-gs-allow=\"microphone\">Open System Settings</button></div><div class=\"ok-gs-row\" data-gs-permission=\"accessibility\"><span class=\"ok-setup-copy\"><strong>Accessibility</strong><small class=\"warn\">Launcher, Clipboard history, Window layouts</small></span><span class=\"ok-setup-chip warn\">Not allowed</span><button type=\"button\" class=\"btn btn-sm ok-row-action\" data-gs-allow=\"accessibility\">Allow</button></div><div class=\"ok-gs-row\" data-gs-permission=\"screen\"><span class=\"ok-setup-copy\"><strong>Screen Recording</strong><small class=\"warn\">Screenshots</small></span><span class=\"ok-setup-chip warn\">Not allowed</span><button type=\"button\" class=\"btn btn-sm ok-row-action\" data-gs-allow=\"screen\">Open System Settings</button></div><div class=\"ok-gs-row\" data-gs-permission=\"calendar\"><span class=\"ok-setup-copy\"><strong>Calendar</strong><small class=\"warn\">Meeting notes · optional</small></span><span class=\"ok-setup-chip warn\">Not asked yet</span><button type=\"button\" class=\"btn btn-sm ok-row-action\" data-gs-allow=\"calendar\">Allow</button></div>\n      <p class=\"ok-setup-fine\">Allow shows the macOS prompt when macOS still asks. After a refusal macOS never asks again, so the button opens System Settings instead. Files and folders, Finder (Trash) control and AirPods motion are asked the first time you use them and are not listed.</p>",
+      "launcher-general-settings": "<div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Use OfficeKit from any app</strong><small class=\"warn\">Needs Accessibility · allow it in Permissions</small></span><span class=\"ok-setup-key\">⌥V</span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"desktop\" aria-label=\"Use OfficeKit from any app\" disabled></label></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "dictation-settings": "<div class=\"ok-gs-head\"><h2 id=\"dictation-settings-heading\">Dictation</h2></div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Speech to text shortcut</strong><small class=\"warn\">Needs Microphone · allow it in Permissions</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"dictation\" aria-label=\"Speech to text shortcut\" disabled></label></div><div class=\"ok-gs-sub\">Speech model</div><div class=\"ok-gs-row ok-gs-model\"><span class=\"ok-setup-copy\"><strong>Whisper &lt;Small&gt; &amp; &quot;fast&quot; · 488 MB</strong><small>Multilingual &amp; &lt;quoted&gt;</small></span>\n      <select class=\"select select-sm\" data-gs-model aria-label=\"Speech model\"><option value=\"parakeet_v3\">Parakeet v3 · 460 MB</option><option value=\"parakeet_v2\">Parakeet v2</option><option value=\"whisper_small\" selected>Whisper &lt;Small&gt; &amp; &quot;fast&quot; · 488 MB</option></select>\n      <span class=\"ok-setup-chip warn\">Download failed</span><button type=\"button\" class=\"btn btn-sm ok-row-action\" data-gs-download>Download</button></div><p class=\"ok-setup-status warn\" role=\"status\" aria-live=\"polite\" data-gs-model-status>Disk &lt;full&gt; &amp; &quot;busy&quot;</p><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "windows-settings": "<div class=\"ok-gs-head\"><h2 id=\"windows-settings-heading\">Windows &amp; desktops</h2></div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Window layouts</strong><small class=\"warn\">Needs Accessibility · allow it in Permissions</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"windows\" aria-label=\"Window layouts\" disabled></label><a href=\"#\" class=\"ok-gs-link\" data-gs-configure=\"windows\" aria-label=\"Configure Window layouts\">Configure</a></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>"
+    },
+    "browser, downloading, system theme": {
+      "general-settings": "<div class=\"ok-gs-head\"><h2 id=\"general-settings-heading\">General</h2><span class=\"ok-setup-chip warn\">Setup not done</span></div>\n      <div class=\"ok-gs-sub\">Startup</div><p class=\"ok-setup-fine\">Available in the OfficeKit desktop app.</p><div class=\"ok-gs-sub\">Appearance</div><div class=\"ok-gs-row\" data-gs-row=\"theme\"><span class=\"ok-setup-copy\"><strong id=\"gs-theme-label\">Theme</strong><small>Also in the ? menu</small></span><div class=\"ok-segmented\" role=\"group\" aria-labelledby=\"gs-theme-label\"><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"light\" aria-pressed=\"false\">Light</button><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"dark\" aria-pressed=\"false\">Dark</button><button type=\"button\" class=\"ok-segment\" data-gs-theme=\"system\" aria-pressed=\"true\">Follow macOS</button></div></div><div class=\"ok-gs-sub\">Finder</div><div class=\"ok-gs-row\"><label class=\"ok-gs-tool\"><span class=\"ok-setup-copy\"><strong>Open in OfficeKit</strong><small class=\"\">Adds it to Finder&#39;s right-click menu, under Quick Actions and Services</small></span><input class=\"toggle\" type=\"checkbox\" data-gs-tool=\"finder\" aria-label=\"Open in OfficeKit\"></label></div>\n      <div class=\"ok-gs-sub\">Setup</div><div class=\"ok-access-banner\" data-gs-row=\"setup\"><span class=\"ok-setup-copy\"><strong>This Mac is not set up yet</strong><small>The launcher, clipboard, window layouts and speech model are off until you run setup.</small></span><a href=\"#\" class=\"ok-setup-link\" data-gs-setup>Run setup</a></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "permissions-settings": "<div class=\"ok-gs-head\"><h2 id=\"permissions-settings-heading\">Permissions</h2></div>\n      <p class=\"ok-setup-fine\">Read from macOS each time you open Settings.</p>\n      <div class=\"ok-gs-row\" data-gs-permission=\"microphone\"><span class=\"ok-setup-copy\"><strong>Microphone</strong><small class=\"\">Speech to text, Speech Coach</small></span><span class=\"ok-setup-chip \">Not checked</span></div><div class=\"ok-gs-row\" data-gs-permission=\"accessibility\"><span class=\"ok-setup-copy\"><strong>Accessibility</strong><small class=\"\">Launcher, Clipboard history, Window layouts</small></span><span class=\"ok-setup-chip \">Not checked</span></div><div class=\"ok-gs-row\" data-gs-permission=\"screen\"><span class=\"ok-setup-copy\"><strong>Screen Recording</strong><small class=\"\">Screenshots</small></span><span class=\"ok-setup-chip \">Not checked</span></div><div class=\"ok-gs-row\" data-gs-permission=\"calendar\"><span class=\"ok-setup-copy\"><strong>Calendar</strong><small class=\"\">Meeting notes · optional</small></span><span class=\"ok-setup-chip \">Not checked</span></div>\n      <p class=\"ok-setup-fine\">Allow shows the macOS prompt when macOS still asks. After a refusal macOS never asks again, so the button opens System Settings instead. Files and folders, Finder (Trash) control and AirPods motion are asked the first time you use them and are not listed.</p>",
+      "launcher-general-settings": "<p class=\"ok-setup-fine\">Available in the OfficeKit desktop app.</p><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "dictation-settings": "<div class=\"ok-gs-head\"><h2 id=\"dictation-settings-heading\">Dictation</h2></div><p class=\"ok-setup-fine\">Available in the OfficeKit desktop app.</p><div class=\"ok-gs-sub\">Speech model</div><div class=\"ok-gs-row ok-gs-model\"><span class=\"ok-setup-copy\"><strong>Parakeet v2</strong><small>English only</small></span>\n      <select class=\"select select-sm\" data-gs-model aria-label=\"Speech model\" disabled><option value=\"parakeet_v3\">Parakeet v3 · 460 MB</option><option value=\"parakeet_v2\" selected>Parakeet v2</option><option value=\"whisper_small\">Whisper &lt;Small&gt; &amp; &quot;fast&quot; · 488 MB</option></select>\n      <span class=\"ok-setup-chip warn\">Downloading 42%</span></div><p class=\"ok-setup-status \" role=\"status\" aria-live=\"polite\" data-gs-model-status>Downloading the speech model. It keeps going if you leave this page.</p><div class=\"ok-setup-bar\" role=\"progressbar\" aria-label=\"Speech model download\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"42\"><b style=\"width:42%\"></b></div><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>",
+      "windows-settings": "<div class=\"ok-gs-head\"><h2 id=\"windows-settings-heading\">Windows &amp; desktops</h2></div><p class=\"ok-setup-fine\">Available in the OfficeKit desktop app.</p><p class=\"ok-setup-status\" role=\"status\" aria-live=\"polite\"></p>"
+    }
+  },
+  "storage": {
+    "defaults": [
+      {
+        "tag": "h3",
+        "className": "ok-gs-sub",
+        "children": [
+          {
+            "text": "Automatic checks"
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-auto-check-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-auto-check",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Check storage automatically"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "A quiet, low-priority scan. Only when the Mac is idle and on power. Nothing is removed."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "input",
+            "className": "toggle toggle-primary toggle-sm shrink-0",
+            "type": "checkbox",
+            "checked": true,
+            "attributes": {
+              "id": "storage-auto-check"
+            }
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-frequency-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-frequency",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "How often"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "How often",
+            "value": "7",
+            "attributes": {
+              "id": "storage-frequency"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "1",
+                "children": [
+                  {
+                    "text": "Daily"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "7",
+                "children": [
+                  {
+                    "text": "Weekly"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "30",
+                "children": [
+                  {
+                    "text": "Monthly"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-free-percent-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-free-percent",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Notify me when free space is"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "Or under 20 GB, whichever comes first"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Notify me when free space is",
+            "value": "10",
+            "attributes": {
+              "id": "storage-free-percent"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "5",
+                "children": [
+                  {
+                    "text": "Under 5%"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "10",
+                "children": [
+                  {
+                    "text": "Under 10%"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "15",
+                "children": [
+                  {
+                    "text": "Under 15%"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "20",
+                "children": [
+                  {
+                    "text": "Under 20%"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-safe-gb-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-safe-gb",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "…or when this much can be freed safely"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Or when this much can be freed safely",
+            "value": "10",
+            "attributes": {
+              "id": "storage-safe-gb"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "5",
+                "children": [
+                  {
+                    "text": "Over 5 GB"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "10",
+                "children": [
+                  {
+                    "text": "Over 10 GB"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "20",
+                "children": [
+                  {
+                    "text": "Over 20 GB"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "50",
+                "children": [
+                  {
+                    "text": "Over 50 GB"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "h3",
+        "className": "ok-gs-sub",
+        "children": [
+          {
+            "text": "What to look at"
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-scope-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-scope",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Scope"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Scope",
+            "value": "system",
+            "attributes": {
+              "id": "storage-scope"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "system",
+                "children": [
+                  {
+                    "text": "Entire computer · local disks"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "home",
+                "children": [
+                  {
+                    "text": "My home folder"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-older-than-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-older-than",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Old downloads"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "Listed as “Your files”, never pre-selected"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Old downloads",
+            "value": "90",
+            "attributes": {
+              "id": "storage-older-than"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "30",
+                "children": [
+                  {
+                    "text": "Not opened in 30 days"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "60",
+                "children": [
+                  {
+                    "text": "Not opened in 60 days"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "90",
+                "children": [
+                  {
+                    "text": "Not opened in 90 days"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "180",
+                "children": [
+                  {
+                    "text": "Not opened in 6 months"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "365",
+                "children": [
+                  {
+                    "text": "Not opened in a year"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-skip-row"
+        },
+        "children": [
+          {
+            "tag": "div",
+            "className": "ok-setup-copy",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Folders to skip"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "None"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "button",
+            "className": "link ok-text-link",
+            "type": "button",
+            "attributes": {
+              "id": "storage-skip-edit"
+            },
+            "dataset": {
+              "inlineAction": "true"
+            },
+            "children": [
+              {
+                "text": "Edit"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "p",
+        "className": "ok-setup-fine",
+        "attributes": {
+          "id": "storage-settings-status",
+          "role": "status",
+          "aria-live": "polite"
+        }
+      }
+    ],
+    "auto off, two skip folders, editing": [
+      {
+        "tag": "h3",
+        "className": "ok-gs-sub",
+        "children": [
+          {
+            "text": "Automatic checks"
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-auto-check-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-auto-check",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Check storage automatically"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "A quiet, low-priority scan. Only when the Mac is idle and on power. Nothing is removed."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "input",
+            "className": "toggle toggle-primary toggle-sm shrink-0",
+            "type": "checkbox",
+            "attributes": {
+              "id": "storage-auto-check"
+            }
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-frequency-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-frequency",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "How often"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "How often",
+            "value": "30",
+            "disabled": true,
+            "attributes": {
+              "id": "storage-frequency"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "1",
+                "children": [
+                  {
+                    "text": "Daily"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "7",
+                "children": [
+                  {
+                    "text": "Weekly"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "30",
+                "children": [
+                  {
+                    "text": "Monthly"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-free-percent-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-free-percent",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Notify me when free space is"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "Or under 20 GB, whichever comes first"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Notify me when free space is",
+            "value": "5",
+            "disabled": true,
+            "attributes": {
+              "id": "storage-free-percent"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "5",
+                "children": [
+                  {
+                    "text": "Under 5%"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "10",
+                "children": [
+                  {
+                    "text": "Under 10%"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "15",
+                "children": [
+                  {
+                    "text": "Under 15%"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "20",
+                "children": [
+                  {
+                    "text": "Under 20%"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-safe-gb-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-safe-gb",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "…or when this much can be freed safely"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Or when this much can be freed safely",
+            "value": "50",
+            "disabled": true,
+            "attributes": {
+              "id": "storage-safe-gb"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "5",
+                "children": [
+                  {
+                    "text": "Over 5 GB"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "10",
+                "children": [
+                  {
+                    "text": "Over 10 GB"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "20",
+                "children": [
+                  {
+                    "text": "Over 20 GB"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "50",
+                "children": [
+                  {
+                    "text": "Over 50 GB"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "h3",
+        "className": "ok-gs-sub",
+        "children": [
+          {
+            "text": "What to look at"
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-scope-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-scope",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Scope"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Scope",
+            "value": "home",
+            "attributes": {
+              "id": "storage-scope"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "system",
+                "children": [
+                  {
+                    "text": "Entire computer · local disks"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "home",
+                "children": [
+                  {
+                    "text": "My home folder"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-older-than-row"
+        },
+        "children": [
+          {
+            "tag": "label",
+            "className": "ok-setup-copy",
+            "htmlFor": "storage-older-than",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Old downloads"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "Listed as “Your files”, never pre-selected"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "select",
+            "className": "select select-sm",
+            "title": "Old downloads",
+            "value": "365",
+            "attributes": {
+              "id": "storage-older-than"
+            },
+            "children": [
+              {
+                "tag": "option",
+                "value": "30",
+                "children": [
+                  {
+                    "text": "Not opened in 30 days"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "60",
+                "children": [
+                  {
+                    "text": "Not opened in 60 days"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "90",
+                "children": [
+                  {
+                    "text": "Not opened in 90 days"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "180",
+                "children": [
+                  {
+                    "text": "Not opened in 6 months"
+                  }
+                ]
+              },
+              {
+                "tag": "option",
+                "value": "365",
+                "children": [
+                  {
+                    "text": "Not opened in a year"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "className": "ok-gs-row",
+        "attributes": {
+          "id": "storage-skip-row"
+        },
+        "children": [
+          {
+            "tag": "div",
+            "className": "ok-setup-copy",
+            "children": [
+              {
+                "tag": "strong",
+                "children": [
+                  {
+                    "text": "Folders to skip"
+                  }
+                ]
+              },
+              {
+                "tag": "small",
+                "children": [
+                  {
+                    "text": "2 folders"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "button",
+            "className": "link ok-text-link",
+            "type": "button",
+            "attributes": {
+              "id": "storage-skip-edit"
+            },
+            "dataset": {
+              "inlineAction": "true"
+            },
+            "children": [
+              {
+                "text": "Done"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "ul",
+        "className": "ok-storage-skip-list",
+        "attributes": {
+          "id": "storage-skip-list"
+        },
+        "children": [
+          {
+            "tag": "li",
+            "children": [
+              {
+                "tag": "span",
+                "children": [
+                  {
+                    "text": "/Users/demo/VMs"
+                  }
+                ]
+              },
+              {
+                "tag": "button",
+                "className": "link ok-text-link",
+                "type": "button",
+                "dataset": {
+                  "inlineAction": "true"
+                },
+                "children": [
+                  {
+                    "text": "Remove"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "li",
+            "children": [
+              {
+                "tag": "span",
+                "children": [
+                  {
+                    "text": "/Users/demo/<odd> & \"name\""
+                  }
+                ]
+              },
+              {
+                "tag": "button",
+                "className": "link ok-text-link",
+                "type": "button",
+                "dataset": {
+                  "inlineAction": "true"
+                },
+                "children": [
+                  {
+                    "text": "Remove"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tag": "li",
+            "children": [
+              {
+                "tag": "button",
+                "className": "link ok-text-link",
+                "type": "button",
+                "attributes": {
+                  "id": "storage-skip-add"
+                },
+                "dataset": {
+                  "inlineAction": "true"
+                },
+                "children": [
+                  {
+                    "text": "Add folder…"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "p",
+        "className": "ok-setup-fine",
+        "attributes": {
+          "id": "storage-settings-status",
+          "role": "status",
+          "aria-live": "polite"
+        }
+      }
+    ]
+  }
+}
