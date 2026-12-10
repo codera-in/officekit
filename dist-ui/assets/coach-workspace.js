@@ -12,7 +12,6 @@
   let autoClearTimer = 0;
   let autoClearDeadline = 0;
   let snapshotEpoch = 0;
-  const fixRows = new Map();
 
   const node = (tag, className, text) => {
     const created = document.createElement(tag);
@@ -27,72 +26,214 @@
     unsupported: "This Mac can't run Apple Intelligence (it needs an Apple Silicon Mac on macOS 26 or later), so word-choice suggestions are off. Basic grammar checks are on."
   };
 
-  const renderTranscript = snapshot => {
-    const box = el('ws-box');
-    // Follow the newest words unless the person scrolled up to read.
-    const following = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-    box.replaceChildren();
-    if (following) queueMicrotask(() => { box.scrollTop = box.scrollHeight; });
-    if (!snapshot.parts.length) {
-      box.append(node('span', 'empty', 'Your words appear here as you speak. Improvements appear below.'));
-      return;
+  // Variant B (owner approved 2026-12-10, design/mocks/coach-workspace-variants.html): one panel. Each fix is drawn
+  // on the words it fixes, and a key under the pad names each rule once in plain words, with no fixed example.
+  // This supersedes the earlier choice to keep the pad a plain record; Copy corrected still gives clean text.
+  const RULE_COLOURS = 6;
+  const FOLLOW_SLACK_PX = 24;
+  const POPOVER_GAP_PX = 4;
+
+  const mergePlain = segments => segments.reduce((merged, segment) => {
+    const last = merged[merged.length - 1];
+    if (!segment.text) return merged;
+    if (!segment.fix && last && !last.fix) last.text += segment.text;
+    else merged.push({ text: segment.text, fix: segment.fix });
+    return merged;
+  }, []);
+
+  // The transcript as plain and fixed segments. The snapshot already marks each fix's words, using the same
+  // spans as Copy corrected; a mark whose text is no longer the fix's quote is ignored. A fix the snapshot did
+  // not mark claims the first free occurrence of its quote, in fix order; a quote that is gone is not drawn.
+  const layoutInlineFixes = (parts, fixes) => {
+    const byId = new Map(fixes.map(fix => [fix.id, fix]));
+    const placed = new Set();
+    let segments = mergePlain(parts.map(part => {
+      const fix = part.fixId == null ? null : byId.get(part.fixId);
+      if (!fix || placed.has(fix.id) || part.text !== fix.quote) return { text: part.text, fix: null };
+      placed.add(fix.id);
+      return { text: part.text, fix };
+    }));
+    for (const fix of fixes) {
+      if (placed.has(fix.id) || !fix.quote) continue;
+      const index = segments.findIndex(segment => !segment.fix && segment.text.includes(fix.quote));
+      if (index < 0) continue;
+      const { text } = segments[index];
+      const at = text.indexOf(fix.quote);
+      segments.splice(index, 1, ...[
+        { text: text.slice(0, at), fix: null },
+        { text: fix.quote, fix },
+        { text: text.slice(at + fix.quote.length), fix: null }
+      ].filter(segment => segment.text));
+      placed.add(fix.id);
     }
-    // Improvements owns the proposed rewrite and dismissal action. Keep this pad a
-    // readable, faithful record of what was spoken rather than repeating that advice.
-    for (const part of snapshot.parts) box.append(document.createTextNode(part.text));
+    return segments;
   };
 
-  const renderFixes = snapshot => {
-    const list = el('ws-list');
-    if (!snapshot.fixes.length) {
-      for (const row of fixRows.values()) row.remove();
-      fixRows.clear();
-      let row = list.firstElementChild;
-      if (!row || !row.classList.contains('empty-row')) {
-        row?.remove();
-        row = node('li', 'row empty-row');
-        list.append(row);
+  // One entry per rule, numbered in order of first appearance. A fix without a written rule groups by its
+  // category and hint, and the hint stands in for the rule text.
+  const ruleKey = fixes => {
+    const entries = [];
+    const byKey = new Map();
+    for (const fix of fixes) {
+      const key = fix.rule ? `rule:${fix.rule.id}` : `hint:${fix.category}|${fix.hint}`;
+      let entry = byKey.get(key);
+      if (!entry) {
+        entry = {
+          key,
+          number: entries.length + 1,
+          name: fix.rule ? fix.rule.title || fix.hint : fix.category,
+          text: fix.rule ? fix.rule.rule : fix.hint,
+          fixIds: []
+        };
+        entries.push(entry);
+        byKey.set(key, entry);
       }
-      row.replaceChildren(node('span', 'empty', snapshot.checksAvailable ? 'Nothing to fix yet.' : 'Not checked.'));
+      entry.fixIds.push(fix.id);
+    }
+    return entries;
+  };
+
+  // Follow the newest words unless the person scrolled up to read; then offer a jump back when more arrive.
+  const followAction = (following, grew) => ({ scroll: following, showJump: !following && grew });
+
+  const colourClass = number => `k${((number - 1) % RULE_COLOURS) + 1}`;
+  let following = true;
+  let padSignature = null;
+  let padLength = 0;
+  let seenFixIds = new Set();
+  let openFixId = null;
+  const fixNodes = new Map();
+  const entriesByFix = new Map();
+  const fixesById = new Map();
+
+  const setJump = show => { el('ws-jump').hidden = !show; };
+  const toBottom = () => {
+    const box = el('ws-box');
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const closePopover = returnFocus => {
+    const anchor = openFixId == null ? null : fixNodes.get(openFixId);
+    openFixId = null;
+    el('ws-pop').hidden = true;
+    if (anchor) {
+      anchor.setAttribute('aria-expanded', 'false');
+      if (returnFocus) anchor.focus();
+    }
+  };
+
+  const placePopover = () => {
+    const anchor = openFixId == null ? null : fixNodes.get(openFixId);
+    if (!anchor) { closePopover(false); return; }
+    const pop = el('ws-pop');
+    const pad = el('ws-pad').getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
+    const below = at.bottom - pad.top + POPOVER_GAP_PX;
+    const top = below + pop.offsetHeight > pad.height ? at.top - pad.top - pop.offsetHeight - POPOVER_GAP_PX : below;
+    const left = Math.min(Math.max(POPOVER_GAP_PX, at.left - pad.left), Math.max(POPOVER_GAP_PX, pad.width - pop.offsetWidth - POPOVER_GAP_PX));
+    pop.style.top = `${Math.max(0, top)}px`;
+    pop.style.left = `${left}px`;
+  };
+
+  const openPopover = fixId => {
+    const fix = fixesById.get(fixId);
+    const entry = entriesByFix.get(fixId);
+    if (!fix || !entry) return;
+    if (openFixId != null && openFixId !== fixId) closePopover(false);
+    openFixId = fixId;
+    const rule = el('ws-pop-rule');
+    rule.replaceChildren(node('b', '', entry.name), document.createTextNode(` · ${entry.text}`));
+    el('ws-pop-dismiss').setAttribute('aria-label', `Not a mistake: ${fix.quote}`);
+    el('ws-pop').hidden = false;
+    fixNodes.get(fixId).setAttribute('aria-expanded', 'true');
+    placePopover();
+    el('ws-pop-dismiss').focus();
+  };
+
+  const togglePopover = fixId => {
+    if (openFixId === fixId) closePopover(true);
+    else openPopover(fixId);
+  };
+
+  const inlineFix = (fix, entry) => {
+    const mark = node('span', `fx ${colourClass(entry.number)}`);
+    mark.setAttribute('role', 'button');
+    mark.tabIndex = 0;
+    mark.setAttribute('aria-haspopup', 'dialog');
+    mark.setAttribute('aria-controls', 'ws-pop');
+    mark.setAttribute('aria-expanded', String(openFixId === fix.id));
+    mark.setAttribute('aria-label', `Fix: ${fix.quote} → ${fix.suggestion} (${entry.name})`);
+    mark.dataset.fixId = String(fix.id);
+    mark.append(node('s', '', fix.quote), document.createTextNode(' '), node('em', '', fix.suggestion), node('sup', '', String(entry.number)));
+    mark.addEventListener('click', () => togglePopover(fix.id));
+    mark.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      togglePopover(fix.id);
+    });
+    return mark;
+  };
+
+  const renderKey = entries => {
+    const key = el('ws-key');
+    key.hidden = !entries.length;
+    key.replaceChildren(...entries.map(entry => {
+      const row = node('li', 'key-row');
+      const words = node('span');
+      words.append(node('b', '', `${entry.number} ${entry.name}`), document.createTextNode(` · ${entry.text}`));
+      row.append(node('span', `dot ${colourClass(entry.number)}`), words);
+      return row;
+    }));
+    // Many rules scroll inside the key; the newest stays in view.
+    key.scrollTop = key.scrollHeight;
+  };
+
+  const renderTranscript = snapshot => {
+    const box = el('ws-box');
+    const segments = layoutInlineFixes(snapshot.parts, snapshot.fixes);
+    const entries = ruleKey(snapshot.fixes);
+    entriesByFix.clear();
+    fixesById.clear();
+    for (const entry of entries) for (const id of entry.fixIds) entriesByFix.set(id, entry);
+    for (const fix of snapshot.fixes) fixesById.set(fix.id, fix);
+    const signature = JSON.stringify([
+      segments.map(segment => (segment.fix ? [segment.text, segment.fix.id, segment.fix.suggestion, entriesByFix.get(segment.fix.id).number, entriesByFix.get(segment.fix.id).name] : segment.text)),
+      entries.map(entry => [entry.number, entry.name, entry.text])
+    ]);
+    // Polling repeats the same snapshot; rebuilding it would drop focus and the open popover.
+    if (signature === padSignature) return;
+    padSignature = signature;
+    const length = segments.reduce((total, segment) => total + segment.text.length, 0);
+    const grew = length > padLength || snapshot.fixes.some(fix => !seenFixIds.has(fix.id));
+    padLength = length;
+    seenFixIds = new Set(snapshot.fixes.map(fix => fix.id));
+    const focusedFix = box.contains(document.activeElement) ? document.activeElement.dataset?.fixId : undefined;
+    fixNodes.clear();
+    box.replaceChildren();
+    renderKey(entries);
+    if (!segments.length) {
+      box.append(node('span', 'empty', 'Your words appear here as you speak. Improvements appear below.'));
+      closePopover(false);
+      following = true;
+      setJump(false);
       return;
     }
-    list.querySelector('.empty-row')?.remove();
-    const wanted = new Set(snapshot.fixes.map(fix => fix.id));
-    for (const [id, row] of fixRows) {
-      if (!wanted.has(id)) { row.remove(); fixRows.delete(id); }
+    for (const segment of segments) {
+      if (!segment.fix) { box.append(document.createTextNode(segment.text)); continue; }
+      const mark = inlineFix(segment.fix, entriesByFix.get(segment.fix.id));
+      fixNodes.set(segment.fix.id, mark);
+      box.append(mark);
     }
-    snapshot.fixes.forEach((fix, index) => {
-      let row = fixRows.get(fix.id);
-      const signature = JSON.stringify([fix.quote, fix.suggestion, fix.hint, fix.category, fix.rule]);
-      if (!row || row.dataset.signature !== signature) {
-        row?.remove();
-        row = node('li', 'row');
-        const text = node('span', 'fix');
-        text.append(node('s', '', fix.quote), document.createTextNode(' → '), node('em', '', fix.suggestion));
-        const why = node('span', 'why');
-        why.append(node('span', 'pill', fix.category), document.createTextNode(fix.hint));
-        const dismiss = node('a', 'dismiss', 'Not a mistake');
-        dismiss.href = '#';
-        dismiss.setAttribute('aria-label', `Not a mistake: ${fix.quote}`);
-        dismiss.addEventListener('click', event => { event.preventDefault(); void dismissFix(fix.id); });
-        row.append(text, why, dismiss);
-        // The rule behind the fix, so the speaker learns why and not only what to say instead.
-        if (fix.rule) {
-          const rule = node('p', 'rule');
-          rule.append(node('b', '', 'Rule: '), document.createTextNode(fix.rule.rule));
-          const example = node('span', 'ex');
-          example.append(node('i', '', fix.rule.wrong), document.createTextNode(' → '), node('u', '', fix.rule.right));
-          rule.append(example);
-          row.append(rule);
-        }
-        row.dataset.fixId = String(fix.id);
-        row.dataset.signature = signature;
-        fixRows.set(fix.id, row);
-      }
-      const atIndex = list.children[index];
-      if (atIndex !== row) list.insertBefore(row, atIndex || null);
-    });
+    if (focusedFix !== undefined) fixNodes.get(Number(focusedFix))?.focus({ preventScroll: true });
+    if (openFixId != null) placePopover();
+    // Nothing to scroll (a short or just-cleared pad): there is nothing to fall behind, so follow again.
+    if (box.scrollHeight - box.clientHeight < FOLLOW_SLACK_PX) following = true;
+    const action = followAction(following, grew);
+    if (action.scroll) toBottom();
+    if (action.showJump) setJump(true);
   };
+
+  window.OfficeKitCoachWorkspace = Object.freeze({ layoutInlineFixes, ruleKey, followAction });
 
   const render = snapshot => {
     const now = Date.now();
@@ -114,17 +255,15 @@
     pace.textContent = snapshot.paceWpm == null ? '' : `Pace ${snapshot.paceWpm} WPM`;
     el('ws-bars').classList.toggle('speaking', now - lastGrowth < SPEAKING_MS && snapshot.wordCount > 0);
     renderTranscript(snapshot);
-    renderFixes(snapshot);
-    // Never claim "0 mistakes" when nothing was checked.
-    el('ws-count').textContent = snapshot.checksAvailable ? String(snapshot.fixes.length) : '—';
     const copy = el('ws-copy');
     // The copied text is the corrected text; the label stays short.
     copy.textContent = 'Copy';
     copy.title = snapshot.checksAvailable ? 'Copy the corrected text' : 'Copy the text';
     copy.disabled = snapshot.wordCount === 0;
     if (!copyTimer) {
+      // Never claim "0 mistakes" when nothing was checked: no count unless checks ran and found something.
       const count = snapshot.fixes.length;
-      el('ws-summary').textContent = snapshot.checksAvailable && count ? `${count} ${count === 1 ? 'fix' : 'fixes'}` : '';
+      el('ws-summary').textContent = snapshot.checksAvailable && count ? `${count} ${count === 1 ? 'improvement' : 'improvements'}` : '';
     }
     syncAutoClear(snapshot);
   };
@@ -205,9 +344,31 @@
   el('ws-more').addEventListener('click', () => setMoreMenu(el('ws-menu').hidden));
   document.addEventListener('click', event => {
     if (!event.target.closest('#ws-more, #ws-menu')) setMoreMenu(false);
+    if (openFixId != null && !event.target.closest('#ws-pop, .fx')) closePopover(false);
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !el('ws-menu').hidden) setMoreMenu(false);
+    if (event.key !== 'Escape') return;
+    if (openFixId != null) closePopover(true);
+    else if (!el('ws-menu').hidden) setMoreMenu(false);
+  });
+
+  el('ws-box').addEventListener('scroll', () => {
+    const box = el('ws-box');
+    following = box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_SLACK_PX;
+    if (following) setJump(false);
+    if (openFixId != null) placePopover();
+  });
+  el('ws-jump').addEventListener('click', () => {
+    following = true;
+    setJump(false);
+    toBottom();
+  });
+  el('ws-pop-dismiss').addEventListener('click', event => {
+    event.preventDefault();
+    const fixId = openFixId;
+    closePopover(false);
+    el('ws-box').focus();
+    if (fixId != null) void dismissFix(fixId);
   });
 
   el('ws-auto-clear').addEventListener('change', event => {

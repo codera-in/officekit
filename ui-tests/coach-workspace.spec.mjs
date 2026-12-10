@@ -87,8 +87,10 @@ test('just opened: explains what will happen, nothing to fix, copy disabled, two
   await expect(page.getByRole('heading', { name: 'Live Workspace' })).toBeVisible();
   await expect(page.locator('#ws-state')).toHaveText('Listening · speak naturally');
   await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak. Improvements appear below.');
-  await expect(page.locator('#ws-count')).toHaveText('0');
-  await expect(page.locator('#ws-list')).toContainText('Nothing to fix yet.');
+  // One panel (variant B, approved 2026-12-10): no Improvements list, and no rule key before any fix.
+  await expect(page.locator('#ws-list')).toHaveCount(0);
+  await expect(page.locator('#ws-key')).toBeHidden();
+  await expect(page.locator('#ws-summary')).toHaveText('');
   await expect(countedButtons(page)).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Done' })).toBeEnabled();
@@ -97,28 +99,40 @@ test('just opened: explains what will happen, nothing to fix, copy disabled, two
   await expect(page.getByText('Stays on this Mac · cleared by Clear, selected timer or close')).toBeVisible();
 });
 
-test('each fix shows the rule behind it with an example, and a fix with no rule shows none', async ({ page }) => {
+test('each fix is drawn on its words with a numbered rule, and the key names each rule once without an example', async ({ page }) => {
   await openWorkspace(page, withRules);
-  const rows = page.locator('#ws-list .row');
-  await expect(rows).toHaveCount(3);
-  const subjectVerb = rows.nth(1);
-  await expect(subjectVerb.locator('.pill')).toHaveText('Grammar');
-  await expect(subjectVerb.locator('.rule')).toContainText('A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.');
-  await expect(subjectVerb.locator('.rule .ex i')).toHaveText('The prices is low.');
-  await expect(subjectVerb.locator('.rule .ex u')).toHaveText('The prices are low.');
-  await expect(rows.nth(0).locator('.rule')).toContainText('buy → bought');
-  await expect(rows.nth(2).locator('.rule')).toHaveCount(0);
-  await expect(rows.nth(2)).toContainText('A wording slip');
-  // Rules make each row taller, so the list must still show two whole fixes and the window must not scroll.
-  const layout = await page.evaluate(() => ({ list: document.getElementById('ws-list').clientHeight, doc: document.documentElement.scrollHeight, view: window.innerHeight, second: document.querySelectorAll('#ws-list .row')[1].getBoundingClientRect().bottom, listBottom: document.getElementById('ws-list').getBoundingClientRect().bottom }));
-  expect(layout.list).toBeGreaterThanOrEqual(250);
+  const fixes = page.locator('#ws-box .fx');
+  await expect(fixes).toHaveCount(3);
+  await expect(fixes.nth(1).locator('s')).toHaveText('prices is');
+  await expect(fixes.nth(1).locator('em')).toHaveText('prices are');
+  await expect(fixes.nth(1).locator('sup')).toHaveText('2');
+  await expect(fixes.nth(1)).toHaveAttribute('aria-label', 'Fix: prices is → prices are (Subject–verb agreement)');
+  await expect(fixes.nth(1).locator('s')).toHaveCSS('text-decoration-line', 'line-through');
+  const key = page.locator('#ws-key li');
+  await expect(key).toHaveCount(3);
+  await expect(key.nth(0).locator('b')).toHaveText('1 Irregular past tense');
+  await expect(key.nth(1)).toHaveText('2 Subject–verb agreement · A plural subject takes a plural verb (are, were, have). Only a singular subject takes is, was or has.');
+  await expect(key.nth(2)).toHaveText('3 Grammar · A wording slip');
+  // The fixed wrong → right example is gone everywhere.
+  await expect(page.getByText('The prices is low.')).toHaveCount(0);
+  await expect(page.getByText('We buyed fruit.')).toHaveCount(0);
+  // The pad, the key and the bar fit the window without the page scrolling.
+  const layout = await page.evaluate(() => ({ box: document.getElementById('ws-box').getBoundingClientRect().height, key: document.getElementById('ws-key').getBoundingClientRect().height, doc: document.documentElement.scrollHeight, view: window.innerHeight }));
+  expect(Math.round(layout.box)).toBe(330);
+  expect(layout.key).toBeLessThanOrEqual(64);
   expect(layout.doc).toBeLessThanOrEqual(layout.view);
-  expect(layout.second).toBeLessThanOrEqual(layout.listBottom + 1);
-  // Teaching the rule adds no control: the card keeps its Done and Copy buttons.
-  await expect(page.locator('body .btn:not([hidden])')).toHaveCount(2);
-  // Dismissing still works from a row that carries a rule.
-  await rows.nth(1).getByRole('link', { name: /Not a mistake/ }).click();
-  await expect(rows).toHaveCount(2);
+  await expect(countedButtons(page)).toHaveCount(2);
+});
+
+test('many rules: the key keeps its height, scrolls inside and shows the newest rule', async ({ page }) => {
+  const fixes = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, quote: `w${i}x`, suggestion: `w${i}`, hint: `Hint ${i}`, category: 'Grammar', patternId: 'grammar.harper', rule: null }));
+  const parts = fixes.flatMap(fix => [{ text: fix.quote, fixId: fix.id, suggestion: fix.suggestion }, { text: ' and ', fixId: null, suggestion: null }]);
+  await openWorkspace(page, { ...withFixes, wordCount: 16, parts, fixes });
+  const key = page.locator('#ws-key');
+  await expect(key.locator('li')).toHaveCount(8);
+  expect(await key.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBeLessThanOrEqual(64);
+  await expect.poll(() => key.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 2)).toBe(true);
+  await expect(page.locator('#ws-summary')).toHaveText('8 improvements');
 });
 
 test('Auto-clear remembers the selected delay and clears only after its timer fires', async ({ page }) => {
@@ -142,7 +156,7 @@ test('Auto-clear remembers the selected delay and clears only after its timer fi
   await expect.poll(() => page.evaluate(() => window.__longTimerAdds)).toBe(2);
   expect(await page.evaluate(() => window.__longTimerClears)).toBe(1);
   await page.evaluate(() => window.__fireLongTimer());
-  await expect(page.locator('#ws-count')).toHaveText('0');
+  await expect(page.locator('#ws-summary')).toHaveText('');
   await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak');
   await expect(page.locator('#ws-state')).toHaveText('Listening · speak naturally');
   const clearsAfterTimer = await page.evaluate(() => window.__calls.filter(call => call.command === 'coach_workspace_clear').length);
@@ -157,39 +171,60 @@ test('the header says the panel is private and drags the whole window, and Not a
   await expect(header.locator('.priv')).toHaveText(/Private/);
   await expect(header.locator('.priv')).toHaveAttribute('title', 'Private · hidden from screen sharing');
   await expect(header.locator('.grip')).toBeVisible();
+  await page.locator('#ws-box .fx').first().click();
   const dismiss = page.getByRole('link', { name: /Not a mistake: buyed/ });
   await expect(dismiss).toHaveCSS('text-decoration-line', 'none');
   await expect(dismiss).toHaveCSS('font-weight', '400');
   await expect(countedButtons(page)).toHaveCount(2);
 });
 
-test('each correction appears only in Improvements while the transcript stays a clean record', async ({ page }) => {
+test('each correction is drawn on the words it fixes, and the transcript text stays whole', async ({ page }) => {
   await openWorkspace(page, withFixes);
   for (const width of [1440, 420]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator('#ws-state')).toHaveText('Checking the last sentence…');
     await expect(page.locator('#ws-pace')).toHaveText('Pace 142 WPM');
-    await expect(page.locator('#ws-box')).toHaveText('We buyed fruit and the prices is low');
-    await expect(page.locator('#ws-box mark')).toHaveCount(0);
-    await expect(page.locator('#ws-box sup')).toHaveCount(0);
-    await expect(page.locator('#ws-count')).toHaveText('2');
-    await expect(page.locator('.row .fix').first()).toHaveText('buyed → bought');
-    await expect(page.locator('.row .pill').first()).toHaveText('Grammar');
-    await expect(page.locator('#ws-summary')).toHaveText('2 fixes');
+    await expect(page.locator('#ws-box')).toHaveText('We buyed bought1 fruit and the prices is prices are2 low');
+    await expect(page.locator('#ws-box .fx')).toHaveCount(2);
+    await expect(page.locator('#ws-box .fx s').first()).toHaveText('buyed');
+    await expect(page.locator('#ws-box .fx em').first()).toHaveText('bought');
+    await expect(page.locator('#ws-summary')).toHaveText('2 improvements');
     await expect(countedButtons(page)).toHaveCount(2);
-    await expect(page.getByRole('link', { name: /Not a mistake/ })).toHaveCount(2);
+    // Not a mistake lives in the fix's popover, not on the page.
+    await expect(page.getByRole('link', { name: /Not a mistake/ })).toBeHidden();
   }
 });
 
 test('Not a mistake removes the fix through the backend', async ({ page }) => {
   await openWorkspace(page, withFixes);
-  await page.evaluate(() => { window.__remainingDismiss = document.querySelector('[aria-label="Not a mistake: prices is"]'); });
+  await page.getByRole('button', { name: 'Fix: buyed → bought (Grammar)' }).click();
+  await expect(page.locator('#ws-pop')).toBeVisible();
+  await expect(page.locator('#ws-pop-rule')).toContainText('Irregular past tense');
   await page.getByRole('link', { name: 'Not a mistake: buyed' }).click();
-  await expect(page.locator('#ws-count')).toHaveText('1');
-  await expect(page.locator('.row')).toHaveCount(1);
-  expect(await page.evaluate(() => window.__remainingDismiss === document.querySelector('[aria-label="Not a mistake: prices is"]'))).toBe(true);
+  await expect(page.locator('#ws-pop')).toBeHidden();
+  await expect(page.locator('#ws-summary')).toHaveText('1 improvement');
+  await expect(page.locator('#ws-box .fx')).toHaveCount(1);
   const calls = await page.evaluate(() => window.__calls.filter(c => c.command === 'coach_workspace_dismiss'));
   expect(calls).toEqual([{ command: 'coach_workspace_dismiss', args: { fixId: 1 } }]);
+});
+
+test('an inline fix opens its popover from the keyboard, and Escape closes it and returns focus', async ({ page }) => {
+  await openWorkspace(page, withFixes);
+  const fix = page.getByRole('button', { name: 'Fix: prices is → prices are (Grammar)' });
+  await fix.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ws-pop')).toBeVisible();
+  await expect(fix).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('link', { name: 'Not a mistake: prices is' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ws-pop')).toBeHidden();
+  await expect(fix).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect(page.locator('#ws-pop')).toBeVisible();
+  // A popover over polling: the same snapshot again does not close it.
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#ws-pop')).toBeVisible();
+  await expect(countedButtons(page)).toHaveCount(2);
 });
 
 test('Copy corrected text puts the corrected text on the clipboard only on press', async ({ page }) => {
@@ -210,8 +245,9 @@ test('Done asks the backend to close and stop Listen In', async ({ page }) => {
 test('grammar checks unavailable never shows zero mistakes', async ({ page }) => {
   await openWorkspace(page, unavailable);
   await expect(page.locator('#ws-state')).toHaveText('Listening · pace and pitch only');
-  await expect(page.locator('#ws-count')).toHaveText('—');
-  await expect(page.locator('#ws-list')).toContainText('Not checked.');
+  // Never "0 improvements" when nothing was checked.
+  await expect(page.locator('#ws-summary')).toHaveText('');
+  await expect(page.locator('#ws-key')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toHaveAttribute('title', 'Copy the text');
   await expect(countedButtons(page)).toHaveCount(2);
@@ -228,7 +264,7 @@ for (const [status, text, link] of [
     if (text) await expect(page.locator('#ws-warning')).toContainText(text);
     else await expect(page.locator('#ws-warning')).toBeHidden();
     await expect(page.getByRole('link', { name: 'Turn on Apple Intelligence' })).toBeVisible({ visible: link });
-    await expect(page.locator('#ws-count')).toHaveText('2');
+    await expect(page.locator('#ws-summary')).toHaveText('2 improvements');
     await expect(countedButtons(page)).toHaveCount(2);
   });
 }
@@ -247,10 +283,21 @@ test('the pad has a fixed height, scrolls, and follows the newest words', async 
   await expect(box).toHaveCSS('overflow-y', 'auto');
   await expect(box).toContainText('word199');
   await expect.poll(() => box.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 24)).toBe(true);
-  expect(await box.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(130);
+  expect(await box.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(330);
   await box.evaluate(el => { el.scrollTop = 0; });
   await page.waitForTimeout(1200);
   expect(await box.evaluate(el => el.scrollTop)).toBe(0);
+  // New words while scrolled up: the pad stays put and offers "↓ New", which resumes following.
+  const jump = page.locator('#ws-jump');
+  await expect(jump).toBeHidden();
+  await page.evaluate(() => { window.__snapshot = { ...window.__snapshot, wordCount: 201, parts: [{ ...window.__snapshot.parts[0], text: window.__snapshot.parts[0].text + ' word200' }] }; });
+  await expect(jump).toBeVisible();
+  await expect(jump).toHaveText('↓ New');
+  expect(await box.evaluate(el => el.scrollTop)).toBe(0);
+  await expect(countedButtons(page)).toHaveCount(2);
+  await jump.click();
+  await expect.poll(() => box.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight < 24)).toBe(true);
+  await expect(jump).toBeHidden();
 });
 
 test('Clear now appears in the ⋯ menu with text, empties the pad and keeps the panel open', async ({ page }) => {
@@ -262,7 +309,7 @@ test('Clear now appears in the ⋯ menu with text, empties the pad and keeps the
   await expect(countedButtons(page)).toHaveCount(2);
   await clear.click();
   await expect(page.locator('#ws-box')).toContainText('Your words appear here as you speak');
-  await expect(page.locator('#ws-count')).toHaveText('0');
+  await expect(page.locator('#ws-summary')).toHaveText('');
   await expect(clear).toBeHidden();
   const calls = await page.evaluate(() => window.__calls.filter(c => c.command === 'coach_workspace_clear').length);
   expect(calls).toBe(1);
@@ -275,4 +322,14 @@ test('spoken text is shown as text, never as markup', async ({ page }) => {
   await expect(page.locator('#ws-box')).toContainText('<img src=x');
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
   await expect(page.locator('#ws-box img')).toHaveCount(0);
+});
+
+test('a hostile quote, suggestion or rule is drawn as text inline and in the key', async ({ page }) => {
+  const evil = '<img src=x onerror="window.__pwned=1">';
+  const hostile = { ...withFixes, parts: [{ text: 'Say ', fixId: null, suggestion: null }, { text: evil, fixId: 1, suggestion: evil }], fixes: [{ id: 1, quote: evil, suggestion: evil, hint: evil, category: 'Grammar', patternId: 'grammar.harper', rule: null }] };
+  await openWorkspace(page, hostile);
+  await expect(page.locator('#ws-box .fx s')).toHaveText(evil);
+  await expect(page.locator('#ws-key')).toContainText(evil);
+  await expect(page.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });

@@ -20,9 +20,15 @@
       <p class="pace" id="ws-pace" hidden></p>
     </div>
     <p class="warn" id="ws-warning" hidden><span id="ws-warning-text"></span> <a href="#" id="ws-apple-link" hidden>Turn on Apple Intelligence</a></p>
-    <div class="box" id="ws-box" aria-label="Live transcript" tabindex="0"></div>
-    <div class="sec"><span>Improvements</span><span id="ws-count">0</span></div>
-    <ul class="list" id="ws-list" aria-label="Improvements"></ul>
+    <div class="pad" id="ws-pad">
+      <div class="box" id="ws-box" aria-label="Live transcript" tabindex="0"></div>
+      <button type="button" class="row-act jump" id="ws-jump" aria-label="Show the newest words" hidden>&#8595; New</button>
+      <div class="pop" id="ws-pop" role="dialog" aria-label="Fix" hidden>
+        <p class="pop-rule" id="ws-pop-rule"></p>
+        <a href="#" class="dismiss" id="ws-pop-dismiss">Not a mistake</a>
+      </div>
+    </div>
+    <ul class="key" id="ws-key" aria-label="Rules" hidden></ul>
     <p class="note" id="ws-note">Stays on this Mac · cleared when you press Clear or close</p>
     <div class="bar">
       <div class="more-wrap">
