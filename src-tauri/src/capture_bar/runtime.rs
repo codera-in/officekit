@@ -79,7 +79,7 @@ struct CardInfo {
     /// The last transform chosen for the card (auto-compress, then each format, compression or
     /// menu choice). The Privacy row re-runs it from the original with or without the mask.
     recipe: Option<MediaAction>,
-    /// "7 items masked" and "1 face, 1 QR code", from the committed job's counts (P-001: only
+    /// "7 items masked" and "1 face, 1 code", from the committed job's counts (P-001: only
     /// on evidence).
     mask_summary: Option<MaskSummary>,
     /// The Privacy choice a running job is applying, so the row and the working text show it.
@@ -1076,9 +1076,10 @@ fn write_result(
     }))
 }
 
-/// The card's lines about a mask, as the mock shows them: `head` ("7 items masked", "No
-/// personal details found") on the meta line, in green when something was `found`, and
-/// `detail` ("1 face, 1 QR code", "Faces and codes not checked") after the dimensions.
+/// The card's words about a mask, all on its meta line: `head` ("7 items masked", "No
+/// personal details found"), in green when something was `found`, then `detail` ("1 face,
+/// 1 code", "No face or code check"). The dimensions line stays dimensions only: it is
+/// 176 pt wide and cut off the longer details (review round 1, UX-3).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 struct MaskSummary {
     head: String,
@@ -1093,12 +1094,20 @@ fn mask_summary(counts: &media::MaskCounts) -> MaskSummary {
     if counts.faces > 0 {
         extras.push(plural(counts.faces, "face", "faces"));
     }
+    // Barcodes as well as QR codes (Settings: "Also mask QR codes and barcodes").
     if counts.codes > 0 {
-        extras.push(plural(counts.codes, "QR code", "QR codes"));
+        extras.push(plural(counts.codes, "code", "codes"));
     }
     let mut details = Vec::new();
     let head = if !counts.found() {
-        "No personal details found".to_string()
+        // With the fallback only text was checked, and the shorter head leaves room for the
+        // note on the meta line.
+        if counts.degraded {
+            "No details found"
+        } else {
+            "No personal details found"
+        }
+        .to_string()
     } else if counts.text > 0 {
         if !extras.is_empty() {
             details.push(extras.join(", "));
@@ -1108,7 +1117,7 @@ fn mask_summary(counts: &media::MaskCounts) -> MaskSummary {
         format!("{} masked", extras.join(", "))
     };
     if counts.degraded {
-        details.push("Faces and codes not checked".to_string());
+        details.push("No face or code check".to_string());
     }
     MaskSummary {
         head,
@@ -2455,18 +2464,18 @@ mod tests {
     #[test]
     fn the_mask_summary_says_what_was_covered_and_what_was_not_checked() {
         for (counts, expected) in [
-            (counts(7, 1, 1, false), "7 items masked · 1 face, 1 QR code"),
+            (counts(7, 1, 1, false), "7 items masked · 1 face, 1 code"),
             (counts(1, 0, 0, false), "1 item masked"),
-            (counts(2, 0, 3, false), "2 items masked · 3 QR codes"),
+            (counts(2, 0, 3, false), "2 items masked · 3 codes"),
             (counts(0, 2, 0, false), "2 faces masked"),
             (counts(0, 0, 0, false), "No personal details found"),
             (
                 counts(3, 0, 0, true),
-                "3 items masked · Faces and codes not checked",
+                "3 items masked · No face or code check",
             ),
             (
                 counts(0, 0, 0, true),
-                "No personal details found · Faces and codes not checked",
+                "No details found · No face or code check",
             ),
         ] {
             assert_eq!(
@@ -2492,15 +2501,15 @@ mod tests {
             mask_summary(&counts(7, 1, 1, false)),
             MaskSummary {
                 head: "7 items masked".into(),
-                detail: Some("1 face, 1 QR code".into()),
+                detail: Some("1 face, 1 code".into()),
                 found: true,
             }
         );
         assert_eq!(
             mask_summary(&counts(0, 0, 0, true)),
             MaskSummary {
-                head: "No personal details found".into(),
-                detail: Some("Faces and codes not checked".into()),
+                head: "No details found".into(),
+                detail: Some("No face or code check".into()),
                 found: false,
             }
         );
@@ -2567,7 +2576,7 @@ mod tests {
         assert_eq!(view["privacy"], "mask");
         assert_eq!(
             view["maskSummary"],
-            json!({"head": "7 items masked", "detail": "1 face, 1 QR code", "found": true})
+            json!({"head": "7 items masked", "detail": "1 face, 1 code", "found": true})
         );
 
         // While a privacy job runs, the row shows the choice being applied.
@@ -2686,7 +2695,7 @@ mod tests {
         );
         assert_eq!(
             card.mask_summary.as_ref().map(joined_summary).as_deref(),
-            Some("7 items masked · 1 face, 1 QR code")
+            Some("7 items masked · 1 face, 1 code")
         );
         assert_eq!(std::fs::read(&card.current).unwrap(), one_pixel_png());
 
@@ -2698,6 +2707,7 @@ mod tests {
             "convert:webp",
             "convert:avif",
             "convert:png",
+            "convert:heic",
             "downscale:75",
             "downscale:50",
             "downscale:25",
@@ -2724,6 +2734,16 @@ mod tests {
             );
             assert!(card.privacy, "{action} keeps the row at Mask PII");
             assert!(card.mask_summary.is_some(), "{action}");
+            if action == "convert:heic" {
+                // QA-4: HEIC has its own path (mask to a temporary file, then `sips`).
+                assert_eq!(all.last().unwrap(), &vec![mask_op()], "the mask ran alone");
+                assert_eq!(extension_of(&card.current), "heic");
+                assert_eq!(
+                    image_dims(&card.current),
+                    Some((1, 1)),
+                    "the HEIC written decodes to the fake sidecar's masked pixels"
+                );
+            }
         }
         assert_eq!(
             jobs().last().unwrap(),
@@ -2775,6 +2795,105 @@ mod tests {
         assert_eq!(jobs().len(), before, "no job");
         assert!(!off.privacy);
         assert_eq!(std::fs::read(&off.current).unwrap(), b"ORIGINAL SCREENSHOT");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An image of `width` x `height` in `format` ("png", "heic"), made from the one-pixel PNG
+    /// with `sips`, so it decodes and differs in size from the fake sidecar's 1 x 1 output.
+    #[cfg(target_os = "macos")]
+    fn sized_image(width: u32, height: u32, format: &str) -> Vec<u8> {
+        let dir = std::env::temp_dir().join(format!("officekit-sized-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("one.png");
+        std::fs::write(&source, one_pixel_png()).unwrap();
+        let out = dir.join(format!("sized.{format}"));
+        let status = std::process::Command::new("/usr/bin/sips")
+            .args(["-z", &height.to_string(), &width.to_string()])
+            .args(["-s", "format", format])
+            .arg(&source)
+            .arg("--out")
+            .arg(&out)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "sips made the {format} fixture");
+        let bytes = std::fs::read(&out).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        bytes
+    }
+
+    /// QA-4 (MP-3): Convert to HEIC on a masked card converts the masked image, never the
+    /// original. The original is a real 2 x 3 PNG, so converting it instead would also succeed.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_masked_card_converted_to_heic_writes_the_masked_pixels_not_the_original() {
+        let (sidecar, seen) = fake_sidecar("ready", found(), Vec::new());
+        let privacy = settings::PrivacySettings::default();
+        let heic = CardRequest::Transform(media::parse_action("convert:heic").unwrap());
+        let (dir, card) = masked_card_fixture(&sized_image(2, 3, "png"));
+
+        // Unmasked, the HEIC is the original's 2 x 3 pixels: the sizes tell the two apart.
+        let (plain, result) = card_job(&sidecar, &privacy, &card, &heic);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(image_dims(&plain.current), Some((2, 3)));
+        assert!(
+            media::fake_sidecar::job_operations(&seen).is_empty(),
+            "sips alone"
+        );
+
+        let mut masked = card.clone();
+        masked.privacy = true;
+        let (next, result) = card_job(&sidecar, &privacy, &masked, &heic);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            media::fake_sidecar::job_operations(&seen),
+            vec![vec![mask_op()]],
+            "the mask ran, then sips converted its output"
+        );
+        assert_eq!(extension_of(&next.current), "heic");
+        assert_eq!(
+            image_dims(&next.current),
+            Some((1, 1)),
+            "the HEIC decodes to the masked pixels, not the 2 x 3 original"
+        );
+        assert!(next.privacy && next.mask_summary.is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// QA-4 (MP-2): masking a card whose original is HEIC. The mask's output is PNG (HEIC
+    /// reaches the sidecar as PNG), so the card points at a new Shot.png holding the masked
+    /// pixels, and the unmasked Shot.heic is retired from the folder; only the private backup
+    /// keeps the original.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn masking_a_heic_card_points_it_at_the_masked_png() {
+        let (sidecar, _seen) = fake_sidecar("ready", found(), Vec::new());
+        let privacy = settings::PrivacySettings::default();
+        let original = sized_image(2, 3, "heic");
+        let (dir, backup, mut card) = commit_fixture("Shot.heic", "Shot.heic", &original);
+        std::fs::write(&backup, &original).unwrap();
+        card.current_len = original.len() as u64;
+
+        let (next, result) = card_job(&sidecar, &privacy, &card, &CardRequest::Privacy(true));
+        assert!(result.is_ok(), "{result:?}");
+        assert!(next.privacy);
+        assert_eq!(
+            next.current,
+            dir.join("Shot.png"),
+            "the card points at the masked PNG"
+        );
+        assert_eq!(std::fs::read(&next.current).unwrap(), one_pixel_png());
+        assert_eq!(
+            names(&dir),
+            vec!["Shot.png", "backup.bin"],
+            "the unmasked HEIC is gone from the folder"
+        );
+        assert_eq!(
+            std::fs::read(&backup).unwrap(),
+            original,
+            "the backup keeps it"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

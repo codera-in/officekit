@@ -50,23 +50,69 @@ struct MacOSCaptureBarLogicTests {
         require(captureBarWorkingText(masking: false) == "Compressing…", "Other jobs still say Compressing…")
         require(captureBarScanningText == "Scanning on this Mac…", "The meta line says the scan is local")
 
-        // The summary arrives split, as Rust's card view sends it: the count for the meta line, the rest after the size.
+        // The summary arrives split, as Rust's card view sends it: the count (green when found), then the detail.
         func summary(_ json: String) -> CaptureBarMaskSummary? {
             try? JSONDecoder().decode(CaptureBarMaskSummary.self, from: Data(json.utf8))
         }
         require(
-            summary(#"{"head":"7 items masked","detail":"1 face, 1 QR code","found":true}"#)
-                == CaptureBarMaskSummary(head: "7 items masked", detail: "1 face, 1 QR code", found: true),
+            summary(#"{"head":"7 items masked","detail":"1 face, 1 code","found":true}"#)
+                == CaptureBarMaskSummary(head: "7 items masked", detail: "1 face, 1 code", found: true),
             "A count arrives with its extras and is shown in green")
         require(
             summary(#"{"head":"No personal details found","detail":null,"found":false}"#)
                 == CaptureBarMaskSummary(head: "No personal details found", detail: nil, found: false),
-            "Nothing found is plain text with no second line")
+            "Nothing found is plain text with no detail")
         require(
-            summary(#"{"head":"No personal details found","detail":"Faces and codes not checked","found":false}"#)?.detail
-                == "Faces and codes not checked",
-            "The fallback note goes to the second line")
+            summary(#"{"head":"No details found","detail":"No face or code check","found":false}"#)?.detail
+                == "No face or code check",
+            "The fallback note arrives as the detail")
         require(summary(#"{"head":"7 items masked"}"#) == nil, "A summary without its flag does not decode")
+
+        // UX-3: the 176 pt dimensions line holds the dimensions only; the mask detail goes on the meta line after the
+        // count, and every line fits at 11 pt (measured as the card's labels measure: a sized-to-fit text field).
+        func fieldWidth(_ text: String, weight: NSFont.Weight = .regular, size: CGFloat = captureBarDetailTextSize) -> CGFloat {
+            let field = NSTextField(labelWithString: text)
+            field.font = .systemFont(ofSize: size, weight: weight)
+            field.sizeToFit()
+            return field.frame.width
+        }
+        require(captureBarDimsLineWidth == 176, "The dimensions line is 176 pt")
+        require(captureBarDimsText(dims: "2880 × 1800", message: nil) == "2880 × 1800", "A masked card's dimensions line is the dimensions only")
+        require(captureBarDimsText(dims: "2880 × 1800", message: "Already optimal") == "Already optimal · 2880 × 1800", "An optimal card says why first")
+        require(captureBarDimsText(dims: "", message: "Couldn't mask — original kept") == "Couldn't mask — original kept", "A failure with no dimensions says why")
+        for dims in ["2880 × 1800", "16384 × 16384"] {
+            let width = fieldWidth(captureBarDimsText(dims: dims, message: nil))
+            require(width <= captureBarDimsLineWidth, "\(dims) fits the dimensions line (measured \(width))")
+        }
+        let headFont = NSFont.systemFont(ofSize: captureBarDetailTextSize, weight: .semibold)
+        // The longest summaries Rust's mask_summary builds (two-digit counts), with a long size label.
+        let longest = [
+            CaptureBarMaskSummary(head: "99 items masked", detail: "99 faces, 99 codes", found: true),
+            CaptureBarMaskSummary(head: "99 items masked", detail: "No face or code check", found: true),
+            CaptureBarMaskSummary(head: "No details found", detail: "No face or code check", found: false),
+            CaptureBarMaskSummary(head: "No personal details found", detail: nil, found: false),
+            CaptureBarMaskSummary(head: "99 faces, 99 codes masked", detail: nil, found: true),
+        ]
+        for badge in ["PNG", "JPEG", "WEBP", "HEIC", "TIFF", "GIF"] {
+            let metaWidth = captureBarMetaLineWidth(badgeWidth: fieldWidth(badge, weight: .bold, size: 10) + 8)
+            for mask in longest {
+                let tail = captureBarMaskMetaTail(summary: mask, sizeLabel: "123.4 MB") { line in
+                    (line as NSString).size(withAttributes: [.font: headFont]).width + captureBarLabelPadding <= metaWidth
+                }
+                let line = mask.head + tail
+                let width = fieldWidth(line, weight: .semibold)
+                require(width <= metaWidth, "\(badge): \"\(line)\" fits the \(metaWidth) pt meta line (measured \(width))")
+                if let detail = mask.detail { require(tail.hasPrefix(" · " + detail), "\(badge): the detail follows the count") }
+            }
+        }
+        let roomy = captureBarMaskMetaTail(summary: CaptureBarMaskSummary(head: "7 items masked", detail: "1 face, 1 code", found: true), sizeLabel: "171 KB") { _ in true }
+        require(roomy == " · 1 face, 1 code · 171 KB", "With room, the size follows the detail")
+        let tight = captureBarMaskMetaTail(summary: CaptureBarMaskSummary(head: "7 items masked", detail: "1 face, 1 code", found: true), sizeLabel: "171 KB") { _ in false }
+        require(tight == " · 1 face, 1 code", "Without room, the size gives way to the detail")
+        let noDetail = captureBarMaskMetaTail(summary: CaptureBarMaskSummary(head: "7 items masked", detail: nil, found: true), sizeLabel: "171 KB") { _ in false }
+        require(noDetail == " · 171 KB", "With no detail the size always shows, as the mock")
+        let nothing = captureBarMaskMetaTail(summary: CaptureBarMaskSummary(head: "No personal details found", detail: nil, found: false), sizeLabel: "171 KB") { _ in true }
+        require(nothing.isEmpty, "Nothing found shows no size")
 
         // The legend fits the card's 280 pt line at 11 pt.
         require(captureBarLegendText == "⌘C copy · ⌘E edit · ⌘M mask · right-click for more", "The legend names ⌘M")

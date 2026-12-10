@@ -457,15 +457,9 @@ private final class CaptureBarContentView: NSView {
         let masking = card.isMasking
         overlayLabel.stringValue = captureBarWorkingText(masking: masking)
         detailOverlay.isHidden = !masking
-        // A failed or "Already optimal" card says why on the hover card too.
-        if let message = card.message, !message.isEmpty, card.state == "failed" || card.state == "optimal" {
-            dimsLabel.stringValue = card.dims.isEmpty ? message : message + " · " + card.dims
-        } else if !masking, let tail = card.maskSummary?.detail {
-            // "1440 × 900 · 1 face, 1 QR code", as the mock shows it.
-            dimsLabel.stringValue = card.dims.isEmpty ? tail : card.dims + " · " + tail
-        } else {
-            dimsLabel.stringValue = card.dims
-        }
+        // A failed or "Already optimal" card says why on the hover card too. A mask's detail is on the meta line.
+        let says = card.state == "failed" || card.state == "optimal" ? card.message : nil
+        dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: says)
         let imageLabel = "Screenshot " + card.name
         restingImage.setAccessibilityLabel(imageLabel)
         detailImage.setAccessibilityLabel(imageLabel)
@@ -586,14 +580,19 @@ private final class CaptureBarContentView: NSView {
             return NSAttributedString(string: captureBarScanningText, attributes: plain)
         }
         if let summary = card.maskSummary {
-            // "7 items masked · 171 KB" (the count in green), or "No personal details found" (mock §2).
+            // "7 items masked · 1 face, 1 code · 171 KB" (the count in green; the size only when it fits), or
+            // "No personal details found" (mock §2).
+            let headFont = NSFont.systemFont(ofSize: captureBarDetailTextSize, weight: .semibold)
+            badgeLabel.sizeToFit()
+            let width = captureBarMetaLineWidth(badgeWidth: badgeLabel.frame.width + 8)
+            let tail = captureBarMaskMetaTail(summary: summary, sizeLabel: card.sizeLabel) { line in
+                (line as NSString).size(withAttributes: [.font: headFont]).width + captureBarLabelPadding <= width
+            }
             let text = NSMutableAttributedString(string: summary.head, attributes: summary.found ? [
-                .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                .font: headFont,
                 .foregroundColor: captureBarColor(0x5fe39a),
             ] : plain)
-            if summary.found {
-                text.append(NSAttributedString(string: " · " + card.sizeLabel, attributes: plain))
-            }
+            text.append(NSAttributedString(string: tail, attributes: plain))
             return text
         }
         let text = NSMutableAttributedString(string: card.detailSize, attributes: [

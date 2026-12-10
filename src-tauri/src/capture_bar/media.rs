@@ -851,6 +851,22 @@ mod tests {
         }
     }
 
+    /// ARCH-4: the operation limit is the sidecar's own, read from its Python source, so the
+    /// two cannot drift apart silently.
+    #[test]
+    fn the_operation_limit_matches_the_sidecar() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../officekit/engines/engine_media_models.py");
+        let source = std::fs::read_to_string(path).unwrap();
+        let limits: Vec<usize> = source
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("MAX_MEDIA_OPERATIONS"))
+            .filter_map(|rest| rest.trim().strip_prefix('='))
+            .map(|value| value.trim().parse().expect("a plain integer limit"))
+            .collect();
+        assert_eq!(limits, vec![MAX_MEDIA_OPERATIONS], "one definition, equal");
+    }
+
     /// The fixture the Python contract test validates against the media engine, so a renamed
     /// option fails in both suites instead of on a user's screenshot.
     #[test]

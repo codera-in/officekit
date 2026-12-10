@@ -210,7 +210,8 @@ struct Core {
     prompt: Option<Prompt>,
     paused_until: Option<u64>,
     last_tick: u64,
-    last_wall: Option<u64>,
+    /// The last sleep-clock reading and the monotonic time it was taken at.
+    last_wall: Option<(u64, u64)>,
     quiet: bool,
     dwell_since: Option<u64>,
     posture_after: u64,
@@ -297,18 +298,21 @@ impl Core {
             deadline: now + READY_SECONDS,
         });
     }
+    /// `wall` is the sleep clock (`sleep_clock_now`), `now` the monotonic clock. On macOS
+    /// Instant excludes sleep, so the timers already held still while asleep; this only adds
+    /// the time away. Only the part of a jump the monotonic clock did not see is sleep: an
+    /// awake loop stall moves both clocks, and the tick counts it, once (review round 1,
+    /// CR-4). A long sleep is a natural break; a backward jump cannot be measured and rearms.
     fn observe_wall(&mut self, wall: u64, now: u64) {
-        // On macOS Instant excludes sleep. Wall time is solely a wake/clock-change
-        // detector; every actual reminder deadline stays on the monotonic clock, which did
-        // not advance during sleep, so the timers already held still. A forward jump is time
-        // away (a long one is a natural break); a backward jump cannot be measured and rearms.
-        if let Some(last) = self.last_wall {
-            let jump = wall.saturating_sub(last);
+        if let Some((last, last_now)) = self.last_wall {
+            let slept = wall
+                .saturating_sub(last)
+                .saturating_sub(now.saturating_sub(last_now));
             let clock_moved = if wall < last {
                 self.rearm(now);
                 true
-            } else if jump > 60 {
-                self.add_away(jump, 0);
+            } else if slept > 60 {
+                self.add_away(slept, 0);
                 self.take_natural_break(now);
                 true
             } else {
@@ -318,7 +322,7 @@ impl Core {
                 self.prompt = None;
             }
         }
-        self.last_wall = Some(wall);
+        self.last_wall = Some((wall, now));
     }
     /// Counts seconds of one stretch away. `already_idle` is how long there had been no input
     /// when the stretch began (the away threshold itself, or nothing for a sleep or a stall).
@@ -648,6 +652,28 @@ fn wall_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+/// Seconds on a clock that keeps counting while the Mac sleeps but never moves with a clock
+/// change: macOS CLOCK_MONOTONIC (Instant, `now()`, is CLOCK_UPTIME_RAW and stops in sleep).
+/// What it gains over `now()` is sleep, and only sleep (review round 1, QA-10). Elsewhere the
+/// wall clock stands in, so there a forward clock change still reads as time away.
+fn sleep_clock_now() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `time` is a valid, writable timespec for the duration of the call.
+        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } == 0 {
+            return u64::try_from(time.tv_sec).unwrap_or(0);
+        }
+        0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        wall_now()
+    }
 }
 fn minute() -> u16 {
     let t = chrono::Local::now();
@@ -1426,7 +1452,7 @@ fn start_with_profile_and_path<R: TauriRuntime>(
                 coach_call_tick(&app);
                 let s = if let Ok(mut c) = core.lock() {
                     let monotonic = now();
-                    c.observe_wall(wall_now(), monotonic);
+                    c.observe_wall(sleep_clock_now(), monotonic);
                     c.tick_with_activity(monotonic, minute(), Some(&m), native_activity_active());
                     calendar.lock().ok().map(|mut calendar| {
                         calendar.observe_call(call, recording, wall_now());
@@ -2538,13 +2564,22 @@ mod tests {
         assert_eq!(c.prompt.as_ref().map(|p| p.kind.as_str()), Some("water"));
     }
 
+    /// Like the main loop: observe the sleep clock, then tick, once a second.
+    fn run_observed(c: &mut Core, clock_offset: u64, from: u64, to: u64, active: bool) {
+        for n in from..=to {
+            c.observe_wall(clock_offset + n, n);
+            c.tick_with_activity(n, 720, None, active);
+        }
+    }
+
     #[test]
     fn sleep_is_time_away_and_a_long_sleep_is_a_natural_break() {
         let mut c = Core::new(enabled(), 0);
         c.observe_wall(10_000, 0);
         run(&mut c, 1, 600, true);
-        // Monotonic time stops during sleep; the wall clock jump is the time away.
-        c.observe_wall(10_200, 600);
+        c.observe_wall(10_600, 600);
+        // Monotonic time stops during sleep; the sleep clock's jump is the time away.
+        c.observe_wall(10_800, 600);
         run(&mut c, 601, 601, true);
         assert_eq!(
             due_in(&c, 601, "eyes"),
@@ -2552,7 +2587,8 @@ mod tests {
             "a short sleep holds timers"
         );
         assert!(!c.snapshot(601, headphone_motion::snapshot()).natural_break);
-        c.observe_wall(11_000, 601);
+        c.observe_wall(10_801, 601);
+        c.observe_wall(11_601, 601);
         run(&mut c, 602, 602, true);
         assert_eq!(due_in(&c, 602, "eyes"), Some(1199));
         assert_eq!(due_in(&c, 602, "break"), Some(2999));
@@ -2562,6 +2598,60 @@ mod tests {
             "water held, not reset"
         );
         assert!(c.snapshot(602, headphone_motion::snapshot()).natural_break);
+    }
+
+    /// CR-4: the loop stalled 200 s while the Mac stayed awake, so the sleep clock and the
+    /// monotonic clock moved together. The stall is counted once (by the tick), not twice, so
+    /// it is not a 400 s natural break.
+    #[test]
+    fn an_awake_loop_stall_counts_its_time_once() {
+        let mut c = Core::new(enabled(), 0);
+        c.observe_wall(10_000, 0);
+        run_observed(&mut c, 10_000, 1, 600, true);
+        assert_eq!(due_in(&c, 600, "eyes"), Some(600));
+        let water = due_in(&c, 600, "water");
+        run_observed(&mut c, 10_000, 800, 800, true);
+        let s = c.snapshot(800, headphone_motion::snapshot());
+        assert!(!s.natural_break, "a 200 s stall is not a natural break");
+        assert_eq!(
+            due_in(&c, 800, "eyes"),
+            Some(600),
+            "the stall held eye rest once; it did not reset it"
+        );
+        assert_eq!(due_in(&c, 800, "water"), water, "water held too");
+        // A stall of 400 s is still time away the tick counts, once: a natural break.
+        run_observed(&mut c, 10_000, 1_200, 1_200, true);
+        assert!(
+            c.snapshot(1_200, headphone_motion::snapshot())
+                .natural_break
+        );
+        // Sleep during a stall: only the part the monotonic clock missed is added again.
+        let mut slept = Core::new(enabled(), 0);
+        run_observed(&mut slept, 10_000, 0, 600, true);
+        slept.observe_wall(10_000 + 600 + 100 + 150, 700);
+        slept.tick_with_activity(700, 720, None, true);
+        assert!(
+            !slept
+                .snapshot(700, headphone_motion::snapshot())
+                .natural_break,
+            "100 s stalled + 150 s asleep = 250 s away, under the 300 s break"
+        );
+    }
+
+    /// QA-10: the sleep clock is not the wall clock. On macOS it is CLOCK_MONOTONIC, which keeps
+    /// counting through sleep and ignores clock changes, so a forward clock change (manual or
+    /// automatic) is no jump at all: no time away, no natural break, timers keep their place.
+    /// Only a jump the monotonic clock did not see is sleep.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_sleep_clock_ignores_wall_clock_changes() {
+        let first = sleep_clock_now();
+        assert!(
+            first < wall_now() / 2,
+            "seconds since boot ({first}), not since 1970: a clock change cannot move it"
+        );
+        assert!(sleep_clock_now() >= first, "it never runs backwards");
+        assert!(first >= now(), "it includes everything Instant counts");
     }
 
     #[test]

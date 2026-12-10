@@ -86,11 +86,39 @@ func captureBarWorkingText(masking: Bool) -> String {
 /// The meta line while the mask runs.
 let captureBarScanningText = "Scanning on this Mac…"
 
-/// The card's mask summary as Rust builds it, the way the mock shows it: `head` ("7 items masked", "No personal
-/// details found") on the meta line, in green when something was `found`, and `detail` ("1 face, 1 QR code",
-/// "Faces and codes not checked") after the dimensions.
+/// The card's mask summary as Rust builds it: `head` ("7 items masked", "No personal details found"), in green
+/// when something was `found`, then `detail` ("1 face, 1 code", "No face or code check"), both on the meta line.
 struct CaptureBarMaskSummary: Decodable, Equatable {
     let head: String
     let detail: String?
     let found: Bool
+}
+
+/// The detail card's text lines: 11 pt system font. The dimensions line is 176 pt wide (Restore original sits to
+/// its right); the meta line takes the 280 pt row less the format badge and a 6 pt gap.
+let captureBarDetailTextSize: CGFloat = 11
+let captureBarDimsLineWidth: CGFloat = 176
+/// A label's text needs this much more than its measured width (the field's own insets).
+let captureBarLabelPadding: CGFloat = 5
+
+func captureBarMetaLineWidth(badgeWidth: CGFloat) -> CGFloat {
+    280 - badgeWidth - 6
+}
+
+/// The dimensions line: a failed or "Already optimal" card says why first; a masked card's detail never goes here
+/// (it cut off "1440 × 900 · Faces and codes not checked", review round 1 UX-3).
+func captureBarDimsText(dims: String, message: String?) -> String {
+    guard let message, !message.isEmpty else { return dims }
+    return dims.isEmpty ? message : message + " · " + dims
+}
+
+/// What follows a mask's head on the meta line: " · 1 face, 1 code", then " · 171 KB" when something was masked
+/// and the whole line still fits (`fits` measures head + tail).
+func captureBarMaskMetaTail(summary: CaptureBarMaskSummary, sizeLabel: String, fits: (String) -> Bool) -> String {
+    var tail = summary.detail.map { " · " + $0 } ?? ""
+    if summary.found {
+        let withSize = tail + " · " + sizeLabel
+        if summary.detail == nil || fits(summary.head + withSize) { tail = withSize }
+    }
+    return tail
 }

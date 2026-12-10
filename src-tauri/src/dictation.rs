@@ -873,9 +873,10 @@ mod mic_start_tests {
 }
 
 /// Settings › Dictation › Keep mic ready: how long the microphone stays open after a dictation
-/// (0 is "Close at once"). Owner decision 2026-12-10: configurable, 2 seconds by default.
+/// (0 is "Close at once"). Owner decision 2026-12-10: configurable, 2 seconds by default. Rust
+/// applies no default: Settings always sends both values, and the default lives where it is
+/// used (Swift `dictationDefaultWarmMicrophoneSeconds`, the UI's `keepMicReadySeconds`).
 pub const KEEP_MIC_READY_SECONDS: [u32; 5] = [0, 1, 2, 5, 30];
-pub const DEFAULT_KEEP_MIC_READY_SECONDS: u32 = 2;
 
 pub fn validate_keep_mic_ready_seconds(seconds: u32) -> Result<u32, String> {
     if KEEP_MIC_READY_SECONDS.contains(&seconds) {
@@ -887,14 +888,11 @@ pub fn validate_keep_mic_ready_seconds(seconds: u32) -> Result<u32, String> {
 
 #[cfg(test)]
 mod mic_ready_tests {
-    use super::{
-        validate_keep_mic_ready_seconds, DEFAULT_KEEP_MIC_READY_SECONDS, KEEP_MIC_READY_SECONDS,
-    };
+    use super::{validate_keep_mic_ready_seconds, KEEP_MIC_READY_SECONDS};
 
     #[test]
-    fn keep_mic_ready_offers_close_at_once_and_four_holds_with_two_seconds_default() {
+    fn keep_mic_ready_offers_close_at_once_and_four_holds() {
         assert_eq!(KEEP_MIC_READY_SECONDS, [0, 1, 2, 5, 30]);
-        assert_eq!(DEFAULT_KEEP_MIC_READY_SECONDS, 2);
     }
 
     #[test]

@@ -165,25 +165,64 @@ struct MacOSDictationHotkeyStateTests {
         require(dictationWarmHoldChangeAction(warmIdle: true, newSeconds: 0) == .releaseNow, "Choosing Close at once releases a warm microphone at once")
         require(dictationWarmHoldChangeAction(warmIdle: true, newSeconds: 5) == .rearm(seconds: 5), "A new hold re-arms the warm period from now")
         require(dictationWarmHoldChangeAction(warmIdle: false, newSeconds: 0) == .nothing, "Nothing warm, nothing to change")
-        // A press while the microphone is warm opens straight in the ready state, and the sound plays when on.
+        // A cold press with Ready sound on: the pill first, then ready on the first sound, one tick.
         require(officekitDictationSetMicReady(1, 2) == 0 && dictationMicReadySoundOn(), "Ready sound can be turned on")
-        let warmTicks = dictationOverlayReadyTickCount()
-        let warmPress = officekitDictationOverlayBegin()
-        require(dictationOverlayShownText() == dictationOverlayStartingText, "A press first shows the warming pill")
+        let coldTicks = dictationOverlayReadyTickCount()
+        let coldPress = officekitDictationOverlayBegin()
+        require(dictationOverlayShownText() == dictationOverlayStartingText, "A cold press first shows the warming pill")
         dictationOverlayMicrophoneLive()
-        require(dictationOverlayShownText() == dictationOverlayListeningText, "A press while the microphone is warm opens ready at once")
-        require(dictationOverlayReadyTickCount() == warmTicks + 1, "The ready sound plays once for a warm press")
+        require(dictationOverlayShownText() == dictationOverlayListeningText, "A cold press turns ready on the first sound")
+        require(dictationOverlayReadyTickCount() == coldTicks + 1, "The ready sound plays when a cold start becomes ready")
         dictationOverlayMicrophoneLive()
-        require(dictationOverlayReadyTickCount() == warmTicks + 1, "The first sound after a warm press does not tick again")
-        officekitDictationOverlayTranscriptText("hello there", warmPress)
+        require(dictationOverlayReadyTickCount() == coldTicks + 1, "A second sound does not tick again")
+        officekitDictationOverlayTranscriptText("hello there", coldPress)
         dictationOverlayMicrophoneLive()
         require(dictationOverlayShownText() == "hello there", "A late ready never replaces a transcript")
         officekitDictationOverlayCancel()
-        let coldTicks = dictationOverlayReadyTickCount()
-        _ = officekitDictationOverlayBegin()
-        dictationOverlayMicrophoneLive()
-        require(dictationOverlayReadyTickCount() == coldTicks + 1, "The ready sound plays when a cold start becomes ready")
-        officekitDictationOverlayCancel()
+        // MR-3 through the real start path (QA-1): a press while the microphone is warm opens ready at
+        // once, with no first-sound call, and ticks once only when Ready sound is on.
+        for soundOn: Int32 in [1, 0] {
+            require(officekitDictationSetMicReady(soundOn, 2) == 0, "Ready sound \(soundOn) with a 2 s hold is accepted")
+            dictationCaptureWarmForTesting()
+            require(dictationCaptureStateForTesting().warmIdle, "The stand-in capture is warm and idle")
+            let warmTicks = dictationOverlayReadyTickCount()
+            _ = officekitDictationOverlayBegin()
+            require(officekitDictationStartCapture() == 0, "A press reuses the warm microphone")
+            require(dictationOverlayShownText() == dictationOverlayListeningText, "A press while the microphone is warm opens ready at once (sound \(soundOn))")
+            require(!dictationOverlayShowsWarmingPill(shownText: dictationOverlayShownText(), dictationVisible: true, coachEnabled: false), "A warm press never shows the warming pill")
+            require(dictationOverlayReadyTickCount() == warmTicks + Int(soundOn), "A warm press ticks once only with Ready sound on (sound \(soundOn))")
+            let pressed = dictationCaptureStateForTesting()
+            require(pressed.dictationActive && !pressed.warmIdle && pressed.holdsEngine, "The warm engine now records the dictation")
+            // QA-3: the tap's own per-buffer decision, 50 ms and 130 ms after the ready tick.
+            let loud: Float = 0.1 * 0.1 * 160
+            dictationNoteReadyTick(atUptime: 200)
+            let inGuard = dictationTapDecision(energy: loud, frameCount: 160, atUptime: 200.05)
+            require(!inGuard.hasSignal && !inGuard.firstSignal, "A loud buffer 50 ms after the tick is not the first sound")
+            require(!inGuard.countsAsVoice, "A loud buffer 50 ms after the tick is not voice activity")
+            let afterGuard = dictationTapDecision(energy: loud, frameCount: 160, atUptime: 200.13)
+            require(afterGuard.hasSignal && afterGuard.firstSignal, "A loud buffer 130 ms after the tick is the first sound")
+            require(afterGuard.countsAsVoice, "A loud buffer 130 ms after the tick is voice activity")
+            let later = dictationTapDecision(energy: loud, frameCount: 160, atUptime: 200.3)
+            require(!later.firstSignal && later.countsAsVoice, "Only the first sound is first")
+            require(!dictationTapDecision(energy: 0, frameCount: 160, atUptime: 200.4).hasSignal, "Exact zeros are no sound")
+            _ = officekitDictationStopCapture()
+            officekitDictationOverlayCancel()
+            dictationReleaseWarmMicrophone(token: nil)
+            require(!dictationCaptureStateForTesting().holdsEngine, "The stand-in engine is released after the test press")
+        }
+        // MR-5 through officekitDictationSetMicReady (QA-2): Close at once releases a warm microphone
+        // now; another hold re-arms it, so only the new period's release closes it.
+        dictationCaptureWarmForTesting()
+        require(officekitDictationSetMicReady(0, 0) == 0, "Close at once is taken while warm")
+        require(!dictationCaptureStateForTesting().warmIdle && !dictationCaptureStateForTesting().holdsEngine, "Close at once releases the warm microphone at once")
+        let oldToken = dictationCaptureWarmForTesting()
+        require(officekitDictationSetMicReady(0, 5) == 0, "A 5 s hold is taken while warm")
+        let rearmed = dictationCaptureStateForTesting()
+        require(rearmed.warmIdle && rearmed.warmToken != oldToken, "A new hold re-arms the warm period")
+        dictationReleaseWarmMicrophone(token: oldToken)
+        require(dictationCaptureStateForTesting().warmIdle, "The old timer's release does nothing after a re-arm")
+        dictationReleaseWarmMicrophone(token: rearmed.warmToken)
+        require(!dictationCaptureStateForTesting().warmIdle && !dictationCaptureStateForTesting().holdsEngine, "The new period's release closes the microphone")
         require(officekitDictationSetMicReady(0, 2) == 0, "Settings go back to their defaults")
         // The tick never counts as heard speech: audio within 120 ms of it is ignored for signal and silence checks.
         require(dictationReadyTickGuardSeconds == 0.12, "The tick guard is 120 ms")
@@ -197,6 +236,36 @@ struct MacOSDictationHotkeyStateTests {
         require(dictationCaptureCountsAsHeard(hasSignal: true, atUptime: 50.2), "Real sound outside the guard counts")
         require(!dictationCaptureCountsAsHeard(hasSignal: false, atUptime: 50.2), "Exact zeros never count")
         require(!dictationCaptureCountsAsHeard(hasSignal: false, atUptime: 50.1), "Exact zeros within the guard never count")
+        // UX-2: Reduce motion turns off the pill's fade, scale, pulse and shimmer and the ready spring.
+        require(dictationOverlayMotion(reduceMotion: true, animated: true) == DictationOverlayMotion(pillEntrance: false, pillLoops: false, readySpring: false), "Reduce motion: nothing fades, scales, loops or springs")
+        require(dictationOverlayMotion(reduceMotion: false, animated: true) == DictationOverlayMotion(pillEntrance: true, pillLoops: true, readySpring: true), "Without Reduce motion the pill animates as approved")
+        require(dictationOverlayMotion(reduceMotion: false, animated: false) == DictationOverlayMotion(pillEntrance: false, pillLoops: true, readySpring: false), "A re-show without animation still pulses")
+        for reduce in [true, false] {
+            dictationOverlaySetReduceMotionForTesting(reduce)
+            _ = officekitDictationOverlayBegin()
+            drainMainQueue()
+            let warming = dictationOverlayStageForTesting()
+            require(warming.pillShown, "The warming pill shows (reduce motion \(reduce))")
+            if reduce {
+                require(warming.animationKeys.isEmpty, "Reduce motion: the pill runs no animation, got \(warming.animationKeys)")
+                require(!warming.shimmerShown, "Reduce motion: steady amber dot and text, no shimmer bar")
+            } else {
+                require(["officekit-pill-in", "officekit-pill-ring", "officekit-pill-shimmer"].allSatisfy(warming.animationKeys.contains), "The pill fades in, pulses and shimmers, got \(warming.animationKeys)")
+                require(warming.shimmerShown, "The shimmer bar shows")
+            }
+            dictationOverlayMicrophoneLive()
+            drainMainQueue()
+            let ready = dictationOverlayStageForTesting()
+            require(!ready.pillShown, "Ready replaces the pill (reduce motion \(reduce))")
+            if reduce {
+                require(ready.animationKeys.isEmpty, "Reduce motion: ready appears in place with no spring, got \(ready.animationKeys)")
+            } else {
+                require(ready.animationKeys.contains("officekit-ready-spring"), "Ready springs in, got \(ready.animationKeys)")
+            }
+            officekitDictationOverlayCancel()
+            drainMainQueue()
+        }
+        dictationOverlaySetReduceMotionForTesting(nil)
         require(dictationOverlayShowsWarmingPill(shownText: dictationOverlayStartingText, dictationVisible: true, coachEnabled: false), "Warming shows the pill")
         require(!dictationOverlayShowsWarmingPill(shownText: dictationOverlayStartingText, dictationVisible: true, coachEnabled: true), "With Speech Coach on, the full HUD stays")
         require(!dictationOverlayShowsWarmingPill(shownText: "⚠︎ No sound", dictationVisible: true, coachEnabled: false), "A failure shows the full panel")
@@ -353,6 +422,11 @@ struct MacOSDictationHotkeyStateTests {
         state.reset()
         require(!state.isPressed, "Reset must clear held-key state")
         print("macOS dictation, screenshot shortcut, cancellation and audio exception, mic-ready cue and warm hold state: all checks passed")
+    }
+
+    /// Runs the blocks the overlay queued on the main thread (panel build, stage changes).
+    private static func drainMainQueue() {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
 
     private static func require(_ condition: @autoclosure () -> Bool, _ message: String) {

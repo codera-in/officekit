@@ -183,6 +183,20 @@ let dictationOverlayPillStartScale: CGFloat = 0.92
 /// The panel grows from the pill to full size with a short spring.
 let dictationOverlayReadySpringSeconds: Double = 0.18
 
+/// The warming pill's motion: its fade and scale in, its repeating ring pulse and shimmer, and the
+/// spring into the ready panel. Reduce motion turns all of it off, leaving a steady amber dot and
+/// text that switch to the ready panel in place (DESIGN_SYSTEM.md: motion honours reduced motion).
+struct DictationOverlayMotion: Equatable {
+    let pillEntrance: Bool
+    let pillLoops: Bool
+    let readySpring: Bool
+}
+
+func dictationOverlayMotion(reduceMotion: Bool, animated: Bool) -> DictationOverlayMotion {
+    DictationOverlayMotion(
+        pillEntrance: animated && !reduceMotion, pillLoops: !reduceMotion, readySpring: animated && !reduceMotion)
+}
+
 /// The audio tap's "first real sound of this dictation" moment, when the overlay switches to
 /// Listening. Meeting recordings and the coach alone never touch the dictation overlay.
 func dictationFirstSignal(hasSignal: Bool, alreadyHeard: Bool, dictationActive: Bool, meetingMode: Bool) -> Bool {
@@ -202,8 +216,36 @@ func dictationOverlayReadyTickCount() -> Int { OfficeKitDictationOverlay.shared.
 func dictationMicReadyHoldSeconds() -> Int32 { DictationMicReadySettings.shared.current.holdSeconds }
 func dictationMicReadySoundOn() -> Bool { DictationMicReadySettings.shared.current.readySound }
 
+/// What the audio tap decides for one buffer: whether it is real sound, whether it is this
+/// dictation's first (the overlay switches to ready), and whether it counts as voice activity for the
+/// silence checks. Both ignore audio within the ready tick guard.
+struct DictationTapDecision: Equatable {
+    let hasSignal: Bool
+    let firstSignal: Bool
+    let countsAsVoice: Bool
+    let rms: Float
+}
+
 /// Test hooks for the capture's tick guard.
 func dictationNoteReadyTick(atUptime uptime: Double) { OfficeKitAudioCapture.shared.noteReadyTick(atUptime: uptime) }
+func dictationTapDecision(energy: Float, frameCount: Int, atUptime uptime: Double) -> DictationTapDecision {
+    OfficeKitAudioCapture.shared.tapDecision(energy: energy, frameCount: frameCount, atUptime: uptime)
+}
+
+/// Test hooks for the warm microphone: put the capture in the warm state with a stand-in engine,
+/// read its state back, and release it as a timer (its token) or Settings (nil) would.
+@discardableResult
+func dictationCaptureWarmForTesting() -> UInt64 { OfficeKitAudioCapture.shared.warmForTesting() }
+func dictationCaptureStateForTesting() -> (warmIdle: Bool, holdsEngine: Bool, warmToken: UInt64, dictationActive: Bool) {
+    OfficeKitAudioCapture.shared.stateForTesting
+}
+func dictationReleaseWarmMicrophone(token: UInt64?) { OfficeKitAudioCapture.shared.releaseWarmMicrophone(token: token) }
+
+/// Test hooks for the overlay's motion (main thread): stand in for Reduce motion, read the stage.
+func dictationOverlaySetReduceMotionForTesting(_ reduce: Bool?) { OfficeKitDictationOverlay.shared.reduceMotionForTesting = reduce }
+func dictationOverlayStageForTesting() -> (pillShown: Bool, shimmerShown: Bool, animationKeys: [String]) {
+    OfficeKitDictationOverlay.shared.stageForTesting()
+}
 func dictationCaptureCountsAsHeard(hasSignal: Bool, atUptime uptime: Double) -> Bool {
     OfficeKitAudioCapture.shared.countsAsHeard(hasSignal: hasSignal, atUptime: uptime)
 }
@@ -562,6 +604,8 @@ private final class OfficeKitDictationOverlay: NSObject {
     private var readyDot: NSView?
     /// Ready sounds requested so far (guarded by `lock`).
     private var readyTicks = 0
+    /// Main thread. Native tests set this to stand in for the system Reduce motion setting.
+    var reduceMotionForTesting: Bool?
     /// Set by the host: ends the Listen In session when the panel's close button is pressed.
     var coachCloseCallback: (@convention(c) () -> Void)?
     /// Set by the host: told the menu bar row's code (`dictationCoachMenuRow`) whenever it may have changed.
@@ -759,21 +803,29 @@ private final class OfficeKitDictationOverlay: NSObject {
         return CATransform3DConcat(scaled, CATransform3DMakeTranslation(size.width / 2, size.height / 2, 0))
     }
 
+    /// Main thread. System Settings › Accessibility › Display › Reduce motion (tests may override it).
+    private var reduceMotion: Bool {
+        reduceMotionForTesting ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
     /// Main thread. Shows the warming pill while a dictation waits for its microphone, and the full
-    /// panel otherwise; pill → panel grows with a short spring.
+    /// panel otherwise; pill → panel grows with a short spring. With Reduce motion, nothing fades,
+    /// scales, springs or loops (see dictationOverlayMotion).
     private func applyStage(animated: Bool) {
         lock.lock()
         let wantsPill = dictationOverlayShowsWarmingPill(
             shownText: lastShownText, dictationVisible: dictationVisible, coachEnabled: coachEnabled)
         lock.unlock()
         guard let card, let pill else { return }
+        let motion = dictationOverlayMotion(reduceMotion: reduceMotion, animated: animated)
         let pillShown = !pill.isHidden
         if wantsPill {
             guard !pillShown else { return }
             card.isHidden = true
             pill.isHidden = false
-            startPillPulse()
-            if animated, let layer = pill.layer {
+            pillShimmer?.isHidden = !motion.pillLoops
+            if motion.pillLoops { startPillPulse() }
+            if motion.pillEntrance, let layer = pill.layer {
                 let fade = CABasicAnimation(keyPath: "opacity")
                 fade.fromValue = 0
                 fade.toValue = 1
@@ -793,7 +845,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             pillRing?.removeAllAnimations()
             pillShimmer?.removeAllAnimations()
             card.isHidden = false
-            if animated && pillShown, let layer = card.layer {
+            if motion.readySpring && pillShown, let layer = card.layer {
                 let spring = CASpringAnimation(keyPath: "transform")
                 spring.mass = 1
                 spring.stiffness = 1000
@@ -810,6 +862,14 @@ private final class OfficeKitDictationOverlay: NSObject {
             }
         }
         panel?.invalidateShadow()
+    }
+
+    /// Main thread, for the native tests (UX-2): whether the pill shows and which animations each
+    /// layer runs right now.
+    func stageForTesting() -> (pillShown: Bool, shimmerShown: Bool, animationKeys: [String]) {
+        let layers: [CALayer?] = [pill?.layer, pillRing, pillShimmer, card?.layer]
+        let keys = layers.compactMap { $0?.animationKeys() }.flatMap { $0 }
+        return (pill.map { !$0.isHidden } ?? false, pillShimmer.map { !$0.isHidden } ?? false, keys.sorted())
     }
 
     /// Main thread. The amber dot's ring pulses and the thin bar shimmers while the pill shows.
@@ -1604,6 +1664,9 @@ private final class OfficeKitAudioCapture {
     private var readyTickUptime: Double?
     private var lastVoiceActivityUptime: Double = 0
     private var configObserver: NSObjectProtocol?
+    /// The never-started engine the native tests put in the warm state (`warmForTesting`). It counts as
+    /// usable and is dropped, not stopped through its input node, when released. Lifecycle lock only.
+    private var standInEngine: AVAudioEngine?
 
     /// Installs the tap with a converter matching the engine's current input format.
     private func installTap(on input: AVAudioInputNode) -> Bool {
@@ -1813,10 +1876,7 @@ private final class OfficeKitAudioCapture {
             system.stop()
         }
 
-        if let activeEngine {
-            activeEngine.inputNode.removeTap(onBus: 0)
-            activeEngine.stop()
-        }
+        shutDown(activeEngine)
 
         lock.lock()
         let didOverflow = overflowed
@@ -1887,13 +1947,77 @@ private final class OfficeKitAudioCapture {
         return (hasSignal && !withinTickGuard, withinTickGuard)
     }
 
+    /// The audio tap's per-buffer decision, `lock` held: marks the buffer received and the first real
+    /// sound heard. The ready tick is quiet but the microphone can hear it, so within the tick guard
+    /// a buffer counts neither as heard sound nor as voice activity.
+    private func tapDecisionLocked(energy: Float, frameCount: Int, atUptime uptime: Double) -> DictationTapDecision {
+        let (hasSignal, withinTickGuard) = heardLocked(hasSignal: dictationBufferHasSignal(energy: energy), atUptime: uptime)
+        receivedBuffer = true
+        // The first real sound of a dictation is when the person can start speaking.
+        let firstSignal = dictationFirstSignal(
+            hasSignal: hasSignal, alreadyHeard: heardSignal, dictationActive: dictationActive, meetingMode: isMeetingMode)
+        if hasSignal { heardSignal = true }
+        let rms = energy.isFinite && frameCount > 0 ? sqrt(energy / Float(frameCount)) : 0
+        return DictationTapDecision(
+            hasSignal: hasSignal, firstSignal: firstSignal,
+            countsAsVoice: rms >= voiceActivityRmsThreshold && !withinTickGuard, rms: rms)
+    }
+
+    /// The tap's decision for one buffer, for the native tests (QA-3); updates state like the tap does.
+    func tapDecision(energy: Float, frameCount: Int, atUptime uptime: Double) -> DictationTapDecision {
+        lock.lock()
+        defer { lock.unlock() }
+        return tapDecisionLocked(energy: energy, frameCount: frameCount, atUptime: uptime)
+    }
+
     /// True unless a warm engine exists that can no longer deliver audio.
     private func warmEngineStillUsable() -> Bool {
         lock.lock()
         let warmEngine = warmIdle ? engine : nil
         lock.unlock()
         guard let warmEngine else { return true }
+        if warmEngine === standInEngine { return true }
         return warmEngine.isRunning && dictationHasDefaultAudioInput()
+    }
+
+    /// Stops an engine this capture no longer holds (lifecycle lock held).
+    private func shutDown(_ activeEngine: AVAudioEngine?) {
+        guard let activeEngine else { return }
+        if activeEngine === standInEngine {
+            standInEngine = nil
+            return
+        }
+        activeEngine.inputNode.removeTap(onBus: 0)
+        activeEngine.stop()
+    }
+
+    /// Test seam (QA-1, QA-2): makes the capture warm and idle with a never-started stand-in engine,
+    /// as `stopLocked` leaves it after a dictation that heard sound, so the native tests drive the real
+    /// start, hold-change and release paths. Returns the warm period's token.
+    @discardableResult
+    func warmForTesting() -> UInt64 {
+        lifecycleLock.withLock {
+            releaseWarmMicrophoneLocked(token: nil)
+            lock.lock()
+            defer { lock.unlock() }
+            guard engine == nil else { return warmToken }
+            let standIn = AVAudioEngine()
+            standInEngine = standIn
+            engine = standIn
+            warmIdle = true
+            dictationActive = false
+            heardSignal = false
+            readyTickUptime = nil
+            warmToken &+= 1
+            return warmToken
+        }
+    }
+
+    /// What the native tests read back after driving the real paths.
+    var stateForTesting: (warmIdle: Bool, holdsEngine: Bool, warmToken: UInt64, dictationActive: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (warmIdle, engine != nil, warmToken, dictationActive)
     }
 
     private func releaseWarmMicrophoneLocked(token: UInt64?) {
@@ -1911,8 +2035,7 @@ private final class OfficeKitAudioCapture {
         lock.unlock()
         if let observer = configObserver { NotificationCenter.default.removeObserver(observer) }
         configObserver = nil
-        activeEngine?.inputNode.removeTap(onBus: 0)
-        activeEngine?.stop()
+        shutDown(activeEngine)
     }
 
     private func stopAll() -> Int32 {
@@ -2027,10 +2150,7 @@ private final class OfficeKitAudioCapture {
         if let observer = configObserver { NotificationCenter.default.removeObserver(observer) }
         configObserver = nil
         if #available(macOS 13.0, *), let system = activeSystem as? OfficeKitSystemAudioCapture { system.stop() }
-        if let activeEngine {
-            activeEngine.inputNode.removeTap(onBus: 0)
-            activeEngine.stop()
-        }
+        shutDown(activeEngine)
         lock.lock()
         for index in samples.indices { samples[index] = 0.0 }
         samples.removeAll(keepingCapacity: false)
@@ -2210,19 +2330,13 @@ private final class OfficeKitAudioCapture {
         let energy = UnsafeBufferPointer(start: channel, count: frameCount).reduce(Float(0)) { $0 + $1 * $1 }
         let uptime = ProcessInfo.processInfo.systemUptime
         lock.lock()
-        // The ready tick is quiet but the microphone can hear it: within the guard it counts as no sound.
-        let (hasSignal, withinTickGuard) = heardLocked(hasSignal: dictationBufferHasSignal(energy: energy), atUptime: uptime)
-        receivedBuffer = true
-        // The first real sound of a dictation is when the person can start speaking.
-        let firstSignal = dictationFirstSignal(
-            hasSignal: hasSignal, alreadyHeard: heardSignal, dictationActive: dictationActive, meetingMode: isMeetingMode)
-        if hasSignal { heardSignal = true }
+        let decision = tapDecisionLocked(energy: energy, frameCount: frameCount, atUptime: uptime)
         lock.unlock()
-        if firstSignal { OfficeKitDictationOverlay.shared.listening() }
-        let rms = energy.isFinite ? sqrt(energy / Float(frameCount)) : 0
+        if decision.firstSignal { OfficeKitDictationOverlay.shared.listening() }
+        let rms = decision.rms
         if energy.isFinite { OfficeKitDictationOverlay.shared.level(rms) }
         lock.lock()
-        if rms >= voiceActivityRmsThreshold && !withinTickGuard {
+        if decision.countsAsVoice {
             lastVoiceActivityUptime = uptime
             if coachActive { coachVoiceSeconds += Double(frameCount) / dictationSampleRate }
         }
