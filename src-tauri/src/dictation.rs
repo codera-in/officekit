@@ -815,37 +815,28 @@ pub fn mic_signal_from_code(code: i32) -> MicSignal {
     }
 }
 
+/// Why a dictation is abandoned at `MIC_START_TIMEOUT` while the key is still held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MicStartVerdict {
-    /// Keep "Starting microphone…" up and check again.
-    Wait,
-    /// Switch the overlay to "Listening…": speech from now on is captured.
-    Listening,
-    /// Nothing arrived in time: report it now, not after the person has spoken.
+pub enum MicStartFailure {
+    /// Nothing arrived: report it now, not after the person has spoken.
     NoSound,
-    /// Only exact zeros arrived in time.
+    /// Only exact zeros arrived.
     OnlySilence,
-    /// The capture already ended (released, cancelled); stop watching.
-    StopWatching,
 }
 
-/// Decides, while the key is held, whether the microphone is ready, still starting or broken.
-pub fn mic_start_verdict(signal: MicSignal, elapsed: std::time::Duration) -> MicStartVerdict {
+/// Checked once, at `MIC_START_TIMEOUT`. A live microphone already switched the overlay to
+/// "Listening…" itself; an ended capture has nothing left to report.
+pub fn mic_start_failure(signal: MicSignal) -> Option<MicStartFailure> {
     match signal {
-        MicSignal::NotCapturing => MicStartVerdict::StopWatching,
-        MicSignal::Live => MicStartVerdict::Listening,
-        _ if elapsed < MIC_START_TIMEOUT => MicStartVerdict::Wait,
-        MicSignal::DigitalSilence => MicStartVerdict::OnlySilence,
-        MicSignal::Waiting => MicStartVerdict::NoSound,
+        MicSignal::Waiting => Some(MicStartFailure::NoSound),
+        MicSignal::DigitalSilence => Some(MicStartFailure::OnlySilence),
+        MicSignal::Live | MicSignal::NotCapturing => None,
     }
 }
 
 #[cfg(test)]
 mod mic_start_tests {
-    use super::{
-        mic_signal_from_code, mic_start_verdict, MicSignal, MicStartVerdict, MIC_START_TIMEOUT,
-    };
-    use std::time::Duration;
+    use super::{mic_signal_from_code, mic_start_failure, MicSignal, MicStartFailure};
 
     #[test]
     fn native_signal_codes_map_without_assuming_a_live_microphone() {
@@ -857,52 +848,21 @@ mod mic_start_tests {
     }
 
     #[test]
-    fn listening_is_shown_only_once_real_sound_arrives() {
-        assert_eq!(
-            mic_start_verdict(MicSignal::Waiting, Duration::ZERO),
-            MicStartVerdict::Wait
-        );
-        assert_eq!(
-            mic_start_verdict(MicSignal::DigitalSilence, Duration::from_millis(200)),
-            MicStartVerdict::Wait
-        );
-        assert_eq!(
-            mic_start_verdict(MicSignal::Live, Duration::from_millis(1)),
-            MicStartVerdict::Listening
-        );
-        // A late but live microphone is still accepted.
-        assert_eq!(
-            mic_start_verdict(MicSignal::Live, MIC_START_TIMEOUT * 2),
-            MicStartVerdict::Listening
-        );
-    }
-
-    #[test]
     fn a_dead_microphone_is_reported_while_the_key_is_still_held() {
-        let just_before = MIC_START_TIMEOUT - Duration::from_millis(1);
         assert_eq!(
-            mic_start_verdict(MicSignal::Waiting, just_before),
-            MicStartVerdict::Wait
+            mic_start_failure(MicSignal::Waiting),
+            Some(MicStartFailure::NoSound)
         );
         assert_eq!(
-            mic_start_verdict(MicSignal::Waiting, MIC_START_TIMEOUT),
-            MicStartVerdict::NoSound
+            mic_start_failure(MicSignal::DigitalSilence),
+            Some(MicStartFailure::OnlySilence)
         );
-        assert_eq!(
-            mic_start_verdict(MicSignal::DigitalSilence, MIC_START_TIMEOUT),
-            MicStartVerdict::OnlySilence
-        );
-        assert!(MIC_START_TIMEOUT <= Duration::from_secs(3));
     }
 
     #[test]
-    fn an_ended_capture_stops_the_watch_at_any_time() {
-        for elapsed in [Duration::ZERO, MIC_START_TIMEOUT * 3] {
-            assert_eq!(
-                mic_start_verdict(MicSignal::NotCapturing, elapsed),
-                MicStartVerdict::StopWatching
-            );
-        }
+    fn a_live_or_ended_capture_is_left_alone() {
+        assert_eq!(mic_start_failure(MicSignal::Live), None);
+        assert_eq!(mic_start_failure(MicSignal::NotCapturing), None);
     }
 }
 

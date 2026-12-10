@@ -592,12 +592,13 @@ private final class OfficeKitDictationOverlay: NSObject {
         return value
     }
 
-    /// The microphone delivered real sound for this session: tell the person to speak now.
+    /// Called by the audio tap on the first real sound of a dictation: tell the person to speak now.
     /// Only replaces the starting text, never a preview transcript or a failure.
-    func listening(_ value: UInt64) {
+    func listening() {
         lock.lock()
-        guard value == generation, active, !microphoneLive else { lock.unlock(); return }
+        guard active, !microphoneLive else { lock.unlock(); return }
         microphoneLive = true
+        let value = generation
         lock.unlock()
         DispatchQueue.main.async {
             guard self.isVisible(value), self.label?.stringValue == dictationOverlayStartingText else { return }
@@ -993,8 +994,6 @@ public func officekitDictationOverlayBegin() -> UInt64 { OfficeKitDictationOverl
 public func officekitDictationOverlayGeneration() -> UInt64 { OfficeKitDictationOverlay.shared.current() }
 @_cdecl("officekit_dictation_overlay_valid")
 public func officekitDictationOverlayValid(_ generation: UInt64) -> Int32 { OfficeKitDictationOverlay.shared.valid(generation) ? 1 : 0 }
-@_cdecl("officekit_dictation_overlay_listening")
-public func officekitDictationOverlayListening(_ generation: UInt64) { OfficeKitDictationOverlay.shared.listening(generation) }
 @_cdecl("officekit_dictation_overlay_processing")
 public func officekitDictationOverlayProcessing(_ generation: UInt64) { OfficeKitDictationOverlay.shared.show("Transcribing…", generation: generation) }
 @_cdecl("officekit_dictation_overlay_transcript")
@@ -1762,14 +1761,18 @@ private final class OfficeKitAudioCapture {
 
         let frameCount = Int(outputBuffer.frameLength)
         guard frameCount > 0 else { return }
+        let energy = UnsafeBufferPointer(start: channel, count: frameCount).reduce(Float(0)) { $0 + $1 * $1 }
+        let hasSignal = dictationBufferHasSignal(energy: energy)
         lock.lock()
         receivedBuffer = true
+        // The first real sound of a dictation is when the person can start speaking.
+        let firstSignal = hasSignal && !heardSignal && dictationActive && !isMeetingMode
+        if hasSignal { heardSignal = true }
         lock.unlock()
-        let energy = UnsafeBufferPointer(start: channel, count: frameCount).reduce(Float(0)) { $0 + $1 * $1 }
+        if firstSignal { OfficeKitDictationOverlay.shared.listening() }
         let rms = energy.isFinite ? sqrt(energy / Float(frameCount)) : 0
         if energy.isFinite { OfficeKitDictationOverlay.shared.level(rms) }
         lock.lock()
-        if dictationBufferHasSignal(energy: energy) { heardSignal = true }
         if rms >= voiceActivityRmsThreshold {
             lastVoiceActivityUptime = ProcessInfo.processInfo.systemUptime
             if coachActive { coachVoiceSeconds += Double(frameCount) / dictationSampleRate }

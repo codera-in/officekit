@@ -173,9 +173,9 @@ use crate::dictation::{
 use crate::dictation::{
     capture_start_allowed, capture_start_error_from_code, capture_stop_error_from_code,
     collect_audio_samples, dictation_preview_range, hotkey_monitor_start_error_from_code,
-    merge_qwen3_transcript_chunks, mic_signal_from_code, mic_start_verdict, transition_hotkey,
+    merge_qwen3_transcript_chunks, mic_signal_from_code, mic_start_failure, transition_hotkey,
     validate_transcript, CaptureStartError, CaptureStopError, HotkeyAction, HotkeyEvent,
-    HotkeyMonitorStartError, MicStartVerdict, DICTATION_SAMPLE_RATE,
+    HotkeyMonitorStartError, MicStartFailure, DICTATION_SAMPLE_RATE, MIC_START_TIMEOUT,
 };
 use crate::license_client::{
     activate_license, configured_license_api_base_url, current_license_status, deactivate_license,
@@ -249,7 +249,6 @@ unsafe extern "C" {
     fn officekit_dictation_overlay_begin() -> u64;
     fn officekit_dictation_overlay_generation() -> u64;
     fn officekit_dictation_overlay_valid(generation: u64) -> i32;
-    fn officekit_dictation_overlay_listening(generation: u64);
     fn officekit_dictation_overlay_processing(generation: u64);
     fn officekit_dictation_overlay_transcript(text: *const u8, length: u64, generation: u64);
     fn officekit_dictation_overlay_finish(generation: u64);
@@ -1484,12 +1483,12 @@ fn overlay_stop_failure_text(
         || error
             == crate::dictation::audio_input_error_message(crate::dictation::AudioInputError::Empty)
     {
-        return Some(format!("No sound from {input} · {OVERLAY_INPUT_HINT}"));
+        return Some(overlay_no_sound_text(&input));
     }
     if error.starts_with(NO_SPEECH_MESSAGE) {
         // The history keeps the capture numbers; on the overlay they would be cut off mid-sentence.
         return Some(if silent_capture {
-            format!("Only silence from {input} · {OVERLAY_INPUT_HINT}")
+            overlay_only_silence_text(&input)
         } else {
             NO_SPEECH_MESSAGE.to_string()
         });
@@ -1497,31 +1496,43 @@ fn overlay_stop_failure_text(
     Some(overlay_failure_text(error))
 }
 
-/// What the overlay says when the microphone gave no real sound while the key is still held
-/// (approved mock 2026-12-10), so the person learns it before speaking, not after. None: keep going.
+/// Overlay text for an input that delivered no audio at all (approved mocks 2026-12-08 and 2026-12-10).
+fn overlay_no_sound_text(input: &str) -> String {
+    format!("No sound from {input} · {OVERLAY_INPUT_HINT}")
+}
+
+/// Overlay text for an input that delivered only digital silence (approved mocks 2026-12-08 and 2026-12-10).
+fn overlay_only_silence_text(input: &str) -> String {
+    format!("Only silence from {input} · {OVERLAY_INPUT_HINT}")
+}
+
+/// What the overlay says when the microphone gave no real sound while the key is still held,
+/// so the person learns it before speaking, not after.
 fn mic_start_failure_text(
-    verdict: crate::dictation::MicStartVerdict,
+    failure: crate::dictation::MicStartFailure,
     input_name: Option<&str>,
-) -> Option<String> {
-    use crate::dictation::MicStartVerdict;
+) -> String {
     let input = overlay_input_label(input_name);
-    match verdict {
-        MicStartVerdict::NoSound => Some(format!("No sound from {input} · {OVERLAY_INPUT_HINT}")),
-        MicStartVerdict::OnlySilence => {
-            Some(format!("Only silence from {input} · {OVERLAY_INPUT_HINT}"))
-        }
-        MicStartVerdict::Wait | MicStartVerdict::Listening | MicStartVerdict::StopWatching => None,
+    match failure {
+        crate::dictation::MicStartFailure::NoSound => overlay_no_sound_text(&input),
+        crate::dictation::MicStartFailure::OnlySilence => overlay_only_silence_text(&input),
     }
 }
 
-/// How often a starting dictation checks whether the microphone is delivering sound.
+/// Called once, `MIC_START_TIMEOUT` after a capture started, under the runtime lock. Abandons the
+/// capture when the microphone never delivered real sound and returns what to report; the
+/// caller reports it with `report_silent_microphone` after releasing the lock.
 #[cfg(target_os = "macos")]
-const MIC_START_POLL_INTERVAL: Duration = Duration::from_millis(15);
-
-/// Ends a dictation whose microphone never delivered sound, without decoding anything.
-/// Returns the history payload for the failed attempt.
-#[cfg(target_os = "macos")]
-fn abandon_silent_capture(current: &mut DictationRuntimeState) -> serde_json::Value {
+fn abandon_if_microphone_silent(
+    current: &mut DictationRuntimeState,
+    generation: u64,
+) -> Option<(MicStartFailure, serde_json::Value)> {
+    if !current.capture_active || unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
+        return None;
+    }
+    let failure = mic_start_failure(mic_signal_from_code(unsafe {
+        officekit_dictation_capture_signal_state()
+    }))?;
     unsafe {
         officekit_dictation_stop_capture();
         officekit_dictation_clear_samples();
@@ -1529,38 +1540,32 @@ fn abandon_silent_capture(current: &mut DictationRuntimeState) -> serde_json::Va
     current.set_capture_active(false);
     current.clear_session_text();
     current.last_failure_capture = None;
-    attempt_failure_payload(current, NO_AUDIO_CAPTURED_MESSAGE)
+    Some((
+        failure,
+        attempt_failure_payload(current, NO_AUDIO_CAPTURED_MESSAGE),
+    ))
 }
 
-/// One check of a starting capture: "Listening…" once sound arrives, or the failure, shown while
-/// the key is still held. Returns the verdict so the caller can stop watching.
 #[cfg(target_os = "macos")]
-fn check_microphone_start(
+fn hotkey_status(current: &DictationRuntimeState) -> DictationHotkeyStatus {
+    DictationHotkeyStatus {
+        state: current.hotkey_state,
+        key: current.hotkey_key,
+        custom_binding: current.custom_hotkey.clone(),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn report_silent_microphone(
     app: &tauri::AppHandle,
-    current: &mut DictationRuntimeState,
     generation: u64,
-    started: Instant,
-) -> MicStartVerdict {
-    if unsafe { officekit_dictation_overlay_valid(generation) } == 0 || !current.capture_active {
-        return MicStartVerdict::StopWatching;
-    }
-    let signal = mic_signal_from_code(unsafe { officekit_dictation_capture_signal_state() });
-    let verdict = mic_start_verdict(signal, started.elapsed());
-    match verdict {
-        MicStartVerdict::Listening => unsafe { officekit_dictation_overlay_listening(generation) },
-        MicStartVerdict::NoSound | MicStartVerdict::OnlySilence => {
-            let failure = abandon_silent_capture(current);
-            if let Some(text) = mic_start_failure_text(verdict, default_input_name().as_deref()) {
-                unsafe {
-                    officekit_dictation_overlay_fail(text.as_ptr(), text.len() as u64, generation)
-                };
-            }
-            let _ = app.emit("dictation-attempt-failed", failure);
-            let _ = app.emit("dictation-error", NO_AUDIO_CAPTURED_MESSAGE);
-        }
-        MicStartVerdict::Wait | MicStartVerdict::StopWatching => {}
-    }
-    verdict
+    failure: MicStartFailure,
+    history: serde_json::Value,
+) {
+    let text = mic_start_failure_text(failure, default_input_name().as_deref());
+    unsafe { officekit_dictation_overlay_fail(text.as_ptr(), text.len() as u64, generation) };
+    let _ = app.emit("dictation-attempt-failed", history);
+    let _ = app.emit("dictation-error", NO_AUDIO_CAPTURED_MESSAGE);
 }
 
 #[cfg(target_os = "macos")]
@@ -2809,10 +2814,6 @@ async fn quick_access_transcribe(app: tauri::AppHandle) -> Result<serde_json::Va
             let _ = thread::Builder::new()
                 .name("officekit-tray-preview".into())
                 .spawn(move || run_dictation_preview(preview_app, generation));
-            let watch_app = app.clone();
-            let _ = thread::Builder::new()
-                .name("officekit-tray-mic-start".into())
-                .spawn(move || watch_tray_microphone_start(watch_app, generation));
             Ok(serde_json::json!({"recording":true}))
         }
     })
@@ -2932,41 +2933,38 @@ fn transcribe_samples_buffer(
     }
 }
 
-/// Quick dictation from the menu bar: the same microphone check as the held key. Only its own
-/// tray capture is touched, under the runtime lock the stop click also takes.
+/// Quick dictation from the menu bar gets the held key's microphone check, run once by its preview
+/// thread at `MIC_START_TIMEOUT`. Only its own tray capture is touched, under the runtime lock the
+/// stop click also takes. True when the capture was abandoned.
 #[cfg(target_os = "macos")]
-fn watch_tray_microphone_start(app: tauri::AppHandle, generation: u64) {
-    let started = Instant::now();
-    loop {
-        thread::sleep(MIC_START_POLL_INTERVAL);
-        let Some(runtime) = app.try_state::<DictationRuntime>() else {
-            return;
-        };
-        let Ok(mut current) = runtime.0.lock() else {
-            return;
-        };
-        if current.tray_capture_generation != Some(generation) {
-            return;
-        }
-        match check_microphone_start(&app, &mut current, generation, started) {
-            MicStartVerdict::Wait => {}
-            MicStartVerdict::NoSound | MicStartVerdict::OnlySilence => {
-                current.tray_capture_generation = None;
-                drop(current);
-                let _ = workspace_native::quick_access_recording(app.clone(), false);
-                let _ = app.emit(
-                    "quick-access-recording",
-                    serde_json::json!({"recording":false}),
-                );
-                return;
-            }
-            MicStartVerdict::Listening | MicStartVerdict::StopWatching => return,
-        }
+fn abandon_silent_tray_capture(app: &tauri::AppHandle, generation: u64) -> bool {
+    let Some(runtime) = app.try_state::<DictationRuntime>() else {
+        return false;
+    };
+    let Ok(mut current) = runtime.0.lock() else {
+        return false;
+    };
+    if current.tray_capture_generation != Some(generation) {
+        return false;
     }
+    let Some((failure, history)) = abandon_if_microphone_silent(&mut current, generation) else {
+        return false;
+    };
+    current.tray_capture_generation = None;
+    drop(current);
+    let _ = workspace_native::quick_access_recording(app.clone(), false);
+    let _ = app.emit(
+        "quick-access-recording",
+        serde_json::json!({"recording":false}),
+    );
+    report_silent_microphone(app, generation, failure, history);
+    true
 }
 
 #[cfg(target_os = "macos")]
 fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
+    let started = Instant::now();
+    let mut microphone_checked = false;
     let mut processed_samples = 0_u64;
     let mut transcript_chunks = Vec::new();
     loop {
@@ -2998,6 +2996,12 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                 }
             }
             break;
+        }
+        if !microphone_checked && started.elapsed() >= MIC_START_TIMEOUT {
+            microphone_checked = true;
+            if abandon_silent_tray_capture(&app, generation) {
+                break;
+            }
         }
         let capture_is_active = app
             .try_state::<DictationRuntime>()
@@ -4883,14 +4887,7 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
                 current.set_capture_active(false);
                 current.clear_session_text();
                 current.hotkey_state = HotkeyState::Ready;
-                let _ = app.emit(
-                    "dictation-hotkey-state",
-                    DictationHotkeyStatus {
-                        state: current.hotkey_state,
-                        key: current.hotkey_key,
-                        custom_binding: current.custom_hotkey.clone(),
-                    },
-                );
+                let _ = app.emit("dictation-hotkey-state", hotkey_status(&current));
             }
             let _ = app.emit(
                 "dictation-error",
@@ -4899,47 +4896,25 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
             previous_pressed = pressed;
             continue;
         }
+        // A held key whose microphone gave no real sound in time is reported now, not on release.
         if let Some((generation, started)) = mic_watch {
-            let verdict = if current_state == HotkeyState::Recording {
-                runtime
-                    .0
-                    .lock()
-                    .map_or(MicStartVerdict::StopWatching, |mut current| {
-                        let verdict =
-                            check_microphone_start(&app, &mut current, generation, started);
-                        if matches!(
-                            verdict,
-                            MicStartVerdict::NoSound | MicStartVerdict::OnlySilence
-                        ) {
-                            // Releasing the key later has nothing to transcribe.
-                            current.hotkey_state = transition_hotkey(
-                                HotkeyState::Recording,
-                                HotkeyEvent::CaptureFailed,
-                            )
-                            .state;
-                            let _ = app.emit(
-                                "dictation-hotkey-state",
-                                DictationHotkeyStatus {
-                                    state: current.hotkey_state,
-                                    key: current.hotkey_key,
-                                    custom_binding: current.custom_hotkey.clone(),
-                                },
-                            );
-                        }
-                        verdict
-                    })
-            } else {
-                MicStartVerdict::StopWatching
-            };
-            if verdict != MicStartVerdict::Wait {
+            if current_state != HotkeyState::Recording {
                 mic_watch = None;
-            }
-            if matches!(
-                verdict,
-                MicStartVerdict::NoSound | MicStartVerdict::OnlySilence
-            ) {
-                previous_pressed = pressed;
-                continue;
+            } else if started.elapsed() >= MIC_START_TIMEOUT {
+                mic_watch = None;
+                let abandoned = runtime.0.lock().ok().and_then(|mut current| {
+                    let failure = abandon_if_microphone_silent(&mut current, generation)?;
+                    // Releasing the key later has nothing to transcribe.
+                    current.hotkey_state =
+                        transition_hotkey(HotkeyState::Recording, HotkeyEvent::CaptureFailed).state;
+                    Some((failure, hotkey_status(&current)))
+                });
+                if let Some(((failure, history), status)) = abandoned {
+                    report_silent_microphone(&app, generation, failure, history);
+                    let _ = app.emit("dictation-hotkey-state", status);
+                    previous_pressed = pressed;
+                    continue;
+                }
             }
         }
         if pressed == previous_pressed {
@@ -5102,11 +5077,7 @@ fn run_dictation_hotkey_monitor(app: tauri::AppHandle) {
             | HotkeyAction::StopCaptureAndMonitor
             | HotkeyAction::StopMonitor => {}
         }
-        let status = runtime.0.lock().map(|current| DictationHotkeyStatus {
-            state: current.hotkey_state,
-            key: current.hotkey_key,
-            custom_binding: current.custom_hotkey.clone(),
-        });
+        let status = runtime.0.lock().map(|current| hotkey_status(&current));
         if let Ok(status) = status {
             let _ = app.emit("dictation-hotkey-state", status);
         }
@@ -7328,22 +7299,28 @@ mod tests {
 
     #[test]
     fn a_dead_microphone_is_named_on_the_overlay_while_the_key_is_held() {
-        use crate::dictation::MicStartVerdict;
+        use crate::dictation::MicStartFailure;
         assert_eq!(
-            super::mic_start_failure_text(MicStartVerdict::NoSound, Some("AirPods Pro")).as_deref(),
-            Some("No sound from “AirPods Pro” · check System Settings › Sound › Input")
+            super::mic_start_failure_text(MicStartFailure::NoSound, Some("AirPods Pro")),
+            "No sound from “AirPods Pro” · check System Settings › Sound › Input"
         );
         assert_eq!(
-            super::mic_start_failure_text(MicStartVerdict::OnlySilence, None).as_deref(),
-            Some("Only silence from the microphone · check System Settings › Sound › Input")
+            super::mic_start_failure_text(MicStartFailure::OnlySilence, None),
+            "Only silence from the microphone · check System Settings › Sound › Input"
         );
-        for verdict in [
-            MicStartVerdict::Wait,
-            MicStartVerdict::Listening,
-            MicStartVerdict::StopWatching,
-        ] {
-            assert_eq!(super::mic_start_failure_text(verdict, Some("Mic")), None);
-        }
+        // The same approved wording as a failed stop, from one place.
+        assert_eq!(
+            super::overlay_stop_failure_text(
+                super::NO_AUDIO_CAPTURED_MESSAGE,
+                false,
+                Some("AirPods Pro")
+            )
+            .as_deref(),
+            Some(
+                super::mic_start_failure_text(MicStartFailure::NoSound, Some("AirPods Pro"))
+                    .as_str()
+            )
+        );
         // The history files the early failure as a capture problem, like a failed stop.
         assert_eq!(
             super::attempt_failure_kind(super::NO_AUDIO_CAPTURED_MESSAGE),
