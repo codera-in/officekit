@@ -235,29 +235,32 @@ def parse_vision_output(raw_output: bytes, max_observations: int = MAX_OCR_OBSER
     return "\n".join(output_lines)
 
 
-def recognize_image(
-    image,
-    helper_path: str | Path | None = None,
-    runner=None,
-    helper_lookup=find_vision_helper,
-    timeout_seconds: float = OCR_TIMEOUT_SECONDS,
-) -> str:
-    """Send only encoded image bytes to the helper; never use paths or a shell."""
+def _resolve_helper(helper_path: str | Path | None, helper_lookup) -> Path:
     helper = Path(helper_path) if helper_path is not None else helper_lookup()
     if helper is None:
         raise VisionOcrUnavailable()
-    if (
-        isinstance(timeout_seconds, bool)
-        or not isinstance(timeout_seconds, (int, float))
-        or not math.isfinite(timeout_seconds)
-        or not 0 < timeout_seconds <= OCR_TIMEOUT_SECONDS
-    ):
-        raise VisionOcrError()
-    image_bytes = image_to_png_bytes(image)
+    return helper
+
+
+def _is_valid_timeout(timeout_seconds, maximum: float) -> bool:
+    return (
+        not isinstance(timeout_seconds, bool)
+        and isinstance(timeout_seconds, (int, float))
+        and math.isfinite(timeout_seconds)
+        and 0 < timeout_seconds <= maximum
+    )
+
+
+def _run_helper(arguments: list[str], image_bytes: bytes, timeout_seconds: float, runner=None):
+    """Run the helper with fixed arguments and bytes on stdin, no shell; return its raw stdout.
+
+    A missing binary, a failed start or a timeout, and the helper's own unavailable exit code,
+    all mean "unavailable"; any other non-zero exit is an error.
+    """
     run = subprocess.run if runner is None else runner
     try:
         result = run(
-            [str(helper)],
+            arguments,
             input=image_bytes,
             capture_output=True,
             check=False,
@@ -271,8 +274,22 @@ def recognize_image(
         raise VisionOcrUnavailable()
     if getattr(result, "returncode", None) != 0:
         raise VisionOcrError()
-    stdout = getattr(result, "stdout", None)
-    return parse_vision_output(stdout)
+    return getattr(result, "stdout", None)
+
+
+def recognize_image(
+    image,
+    helper_path: str | Path | None = None,
+    runner=None,
+    helper_lookup=find_vision_helper,
+    timeout_seconds: float = OCR_TIMEOUT_SECONDS,
+) -> str:
+    """Send only encoded image bytes to the helper; never use paths or a shell."""
+    helper = _resolve_helper(helper_path, helper_lookup)
+    if not _is_valid_timeout(timeout_seconds, OCR_TIMEOUT_SECONDS):
+        raise VisionOcrError()
+    image_bytes = image_to_png_bytes(image)
+    return parse_vision_output(_run_helper([str(helper)], image_bytes, timeout_seconds, runner))
 
 
 PII_OUTPUT_KEYS = frozenset({"width", "height", "lines", "entities", "faces", "codes"})
@@ -382,15 +399,10 @@ def recognize_pii(
     ``encoded`` may carry the original file bytes when they decode to exactly ``image``'s pixels
     (no EXIF rotation), which skips a PNG re-encode; the helper's reported size is still checked.
     """
-    helper = Path(helper_path) if helper_path is not None else helper_lookup()
-    if helper is None:
-        raise VisionOcrUnavailable()
+    helper = _resolve_helper(helper_path, helper_lookup)
     if (
         not isinstance(faces, bool) or not isinstance(barcodes, bool)
-        or isinstance(timeout_seconds, bool)
-        or not isinstance(timeout_seconds, (int, float))
-        or not math.isfinite(timeout_seconds)
-        or not 0 < timeout_seconds <= PII_TIMEOUT_SECONDS
+        or not _is_valid_timeout(timeout_seconds, PII_TIMEOUT_SECONDS)
     ):
         raise VisionOcrError()
     if encoded is None:
@@ -400,25 +412,9 @@ def recognize_pii(
     else:
         raise VisionOcrError()
     arguments = [str(helper), "--pii"] + (["--faces"] if faces else []) + (["--barcodes"] if barcodes else [])
-    run = subprocess.run if runner is None else runner
-    try:
-        result = run(
-            arguments,
-            input=image_bytes,
-            capture_output=True,
-            check=False,
-            close_fds=True,
-            shell=False,
-            timeout=timeout_seconds,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise VisionOcrUnavailable() from error
-    if getattr(result, "returncode", None) == EXIT_UNAVAILABLE:
-        raise VisionOcrUnavailable()
-    if getattr(result, "returncode", None) != 0:
-        raise VisionOcrError()
+    stdout = _run_helper(arguments, image_bytes, timeout_seconds, runner)
     width, height = image.size
-    return parse_pii_output(getattr(result, "stdout", None), width, height)
+    return parse_pii_output(stdout, width, height)
 
 
 def is_available() -> bool:

@@ -304,16 +304,18 @@ impl Core {
         // away (a long one is a natural break); a backward jump cannot be measured and rearms.
         if let Some(last) = self.last_wall {
             let jump = wall.saturating_sub(last);
-            if wall < last || jump > 60 {
-                if wall < last {
-                    self.rearm(now);
-                } else {
-                    self.add_away(jump, 0);
-                    self.take_natural_break(now);
-                }
-                if !self.prompt.as_ref().is_some_and(|p| p.preview) {
-                    self.prompt = None;
-                }
+            let clock_moved = if wall < last {
+                self.rearm(now);
+                true
+            } else if jump > 60 {
+                self.add_away(jump, 0);
+                self.take_natural_break(now);
+                true
+            } else {
+                false
+            };
+            if clock_moved && !self.prompt.as_ref().is_some_and(|p| p.preview) {
+                self.prompt = None;
             }
         }
         self.last_wall = Some(wall);
@@ -337,10 +339,12 @@ impl Core {
         {
             away.break_taken = true;
             for kind in ["break", "eyes"] {
-                let i = KINDS.iter().position(|k| *k == kind).unwrap();
-                let r = self.settings.reminders()[i];
-                self.due[i] = (!self.settings.quick_controls_paused && r.enabled)
-                    .then_some(now + u64::from(r.interval_minutes) * 60);
+                if self.settings.quick_controls_paused {
+                    let i = KINDS.iter().position(|k| *k == kind).unwrap();
+                    self.due[i] = None;
+                } else {
+                    self.rearm_kind(kind, now, false);
+                }
             }
         }
     }
@@ -390,8 +394,9 @@ impl Core {
         if resumed {
             self.paused_until = None;
         }
-        if gap || quiet != self.quiet || resumed {
-            if regressed || quiet != self.quiet || resumed {
+        let rearm = regressed || quiet != self.quiet || resumed;
+        if gap || rearm {
+            if rearm {
                 self.rearm(now);
             }
             if !self
@@ -2395,6 +2400,13 @@ mod tests {
             "hardware (HID) events only"
         );
         assert!(!body.contains(".combinedSessionState"));
+        // Both exports share one reader, which must query the state its caller passes.
+        let reader = swift
+            .find("func idleSeconds(_ state: CGEventSourceStateID)")
+            .expect("one shared idle reader");
+        let reader = &swift[reader..];
+        let reader = &reader[..reader.find('}').unwrap()];
+        assert!(reader.contains("secondsSinceLastEventType(\n        state,"));
         let native = include_str!("ergonomics.rs");
         let reader = native
             .find("fn native_activity_active() -> bool {")

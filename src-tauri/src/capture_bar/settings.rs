@@ -76,17 +76,6 @@ pub enum MaskStyle {
     Blur,
 }
 
-impl MaskStyle {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Partial => "partial",
-            Self::Box => "box",
-            Self::Pixelate => "pixelate",
-            Self::Blur => "blur",
-        }
-    }
-}
-
 /// Settings › Screenshots › Capture bar › Privacy (MP-9). A file written before this block
 /// existed loads these defaults.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -684,7 +673,6 @@ mod tests {
             let json = format!(r#""{name}""#);
             assert_eq!(serde_json::to_string(&style).unwrap(), json);
             assert_eq!(serde_json::from_str::<MaskStyle>(&json).unwrap(), style);
-            assert_eq!(style.as_str(), name);
         }
     }
 

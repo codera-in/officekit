@@ -50,16 +50,23 @@ struct MacOSCaptureBarLogicTests {
         require(captureBarWorkingText(masking: false) == "Compressing…", "Other jobs still say Compressing…")
         require(captureBarScanningText == "Scanning on this Mac…", "The meta line says the scan is local")
 
-        // The summary splits as the mock shows it: the count on the meta line, faces and codes after the size.
-        let found = captureBarMaskSummaryParts("7 items masked · 1 face, 1 QR code")
-        require(found.head == "7 items masked" && found.tail == "1 face, 1 QR code", "A count splits from the extras")
-        require(found.isCount, "A count is shown in green")
-        let none = captureBarMaskSummaryParts("No personal details found")
-        require(none.head == "No personal details found" && none.tail == nil && !none.isCount, "Nothing found is plain text")
-        let degraded = captureBarMaskSummaryParts("No personal details found · Faces and codes not checked")
-        require(degraded.tail == "Faces and codes not checked", "The fallback note goes to the second line")
-        let faces = captureBarMaskSummaryParts("2 faces masked")
-        require(faces.isCount && faces.tail == nil, "A faces-only count is green with no extras")
+        // The summary arrives split, as Rust's card view sends it: the count for the meta line, the rest after the size.
+        func summary(_ json: String) -> CaptureBarMaskSummary? {
+            try? JSONDecoder().decode(CaptureBarMaskSummary.self, from: Data(json.utf8))
+        }
+        require(
+            summary(#"{"head":"7 items masked","detail":"1 face, 1 QR code","found":true}"#)
+                == CaptureBarMaskSummary(head: "7 items masked", detail: "1 face, 1 QR code", found: true),
+            "A count arrives with its extras and is shown in green")
+        require(
+            summary(#"{"head":"No personal details found","detail":null,"found":false}"#)
+                == CaptureBarMaskSummary(head: "No personal details found", detail: nil, found: false),
+            "Nothing found is plain text with no second line")
+        require(
+            summary(#"{"head":"No personal details found","detail":"Faces and codes not checked","found":false}"#)?.detail
+                == "Faces and codes not checked",
+            "The fallback note goes to the second line")
+        require(summary(#"{"head":"7 items masked"}"#) == nil, "A summary without its flag does not decode")
 
         // The legend fits the card's 280 pt line at 11 pt.
         require(captureBarLegendText == "⌘C copy · ⌘E edit · ⌘M mask · right-click for more", "The legend names ⌘M")

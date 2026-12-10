@@ -372,6 +372,29 @@ def test_masked_output_carries_no_exif(fake_vision, no_rapidocr):
         assert not masked.getexif()
 
 
+@pytest.mark.parametrize("orientation", [None, 1, 6])
+def test_exif_rotation_is_applied_only_when_needed_and_raw_bytes_only_sent_upright(monkeypatch, orientation):
+    seen = {}
+
+    def recognize(image, faces, barcodes, encoded=None):
+        seen.update(size=image.size, encoded=encoded)
+        return helper_result()
+
+    monkeypatch.setattr(mask_module, "recognize_pii", recognize)
+    exif = Image.Exif()
+    if orientation is not None:
+        exif[0x0112] = orientation
+    # Orientation 6 stores the pixels rotated; upright they are WIDTH x HEIGHT.
+    stored = textured().transpose(Image.Transpose.ROTATE_90) if orientation == 6 else textured()
+    source = encode(stored, "JPEG", quality=95, exif=exif.tobytes())
+    data, extension, _media, attributes = mask_image(source, "box", True, True)
+    assert seen["size"] == (WIDTH, HEIGHT)
+    assert seen["encoded"] == (None if orientation == 6 else source)
+    assert extension == "jpg" and attributes["maskedText"] == 2
+    with Image.open(io.BytesIO(data)) as masked:
+        assert masked.size == (WIDTH, HEIGHT)
+
+
 # --- helper output parsing (runner stub) ----------------------------------------------------------
 
 def run_with_stdout(stdout, returncode=0):

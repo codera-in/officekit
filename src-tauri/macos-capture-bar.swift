@@ -37,10 +37,13 @@ private struct CaptureBarCard: Decodable {
     let pipelines: [CaptureBarPipeline]
     /// The Privacy row: "off" or "mask". Optional so a card from an older build still decodes.
     let privacy: String?
-    /// "7 items masked · 1 face, 1 QR code", "No personal details found", or nil.
-    let maskSummary: String?
+    /// What the last mask covered, or nil.
+    let maskSummary: CaptureBarMaskSummary?
     /// A Mask PII job is running.
     let masking: Bool?
+
+    /// A Mask PII job is running and the card is still showing its progress.
+    var isMasking: Bool { masking == true && state == "compressing" }
 }
 
 private enum CaptureBarMetrics {
@@ -451,13 +454,13 @@ private final class CaptureBarContentView: NSView {
         badgeLabel.stringValue = card.format.uppercased()
         sizeLabel.attributedStringValue = detailSizeText(card)
         applyControls(card)
-        let masking = card.masking == true && card.state == "compressing"
+        let masking = card.isMasking
         overlayLabel.stringValue = captureBarWorkingText(masking: masking)
         detailOverlay.isHidden = !masking
         // A failed or "Already optimal" card says why on the hover card too.
         if let message = card.message, !message.isEmpty, card.state == "failed" || card.state == "optimal" {
             dimsLabel.stringValue = card.dims.isEmpty ? message : message + " · " + card.dims
-        } else if !masking, let summary = card.maskSummary, let tail = captureBarMaskSummaryParts(summary).tail {
+        } else if !masking, let tail = card.maskSummary?.detail {
             // "1440 × 900 · 1 face, 1 QR code", as the mock shows it.
             dimsLabel.stringValue = card.dims.isEmpty ? tail : card.dims + " · " + tail
         } else {
@@ -561,10 +564,9 @@ private final class CaptureBarContentView: NSView {
         let text = NSMutableAttributedString(string: card.sizeLabel, attributes: base)
         if let summary = card.maskSummary {
             // A masked card says what was covered instead of what was saved.
-            let parts = captureBarMaskSummaryParts(summary)
-            text.append(NSAttributedString(string: " " + parts.head, attributes: [
+            text.append(NSAttributedString(string: " " + summary.head, attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: .bold),
-                .foregroundColor: parts.isCount ? captureBarColor(0x5fe39a) : NSColor.white,
+                .foregroundColor: summary.found ? captureBarColor(0x5fe39a) : NSColor.white,
             ]))
         } else if let saving = card.savingLabel {
             text.append(NSAttributedString(string: " " + saving, attributes: [
@@ -580,17 +582,16 @@ private final class CaptureBarContentView: NSView {
             .font: NSFont.systemFont(ofSize: 11),
             .foregroundColor: captureBarColor(0xa3a3ad),
         ]
-        if card.masking == true && card.state == "compressing" {
+        if card.isMasking {
             return NSAttributedString(string: captureBarScanningText, attributes: plain)
         }
         if let summary = card.maskSummary {
             // "7 items masked · 171 KB" (the count in green), or "No personal details found" (mock §2).
-            let parts = captureBarMaskSummaryParts(summary)
-            let text = NSMutableAttributedString(string: parts.head, attributes: parts.isCount ? [
+            let text = NSMutableAttributedString(string: summary.head, attributes: summary.found ? [
                 .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
                 .foregroundColor: captureBarColor(0x5fe39a),
             ] : plain)
-            if parts.isCount {
+            if summary.found {
                 text.append(NSAttributedString(string: " · " + card.sizeLabel, attributes: plain))
             }
             return text

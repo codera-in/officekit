@@ -36,45 +36,65 @@ private func readBoundedInput() -> Data {
     return input
 }
 
+/// Runs the Vision requests; a failure exits "unavailable" after a one-line diagnostic. The PII mode
+/// writes the error's domain and code only, never the image or any recognised text.
+private func perform(_ requests: [VNRequest], on image: CGImage, describingError: Bool) {
+    do {
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform(requests)
+    } catch {
+        let detail = describingError ? ": \(error.localizedDescription)" : ""
+        let diagnostic = "officekit-vision-ocr: Vision request failed (\((error as NSError).domain), \((error as NSError).code))\(detail)\n"
+        FileHandle.standardError.write(Data(diagnostic.utf8))
+        fail(unavailableExit)
+    }
+}
+
+/// One run of non-space characters in a recognised line, with Vision's normalised bottom-left box.
+private struct RecognizedWord {
+    let text: String
+    let normalized: CGRect
+}
+
+/// Each recognised line's top candidate and its words. Blank lines and lines over `maxLineBytes`
+/// are skipped; more than `maxObservations` lines is invalid input.
+private func recognizedLines(_ request: VNRecognizeTextRequest) -> [(candidate: VNRecognizedText, words: [RecognizedWord])] {
+    let results = request.results ?? []
+    guard results.count <= maxObservations else { fail(invalidInputExit) }
+    let expression = try! NSRegularExpression(pattern: #"\S+"#)
+    return results.compactMap { observation in
+        guard let candidate = observation.topCandidates(1).first else { return nil }
+        let text = candidate.string
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count <= maxLineBytes else { return nil }
+        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        let words = expression.matches(in: text, range: fullRange).compactMap { match -> RecognizedWord? in
+            guard let range = Range(match.range, in: text),
+                  let normalized = candidate.normalizedBox(for: range) else { return nil }
+            return RecognizedWord(text: String(text[range]), normalized: normalized)
+        }
+        return (candidate, words)
+    }
+}
+
 private func observations(from image: CGImage) -> [[String: Any]] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     request.minimumTextHeight = 0.006
     request.recognitionLanguages = ["en-US"]
+    perform([request], on: image, describingError: true)
 
-    do {
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-    } catch {
-        let diagnostic = "officekit-vision-ocr: Vision request failed (\((error as NSError).domain), \((error as NSError).code)): \(error.localizedDescription)\n"
-        FileHandle.standardError.write(Data(diagnostic.utf8))
-        fail(unavailableExit)
-    }
-
-    let results = request.results ?? []
-    guard results.count <= maxObservations else { fail(invalidInputExit) }
-    return results.flatMap { observation -> [[String: Any]] in
-        guard let candidate = observation.topCandidates(1).first else { return [] }
-        let text = candidate.string
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              text.utf8.count <= 4096 else { return [] }
-        let expression = try! NSRegularExpression(pattern: #"\S+"#)
-        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        let matches = expression.matches(in: text, range: fullRange)
-        let boxes = matches.compactMap { match -> [String: Any]? in
-            guard let range = Range(match.range, in: text),
-                  let box = try? candidate.boundingBox(for: range) else { return nil }
-            let token = String(text[range])
-            return [
-                "text": token,
-                "x": Double(box.boundingBox.origin.x),
-                "y": Double(box.boundingBox.origin.y),
-                "width": Double(box.boundingBox.width),
-                "height": Double(box.boundingBox.height),
-                "confidence": Double(candidate.confidence),
+    return recognizedLines(request).flatMap { line in
+        line.words.map { word -> [String: Any] in
+            [
+                "text": word.text,
+                "x": Double(word.normalized.origin.x),
+                "y": Double(word.normalized.origin.y),
+                "width": Double(word.normalized.width),
+                "height": Double(word.normalized.height),
+                "confidence": Double(line.candidate.confidence),
             ]
         }
-        return boxes
     }
 }
 
@@ -232,40 +252,22 @@ private func piiOutput(from image: CGImage, faces: Bool, barcodes: Bool) -> Data
     let faceRequest = faces ? VNDetectFaceRectanglesRequest() : nil
     let codeRequest = barcodes ? VNDetectBarcodesRequest() : nil
     let requests: [VNRequest] = [textRequest] + [faceRequest, codeRequest].compactMap { $0 }
-
-    do {
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform(requests)
-    } catch {
-        // Domain and code only: never the image or any recognised text.
-        let diagnostic = "officekit-vision-ocr: Vision request failed (\((error as NSError).domain), \((error as NSError).code))\n"
-        FileHandle.standardError.write(Data(diagnostic.utf8))
-        fail(unavailableExit)
-    }
+    perform(requests, on: image, describingError: false)
 
     let width = image.width, height = image.height
-    let results = textRequest.results ?? []
-    guard results.count <= maxObservations else { fail(invalidInputExit) }
-    let expression = try! NSRegularExpression(pattern: #"\S+"#)
     var candidates: [VNRecognizedText] = []
     var lines: [[String: Any]] = []
     var entities: [PiiEntity] = []
-    for observation in results {
-        guard let candidate = observation.topCandidates(1).first else { continue }
-        let text = candidate.string
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              text.utf8.count <= maxLineBytes else { continue }
-        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        let words = expression.matches(in: text, range: fullRange).compactMap { match -> [String: Any]? in
-            guard let range = Range(match.range, in: text),
-                  let normalized = candidate.normalizedBox(for: range),
-                  let rect = pixelRect(normalized: normalized, imageWidth: width, imageHeight: height) else { return nil }
-            var word = boxJSON(rect)
-            word["text"] = String(text[range])
-            return word
+    for (candidate, recognized) in recognizedLines(textRequest) {
+        let words = recognized.compactMap { word -> [String: Any]? in
+            guard let rect = pixelRect(normalized: word.normalized, imageWidth: width, imageHeight: height) else { return nil }
+            var row = boxJSON(rect)
+            row["text"] = word.text
+            return row
         }
         guard !words.isEmpty else { continue }
         candidates.append(candidate)
-        lines.append(["text": text, "words": words])
+        lines.append(["text": candidate.string, "words": words])
         entities += dataDetectorEntities(line: candidate, imageWidth: width, imageHeight: height)
     }
     entities += nameEntities(lines: candidates, imageWidth: width, imageHeight: height)

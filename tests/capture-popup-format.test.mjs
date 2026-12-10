@@ -82,7 +82,7 @@ test('while masking, the card says so on the preview and the meta line', () => {
   assert.match(swift, /overlayLabel\.stringValue = captureBarWorkingText\(masking: masking\)/);
   assert.match(swift, /detailOverlayLabel\.stringValue = captureBarWorkingText\(masking: true\)/);
   assert.match(swift, /captureBarScanningText/);
-  assert.match(swift, /let maskSummary: String\?/);
+  assert.match(swift, /let maskSummary: CaptureBarMaskSummary\?/);
   assert.match(swift, /let privacy: String\?/);
   assert.match(swift, /let masking: Bool\?/);
 });

@@ -39,8 +39,6 @@ HINT_INSET = 2
 # Two detections of one value (Apple and OfficeKit both find an email) count once when the smaller
 # box lies at least this much inside the larger. Every box is still painted.
 DUPLICATE_OVERLAP = 0.6
-# Apple entity kinds that have their own partial hint; the rest use the generic first-letter hint.
-_HINT_KINDS = {"email": "email", "phone": "phone", "person": "person", "date": "date"}
 # Pillow format -> (save format, extension, media type). HEIC arrives already decoded to PNG.
 _FORMATS = {
     "PNG": ("PNG", "png", "image/png"),
@@ -146,8 +144,10 @@ def _decode(input_bytes: bytes):
             orientation = source.getexif().get(_EXIF_ORIENTATION)
             keep = {key: source.info[key] for key in ("dpi", "icc_profile") if key in source.info}
             has_alpha = source.mode in {"RGBA", "LA", "PA"} or (source.mode == "P" and "transparency" in source.info)
-            image = ImageOps.exif_transpose(source).convert("RGBA" if has_alpha and format_name in {"PNG", "WEBP", "TIFF"} else "RGB")
-            image.load()
+            upright = source if orientation in (None, 1) else ImageOps.exif_transpose(source)
+            # convert() always returns a new, decoded image (a copy when the mode already matches),
+            # which is what lets the pixels outlive the closed source.
+            image = upright.convert("RGBA" if has_alpha and format_name in {"PNG", "WEBP", "TIFF"} else "RGB")
     except MediaOperationError:
         raise
     except Exception as error:
@@ -201,7 +201,7 @@ def _text_candidates(lines, entities) -> list[tuple[tuple, str]]:
             for match in matches
         ]
         candidates += [
-            (_rect(entity), mask_hint(entity["text"], _HINT_KINDS.get(entity["kind"], entity["kind"])))
+            (_rect(entity), mask_hint(entity["text"], entity["kind"]))
             for entity in entities
         ]
     except Exception as error:
@@ -209,8 +209,8 @@ def _text_candidates(lines, entities) -> list[tuple[tuple, str]]:
     return candidates
 
 
-def _fill(image) -> tuple:
-    return MASK_FILL + (255,) if image.mode == "RGBA" else MASK_FILL
+def _fill(image, colour: tuple) -> tuple:
+    return colour + (255,) if image.mode == "RGBA" else colour
 
 
 def _draw_hint(image, rect, text: str) -> None:
@@ -230,8 +230,7 @@ def _draw_hint(image, rect, text: str) -> None:
             size -= 1
             font = ImageFont.load_default(size=size)
     left, top, _right, bottom = draw.textbbox((0, 0), text, font=font)
-    fill = HINT_FILL + (255,) if image.mode == "RGBA" else HINT_FILL
-    draw.text((HINT_INSET - left, (height - (bottom - top)) // 2 - top), text, fill=fill, font=font)
+    draw.text((HINT_INSET - left, (height - (bottom - top)) // 2 - top), text, fill=_fill(image, HINT_FILL), font=font)
     image.paste(region, (x0, y0))
 
 
@@ -260,7 +259,7 @@ def _encode(image, format_name: str, keep: dict) -> bytes:
         if save_format == "PNG":
             image.save(output, format="PNG", optimize=False, **keep)
         elif save_format == "JPEG":
-            image.convert("RGB").save(output, format="JPEG", quality=LOSSY_QUALITY, **keep)
+            (image if image.mode == "RGB" else image.convert("RGB")).save(output, format="JPEG", quality=LOSSY_QUALITY, **keep)
         elif save_format == "WEBP":
             image.save(output, format="WEBP", quality=LOSSY_QUALITY, **{key: value for key, value in keep.items() if key == "icc_profile"})
         else:
@@ -304,7 +303,7 @@ def mask_image(input_bytes: bytes, style: str, faces: bool = True, barcodes: boo
         elif style == "blur":
             _blur(image, rect)
         else:
-            draw.rectangle((rect[0], rect[1], rect[2] - 1, rect[3] - 1), fill=_fill(image))
+            draw.rectangle((rect[0], rect[1], rect[2] - 1, rect[3] - 1), fill=_fill(image, MASK_FILL))
             if style == "partial":
                 texts = [hints[index][1] for index in sorted(members & hints.keys(), key=lambda item: hints[item][0][0])]
                 if texts:

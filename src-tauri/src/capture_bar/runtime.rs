@@ -79,9 +79,9 @@ struct CardInfo {
     /// The last transform chosen for the card (auto-compress, then each format, compression or
     /// menu choice). The Privacy row re-runs it from the original with or without the mask.
     recipe: Option<MediaAction>,
-    /// "7 items masked · 1 face, 1 QR code", from the committed job's counts (P-001: only on
-    /// evidence).
-    mask_summary: Option<String>,
+    /// "7 items masked" and "1 face, 1 QR code", from the committed job's counts (P-001: only
+    /// on evidence).
+    mask_summary: Option<MaskSummary>,
     /// The Privacy choice a running job is applying, so the row and the working text show it.
     pending_privacy: Option<bool>,
 }
@@ -1076,8 +1076,18 @@ fn write_result(
     }))
 }
 
-/// The card's line about a mask, from the committed job's counts.
-fn mask_summary(counts: &media::MaskCounts) -> String {
+/// The card's lines about a mask, as the mock shows them: `head` ("7 items masked", "No
+/// personal details found") on the meta line, in green when something was `found`, and
+/// `detail` ("1 face, 1 QR code", "Faces and codes not checked") after the dimensions.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct MaskSummary {
+    head: String,
+    detail: Option<String>,
+    found: bool,
+}
+
+/// The mask summary from the committed job's counts.
+fn mask_summary(counts: &media::MaskCounts) -> MaskSummary {
     let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut extras = Vec::new();
     if counts.faces > 0 {
@@ -1086,21 +1096,25 @@ fn mask_summary(counts: &media::MaskCounts) -> String {
     if counts.codes > 0 {
         extras.push(plural(counts.codes, "QR code", "QR codes"));
     }
-    let mut parts = Vec::new();
-    if !counts.found() {
-        parts.push("No personal details found".to_string());
+    let mut details = Vec::new();
+    let head = if !counts.found() {
+        "No personal details found".to_string()
     } else if counts.text > 0 {
-        parts.push(format!("{} masked", plural(counts.text, "item", "items")));
         if !extras.is_empty() {
-            parts.push(extras.join(", "));
+            details.push(extras.join(", "));
         }
+        format!("{} masked", plural(counts.text, "item", "items"))
     } else {
-        parts.push(format!("{} masked", extras.join(", ")));
-    }
+        format!("{} masked", extras.join(", "))
+    };
     if counts.degraded {
-        parts.push("Faces and codes not checked".to_string());
+        details.push("Faces and codes not checked".to_string());
     }
-    parts.join(" · ")
+    MaskSummary {
+        head,
+        detail: (!details.is_empty()).then(|| details.join(" · ")),
+        found: counts.found(),
+    }
 }
 
 /// Only a clipboard card that finished with a new file puts that file back on the clipboard.
@@ -2455,7 +2469,64 @@ mod tests {
                 "No personal details found · Faces and codes not checked",
             ),
         ] {
-            assert_eq!(mask_summary(&counts), expected, "{counts:?}");
+            assert_eq!(
+                joined_summary(&mask_summary(&counts)),
+                expected,
+                "{counts:?}"
+            );
+        }
+    }
+
+    /// The summary as one line, the way the card used to receive it, so the expected text
+    /// above is unchanged: head, then the detail after " · ".
+    fn joined_summary(summary: &MaskSummary) -> String {
+        std::iter::once(summary.head.clone())
+            .chain(summary.detail.clone())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    #[test]
+    fn the_mask_summary_splits_its_head_from_the_detail_and_flags_a_count() {
+        assert_eq!(
+            mask_summary(&counts(7, 1, 1, false)),
+            MaskSummary {
+                head: "7 items masked".into(),
+                detail: Some("1 face, 1 QR code".into()),
+                found: true,
+            }
+        );
+        assert_eq!(
+            mask_summary(&counts(0, 0, 0, true)),
+            MaskSummary {
+                head: "No personal details found".into(),
+                detail: Some("Faces and codes not checked".into()),
+                found: false,
+            }
+        );
+        assert_eq!(
+            mask_summary(&counts(0, 2, 0, false)),
+            MaskSummary {
+                head: "2 faces masked".into(),
+                detail: None,
+                found: true,
+            }
+        );
+        // `found` is green exactly when the head is a count, as the card decided before.
+        for text in 0..3 {
+            for faces in 0..3 {
+                for codes in 0..3 {
+                    for degraded in [false, true] {
+                        let summary = mask_summary(&counts(text, faces, codes, degraded));
+                        let starts_with_digit = summary
+                            .head
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_digit());
+                        assert_eq!(summary.found, starts_with_digit, "{summary:?}");
+                    }
+                }
+            }
         }
     }
 
@@ -2484,7 +2555,7 @@ mod tests {
 
         let mut masked = info("/Desktop/Shot.png", "/Desktop/Shot.png");
         masked.privacy = true;
-        masked.mask_summary = Some("7 items masked · 1 face, 1 QR code".into());
+        masked.mask_summary = Some(mask_summary(&counts(7, 1, 1, false)));
         let view = card_view(
             &card(CardState::Ready, Some(4_000)),
             &masked,
@@ -2494,7 +2565,10 @@ mod tests {
             0,
         );
         assert_eq!(view["privacy"], "mask");
-        assert_eq!(view["maskSummary"], "7 items masked · 1 face, 1 QR code");
+        assert_eq!(
+            view["maskSummary"],
+            json!({"head": "7 items masked", "detail": "1 face, 1 QR code", "found": true})
+        );
 
         // While a privacy job runs, the row shows the choice being applied.
         let mut pending = info("/Desktop/Shot.png", "/Desktop/Shot.png");
@@ -2611,7 +2685,7 @@ mod tests {
             "the mask, then the card's recipe"
         );
         assert_eq!(
-            card.mask_summary.as_deref(),
+            card.mask_summary.as_ref().map(joined_summary).as_deref(),
             Some("7 items masked · 1 face, 1 QR code")
         );
         assert_eq!(std::fs::read(&card.current).unwrap(), one_pixel_png());
@@ -2777,7 +2851,7 @@ mod tests {
         assert_eq!(result, Ok(Some(card.current_len)));
         assert!(next.privacy, "later actions stay protected");
         assert_eq!(
-            next.mask_summary.as_deref(),
+            next.mask_summary.as_ref().map(joined_summary).as_deref(),
             Some("No personal details found")
         );
         assert_eq!(

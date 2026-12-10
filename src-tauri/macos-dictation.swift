@@ -78,10 +78,6 @@ func dictationReadyTickGuardActive(now: Double, tickPlayedAt: Double?) -> Bool {
     return now >= tickPlayedAt && now - tickPlayedAt < dictationReadyTickGuardSeconds - 1e-9
 }
 
-func dictationBufferCountsAsHeard(hasSignal: Bool, withinTickGuard: Bool) -> Bool {
-    hasSignal && !withinTickGuard
-}
-
 /// Ready sound and Keep mic ready, as last set from Settings (defaults: off, 2 s).
 final class DictationMicReadySettings {
     static let shared = DictationMicReadySettings()
@@ -196,11 +192,9 @@ func dictationFirstSignal(hasSignal: Bool, alreadyHeard: Bool, dictationActive: 
 /// What the dictation overlay was last told to show (tests read it; the label follows on main).
 func dictationOverlayShownText() -> String { OfficeKitDictationOverlay.shared.shownText() }
 
-/// The audio tap's call on the first real sound, exposed for the native state tests.
+/// The overlay's "ready" call, exposed for the native state tests: the audio tap makes it on the
+/// first real sound, and the capture makes it when a key press reuses a warm microphone.
 func dictationOverlayMicrophoneLive() { OfficeKitDictationOverlay.shared.listening() }
-
-/// The capture's call when a key press reuses a warm microphone, exposed for the native state tests.
-func dictationOverlayWarmMicrophoneReused() { OfficeKitDictationOverlay.shared.listening() }
 
 /// How many ready sounds were requested so far (tests read it; the sound itself plays on main).
 func dictationOverlayReadyTickCount() -> Int { OfficeKitDictationOverlay.shared.readyTickCount() }
@@ -1882,10 +1876,15 @@ private final class OfficeKitAudioCapture {
     /// tick guard, so the ready tick picked up by the microphone is not taken for speech.
     func countsAsHeard(hasSignal: Bool, atUptime uptime: Double) -> Bool {
         lock.lock()
-        let tick = readyTickUptime
-        lock.unlock()
-        return dictationBufferCountsAsHeard(
-            hasSignal: hasSignal, withinTickGuard: dictationReadyTickGuardActive(now: uptime, tickPlayedAt: tick))
+        defer { lock.unlock() }
+        return heardLocked(hasSignal: hasSignal, atUptime: uptime).heard
+    }
+
+    /// `countsAsHeard` for a caller already holding `lock`; also says whether the tick guard is on,
+    /// which the tap uses for its silence decisions.
+    private func heardLocked(hasSignal: Bool, atUptime uptime: Double) -> (heard: Bool, withinTickGuard: Bool) {
+        let withinTickGuard = dictationReadyTickGuardActive(now: uptime, tickPlayedAt: readyTickUptime)
+        return (hasSignal && !withinTickGuard, withinTickGuard)
     }
 
     /// True unless a warm engine exists that can no longer deliver audio.
@@ -2211,12 +2210,8 @@ private final class OfficeKitAudioCapture {
         let energy = UnsafeBufferPointer(start: channel, count: frameCount).reduce(Float(0)) { $0 + $1 * $1 }
         let uptime = ProcessInfo.processInfo.systemUptime
         lock.lock()
-        let withinTickGuard = dictationReadyTickGuardActive(now: uptime, tickPlayedAt: readyTickUptime)
-        lock.unlock()
         // The ready tick is quiet but the microphone can hear it: within the guard it counts as no sound.
-        let hasSignal = dictationBufferCountsAsHeard(
-            hasSignal: dictationBufferHasSignal(energy: energy), withinTickGuard: withinTickGuard)
-        lock.lock()
+        let (hasSignal, withinTickGuard) = heardLocked(hasSignal: dictationBufferHasSignal(energy: energy), atUptime: uptime)
         receivedBuffer = true
         // The first real sound of a dictation is when the person can start speaking.
         let firstSignal = dictationFirstSignal(

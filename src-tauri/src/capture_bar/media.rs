@@ -108,7 +108,7 @@ pub fn mask_operation(privacy: &PrivacySettings) -> Value {
     op(
         "image-pii-mask",
         json!({
-            "style": privacy.mask_style.as_str(),
+            "style": privacy.mask_style,
             "faces": privacy.mask_faces,
             "barcodes": privacy.mask_barcodes,
         }),
@@ -957,6 +957,18 @@ mod tests {
             mask_operation(&privacy(MaskStyle::Blur, false, true)),
             json!({"operationId":"image-pii-mask","options":{"style":"blur","faces":false,"barcodes":true}})
         );
+        // The sidecar's style names, exactly as before (see STYLES in engine_pii_image_mask.py).
+        for (style, name) in [
+            (MaskStyle::Partial, "partial"),
+            (MaskStyle::Box, "box"),
+            (MaskStyle::Pixelate, "pixelate"),
+            (MaskStyle::Blur, "blur"),
+        ] {
+            assert_eq!(
+                mask_operation(&privacy(style, true, true))["options"]["style"],
+                json!(name)
+            );
+        }
     }
 
     #[test]

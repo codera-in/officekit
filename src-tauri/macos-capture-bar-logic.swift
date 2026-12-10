@@ -86,12 +86,11 @@ func captureBarWorkingText(masking: Bool) -> String {
 /// The meta line while the mask runs.
 let captureBarScanningText = "Scanning on this Mac…"
 
-/// Splits a mask summary the way the mock shows it: the count ("7 items masked") on the meta line, in green when it
-/// is a count, and the rest ("1 face, 1 QR code") after the dimensions.
-func captureBarMaskSummaryParts(_ summary: String) -> (head: String, tail: String?, isCount: Bool) {
-    let parts = summary.components(separatedBy: " · ")
-    let head = parts.first ?? summary
-    let tail = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : nil
-    let isCount = head.first?.isNumber ?? false
-    return (head, tail, isCount)
+/// The card's mask summary as Rust builds it, the way the mock shows it: `head` ("7 items masked", "No personal
+/// details found") on the meta line, in green when something was `found`, and `detail` ("1 face, 1 QR code",
+/// "Faces and codes not checked") after the dimensions.
+struct CaptureBarMaskSummary: Decodable, Equatable {
+    let head: String
+    let detail: String?
+    let found: Bool
 }
