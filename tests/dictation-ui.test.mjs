@@ -1313,7 +1313,7 @@ function smartPreferencesFactory() {
 
 test('smart dictation preferences default to cleanup and app context on, field text off', () => {
   const store = smartPreferencesFactory()(memoryStorage());
-  assert.equal(JSON.stringify(store.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false }));
+  assert.equal(JSON.stringify(store.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
 });
 
 test('smart dictation preferences persist, reject unknown names and survive broken storage', () => {
@@ -1322,17 +1322,75 @@ test('smart dictation preferences persist, reject unknown names and survive brok
   const store = createStore(storage);
   store.set('fieldText', true);
   store.set('smartCleanup', false);
-  assert.equal(JSON.stringify(createStore(storage).all()), JSON.stringify({ smartCleanup: false, appContext: true, fieldText: true, fasterResults: true, fixGrammar: false, rawAudio: false }));
+  assert.equal(JSON.stringify(createStore(storage).all()), JSON.stringify({ smartCleanup: false, appContext: true, fieldText: true, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
   store.set('rawAudio', true);
   assert.equal(createStore(storage).all().rawAudio, true, 'raw audio is saved for the next launch');
   store.set('rawAudio', false);
   assert.throws(() => store.set('unknown', true), /unknown smart dictation setting/i);
   assert.throws(() => store.set('fieldText', 'yes'), /unknown smart dictation setting/i);
-  assert.equal(JSON.stringify(createStore(memoryStorage('garbage')).all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false }));
+  assert.equal(JSON.stringify(createStore(memoryStorage('garbage')).all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
 
   const broken = createStore({ getItem() { throw new Error('blocked'); }, setItem() { throw new Error('full'); } });
-  assert.equal(JSON.stringify(broken.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false }));
+  assert.equal(JSON.stringify(broken.all()), JSON.stringify({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 }));
   assert.throws(() => broken.set('appContext', false), /could not be saved/i);
+});
+
+test('mic-ready settings default to no ready sound and a 2 s hold, persist and reject other holds', () => {
+  const createStore = smartPreferencesFactory();
+  const storage = memoryStorage();
+  const store = createStore(storage);
+  assert.equal(store.all().readySound, false, 'ready sound is off by default (owner, 2026-12-10)');
+  assert.equal(store.all().keepMicReadySeconds, 2, 'keep mic ready is 2 s by default (owner, 2026-12-10)');
+  store.set('readySound', true);
+  store.set('keepMicReadySeconds', 5);
+  assert.equal(storage.getItem('officekit.dictation.ready-sound'), '1');
+  assert.equal(storage.getItem('officekit.dictation.keep-mic-ready-seconds'), '5');
+  assert.equal(createStore(storage).all().readySound, true, 'ready sound is saved for the next launch');
+  assert.equal(createStore(storage).all().keepMicReadySeconds, 5, 'the hold is saved for the next launch');
+  store.set('keepMicReadySeconds', 0);
+  assert.equal(createStore(storage).all().keepMicReadySeconds, 0, 'Close at once is a saved choice, not the default');
+  for (const seconds of [1, 2, 30]) {
+    store.set('keepMicReadySeconds', seconds);
+    assert.equal(createStore(storage).all().keepMicReadySeconds, seconds);
+  }
+  for (const bad of [3, 10, -1, '5', true, null, Number.NaN]) {
+    assert.throws(() => store.set('keepMicReadySeconds', bad), /unknown smart dictation setting/i, String(bad));
+  }
+  assert.throws(() => store.set('readySound', 1), /unknown smart dictation setting/i);
+  for (const raw of ['3', '', 'x', '5.5', '-2']) {
+    const tampered = memoryStorage();
+    tampered.setItem('officekit.dictation.keep-mic-ready-seconds', raw);
+    assert.equal(createStore(tampered).all().keepMicReadySeconds, 2, `stored "${raw}" falls back to 2 s`);
+  }
+});
+
+test('Settings › Dictation shows Ready sound and Keep mic ready under Faster results and sends them to native', () => {
+  const faster = dictationPane.indexOf('id="dictation-faster-results"');
+  const readySound = dictationPane.indexOf('id="dictation-ready-sound"');
+  const keep = dictationPane.indexOf('id="dictation-keep-mic-ready"');
+  assert.ok(faster > 0 && readySound > faster && keep > readySound, 'the two rows follow Faster results in order');
+  assert.ok(keep < dictationPane.indexOf('id="dictation-troubleshooting"'), 'both rows sit in the Smart dictation list');
+  assert.match(dictationPane, /<input type="checkbox" id="dictation-ready-sound" class="toggle toggle-primary" aria-labelledby="dictation-ready-sound-title" aria-describedby="dictation-ready-sound-hint">/);
+  assert.match(dictationPane, /id="dictation-ready-sound-title"[^>]*>Ready sound</);
+  assert.match(dictationPane, /Plays a short, quiet tick the moment the microphone is ready, so you know when to start talking\. Helpful with AirPods, which can take a second or two to switch on their mic\./);
+  assert.match(dictationPane, /id="dictation-keep-mic-ready-title"[^>]*>Keep mic ready</);
+  assert.match(dictationPane, /After you finish, the microphone stays open this long so a quick follow-up starts at once\. Nothing is recorded while it waits\. macOS shows the orange mic dot meanwhile\./);
+  const select = dictationPane.match(/<select id="dictation-keep-mic-ready"[^>]*>([\s\S]*?)<\/select>/);
+  assert.ok(select, 'Keep mic ready is a select');
+  assert.match(select[0], /aria-labelledby="dictation-keep-mic-ready-title"/);
+  assert.match(select[0], /aria-describedby="dictation-keep-mic-ready-hint"/);
+  const options = [...select[1].matchAll(/<option value="(\d+)"( selected)?>([^<]+)<\/option>/g)].map(([, value, selected, label]) => [value, label, !!selected]);
+  assert.deepEqual(options, [['0', 'Close at once', false], ['1', '1 second', false], ['2', '2 seconds', true], ['5', '5 seconds', false], ['30', '30 seconds', false]]);
+  // A switch and a select, never buttons: the button limit is unchanged.
+  const rows = dictationPane.slice(readySound - 400, keep + select[0].length);
+  assert.doesNotMatch(rows, /<button/);
+  assert.match(source, /'dictation_set_mic_ready', \{ readySound, keepSeconds: keepMicReadySeconds \}/);
+  assert.match(source, /\['dictation-ready-sound', 'readySound'\], \['dictation-keep-mic-ready', 'keepMicReadySeconds'\]/);
+  const rust = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
+  assert.match(rust, /dictation_set_mic_ready,\n/);
+  assert.match(rust, /fn dictation_set_mic_ready\(/);
+  const gate = fs.readFileSync(path.join(root, 'src-tauri/src/license_gate.rs'), 'utf8');
+  assert.match(gate, /\("dictation_set_mic_ready", Paid\),/);
 });
 
 function appModesFactory() {

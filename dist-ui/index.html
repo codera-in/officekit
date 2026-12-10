@@ -642,7 +642,7 @@
             return Object.freeze({ list, learn, remove, dismiss });
         }
         function createOfficeKitDictationSmartPreferences(storage) {
-            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false });
+            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 });
             const KEYS = Object.freeze({
                 rawAudio: 'officekit.dictation.raw-audio',
                 fixGrammar: 'officekit.dictation.fix-grammar',
@@ -650,26 +650,36 @@
                 appContext: 'officekit.dictation.app-context',
                 fieldText: 'officekit.dictation.field-text',
                 fasterResults: 'officekit.dictation.faster-results',
+                readySound: 'officekit.dictation.ready-sound',
+                keepMicReadySeconds: 'officekit.dictation.keep-mic-ready-seconds',
             });
+            // Keep mic ready: seconds the microphone stays open after a dictation (0 = close at once).
+            const KEEP_MIC_READY_SECONDS = Object.freeze([0, 1, 2, 5, 30]);
 
             function read(name) {
                 try {
                     const raw = storage.getItem(KEYS[name]);
-                    if (raw === '1') return true;
-                    if (raw === '0') return false;
+                    if (name === 'keepMicReadySeconds') {
+                        const seconds = /^\d{1,2}$/.test(raw ?? '') ? Number(raw) : NaN;
+                        if (KEEP_MIC_READY_SECONDS.includes(seconds)) return seconds;
+                    } else {
+                        if (raw === '1') return true;
+                        if (raw === '0') return false;
+                    }
                 } catch (_) {}
                 return DEFAULTS[name];
             }
 
             function set(name, value) {
-                if (!Object.hasOwn(KEYS, name) || typeof value !== 'boolean') throw new Error('Unknown smart dictation setting.');
-                try { storage.setItem(KEYS[name], value ? '1' : '0'); }
+                const valid = name === 'keepMicReadySeconds' ? KEEP_MIC_READY_SECONDS.includes(value) : typeof value === 'boolean';
+                if (!Object.hasOwn(KEYS, name) || !valid) throw new Error('Unknown smart dictation setting.');
+                try { storage.setItem(KEYS[name], name === 'keepMicReadySeconds' ? String(value) : value ? '1' : '0'); }
                 catch (_) { throw new Error('Smart dictation settings could not be saved.'); }
                 return value;
             }
 
             function all() {
-                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio') };
+                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds') };
             }
 
             return Object.freeze({ all, set });
@@ -1374,9 +1384,17 @@
                             </div>
                             <p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Needs Accessibility access, which dictation already uses. Password fields are always skipped.</p>
                         </div>
-                        <div class="flex items-start justify-between gap-4 pt-3">
+                        <div class="flex items-start justify-between gap-4 py-3">
                             <div class="min-w-0"><h3 id="dictation-faster-results-title" class="text-sm font-semibold text-slate-900">Faster results</h3><p id="dictation-faster-results-hint" class="mt-1 text-sm text-slate-600">Finalizes completed phrases while you are still speaking, so pasting is quicker after you release the key. Turn off if words go missing after pauses.</p></div>
                             <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-faster-results" class="toggle toggle-primary" aria-labelledby="dictation-faster-results-title" aria-describedby="dictation-faster-results-hint"></label>
+                        </div>
+                        <div class="flex items-start justify-between gap-4 py-3">
+                            <div class="min-w-0"><h3 id="dictation-ready-sound-title" class="text-sm font-semibold text-slate-900">Ready sound</h3><p id="dictation-ready-sound-hint" class="mt-1 text-sm text-slate-600">Plays a short, quiet tick the moment the microphone is ready, so you know when to start talking. Helpful with AirPods, which can take a second or two to switch on their mic.</p></div>
+                            <label class="flex min-h-11 min-w-11 shrink-0 items-center"><input type="checkbox" id="dictation-ready-sound" class="toggle toggle-primary" aria-labelledby="dictation-ready-sound-title" aria-describedby="dictation-ready-sound-hint"></label>
+                        </div>
+                        <div class="flex items-start justify-between gap-4 pt-3">
+                            <div class="min-w-0"><h3 id="dictation-keep-mic-ready-title" class="text-sm font-semibold text-slate-900">Keep mic ready</h3><p id="dictation-keep-mic-ready-hint" class="mt-1 text-sm text-slate-600">After you finish, the microphone stays open this long so a quick follow-up starts at once. Nothing is recorded while it waits. macOS shows the orange mic dot meanwhile.</p></div>
+                            <div class="flex min-h-11 shrink-0 items-center"><select id="dictation-keep-mic-ready" class="select select-sm" aria-labelledby="dictation-keep-mic-ready-title" aria-describedby="dictation-keep-mic-ready-hint"><option value="0">Close at once</option><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="5">5 seconds</option><option value="30">30 seconds</option></select></div>
                         </div>
                     </div>
                     <div id="dictation-troubleshooting" class="mt-4 border-t border-slate-200 pt-4">
@@ -9246,6 +9264,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-field-text').checked = preferences.fieldText;
             document.getElementById('dictation-faster-results').checked = preferences.fasterResults;
             document.getElementById('dictation-raw-audio').checked = preferences.rawAudio;
+            document.getElementById('dictation-ready-sound').checked = preferences.readySound;
+            document.getElementById('dictation-keep-mic-ready').value = String(preferences.keepMicReadySeconds);
             const state = document.getElementById('dictation-field-text-state');
             state.textContent = preferences.fieldText ? 'On' : 'Off';
             state.className = preferences.fieldText
@@ -9264,6 +9284,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!dictationSmartPreferencesStore || !window.__TAURI__?.core?.invoke) return true;
             const { fasterResults } = dictationSmartPreferencesStore.all();
             try { await tauriInvoke()('dictation_set_streaming_commit', { enabled: fasterResults }); return true; }
+            catch (_) { return false; }
+        }
+
+        // Ready sound (a quiet tick when the mic is ready) and Keep mic ready (seconds the mic stays open after a dictation).
+        async function applyDictationMicReadyOption() {
+            if (!dictationSmartPreferencesStore || !window.__TAURI__?.core?.invoke) return true;
+            const { readySound, keepMicReadySeconds } = dictationSmartPreferencesStore.all();
+            try { await tauriInvoke()('dictation_set_mic_ready', { readySound, keepSeconds: keepMicReadySeconds }); return true; }
             catch (_) { return false; }
         }
 
@@ -9309,11 +9337,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         async function changeDictationSmartPreference(name, input) {
             const message = document.getElementById('dictation-smart-message');
+            // Keep mic ready is a select of seconds; every other setting is a switch.
+            const isSeconds = name === 'keepMicReadySeconds';
+            const previous = dictationSmartPreferencesStore.all()[name];
             try {
-                dictationSmartPreferencesStore.set(name, input.checked);
+                dictationSmartPreferencesStore.set(name, isSeconds ? Number(input.value) : input.checked);
                 officekitOutcome.show(message, { state: 'info', text: '' });
             } catch (error) {
-                input.checked = !input.checked;
+                if (isSeconds) input.value = String(previous);
+                else input.checked = !input.checked;
                 officekitOutcome.show(message, { state: 'error', text: error.message });
                 return;
             }
@@ -9321,11 +9353,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const applied = name === 'appContext' || name === 'fieldText'
                 ? await applyDictationContextOptions()
                 : name === 'fasterResults' ? await applyDictationSpeedOption()
+                : name === 'readySound' || isSeconds ? await applyDictationMicReadyOption()
                 : name === 'rawAudio' ? await applyDictationRawAudioOption() : true;
             if (name === 'rawAudio') refreshDictationRawAudioStatus();
             if (!applied) {
                 // The native side did not take the change, so do not show a state that is not in force.
-                try { dictationSmartPreferencesStore.set(name, !input.checked); } catch (_) { /* keep the saved value */ }
+                try { dictationSmartPreferencesStore.set(name, previous); } catch (_) { /* keep the saved value */ }
                 renderDictationSmartPreferences();
                 officekitOutcome.show(message, { state: 'error', text: 'That setting could not be changed, so it stays as it was. Dictation keeps working.' });
             }
@@ -9339,11 +9372,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try { dictationSmartPreferencesStore = createOfficeKitDictationSmartPreferences(window.localStorage); }
             catch (_) {
                 officekitOutcome.show(document.getElementById('dictation-smart-message'), { state: 'error', text: 'Smart dictation settings are unavailable. Standard cleanup is used.' });
-                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
+                for (const id of ['dictation-smart-cleanup', 'dictation-fix-grammar', 'dictation-app-context', 'dictation-field-text', 'dictation-faster-results', 'dictation-ready-sound', 'dictation-keep-mic-ready', 'dictation-raw-audio']) document.getElementById(id).disabled = true;
                 return;
             }
             renderDictationSmartPreferences();
-            for (const [id, name] of [['dictation-smart-cleanup', 'smartCleanup'], ['dictation-fix-grammar', 'fixGrammar'], ['dictation-app-context', 'appContext'], ['dictation-field-text', 'fieldText'], ['dictation-faster-results', 'fasterResults'], ['dictation-raw-audio', 'rawAudio']]) {
+            for (const [id, name] of [['dictation-smart-cleanup', 'smartCleanup'], ['dictation-fix-grammar', 'fixGrammar'], ['dictation-app-context', 'appContext'], ['dictation-field-text', 'fieldText'], ['dictation-faster-results', 'fasterResults'], ['dictation-ready-sound', 'readySound'], ['dictation-keep-mic-ready', 'keepMicReadySeconds'], ['dictation-raw-audio', 'rawAudio']]) {
                 const input = document.getElementById(id);
                 input.addEventListener('change', () => changeDictationSmartPreference(name, input));
             }
@@ -9351,12 +9384,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('dictation-raw-audio-clear').addEventListener('click', clearDictationRawAudio);
             applyDictationContextOptions();
             applyDictationSpeedOption();
+            applyDictationMicReadyOption();
             applyDictationRawAudioOption().then(() => refreshDictationRawAudioStatus());
             if (!dictationLicenseReapplyBound) {
                 dictationLicenseReapplyBound = true;
                 window.addEventListener('officekit-license-active', async () => {
                     await applyDictationContextOptions();
                     await applyDictationSpeedOption();
+                    await applyDictationMicReadyOption();
                     await applyDictationRawAudioOption();
                     refreshDictationRawAudioStatus();
                 });

@@ -2448,3 +2448,5 @@
 | 2026-12-10 | docs/PRD.md | 1.0.51 → 1.0.52 | Screenshot capture bar one-click Mask PII acceptance MP-1 … MP-11 (se-plan, owner decisions 2026-12-10). |
 | 2026-12-10 | docs/ARCHITECTURE.md | 1.2.7 → 1.2.8 | ADR: Screenshot Mask PII — Apple detectors in the Vision helper, `image-pii-mask` media operation, per-card privacy flag (se-plan). |
 | 2026-12-10 | docs/hld/screenshot-mask-pii.md | new → 1.0.0 | HLD draft for owner review (se-plan stage 4). |
+| 2026-12-10 | docs/PRD.md | 1.0.52 → 1.0.53 | Dictation mic-ready cue acceptance MR-1 … MR-7: warming pill, ready only on evidence, warm press opens ready, optional ready sound with a 120 ms tick guard, Keep mic ready 2 s by default (se-plan mic-ready (agent)). |
+| 2026-12-10 | API-CONTRACT.md | 1.112.5 → 1.113.0 | Add the native `dictation_set_mic_ready` command (Paid): Ready sound and Keep mic ready (0, 1, 2, 5 or 30 s) (se-plan mic-ready (agent)). |

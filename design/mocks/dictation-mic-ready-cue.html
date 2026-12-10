@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dictation mic-ready cue</title>
+<style>
+  :root { --bg:#eef0f5; --ink:#1d2333; --muted:#5d6577; --line:#d9dde7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:32px 0 10px; }
+  p.lead { color:var(--muted); margin:0 0 16px; max-width:860px; }
+  .row { display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start; }
+  .frame { background:#cfd5e2; border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px; max-width:100%; }
+  .frame-head { display:flex; justify-content:space-between; gap:12px; font-size:12px; font-weight:600; color:#2c3346; }
+  .count { font-weight:500; color:#4b5468; }
+  .note { font-size:12px; color:var(--muted); max-width:360px; }
+  .new { outline:2px dashed #ffb020; outline-offset:3px; border-radius:16px; }
+  .stage { width:380px; max-width:100%; height:150px; border-radius:10px; background:linear-gradient(135deg,#5b6b8c,#2f3a52); display:flex; align-items:flex-end; justify-content:center; padding-bottom:14px; position:relative; overflow:hidden; }
+  .t { position:absolute; top:8px; left:10px; font-size:11px; color:#e8ecf5; font-weight:600; }
+
+  /* Overlay as built today: 360 x 116 dark panel, white 14 pt label */
+  .hud { width:340px; max-width:calc(100% - 20px); height:96px; border-radius:16px; background:rgba(23,23,33,.97); color:#fff; font-size:14px; font-weight:500; padding:14px 16px; box-shadow:0 10px 30px rgba(0,0,0,.4); display:flex; flex-direction:column; gap:8px; }
+  .hud .line { display:flex; align-items:center; gap:10px; }
+  /* New: warming pill */
+  .pill { width:220px; height:40px; border-radius:20px; background:rgba(23,23,33,.82); color:#d8dbe6; font-size:13px; font-weight:500; display:flex; align-items:center; gap:10px; padding:0 14px; box-shadow:0 8px 22px rgba(0,0,0,.35); transform:scale(.92); opacity:.9; }
+  .dot { width:12px; height:12px; border-radius:50%; flex:none; position:relative; }
+  .dot.amber { background:#ffb020; }
+  .dot.amber::after { content:""; position:absolute; inset:-5px; border-radius:50%; border:2px solid rgba(255,176,32,.55); animation:ring 1.1s ease-out infinite; }
+  .dot.green { background:#34c759; box-shadow:0 0 0 4px rgba(52,199,89,.25); }
+  @keyframes ring { from { transform:scale(.6); opacity:1; } to { transform:scale(1.5); opacity:0; } }
+  .shimmer { flex:1; height:3px; border-radius:2px; background:linear-gradient(90deg, rgba(255,255,255,.08) 0%, rgba(255,176,32,.8) 50%, rgba(255,255,255,.08) 100%); background-size:200% 100%; animation:sh 1.2s linear infinite; }
+  @keyframes sh { from { background-position:100% 0; } to { background-position:-100% 0; } }
+  .bars { display:flex; gap:3px; align-items:flex-end; height:16px; }
+  .bars i { width:3px; background:#34c759; border-radius:2px; display:block; }
+  .snd { font-size:11px; color:#9fe6b4; font-weight:600; margin-left:auto; }
+  .muted { color:#9a9fb0; font-size:12px; font-weight:400; }
+
+  /* Live demo */
+  .demo .pill, .demo .hud { position:absolute; bottom:14px; left:50%; }
+  .demo .pill { animation:pillIn 4s infinite; transform:translateX(-50%) scale(.85); }
+  .demo .hud { animation:hudIn 4s infinite; transform:translateX(-50%) scale(.9); opacity:0; }
+  @keyframes pillIn { 0% { opacity:0; transform:translateX(-50%) scale(.85); } 10% { opacity:.92; transform:translateX(-50%) scale(.92); } 40% { opacity:.92; transform:translateX(-50%) scale(.95); } 46%,100% { opacity:0; transform:translateX(-50%) scale(1); } }
+  @keyframes hudIn { 0%,40% { opacity:0; transform:translateX(-50%) scale(.9); } 48% { opacity:1; transform:translateX(-50%) scale(1.03); } 54%,92% { opacity:1; transform:translateX(-50%) scale(1); } 100% { opacity:0; transform:translateX(-50%) scale(1); } }
+
+  .settings { width:min(620px,100%); background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .srow { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; padding:10px 0; border-top:1px solid #f0f2f6; }
+  .srow:first-of-type { border-top:0; }
+  .srow h3 { margin:0; font-size:14px; } .srow p { margin:4px 0 0; color:#4b5468; font-size:13px; }
+  .toggle { width:38px; height:22px; border-radius:11px; background:#cdd2dd; position:relative; flex:none; margin-top:2px; }
+  .toggle::after { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; }
+  .toggle.on { background:#4f46e5; } .toggle.on::after { left:18px; }
+  table { border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; font-size:13px; max-width:860px; width:100%; }
+  td, th { text-align:left; padding:8px 10px; border-top:1px solid #f0f2f6; vertical-align:top; } th { background:#f6f7fa; font-size:12px; }
+</style>
+</head>
+<body>
+<h1>Dictation: show when the mic is really ready</h1>
+<p class="lead">On a key press the overlay first appears as a small <b>warming</b> pill, with a pulsing amber dot. The moment the microphone delivers sound, it grows into the full overlay with a green dot and "Listening — speak now", and an optional short ready sound plays. After a dictation the mic now stays open for <b>2 seconds</b> (was 30 s), so the orange mic indicator goes away almost at once. New parts have an orange dashed outline.</p>
+
+<h2>Live preview (loops)</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>After: key down → mic ready → speak</span><span class="count">Buttons: 0</span></div>
+    <div class="stage demo">
+      <div class="t">Hold the dictation key…</div>
+      <div class="pill"><span class="dot amber"></span><span>Getting mic ready…</span><span class="shimmer"></span></div>
+      <div class="hud"><div class="line"><span class="dot green"></span><span>Listening — speak now</span><span class="snd">♪ tick</span></div><div class="bars"><i style="height:6px"></i><i style="height:12px"></i><i style="height:9px"></i><i style="height:15px"></i><i style="height:7px"></i><i style="height:11px"></i></div></div>
+    </div>
+    <div class="note">With AirPods the pill can show for 1–2 s while the headset switches on its microphone. With the built-in mic it usually flashes for under 0.3 s.</div>
+  </div>
+</div>
+
+<h2>1. Overlay states: before and after</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Before: key down (full panel at once)</span><span class="count">Buttons: 0</span></div>
+    <div class="stage"><div class="t">0.0 s</div><div class="hud"><div class="line">Starting microphone…</div></div></div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>Before: mic delivers sound (text swap only)</span><span class="count">Buttons: 0</span></div>
+    <div class="stage"><div class="t">~1.5 s on AirPods</div><div class="hud"><div class="line">Listening…</div></div></div>
+    <div class="note">Today the only change is the words, which is easy to miss while looking at the text you're typing into.</div>
+  </div>
+</div>
+<div class="row" style="margin-top:20px">
+  <div class="frame">
+    <div class="frame-head"><span>After: warming (key down)</span><span class="count">Buttons: 0</span></div>
+    <div class="stage"><div class="t">0.0 s · fades in, 92% size</div><div class="pill new"><span class="dot amber"></span><span>Getting mic ready…</span><span class="shimmer"></span></div></div>
+    <div class="note">Small and dimmer on purpose: "not yet". Replaces "Starting microphone…".</div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: ready (first sound from the mic)</span><span class="count">Buttons: 0</span></div>
+    <div class="stage"><div class="t">ready · grows to full size, 0.18 s spring</div><div class="hud new"><div class="line"><span class="dot green"></span><span>Listening — speak now</span><span class="snd">♪ tick</span></div><div class="bars"><i style="height:6px"></i><i style="height:12px"></i><i style="height:9px"></i><i style="height:15px"></i><i style="height:7px"></i><i style="height:11px"></i></div></div></div>
+    <div class="note">The green dot and the level bars confirm that sound is coming in. "♪ tick" is the ready sound when it's on (it isn't shown as text in the real overlay).</div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: pressed again within 2 s</span><span class="count">Buttons: 0</span></div>
+    <div class="stage"><div class="t">0.0 s · mic still open</div><div class="hud new"><div class="line"><span class="dot green"></span><span>Listening — speak now</span><span class="snd">♪ tick</span></div><div class="bars"><i style="height:5px"></i><i style="height:8px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:5px"></i><i style="height:7px"></i></div></div></div>
+    <div class="note">No warming step: the overlay opens straight in the ready state, and the sound plays at once.</div>
+  </div>
+</div>
+
+<h2>2. Settings › Dictation</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>After: one new switch, under Faster results</span><span class="count">Buttons: 0</span></div>
+    <div class="settings">
+      <div class="srow"><div><h3>Faster results</h3><p>Finalizes completed phrases while you are still speaking, so pasting is quicker after you release the key. Turn off if words go missing after pauses.</p></div><div class="toggle on" role="switch" aria-checked="true"></div></div>
+      <div class="srow new" style="padding:10px 8px"><div><h3>Ready sound</h3><p>Plays a short, quiet tick the moment the microphone is ready, so you know when to start talking. Helpful with AirPods, which can take a second or two to switch on their mic.</p></div><div class="toggle" role="switch" aria-checked="false"></div></div>
+      <div class="srow new" style="padding:10px 8px"><div><h3>Keep mic ready</h3><p>After you finish, the microphone stays open this long so a quick follow-up starts at once. Nothing is recorded while it waits. macOS shows the orange mic dot meanwhile.</p></div><select style="font:inherit;font-size:13px;border:1px solid #ccd1df;border-radius:7px;padding:5px 8px;background:#fff"><option>Close at once</option><option>1 second</option><option selected>2 seconds</option><option>5 seconds</option><option>30 seconds</option></select></div>
+    </div>
+    <div class="note">Ready sound is off by default (owner, 2026-12-10). The visual warming pill always shows. Keep mic ready defaults to 2 seconds and is configurable (owner, 2026-12-10).</div>
+  </div>
+</div>
+
+<h2>3. Behaviour changes (no new UI)</h2>
+<table>
+  <tr><th>What</th><th>Today</th><th>After</th></tr>
+  <tr><td>Mic kept open after a dictation</td><td>30 s (orange mic indicator stays on)</td><td><b>2 s</b>, then closed. Still closed at once after meetings, silence, failures, or turning dictation off.</td></tr>
+  <tr><td>When "ready" is shown</td><td>First real sound from the mic → text changes to "Listening…"</td><td>Same evidence (first real sound), but the pill → panel change, the green dot and the optional sound make it hard to miss.</td></tr>
+  <tr><td>Ready sound in the recording</td><td>n/a</td><td>The tick is about 60 ms and quiet. Audio from the first 120 ms after it is ignored for "heard speech" checks, so the tick alone never counts as speech.</td></tr>
+</table>
+</body>
+</html>

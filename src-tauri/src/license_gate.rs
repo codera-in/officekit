@@ -996,6 +996,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_set_vocabulary", Paid),
     ("dictation_set_context_options", Paid),
     ("dictation_set_streaming_commit", Paid),
+    ("dictation_set_mic_ready", Paid),
     ("dictation_set_raw_audio", Paid),
     ("raw_audio_status", Paid),
     ("raw_audio_clear", Paid),
