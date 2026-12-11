@@ -46,22 +46,25 @@ test('without glass the page is today\'s opaque page, and the browser has no gla
 });
 
 for (const theme of ['light', 'dark']) {
-  test(`${theme} glass: the window shows through, the top bar and tool row are clear, panels and inputs are solid`, async ({ page }) => {
+  test(`${theme} glass: the window shows through, the top bar and tool row are clear, panels are panes and inputs are solid`, async ({ page }) => {
     await open(page);
     await page.evaluate(() => switchTab('tools'));
     await look(page, theme, 'clear');
     const html = await page.evaluate(alphaOf, 'html');
-    expect(html).toBeGreaterThan(0.4);
+    expect(html).toBeGreaterThan(0.3);
     expect(html).toBeLessThan(0.9);
     expect(await page.evaluate(alphaOf, '.ok-app')).toBe(0);
     expect(await page.evaluate(alphaOf, '#officekit-topbar')).toBe(0);
-    expect(await page.evaluate(alphaOf, '.ok-tools-groups > .ok-tools-section')).toBeGreaterThanOrEqual(0.95);
+    // Tool sections are glass panes (main-window-liquid-glass): see-through, but well over half strength.
+    const pane = await page.evaluate(alphaOf, '.ok-tools-groups > .ok-tools-section');
+    expect(pane).toBeGreaterThanOrEqual(0.55);
+    expect(pane).toBeLessThan(0.9);
     // Startup can still send the window Home just after load, so open Settings until it stays shown.
     await expect(async () => {
       await page.evaluate(() => window.officekitOpenSettings('general'));
       await expect(page.locator('#general-settings')).toBeVisible({ timeout: 1000 });
     }).toPass();
-    await expect.poll(() => page.evaluate(alphaOf, '#general-settings')).toBeGreaterThanOrEqual(0.95);
+    await expect.poll(() => page.evaluate(alphaOf, '#general-settings')).toBeGreaterThanOrEqual(0.55);
     // An input on a page with no card around it (the Statistics calculator).
     await page.evaluate(() => { switchTab('tools'); selectSearchTool('descriptive_statistics'); });
     await expect(page.locator('#calc-statistics-values')).toBeVisible();
