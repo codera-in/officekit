@@ -1,6 +1,6 @@
 # Screenshot capture bar: one-click Mask PII — LLD
 
-Version: 1.1.2 · Review round 1 copy: "code" not "QR code", "No face or code check", 2026-12-10. Earlier: 1.1.1 · `maskSummary` is structured `{head, detail, found}` (Rust `MaskSummary`, Swift `CaptureBarMaskSummary`); the string-joined form and Swift's leading-digit check below are superseded, 2026-12-10. Earlier: 1.1.0 · As built: deviations are listed in `docs/hld/screenshot-mask-pii.md` §10; Step B adds no catalogue row, Step C adds `masking` and `pending_privacy` instead of `Policy::Privacy`, 2026-12-10. Earlier: 1.0.0 · File-by-file plan for `docs/hld/screenshot-mask-pii.md` 1.0.1 (owner agreed the HLD, 2026-12-10).
+Version: 1.1.3 · The working overlay shows a spinner with "Masking personal details…" (owner request), beside the text or above it on the 176 pt older card, 2026-12-11. Earlier: 1.1.2 · Review round 1 copy: "code" not "QR code", "No face or code check", 2026-12-10. Earlier: 1.1.1 · `maskSummary` is structured `{head, detail, found}` (Rust `MaskSummary`, Swift `CaptureBarMaskSummary`); the string-joined form and Swift's leading-digit check below are superseded, 2026-12-10. Earlier: 1.1.0 · As built: deviations are listed in `docs/hld/screenshot-mask-pii.md` §10; Step B adds no catalogue row, Step C adds `masking` and `pending_privacy` instead of `Policy::Privacy`, 2026-12-10. Earlier: 1.0.0 · File-by-file plan for `docs/hld/screenshot-mask-pii.md` 1.0.1 (owner agreed the HLD, 2026-12-10).
 
 References: HLD §n = `docs/hld/screenshot-mask-pii.md`; MP-n = `docs/PRD.md` acceptance; approved mock `design/mocks/screenshot-capture-mask-pii.html`.
 
@@ -151,6 +151,7 @@ Changes in `macos-capture-bar.swift`:
 - Add `privacyPick = CaptureBarSegmentPick(actions: ["privacy:off", "privacy:mask"])`.
 - ⌘M in `keyDown` sends `privacy:mask` or `privacy:off` (a toggle).
 - The working overlay text is "Masking personal details…" when the pending action is `privacy:mask`.
+- The working overlay (`CaptureBarWorkingOverlay`, `src-tauri/macos-capture-bar-working.swift`) shows a small spinner with that text, so a long mask does not look stuck (owner request, 2026-12-11). The spinner sits left of the text when both fit, and above it when they do not (the 176 pt older card); `captureBarWorkingLayout` decides. It runs only while the overlay is in a window and shown, and starts once per showing.
 - The rows are disabled while working (existing behaviour).
 - The meta label uses `maskSummary` when present, coloured `0x5fe39a` when `found` is true (as built; the first draft sniffed a leading digit).
 - The legend reads "⌘C copy · ⌘E edit · ⌘M mask · right-click for more".

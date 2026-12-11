@@ -83,6 +83,32 @@ func captureBarWorkingText(masking: Bool) -> String {
     masking ? "Masking personal details…" : "Compressing…"
 }
 
+/// Side margin and spinner-to-text gap inside the working overlay.
+let captureBarWorkingMargin: CGFloat = 8
+let captureBarWorkingGap: CGFloat = 6
+
+/// Where the working overlay puts its spinner and text, in a bottom-left-origin box of `size`. The spinner sits left
+/// of the text when both fit on one line; otherwise (the 176 pt older card with "Masking personal details…") it sits
+/// above the text, so the text keeps its full width instead of truncating. Both are centred.
+func captureBarWorkingLayout(size: CGSize, spinner: CGSize, text: CGSize) -> (spinner: CGRect, label: CGRect) {
+    let room = max(0, size.width - 2 * captureBarWorkingMargin)
+    let rowWidth = spinner.width + captureBarWorkingGap + text.width
+    if rowWidth <= room {
+        let x = (size.width - rowWidth) / 2
+        return (
+            CGRect(x: x, y: (size.height - spinner.height) / 2, width: spinner.width, height: spinner.height),
+            CGRect(x: x + spinner.width + captureBarWorkingGap, y: (size.height - text.height) / 2, width: text.width, height: text.height)
+        )
+    }
+    // Stacked, the text may use the full width, as it did before the spinner (162 pt on the 176 pt card).
+    let textWidth = min(text.width, size.width)
+    let bottom = (size.height - (spinner.height + captureBarWorkingGap + text.height)) / 2
+    return (
+        CGRect(x: (size.width - spinner.width) / 2, y: bottom + text.height + captureBarWorkingGap, width: spinner.width, height: spinner.height),
+        CGRect(x: (size.width - textWidth) / 2, y: bottom, width: textWidth, height: text.height)
+    )
+}
+
 /// The meta line while the mask runs.
 let captureBarScanningText = "Scanning on this Mac…"
 

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-11 | docs/TESTING.md | 1.12.435 → 1.12.436 | Capture bar working spinner (review round 1, QA-1, QA-2): AppKit overlay test with mutation proof and the three-card-size layout test. |
+| 2026-12-11 | docs/lld/screenshot-mask-pii.md | 1.1.2 → 1.1.3 | The working overlay shows a spinner with "Masking personal details…"; stacked above the text on the 176 pt older card (review CR-1, QA-2). |
 | 2026-12-11 | API-CONTRACT.md | 1.114.1 → 1.115.0 | Review round 1 (ARCH-1): native `glass_place` and the macOS-only `glass` app setting. |
 | 2026-12-11 | docs/ARCHITECTURE.md | 1.2.8 → 1.2.9 | Review round 1 (ARCH-2): decision record for native glass behind the floating overlays. |
 | 2026-12-11 | DESIGN_SYSTEM.md | 1.9.45 → 1.9.46 | Review round 1 (UX-1, UX-2, UX-3, QA-7): status words on glass use the Good, Warn and Bad inks; meter and warming amber contrast-tested; web glass tokens match the ink table. |
