@@ -117,6 +117,33 @@
     });
   }
 
+  // Glass (approved 2026-12-11): how see-through the floating overlays are. The shell sends `glass` only on macOS,
+  // where the overlays draw native glass, so the row shows only there.
+  const GLASS_LEVELS = [['clear', 'Clear', 'Most see-through (default)'], ['tinted', 'Tinted', 'Frosted, easier to read'], ['solid', 'Solid', 'No transparency']];
+  const GLASS_VALUES = GLASS_LEVELS.map(([value]) => value);
+  const GLASS_NOTE = 'How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.';
+
+  function glassRow() {
+    const current = state.saved?.glass;
+    if (!GLASS_VALUES.includes(current)) return '';
+    const option = (value, text) => ({ text, attrs: { 'data-gs-glass': value, 'aria-pressed': String(current === value) } });
+    const previews = GLASS_LEVELS.map(([value, text, caption]) => `<div class="ok-gs-glass-preview" data-glass-preview="${value}"${value === current ? ' data-selected="true"' : ''}><div class="ok-gs-glass-scene"><span class="ok-gs-glass-card">${escapeText(text)}</span></div><span>${escapeText(caption)}</span></div>`).join('');
+    return ui().row({
+      rowAttrs: { 'data-gs-row': 'glass' },
+      copy: ui().copy({ label: 'Glass', labelId: 'gs-glass-label', note: GLASS_NOTE }),
+      controls: `${ui().segmented({ labelledBy: 'gs-glass-label', buttons: GLASS_LEVELS.map(([value, text]) => option(value, text)) })}<div class="ok-gs-glass-previews" aria-hidden="true">${previews}</div>`,
+    });
+  }
+
+  async function changeGlass(level) {
+    if (!GLASS_VALUES.includes(level) || state.saved?.glass === level) return;
+    const saved = await setup().saveSettings({ glass: level });
+    const ok = Boolean(saved && typeof saved === 'object');
+    if (ok) state.saved = saved;
+    state.message = ok ? '' : 'Glass could not be changed. Try again.';
+    render();
+  }
+
   function generalRows() {
     const tools = state.tools;
     const startup = tools?.settings ? [
@@ -124,7 +151,7 @@
       ...(state.crashRestart === null ? [] : [toolRow('crash_restart', 'Restart after a crash', state.crashRestartError || 'If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.', '', state.crashRestart, null, false, Boolean(state.crashRestartError))]),
     ].join('') : NOT_IN_BROWSER;
     const finder = state.finder === null ? '' : `${ui().subHeading('Finder')}${toolRow('finder', 'Open in OfficeKit', 'Adds it to Finder\'s right-click menu, under Quick Actions and Services', '', state.finder, null, false)}`;
-    return `${ui().subHeading('Startup')}${startup}${ui().subHeading('Appearance')}${appearanceRow()}${finder}`;
+    return `${ui().subHeading('Startup')}${startup}${ui().subHeading('Appearance')}${appearanceRow()}${glassRow()}${finder}`;
   }
 
   // Window layouts are configured in the Window layout card below, in this category; the launcher in Settings › Launcher.
@@ -311,6 +338,8 @@
       render();
       return;
     }
+    const glass = event.target.closest('[data-gs-glass]');
+    if (glass) { changeGlass(glass.dataset.gsGlass); return; }
     const allow = event.target.closest('[data-gs-allow]');
     if (allow) { setup().requestAccess(allow.dataset.gsAllow).then(load); return; }
     if (event.target.closest('[data-gs-download]')) {

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 use crate::dictation::DictationModel;
+use crate::native_glass::GlassLevel;
 
 const SETTINGS_FILE: &str = "app-settings.json";
 const MAX_SETTINGS_BYTES: u64 = 4 * 1024;
@@ -26,6 +27,21 @@ pub struct AppSettings {
     /// ISO date text from the window, shown as "Setup done · 23 Oct 2026".
     pub setup_completed_at: Option<String>,
     pub model_id: Option<String>,
+    /// How see-through the floating overlays are (Settings › General › Appearance › Glass). Sent only on macOS,
+    /// where the overlays draw glass, so the row shows only there.
+    #[serde(
+        deserialize_with = "lenient_glass",
+        skip_serializing_if = "crate::native_glass::glass_setting_hidden"
+    )]
+    pub glass: GlassLevel,
+}
+
+/// An unknown saved level means Clear; it must not throw away the rest of the file (setup done, the model).
+fn lenient_glass<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<GlassLevel, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -34,6 +50,7 @@ pub struct AppSettingsUpdate {
     pub setup_done: Option<bool>,
     pub setup_completed_at: Option<String>,
     pub model_id: Option<String>,
+    pub glass: Option<GlassLevel>,
 }
 
 impl AppSettings {
@@ -63,6 +80,9 @@ impl AppSettings {
         }
         if let Some(id) = update.model_id {
             self.model_id = Some(id);
+        }
+        if let Some(glass) = update.glass {
+            self.glass = glass;
         }
         Ok(())
     }
@@ -107,6 +127,7 @@ pub fn restore(app: &tauri::AppHandle) {
     if let Ok(mut slot) = runtime.directory.lock() {
         *slot = directory;
     };
+    crate::native_glass::apply_level(app, read(&runtime).glass);
 }
 
 fn read(runtime: &AppSettingsRuntime) -> AppSettings {
@@ -123,9 +144,22 @@ pub fn app_settings_status(runtime: State<'_, AppSettingsRuntime>) -> AppSetting
 
 #[tauri::command]
 pub fn app_settings_save(
+    app: tauri::AppHandle,
     runtime: State<'_, AppSettingsRuntime>,
     update: AppSettingsUpdate,
 ) -> Result<AppSettings, String> {
+    let (saved, glass_changed) = save_update(&runtime, update)?;
+    if glass_changed {
+        crate::native_glass::apply_level(&app, saved.glass);
+    }
+    Ok(saved)
+}
+
+/// Saves an update and says, under the same lock, whether the Glass level changed (the overlays redraw only then).
+fn save_update(
+    runtime: &AppSettingsRuntime,
+    update: AppSettingsUpdate,
+) -> Result<(AppSettings, bool), String> {
     let mut state = runtime
         .state
         .lock()
@@ -137,8 +171,9 @@ pub fn app_settings_save(
             save(directory, &next)?;
         }
     }
+    let glass_changed = next.glass != state.glass;
     *state = next.clone();
-    Ok(next)
+    Ok((next, glass_changed))
 }
 
 #[cfg(test)]
@@ -248,6 +283,68 @@ mod tests {
         save(&directory, &settings).unwrap();
         assert_eq!(load(&directory), settings);
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn glass_starts_clear_and_saves_like_any_other_setting() {
+        let directory = scratch("glass");
+        let mut settings = AppSettings::default();
+        assert_eq!(settings.glass, GlassLevel::Clear);
+        settings
+            .apply(AppSettingsUpdate {
+                glass: Some(GlassLevel::Tinted),
+                ..AppSettingsUpdate::default()
+            })
+            .unwrap();
+        assert_eq!(settings.glass, GlassLevel::Tinted);
+        save(&directory, &settings).unwrap();
+        let restored = load(&directory);
+        if cfg!(target_os = "macos") {
+            assert_eq!(restored.glass, GlassLevel::Tinted);
+        } else {
+            assert_eq!(restored.glass, GlassLevel::Clear, "not written off macOS");
+        }
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_overlays_are_told_only_when_the_glass_level_changes() {
+        let runtime = AppSettingsRuntime::default();
+        let glass = |level| AppSettingsUpdate {
+            glass: Some(level),
+            ..AppSettingsUpdate::default()
+        };
+        let (saved, changed) = save_update(&runtime, glass(GlassLevel::Tinted)).unwrap();
+        assert_eq!(saved.glass, GlassLevel::Tinted);
+        assert!(changed);
+        assert!(!save_update(&runtime, glass(GlassLevel::Tinted)).unwrap().1);
+        assert!(!save_update(&runtime, done("2026-12-11")).unwrap().1);
+        assert!(save_update(&runtime, glass(GlassLevel::Clear)).unwrap().1);
+    }
+
+    #[test]
+    fn an_unknown_saved_glass_level_keeps_the_rest_of_the_file() {
+        let saved =
+            r#"{"setupDone":true,"setupVersion":1,"modelId":"parakeet_v3","glass":"frosted"}"#;
+        let settings: AppSettings = serde_json::from_str(saved).unwrap();
+        assert!(settings.setup_done);
+        assert_eq!(settings.model_id.as_deref(), Some("parakeet_v3"));
+        assert_eq!(settings.glass, GlassLevel::Clear);
+        let without: AppSettings = serde_json::from_str(r#"{"setupDone":true}"#).unwrap();
+        assert_eq!(without.glass, GlassLevel::Clear);
+    }
+
+    #[test]
+    fn a_glass_update_must_name_one_of_the_three_levels() {
+        assert!(serde_json::from_str::<AppSettingsUpdate>(r#"{"glass":"solid"}"#).is_ok());
+        assert!(serde_json::from_str::<AppSettingsUpdate>(r#"{"glass":"frosted"}"#).is_err());
+        assert!(serde_json::from_str::<AppSettingsUpdate>(r#"{"glass":2}"#).is_err());
+    }
+
+    #[test]
+    fn the_glass_level_is_sent_to_the_window_only_on_macos() {
+        let json = serde_json::to_value(AppSettings::default()).unwrap();
+        assert_eq!(json.get("glass").is_some(), cfg!(target_os = "macos"));
     }
 
     #[test]

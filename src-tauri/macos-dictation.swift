@@ -176,9 +176,10 @@ func dictationOverlayShowsWarmingPill(shownText: String, dictationVisible: Bool,
     dictationVisible && !coachEnabled && shownText == dictationOverlayStartingText
 }
 
-/// The warming pill: 220 × 40 pt, 82% opaque, fading in from 92% scale.
+/// The warming pill: a 220 × 40 pt glass capsule, fading in from 92% scale.
 let dictationOverlayPillSize = CGSize(width: 220, height: 40)
-let dictationOverlayPillBackgroundAlpha: CGFloat = 0.82
+/// The HUD's corner radius on glass (16 before the glass refresh, approved 2026-12-11).
+let dictationOverlayCornerRadius: CGFloat = 22
 let dictationOverlayPillStartScale: CGFloat = 0.92
 /// The panel grows from the pill to full size with a short spring.
 let dictationOverlayReadySpringSeconds: Double = 0.18
@@ -901,25 +902,23 @@ private final class OfficeKitDictationOverlay: NSObject {
     /// Main thread. Builds the warming pill, centred in the panel and hidden until a dictation starts.
     private func makeWarmingPill(in bounds: NSRect) -> NSView {
         let size = dictationOverlayPillSize
-        let pill = NSView(frame: NSRect(
+        let pill = OfficeKitAppearanceView(frame: NSRect(
             x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
             width: size.width, height: size.height))
         pill.wantsLayer = true
-        pill.layer?.backgroundColor = NSColor(calibratedRed: 0.09, green: 0.09, blue: 0.13, alpha: dictationOverlayPillBackgroundAlpha).cgColor
         pill.layer?.cornerRadius = size.height / 2
+        // The same capsule glass as the HUD (approved mock 2026-12-11).
+        pill.addSubview(OfficeKitGlassBackground(cornerRadius: size.height / 2))
         pill.isHidden = true
-        let amber = NSColor(calibratedRed: 1, green: 0.69, blue: 0.13, alpha: 1)
         let dotHolder = NSView(frame: NSRect(x: 14, y: (size.height - 12) / 2, width: 12, height: 12))
         dotHolder.wantsLayer = true
         let dot = CALayer()
         dot.frame = CGRect(x: 0, y: 0, width: 12, height: 12)
         dot.cornerRadius = 6
-        dot.backgroundColor = amber.cgColor
         let ring = CALayer()
         ring.frame = CGRect(x: -5, y: -5, width: 22, height: 22)
         ring.cornerRadius = 11
         ring.borderWidth = 2
-        ring.borderColor = amber.withAlphaComponent(0.55).cgColor
         ring.opacity = 0
         dotHolder.layer?.addSublayer(ring)
         dotHolder.layer?.addSublayer(dot)
@@ -927,7 +926,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         pill.addSubview(dotHolder)
         let text = NSTextField(labelWithString: dictationOverlayStartingText)
         text.font = .systemFont(ofSize: 13, weight: .medium)
-        text.textColor = NSColor(calibratedRed: 0.85, green: 0.86, blue: 0.9, alpha: 1)
+        text.textColor = OfficeKitGlassInk.primary
         text.sizeToFit()
         text.frame.origin = NSPoint(x: 36, y: (size.height - text.frame.height) / 2)
         pill.addSubview(text)
@@ -939,10 +938,17 @@ private final class OfficeKitDictationOverlay: NSObject {
         shimmer.cornerRadius = 1.5
         shimmer.startPoint = CGPoint(x: 0, y: 0.5)
         shimmer.endPoint = CGPoint(x: 1, y: 0.5)
-        shimmer.colors = [NSColor(white: 1, alpha: 0.08).cgColor, amber.withAlphaComponent(0.8).cgColor, NSColor(white: 1, alpha: 0.08).cgColor]
         shimmer.locations = [0, 0.5, 1]
         shimmerHolder.layer?.addSublayer(shimmer)
         pill.addSubview(shimmerHolder)
+        // The amber is darker on light glass; layers keep a CGColor, so it is set again on appearance changes.
+        pill.onAppearanceChange = { view in
+            let amber = officeKitGlassCGColor(OfficeKitGlassInk.amber, in: view)
+            let track = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: view)
+            dot.backgroundColor = amber
+            ring.borderColor = amber.copy(alpha: 0.55)
+            shimmer.colors = [track, amber.copy(alpha: 0.8) ?? amber, track]
+        }
         pill.setAccessibilityElement(true)
         pill.setAccessibilityRole(.staticText)
         pill.setAccessibilityLabel(dictationOverlayStartingText)
@@ -1143,13 +1149,14 @@ private final class OfficeKitDictationOverlay: NSObject {
                 panel.isMovableByWindowBackground = true
                 NotificationCenter.default.addObserver(
                     self, selector: #selector(self.panelDidMove(_:)), name: NSWindow.didMoveNotification, object: panel)
-                let content = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 116))
+                let content = OfficeKitAppearanceView(frame: NSRect(x: 0, y: 0, width: 360, height: 116))
                 content.wantsLayer = true
-                content.layer?.backgroundColor = NSColor(calibratedRed: 0.09, green: 0.09, blue: 0.13, alpha: 0.97).cgColor
-                content.layer?.cornerRadius = 16
+                content.layer?.cornerRadius = dictationOverlayCornerRadius
+                // Liquid Glass behind the HUD (approved mock 2026-12-11); it follows the Glass setting.
+                content.addSubview(OfficeKitGlassBackground(cornerRadius: dictationOverlayCornerRadius))
                 let label = NSTextField(labelWithString: dictationOverlayStartingText)
                 label.frame = NSRect(x: 16, y: 66, width: 328, height: 42)
-                label.textColor = .white
+                label.textColor = OfficeKitGlassInk.primary
                 label.font = .systemFont(ofSize: 14, weight: .medium)
                 label.maximumNumberOfLines = 2
                 label.cell?.wraps = true
@@ -1169,19 +1176,19 @@ private final class OfficeKitDictationOverlay: NSObject {
                 self.readyDot = readyDot
                 let coachLabel = NSTextField(labelWithString: "")
                 coachLabel.frame = NSRect(x: 16, y: 46, width: 328, height: 16)
-                coachLabel.textColor = NSColor(calibratedRed: 0.45, green: 0.85, blue: 0.9, alpha: 1)
+                coachLabel.textColor = OfficeKitGlassInk.accent
                 coachLabel.font = .systemFont(ofSize: 11, weight: .semibold)
                 content.addSubview(coachLabel)
                 self.coachLabel = coachLabel
                 let coachPitchLabel = NSTextField(labelWithString: "Pitch variation · descriptive only")
                 coachPitchLabel.frame = NSRect(x: 16, y: 30, width: 244, height: 14)
-                coachPitchLabel.textColor = NSColor(calibratedRed: 0.72, green: 0.76, blue: 0.8, alpha: 1)
+                coachPitchLabel.textColor = OfficeKitGlassInk.secondary
                 coachPitchLabel.font = .systemFont(ofSize: 10, weight: .medium)
                 content.addSubview(coachPitchLabel)
                 self.coachPitchLabel = coachPitchLabel
                 let coachPaceLabel = NSTextField(labelWithString: "Your pace")
                 coachPaceLabel.frame = NSRect(x: 16, y: 13, width: 84, height: 16)
-                coachPaceLabel.textColor = .white
+                coachPaceLabel.textColor = OfficeKitGlassInk.primary
                 coachPaceLabel.font = .systemFont(ofSize: 10, weight: .medium)
                 content.addSubview(coachPaceLabel)
                 self.coachPaceLabel = coachPaceLabel
@@ -1217,7 +1224,7 @@ private final class OfficeKitDictationOverlay: NSObject {
                 let paceValue = NSTextField(labelWithString: "— WPM")
                 paceValue.frame = NSRect(x: 298, y: 13, width: 52, height: 16)
                 paceValue.alignment = .right
-                paceValue.textColor = .white
+                paceValue.textColor = OfficeKitGlassInk.primary
                 paceValue.font = .monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
                 content.addSubview(paceValue)
                 self.coachPaceValue = paceValue
@@ -1230,12 +1237,12 @@ private final class OfficeKitDictationOverlay: NSObject {
                 self.cancelButton = cancel
                 let meter = NSTextField(labelWithString: "▁ ▁ ▁ ▁ ▁ ▁ ▁")
                 meter.frame = NSRect(x: 105, y: 16, width: 188, height: 20)
-                meter.textColor = NSColor(calibratedRed: 0.72, green: 0.66, blue: 1, alpha: 1)
+                meter.textColor = OfficeKitGlassInk.meter
                 content.addSubview(meter)
                 self.meter = meter
                 let hint = NSTextField(labelWithString: "Esc")
                 hint.frame = NSRect(x: 56, y: 14, width: 40, height: 22)
-                hint.textColor = .lightGray
+                hint.textColor = OfficeKitGlassInk.secondary
                 hint.font = .systemFont(ofSize: 12)
                 content.addSubview(hint)
                 self.escHint = hint
@@ -1246,15 +1253,21 @@ private final class OfficeKitDictationOverlay: NSObject {
                 self.coachLevelBars = (0..<5).map { index in
                     let bar = NSView(frame: NSRect(x: dictationCoachLevelBarsOriginX(closeButtonVisible: true) + CGFloat(index) * 6, y: 92, width: 3, height: 2))
                     bar.wantsLayer = true
-                    bar.layer?.backgroundColor = NSColor(calibratedRed: 0.72, green: 0.66, blue: 1, alpha: 1).cgColor
                     bar.layer?.cornerRadius = 1
                     content.addSubview(bar)
                     return bar
                 }
+                // The level bars keep a CGColor, so they take the meter colour again when the appearance changes.
+                let levelBars = self.coachLevelBars
+                content.onAppearanceChange = { view in
+                    for bar in levelBars {
+                        bar.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.meter, in: view)
+                    }
+                }
                 let close = PointerButton(title: "✕", target: self, action: #selector(self.closeCoachPanel))
                 close.frame = NSRect(x: 328, y: 85, width: 24, height: 24)
                 close.bezelStyle = .circular
-                close.contentTintColor = NSColor(calibratedWhite: 0.91, alpha: 1)
+                close.contentTintColor = OfficeKitGlassInk.secondary
                 close.setAccessibilityLabel("Hide Speech Coach")
                 close.toolTip = "Hide · a meeting keeps recording"
                 content.addSubview(close)

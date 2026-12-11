@@ -339,6 +339,7 @@ mod license_guard_tests;
 mod licensing;
 mod meeting_calendar;
 mod menu_stats;
+mod native_glass;
 mod panic_log;
 mod quick_pause;
 mod quit_guard;
@@ -6982,6 +6983,7 @@ pub fn run() {
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
                 app_settings::app_settings_save,
+                native_glass::glass_place,
                 meeting_calendar::calendar_permission_status,
                 meeting_calendar::calendar_permission_request,
                 launcher_apps::list_installed_apps,
@@ -7154,6 +7156,7 @@ pub fn run() {
                 system_hardware::system_hardware_metrics,
                 app_settings::app_settings_status,
                 app_settings::app_settings_save,
+                native_glass::glass_place,
                 meeting_calendar::calendar_permission_status,
                 meeting_calendar::calendar_permission_request,
                 launcher_apps::list_installed_apps,
