@@ -16,6 +16,10 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
     if command == "glass_place" {
         return crate::native_glass::GLASS_WINDOWS.contains(&window);
     }
+    // The glass behind the whole window belongs to the main window alone.
+    if command == "window_glass_place" {
+        return window == crate::native_glass::MAIN_WINDOW;
+    }
     if window == "coach-workspace" {
         return false;
     }
@@ -175,6 +179,18 @@ mod tests {
         ));
         for window in ["main", "ergonomics", "other"] {
             assert!(!command_allowed(window, "glass_place", "development"));
+        }
+    }
+
+    #[test]
+    fn only_the_main_window_can_place_its_window_glass() {
+        assert!(command_allowed("main", "window_glass_place", "production"));
+        for window in ["quick-controls", "coach-workspace", "ergonomics", "other"] {
+            assert!(!command_allowed(
+                window,
+                "window_glass_place",
+                "development"
+            ));
         }
     }
 

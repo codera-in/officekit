@@ -91,6 +91,7 @@ extern "C" {
         height: f64,
         radius: f64,
     ) -> i32;
+    fn officekit_window_glass_fill(window: *mut std::ffi::c_void, dark: i32) -> i32;
 }
 
 impl GlassLevel {
@@ -118,7 +119,7 @@ pub fn apply_level(app: &tauri::AppHandle, level: GlassLevel) {
     #[cfg(not(target_os = "macos"))]
     let _ = level;
     use tauri::Manager;
-    for label in GLASS_WINDOWS {
+    for label in GLASS_WINDOWS.into_iter().chain([MAIN_WINDOW]) {
         if let Some(window) = app.get_webview_window(label) {
             // A fixed script with no data in it; the page asks for its glass again through `glass_place`.
             let _ =
@@ -175,9 +176,72 @@ pub async fn glass_place(
     }
 }
 
+/// The one window whose whole background is glass (approved 2026-12-11).
+pub const MAIN_WINDOW: &str = "main";
+
+/// The page's own theme, which the window's native appearance follows so the glass matches the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowTheme {
+    Light,
+    Dark,
+}
+
+/// Puts glass behind the whole main window, in the page's theme, and answers the level the page styles for: "clear",
+/// "tinted" or "solid", or "none" when there is no native glass and the page keeps today's opaque look.
+#[tauri::command]
+pub async fn window_glass_place(
+    window: tauri::WebviewWindow,
+    theme: WindowTheme,
+) -> Result<String, String> {
+    if window.label() != MAIN_WINDOW {
+        return Err("Only the main window has a glass background".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let dark = i32::from(theme == WindowTheme::Dark);
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let drawn = target
+                    .ns_window()
+                    .ok()
+                    .map(|pointer| unsafe { officekit_window_glass_fill(pointer, dark) });
+                let _ = sender.send(drawn);
+            })
+            .map_err(|_| "Glass is unavailable".to_string())?;
+        let drawn = tauri::async_runtime::spawn_blocking(move || {
+            receiver
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .ok()
+                .flatten()
+        })
+        .await
+        .ok()
+        .flatten();
+        return Ok(glass_answer(drawn).to_string());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = theme;
+        Ok(NO_GLASS.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_theme_is_light_or_dark_only() {
+        let parse = |text: &str| serde_json::from_str::<WindowTheme>(text);
+        assert_eq!(parse("\"light\"").unwrap(), WindowTheme::Light);
+        assert_eq!(parse("\"dark\"").unwrap(), WindowTheme::Dark);
+        for bad in ["\"system\"", "\"Dark\"", "\"\"", "1", "null"] {
+            assert!(parse(bad).is_err(), "{bad} must be refused");
+        }
+    }
 
     fn frame(x: f64, y: f64, width: f64, height: f64, radius: f64) -> GlassFrame {
         GlassFrame {
