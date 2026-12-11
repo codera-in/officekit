@@ -12,10 +12,19 @@ import time
 PARENT_WATCH_INTERVAL_SECONDS = 2.0
 
 
+# Run before the watch's os._exit, which skips atexit (e.g. removing the agent session file).
+EXIT_HOOKS = []
+
+
 def watch_parent(parent_pid, getppid=os.getppid, sleep=time.sleep, exit_now=os._exit):
     """Block until this process is re-parented, then exit. Comparing getppid() is immune to PID reuse."""
     while getppid() == parent_pid:
         sleep(PARENT_WATCH_INTERVAL_SECONDS)
+    for hook in list(EXIT_HOOKS):
+        try:
+            hook()
+        except Exception:  # an exit hook must never keep an orphaned sidecar alive
+            pass
     exit_now(0)
 
 

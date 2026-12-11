@@ -37,6 +37,7 @@ from officekit.engines.engine_pdf_validation import (
 from officekit.engines.engine_conversion_errors import ConversionInputError
 from officekit.engines.engine_file_responses import content_disposition_attachment
 from officekit.engines.engine_result_exports import ResultExportEngine
+from officekit.mcp.session import AGENT_TOKEN_ENV, is_agent_route, is_agent_token_valid
 from officekit.engines.engine_api_security import (
     TRUSTED_API_HOSTS,
     TRUSTED_DESKTOP_ORIGINS,
@@ -134,6 +135,8 @@ MAX_IMAGE_BATCH_FILES = 50
 MAX_PDF_MERGE_FILES = 20
 WorkspaceFileName = Annotated[str, StringConstraints(min_length=1, max_length=1024, strict=True)]
 API_AUTH_TOKEN = resolve_api_auth_token(os.environ)
+# Per-launch token for the agent CLI / MCP (see officekit/mcp/session.py); opens agent routes only.
+AGENT_AUTH_TOKEN = os.environ.get(AGENT_TOKEN_ENV)
 DEV_UNLOCK = dev_unlock_enabled(os.environ)
 RELEASE_PROFILE = load_release_profile()
 _APP_VERSION_PATTERN = re.compile(r"\d{1,4}\.\d{1,5}\.\d{1,6}")
@@ -301,6 +304,10 @@ async def authenticate_officekit_api(request: Request, call_next):
         and request.method != "OPTIONS"
         and API_AUTH_TOKEN is not None
         and not is_api_authorization_valid(request.headers.get("authorization"), API_AUTH_TOKEN)
+        and not (
+            is_agent_route(request.method, request.url.path)
+            and is_agent_token_valid(request.headers.get("authorization"), AGENT_AUTH_TOKEN)
+        )
     ):
         return JSONResponse(
             status_code=401,

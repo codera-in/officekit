@@ -1,7 +1,10 @@
 """Stdio MCP server exposing OfficeKit's shipped tools to local AI agents.
 
-Requests are served by the FastAPI app in-process (no network port, so no API token
-is needed). The app is imported lazily so `initialize` and `tools/list` stay instant.
+While the desktop app runs, requests go to its sidecar on loopback with the per-launch agent
+token from the session file (see `officekit.mcp.session`): that process holds the licence the
+app verified. Without a session (a source checkout), the FastAPI app is served in-process;
+there the licence gate has no entitlement unless OFFICEKIT_DEV_UNLOCK=1. The app is imported
+lazily so `initialize` and `tools/list` stay instant.
 """
 
 import asyncio
@@ -11,9 +14,14 @@ import re
 import sys
 from email.message import Message
 
+from officekit.mcp import agent_log
 from officekit.mcp.paths import PathPolicy, PathPolicyError
 from officekit.mcp.registry import GROUPS, assert_no_sensitive_actions
+from officekit.mcp.session import load_session
 from officekit.mcp.settings import effective_environment
+
+APP_NOT_RUNNING = "Could not reach the OfficeKit app. Open OfficeKit and try again."
+LICENCE_HINT = "Open OfficeKit and make sure it is activated, then try again."
 
 SERVER_INFO = {"name": "officekit", "version": "1.0.0"}
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -76,6 +84,7 @@ def _load_app():
 class OfficeKitMcpServer:
     def __init__(self, environment, policy: PathPolicy | None = None, client=None):
         assert_no_sensitive_actions()
+        self.environment = environment
         self.groups = enabled_groups(environment)
         self.policy = policy or PathPolicy(environment)
         self._client = client
@@ -84,9 +93,16 @@ class OfficeKitMcpServer:
         if self._client is None:
             import httpx
 
-            self._client = httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=_load_app()), base_url="http://127.0.0.1", timeout=600,
-            )
+            live = load_session(self.environment)
+            if live is not None:
+                self._client = httpx.AsyncClient(
+                    base_url=f"http://127.0.0.1:{live['port']}", timeout=600, trust_env=False,
+                    headers={"Authorization": f"Bearer {live['token']}"},
+                )
+            else:
+                self._client = httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=_load_app()), base_url="http://127.0.0.1", timeout=600,
+                )
         return self._client
 
     # JSON-RPC -----------------------------------------------------------
@@ -115,15 +131,23 @@ class OfficeKitMcpServer:
 
     # Tools --------------------------------------------------------------
     async def call_tool(self, name: str, arguments: dict) -> dict:
-        try:
-            if name == f"{PREFIX}help":
+        if name == f"{PREFIX}help":
+            try:
                 return _text(await self._help(arguments))
-            group = name.removeprefix(PREFIX)
-            if not name.startswith(PREFIX) or group not in self.groups:
-                return _error(f"Unknown tool: {name}")
-            return await self._run(group, arguments)
+            except (ValueError, TypeError) as error:
+                return _error(str(error))
+        group = name.removeprefix(PREFIX)
+        if not name.startswith(PREFIX) or group not in self.groups:
+            return _error(f"Unknown tool: {name}")
+        action = arguments.get("action") if isinstance(arguments, dict) else None
+        try:
+            result, outcome = await self._run(group, arguments)
         except (PathPolicyError, ValueError, TypeError) as error:
-            return _error(str(error))
+            result, outcome = _error(str(error)), f"error kind={type(error).__name__}"
+        except OSError as error:  # reading an input file (permission denied, vanished mid-read)
+            result, outcome = _error(str(error)), f"error kind={type(error).__name__}"
+        agent_log.record(self.environment, group, action, outcome)
+        return result
 
     async def _help(self, arguments) -> str:
         action = self._action(arguments.get("group"), arguments.get("action"))
@@ -147,25 +171,37 @@ class OfficeKitMcpServer:
             raise ValueError(f"Unknown action '{action_name}'. Choose from: {', '.join(GROUPS[group]['actions'])}")
         return action
 
-    async def _run(self, group: str, arguments: dict) -> dict:
+    async def _run(self, group: str, arguments: dict) -> tuple[dict, str]:
+        import httpx
+
         action = self._action(group, arguments.get("action"))
         params = arguments.get("params") or {}
         if not isinstance(params, dict):
             raise ValueError("params must be an object")
         client = await self._http()
-        if action.kind == "form":
-            names, payloads = self._read_inputs(action, arguments)
-            files = [("file" if action.files == "file" else "files", (n, p, "application/octet-stream"))
-                     for n, p in zip(names, payloads)]
-            data = {key: _form_value(value) for key, value in params.items()}
-            response = await client.request(action.method, action.path, files=files, data=data)
-        elif action.kind == "json":
-            response = await client.request(action.method, action.path, json=params)
-        elif action.kind == "query":
-            response = await client.request(action.method, action.path, params=params)
-        else:
-            response = await client.request(action.method, action.path)
-        return self._render(response, action)
+        try:
+            if action.kind == "form":
+                names, payloads = self._read_inputs(action, arguments)
+                files = [("file" if action.files == "file" else "files", (n, p, "application/octet-stream"))
+                         for n, p in zip(names, payloads)]
+                data = {key: _form_value(value) for key, value in params.items()}
+                response = await client.request(action.method, action.path, files=files, data=data)
+            elif action.kind == "json":
+                response = await client.request(action.method, action.path, json=params)
+            elif action.kind == "query":
+                response = await client.request(action.method, action.path, params=params)
+            else:
+                response = await client.request(action.method, action.path)
+        except httpx.TransportError as error:
+            # A session file left by an app that is no longer running. Drop the client so the next
+            # call re-reads the session (a long MCP session outlives an app restart on a new port).
+            self._client = None
+            return _error(APP_NOT_RUNNING), f"error kind={type(error).__name__}"
+        result = self._render(response, action)
+        if response.status_code >= 400:
+            code = _error_code(response)
+            return result, f"error http={response.status_code}" + (f" code={code}" if code else "")
+        return result, "ok"
 
     def _read_inputs(self, action, arguments):
         if action.files == "file":
@@ -181,8 +217,7 @@ class OfficeKitMcpServer:
     def _render(self, response, action) -> dict:
         media_type = response.headers.get("content-type", "").split(";")[0].strip()
         if response.status_code >= 400:
-            detail = response.json().get("detail") if media_type == "application/json" else response.text
-            return _error(f"HTTP {response.status_code}: {detail}")
+            return _error(f"HTTP {response.status_code}: {_error_message(response)}")
         if media_type == "application/json":
             body = response.json()
             if action.mask_matches:
@@ -208,6 +243,47 @@ def _text(value: str) -> dict:
 
 def _error(value: str) -> dict:
     return {"content": [{"type": "text", "text": value}], "isError": True}
+
+
+def _json_body(response):
+    if response.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _error_code(response) -> str | None:
+    """The `error.code` of the API's error envelope (licence gate, native grant), if any."""
+    body = _json_body(response)
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,64}", code) else None
+
+
+def _error_message(response) -> str:
+    """Readable reason for a failed call. The API answers either FastAPI's `{"detail": ...}` or
+    the `{"error": {"code", "message"}}` envelope; both are read so the reason is never lost."""
+    body = _json_body(response)
+    message = None
+    if isinstance(body, dict):
+        detail, error = body.get("detail"), body.get("error")
+        if isinstance(detail, str) and detail:
+            message = detail
+        elif isinstance(detail, list) and detail:
+            message = "; ".join(
+                str(item.get("msg", item)) if isinstance(item, dict) else str(item) for item in detail
+            )
+        elif isinstance(error, dict) and isinstance(error.get("message"), str):
+            message = error["message"]
+    elif body is None and response.text.strip():
+        message = response.text.strip()[:500]
+    if not message:
+        message = response.reason_phrase or "Request failed."
+    if _error_code(response) in ("license_required", "feature_not_licensed"):
+        message = f"{message} {LICENCE_HINT}"
+    return message
 
 
 def _mask_hint(value) -> str:

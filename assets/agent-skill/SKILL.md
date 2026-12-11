@@ -28,6 +28,9 @@ Use `--file` once per input (absolute path); `pdf merge` takes several, in order
 - Clipboard history, snippets, dictation and transcripts are never available; do not ask the
   user to paste them in.
 - A password you pass to `protect`/`unlock` is visible to the model provider; ask first.
+- Paid tools run through the open OfficeKit app. If a call says the app could not be reached or
+  a licence is required, ask the user to open OfficeKit (activated) and retry. Each call is
+  logged to `~/Library/Logs/OfficeKit/agent.log`.
 
 ## Examples
 
