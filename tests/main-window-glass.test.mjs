@@ -162,6 +162,8 @@ test('panels and cards are glass panes; inputs, menus and editors stay solid', (
     'dialogs, popovers and menus stay fully solid');
   assert.equal(value(base, '--ok-surface-raised'), 'var(--ok-surface-opaque)', 'menus and dialogs are fully solid');
   assert.equal(value(base, '--ok-surface-glass'), 'var(--ok-surface-opaque)', 'inputs and drop zones are fully solid');
+  assert.match(block, /select, textarea\) \{\s*--ok-surface: var\(--ok-surface-opaque\);/,
+    'inputs filled with --ok-surface (dark theme, PDF editor) stay fully solid');
   assert.doesNotMatch(block, /--ok-bg\s*:/, 'editors, wells and canvases keep --ok-bg, which glass never changes');
   assert.match(rule(GLASS), /background: var\(--ok-window\) !important/);
   assert.match(rule(`${GLASS} .ok-app > header.ok-topbar`), /background: transparent/);

@@ -1604,6 +1604,10 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 :root:is([data-window-glass="clear"], [data-window-glass="tinted"]) :is([role="dialog"], dialog, .modal-box, [role="menu"], [role="listbox"], .dropdown-content) {
   --ok-surface: var(--ok-surface-opaque);
 }
+/* Inputs stay solid: the dark theme and the PDF editor fill them with --ok-surface, which on glass is the pane. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+  --ok-surface: var(--ok-surface-opaque);
+}
 /* The panes: cards, tool sections, settings cards, chips, the search field and the Grid/List switch. */
 :root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is(.ok-glance__tile, .ok-tools-groups > .ok-tools-section, .ok-tools-welcome, .ok-settings-card) {
   border-color: var(--ok-pane-rim); border-radius: 16px;
