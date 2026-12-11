@@ -182,6 +182,28 @@ def test_the_real_home_session_is_not_used_when_the_tests_redirect_it(tmp_path, 
     assert session.load_session({}) == {"port": 80, "token": TOKEN}
 
 
+def test_a_fifo_in_place_of_the_session_file_is_ignored_without_hanging(tmp_path):
+    _, env = environment(tmp_path)
+    os.mkfifo(env["OFFICEKIT_AGENT_SESSION"], 0o600)
+    assert session.load_session(env) is None
+
+
+def test_an_injected_client_survives_a_transport_error(tmp_path):
+    import httpx
+
+    _, env = environment(tmp_path)
+
+    def refused(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(refused), base_url="http://127.0.0.1")
+    server = OfficeKitMcpServer(env, client=client)
+    for _ in range(2):
+        result = asyncio.run(server.call_tool("officekit_calc", {"action": "units-catalog"}))
+        assert "could not reach the officekit app" in result["content"][0]["text"].lower()
+    assert server._client is client
+
+
 def test_a_non_object_session_is_ignored(tmp_path):
     _, env = environment(tmp_path)
     write_document(env, ["not", "an", "object"])
@@ -337,8 +359,21 @@ def test_a_slow_job_reports_a_timeout_not_a_missing_app(tmp_path):
 def test_sessions_are_not_used_off_posix(tmp_path, monkeypatch):
     _, env = environment(tmp_path)
     session.write_session(51234, TOKEN, env)
-    monkeypatch.setattr(session.os, "name", "nt")
+    assert session.load_session(env) is not None
+
+    def must_not_run(*_args, **_kwargs):
+        raise AssertionError("off POSIX the session file must not be opened or its pid probed")
+
+    monkeypatch.setattr(session, "IS_POSIX", False)
+    monkeypatch.setattr(session.os, "open", must_not_run)
+    monkeypatch.setattr(session, "_process_alive", must_not_run)
     assert session.load_session(env) is None
+
+
+def test_the_agent_log_follows_the_process_environment_override(isolated_agent_session):
+    assert agent_log.log_path({}) == isolated_agent_session / "agent.log"
+    agent_log.record({}, "calc", "loan-emi", "ok")
+    assert (isolated_agent_session / "agent.log").read_text().endswith(" calc loan-emi ok\n")
 
 
 def test_unreadable_input_file_is_a_tool_error(tmp_path, monkeypatch):

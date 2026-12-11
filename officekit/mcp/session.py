@@ -24,6 +24,7 @@ SESSION_PATH_ENV = "OFFICEKIT_AGENT_SESSION"
 AGENT_TOKEN_ENV = "OFFICEKIT_AGENT_TOKEN"
 SESSION_VERSION = 1
 MAX_SESSION_BYTES = 4096
+IS_POSIX = os.name == "posix"
 
 AGENT_ROUTES = frozenset(
     (action.method, action.path) for group in GROUPS.values() for action in group["actions"].values()
@@ -111,11 +112,11 @@ def load_session(environment=None) -> dict | None:
     POSIX only: the owner and mode checks and the pid probe need it, and the agent helper ships on
     macOS only. On Windows agents keep the in-process path (a source checkout's behaviour).
     """
-    if os.name != "posix":
+    if not IS_POSIX:
         return None
     try:
         # One descriptor for the checks and the read, so the file cannot be swapped in between.
-        descriptor = os.open(session_path(environment), os.O_RDONLY | os.O_NOFOLLOW)
+        descriptor = os.open(session_path(environment), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a planted FIFO must not hang
     except OSError:
         return None
     try:

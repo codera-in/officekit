@@ -113,8 +113,10 @@ class OfficeKitMcpServer:
         return self._client
 
     async def _drop_client(self):
+        if self._fixed_client:
+            return  # an injected client is the caller's to keep and close
         stale, self._client = self._client, None
-        if stale is not None and not self._fixed_client:
+        if stale is not None:
             await stale.aclose()
 
     # JSON-RPC -----------------------------------------------------------
