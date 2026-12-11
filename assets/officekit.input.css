@@ -1566,3 +1566,70 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
   border: 0; border-radius: 6px; background: none; font-size: 13px; color: color-mix(in oklab, var(--color-base-content) 60%, transparent); cursor: pointer;
 }
 .ok-app .ok-wl-clear:hover { background: color-mix(in oklab, var(--color-base-content) 10%, transparent); color: var(--color-base-content); }
+
+/* Main window glass (approved mocks main-window-glass*.html, 2026-12-11). With <html data-window-glass="clear|tinted">
+   the shell draws the macOS material behind the window and the page lets it through: the window background and the
+   top bar under a tint, and panels and cards as glass panes (main-window-liquid-glass). Inputs, menus and dialogs
+   stay fully solid, and editors, wells and canvases keep --ok-bg, which never changes here. Text on the glass uses darker light-theme inks so every
+   level keeps 4.5:1 on the worst wallpaper (tests/main-window-glass.test.mjs). Solid and "none" are today's page. */
+:root[data-window-glass="clear"], :root[data-window-glass="tinted"] {
+  --ok-window: rgb(240 245 248 / 40%);
+  /* Panels and cards are glass panes (approved mock main-window-liquid-glass.html, 2026-12-11): a see-through tint
+     over the window glass, with a light rim brighter along the top edge. */
+  --ok-pane: rgb(255 255 255 / 62%);
+  --ok-pane-rim: rgb(255 255 255 / 20%);
+  --ok-pane-sheen: rgb(255 255 255 / 34%);
+  --ok-surface: var(--ok-pane);
+  --ok-surface-raised: var(--ok-surface-opaque);
+  /* Inputs, drop zones and read-only outputs use this; on glass they must not let the wallpaper through. */
+  --ok-surface-glass: var(--ok-surface-opaque);
+  --ok-muted: #4a5d6c;
+  --ok-accent: #0f5d7e;
+  --ok-focus: #0f5d7e;
+  --ok-warning: #6b4409;
+}
+:root[data-window-glass="tinted"] { --ok-window: rgb(240 245 248 / 80%); --ok-pane: rgb(255 255 255 / 80%); }
+:root[data-theme="dark"]:is([data-window-glass="clear"], [data-window-glass="tinted"]) {
+  --ok-window: rgb(17 27 37 / 40%);
+  --ok-pane: rgb(22 33 44 / 62%);
+  --ok-pane-rim: rgb(255 255 255 / 14%);
+  --ok-pane-sheen: rgb(255 255 255 / 22%);
+  --ok-muted: #afbdc9;
+  --ok-accent: #86c8eb;
+  --ok-focus: #86c8eb;
+  --ok-warning: #f1c777;
+}
+:root[data-theme="dark"][data-window-glass="tinted"] { --ok-window: rgb(17 27 37 / 82%); --ok-pane: rgb(22 33 44 / 80%); }
+/* Dialogs, popovers and menus sit over the page, not the glass: everything inside them stays fully solid. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) :is([role="dialog"], dialog, .modal-box, [role="menu"], [role="listbox"], .dropdown-content) {
+  --ok-surface: var(--ok-surface-opaque);
+}
+/* Inputs stay solid: the dark theme and the PDF editor fill them with --ok-surface, which on glass is the pane. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+  --ok-surface: var(--ok-surface-opaque);
+}
+/* The panes: cards, tool sections, settings cards, chips, the search field and the Grid/List switch. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is(.ok-glance__tile, .ok-tools-groups > .ok-tools-section, .ok-tools-welcome, .ok-settings-card) {
+  border-color: var(--ok-pane-rim); border-radius: 16px;
+  box-shadow: inset 0 1px 0 var(--ok-pane-sheen), inset 0 -1px 0 rgb(255 255 255 / 6%), 0 6px 18px rgb(0 0 0 / 14%);
+}
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is(.ok-chip, .ok-tools-view, .ok-topbar__search #global-search-trigger) {
+  border-color: var(--ok-pane-rim); background: color-mix(in srgb, var(--ok-pane) 55%, transparent); box-shadow: inset 0 1px 0 var(--ok-pane-sheen);
+}
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app .ok-chip[aria-pressed="true"] { border-color: var(--ok-accent); background: var(--ok-accent-wash); }
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is(.ok-tools-view, .ok-tools-view .ok-segment, .ok-topbar__search #global-search-trigger) { border-radius: 999px; }
+/* The tint is on the root so it covers the whole window even if the page is ever scrolled; the app shell is clear. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) { background: var(--ok-window) !important; }
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app,
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app:has(#tab-tools:not(.hidden)) { background: transparent !important; }
+/* Half-see-through neutral fills (bg-slate-50/50 …) are panels: on glass they become solid, as dark mode already does. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is([class^="bg-slate-50/"], [class*=" bg-slate-50/"], [class^="bg-slate-100/"], [class*=" bg-slate-100/"], [class^="bg-gray-50/"], [class*=" bg-gray-50/"], [class^="bg-gray-100/"], [class*=" bg-gray-100/"]) { background-color: var(--ok-bg) !important; }
+/* Dark settings cards are a 4% white wash, which on glass would be see-through: they become solid panels. */
+:root[data-theme="dark"]:is([data-window-glass="clear"], [data-window-glass="tinted"]) :is(.ok-settings-card, .ok-gallery-settings) { background: var(--ok-surface); }
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app > header.ok-topbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* The "All tools › Tool" row is window chrome too, so it matches the top bar. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app .ok-toolbar { background: transparent; }
+/* Small text on glass is drawn at full strength: no faded counts, and status badges use the glass inks. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-chip__count { opacity: 1; }
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is([class*="text-base-content/5"], [class*="text-base-content/6"], [class*="text-base-content/7"]) { color: var(--ok-muted); }
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-settings-nav__badge { color: var(--ok-warning); }

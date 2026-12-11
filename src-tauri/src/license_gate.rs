@@ -902,6 +902,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("app_settings_save", Paid),
     // Only draws glass behind a floating window's card; it reads nothing but the Glass level and saves nothing.
     ("glass_place", Exempt),
+    // Only draws glass behind the main window in the page's theme; it reads nothing but the Glass level.
+    ("window_glass_place", Exempt),
     ("calendar_permission_status", Paid),
     ("calendar_permission_request", Paid),
     ("coach_workspace_snapshot", Paid),

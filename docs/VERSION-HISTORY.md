@@ -1,5 +1,10 @@
 # Version history
 
+| 2026-12-11 | DESIGN_SYSTEM.md | 1.9.47 → 1.9.48 | Main window liquid glass: glass panes for panels and cards, lighter Clear tint, solid dialogs and menus (approved mock `main-window-liquid-glass`). |
+| 2026-12-11 | API-CONTRACT.md | 1.116.0 → 1.117.0 | Native `window_glass_place` (Exempt; main window only). |
+| 2026-12-11 | docs/ARCHITECTURE.md | 1.2.10 → 1.2.11 | Decision record for glass behind the main window. |
+| 2026-12-11 | DESIGN_SYSTEM.md | 1.9.46 → 1.9.47 | Main window glass (approved mocks `main-window-glass`, `main-window-glass-editors`). |
+| 2026-12-11 | docs/TESTING.md | 1.12.437 → 1.12.438 | Main window glass test map and the all-screens sweep. |
 | 2026-12-11 | API-CONTRACT.md | 1.115.0 → 1.116.0 | Review round 1 (ARCH-2): the agent token, its session file schema and refusal rules, its route limit and the agent log. |
 | 2026-12-11 | docs/ARCHITECTURE.md | 1.2.9 → 1.2.10 | Review round 1 (ARCH-3): decision record for serving agent tools from the running app. |
 | 2026-12-11 | docs/MCP-AGENT-SUPPORT.md | 1.1.1 → 1.2.0 | Agent CLI/MCP 403 fix: requests go to the licensed running app through the agent session file and a token limited to agent routes; licence errors are readable; calls are logged to `agent.log`; how to grant folder access. |

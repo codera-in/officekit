@@ -108,6 +108,8 @@ final class OfficeKitGlassBackground: NSView {
         case material
         /// Draws only the veil, over a popover that already draws its own glass.
         case veilOnly
+        /// Draws the material behind a whole window whose web page paints its own tint (the main window).
+        case window
     }
 
     private let mode: Mode
@@ -151,7 +153,7 @@ final class OfficeKitGlassBackground: NSView {
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append((workspace, workspace.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main, using: update)))
-        setMaterialShown(mode == .material && officeKitGlassShowsMaterial(level))
+        setMaterialShown(mode != .veilOnly && officeKitGlassShowsMaterial(level))
         applyVeil()
     }
 
@@ -187,7 +189,7 @@ final class OfficeKitGlassBackground: NSView {
         let next = officeKitGlassResolvedLevel()
         guard next != level else { return }
         level = next
-        setMaterialShown(mode == .material && officeKitGlassShowsMaterial(level))
+        setMaterialShown(mode != .veilOnly && officeKitGlassShowsMaterial(level))
         applyVeil()
     }
 
@@ -213,14 +215,25 @@ final class OfficeKitGlassBackground: NSView {
         }
         #endif
         let effect = NSVisualEffectView()
-        effect.material = .popover
         effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.maskImage = Self.roundedMask(radius: cornerRadius)
+        if mode == .window {
+            // A window background: the system's own translucent window material, dimmed when the window is inactive.
+            effect.material = .underWindowBackground
+            effect.state = .followsWindowActiveState
+        } else {
+            effect.material = .popover
+            effect.state = .active
+            effect.maskImage = Self.roundedMask(radius: cornerRadius)
+        }
         return effect
     }
 
+    /// A window's web page paints its own tint (it follows the app's Light/Dark choice), so the window mode has none.
     private func applyVeil() {
+        guard mode != .window else {
+            veil.layer?.backgroundColor = CGColor.clear
+            return
+        }
         let tint = officeKitGlassVeil(level, dark: officeKitGlassIsDark(effectiveAppearance))
         veil.layer?.backgroundColor = officeKitGlassColor(tint).cgColor
     }
@@ -268,5 +281,46 @@ public func officekitGlassPlace(
     glass.autoresizingMask = container.isFlipped ? [] : [.minYMargin]
     glass.frame = NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
     glass.cornerRadius = CGFloat(frame.radius)
+    return officeKitGlassResolvedLevel().rawValue
+}
+
+private let officeKitMainWindowGlassIdentifier = NSUserInterfaceItemIdentifier("officekit-main-window-glass")
+
+/// The window's WKWebView (Tauri's subclass of it), found without linking WebKit.
+private func officeKitFindWebView(in view: NSView) -> NSView? {
+    guard let webViewClass = NSClassFromString("WKWebView") else { return nil }
+    var queue = [view]
+    while !queue.isEmpty {
+        let next = queue.removeFirst()
+        if next.isKind(of: webViewClass) { return next }
+        queue.append(contentsOf: next.subviews)
+    }
+    return nil
+}
+
+/// Puts glass behind the whole main window (approved 2026-12-11), under its transparent web view, and gives the window
+/// the app's own Light or Dark appearance so the material matches the page's theme. Main thread. Returns the level
+/// the page should style for (0 Clear, 1 Tinted, 2 Solid, which Reduce Transparency forces), or -1 on failure.
+@_cdecl("officekit_window_glass_fill")
+public func officekitWindowGlassFill(_ window: UnsafeMutableRawPointer?, _ dark: Int32) -> Int32 {
+    guard Thread.isMainThread, let window else { return -1 }
+    let nsWindow = Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue()
+    guard let container = nsWindow.contentView else { return -1 }
+    nsWindow.appearance = NSAppearance(named: dark != 0 ? .darkAqua : .aqua)
+    if !container.subviews.contains(where: { $0.identifier == officeKitMainWindowGlassIdentifier }) {
+        // The web view stops painting its white page so the glass shows through; the page paints its own tint
+        // (or today's opaque colour at Solid). The same KVC key wry uses for Tauri's transparent windows.
+        guard let webView = officeKitFindWebView(in: container) else { return -1 }
+        webView.setValue(false, forKey: "drawsBackground")
+        // Behind-window glass samples the desktop only through a non-opaque window with a clear background;
+        // an opaque window paints its own window colour and the glass shows as flat grey.
+        nsWindow.isOpaque = false
+        nsWindow.backgroundColor = .clear
+        let glass = OfficeKitGlassBackground(cornerRadius: 0, mode: .window)
+        glass.identifier = officeKitMainWindowGlassIdentifier
+        glass.frame = container.bounds
+        glass.autoresizingMask = [.width, .height]
+        container.addSubview(glass, positioned: .below, relativeTo: nil)
+    }
     return officeKitGlassResolvedLevel().rawValue
 }
