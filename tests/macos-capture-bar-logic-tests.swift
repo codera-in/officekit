@@ -162,7 +162,6 @@ struct MacOSCaptureBarLogicTests {
         require(stacked.spinner.minY >= stacked.label.maxY, "On the older card the spinner sits above the text")
     }
 
-    /// Drives the real overlay: spins only while shown in a window, starts once per showing (QA-1, pitfall P-002).
     /// The real overlay's own layout() places what ships (QA-4): full text, no overlap, inside, stacked only when narrow.
     static func workingOverlayViewLayout() {
         for masking in [true, false] {
@@ -198,6 +197,7 @@ struct MacOSCaptureBarLogicTests {
         }
     }
 
+    /// Drives the real overlay: spins only while shown in a window, starts once per showing (QA-1, pitfall P-002).
     static func workingOverlaySpinner() {
         _ = NSApplication.shared
         let spinner = CountingSpinner()
