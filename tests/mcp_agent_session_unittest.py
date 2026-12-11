@@ -185,7 +185,17 @@ def test_the_real_home_session_is_not_used_when_the_tests_redirect_it(tmp_path, 
 def test_a_fifo_in_place_of_the_session_file_is_ignored_without_hanging(tmp_path):
     _, env = environment(tmp_path)
     os.mkfifo(env["OFFICEKIT_AGENT_SESSION"], 0o600)
-    assert session.load_session(env) is None
+    import threading
+
+    results = []
+    reader = threading.Thread(target=lambda: results.append(session.load_session(env)), daemon=True)
+    reader.start()
+    reader.join(timeout=5)
+    if reader.is_alive():  # unblock the stuck open so the run can finish, then fail loudly
+        with open(env["OFFICEKIT_AGENT_SESSION"], "wb"):
+            pass
+        pytest.fail("load_session blocked on a FIFO")
+    assert results == [None]
 
 
 def test_an_injected_client_survives_a_transport_error(tmp_path):
