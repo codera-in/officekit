@@ -120,11 +120,12 @@
   // Glass (approved 2026-12-11): how see-through the floating overlays are. The shell sends `glass` only on macOS,
   // where the overlays draw native glass, so the row shows only there.
   const GLASS_LEVELS = [['clear', 'Clear', 'Most see-through (default)'], ['tinted', 'Tinted', 'Frosted, easier to read'], ['solid', 'Solid', 'No transparency']];
-  const GLASS_NOTE = 'How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.';
+  const GLASS_VALUES = GLASS_LEVELS.map(([value]) => value);
+  const GLASS_NOTE ='How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.';
 
   function glassRow() {
     const current = state.saved?.glass;
-    if (!GLASS_LEVELS.some(([value]) => value === current)) return '';
+    if (!GLASS_VALUES.includes(current)) return '';
     const option = (value, text) => ({ text, attrs: { 'data-gs-glass': value, 'aria-pressed': String(current === value) } });
     const previews = GLASS_LEVELS.map(([value, text, caption]) => `<div class="ok-gs-glass-preview" data-glass-preview="${value}"${value === current ? ' data-selected="true"' : ''}><div class="ok-gs-glass-scene"><span class="ok-gs-glass-card">${escapeText(text)}</span></div><span>${escapeText(caption)}</span></div>`).join('');
     return ui().row({
@@ -135,8 +136,8 @@
   }
 
   async function changeGlass(level) {
-    if (!GLASS_LEVELS.some(([value]) => value === level) || state.saved?.glass === level) return;
-    const saved = await call('app_settings_save', { update: { glass: level } });
+    if (!GLASS_VALUES.includes(level) || state.saved?.glass === level) return;
+    const saved = await setup().saveSettings({ glass: level });
     if (saved && typeof saved === 'object') state.saved = saved;
     render();
   }

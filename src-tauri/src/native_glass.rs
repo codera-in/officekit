@@ -123,9 +123,9 @@ pub async fn glass_place(
         return Err("Only Quick Access and the Speech Coach workspace use native glass".into());
     }
     frame.validate()?;
-    let level = crate::app_settings::current(&settings).glass;
     #[cfg(target_os = "macos")]
     {
+        let level = crate::app_settings::read(&settings).glass;
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         let target = window.clone();
         window
@@ -154,7 +154,7 @@ pub async fn glass_place(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = level;
+        let _ = settings;
         Ok(NO_GLASS.to_string())
     }
 }

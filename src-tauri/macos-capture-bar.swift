@@ -89,10 +89,6 @@ private func captureBarLabel(
 /// The detail card's corner radius on glass (12 before the glass refresh).
 private let captureBarDetailRadius: CGFloat = 18
 
-private func captureBarButton(_ title: String, fill: UInt32?, size: CGFloat, color: UInt32) -> NSButton {
-    captureBarButton(title, fill: fill, size: size, ink: captureBarColor(color))
-}
-
 /// A borderless capsule button. `ink` may be a dynamic glass colour; it resolves when the title draws.
 private func captureBarButton(_ title: String, fill: UInt32?, size: CGFloat, ink: NSColor, weight: NSFont.Weight = .medium) -> NSButton {
     let button = NSButton(title: title, target: nil, action: nil)
@@ -260,7 +256,7 @@ private final class CaptureBarContentView: NSView {
     private let legendLabel = NSTextField(wrappingLabelWithString: "")
     private let divider = NSView()
     private let closeButton = captureBarButton("×", fill: nil, size: 15, ink: OfficeKitGlassInk.secondary)
-    private let copyButton = captureBarButton("Copy", fill: 0x4f8cff, size: 12, color: 0xffffff)
+    private let copyButton = captureBarButton("Copy", fill: 0x4f8cff, size: 12, ink: .white)
     private let editButton = captureBarButton("Edit", fill: nil, size: 12, ink: OfficeKitGlassInk.primary)
     private let formatControl = NSSegmentedControl(labels: ["PNG", "JPEG", "WebP", "AVIF", "HEIC"], trackingMode: .selectOne, target: nil, action: nil)
     private let compressionControl = NSSegmentedControl(labels: ["Lossless", "Balanced", "Smallest"], trackingMode: .selectOne, target: nil, action: nil)
@@ -402,9 +398,10 @@ private final class CaptureBarContentView: NSView {
 
     /// Layer colours keep a fixed CGColor, so they are set again whenever the card's appearance changes.
     private func applyGlassLayerColors() {
-        detail.layer?.borderColor = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: self)
-        badgeLabel.layer?.borderColor = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: self)
-        divider.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: self)
+        let hairline = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: self)
+        detail.layer?.borderColor = hairline
+        badgeLabel.layer?.borderColor = hairline
+        divider.layer?.backgroundColor = hairline
         editButton.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.clearFill, in: self)
     }
 

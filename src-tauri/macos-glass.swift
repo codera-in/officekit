@@ -55,7 +55,6 @@ enum OfficeKitGlassInk {
     static let secondary = dynamic(.secondary)
     static let link = dynamic(.link)
     static let good = dynamic(.good)
-    static let bad = dynamic(.bad)
     static let warn = dynamic(.warn)
     static let accent = dynamic(.accent)
 
@@ -95,13 +94,13 @@ final class OfficeKitAppearanceView: NSView {
 
 /// Resolves a dynamic colour for a layer property, which keeps a CGColor and does not follow appearance changes.
 func officeKitGlassCGColor(_ color: NSColor, in view: NSView) -> CGColor {
-    var resolved = color.cgColor
+    var resolved = CGColor.clear
     view.effectiveAppearance.performAsCurrentDrawingAppearance { resolved = color.cgColor }
     return resolved
 }
 
 /// The glass under an overlay's content. Add it as the overlay's first subview; it fills its superview, ignores
-/// clicks, and rebuilds itself when the level, Reduce Transparency or the appearance changes.
+/// clicks, and updates itself when the level, Reduce Transparency or the appearance changes.
 final class OfficeKitGlassBackground: NSView {
     enum Mode {
         /// Draws the material itself (panels and windows).
@@ -113,28 +112,43 @@ final class OfficeKitGlassBackground: NSView {
     private let mode: Mode
     private var material: NSView?
     private let veil = NSView()
+    private var level: OfficeKitGlassLevel
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
+    /// Updated in place: the material keeps running, only its corners change.
     var cornerRadius: CGFloat {
-        didSet { if cornerRadius != oldValue { rebuild() } }
+        didSet {
+            guard cornerRadius != oldValue else { return }
+            if #available(macOS 26.0, *), let glass = material as? NSGlassEffectView {
+                glass.cornerRadius = cornerRadius
+            } else if let effect = material as? NSVisualEffectView {
+                effect.maskImage = Self.roundedMask(radius: cornerRadius)
+            }
+            veil.layer?.cornerRadius = cornerRadius
+        }
     }
 
     init(cornerRadius: CGFloat, mode: Mode = .material) {
         self.cornerRadius = cornerRadius
         self.mode = mode
+        self.level = officeKitGlassResolvedLevel()
         super.init(frame: .zero)
         wantsLayer = true
         autoresizingMask = [.width, .height]
         veil.wantsLayer = true
         veil.autoresizingMask = [.width, .height]
+        veil.layer?.cornerRadius = cornerRadius
+        veil.layer?.masksToBounds = true
+        if #available(macOS 26.0, *) { veil.layer?.cornerCurve = .continuous }
         addSubview(veil)
-        let rebuildNow: (Notification) -> Void = { [weak self] _ in self?.rebuild() }
+        let update: (Notification) -> Void = { [weak self] _ in self?.levelMayHaveChanged() }
         let center = NotificationCenter.default
-        observers.append((center, center.addObserver(forName: .officeKitGlassChanged, object: nil, queue: .main, using: rebuildNow)))
+        observers.append((center, center.addObserver(forName: .officeKitGlassChanged, object: nil, queue: .main, using: update)))
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append((workspace, workspace.addObserver(
-            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main, using: rebuildNow)))
-        rebuild()
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main, using: update)))
+        setMaterialShown(mode == .material && officeKitGlassShowsMaterial(level))
+        applyVeil()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -163,18 +177,26 @@ final class OfficeKitGlassBackground: NSView {
     /// Clicks go to the content above, or to the window background so a panel can still be dragged.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    private func rebuild() {
+    /// Other accessibility options post the same notification as Reduce Transparency, so nothing is redrawn unless
+    /// the level really changed, and the material is rebuilt only when it appears or disappears.
+    private func levelMayHaveChanged() {
+        let next = officeKitGlassResolvedLevel()
+        guard next != level else { return }
+        level = next
+        setMaterialShown(mode == .material && officeKitGlassShowsMaterial(level))
+        applyVeil()
+    }
+
+    private func setMaterialShown(_ shown: Bool) {
+        guard shown != (material != nil) else { return }
         material?.removeFromSuperview()
         material = nil
-        let level = officeKitGlassResolvedLevel()
-        if mode == .material, officeKitGlassShowsMaterial(level) {
-            let view = makeMaterial()
-            view.frame = bounds
-            view.autoresizingMask = [.width, .height]
-            addSubview(view, positioned: .below, relativeTo: veil)
-            material = view
-        }
-        applyVeil()
+        guard shown else { return }
+        let view = makeMaterial()
+        view.frame = bounds
+        view.autoresizingMask = [.width, .height]
+        addSubview(view, positioned: .below, relativeTo: veil)
+        material = view
     }
 
     private func makeMaterial() -> NSView {
@@ -192,12 +214,8 @@ final class OfficeKitGlassBackground: NSView {
     }
 
     private func applyVeil() {
-        let level = officeKitGlassResolvedLevel()
         let tint = officeKitGlassVeil(level, dark: officeKitGlassIsDark(effectiveAppearance))
         veil.layer?.backgroundColor = officeKitGlassColor(tint).cgColor
-        veil.layer?.cornerRadius = cornerRadius
-        veil.layer?.masksToBounds = true
-        if #available(macOS 26.0, *) { veil.layer?.cornerCurve = .continuous }
     }
 
     /// A stretchable rounded-rect mask for NSVisualEffectView, which ignores layer corner radii.
@@ -235,17 +253,11 @@ public func officekitGlassPlace(
     } else {
         glass = OfficeKitGlassBackground(cornerRadius: CGFloat(frame.radius))
         glass.identifier = officeKitWindowGlassIdentifier
+        // The card sets the frame; it does not follow the window's size.
+        glass.autoresizingMask = []
         container.addSubview(glass, positioned: .below, relativeTo: nil)
     }
-    // The card sets the frame; it does not follow the window's size.
-    glass.autoresizingMask = []
     glass.frame = NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
     glass.cornerRadius = CGFloat(frame.radius)
     return true
-}
-
-/// The level the web layer should style for, as its code (0 Clear, 1 Tinted, 2 Solid). Main thread.
-@_cdecl("officekit_glass_resolved_level")
-public func officekitGlassResolvedLevelCode() -> Int32 {
-    officeKitGlassResolvedLevel().rawValue
 }

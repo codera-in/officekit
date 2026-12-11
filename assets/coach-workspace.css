@@ -80,7 +80,7 @@ html[data-native-glass]:not([data-native-glass="none"]) {
 }
 @media (prefers-color-scheme: light) {
   html[data-native-glass]:not([data-native-glass="none"]) {
-    --ok-text:#10161f; --ok-muted:rgba(16,22,31,.72); --ok-accent:#0f5f80; --ok-success:#11743d; --ok-error:#b42318; --ok-focus:#0f5f80;
+    --ok-text:#10161f; --ok-muted:rgba(16,22,31,.74); --ok-accent:#0d5878; --ok-success:#11743d; --ok-error:#b42318; --ok-focus:#0d5878;
     --ok-line:rgba(28,35,48,.13); --ok-success-wash:rgba(48,209,88,.16); --ok-error-wash:rgba(220,38,38,.09);
     --ok-key-1:#16749a; --ok-key-2:#b7791f; --ok-key-3:#7c4dce; --ok-key-4:#b4387f; --ok-key-5:#4f5bd5; --ok-key-6:#a4592a;
     --ok-surface-raised:#ffffff; --ok-surface:#f6f8fb; --ok-accent-wash:rgba(22,116,154,.12); --ok-warning-wash:rgba(216,155,29,.16);

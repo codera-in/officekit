@@ -14,7 +14,7 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
     }
     // Native glass behind a web card: only the two floating windows that draw one (approved 2026-12-11).
     if command == "glass_place" {
-        return matches!(window, "quick-controls" | "coach-workspace");
+        return crate::native_glass::GLASS_WINDOWS.contains(&window);
     }
     if window == "coach-workspace" {
         return false;

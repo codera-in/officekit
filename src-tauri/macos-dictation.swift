@@ -176,7 +176,7 @@ func dictationOverlayShowsWarmingPill(shownText: String, dictationVisible: Bool,
     dictationVisible && !coachEnabled && shownText == dictationOverlayStartingText
 }
 
-/// The warming pill: 220 × 40 pt, 82% opaque, fading in from 92% scale.
+/// The warming pill: a 220 × 40 pt glass capsule, fading in from 92% scale.
 let dictationOverlayPillSize = CGSize(width: 220, height: 40)
 /// The HUD's corner radius on glass (16 before the glass refresh, approved 2026-12-11).
 let dictationOverlayCornerRadius: CGFloat = 22
@@ -943,11 +943,11 @@ private final class OfficeKitDictationOverlay: NSObject {
         pill.addSubview(shimmerHolder)
         // The amber is darker on light glass; layers keep a CGColor, so it is set again on appearance changes.
         pill.onAppearanceChange = { view in
-            let amber = NSColor(cgColor: officeKitGlassCGColor(OfficeKitGlassInk.amber, in: view)) ?? .systemOrange
-            let track = NSColor(cgColor: officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: view)) ?? .clear
-            dot.backgroundColor = amber.cgColor
-            ring.borderColor = amber.withAlphaComponent(0.55).cgColor
-            shimmer.colors = [track.cgColor, amber.withAlphaComponent(0.8).cgColor, track.cgColor]
+            let amber = officeKitGlassCGColor(OfficeKitGlassInk.amber, in: view)
+            let track = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: view)
+            dot.backgroundColor = amber
+            ring.borderColor = amber.copy(alpha: 0.55)
+            shimmer.colors = [track, amber.copy(alpha: 0.8) ?? amber, track]
         }
         pill.setAccessibilityElement(true)
         pill.setAccessibilityRole(.staticText)

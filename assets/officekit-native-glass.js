@@ -69,7 +69,7 @@
       try {
         level = levelFrom(await invoke('glass_place', { frame }));
       } catch {
-        level = 'none';
+        // No glass: the card keeps its opaque look.
       }
       const changed = root.dataset.nativeGlass !== level;
       setLevel(level);
@@ -104,7 +104,7 @@
   }
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = { cardFrame, levelFrom, systemTheme, create };
+    module.exports = { cardFrame, levelFrom, create };
     return;
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });

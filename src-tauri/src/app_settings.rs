@@ -131,11 +131,7 @@ pub fn restore(app: &tauri::AppHandle) {
 }
 
 /// The settings as they are now.
-pub fn current(runtime: &AppSettingsRuntime) -> AppSettings {
-    read(runtime)
-}
-
-fn read(runtime: &AppSettingsRuntime) -> AppSettings {
+pub(crate) fn read(runtime: &AppSettingsRuntime) -> AppSettings {
     match runtime.state.lock() {
         Ok(state) => state.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
@@ -153,9 +149,9 @@ pub fn app_settings_save(
     runtime: State<'_, AppSettingsRuntime>,
     update: AppSettingsUpdate,
 ) -> Result<AppSettings, String> {
-    let glass_changed = update.glass.is_some();
+    let glass_before = read(&runtime).glass;
     let saved = save_update(&runtime, update)?;
-    if glass_changed {
+    if saved.glass != glass_before {
         crate::native_glass::apply_level(&app, saved.glass);
     }
     Ok(saved)
