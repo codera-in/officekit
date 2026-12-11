@@ -22,12 +22,16 @@ Use `--file` once per input (absolute path); `pdf merge` takes several, in order
   `~/OfficeKit Output`) and the saved path is printed; originals are never changed.
 - Long text results are saved to a file with a short preview. Read only the part you need.
 - Inputs must be in the allowed folders (Documents, Downloads, Desktop, the working directory).
-  If a path is refused, ask the user; do not copy the file elsewhere.
+  If a path is refused, ask the user to add its folder in OfficeKit (Settings → AI agents →
+  Read from → Change…); do not copy the file elsewhere.
 - Redaction is two steps: `privacy pii-scan`, show the user the findings (type, location, masked
   hint), then `privacy pii-redact` with only the ids they approve.
 - Clipboard history, snippets, dictation and transcripts are never available; do not ask the
   user to paste them in.
 - A password you pass to `protect`/`unlock` is visible to the model provider; ask first.
+- Paid tools run through the open OfficeKit app. If a call says the app could not be reached or
+  a licence is required, ask the user to open OfficeKit (activated) and retry. Each call is
+  logged to `~/Library/Logs/OfficeKit/agent.log`.
 
 ## Examples
 

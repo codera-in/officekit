@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-11 | API-CONTRACT.md | 1.115.0 → 1.116.0 | Review round 1 (ARCH-2): the agent token, its session file schema and refusal rules, its route limit and the agent log. |
+| 2026-12-11 | docs/ARCHITECTURE.md | 1.2.9 → 1.2.10 | Review round 1 (ARCH-3): decision record for serving agent tools from the running app. |
+| 2026-12-11 | docs/MCP-AGENT-SUPPORT.md | 1.1.1 → 1.2.0 | Agent CLI/MCP 403 fix: requests go to the licensed running app through the agent session file and a token limited to agent routes; licence errors are readable; calls are logged to `agent.log`; how to grant folder access. |
+| 2026-12-11 | docs/TESTING.md | 1.12.436 → 1.12.437 | Agent session test map (`tests/mcp_agent_session_unittest.py`) and the conftest-entitlement blind spot (CR-393). |
 | 2026-12-11 | docs/TESTING.md | 1.12.435 → 1.12.436 | Capture bar working spinner (review round 1, QA-1, QA-2): AppKit overlay test with mutation proof and the three-card-size layout test. |
 | 2026-12-11 | docs/lld/screenshot-mask-pii.md | 1.1.2 → 1.1.3 | The working overlay shows a spinner with "Masking personal details…"; stacked above the text on the 176 pt older card (review CR-1, QA-2). |
 | 2026-12-11 | API-CONTRACT.md | 1.114.1 → 1.115.0 | Review round 1 (ARCH-1): native `glass_place` and the macOS-only `glass` app setting. |

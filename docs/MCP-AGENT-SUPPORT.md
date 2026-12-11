@@ -1,15 +1,60 @@
 # OfficeKit MCP and agent skill support
 
-Version: 1.1.1 (2026-10-21)
+Version: 1.2.0 (2026-12-11) · Agent tools are served by the running app (the agent session),
+licence errors are readable, and calls are logged. Earlier: 1.1.1 (2026-10-21).
 
 ## What it is
 
 `officekit-mcp` is a stdio [MCP](https://modelcontextprotocol.io) server that lets local AI
-agents (Claude Desktop, Claude Code, Cursor, Codex) use OfficeKit's offline tools. It serves
-requests by calling the existing FastAPI app **in-process** through an ASGI transport.
+agents (Claude Desktop, Claude Code, Cursor, Codex) use OfficeKit's offline tools. The same
+tools run as a CLI for the skill.
 
-- No TCP port is opened, so the desktop sidecar's bearer token and origin checks are not
-  involved; there is nothing for a web page or another process to reach.
+### Where requests go (the agent session)
+
+Paid tools need the licence entitlement that the desktop app verifies and pushes into **its own**
+sidecar process. The agent CLI and MCP server are separate processes, so they never hold it.
+Until 1.0.166 they served requests in-process anyway, and every licensed tool failed with
+`HTTP 403: None` (the licence gate's error envelope was not read). Free tools such as `calc`
+worked, so the bug looked like "anything with a file fails".
+
+Now, owner decision 2026-12-11:
+
+- On start, the sidecar mints a per-launch **agent token** and writes
+  `~/.officekit/agent-session.json` (`{version, port, token, pid}`, mode 0600, written atomically;
+  override the path with `OFFICEKIT_AGENT_SESSION`). The token is minted fresh at every launch,
+  never taken from the parent environment, and removed from the sidecar's environment after the
+  app reads it. Readers ignore a file whose `pid` is no longer running, so a crash or SIGKILL
+  needs no cleanup. A normal exit also removes the file, but only if it is still that sidecar's.
+- The CLI and MCP server read the file (ignored if it is a symlink, not owned by the user,
+  readable by others or malformed) and send requests to `127.0.0.1:<port>` with that token.
+  Files are still read by the CLI under the folder policy below and uploaded over loopback.
+- The API accepts the agent token **only** on the routes in `officekit/mcp/registry.py`. Every
+  other route still needs the desktop's API token. The licence gate, request validation and size
+  limits apply as before.
+- The session is re-read on every call. A long-running MCP server started before OfficeKit
+  follows the app being opened, relaunched (same port, new token) or quit; no agent restart.
+- With no session file (OfficeKit not open, a source checkout, or Windows, where the POSIX
+  owner, mode and pid checks do not apply and no helper ships), requests are served
+  in-process. A source checkout needs `OFFICEKIT_DEV_UNLOCK=1` for paid tools.
+- A session file left behind by an app that died is reported as "Could not reach the OfficeKit
+  app. Open OfficeKit and try again." The same message can appear in the moment the app
+  is still starting. A call that runs past 10 minutes says "OfficeKit did not finish within
+  10 minutes."
+
+Errors read both of the API's shapes, `{"detail": ...}` and `{"error": {"code", "message"}}`.
+A licence error adds "Open OfficeKit and make sure it is activated, then try again."
+
+### Log file
+
+Each tool call appends one line to `~/Library/Logs/OfficeKit/agent.log` (elsewhere
+`~/.officekit/logs/agent.log`; override with `OFFICEKIT_AGENT_LOG`): time, group, action and
+`ok`, `error http=<status> code=<api error code>` or `error kind=<local error class>`. Lines never
+hold paths, file names, parameters, results or error messages. The log rotates to `agent.log.1`
+at 1 MiB. A failure to write it never fails a call. If the app's sidecar cannot write its
+session file, it logs `sidecar session error kind=<class>` there. That is the line to look for
+when agents say the app cannot be reached while it is open.
+
+### Scope
 - Every action maps to a route the app serves (`tests/mcp_server_unittest.py` checks method and path against the FastAPI routes)
   (`tests/mcp_server_unittest.py` fails if one is not), so request validation, size limits and
   release scope stay in one place.
@@ -44,6 +89,10 @@ parameters on demand (generated from the app's OpenAPI schema for JSON actions).
   the raw value, matching the app's default Mask behaviour. `pii-redact` works on finding ids.
 - Inputs must be inside allowed folders: `OFFICEKIT_MCP_ALLOWED_DIRS` (path-separator list),
   default the working directory, `~/Documents`, `~/Downloads`, `~/Desktop` and the output folder.
+  To grant more folders, open Settings → AI agents in the app and choose **Change…** next to
+  **Read from** (saved to `agent-settings.json`, below) or set the variable in the agent's MCP config. A folder refusal
+  reads "… is outside the allowed folders", never HTTP 403. A 403 is a licence or API refusal and
+  carries its reason.
   Symlinks are resolved first; hidden files and folders are refused; inputs over 256 MB are refused.
 - Outputs go to `OFFICEKIT_MCP_OUTPUT_DIR` (default `~/OfficeKit Output`), created on demand,
   never overwriting (`name-2.ext`).

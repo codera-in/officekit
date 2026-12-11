@@ -23,6 +23,16 @@ def session_entitlement():
 
 
 @pytest.fixture(autouse=True)
+def isolated_agent_session(tmp_path_factory, monkeypatch):
+    """Keep every test off the developer's real agent session and log. With OfficeKit open, a real
+    `~/.officekit/agent-session.json` would send in-process agent tests to the installed app."""
+    directory = tmp_path_factory.mktemp("agent")
+    monkeypatch.setenv("OFFICEKIT_AGENT_SESSION", str(directory / "agent-session.json"))
+    monkeypatch.setenv("OFFICEKIT_AGENT_LOG", str(directory / "agent.log"))
+    return directory
+
+
+@pytest.fixture(autouse=True)
 def installed_entitlement():
     """Paid routes need a live entitlement; install one through the real state object.
 

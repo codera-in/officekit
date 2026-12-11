@@ -1,10 +1,13 @@
 """Entrypoint for the bundled OfficeKit local API sidecar."""
 
+import atexit
 import multiprocessing
 import os
 import sys
 
 from officekit.engines import engine_parent_watch
+from officekit.mcp import agent_log
+from officekit.mcp import session as agent_session
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
@@ -12,8 +15,13 @@ if __name__ == "__main__":
 if sys.argv[1:2] not in (["--media-cli"], ["--media-mcp"], ["--agent-cli"], ["--agent-mcp"]):
     import uvicorn
 
+    # Minted per launch, never taken from the parent. The app reads it at import; it is then removed
+    # from the environment so the sidecar's child processes do not inherit it.
+    AGENT_TOKEN = os.environ[agent_session.AGENT_TOKEN_ENV] = agent_session.new_agent_token()
     from app import app
     from officekit.engines.engine_api_security import load_sidecar_api_token
+
+    os.environ.pop(agent_session.AGENT_TOKEN_ENV, None)
 
 def sidecar_api_port(environment=None):
     value = (os.environ if environment is None else environment).get("OFFICEKIT_API_PORT", "8000")
@@ -45,6 +53,31 @@ def start_parent_watch(environment=None):
     return engine_parent_watch.start_watch_thread(parent_pid)
 
 
+def start_agent_session(port, token, environment=None):
+    """Publish this sidecar to the agent CLI / MCP. Returns True when the session file was written.
+
+    Readers ignore the file once this process is gone (SIGTERM, parent-watch exit, a crash), so
+    removing it at a normal exit is tidying only. A failed write leaves agents reporting that the
+    app is not reachable; the desktop app itself is unaffected.
+    """
+    try:
+        agent_session.write_session(port, token, environment)
+    except (OSError, ValueError) as error:
+        # Agents will say the app cannot be reached; the log says why (class only, no path).
+        agent_log.record(os.environ if environment is None else environment,
+                         "sidecar", "session", f"error kind={type(error).__name__}")
+        return False
+    atexit.register(_remove_agent_session, token, environment)
+    return True
+
+
+def _remove_agent_session(token, environment=None):
+    try:
+        agent_session.remove_session(token, environment)
+    except OSError:
+        pass
+
+
 def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:1] == ["--media-cli"]:
@@ -73,6 +106,7 @@ if __name__ == "__main__":
     if exit_code is None:
         load_sidecar_api_token(os.environ)
         start_parent_watch()
+        start_agent_session(sidecar_api_port(), AGENT_TOKEN)
         uvicorn.run(
             app,
             host="127.0.0.1",

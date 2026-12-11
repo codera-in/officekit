@@ -222,6 +222,13 @@ test('packaged data-converter smoke round-trips nested JSON through CSV and XLSX
   assert.match(smokeScript, /metadata\?\.active !== true/);
 });
 
+test('the packaged sidecar smoke never touches the user\'s real agent session or log', () => {
+  const smokeScript = fs.readFileSync('scripts/smoke-backend-sidecar.mjs', 'utf8');
+  assert.match(smokeScript, /OFFICEKIT_AGENT_SESSION: path\.join\(agentDirectory, 'agent-session\.json'\)/);
+  assert.match(smokeScript, /OFFICEKIT_AGENT_LOG: path\.join\(agentDirectory, 'agent\.log'\)/);
+  assert.match(smokeScript, /const agentDirectory = fs\.mkdtempSync\(path\.join\(os\.tmpdir\(\)/);
+});
+
 test('packaged YAML conversion requires typed JSON output', () => {
   const result = '{\n  "active": true,\n  "count": 2,\n  "name": "OfficeKit"\n}';
   assert.equal(isYamlToJsonResponse(200, { result }), true);
