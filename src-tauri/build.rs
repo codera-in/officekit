@@ -36,6 +36,7 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-calendar.swift");
     println!("cargo:rerun-if-changed=macos-capture-bar.swift");
     println!("cargo:rerun-if-changed=macos-capture-bar-logic.swift");
+    println!("cargo:rerun-if-changed=macos-capture-bar-working.swift");
     println!("cargo:rerun-if-changed=macos-capture-clipboard.swift");
     println!("cargo:rerun-if-changed=macos-desktops-logic.swift");
     println!("cargo:rerun-if-changed=macos-desktops.swift");
@@ -205,6 +206,7 @@ fn compile_macos_dictation_bridge() {
             "macos-user-activity.swift",
             "macos-calendar.swift",
             "macos-capture-bar-logic.swift",
+            "macos-capture-bar-working.swift",
             "macos-capture-bar.swift",
             "macos-capture-clipboard.swift",
             "macos-desktops-logic.swift",

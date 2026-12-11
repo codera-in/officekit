@@ -235,8 +235,7 @@ private final class CaptureBarContentView: NSView {
 
     // Resting preview (not hovered)
     private let restingImage = CaptureBarDragView()
-    private let overlay = NSView()
-    private let overlayLabel = captureBarLabel("Compressing…", size: 12, weight: .semibold)
+    private let overlay = CaptureBarWorkingOverlay(text: "Compressing…")
     private let pill = NSView()
     private let pillLabel = captureBarLabel()
     private let timerBar = NSView()
@@ -247,8 +246,7 @@ private final class CaptureBarContentView: NSView {
     private let detailGlass = OfficeKitGlassBackground(cornerRadius: captureBarDetailRadius)
     private let detailImage = CaptureBarDragView()
     /// "Masking personal details…" over the preview while the mask runs.
-    private let detailOverlay = NSView()
-    private let detailOverlayLabel = captureBarLabel(size: 12, weight: .semibold)
+    private let detailOverlay = CaptureBarWorkingOverlay(text: captureBarWorkingText(masking: true), cornerRadius: 8)
     private let nameLabel = captureBarLabel(size: 12, weight: .semibold, color: OfficeKitGlassInk.primary)
     private let badgeLabel = captureBarLabel(size: 10, weight: .bold, color: OfficeKitGlassInk.secondary)
     private let sizeLabel = captureBarLabel(color: OfficeKitGlassInk.secondary)
@@ -294,9 +292,6 @@ private final class CaptureBarContentView: NSView {
         restingImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
         addSubview(restingImage)
 
-        overlay.wantsLayer = true
-        overlay.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.7).cgColor
-        overlay.addSubview(overlayLabel)
         addSubview(overlay)
 
         pill.wantsLayer = true
@@ -319,12 +314,6 @@ private final class CaptureBarContentView: NSView {
         detailImage.layer?.masksToBounds = true
         detailImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
         detail.addSubview(detailImage)
-        detailOverlay.wantsLayer = true
-        detailOverlay.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.7).cgColor
-        detailOverlay.layer?.cornerRadius = 8
-        detailOverlayLabel.stringValue = captureBarWorkingText(masking: true)
-        detailOverlayLabel.alignment = .center
-        detailOverlay.addSubview(detailOverlayLabel)
         detailOverlay.isHidden = true
         detail.addSubview(detailOverlay)
         detail.addSubview(nameLabel)
@@ -474,7 +463,7 @@ private final class CaptureBarContentView: NSView {
         sizeLabel.attributedStringValue = detailSizeText(card)
         applyControls(card)
         let masking = card.isMasking
-        overlayLabel.stringValue = captureBarWorkingText(masking: masking)
+        overlay.text = captureBarWorkingText(masking: masking)
         detailOverlay.isHidden = !masking
         // A failed or "Already optimal" card says why on the hover card too. A mask's detail is on the meta line.
         let says = card.state == "failed" || card.state == "optimal" ? card.message : nil
@@ -662,11 +651,6 @@ private final class CaptureBarContentView: NSView {
 
         overlay.frame = bounds
         overlay.isHidden = isDetail || !compressing
-        overlayLabel.sizeToFit()
-        overlayLabel.frame.origin = NSPoint(
-            x: (width - overlayLabel.frame.width) / 2,
-            y: (height - overlayLabel.frame.height) / 2
-        )
 
         pill.isHidden = isDetail || compressing
         // Never wider than the card: a long message truncates; the hover card shows it in full.
@@ -699,13 +683,6 @@ private final class CaptureBarContentView: NSView {
         detailGlass.frame = NSRect(origin: .zero, size: size)
         place(detailImage, x: 10, top: 10, width: 280, height: 150)
         place(detailOverlay, x: 10, top: 10, width: 280, height: 150)
-        detailOverlayLabel.sizeToFit()
-        detailOverlayLabel.frame = NSRect(
-            x: 0,
-            y: (150 - detailOverlayLabel.frame.height) / 2,
-            width: 280,
-            height: detailOverlayLabel.frame.height
-        )
         place(nameLabel, x: 10, top: 168, width: 252, height: 16)
         place(closeButton, x: 268, top: 164, width: 22, height: 22)
         badgeLabel.sizeToFit()

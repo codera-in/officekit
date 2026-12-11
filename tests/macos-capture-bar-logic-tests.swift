@@ -119,11 +119,140 @@ struct MacOSCaptureBarLogicTests {
         let legendWidth = (captureBarLegendText as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width
         require(legendWidth <= 280, "The legend fits 280 pt (measured \(legendWidth))")
 
+        workingOverlayLayout()
+        workingOverlaySpinner()
+        workingOverlayViewLayout()
+
         print("macOS capture bar logic tests passed: \(passed)")
+    }
+
+    /// Owner request 2026-12-11: a spinner beside "Masking personal details…" so a running mask does not look stuck.
+    /// Review CR-1/QA-2: the 176 pt older card must not truncate the text.
+    static func workingOverlayLayout() {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let spinner = CGSize(width: 16, height: 16)
+        let sizes = [
+            ("newest card", CGSize(width: 220, height: 138)),
+            ("older card", CGSize(width: 176, height: 110)),
+            ("hover card", CGSize(width: 280, height: 150)),
+        ]
+        for masking in [true, false] {
+            let text = captureBarWorkingText(masking: masking)
+            let field = NSTextField(labelWithString: text)
+            field.font = font
+            field.sizeToFit()
+            let fitting = field.frame.size
+            for (name, size) in sizes {
+                let placed = captureBarWorkingLayout(size: size, spinner: spinner, text: fitting)
+                let what = "\(text) on the \(name)"
+                require(placed.label.width >= fitting.width, "\(what): the text keeps its full width (\(placed.label.width) < \(fitting.width))")
+                require(!placed.spinner.intersects(placed.label), "\(what): spinner and text do not overlap")
+                let box = CGRect(origin: .zero, size: size)
+                require(box.contains(placed.spinner) && box.contains(placed.label), "\(what): both stay inside the overlay")
+                require(abs(placed.spinner.union(placed.label).midX - size.width / 2) < 0.5, "\(what): the group is centred")
+            }
+        }
+        // Side by side where it fits; stacked, spinner on top, where it does not.
+        let masking = NSTextField(labelWithString: captureBarWorkingText(masking: true))
+        masking.font = font
+        masking.sizeToFit()
+        let row = captureBarWorkingLayout(size: CGSize(width: 280, height: 150), spinner: spinner, text: masking.frame.size)
+        require(row.spinner.maxX <= row.label.minX, "On the hover card the spinner sits left of the text")
+        let stacked = captureBarWorkingLayout(size: CGSize(width: 176, height: 110), spinner: spinner, text: masking.frame.size)
+        require(stacked.spinner.minY >= stacked.label.maxY, "On the older card the spinner sits above the text")
+    }
+
+    /// The real overlay's own layout() places what ships (QA-4): full text, no overlap, inside, stacked only when narrow.
+    static func workingOverlayViewLayout() {
+        for masking in [true, false] {
+            let text = captureBarWorkingText(masking: masking)
+            let probe = NSTextField(labelWithString: text)
+            probe.font = .systemFont(ofSize: 12, weight: .semibold)
+            probe.sizeToFit()
+            let fitting = probe.frame.width
+            for (name, size) in [("older card", NSSize(width: 176, height: 110)), ("newest card", NSSize(width: 220, height: 138)), ("hover card", NSSize(width: 280, height: 150))] {
+                let overlay = CaptureBarWorkingOverlay(text: masking ? captureBarWorkingText(masking: false) : text)
+                overlay.frame = NSRect(origin: .zero, size: size)
+                overlay.text = text
+                overlay.layout()
+                guard let label = overlay.subviews.compactMap({ $0 as? NSTextField }).first,
+                      let spinner = overlay.subviews.compactMap({ $0 as? NSProgressIndicator }).first else {
+                    require(false, "The overlay has a label and a spinner")
+                    continue
+                }
+                let what = "\(text) laid out by the overlay on the \(name)"
+                require(label.frame.width >= fitting, "\(what): the text keeps its full width (\(label.frame.width) < \(fitting))")
+                require(spinner.frame.width == 16 && spinner.frame.height == 16, "\(what): the spinner is 16 pt")
+                require(!spinner.frame.intersects(label.frame), "\(what): spinner and text do not overlap")
+                require(overlay.bounds.contains(spinner.frame) && overlay.bounds.contains(label.frame), "\(what): both stay inside")
+                require(abs(spinner.frame.union(label.frame).midX - size.width / 2) < 0.5, "\(what): the group is centred")
+                let stacked = spinner.frame.minY >= label.frame.maxY
+                let beside = spinner.frame.maxX <= label.frame.minX
+                if masking && name == "older card" {
+                    require(stacked, "\(what): the spinner sits above the text")
+                } else {
+                    require(beside, "\(what): the spinner sits left of the text")
+                }
+            }
+        }
+    }
+
+    /// Drives the real overlay: spins only while shown in a window, starts once per showing (QA-1, pitfall P-002).
+    static func workingOverlaySpinner() {
+        _ = NSApplication.shared
+        let spinner = CountingSpinner()
+        let overlay = CaptureBarWorkingOverlay(text: captureBarWorkingText(masking: true), spinner: spinner)
+        let parent = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        parent.addSubview(overlay)
+        require(spinner.starts == 0 && !overlay.isSpinning, "Off-window, the spinner does not run")
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.contentView = parent
+        require(spinner.starts == 1 && spinner.running && overlay.isSpinning, "Shown in a window, it spins")
+
+        overlay.text = captureBarWorkingText(masking: false)
+        overlay.isHidden = false
+        overlay.layout()
+        overlay.text = captureBarWorkingText(masking: true)
+        require(spinner.starts == 1, "Re-renders while shown do not restart it")
+
+        overlay.isHidden = true
+        require(spinner.stops == 1 && !spinner.running, "Hidden when the job ends, it stops")
+        // The hover card opening and closing over an idle card must not touch its stopped spinner.
+        parent.isHidden = true
+        parent.isHidden = false
+        window.contentView = NSView()
+        window.contentView = parent
+        require(spinner.starts == 1 && spinner.stops == 1, "An idle overlay is not restarted or re-stopped by its card re-showing (starts \(spinner.starts), stops \(spinner.stops))")
+        overlay.isHidden = false
+        require(spinner.starts == 2 && spinner.running, "Shown for the next job, it spins again")
+
+        parent.isHidden = true
+        require(!spinner.running && !overlay.isSpinning, "Hidden through an ancestor (the hover card closing), it stops")
+        parent.isHidden = false
+        require(spinner.running && spinner.starts == 3, "Ancestor shown again, it spins")
+
+        overlay.removeFromSuperview()
+        require(!spinner.running, "Removed from the window, it stops")
     }
 
     static func require(_ condition: Bool, _ message: String) {
         guard condition else { fatalError("Assertion failed: \(message)") }
         passed += 1
+    }
+}
+
+/// Records the overlay's start and stop calls without animating.
+private final class CountingSpinner: NSProgressIndicator {
+    private(set) var starts = 0
+    private(set) var stops = 0
+    var running: Bool { starts > stops }
+
+    override func startAnimation(_ sender: Any?) {
+        starts += 1
+    }
+
+    override func stopAnimation(_ sender: Any?) {
+        stops += 1
     }
 }

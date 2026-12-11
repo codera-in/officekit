@@ -15,6 +15,8 @@ mkdirSync(outputDirectory, { recursive: true });
 const compilation = spawnSync('swiftc', [
   '-parse-as-library',
   path.join(root, 'src-tauri', 'macos-capture-bar-logic.swift'),
+  // The working overlay is AppKit; the test drives the real view (spinner start/stop, layout).
+  path.join(root, 'src-tauri', 'macos-capture-bar-working.swift'),
   path.join(root, 'tests', 'macos-capture-bar-logic-tests.swift'),
   '-o', output,
 ], { cwd: root, stdio: 'inherit' });

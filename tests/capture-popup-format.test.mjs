@@ -79,8 +79,8 @@ test('⌘M toggles the Privacy row on a hovered card', () => {
 });
 
 test('while masking, the card says so on the preview and the meta line', () => {
-  assert.match(swift, /overlayLabel\.stringValue = captureBarWorkingText\(masking: masking\)/);
-  assert.match(swift, /detailOverlayLabel\.stringValue = captureBarWorkingText\(masking: true\)/);
+  assert.match(swift, /overlay\.text = captureBarWorkingText\(masking: masking\)/);
+  assert.match(swift, /detailOverlay = CaptureBarWorkingOverlay\(text: captureBarWorkingText\(masking: true\)/);
   assert.match(swift, /captureBarScanningText/);
   assert.match(swift, /let maskSummary: CaptureBarMaskSummary\?/);
   assert.match(swift, /let privacy: String\?/);
