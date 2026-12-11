@@ -900,7 +900,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("ergonomics_calendar_action", Paid),
     ("app_settings_status", Paid),
     ("app_settings_save", Paid),
-    // Only draws the glass behind a floating window's card; it reads and changes nothing.
+    // Only draws glass behind a floating window's card; it reads nothing but the Glass level and saves nothing.
     ("glass_place", Exempt),
     ("calendar_permission_status", Paid),
     ("calendar_permission_request", Paid),

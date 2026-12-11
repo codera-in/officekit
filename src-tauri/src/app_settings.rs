@@ -130,8 +130,7 @@ pub fn restore(app: &tauri::AppHandle) {
     crate::native_glass::apply_level(app, read(&runtime).glass);
 }
 
-/// The settings as they are now.
-pub(crate) fn read(runtime: &AppSettingsRuntime) -> AppSettings {
+fn read(runtime: &AppSettingsRuntime) -> AppSettings {
     match runtime.state.lock() {
         Ok(state) => state.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
@@ -149,18 +148,18 @@ pub fn app_settings_save(
     runtime: State<'_, AppSettingsRuntime>,
     update: AppSettingsUpdate,
 ) -> Result<AppSettings, String> {
-    let glass_before = read(&runtime).glass;
-    let saved = save_update(&runtime, update)?;
-    if saved.glass != glass_before {
+    let (saved, glass_changed) = save_update(&runtime, update)?;
+    if glass_changed {
         crate::native_glass::apply_level(&app, saved.glass);
     }
     Ok(saved)
 }
 
+/// Saves an update and says, under the same lock, whether the Glass level changed (the overlays redraw only then).
 fn save_update(
     runtime: &AppSettingsRuntime,
     update: AppSettingsUpdate,
-) -> Result<AppSettings, String> {
+) -> Result<(AppSettings, bool), String> {
     let mut state = runtime
         .state
         .lock()
@@ -172,8 +171,9 @@ fn save_update(
             save(directory, &next)?;
         }
     }
+    let glass_changed = next.glass != state.glass;
     *state = next.clone();
-    Ok(next)
+    Ok((next, glass_changed))
 }
 
 #[cfg(test)]
@@ -305,6 +305,21 @@ mod tests {
             assert_eq!(restored.glass, GlassLevel::Clear, "not written off macOS");
         }
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_overlays_are_told_only_when_the_glass_level_changes() {
+        let runtime = AppSettingsRuntime::default();
+        let glass = |level| AppSettingsUpdate {
+            glass: Some(level),
+            ..AppSettingsUpdate::default()
+        };
+        let (saved, changed) = save_update(&runtime, glass(GlassLevel::Tinted)).unwrap();
+        assert_eq!(saved.glass, GlassLevel::Tinted);
+        assert!(changed);
+        assert!(!save_update(&runtime, glass(GlassLevel::Tinted)).unwrap().1);
+        assert!(!save_update(&runtime, done("2026-12-11")).unwrap().1);
+        assert!(save_update(&runtime, glass(GlassLevel::Clear)).unwrap().1);
     }
 
     #[test]

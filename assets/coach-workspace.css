@@ -73,14 +73,14 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
    glass behind it the panel is see-through and follows the system light/dark appearance. The transcript keeps a
    near-opaque sheet so it always reads; buttons are capsules. Without glass ("none") nothing here applies. */
 html[data-native-glass]:not([data-native-glass="none"]) {
-  --ok-text:#ffffff; --ok-muted:rgba(255,255,255,.78); --ok-accent:#9fd6f2; --ok-success:#a6e8c0; --ok-error:#ffb3ba;
+  --ok-text:#ffffff; --ok-muted:rgba(255,255,255,.78); --ok-accent:#9fd6f2; --ok-success:#6ee7a8; --ok-error:#ff9c94;
   --ok-line:rgba(255,255,255,.16); --ok-success-wash:rgba(48,209,88,.18); --ok-error-wash:rgba(255,172,180,.14);
   --ws-sheet:rgba(14,20,30,.62); --ws-sheet-edge:rgba(255,255,255,.10); --ws-btn:rgba(255,255,255,.12); --ws-btn-edge:rgba(255,255,255,.25);
   --ws-primary:linear-gradient(180deg,#a8dcf5,#7cc3e8); --ws-on-primary:#0f2b3d;
 }
 @media (prefers-color-scheme: light) {
   html[data-native-glass]:not([data-native-glass="none"]) {
-    --ok-text:#10161f; --ok-muted:rgba(16,22,31,.74); --ok-accent:#0d5878; --ok-success:#11743d; --ok-error:#b42318; --ok-focus:#0d5878;
+    --ok-text:#10161f; --ok-muted:rgba(16,22,31,.74); --ok-accent:#0d5878; --ok-success:#0c6331; --ok-error:#a61d13; --ok-focus:#0d5878;
     --ok-line:rgba(28,35,48,.13); --ok-success-wash:rgba(48,209,88,.16); --ok-error-wash:rgba(220,38,38,.09);
     --ok-key-1:#16749a; --ok-key-2:#b7791f; --ok-key-3:#7c4dce; --ok-key-4:#b4387f; --ok-key-5:#4f5bd5; --ok-key-6:#a4592a;
     --ok-surface-raised:#ffffff; --ok-surface:#f6f8fb; --ok-accent-wash:rgba(22,116,154,.12); --ok-warning-wash:rgba(216,155,29,.16);

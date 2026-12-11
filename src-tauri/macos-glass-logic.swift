@@ -93,10 +93,30 @@ func officeKitGlassInk(_ role: OfficeKitGlassInkRole, dark: Bool) -> OfficeKitGl
     }
 }
 
-/// The lightest dark glass and the darkest light glass text is expected to sit on: the Clear veil over the material
-/// above a bright (or, for light glass, dark) part of the desktop. The contrast tests use these as the worst case.
-let officeKitGlassWorstDarkSurface: UInt32 = 0x3A3F4B
-let officeKitGlassWorstLightSurface: UInt32 = 0xCDD3DC
+/// The material text has to read on at worst, before the veil: dark glass over a bright part of the desktop, and
+/// light glass over a dark part. Assumed from the approved mocks; the veil is laid over these.
+let officeKitGlassDarkBackdrop: UInt32 = 0x4F5563
+let officeKitGlassLightBackdrop: UInt32 = 0xB3BCCA
+
+/// The surface text sits on at worst for a level: its veil over the worst backdrop.
+func officeKitGlassWorstSurface(_ level: OfficeKitGlassLevel, dark: Bool) -> UInt32 {
+    officeKitGlassComposite(officeKitGlassVeil(level, dark: dark), over: dark ? officeKitGlassDarkBackdrop : officeKitGlassLightBackdrop)
+}
+
+/// The lightest dark glass and the darkest light glass of all levels (Clear, the thinnest veil). The approved mocks
+/// were checked on #3A3F4B and #CDD3DC; a thinner veil must not make these worse.
+var officeKitGlassWorstDarkSurface: UInt32 { officeKitGlassWorstSurface(.clear, dark: true) }
+var officeKitGlassWorstLightSurface: UInt32 { officeKitGlassWorstSurface(.clear, dark: false) }
+
+/// The dictation level meter (text): light violet on dark glass, a deeper violet on light glass.
+func officeKitGlassMeter(dark: Bool) -> OfficeKitGlassRGBA {
+    OfficeKitGlassRGBA(hex: dark ? 0xB8A8FF : 0x5B3CC4, alpha: 1)
+}
+
+/// The "Getting mic ready…" amber dot and ring (an indicator, so 3:1): darker on light glass.
+func officeKitGlassAmber(dark: Bool) -> OfficeKitGlassRGBA {
+    OfficeKitGlassRGBA(hex: dark ? 0xFFB021 : 0x9A5B00, alpha: 1)
+}
 
 /// WCAG relative luminance of an opaque sRGB colour.
 func officeKitGlassLuminance(_ hex: UInt32) -> Double {

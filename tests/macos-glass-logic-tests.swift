@@ -27,13 +27,28 @@ struct MacOSGlassLogicTests {
             require(clear > 0 && clear < tinted && tinted < solid && solid == 1, "Veils grow Clear < Tinted < Solid (dark \(dark))")
         }
 
-        // Text contrast on the worst glass (owner report 2026-12-11: links and labels were not legible).
-        for role in OfficeKitGlassInkRole.allCases {
-            let onDark = officeKitGlassContrast(officeKitGlassInk(role, dark: true), on: officeKitGlassWorstDarkSurface)
-            let onLight = officeKitGlassContrast(officeKitGlassInk(role, dark: false), on: officeKitGlassWorstLightSurface)
-            let minimum = officeKitGlassMinimumContrast(role)
-            require(onDark >= minimum, "\(role) on dark glass is \(String(format: "%.2f", onDark)):1, needs \(minimum):1")
-            require(onLight >= minimum, "\(role) on light glass is \(String(format: "%.2f", onLight)):1, needs \(minimum):1")
+        // The worst surfaces come from the veils: thinning the Clear veil makes them worse than the approved mocks.
+        require(officeKitGlassLuminance(officeKitGlassWorstDarkSurface) <= officeKitGlassLuminance(0x3A3F4B), "Clear dark glass is no lighter than the approved #3A3F4B")
+        require(officeKitGlassLuminance(officeKitGlassWorstLightSurface) >= officeKitGlassLuminance(0xCDD3DC), "Clear light glass is no darker than the approved #CDD3DC")
+
+        // Text contrast on the worst glass of every level (owner report 2026-12-11: links and labels were not legible).
+        for level in OfficeKitGlassLevel.allCases {
+            let darkSurface = officeKitGlassWorstSurface(level, dark: true)
+            let lightSurface = officeKitGlassWorstSurface(level, dark: false)
+            for role in OfficeKitGlassInkRole.allCases {
+                let onDark = officeKitGlassContrast(officeKitGlassInk(role, dark: true), on: darkSurface)
+                let onLight = officeKitGlassContrast(officeKitGlassInk(role, dark: false), on: lightSurface)
+                let minimum = officeKitGlassMinimumContrast(role)
+                require(onDark >= minimum, "\(role) on dark \(level.name) glass is \(String(format: "%.2f", onDark)):1, needs \(minimum):1")
+                require(onLight >= minimum, "\(role) on light \(level.name) glass is \(String(format: "%.2f", onLight)):1, needs \(minimum):1")
+            }
+            for dark in [true, false] {
+                let surface = dark ? darkSurface : lightSurface
+                let meter = officeKitGlassContrast(officeKitGlassMeter(dark: dark), on: surface)
+                let amber = officeKitGlassContrast(officeKitGlassAmber(dark: dark), on: surface)
+                require(meter >= 4.5, "The level meter on \(level.name) glass (dark \(dark)) is \(String(format: "%.2f", meter)):1, needs 4.5:1")
+                require(amber >= 3, "The warming amber on \(level.name) glass (dark \(dark)) is \(String(format: "%.2f", amber)):1, needs 3:1")
+            }
         }
         // The colour that failed in the report: the light-mode link colour on dark glass.
         let oldLink = OfficeKitGlassRGBA(hex: 0x0068DA, alpha: 1)

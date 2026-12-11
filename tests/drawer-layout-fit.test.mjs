@@ -30,6 +30,13 @@ test('every drawer is 300 pt wide and stops at about 420 pt, scrolling the rest 
   assert.match(update, /\(content is NSScrollView\) == \(next is NSScrollView\)/, 'a drawer that starts or stops scrolling is rebuilt, not merged');
 });
 
+test('fact lines on glass: a primary semibold value with the tone as a dot, and the popover pinned to the system appearance', () => {
+  const line = drawers.match(/private func lineView\([\s\S]*?\n    \}\n/)?.[0] || '';
+  assert.match(line, /let value = label\(line\.value, size: 11\.5, weight: \.semibold, color: OfficeKitGlassInk\.primary, digits: true\)/);
+  assert.match(line, /if !dot, let tint \{ views\.append\(DrawerDotView\(tint\)\) \}\s*views\.append\(value\)/, 'the tone dot sits before the value');
+  assert.match(drawers, /popover\.appearance = NSAppearance\(named: officeKitGlassIsDark\(NSApp\.effectiveAppearance\) \? \.darkAqua : \.aqua\)/, 'glass and text resolve under the same appearance');
+});
+
 test('the footer is one line of links as wide as the rows: no bordered buttons in a drawer outside the quit prompt', () => {
   const footer = drawers.match(/private func footerView\(_ model: MenuDrawerModel\) -> NSView \{[\s\S]*?\n    \}\n/)?.[0] || '';
   assert.match(footer, /menuDrawerFooterLinks\(/);
@@ -40,6 +47,10 @@ test('the footer is one line of links as wide as the rows: no bordered buttons i
   // A glass link colour: `.linkColor` stayed light-mode dark blue on dark glass (owner report 2026-12-11).
   assert.match(link, /button\.contentTintColor = OfficeKitGlassInk\.link/);
   assert.doesNotMatch(drawers, /(textColor =|foregroundColor:|contentTintColor =|color:) (NSColor)?\.(linkColor|secondaryLabelColor|tertiaryLabelColor)/, 'drawer text uses the glass ink roles');
+  // System status colours fail contrast as text on light glass (systemYellow is about 1:1); fills and dots keep them.
+  assert.doesNotMatch(drawers, /(textColor =|foregroundColor:|contentTintColor =)[^\n]*(NSColor)?\.system(Red|Green|Yellow|Orange|Blue|Teal|Gray|Pink)\b/, 'status words on glass use the good, warn and bad inks');
+  assert.match(drawers, /\.foregroundColor: meter\.tintsValue \? drawerTextInk\(meter\.tone\) : OfficeKitGlassInk\.primary/);
+  assert.match(drawers, /quitError == nil \? OfficeKitGlassInk\.secondary : OfficeKitGlassInk\.bad/);
   const bezels = drawers.match(/bezelStyle = \.rounded/g) || [];
   assert.equal(bezels.length, 2, 'only Cancel and Quit in the quit confirmation are bordered buttons');
   assert.doesNotMatch(drawers, /Cloudflare Speed Test/, 'the approved Network footer is Check again, Settings and Activity Monitor');

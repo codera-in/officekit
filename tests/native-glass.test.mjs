@@ -109,6 +109,34 @@ test('Quick Access follows the system theme only while it has glass', async () =
   assert.equal(coach.dataset.theme, undefined, 'a page without the attribute keeps its own styling');
 });
 
+test('Quick Access gets its own theme back when glass goes away, and follows a system theme switch while it has glass', async () => {
+  const card = fakeCard({ x: 8, y: 8, width: 300, height: 400 }, 18);
+  const root = fakeRoot({ 'data-native-glass-theme': 'system' }, { theme: 'dark' });
+  let answer = 'clear';
+  const media = { matches: false };
+  const view = { ...fakeView(), matchMedia: () => media };
+  const page = glass.create({ root, card, view, invoke: async () => answer });
+  await page.place();
+  assert.equal(root.dataset.theme, 'light');
+  media.matches = true;
+  page.applyTheme();
+  assert.equal(root.dataset.theme, 'dark', 'a system switch to dark follows');
+  media.matches = false;
+  page.applyTheme();
+  assert.equal(root.dataset.theme, 'light');
+  answer = 'none';
+  await page.refresh();
+  assert.equal(root.dataset.theme, 'dark', 'without glass the page theme comes back');
+  const unset = fakeRoot({ 'data-native-glass-theme': 'system' }, {});
+  const other = glass.create({ root: unset, card, view, invoke: async () => answer });
+  answer = 'clear';
+  await other.place();
+  assert.equal(unset.dataset.theme, 'light');
+  answer = 'none';
+  await other.refresh();
+  assert.equal(unset.dataset.theme, undefined, 'a page with no theme of its own goes back to none');
+});
+
 test('Quick Access and the Speech Coach workspace load the glass script and mark their card', () => {
   const quick = read('quick-controls.html');
   assert.match(quick, /<html[^>]*data-native-glass-theme="system"/);
@@ -142,6 +170,74 @@ test('the shell refreshes the glass windows with a fixed script and only they ma
   assert.match(read('src-tauri/src/license_gate.rs'), /\("glass_place", Exempt\)/);
 });
 
+// WCAG contrast on the same worst surfaces the Swift test derives: the Clear veil over the worst backdrop.
+const swiftLogic = read('src-tauri/macos-glass-logic.swift');
+const hexOf = value => Number.parseInt(value.replace(/^(#|0x)/i, ''), 16);
+const channels = hex => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+const composite = ([r, g, b, a], under) => channels(under).map((c, i) => Math.round([r, g, b][i] * a + c * (1 - a)));
+const luminance = rgb => rgb.map(c => c / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const toHex = rgb => (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+function worstSurface(dark) {
+  const backdrop = hexOf(swiftLogic.match(new RegExp(`officeKitGlass${dark ? 'Dark' : 'Light'}Backdrop: UInt32 = (0x[0-9A-F]+)`))[1]);
+  const veil = swiftLogic.match(new RegExp(`case \\(\\.clear, ${dark}\\): return OfficeKitGlassRGBA\\(hex: (0x[0-9A-F]+), alpha: ([0-9.]+)\\)`));
+  return toHex(composite([...channels(hexOf(veil[1])), Number(veil[2])], backdrop));
+}
+function cssColor(value) {
+  const hex = value.match(/^#([0-9a-f]{6})$/i);
+  if (hex) return [...channels(hexOf(hex[1])), 1];
+  const rgba = value.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*(?:[,/]\s*([0-9.]+)(%?))?\s*\)$/);
+  assert.ok(rgba, `a colour the test can read: ${value}`);
+  const alpha = rgba[4] === undefined ? 1 : Number(rgba[4]) / (rgba[5] ? 100 : 1);
+  return [Number(rgba[1]), Number(rgba[2]), Number(rgba[3]), alpha];
+}
+function contrast(value, surface) {
+  const text = luminance(composite(cssColor(value), surface));
+  const ground = luminance(channels(surface));
+  return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
+}
+const tokens = block => Object.fromEntries([...block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+
+test('the web glass text colours keep the same contrast as the native ink (7:1 text, 4.5:1 the rest)', () => {
+  const coach = read('assets/coach-workspace.css');
+  const coachDark = tokens(coach.match(/\nhtml\[data-native-glass\]:not\(\[data-native-glass="none"\]\) \{([\s\S]*?)\n\}/)[1]);
+  const coachLight = tokens(coach.match(/@media \(prefers-color-scheme: light\) \{\s*html\[data-native-glass\]:not\(\[data-native-glass="none"\]\) \{([\s\S]*?)\}/)[1]);
+  const quick = read('quick-controls.html');
+  const quickDark = tokens(quick.match(/html\[data-native-glass\]:not\(\[data-native-glass="none"\]\) #quick-controls \{([\s\S]*?)\}/)[1]);
+  const quickLight = tokens(quick.match(/\[data-theme="light"\] #quick-controls \{([\s\S]*?)\}/)[1]);
+  const checks = [
+    ['coach', coachDark, true, ['--ok-text'], ['--ok-muted', '--ok-accent', '--ok-success', '--ok-error']],
+    ['coach', coachLight, false, ['--ok-text'], ['--ok-muted', '--ok-accent', '--ok-success', '--ok-error']],
+    ['quick access', quickDark, true, ['--ok-text'], ['--ok-muted', '--qc-link']],
+    ['quick access', quickLight, false, ['--ok-text'], ['--ok-muted', '--qc-link']],
+  ];
+  for (const [page, set, dark, primary, rest] of checks) {
+    const surface = worstSurface(dark);
+    for (const [names, minimum] of [[primary, 7], [rest, 4.5]]) {
+      for (const name of names) {
+        assert.ok(set[name], `${page} ${dark ? 'dark' : 'light'} glass sets ${name}`);
+        const ratio = contrast(set[name], surface);
+        assert.ok(ratio >= minimum, `${page} ${name} ${set[name]} on ${dark ? 'dark' : 'light'} glass is ${ratio.toFixed(2)}:1, needs ${minimum}:1`);
+      }
+    }
+  }
+  assert.ok(contrast('#11743d', worstSurface(false)) < 4.5, 'the old light success green failed on light glass');
+});
+
+test('the capture bar card, the dictation HUD and the warming pill draw on glass with the approved radii and glass ink', () => {
+  const capture = read('src-tauri/macos-capture-bar.swift');
+  assert.match(capture, /private let captureBarDetailRadius: CGFloat = 18\b/);
+  assert.match(capture, /private let detailGlass = OfficeKitGlassBackground\(cornerRadius: captureBarDetailRadius\)/);
+  assert.match(capture, /detail\.addSubview\(detailGlass\)/);
+  for (const name of ['nameLabel', 'badgeLabel', 'sizeLabel', 'dimsLabel', 'privacyLabel']) {
+    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary)\\)`), `${name} uses a glass ink`);
+  }
+  const dictation = read('src-tauri/macos-dictation.swift');
+  assert.match(dictation, /let dictationOverlayCornerRadius: CGFloat = 22\b/);
+  assert.match(dictation, /content\.addSubview\(OfficeKitGlassBackground\(cornerRadius: dictationOverlayCornerRadius\)\)/);
+  assert.match(dictation, /pill\.addSubview\(OfficeKitGlassBackground\(cornerRadius: size\.height \/ 2\)\)/);
+  assert.doesNotMatch(dictation, /\.textColor = (NSColor)?\.(white|lightGray|secondaryLabelColor|labelColor)\b/, 'HUD text uses the glass ink');
+});
+
 const withGlass = level => ({ ...GENERAL_SCENARIOS['all allowed, set up, model ready, dark'], saved: { ...GENERAL_SCENARIOS['all allowed, set up, model ready, dark'].saved, glass: level } });
 
 test('Settings shows the Glass row under Theme with three levels and the current one pressed', async () => {
@@ -154,7 +250,10 @@ test('Settings shows the Glass row under Theme with three levels and the current
   assert.match(row, /Reduce Transparency in macOS settings always wins\./);
   assert.match(row, /class="ok-gs-glass-previews" aria-hidden="true"/, 'previews are decoration, not controls');
   assert.match(row, /data-glass-preview="tinted" data-selected="true"/);
-  assert.doesNotMatch(row.slice(0, row.indexOf('data-gs-row="finder"') > 0 ? row.indexOf('data-gs-row="finder"') : undefined), /class="btn/, 'no counted button');
+  const next = row.indexOf('data-gs-', row.indexOf('ok-gs-glass-previews'));
+  const glassRowOnly = row.slice(0, next > 0 ? next : undefined);
+  assert.match(glassRowOnly, /ok-gs-glass-previews/);
+  assert.doesNotMatch(glassRowOnly, /class="btn/, 'no counted button');
 });
 
 test('Settings hides the Glass row when the shell does not send a level (not macOS, or an older file)', async () => {
@@ -198,6 +297,11 @@ test('choosing a level saves it through app_settings_save and presses it', async
   onClick(target('frosted'));
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(saves.length, 1, 'the current level and unknown levels are not saved');
+  context.officekitSetup.saveSettings = async () => null;
+  onClick(target('tinted'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(panes['general-settings'].innerHTML, /data-gs-glass="solid" aria-pressed="true"/, 'a failed save keeps the level');
+  assert.match(panes['general-settings'].innerHTML, /Glass could not be changed\. Try again\./);
 });
 
 test('the Glass setting is findable in Settings search', () => {

@@ -90,7 +90,23 @@ extern "C" {
         width: f64,
         height: f64,
         radius: f64,
-    ) -> bool;
+    ) -> i32;
+}
+
+impl GlassLevel {
+    fn from_code(code: i32) -> Option<Self> {
+        [GlassLevel::Clear, GlassLevel::Tinted, GlassLevel::Solid]
+            .into_iter()
+            .find(|level| level.code() == code)
+    }
+}
+
+/// What `glass_place` answers for the native result: the level the glass is drawn at (Solid while Reduce
+/// Transparency is on), or "none" when it was not placed, failed, or did not answer in time.
+pub fn glass_answer(drawn: Option<i32>) -> &'static str {
+    drawn
+        .and_then(GlassLevel::from_code)
+        .map_or(NO_GLASS, GlassLevel::name)
 }
 
 /// Hands the level to the native overlays and asks the glass web windows to place their glass again.
@@ -111,12 +127,11 @@ pub fn apply_level(app: &tauri::AppHandle, level: GlassLevel) {
     }
 }
 
-/// Places glass behind the calling window's card and answers the level the card should style for: "clear",
-/// "tinted" or "solid", or "none" when there is no native glass (another platform, or it could not be placed).
+/// Places glass behind the calling window's card and answers the level it is drawn at: "clear", "tinted" or
+/// "solid", or "none" when there is no native glass (another platform, or it could not be placed).
 #[tauri::command]
 pub async fn glass_place(
     window: tauri::WebviewWindow,
-    settings: tauri::State<'_, crate::app_settings::AppSettingsRuntime>,
     frame: GlassFrame,
 ) -> Result<String, String> {
     if !GLASS_WINDOWS.contains(&window.label()) {
@@ -125,12 +140,11 @@ pub async fn glass_place(
     frame.validate()?;
     #[cfg(target_os = "macos")]
     {
-        let level = crate::app_settings::read(&settings).glass;
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         let target = window.clone();
         window
             .run_on_main_thread(move || {
-                let placed = target.ns_window().is_ok_and(|pointer| unsafe {
+                let drawn = target.ns_window().ok().map(|pointer| unsafe {
                     officekit_glass_place(
                         pointer,
                         frame.x,
@@ -140,21 +154,23 @@ pub async fn glass_place(
                         frame.radius,
                     )
                 });
-                let _ = sender.send(placed);
+                let _ = sender.send(drawn);
             })
             .map_err(|_| "Glass is unavailable".to_string())?;
-        let placed = tauri::async_runtime::spawn_blocking(move || {
+        let drawn = tauri::async_runtime::spawn_blocking(move || {
             receiver
                 .recv_timeout(std::time::Duration::from_secs(2))
-                .unwrap_or(false)
+                .ok()
+                .flatten()
         })
         .await
-        .unwrap_or(false);
-        return Ok(if placed { level.name() } else { NO_GLASS }.to_string());
+        .ok()
+        .flatten();
+        return Ok(glass_answer(drawn).to_string());
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = settings;
+        let _ = window;
         Ok(NO_GLASS.to_string())
     }
 }
@@ -183,6 +199,24 @@ mod tests {
         assert_eq!(
             [GlassLevel::Clear, GlassLevel::Tinted, GlassLevel::Solid].map(GlassLevel::name),
             ["clear", "tinted", "solid"]
+        );
+    }
+
+    #[test]
+    fn the_answer_is_the_drawn_level_or_none() {
+        assert_eq!(glass_answer(Some(0)), "clear");
+        assert_eq!(glass_answer(Some(1)), "tinted");
+        assert_eq!(
+            glass_answer(Some(2)),
+            "solid",
+            "Reduce Transparency draws solid"
+        );
+        assert_eq!(glass_answer(Some(-1)), NO_GLASS, "not placed");
+        assert_eq!(glass_answer(Some(7)), NO_GLASS);
+        assert_eq!(
+            glass_answer(None),
+            NO_GLASS,
+            "no window, or no answer in time"
         );
     }
 

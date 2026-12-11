@@ -20,7 +20,17 @@ func openMenuDrawerSettingsPane(_ key: String) {
 private let drawerContentWidth = CGFloat(menuDrawerContentWidthValue)
 private let drawerInset = CGFloat(menuDrawerInset)
 
-/// The colour for a tone the logic layer accepted, or nil when the drawer did not ask for one.
+/// A status word in a tone's meaning, in a glass ink that keeps its contrast (system yellow is unreadable on light glass).
+private func drawerTextInk(_ tone: String?) -> NSColor {
+    switch tone {
+    case "green", "teal": return OfficeKitGlassInk.good
+    case "yellow", "orange": return OfficeKitGlassInk.warn
+    case "red": return OfficeKitGlassInk.bad
+    default: return OfficeKitGlassInk.primary
+    }
+}
+
+/// The colour for a tone the logic layer accepted, or nil when the drawer did not ask for one. Fills and dots only.
 private func drawerColor(_ tone: String?) -> NSColor? {
     switch tone {
     case "blue": return .systemBlue
@@ -89,7 +99,7 @@ private final class DrawerMeterView: NSView, DrawerAdoptable {
         let tint = drawerColor(meter.tone) ?? .systemBlue
         let value: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
-            .foregroundColor: meter.tintsValue ? tint : OfficeKitGlassInk.primary,
+            .foregroundColor: meter.tintsValue ? drawerTextInk(meter.tone) : OfficeKitGlassInk.primary,
         ]
         meter.label.draw(with: NSRect(x: 0, y: 0, width: bounds.width, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: caption)
         meter.value.draw(with: NSRect(x: 0, y: 13, width: bounds.width, height: 17), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: value)
@@ -1163,7 +1173,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             : "Unsaved work may be lost. OfficeKit stays in the background."))
         message.identifier = NSUserInterfaceItemIdentifier("drawer-quit-status")
         message.font = .systemFont(ofSize: 11)
-        message.textColor = quitError == nil ? OfficeKitGlassInk.secondary : .systemRed
+        message.textColor = quitError == nil ? OfficeKitGlassInk.secondary : OfficeKitGlassInk.bad
         card.addArrangedSubview(message)
         card.setAccessibilityElement(true)
         card.setAccessibilityRole(.group)

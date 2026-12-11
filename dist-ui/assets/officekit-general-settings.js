@@ -121,7 +121,7 @@
   // where the overlays draw native glass, so the row shows only there.
   const GLASS_LEVELS = [['clear', 'Clear', 'Most see-through (default)'], ['tinted', 'Tinted', 'Frosted, easier to read'], ['solid', 'Solid', 'No transparency']];
   const GLASS_VALUES = GLASS_LEVELS.map(([value]) => value);
-  const GLASS_NOTE ='How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.';
+  const GLASS_NOTE = 'How see-through the capture bar, dictation HUD, Quick Access, Stats and the Speech Coach workspace are. Reduce Transparency in macOS settings always wins.';
 
   function glassRow() {
     const current = state.saved?.glass;
@@ -138,7 +138,9 @@
   async function changeGlass(level) {
     if (!GLASS_VALUES.includes(level) || state.saved?.glass === level) return;
     const saved = await setup().saveSettings({ glass: level });
-    if (saved && typeof saved === 'object') state.saved = saved;
+    const ok = Boolean(saved && typeof saved === 'object');
+    if (ok) state.saved = saved;
+    state.message = ok ? '' : 'Glass could not be changed. Try again.';
     render();
   }
 

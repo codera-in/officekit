@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-11 | API-CONTRACT.md | 1.114.1 → 1.115.0 | Review round 1 (ARCH-1): native `glass_place` and the macOS-only `glass` app setting. |
+| 2026-12-11 | docs/ARCHITECTURE.md | 1.2.8 → 1.2.9 | Review round 1 (ARCH-2): decision record for native glass behind the floating overlays. |
+| 2026-12-11 | DESIGN_SYSTEM.md | 1.9.45 → 1.9.46 | Review round 1 (UX-1, UX-2, UX-3, QA-7): status words on glass use the Good, Warn and Bad inks; meter and warming amber contrast-tested; web glass tokens match the ink table. |
+| 2026-12-11 | docs/TESTING.md | 1.12.434 → 1.12.435 | Review round 1 (QA-1 … QA-8): veil-derived contrast surfaces, web colour contrast, overlay and drawer guards, Rust answer and change tests. |
 | 2026-12-11 | DESIGN_SYSTEM.md | 1.9.44 → 1.9.45 | Native glass overlays: Liquid Glass for the capture bar, dictation HUD, Quick Access, Stats drawers and Speech Coach workspace; the Glass setting; text colours that read on glass (approved mocks `native-overlay-liquid-glass`, `menu-bar-glass-and-setting`). |
 | 2026-12-11 | docs/TESTING.md | 1.12.433 → 1.12.434 | Native glass overlays test map: glass logic and contrast runner, web placement and Settings row tests, Rust settings and access tests, manual macOS 26 / 14–15 checks. |
 | 2026-12-09 | docs/ui-research/2026-12-09-help-check-for-updates-and-tool-count.md | 1.0.0 → 1.1.0 | Review round 1: record the owner's approval words; the update check shows only while the licence is active. |

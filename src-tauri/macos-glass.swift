@@ -55,6 +55,7 @@ enum OfficeKitGlassInk {
     static let secondary = dynamic(.secondary)
     static let link = dynamic(.link)
     static let good = dynamic(.good)
+    static let bad = dynamic(.bad)
     static let warn = dynamic(.warn)
     static let accent = dynamic(.accent)
 
@@ -71,11 +72,11 @@ enum OfficeKitGlassInk {
     }
     /// The dictation level meter: light violet on dark glass, a deeper violet on light glass.
     static let meter = NSColor(name: nil) { appearance in
-        officeKitGlassColor(OfficeKitGlassRGBA(hex: officeKitGlassIsDark(appearance) ? 0xB8A8FF : 0x5B3CC4, alpha: 1))
+        officeKitGlassColor(officeKitGlassMeter(dark: officeKitGlassIsDark(appearance)))
     }
     /// The "Getting mic ready…" amber dot, ring and shimmer; darker on light glass.
     static let amber = NSColor(name: nil) { appearance in
-        officeKitGlassColor(OfficeKitGlassRGBA(hex: officeKitGlassIsDark(appearance) ? 0xFFB021 : 0xD98A00, alpha: 1))
+        officeKitGlassColor(officeKitGlassAmber(dark: officeKitGlassIsDark(appearance)))
     }
 }
 
@@ -119,9 +120,12 @@ final class OfficeKitGlassBackground: NSView {
     var cornerRadius: CGFloat {
         didSet {
             guard cornerRadius != oldValue else { return }
+            #if compiler(>=6.2)
             if #available(macOS 26.0, *), let glass = material as? NSGlassEffectView {
                 glass.cornerRadius = cornerRadius
-            } else if let effect = material as? NSVisualEffectView {
+            }
+            #endif
+            if let effect = material as? NSVisualEffectView {
                 effect.maskImage = Self.roundedMask(radius: cornerRadius)
             }
             veil.layer?.cornerRadius = cornerRadius
@@ -199,12 +203,15 @@ final class OfficeKitGlassBackground: NSView {
         material = view
     }
 
+    /// NSGlassEffectView needs the macOS 26 SDK (Xcode 26) to compile; older toolchains build the blur fallback only.
     private func makeMaterial() -> NSView {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = cornerRadius
             return glass
         }
+        #endif
         let effect = NSVisualEffectView()
         effect.material = .popover
         effect.blendingMode = .behindWindow
@@ -235,29 +242,31 @@ final class OfficeKitGlassBackground: NSView {
 private let officeKitWindowGlassIdentifier = NSUserInterfaceItemIdentifier("officekit-window-glass")
 
 /// Puts glass behind a web card in a transparent Tauri window (Quick Access, the Speech Coach workspace). The frame is
-/// the card's box in CSS pixels from the top-left of the window. Main thread. Returns false when it could not.
+/// the card's box in CSS pixels from the top-left of the window. Main thread. Returns the level the glass is drawn at
+/// (0 Clear, 1 Tinted, 2 Solid, which Reduce Transparency forces), or -1 when it could not be placed.
 @_cdecl("officekit_glass_place")
 public func officekitGlassPlace(
     _ window: UnsafeMutableRawPointer?, _ x: Double, _ y: Double, _ width: Double, _ height: Double, _ radius: Double
-) -> Bool {
-    guard Thread.isMainThread, let window else { return false }
+) -> Int32 {
+    guard Thread.isMainThread, let window else { return -1 }
     let nsWindow = Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue()
     guard let container = nsWindow.contentView,
           let frame = officeKitGlassFrame(
             x: x, y: y, width: width, height: height, radius: radius,
             containerHeight: Double(container.bounds.height), flipped: container.isFlipped)
-    else { return false }
+    else { return -1 }
     let glass: OfficeKitGlassBackground
     if let existing = container.subviews.first(where: { $0.identifier == officeKitWindowGlassIdentifier }) as? OfficeKitGlassBackground {
         glass = existing
     } else {
         glass = OfficeKitGlassBackground(cornerRadius: CGFloat(frame.radius))
         glass.identifier = officeKitWindowGlassIdentifier
-        // The card sets the frame; it does not follow the window's size.
-        glass.autoresizingMask = []
         container.addSubview(glass, positioned: .below, relativeTo: nil)
     }
+    // The card sets the size. It stays the same distance from the window's top when the window grows or shrinks
+    // (Quick Access changes height without the card moving), so a bottom-up view pins its top margin.
+    glass.autoresizingMask = container.isFlipped ? [] : [.minYMargin]
     glass.frame = NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
     glass.cornerRadius = CGFloat(frame.radius)
-    return true
+    return officeKitGlassResolvedLevel().rawValue
 }
