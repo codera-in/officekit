@@ -5004,7 +5004,7 @@ dependencies = [
 
 [[package]]
 name = "officekit"
-version = "1.0.169"
+version = "1.0.170"
 dependencies = [
  "base64 0.23.1",
  "chrono",
