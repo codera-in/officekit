@@ -142,3 +142,19 @@ button.ok-setup-key:focus-visible { outline: 2px solid var(--ok-focus, #86c8eb);
 button.ok-setup-key.is-recording { font-family: inherit; border-color: var(--ok-accent, #86c8eb); color: var(--ok-accent, #86c8eb); }
 .ok-setup-error { margin: 0 4px; font-size: 12px; color: var(--ok-error, #c62828); }
 .ok-setup-login { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; cursor: pointer; }
+
+/* Settings › General › Appearance › Glass (approved 2026-12-11): three small previews of the overlay glass under
+   the segmented control. They only illustrate the levels; the segmented control is the setting. */
+.ok-gs-row > .ok-gs-glass-previews { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ok-gs-glass-preview { display: grid; gap: 6px; justify-items: center; font-size: 11.5px; color: var(--ok-muted, #607382); }
+.ok-gs-glass-scene { position: relative; width: 100%; height: 72px; border-radius: 10px; overflow: hidden; background: radial-gradient(circle at 20% 30%, #ffb36b 0 20%, transparent 45%), radial-gradient(circle at 80% 70%, #7cc4ff 0 22%, transparent 48%), linear-gradient(135deg, #fde7d4, #dfe9fb); }
+:root[data-theme="dark"] .ok-gs-glass-scene { background: radial-gradient(circle at 20% 30%, #ff7a45 0 16%, transparent 40%), radial-gradient(circle at 80% 70%, #2f8cff 0 18%, transparent 44%), linear-gradient(135deg, #1a1430, #0b1726); }
+.ok-gs-glass-preview[data-selected="true"] .ok-gs-glass-scene { outline: 2px solid var(--ok-accent, #16749a); outline-offset: 2px; }
+.ok-gs-glass-card { position: absolute; inset: auto 18px 10px; height: 36px; display: grid; place-items: center; border-radius: 12px; font-size: 11px; font-weight: 600; color: #1c2330; -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%), 0 6px 14px rgb(20 30 60 / 15%); }
+[data-glass-preview="clear"] .ok-gs-glass-card { background: rgb(255 255 255 / 44%); }
+[data-glass-preview="tinted"] .ok-gs-glass-card { background: rgb(246 248 252 / 78%); }
+[data-glass-preview="solid"] .ok-gs-glass-card { background: #f6f8fb; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-theme="dark"] .ok-gs-glass-card { color: #f3f5f9; box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), 0 6px 14px rgb(0 0 0 / 40%); }
+:root[data-theme="dark"] [data-glass-preview="clear"] .ok-gs-glass-card { background: rgb(18 20 28 / 52%); }
+:root[data-theme="dark"] [data-glass-preview="tinted"] .ok-gs-glass-card { background: rgb(24 26 34 / 80%); }
+:root[data-theme="dark"] [data-glass-preview="solid"] .ok-gs-glass-card { background: #1c1e26; }

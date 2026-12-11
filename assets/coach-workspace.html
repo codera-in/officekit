@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Speech Coach Live Workspace</title>
   <link rel="stylesheet" href="coach-workspace.css">
+  <script defer src="officekit-native-glass.js"></script>
   <script defer src="coach-workspace.js"></script>
 </head>
 <body>
-  <main id="coach-workspace" class="ws" aria-labelledby="ws-title">
+  <main id="coach-workspace" class="ws" aria-labelledby="ws-title" data-native-glass-card>
     <header data-tauri-drag-region title="Drag to move, including to another display">
       <span class="grip" aria-hidden="true" data-tauri-drag-region>&#8942;&#8942;</span>
       <div class="bars" id="ws-bars" aria-hidden="true" data-tauri-drag-region><b></b><b></b><b></b><b></b><b></b></div>

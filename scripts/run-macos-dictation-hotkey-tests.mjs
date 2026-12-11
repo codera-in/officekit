@@ -27,6 +27,8 @@ const compilation = spawnSync('swiftc', [
   path.join(root, 'src-tauri', 'macos-global-logic.swift'),
   path.join(root, 'src-tauri', 'macos-drawers-logic.swift'),
   path.join(root, 'src-tauri', 'macos-window.swift'),
+  path.join(root, 'src-tauri', 'macos-glass-logic.swift'),
+  path.join(root, 'src-tauri', 'macos-glass.swift'),
   path.join(root, 'tests', 'macos-dictation-hotkey-state.swift'),
   ...objcObjects,
   '-framework', 'Carbon',

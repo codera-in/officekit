@@ -26,6 +26,8 @@ fn main() {
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
     println!("cargo:rerun-if-changed=macos-window.swift");
     println!("cargo:rerun-if-changed=macos-drawers.swift");
+    println!("cargo:rerun-if-changed=macos-glass.swift");
+    println!("cargo:rerun-if-changed=macos-glass-logic.swift");
     println!("cargo:rerun-if-changed=macos-drawers-logic.swift");
     println!("cargo:rerun-if-changed=macos-sensors.swift");
     println!("cargo:rerun-if-changed=macos-hardware.swift");
@@ -193,6 +195,8 @@ fn compile_macos_dictation_bridge() {
             "macos-global.swift",
             "macos-global-logic.swift",
             "macos-window.swift",
+            "macos-glass-logic.swift",
+            "macos-glass.swift",
             "macos-drawers-logic.swift",
             "macos-drawers.swift",
             "macos-sensors.swift",

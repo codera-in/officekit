@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-11 | DESIGN_SYSTEM.md | 1.9.44 → 1.9.45 | Native glass overlays: Liquid Glass for the capture bar, dictation HUD, Quick Access, Stats drawers and Speech Coach workspace; the Glass setting; text colours that read on glass (approved mocks `native-overlay-liquid-glass`, `menu-bar-glass-and-setting`). |
+| 2026-12-11 | docs/TESTING.md | 1.12.433 → 1.12.434 | Native glass overlays test map: glass logic and contrast runner, web placement and Settings row tests, Rust settings and access tests, manual macOS 26 / 14–15 checks. |
 | 2026-12-09 | docs/ui-research/2026-12-09-help-check-for-updates-and-tool-count.md | 1.0.0 → 1.1.0 | Review round 1: record the owner's approval words; the update check shows only while the licence is active. |
 | 2026-12-09 | DESIGN_SYSTEM.md | 1.9.43 → 1.9.44 | Review round 2 (UX-6): the downloading view names the menu entries, not the removed button. |
 | 2026-12-09 | DESIGN_SYSTEM.md | 1.9.42 → 1.9.43 | Review round 1 (UX-1): the update dialog's entry point is the ? menu, not the removed header button; the All count is the real catalogue size. |

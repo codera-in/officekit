@@ -37,7 +37,9 @@ test('the footer is one line of links as wide as the rows: no bordered buttons i
   assert.match(drawers, /private func horizontal\([\s\S]*?row\.widthAnchor\.constraint\(equalToConstant: drawerContentWidth\)\.isActive = true/);
   const link = drawers.match(/private func linkButton\([\s\S]*?\n    \}\n/)?.[0] || '';
   assert.match(link, /button\.isBordered = false/);
-  assert.match(link, /button\.contentTintColor = \.linkColor/);
+  // A glass link colour: `.linkColor` stayed light-mode dark blue on dark glass (owner report 2026-12-11).
+  assert.match(link, /button\.contentTintColor = OfficeKitGlassInk\.link/);
+  assert.doesNotMatch(drawers, /(textColor =|foregroundColor:|contentTintColor =|color:) (NSColor)?\.(linkColor|secondaryLabelColor|tertiaryLabelColor)/, 'drawer text uses the glass ink roles');
   const bezels = drawers.match(/bezelStyle = \.rounded/g) || [];
   assert.equal(bezels.length, 2, 'only Cancel and Quit in the quit confirmation are bordered buttons');
   assert.doesNotMatch(drawers, /Cloudflare Speed Test/, 'the approved Network footer is Check again, Settings and Activity Monitor');

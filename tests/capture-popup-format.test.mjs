@@ -90,9 +90,12 @@ test('while masking, the card says so on the preview and the meta line', () => {
 test('the hover card still has exactly 2 counted buttons: Copy and Edit (AGENTS.md button limit)', () => {
   // A counted button is a filled one; × (dismiss) and Restore original (a text link) are not counted, and the
   // Privacy row is a segmented toggle.
-  const made = [...swift.matchAll(/captureBarButton\("([^"]+)", fill: (nil|0x[0-9a-fA-F]+)/g)].map(([, title, fill]) => ({ title, fill }));
-  assert.deepEqual(made.filter(button => button.fill !== 'nil').map(button => button.title), ['Copy', 'Edit']);
-  assert.deepEqual(made.filter(button => button.fill === 'nil').map(button => button.title), ['×', 'Restore original']);
+  // On glass (2026-12-11) Edit's fill is the glass clear fill, set per appearance in applyGlassLayerColors.
+  const made = [...swift.matchAll(/(\w+) = captureBarButton\("([^"]+)", fill: (nil|0x[0-9a-fA-F]+)/g)].map(([, name, title, fill]) => ({ name, title, fill }));
+  const glassFilled = new Set([...swift.matchAll(/(\w+)\.layer\?\.backgroundColor = officeKitGlassCGColor\(OfficeKitGlassInk\.clearFill/g)].map(([, name]) => name));
+  const counted = button => button.fill !== 'nil' || glassFilled.has(button.name);
+  assert.deepEqual(made.filter(counted).map(button => button.title), ['Copy', 'Edit']);
+  assert.deepEqual(made.filter(button => !counted(button)).map(button => button.title), ['×', 'Restore original']);
   assert.doesNotMatch(swift, /NSButton\(title:[^)]*\)(?![\s\S]{0,40}isBordered = false)/, 'no other buttons');
   assert.equal([...swift.matchAll(/NSButton\(/g)].length, 1, 'every button comes from captureBarButton');
 });

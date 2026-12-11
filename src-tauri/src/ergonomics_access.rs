@@ -12,6 +12,10 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
     if command.starts_with("coach_workspace_") {
         return window == "coach-workspace";
     }
+    // Native glass behind a web card: only the two floating windows that draw one (approved 2026-12-11).
+    if command == "glass_place" {
+        return matches!(window, "quick-controls" | "coach-workspace");
+    }
     if window == "coach-workspace" {
         return false;
     }
@@ -154,6 +158,23 @@ mod tests {
             "quick_controls_set_tool",
         ] {
             assert!(!command_allowed("coach-workspace", command, "development"));
+        }
+    }
+
+    #[test]
+    fn only_the_glass_windows_can_place_native_glass() {
+        assert!(command_allowed(
+            "quick-controls",
+            "glass_place",
+            "production"
+        ));
+        assert!(command_allowed(
+            "coach-workspace",
+            "glass_place",
+            "production"
+        ));
+        for window in ["main", "ergonomics", "other"] {
+            assert!(!command_allowed(window, "glass_place", "development"));
         }
     }
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-native-glass-theme="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -62,10 +62,29 @@
     .quick-footer { display: flex; gap: 12px; margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--ok-line); }
     #quick-control-status { margin: 6px 0 0; color: var(--ok-muted); font-size: 11px; }
     #quick-control-status:empty { display: none; }
+    /* Liquid Glass (approved 2026-12-11, DESIGN_SYSTEM.md "Native glass overlays"): with native glass behind it the
+       card is see-through and follows the system light/dark theme; the macOS view draws the material and the Glass
+       setting's veil. Capsule rows, chips and select; links semibold in a colour that reads on glass. */
+    html[data-native-glass]:not([data-native-glass="none"]) #quick-controls {
+      --qc-link: #8ec5ff; --qc-hover: rgb(255 255 255 / 12%); --qc-chip: rgb(255 255 255 / 8%); --qc-edge: rgb(255 255 255 / 14%);
+      background: transparent; border-color: transparent; border-radius: 18px;
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), inset 0 0 0 1px var(--qc-edge), 0 18px 40px rgb(0 0 0 / 30%);
+    }
+    html[data-native-glass]:not([data-native-glass="none"])[data-theme="light"] #quick-controls {
+      --qc-link: #0a58c2; --qc-hover: rgb(0 0 0 / 7%); --qc-chip: rgb(255 255 255 / 45%); --qc-edge: rgb(255 255 255 / 55%);
+      --ok-muted: rgb(16 22 31 / 74%); color: #10161f;
+    }
+    html[data-native-glass]:not([data-native-glass="none"])[data-theme="dark"] #quick-controls { --ok-muted: rgb(255 255 255 / 78%); color: #fff; }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-link { color: var(--qc-link); font-weight: 600; }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-control-row:not(.quick-stat-tile) { margin: 0 -6px; padding: 0 6px; border-radius: 999px; }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-control-row:not(.quick-stat-tile):hover { background: var(--qc-hover); }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-stat-tile { border-radius: 999px; padding: 3px 2px; background: var(--qc-chip); box-shadow: inset 0 1px 0 var(--qc-edge); }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-hud select { border-radius: 999px; background-color: var(--qc-chip); }
+    html[data-native-glass]:not([data-native-glass="none"]) .quick-update { border-radius: 999px; }
   </style>
 </head>
 <body>
-  <main id="quick-controls" class="card bg-base-100 text-base-content">
+  <main id="quick-controls" class="card bg-base-100 text-base-content" data-native-glass-card>
     <div class="card-body">
       <header class="quick-header">
         <h1>Quick controls</h1>
@@ -157,6 +176,7 @@
     </div>
   </main>
   <script src="assets/officekit-release-feed.js"></script>
+  <script src="assets/officekit-native-glass.js"></script>
   <script src="assets/quick-controls.js"></script>
 </body>
 </html>
