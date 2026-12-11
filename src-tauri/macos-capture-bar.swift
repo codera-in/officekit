@@ -86,6 +86,48 @@ private func captureBarLabel(
     return field
 }
 
+/// A small indeterminate spinner, drawn light so it shows on the dark working overlay.
+private final class CaptureBarSpinner: NSProgressIndicator {
+    private var spinning = false
+
+    convenience init() {
+        self.init(frame: NSRect(x: 0, y: 0, width: 16, height: 16))
+        style = .spinning
+        controlSize = .small
+        isIndeterminate = true
+        isDisplayedWhenStopped = false
+        appearance = NSAppearance(named: .darkAqua)
+        setAccessibilityElement(false)
+    }
+
+    /// Starts or stops only when the state changes, so a re-render does not restart the animation.
+    func spin(_ on: Bool) {
+        guard on != spinning else { return }
+        spinning = on
+        if on {
+            startAnimation(nil)
+        } else {
+            stopAnimation(nil)
+        }
+    }
+}
+
+/// Centers a spinner and its label as one row: spinner, 6 pt gap, then the text (truncated if the row is too wide).
+private func captureBarCenter(spinner: CaptureBarSpinner, label: NSTextField, in size: NSSize) {
+    let gap: CGFloat = 6
+    let spin = spinner.frame.size
+    let textWidth = min(label.frame.width, max(0, size.width - 16 - spin.width - gap))
+    let rowWidth = spin.width + gap + textWidth
+    let x = (size.width - rowWidth) / 2
+    spinner.frame.origin = NSPoint(x: x, y: (size.height - spin.height) / 2)
+    label.frame = NSRect(
+        x: x + spin.width + gap,
+        y: (size.height - label.frame.height) / 2,
+        width: textWidth,
+        height: label.frame.height
+    )
+}
+
 /// The detail card's corner radius on glass (12 before the glass refresh).
 private let captureBarDetailRadius: CGFloat = 18
 
@@ -237,6 +279,8 @@ private final class CaptureBarContentView: NSView {
     private let restingImage = CaptureBarDragView()
     private let overlay = NSView()
     private let overlayLabel = captureBarLabel("Compressing…", size: 12, weight: .semibold)
+    /// Spins beside the working text so a long mask or compress reads as alive, not stuck.
+    private let overlaySpinner = CaptureBarSpinner()
     private let pill = NSView()
     private let pillLabel = captureBarLabel()
     private let timerBar = NSView()
@@ -249,6 +293,7 @@ private final class CaptureBarContentView: NSView {
     /// "Masking personal details…" over the preview while the mask runs.
     private let detailOverlay = NSView()
     private let detailOverlayLabel = captureBarLabel(size: 12, weight: .semibold)
+    private let detailOverlaySpinner = CaptureBarSpinner()
     private let nameLabel = captureBarLabel(size: 12, weight: .semibold, color: OfficeKitGlassInk.primary)
     private let badgeLabel = captureBarLabel(size: 10, weight: .bold, color: OfficeKitGlassInk.secondary)
     private let sizeLabel = captureBarLabel(color: OfficeKitGlassInk.secondary)
@@ -296,6 +341,7 @@ private final class CaptureBarContentView: NSView {
 
         overlay.wantsLayer = true
         overlay.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.7).cgColor
+        overlay.addSubview(overlaySpinner)
         overlay.addSubview(overlayLabel)
         addSubview(overlay)
 
@@ -323,7 +369,7 @@ private final class CaptureBarContentView: NSView {
         detailOverlay.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.7).cgColor
         detailOverlay.layer?.cornerRadius = 8
         detailOverlayLabel.stringValue = captureBarWorkingText(masking: true)
-        detailOverlayLabel.alignment = .center
+        detailOverlay.addSubview(detailOverlaySpinner)
         detailOverlay.addSubview(detailOverlayLabel)
         detailOverlay.isHidden = true
         detail.addSubview(detailOverlay)
@@ -476,6 +522,7 @@ private final class CaptureBarContentView: NSView {
         let masking = card.isMasking
         overlayLabel.stringValue = captureBarWorkingText(masking: masking)
         detailOverlay.isHidden = !masking
+        detailOverlaySpinner.spin(masking)
         // A failed or "Already optimal" card says why on the hover card too. A mask's detail is on the meta line.
         let says = card.state == "failed" || card.state == "optimal" ? card.message : nil
         dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: says)
@@ -662,11 +709,9 @@ private final class CaptureBarContentView: NSView {
 
         overlay.frame = bounds
         overlay.isHidden = isDetail || !compressing
+        overlaySpinner.spin(!overlay.isHidden)
         overlayLabel.sizeToFit()
-        overlayLabel.frame.origin = NSPoint(
-            x: (width - overlayLabel.frame.width) / 2,
-            y: (height - overlayLabel.frame.height) / 2
-        )
+        captureBarCenter(spinner: overlaySpinner, label: overlayLabel, in: NSSize(width: width, height: height))
 
         pill.isHidden = isDetail || compressing
         // Never wider than the card: a long message truncates; the hover card shows it in full.
@@ -700,12 +745,7 @@ private final class CaptureBarContentView: NSView {
         place(detailImage, x: 10, top: 10, width: 280, height: 150)
         place(detailOverlay, x: 10, top: 10, width: 280, height: 150)
         detailOverlayLabel.sizeToFit()
-        detailOverlayLabel.frame = NSRect(
-            x: 0,
-            y: (150 - detailOverlayLabel.frame.height) / 2,
-            width: 280,
-            height: detailOverlayLabel.frame.height
-        )
+        captureBarCenter(spinner: detailOverlaySpinner, label: detailOverlayLabel, in: NSSize(width: 280, height: 150))
         place(nameLabel, x: 10, top: 168, width: 252, height: 16)
         place(closeButton, x: 268, top: 164, width: 22, height: 22)
         badgeLabel.sizeToFit()
