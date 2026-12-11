@@ -6,6 +6,7 @@ import os
 import sys
 
 from officekit.engines import engine_parent_watch
+from officekit.mcp import agent_log
 from officekit.mcp import session as agent_session
 
 if __name__ == "__main__":
@@ -61,7 +62,10 @@ def start_agent_session(port, token, environment=None):
     """
     try:
         agent_session.write_session(port, token, environment)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        # Agents will say the app cannot be reached; the log says why (class only, no path).
+        agent_log.record(os.environ if environment is None else environment,
+                         "sidecar", "session", f"error kind={type(error).__name__}")
         return False
     atexit.register(_remove_agent_session, token, environment)
     return True

@@ -50,7 +50,9 @@ Each tool call appends one line to `~/Library/Logs/OfficeKit/agent.log` (elsewhe
 `~/.officekit/logs/agent.log`; override with `OFFICEKIT_AGENT_LOG`): time, group, action and
 `ok`, `error http=<status> code=<api error code>` or `error kind=<local error class>`. Lines never
 hold paths, file names, parameters, results or error messages. The log rotates to `agent.log.1`
-at 1 MiB. A failure to write it never fails a call.
+at 1 MiB. A failure to write it never fails a call. If the app's sidecar cannot write its
+session file, it logs `sidecar session error kind=<class>` there. That is the line to look for
+when agents say the app cannot be reached while it is open.
 
 ### Scope
 - Every action maps to a route the app serves (`tests/mcp_server_unittest.py` checks method and path against the FastAPI routes)
@@ -87,8 +89,8 @@ parameters on demand (generated from the app's OpenAPI schema for JSON actions).
   the raw value, matching the app's default Mask behaviour. `pii-redact` works on finding ids.
 - Inputs must be inside allowed folders: `OFFICEKIT_MCP_ALLOWED_DIRS` (path-separator list),
   default the working directory, `~/Documents`, `~/Downloads`, `~/Desktop` and the output folder.
-  To grant more folders, use Settings → Agent settings in the app (saved to
-  `agent-settings.json`, below) or set the variable in the agent's MCP config. A folder refusal
+  To grant more folders, open Settings → AI agents in the app and choose **Change…** next to
+  **Read from** (saved to `agent-settings.json`, below) or set the variable in the agent's MCP config. A folder refusal
   reads "… is outside the allowed folders", never HTTP 403. A 403 is a licence or API refusal and
   carries its reason.
   Symlinks are resolved first; hidden files and folders are refused; inputs over 256 MB are refused.

@@ -419,6 +419,10 @@ def test_sidecar_that_cannot_write_its_session_publishes_nothing(tmp_path):
     env["OFFICEKIT_AGENT_SESSION"] = str(blocker / "session.json")
     assert backend_main.start_agent_session(51234, TOKEN, env) is False
     assert backend_main.start_agent_session(51234, "short", environment(tmp_path)[1]) is False
+    lines = Path(env["OFFICEKIT_AGENT_LOG"]).read_text().splitlines()
+    assert lines[0].endswith("sidecar session error kind=FileExistsError")  # its folder is a file
+    assert lines[1].endswith("sidecar session error kind=ValueError")
+    assert str(tmp_path) not in "\n".join(lines)
 
 
 def test_the_sidecar_mints_a_fresh_token_and_keeps_it_out_of_child_processes():
