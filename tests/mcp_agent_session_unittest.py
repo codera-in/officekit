@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 import app as app_module
 from officekit.mcp import agent_log, session
+from officekit.mcp import server as server_module
 from officekit.mcp.cli import run
 from officekit.mcp.server import OfficeKitMcpServer
 from tests.mcp_server_unittest import write_pdf
@@ -61,13 +62,46 @@ def test_mcp_without_a_licence_says_why_instead_of_none(tmp_path, installed_enti
     pdf = allowed / "t.pdf"
     write_pdf(pdf, ["hello"])
     result = asyncio.run(OfficeKitMcpServer(env).call_tool("officekit_pdf", {"action": "text", "file": str(pdf)}))
-    assert result["isError"] and "licence" in result["content"][0]["text"].lower()
+    text = result["content"][0]["text"]
+    assert result["isError"] and text.startswith("HTTP 403: An active OfficeKit licence is required.")
+    assert text.endswith(server_module.LICENCE_HINT)
 
 
-def test_error_envelopes_and_plain_details_are_both_rendered(tmp_path):
+def test_validation_errors_show_the_api_reason(tmp_path):
     _, env = environment(tmp_path)
     code, _, err = invoke(["call", "calc", "loan-emi", "--params", json.dumps({"principal": -1})], env)
-    assert code == 1 and err.startswith("HTTP 422: ") and "None" not in err
+    assert code == 1 and err == "HTTP 422: Request contains invalid or unsupported values.\n"
+
+
+def _response(status, body=None, text=None):
+    import httpx
+
+    if body is not None:
+        return httpx.Response(status, json=body)
+    return httpx.Response(status, text=text or "", headers={"content-type": "text/plain"})
+
+
+@pytest.mark.parametrize("response, expected", [
+    (_response(400, {"detail": "Plain reason."}), "Plain reason."),
+    (_response(422, {"detail": [{"msg": "first"}, {"msg": "second"}]}), "first; second"),
+    (_response(422, {"detail": ["bare"]}), "bare"),
+    (_response(403, {"error": {"code": "license_required", "message": "M."}}), "M. " + server_module.LICENCE_HINT),
+    (_response(403, {"error": {"code": "feature_not_licensed", "message": "F."}}), "F. " + server_module.LICENCE_HINT),
+    (_response(401, {"error": {"code": "native_grant_required", "message": "Not authorized."}}), "Not authorized."),
+    (_response(502, text="  upstream said no  "), "upstream said no"),
+    (_response(500, text="x" * 900), "x" * 500),
+    (_response(500, text=""), "Internal Server Error"),
+    (_response(418, {"detail": None}), "I'm a teapot"),
+])
+def test_every_error_shape_is_rendered_with_its_reason(response, expected):
+    body = server_module._json_body(response)
+    assert server_module._error_message(body, server_module._error_code(body), response) == expected
+
+
+def test_error_codes_are_only_taken_when_well_formed():
+    assert server_module._error_code({"error": {"code": "Bad Code!"}}) is None
+    assert server_module._error_code({"error": "x"}) is None
+    assert server_module._error_code(["x"]) is None
 
 
 # --- Session file ------------------------------------------------------------------------------
@@ -116,6 +150,36 @@ def test_a_session_whose_process_is_gone_is_ignored(tmp_path):
     finished = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
     write_document(env, {**LIVE, "pid": int(finished.stdout)})
     assert session.load_session(env) is None
+
+
+def test_a_session_file_owned_by_another_user_is_ignored(tmp_path, monkeypatch):
+    _, env = environment(tmp_path)
+    write_document(env, LIVE)
+    real_uid = os.getuid()
+    monkeypatch.setattr(session.os, "getuid", lambda: real_uid + 1)
+    assert session.load_session(env) is None
+
+
+def test_an_oversized_session_file_is_ignored(tmp_path):
+    _, env = environment(tmp_path)
+    write_document(env, {**LIVE, "padding": "x" * session.MAX_SESSION_BYTES})
+    assert session.load_session(env) is None
+
+
+def test_a_process_owned_by_someone_else_counts_as_running():
+    assert session._process_alive(1) is True  # launchd / init: signal 0 raises PermissionError
+
+
+def test_the_real_home_session_is_not_used_when_the_tests_redirect_it(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".officekit").mkdir(parents=True)
+    real = home / ".officekit" / "agent-session.json"
+    real.write_text(json.dumps(LIVE))
+    real.chmod(0o600)
+    monkeypatch.setenv("HOME", str(home))
+    assert session.load_session({}) is None  # conftest points the process at a temp session
+    monkeypatch.delenv("OFFICEKIT_AGENT_SESSION")
+    assert session.load_session({}) == {"port": 80, "token": TOKEN}
 
 
 def test_a_non_object_session_is_ignored(tmp_path):
@@ -214,6 +278,7 @@ def test_server_uses_the_live_app_from_the_session_file(tmp_path):
     client = asyncio.run(OfficeKitMcpServer(env)._http())
     assert str(client.base_url) == "http://127.0.0.1:51234"
     assert client.headers["authorization"] == f"Bearer {TOKEN}"
+    assert client._trust_env is False  # a proxy from the environment never sees the token
 
 
 def test_a_stale_session_says_the_app_is_not_running(tmp_path):
@@ -232,6 +297,48 @@ def test_mcp_session_follows_an_app_restart_on_a_new_port(tmp_path):
     session.write_session(51235, TOKEN, env)
     client = asyncio.run(server._http())
     assert str(client.base_url) == "http://127.0.0.1:51235"
+
+
+def test_mcp_started_before_the_app_switches_to_it_once_it_opens(tmp_path):
+    _, env = environment(tmp_path)
+
+    async def scenario():
+        server = OfficeKitMcpServer(env)
+        before = await server._http()
+        assert server._target is None  # in-process while OfficeKit is closed
+        session.write_session(51236, TOKEN, env)
+        after = await server._http()
+        assert after is not before and str(after.base_url) == "http://127.0.0.1:51236"
+        assert await server._http() is after  # unchanged session: the client is reused
+        session.write_session(51236, "c" * 43, env)  # relaunched on the same port, new token
+        relaunched = await server._http()
+        assert relaunched is not after and relaunched.headers["authorization"] == "Bearer " + "c" * 43
+        Path(env["OFFICEKIT_AGENT_SESSION"]).unlink()  # app quit
+        await server._http()
+        assert server._target is None
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_job_reports_a_timeout_not_a_missing_app(tmp_path):
+    import httpx
+
+    _, env = environment(tmp_path)
+
+    def slow(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(slow), base_url="http://127.0.0.1")
+    result = asyncio.run(OfficeKitMcpServer(env, client=client).call_tool("officekit_calc", {"action": "units-catalog"}))
+    assert result["isError"] and "did not finish within 10 minutes" in result["content"][0]["text"]
+    assert "error kind=ReadTimeout" in Path(env["OFFICEKIT_AGENT_LOG"]).read_text()
+
+
+def test_sessions_are_not_used_off_posix(tmp_path, monkeypatch):
+    _, env = environment(tmp_path)
+    session.write_session(51234, TOKEN, env)
+    monkeypatch.setattr(session.os, "name", "nt")
+    assert session.load_session(env) is None
 
 
 def test_unreadable_input_file_is_a_tool_error(tmp_path, monkeypatch):
@@ -275,7 +382,14 @@ def test_log_rotates_and_never_breaks_a_call(tmp_path):
     agent_log.record(blocked, "calc", "loan-emi", "ok")  # must not raise
 
 
-def test_default_log_path_is_the_macos_logs_folder(tmp_path):
+def test_an_action_name_that_could_carry_data_is_logged_as_a_placeholder(tmp_path):
+    env = {"OFFICEKIT_AGENT_LOG": str(tmp_path / "agent.log")}
+    agent_log.record(env, "pdf", "../secret name\nforged", "ok")
+    assert (tmp_path / "agent.log").read_text().endswith(" pdf ? ok\n")
+
+
+def test_default_log_path_is_the_macos_logs_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("OFFICEKIT_AGENT_LOG")
     assert agent_log.log_path({}, platform="darwin", home=tmp_path) == tmp_path / "Library/Logs/OfficeKit/agent.log"
     assert agent_log.log_path({}, platform="linux", home=tmp_path) == tmp_path / ".officekit/logs/agent.log"
 
@@ -305,6 +419,28 @@ def test_sidecar_that_cannot_write_its_session_publishes_nothing(tmp_path):
     env["OFFICEKIT_AGENT_SESSION"] = str(blocker / "session.json")
     assert backend_main.start_agent_session(51234, TOKEN, env) is False
     assert backend_main.start_agent_session(51234, "short", environment(tmp_path)[1]) is False
+
+
+def test_the_sidecar_mints_a_fresh_token_and_keeps_it_out_of_child_processes():
+    script = (
+        "import os, sys; sys.argv = ['backend_main.py']; "
+        "import backend_main, app; "
+        "print(app.AGENT_AUTH_TOKEN == backend_main.AGENT_TOKEN, 'OFFICEKIT_AGENT_TOKEN' in os.environ)"
+    )
+    done = subprocess.run([sys.executable, "-c", script], cwd=REPO, env=dict(os.environ),
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.split() == ["True", "False"]
+
+
+def test_the_sidecar_ignores_an_agent_token_from_its_parent():
+    script = "import sys; sys.argv = ['backend_main.py']; import backend_main; print(backend_main.AGENT_TOKEN)"
+    environment = {**os.environ, "OFFICEKIT_AGENT_TOKEN": TOKEN}
+    done = subprocess.run([sys.executable, "-c", script], cwd=REPO, env=environment,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    minted = done.stdout.strip()
+    assert minted != TOKEN and session._valid_token(minted)
 
 
 # --- End to end:a licensed sidecar process serves a CLI process that holds no licence ---------

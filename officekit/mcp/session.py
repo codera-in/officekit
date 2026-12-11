@@ -31,8 +31,10 @@ AGENT_ROUTES = frozenset(
 
 
 def session_path(environment=None) -> Path:
+    """The given environment's override, else the process's, else `~/.officekit/agent-session.json`."""
     env = os.environ if environment is None else environment
-    return Path(env.get(SESSION_PATH_ENV) or Path.home() / ".officekit" / "agent-session.json").expanduser()
+    configured = env.get(SESSION_PATH_ENV) or os.environ.get(SESSION_PATH_ENV)
+    return Path(configured or Path.home() / ".officekit" / "agent-session.json").expanduser()
 
 
 def new_agent_token() -> str:
@@ -53,6 +55,8 @@ def _valid_port(value) -> bool:
 
 
 def _process_alive(pid) -> bool:
+    """POSIX signal-0 probe; only called from load_session, which returns early off POSIX
+    (on Windows os.kill would terminate the process)."""
     if type(pid) is not int or pid < 1:
         return False
     try:
@@ -102,15 +106,29 @@ def remove_session(token: str, environment=None) -> None:
 
 
 def load_session(environment=None) -> dict | None:
-    """The live session, or None when the file is missing, unsafe, malformed or its process is gone."""
-    path = session_path(environment)
+    """The live session, or None when the file is missing, unsafe, malformed or its process is gone.
+
+    POSIX only: the owner and mode checks and the pid probe need it, and the agent helper ships on
+    macOS only. On Windows agents keep the in-process path (a source checkout's behaviour).
+    """
+    if os.name != "posix":
+        return None
     try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_size > MAX_SESSION_BYTES:
-            return None
-        if hasattr(os, "getuid") and info.st_uid != os.getuid():
-            return None
-        document = json.loads(path.read_text(encoding="utf-8"))
+        # One descriptor for the checks and the read, so the file cannot be swapped in between.
+        descriptor = os.open(session_path(environment), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(descriptor, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_mode & 0o077
+                or info.st_size > MAX_SESSION_BYTES
+                or info.st_uid != os.getuid()
+            ):
+                return None
+            document = json.loads(handle.read(MAX_SESSION_BYTES + 1).decode("utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(document, dict) or document.get("version") != SESSION_VERSION:

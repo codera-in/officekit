@@ -3272,6 +3272,8 @@ export async function smokeSidecar({
   const token = randomUUID();
   const auth = sidecarAuth(token);
   const grantToken = randomUUID() + randomUUID();
+  // Keep the smoke's agent session and log away from the user's real ones, which an open app uses.
+  const agentDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'officekit-smoke-agent-'));
   const child = spawn(binary, [], {
     cwd: REPO_ROOT,
     stdio: 'ignore',
@@ -3279,6 +3281,8 @@ export async function smokeSidecar({
     // The desktop app tells its sidecar the app version; without it the sidecar reports 1.0.0.
     env: {
       ...auth.environment, OFFICEKIT_APP_VERSION: expectedVersion, OFFICEKIT_NATIVE_GRANT_TOKEN: grantToken,
+      OFFICEKIT_AGENT_SESSION: path.join(agentDirectory, 'agent-session.json'),
+      OFFICEKIT_AGENT_LOG: path.join(agentDirectory, 'agent.log'),
       // As the app does on macOS: a sidecar that is not our direct child would exit before it is healthy.
       ...(process.platform === 'darwin' ? { OFFICEKIT_PARENT_PID: String(process.pid) } : {}),
     },

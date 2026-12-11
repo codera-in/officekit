@@ -20,7 +20,9 @@ from officekit.mcp.registry import GROUPS, assert_no_sensitive_actions
 from officekit.mcp.session import load_session
 from officekit.mcp.settings import effective_environment
 
+REQUEST_TIMEOUT_SECONDS = 600
 APP_NOT_RUNNING = "Could not reach the OfficeKit app. Open OfficeKit and try again."
+TIMED_OUT = f"OfficeKit did not finish within {REQUEST_TIMEOUT_SECONDS // 60} minutes. Try a smaller input."
 LICENCE_HINT = "Open OfficeKit and make sure it is activated, then try again."
 
 SERVER_INFO = {"name": "officekit", "version": "1.0.0"}
@@ -88,19 +90,32 @@ class OfficeKitMcpServer:
         self.groups = enabled_groups(environment)
         self.policy = policy or PathPolicy(environment)
         self._client = client
+        self._fixed_client = client is not None
+        self._target = None  # (port, token) of the running app the client talks to; None = in-process
 
     async def _http(self):
-        if self._client is None:
-            import httpx
+        """The client for this call. The session is re-read on every call, so a long MCP session
+        follows the app being opened, quit or relaunched (same port, new token) without a restart."""
+        if self._fixed_client:
+            return self._client
+        import httpx
 
-            live = load_session(self.environment)
-            if live is not None:
-                target = {"base_url": f"http://127.0.0.1:{live['port']}", "trust_env": False,
-                          "headers": {"Authorization": f"Bearer {live['token']}"}}
+        live = load_session(self.environment)
+        target = (live["port"], live["token"]) if live is not None else None
+        if self._client is None or target != self._target:
+            await self._drop_client()
+            if target is not None:
+                options = {"base_url": f"http://127.0.0.1:{target[0]}", "trust_env": False,
+                           "headers": {"Authorization": f"Bearer {target[1]}"}}
             else:
-                target = {"base_url": "http://127.0.0.1", "transport": httpx.ASGITransport(app=_load_app())}
-            self._client = httpx.AsyncClient(timeout=600, **target)
+                options = {"base_url": "http://127.0.0.1", "transport": httpx.ASGITransport(app=_load_app())}
+            self._client, self._target = httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS, **options), target
         return self._client
+
+    async def _drop_client(self):
+        stale, self._client = self._client, None
+        if stale is not None and not self._fixed_client:
+            await stale.aclose()
 
     # JSON-RPC -----------------------------------------------------------
     async def handle(self, message: dict) -> dict | None:
@@ -188,11 +203,11 @@ class OfficeKitMcpServer:
                 response = await client.request(action.method, action.path, params=params)
             else:
                 response = await client.request(action.method, action.path)
+        except httpx.TimeoutException as error:
+            return _error(TIMED_OUT), f"error kind={type(error).__name__}"
         except httpx.TransportError as error:
-            # A session file left by an app that is no longer running. Drop the client so the next
-            # call re-reads the session (a long MCP session outlives an app restart on a new port).
-            stale, self._client = self._client, None
-            await stale.aclose()
+            # The app quit or is still starting. Rebuild the client on the next call.
+            await self._drop_client()
             return _error(APP_NOT_RUNNING), f"error kind={type(error).__name__}"
         if response.status_code >= 400:
             body = _json_body(response)

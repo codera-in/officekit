@@ -31,10 +31,15 @@ Now, owner decision 2026-12-11:
 - The API accepts the agent token **only** on the routes in `officekit/mcp/registry.py`. Every
   other route still needs the desktop's API token. The licence gate, request validation and size
   limits apply as before.
-- With no session file (OfficeKit not open, or a source checkout), requests are served
+- The session is re-read on every call. A long-running MCP server started before OfficeKit
+  follows the app being opened, relaunched (same port, new token) or quit; no agent restart.
+- With no session file (OfficeKit not open, a source checkout, or Windows, where the POSIX
+  owner, mode and pid checks do not apply and no helper ships), requests are served
   in-process. A source checkout needs `OFFICEKIT_DEV_UNLOCK=1` for paid tools.
 - A session file left behind by an app that died is reported as "Could not reach the OfficeKit
-  app. Open OfficeKit and try again."
+  app. Open OfficeKit and try again." The same message can appear in the moment the app
+  is still starting. A call that runs past 10 minutes says "OfficeKit did not finish within
+  10 minutes."
 
 Errors read both of the API's shapes, `{"detail": ...}` and `{"error": {"code", "message"}}`.
 A licence error adds "Open OfficeKit and make sure it is activated, then try again."

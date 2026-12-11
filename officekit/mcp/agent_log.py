@@ -17,7 +17,7 @@ _NAME = re.compile(r"[a-z0-9-]{1,64}")
 
 
 def log_path(environment, platform=None, home=None) -> Path:
-    configured = environment.get(LOG_PATH_ENV)
+    configured = environment.get(LOG_PATH_ENV) or os.environ.get(LOG_PATH_ENV)
     if configured:
         return Path(configured).expanduser()
     home_dir = Path(home or Path.home())
