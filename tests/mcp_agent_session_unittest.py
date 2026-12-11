@@ -79,20 +79,48 @@ def test_session_file_round_trips_with_owner_only_permissions(tmp_path):
     assert session.load_session(env) == {"port": 51234, "token": TOKEN}
 
 
-@pytest.mark.parametrize("document", [
-    {"version": 2, "port": 1, "token": TOKEN},
-    {"version": 1, "port": 0, "token": TOKEN},
-    {"version": 1, "port": 70000, "token": TOKEN},
-    {"version": 1, "port": True, "token": TOKEN},
-    {"version": 1, "port": 80, "token": "short"},
-    {"version": 1, "port": 80, "token": "x" * 40 + " "},
-    ["not", "an", "object"],
-])
-def test_malformed_sessions_are_ignored(tmp_path, document):
-    _, env = environment(tmp_path)
+LIVE = {"version": 1, "port": 80, "token": TOKEN, "pid": os.getpid()}
+
+
+def write_document(env, document):
     path = Path(env["OFFICEKIT_AGENT_SESSION"])
     path.write_text(json.dumps(document))
     path.chmod(0o600)
+
+
+def test_a_hand_written_live_session_is_accepted(tmp_path):
+    _, env = environment(tmp_path)
+    write_document(env, LIVE)
+    assert session.load_session(env) == {"port": 80, "token": TOKEN}
+
+
+@pytest.mark.parametrize("change", [
+    {"version": 2},
+    {"port": 0},
+    {"port": 70000},
+    {"port": True},
+    {"token": "short"},
+    {"token": "x" * 40 + " "},
+    {"pid": None},
+    {"pid": "123"},
+    {"pid": 0},
+])
+def test_malformed_sessions_are_ignored(tmp_path, change):
+    _, env = environment(tmp_path)
+    write_document(env, {**LIVE, **change})
+    assert session.load_session(env) is None
+
+
+def test_a_session_whose_process_is_gone_is_ignored(tmp_path):
+    _, env = environment(tmp_path)
+    finished = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+    write_document(env, {**LIVE, "pid": int(finished.stdout)})
+    assert session.load_session(env) is None
+
+
+def test_a_non_object_session_is_ignored(tmp_path):
+    _, env = environment(tmp_path)
+    write_document(env, ["not", "an", "object"])
     assert session.load_session(env) is None
 
 
@@ -110,7 +138,7 @@ def test_missing_unparseable_or_shared_session_files_are_ignored(tmp_path):
 def test_a_symlinked_session_file_is_ignored(tmp_path):
     _, env = environment(tmp_path)
     real = tmp_path / "real.json"
-    real.write_text(json.dumps({"version": 1, "port": 80, "token": TOKEN}))
+    real.write_text(json.dumps(LIVE))
     real.chmod(0o600)
     Path(env["OFFICEKIT_AGENT_SESSION"]).symlink_to(real)
     assert session.load_session(env) is None
@@ -189,21 +217,15 @@ def test_server_uses_the_live_app_from_the_session_file(tmp_path):
 
 
 def test_a_stale_session_says_the_app_is_not_running(tmp_path):
-    allowed, env = environment(tmp_path)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        free_port = probe.getsockname()[1]
-    session.write_session(free_port, TOKEN, env)
+    _, env = environment(tmp_path)
+    session.write_session(_free_port(), TOKEN, env)
     code, _, err = invoke(["call", "calc", "units-catalog"], env)
     assert code == 1 and "could not reach the officekit app" in err.lower()
 
 
 def test_mcp_session_follows_an_app_restart_on_a_new_port(tmp_path):
     _, env = environment(tmp_path)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        old_port = probe.getsockname()[1]
-    session.write_session(old_port, TOKEN, env)
+    session.write_session(_free_port(), TOKEN, env)
     server = OfficeKitMcpServer(env)
     first = asyncio.run(server.call_tool("officekit_calc", {"action": "units-catalog"}))
     assert first["isError"] and server._client is None
@@ -260,63 +282,29 @@ def test_default_log_path_is_the_macos_logs_folder(tmp_path):
 
 # --- Sidecar start-up publishes and withdraws the session ---------------------------------------
 
-def test_sidecar_publishes_its_session_and_cleans_up_on_parent_exit(tmp_path, monkeypatch):
+def test_sidecar_publishes_its_session_and_tidies_it_at_exit(tmp_path, monkeypatch):
     import backend_main
-    from officekit.engines import engine_parent_watch
 
-    monkeypatch.setattr(engine_parent_watch, "EXIT_HOOKS", [])
-    _, env = environment(tmp_path, OFFICEKIT_AGENT_TOKEN=TOKEN)
-    cleanup = backend_main.start_agent_session(51234, env)
+    registered = []
+    monkeypatch.setattr(backend_main.atexit, "register", lambda *call: registered.append(call))
+    _, env = environment(tmp_path)
+    assert backend_main.start_agent_session(51234, TOKEN, env) is True
     assert session.load_session(env) == {"port": 51234, "token": TOKEN}
-    exits = []
-    engine_parent_watch.watch_parent(700, getppid=lambda: 1, sleep=lambda _: None, exit_now=exits.append)
-    assert exits == [0] and session.load_session(env) is None
-    cleanup()  # a second removal (atexit after the hook) is harmless
+    function, *arguments = registered[0]
+    function(*arguments)
+    assert session.load_session(env) is None
+    function(*arguments)  # a second removal is harmless
 
 
-def test_sidecar_without_an_agent_token_or_writable_folder_publishes_nothing(tmp_path):
+def test_sidecar_that_cannot_write_its_session_publishes_nothing(tmp_path):
     import backend_main
 
     _, env = environment(tmp_path)
-    assert backend_main.start_agent_session(51234, env) is None
     blocker = tmp_path / "file"
     blocker.write_text("")
-    env.update(OFFICEKIT_AGENT_TOKEN=TOKEN, OFFICEKIT_AGENT_SESSION=str(blocker / "session.json"))
-    assert backend_main.start_agent_session(51234, env) is None
-
-
-def test_sigterm_handler_cleans_up_then_exits_the_default_way():
-    import signal
-
-    import backend_main
-
-    calls = []
-    sigterm, sig_dfl = signal.SIGTERM, signal.SIG_DFL
-
-    class FakeSignals:
-        SIGTERM, SIG_DFL = sigterm, sig_dfl
-
-        def signal(self, signum, handler):
-            calls.append(("set", signum, handler))
-
-        def raise_signal(self, signum):
-            calls.append(("raise", signum))
-
-    handler = backend_main.run_on_sigterm(lambda: calls.append("cleanup"), FakeSignals())
-    handler(signal.SIGTERM, None)
-    assert calls == [
-        ("set", signal.SIGTERM, handler), "cleanup",
-        ("set", signal.SIGTERM, signal.SIG_DFL), ("raise", signal.SIGTERM),
-    ]
-
-
-def test_a_failing_exit_hook_still_exits(monkeypatch):
-    from officekit.engines import engine_parent_watch
-
-    monkeypatch.setattr(engine_parent_watch, "EXIT_HOOKS", [lambda: 1 / 0])
-    exits = []
-    engine_parent_watch.watch_parent(700, getppid=lambda: 1, sleep=lambda _: None, exit_now=exits.append)
-    assert exits == [0]
+    env["OFFICEKIT_AGENT_SESSION"] = str(blocker / "session.json")
+    assert backend_main.start_agent_session(51234, TOKEN, env) is False
+    assert backend_main.start_agent_session(51234, "short", environment(tmp_path)[1]) is False
 
 
 # --- End to end:a licensed sidecar process serves a CLI process that holds no licence ---------
@@ -324,14 +312,10 @@ def test_a_failing_exit_hook_still_exits(monkeypatch):
 def test_cli_without_a_licence_is_served_by_the_licensed_running_app(tmp_path, installed_entitlement):
     installed_entitlement.clear()  # this test process, like the real CLI, holds no entitlement
     allowed, env = environment(tmp_path)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    sidecar_env = {
-        key: value for key, value in os.environ.items()
-        if key not in ("OFFICEKIT_DEV_NOAUTH", "OFFICEKIT_AGENT_TOKEN")
-    }
+    port = _free_port()
+    sidecar_env = {key: value for key, value in os.environ.items() if key != "OFFICEKIT_DEV_NOAUTH"}
     sidecar_env.update({
+        "OFFICEKIT_AGENT_TOKEN": TOKEN,  # a token from the parent environment must not be used
         "OFFICEKIT_API_TOKEN": "s" * 43,
         "OFFICEKIT_API_PORT": str(port),
         "OFFICEKIT_DEV_UNLOCK": "1",  # stands in for the entitlement the desktop pushes
@@ -351,6 +335,7 @@ def test_cli_without_a_licence_is_served_by_the_licensed_running_app(tmp_path, i
             time.sleep(0.2)
         else:
             pytest.fail("sidecar did not start")
+        assert live["token"] != TOKEN and live["port"] == port
         pdf = allowed / "t.pdf"
         write_pdf(pdf, ["served by the app"])
         code, out, err = invoke(["call", "pdf", "text", "--file", str(pdf)], env)
@@ -359,7 +344,13 @@ def test_cli_without_a_licence_is_served_by_the_licensed_running_app(tmp_path, i
     finally:
         sidecar.terminate()
         sidecar.wait(timeout=20)
-    assert session.load_session(env) is None, "the sidecar removes its session file on exit"
+    assert session.load_session(env) is None, "agents stop using the session once the sidecar is gone"
+
+
+def _free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 def _accepts(port):

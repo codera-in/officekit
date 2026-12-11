@@ -21,8 +21,10 @@ Now, owner decision 2026-12-11:
 
 - On start, the sidecar mints a per-launch **agent token** and writes
   `~/.officekit/agent-session.json` (`{version, port, token, pid}`, mode 0600, written atomically;
-  override the path with `OFFICEKIT_AGENT_SESSION`). It removes the file on exit, on SIGTERM and
-  when the parent-watch ends it, and only if the file is still its own.
+  override the path with `OFFICEKIT_AGENT_SESSION`). The token is minted fresh at every launch,
+  never taken from the parent environment, and removed from the sidecar's environment after the
+  app reads it. Readers ignore a file whose `pid` is no longer running, so a crash or SIGKILL
+  needs no cleanup. A normal exit also removes the file, but only if it is still that sidecar's.
 - The CLI and MCP server read the file (ignored if it is a symlink, not owned by the user,
   readable by others or malformed) and send requests to `127.0.0.1:<port>` with that token.
   Files are still read by the CLI under the folder policy below and uploaded over loopback.

@@ -30,8 +30,11 @@ def record(environment, group: str, action, outcome: str) -> None:
     try:
         path = log_path(environment)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if path.exists() and path.stat().st_size >= MAX_LOG_BYTES:
-            os.replace(path, path.with_name(path.name + ".1"))
+        try:
+            if path.stat().st_size >= MAX_LOG_BYTES:
+                os.replace(path, path.with_name(path.name + ".1"))
+        except FileNotFoundError:
+            pass
         stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         safe_action = action if isinstance(action, str) and _NAME.fullmatch(action) else "?"
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

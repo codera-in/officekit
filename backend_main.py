@@ -14,10 +14,13 @@ if __name__ == "__main__":
 if sys.argv[1:2] not in (["--media-cli"], ["--media-mcp"], ["--agent-cli"], ["--agent-mcp"]):
     import uvicorn
 
-    # Minted per launch before the app is imported (it reads the token at import); never inherited.
-    os.environ[agent_session.AGENT_TOKEN_ENV] = agent_session.new_agent_token()
+    # Minted per launch, never taken from the parent. The app reads it at import; it is then removed
+    # from the environment so the sidecar's child processes do not inherit it.
+    AGENT_TOKEN = os.environ[agent_session.AGENT_TOKEN_ENV] = agent_session.new_agent_token()
     from app import app
     from officekit.engines.engine_api_security import load_sidecar_api_token
+
+    os.environ.pop(agent_session.AGENT_TOKEN_ENV, None)
 
 def sidecar_api_port(environment=None):
     value = (os.environ if environment is None else environment).get("OFFICEKIT_API_PORT", "8000")
@@ -49,47 +52,26 @@ def start_parent_watch(environment=None):
     return engine_parent_watch.start_watch_thread(parent_pid)
 
 
-def start_agent_session(port, environment=None):
-    """Publish this sidecar to the agent CLI / MCP; the file is removed on every exit path we control.
+def start_agent_session(port, token, environment=None):
+    """Publish this sidecar to the agent CLI / MCP. Returns True when the session file was written.
 
-    Returns the cleanup callable, or None when there is no agent token or the file cannot be written
-    (agents then report that the app is not reachable; the desktop app itself is unaffected).
+    Readers ignore the file once this process is gone (SIGTERM, parent-watch exit, a crash), so
+    removing it at a normal exit is tidying only. A failed write leaves agents reporting that the
+    app is not reachable; the desktop app itself is unaffected.
     """
-    env = os.environ if environment is None else environment
-    token = env.get(agent_session.AGENT_TOKEN_ENV)
-    if not token:
-        return None
     try:
-        agent_session.write_session(port, token, env)
+        agent_session.write_session(port, token, environment)
     except (OSError, ValueError):
-        return None
-
-    def cleanup():
-        try:
-            agent_session.remove_session(token, env)
-        except OSError:
-            pass
-
-    atexit.register(cleanup)
-    engine_parent_watch.EXIT_HOOKS.append(cleanup)
-    return cleanup
+        return False
+    atexit.register(_remove_agent_session, token, environment)
+    return True
 
 
-def run_on_sigterm(cleanup, signal_module=None):
-    """uvicorn restores the previous SIGTERM handler after its graceful shutdown and re-raises the
-    signal, which ends the process without atexit. Install a handler that cleans up first, then
-    exits the default way so the exit status stays "terminated by SIGTERM"."""
-    import signal as signal_default
-
-    signals = signal_module or signal_default
-
-    def handler(signum, _frame):
-        cleanup()
-        signals.signal(signum, signals.SIG_DFL)
-        signals.raise_signal(signum)
-
-    signals.signal(signals.SIGTERM, handler)
-    return handler
+def _remove_agent_session(token, environment=None):
+    try:
+        agent_session.remove_session(token, environment)
+    except OSError:
+        pass
 
 
 def main(argv=None):
@@ -120,9 +102,7 @@ if __name__ == "__main__":
     if exit_code is None:
         load_sidecar_api_token(os.environ)
         start_parent_watch()
-        cleanup = start_agent_session(sidecar_api_port())
-        if cleanup is not None:
-            run_on_sigterm(cleanup)
+        start_agent_session(sidecar_api_port(), AGENT_TOKEN)
         uvicorn.run(
             app,
             host="127.0.0.1",

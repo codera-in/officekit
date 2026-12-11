@@ -95,14 +95,11 @@ class OfficeKitMcpServer:
 
             live = load_session(self.environment)
             if live is not None:
-                self._client = httpx.AsyncClient(
-                    base_url=f"http://127.0.0.1:{live['port']}", timeout=600, trust_env=False,
-                    headers={"Authorization": f"Bearer {live['token']}"},
-                )
+                target = {"base_url": f"http://127.0.0.1:{live['port']}", "trust_env": False,
+                          "headers": {"Authorization": f"Bearer {live['token']}"}}
             else:
-                self._client = httpx.AsyncClient(
-                    transport=httpx.ASGITransport(app=_load_app()), base_url="http://127.0.0.1", timeout=600,
-                )
+                target = {"base_url": "http://127.0.0.1", "transport": httpx.ASGITransport(app=_load_app())}
+            self._client = httpx.AsyncClient(timeout=600, **target)
         return self._client
 
     # JSON-RPC -----------------------------------------------------------
@@ -142,9 +139,8 @@ class OfficeKitMcpServer:
         action = arguments.get("action") if isinstance(arguments, dict) else None
         try:
             result, outcome = await self._run(group, arguments)
-        except (PathPolicyError, ValueError, TypeError) as error:
-            result, outcome = _error(str(error)), f"error kind={type(error).__name__}"
-        except OSError as error:  # reading an input file (permission denied, vanished mid-read)
+        # OSError: reading an input file (permission denied, vanished mid-read).
+        except (PathPolicyError, ValueError, TypeError, OSError) as error:
             result, outcome = _error(str(error)), f"error kind={type(error).__name__}"
         agent_log.record(self.environment, group, action, outcome)
         return result
@@ -195,13 +191,15 @@ class OfficeKitMcpServer:
         except httpx.TransportError as error:
             # A session file left by an app that is no longer running. Drop the client so the next
             # call re-reads the session (a long MCP session outlives an app restart on a new port).
-            self._client = None
+            stale, self._client = self._client, None
+            await stale.aclose()
             return _error(APP_NOT_RUNNING), f"error kind={type(error).__name__}"
-        result = self._render(response, action)
         if response.status_code >= 400:
-            code = _error_code(response)
-            return result, f"error http={response.status_code}" + (f" code={code}" if code else "")
-        return result, "ok"
+            body = _json_body(response)
+            code = _error_code(body)
+            outcome = f"error http={response.status_code}" + (f" code={code}" if code else "")
+            return _error(f"HTTP {response.status_code}: {_error_message(body, code, response)}"), outcome
+        return self._render(response, action), "ok"
 
     def _read_inputs(self, action, arguments):
         if action.files == "file":
@@ -215,9 +213,7 @@ class OfficeKitMcpServer:
 
     # Responses ----------------------------------------------------------
     def _render(self, response, action) -> dict:
-        media_type = response.headers.get("content-type", "").split(";")[0].strip()
-        if response.status_code >= 400:
-            return _error(f"HTTP {response.status_code}: {_error_message(response)}")
+        media_type = _media_type(response)
         if media_type == "application/json":
             body = response.json()
             if action.mask_matches:
@@ -245,8 +241,12 @@ def _error(value: str) -> dict:
     return {"content": [{"type": "text", "text": value}], "isError": True}
 
 
+def _media_type(response) -> str:
+    return response.headers.get("content-type", "").split(";")[0].strip()
+
+
 def _json_body(response):
-    if response.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+    if _media_type(response) != "application/json":
         return None
     try:
         return response.json()
@@ -254,18 +254,16 @@ def _json_body(response):
         return None
 
 
-def _error_code(response) -> str | None:
+def _error_code(body) -> str | None:
     """The `error.code` of the API's error envelope (licence gate, native grant), if any."""
-    body = _json_body(response)
     error = body.get("error") if isinstance(body, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
     return code if isinstance(code, str) and re.fullmatch(r"[a-z0-9_]{1,64}", code) else None
 
 
-def _error_message(response) -> str:
+def _error_message(body, code, response) -> str:
     """Readable reason for a failed call. The API answers either FastAPI's `{"detail": ...}` or
     the `{"error": {"code", "message"}}` envelope; both are read so the reason is never lost."""
-    body = _json_body(response)
     message = None
     if isinstance(body, dict):
         detail, error = body.get("detail"), body.get("error")
@@ -281,7 +279,7 @@ def _error_message(response) -> str:
         message = response.text.strip()[:500]
     if not message:
         message = response.reason_phrase or "Request failed."
-    if _error_code(response) in ("license_required", "feature_not_licensed"):
+    if code in ("license_required", "feature_not_licensed"):
         message = f"{message} {LICENCE_HINT}"
     return message
 
