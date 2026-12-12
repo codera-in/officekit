@@ -1594,8 +1594,8 @@
   }
   async function cancel() {
     if (!state.jobId) return;
-    try { await apiFetch(`/api/media-jobs/${state.jobId}/cancellations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); status('Cancellation requested.', 'working', 'OfficeKit keeps any copies already prepared.'); }
-    catch (error) { status(error.message || 'Cancellation could not be requested.', 'error'); }
+    try { await apiFetch(`/api/media-jobs/${state.jobId}/cancellations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); status('Cancellation requested.', 'working', 'OfficeKit keeps any copies already prepared.'); return true; }
+    catch (error) { status(error.message || 'Cancellation could not be requested.', 'error'); return false; }
   }
   async function reset() {
     if (state.running) { status('Finish or cancel the current job before clearing its selection.', 'error'); return; }

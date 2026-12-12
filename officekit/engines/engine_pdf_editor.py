@@ -71,8 +71,9 @@ def _text_style(obj):
     size = ctypes.c_float(12)
     if not raw.FPDFTextObj_GetFontSize(obj, size):
         size.value = 12
-    a, b, c, d, _, _ = obj.get_matrix().get()
-    effective = size.value * math.sqrt(abs(a * d - b * c))
+    _, _, c, d, _, _ = obj.get_matrix().get()
+    # Glyph height follows the matrix's vertical axis; a horizontal-only (condensed) scale leaves it unchanged.
+    effective = size.value * math.hypot(c, d)
     effective = min(_MAX_FONT_SIZE, max(_MIN_FONT_SIZE, round(effective * 2) / 2 if math.isfinite(effective) else 12))
     red, green, blue, alpha = (ctypes.c_uint(0) for _ in range(4))
     if not raw.FPDFPageObj_GetFillColor(obj, red, green, blue, alpha):
@@ -127,14 +128,14 @@ def inspect_document(data):
                 'warnings': ['General editing creates a new PDF and does not preserve existing signature validity.']}
 
 
-def render_page(data, page, scale=1):
+def render_page(data, page, scale=1, fit=True):
     if isinstance(scale, bool) or not isinstance(scale, (float, int)) or not math.isfinite(scale) or not .1 <= scale <= 4:
         raise PdfEditorError('Render scale must be between 0.1 and 4.')
     with _LOCK, _open(data) as document, closing(_page(document, page)) as selected:
         width, height = selected.get_width(), selected.get_height()
         # The UI asks for up to 4x on high-DPI screens and sizes the image with CSS, so a large
         # page (A4 at 4x is ~8.02 MP) renders at the largest scale that fits instead of failing.
-        while scale > .01 and math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
+        while fit and scale > .01 and math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
             scale = min(scale * .99, math.sqrt(MAX_RENDER_PIXELS / max(1, width * height)))
         if math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
             raise PdfEditorError('Preview exceeds 8 million pixels.', 413)
@@ -522,7 +523,8 @@ def recognize_regions(data, pages, language='eng', recognize=None):
         with _LOCK, _open(data) as document, closing(_page(document, page)) as selected:
             if selected.get_rotation() or selected.get_cropbox()[:2] != (0, 0):
                 raise PdfEditorError('OCR requires an unrotated page with a zero-origin crop box.', 503)
-        image = Image.open(io.BytesIO(render_page(data, page, scale=1)))
+        # 1:1, never fitted: OCR rectangles are image pixels used as page points.
+        image = Image.open(io.BytesIO(render_page(data, page, scale=1, fit=False)))
         pixels += image.width * image.height
         if pixels > 40_000_000:
             image.close()

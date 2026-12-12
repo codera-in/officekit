@@ -13,7 +13,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 
 from officekit.engines.engine_pdf_editor import (
-    PdfEditorError, apply_operations, list_objects, replacement_font,
+    MAX_RENDER_PIXELS, PdfEditorError, apply_operations, list_objects, render_page, replacement_font,
 )
 from officekit.engines.pdf_editor_models import Operation
 
@@ -42,6 +42,12 @@ def styled_pdf():
     text.setFont('Helvetica', 1)
     text.textOut('Matrix scaled')
     canvas.drawText(text)
+    # Condensed: horizontal-only scale; the glyphs stay 12 pt tall.
+    condensed = canvas.beginText()
+    condensed.setTextTransform(.5, 0, 0, 1, 60, 500)
+    condensed.setFont('Helvetica', 12)
+    condensed.textOut('Condensed text')
+    canvas.drawText(condensed)
     canvas.save()
     return out.getvalue()
 
@@ -192,3 +198,21 @@ def test_new_text_boxes_still_require_the_text_to_fit():
     with pytest.raises(PdfEditorError, match='does not fit'):
         apply_operations(styled_pdf(), [{'kind': 'add_text', 'page': 1, 'rect': [60, 100, 90, 130],
                                          'text': 'Far too long for this box', 'font': 'Helvetica'}])
+
+
+def test_condensed_text_keeps_its_glyph_height():
+    assert objects_by_text(styled_pdf())['Condensed text']['font_size'] == 12
+
+
+def test_ocr_renders_large_pages_at_full_size_or_refuses():
+    # Previews fit the pixel budget; OCR maps image pixels to page points, so it must never be downscaled.
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=(4000, 4000))
+    canvas.drawString(60, 60, 'Large')
+    canvas.save()
+    data = out.getvalue()
+    assert 4000 * 4000 > MAX_RENDER_PIXELS
+    with pytest.raises(PdfEditorError) as error:
+        render_page(data, 1, scale=1, fit=False)
+    assert error.value.status_code == 413
+    assert render_page(data, 1, scale=1)  # the preview still fits

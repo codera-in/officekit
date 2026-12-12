@@ -10,7 +10,7 @@ reason; `tests/mcp_tool_coverage_unittest.py` fails until a new route is one or 
 The default for a new tool is to expose it (AGENTS.md, "AI agent tools").
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 
 
@@ -25,8 +25,9 @@ class Action:
     hint: str = ""  # extra guidance shown by officekit_help
     mask_matches: bool = False  # replace each match's raw `value` with a partial hint
     summary: str = ""  # one line, listed by `help <group>` and in the skill
-    # Form fields that carry a JSON object, with the model that validates it ("module:Class"),
-    # so officekit_help can show its fields. Imported only when help is asked for.
+    # Form fields that carry JSON, with the model that validates it: "module:Class" when the field is
+    # the whole object, "module:Class.field" when it is only that field's value (e.g. a bare list).
+    # Imported only when help is asked for.
     options: tuple[tuple[str, str], ...] = ()
     keep_encoded: bool = False  # the encoded data is the result; do not move it to a file
 
@@ -217,13 +218,13 @@ GROUPS = {
                             hint="params: max_width, max_height (required, 1-10000)"),
             "resize-batch": _form("/api/images/resize", "Resize up to 50 images (ZIP)", "files",
                                   hint="params: max_width, max_height (required, 1-10000)"),
-            "rendition": _form("/api/image-renditions", "Crop, resize, rotate and convert in one step",
+            "rendition": _form("/api/image-renditions", "Rotate, flip, grayscale, adjust, border and set density in one step",
                                options=(("operations", f"{_IMAGE}:RenditionRequest"),)),
             "rendition-batch": _form("/api/image-rendition-batches", "The same rendition for many images (ZIP)", "files",
                                      options=(("operations", f"{_IMAGE}:RenditionRequest"),)),
             "screenshot-edit": _form("/api/screenshot/edit", "Annotate, crop, blur and mask an image",
                                      hint="params: operations (the list of operations), format png|jpeg|webp",
-                                     options=(("operations", "app:ScreenshotEditRequest"),)),
+                                     options=(("operations", "app:ScreenshotEditRequest.operations"),)),
             "collage": _form("/api/image-collages", "Collage of several images", "files",
                              options=(("layout", f"{_IMAGE}:CollageRequest"),)),
             "contact-sheet": _form("/api/contact-sheets", "Contact sheet of many images", "files",
@@ -261,6 +262,12 @@ GROUPS = {
         },
     },
 }
+
+# Text tools return what the user typed or asked to encode: a long base64 string there is the result,
+# not an image to move to a file. Only the dev tools that make images keep that extraction.
+_DEV_IMAGE_RESULTS = {"qr-code", "data-uri-decode"}
+GROUPS["dev"]["actions"] = {name: action if name in _DEV_IMAGE_RESULTS else replace(action, keep_encoded=True)
+                            for name, action in GROUPS["dev"]["actions"].items()}
 
 # Every API route that is not an action above, with the reason agents do not get it.
 # Patterns use `*` (fnmatch); the method is "*" for every method. Keep reasons specific:

@@ -16,6 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 from officekit.mcp import cli, session
+from officekit.mcp.server import option_model
 from officekit.mcp.registry import GROUPS, NOT_FOR_AGENTS, exclusion_reason
 from officekit.mcp.server import tool_definitions
 
@@ -134,9 +135,9 @@ def test_action_matches_its_route(group, name, action):
             assert kind == "one" and required == (not slot.endswith("?")), f"{group}/{name} slot {slot}"
     for field, model_path in action.options:
         assert field in params, f"{group}/{name}: {field} is not a form field"
-        module, _, attribute = model_path.partition(":")
-        model = getattr(importlib.import_module(module), attribute)
+        model, model_field = option_model(model_path)
         assert issubclass(model, BaseModel), model_path
+        assert model_field is None or model_field in model.model_fields, model_path
 
 
 # Every consumer offers every action ------------------------------------------
@@ -213,4 +214,30 @@ def test_help_documents_json_options(tmp_path, group, name, action):
     assert "isError" not in described
     body = json.loads(described["content"][0]["text"])
     for field, _ in action.options:
-        assert body["params"][field]["fields"], f"{group}/{name}: help shows no fields for {field}"
+        shown = body["params"][field]
+        assert shown.get("fields") or shown.get("one_of"), f"{group}/{name}: help shows no fields for {field}"
+
+
+def _help(tmp_path, group, name):
+    import asyncio
+
+    from officekit.mcp.server import OfficeKitMcpServer
+
+    server = OfficeKitMcpServer({"OFFICEKIT_MCP_ALLOWED_DIRS": str(tmp_path), "OFFICEKIT_MCP_OUTPUT_DIR": str(tmp_path)})
+    return json.loads(asyncio.run(server.call_tool("officekit_help", {"group": group, "action": name}))["content"][0]["text"])
+
+
+def test_help_shows_each_operation_of_a_discriminated_list(tmp_path):
+    operations = _help(tmp_path, "image", "rendition")["params"]["operations"]["fields"]["operations"]
+    variants = {variant["type"]["const"]: variant for variant in operations["one_of"]}
+    assert set(variants) == {"rotate", "flip", "grayscale", "adjust", "border", "density"}
+    assert variants["rotate"]["degrees_cw"]["enum"] == [90, 180, 270]
+
+
+def test_help_describes_a_bare_list_option_as_the_list_itself(tmp_path):
+    # /api/screenshot/edit takes the list as the form value, not {"operations": [...]}.
+    operations = _help(tmp_path, "image", "screenshot-edit")["params"]["operations"]
+    assert operations["type"] == "array (JSON)" and operations["required"] is True
+    assert "fields" not in operations
+    kinds = {kind for variant in operations["one_of"] for kind in variant["type"].get("enum", [variant["type"].get("const")])}
+    assert kinds >= {"rotate", "crop", "blur", "arrow", "text"}

@@ -84,6 +84,28 @@ test('if stopping fails, the reason shows and Cancel comes back', async () => {
   assert.equal(buttonsNamed(mini, 'Cancel').length, 1);
 });
 
+test('a stop callback that returns false (it shows its own error) restores Cancel', async () => {
+  const { activity, mini } = load();
+  activity.start({ title: 'Storage check', tool: 'Storage analyser', tab: 'workspace', phase: 'Checking', cancel: async () => false });
+  buttonsNamed(mini, 'Cancel')[0].click();
+  await settle();
+  assert.doesNotMatch(mini.textContent, /Stopping…/);
+  assert.equal(buttonsNamed(mini, 'Cancel').length, 1);
+});
+
+test('a stop that fails after the task finished does not overwrite the result', async () => {
+  const { activity, panel } = load();
+  let reject;
+  activity.start({ id: 'pdf', title: 'Export', tool: 'PDF editor', tab: 'pdf', phase: 'Writing', cancel: () => new Promise((_, no) => { reject = no; }) });
+  activity.cancel('pdf');
+  activity.finish('pdf', { state: 'complete' });
+  reject(new Error('The job already finished.'));
+  await settle();
+  const [record] = activity.entries();
+  assert.equal(record.phase, 'Complete');
+  assert.doesNotMatch(panel.textContent, /already finished/);
+});
+
 test('a task already in the background shows Cancel without Continue in background', () => {
   const { activity, mini } = load();
   activity.start({ title: 'Storage check', tool: 'Storage analyser', tab: 'workspace', background: true, cancel: async () => {} });

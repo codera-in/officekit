@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import json
 from pathlib import Path
@@ -229,6 +230,17 @@ def test_images_inside_json_results_are_saved_not_inlined(tmp_path):
     assert saved.parent == (tmp_path / "out").resolve() and saved.read_bytes().startswith(b"\x89PNG")
     assert len(text_of(result)) < 600, "the image must not be inlined into the agent's context"
     assert body["format"] == "png"
+
+
+def test_text_tools_keep_base64_output_that_looks_like_a_file(tmp_path):
+    # CodeRabbit: Base64 of text starting "%PDF-" decodes to PDF magic; it is still the requested result.
+    server, _ = make_server(tmp_path)
+    content = "%PDF-" + "A" * 379
+    result = call(server, "officekit_dev", action="devtools", params={"operation": "base64_encode", "content": content})
+    assert "isError" not in result, text_of(result)
+    body = json.loads(text_of(result))
+    assert base64.b64decode(body["result"]).decode() == content
+    assert not list((tmp_path / "out").glob("*")) if (tmp_path / "out").exists() else True
 
 
 def test_an_encoder_keeps_its_encoded_result(tmp_path):

@@ -410,13 +410,25 @@ def _form_help(action, operation, spec) -> dict:
             continue
         described = {**_summarize(prop), **({"required": True} if name in required else {})}
         if name in options:
-            module, _, attribute = options[name].partition(":")
-            model = getattr(importlib.import_module(module), attribute)
+            model, field = option_model(options[name])
             model_schema = model.model_json_schema()
-            described = {"type": "object (JSON)", **({"required": True} if name in required else {}),
-                         "fields": _properties(model_schema, {"components": {"schemas": model_schema.get("$defs", {})}})}
+            defs = {"components": {"schemas": model_schema.get("$defs", {})}}
+            if field:  # the form value is that field's value itself, e.g. a bare list of operations
+                inner = _properties({"properties": {field: model_schema["properties"][field]}}, defs)[field]
+                described = {**inner, "type": f"{inner.get('type', 'value')} (JSON)",
+                             **({"required": True} if name in required else {})}
+            else:
+                described = {"type": "object (JSON)", **({"required": True} if name in required else {}),
+                             "fields": _properties(model_schema, defs)}
         params[name] = described
     return {"files": files, "params": params, **({"hint": action.hint} if action.hint else {})}
+
+
+def option_model(path: str):
+    """(model, field or None) for an Action option path "module:Class" or "module:Class.field"."""
+    module, _, attribute = path.partition(":")
+    name, _, field = attribute.partition(".")
+    return getattr(importlib.import_module(module), name), field or None
 
 
 def _form_value(value) -> str:
@@ -430,7 +442,7 @@ def _attachment_name(response) -> str:
 
 
 def _summarize(schema: dict) -> dict:
-    keys = ("type", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern", "default", "description")
+    keys = ("type", "const", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern", "default", "description")
     options = schema.get("anyOf")
     if options and "type" not in schema:
         schema = next((o for o in options if o.get("type") != "null"), schema)
@@ -448,10 +460,14 @@ def _properties(schema: dict, spec: dict, depth: int = 0) -> dict:
     for name, prop in schema.get("properties", {}).items():
         options = prop.get("anyOf", [prop])
         target = next((resolve(option) for option in options if "$ref" in option), None)
+        items = prop.get("items", {})
         if target is None:
-            items = prop.get("items", {})
             target = resolve(items) if "$ref" in items else None
         described = _summarize(prop)
+        # A list of a discriminated union (rotate | flip | …): show every variant, or agents cannot build one.
+        variants = [resolve(choice) for choice in items.get("oneOf", items.get("anyOf", [])) if "$ref" in choice]
+        if len(variants) > 1 and depth < 2:
+            described["one_of"] = [_properties(variant, spec, depth + 1) for variant in variants]
         if target is not None:
             described = {**{k: v for k, v in _summarize(target).items() if k != "description"}, **described}
             if target.get("properties") and depth < 2:

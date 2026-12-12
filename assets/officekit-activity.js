@@ -81,12 +81,14 @@
     const record = records.get(String(id)); if (!record || !canCancel(record)) return;
     const stop = record.cancel;
     record.phase = 'Stopping…'; record.cancelRequested = true; update(id);
-    try { await stop(); }
-    catch (error) {
-      const current = records.get(String(id));
-      if (current) current.cancelRequested = false;
-      update(id,{phase:error?.message || 'Cancellation failed'});
-    }
+    // A stop callback reports failure by throwing or by returning false (tools that show their own error).
+    let failure = null;
+    try { if (await stop() === false) failure = 'Cancellation failed'; }
+    catch (error) { failure = error?.message || 'Cancellation failed'; }
+    // Recover only the same task while it still runs: a late error must not overwrite Complete or Cancelled.
+    if (!failure || records.get(String(id)) !== record || !running(record)) return;
+    record.cancelRequested = false;
+    update(id,{phase:failure});
   }
   const formatNumber = value => Number.isFinite(value) ? Math.trunc(value).toLocaleString() : '—';
   function button(label, action, className = 'btn btn-outline') {
