@@ -1006,3 +1006,86 @@ test('the frame backdrop is placed again whenever the overlay layers are', () =>
   e.context.officekitRepositionScreenshotLayers();
   assert.equal(placed, 1);
 });
+
+// ---- Auto crop: the editor's pending-crop hook and the shared current image ----
+
+// The Auto chip as the strip renders it: data-crop-auto and aria-pressed.
+const autoChip = () => ({ dataset: { cropAuto: '' }, attrs: {}, setAttribute(key, value) { this.attrs[key] = String(value); }, getAttribute(key) { return this.attrs[key] ?? null; } });
+
+test('an Auto crop is a pending crop: clamped to the image, Ratio back to Free, and the Auto chip pressed', async () => {
+  const chip = autoChip();
+  const e = editor({ selectors: { '[data-crop-auto]': [chip] } });
+  e.state.tool = 'crop'; e.state.cropRatio = '16:9';
+  const crop = e.context.officekitSetScreenshotPendingCrop({ x: -4.4, y: 6.6, width: 200, height: 30.2 }, true);
+  assert.deepEqual(plain(crop), { x: 0, y: 7, width: 100, height: 30 });
+  assert.deepEqual(plain(e.state.crop), { x: 0, y: 7, width: 100, height: 30 });
+  assert.equal(e.state.cropRatio, 'free');
+  assert.equal(chip.attrs['aria-pressed'], 'true');
+  assert.equal(e.node('screenshot-crop-actions').hidden, false, 'the dock shows Apply crop');
+  assert.equal(e.node('screenshot-crop-size').textContent, '100 × 30');
+  assert.equal(e.state.undo.length, 0, 'nothing is cut until Apply');
+  // Apply is one undo step and releases the chip.
+  await e.key({ key: 'Enter' });
+  assert.deepEqual(plain(e.state.operations.at(-1)), { type: 'crop', x: 0, y: 7, width: 100, height: 30 });
+  assert.equal(e.state.undo.length, 1);
+  assert.equal(chip.attrs['aria-pressed'], 'false');
+});
+
+test('redrawing, refitting or cancelling an Auto crop releases the Auto chip; a failed apply keeps it', async () => {
+  const chip = autoChip();
+  const e = editor({ selectors: { '[data-crop-auto]': [chip] } });
+  e.state.tool = 'crop';
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  await e.pointer('pointerdown', 10, 10); await e.pointer('pointermove', 50, 40); await e.pointer('pointerup', 50, 40);
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'a dragged crop');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  e.context.officekitApplyScreenshotCropRatio('1:1');
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'a ratio refit');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  await e.key({ key: 'Escape' });
+  assert.equal(e.state.crop, null);
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'Esc');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  e.context.officekitClearScreenshotCrop();
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'undo, redo or rotate');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  e.context.officekitValidateScreenshotOperations = () => { throw new Error('Too many edits.'); };
+  assert.equal(await e.context.officekitApplyScreenshotCrop(), false);
+  assert.deepEqual(plain(e.state.crop), { x: 5, y: 5, width: 50, height: 40 });
+  assert.equal(chip.attrs['aria-pressed'], 'true', 'the proposal stays when the apply fails');
+
+  // A crop set by hand (not Auto) leaves the chip up.
+  e.context.officekitSetScreenshotPendingCrop({ x: 1, y: 1, width: 20, height: 20 });
+  assert.equal(chip.attrs['aria-pressed'], 'false');
+});
+
+test('a pending crop needs an image and a real rectangle', () => {
+  const e = editor();
+  assert.throws(() => e.context.officekitSetScreenshotPendingCrop({ x: 0, y: 0, width: Number.NaN, height: 5 }), /not a rectangle/);
+  assert.throws(() => e.context.officekitSetScreenshotPendingCrop(null), /not a rectangle/);
+  e.state.bitmap = null;
+  assert.throws(() => e.context.officekitSetScreenshotPendingCrop({ x: 0, y: 0, width: 5, height: 5 }), /Choose an image first/);
+});
+
+test('the current image is the original when unedited, otherwise a fresh PNG render, never the last saved file', async () => {
+  const e = editor();
+  const original = { name: 'shot.png' }, rendered = { size: 5 }, calls = [];
+  e.context.officekitEditScreenshot = async (...args) => { calls.push(args); return { blob: rendered }; };
+  e.state.original = original;
+  // The last save carried the frame (or JPEG loss): it must not be read back as the working image.
+  e.state.lastExport = { blob: { size: 1, framed: true } };
+  assert.equal(await e.context.officekitScreenshotCurrentImage(), rendered);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], original);
+  assert.equal(calls[0][1], e.state.operations);
+  assert.equal(calls[0][2], 'png');
+  e.state.operations = [];
+  assert.equal(await e.context.officekitScreenshotCurrentImage(), original);
+  assert.equal(calls.length, 1, 'no render when nothing is edited');
+  e.state.original = null;
+  await assert.rejects(e.context.officekitScreenshotCurrentImage(), /Choose an image first/);
+});

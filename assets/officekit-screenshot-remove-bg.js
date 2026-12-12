@@ -37,13 +37,11 @@
   function say(message, ms = HINT_MS) { root.officekitShowScreenshotHint?.(message, ms); }
   function quiet() { root.officekitShowScreenshotHint?.(null); }
 
-  // The image as the editor shows it now: the source when nothing is edited, otherwise the rendered PNG.
+  // The image as the editor shows it now, rendered fresh by the editor. The last saved file is not reused: it can
+  // carry the frame or JPEG/WebP loss, which would then be baked into the working image.
   async function currentImage() {
-    const editor = editorState();
-    if (!editor?.original) throw new Error('Choose an image first.');
-    if (!editor.operations.length) return editor.original;
-    const output = editor.lastExport?.blob ? editor.lastExport : await root.officekitEditScreenshot(editor.original, editor.operations, 'png');
-    return output.blob;
+    if (typeof root.officekitScreenshotCurrentImage !== 'function') throw new Error('Choose an image first.');
+    return root.officekitScreenshotCurrentImage();
   }
 
   // ---- overlay: dims what will be removed, tints what is kept ----
