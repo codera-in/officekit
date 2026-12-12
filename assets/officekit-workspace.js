@@ -949,4 +949,6 @@ async function officekitRenderScreenshotExact() {
   document.getElementById('screenshot-export-button').disabled=false;document.getElementById('screenshot-copy-button').disabled=false;
   document.getElementById('screenshot-undo-button').disabled=state.undo.length===0;document.getElementById('screenshot-redo-button').disabled=state.redo.length===0;
   officekitRefreshScreenshotObjectSelection();
+  // The frame preview and the "framed W × H" readout follow the new canvas size.
+  if(typeof officekitRenderScreenshotFrame==='function')officekitRenderScreenshotFrame();
 }
