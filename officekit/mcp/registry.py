@@ -222,7 +222,7 @@ GROUPS = {
                                options=(("operations", f"{_IMAGE}:RenditionRequest"),)),
             "rendition-batch": _form("/api/image-rendition-batches", "The same rendition for many images (ZIP)", "files",
                                      options=(("operations", f"{_IMAGE}:RenditionRequest"),)),
-            "screenshot-edit": _form("/api/screenshot/edit", "Annotate, crop, blur and mask an image",
+            "screenshot-edit": _form("/api/screenshot/edit", "Annotate, stamp, crop, blur, mask and frame an image",
                                      hint="params: operations (the list of operations), format png|jpeg|webp",
                                      options=(("operations", "app:ScreenshotEditRequest.operations"),)),
             "collage": _form("/api/image-collages", "Collage of several images", "files",

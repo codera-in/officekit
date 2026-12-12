@@ -34,6 +34,8 @@ class ScreenshotEditorValidationTests(unittest.TestCase):
         for operation, image_size in (
             ({**line, "points": [[2, 2], [2, 2]]}, (30, 20)),
             ({**stamp, "stamp": "smile"}, (30, 20)),
+            ({**stamp, "points": [[2, 2], [10, 10], [20, 15]]}, (30, 20)),
+            ({**stamp, "points": []}, (30, 20)),
             ({**stamp, "points": [[20, 20]]}, (30, 20)),
             ({"type": "rotate", "degrees": 180}, (30, 20)),
             ({"type": "pixelate", "x": 1, "y": 1, "width": 5, "height": 5, "block_size": 1}, (30, 20)),
