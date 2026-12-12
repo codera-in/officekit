@@ -2312,7 +2312,7 @@ fn commit_ready_segment(app: &tauri::AppHandle, generation: u64) {
     let Some(runtime) = app.try_state::<DictationRuntime>() else {
         return;
     };
-    let (model, language, prompt, engine, commit_state) = {
+    let (model, language, hints, engine, commit_state) = {
         let Ok(current) = runtime.0.lock() else {
             return;
         };
@@ -2325,7 +2325,7 @@ fn commit_ready_segment(app: &tauri::AppHandle, generation: u64) {
         (
             current.model,
             current.spoken_language.clone(),
-            dictation_quality::build_initial_prompt(
+            dictation_quality::decode_hints(
                 &current.vocabulary_terms,
                 current.focus_app_name().as_deref(),
             ),
@@ -2370,7 +2370,7 @@ fn commit_ready_segment(app: &tauri::AppHandle, generation: u64) {
             &pending[..cut],
             false,
             language.as_deref(),
-            prompt.as_deref(),
+            &hints,
         )
     });
     // A decode with far fewer words than the speech holds lost some. Leave the audio
@@ -2437,7 +2437,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
     })
     .map_err(|error| crate::dictation::audio_input_error_message(error).to_string())?;
 
-    let prompt = dictation_quality::build_initial_prompt(
+    let hints = dictation_quality::decode_hints(
         &current.vocabulary_terms,
         current.focus_app_name().as_deref(),
     );
@@ -2472,7 +2472,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
                         &samples[committed_samples..],
                         false,
                         current.spoken_language.as_deref(),
-                        prompt.as_deref(),
+                        &hints,
                     )
                     .map(|tail| {
                         if !tail.trim().is_empty() {
@@ -2492,7 +2492,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
                             &samples,
                             false,
                             current.spoken_language.as_deref(),
-                            prompt.as_deref(),
+                            &hints,
                         );
                     }
                     match source {
@@ -2503,7 +2503,7 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
                                 &samples,
                                 true,
                                 current.spoken_language.as_deref(),
-                                prompt.as_deref(),
+                                &hints,
                             )
                             .ok();
                             (
@@ -2708,7 +2708,7 @@ async fn dictation_transcribe_audio_file(
             .into_path()
             .map_err(|_| "Choose a local audio file".to_string())?;
         let runtime = app.state::<DictationRuntime>();
-        let (model, translate, language, prompt, engine) = {
+        let (model, translate, language, hints, engine) = {
             let mut current = runtime
                 .0
                 .lock()
@@ -2726,7 +2726,7 @@ async fn dictation_transcribe_audio_file(
                 current.model,
                 current.translate_to_english,
                 current.spoken_language.clone(),
-                dictation_quality::build_initial_prompt(&current.vocabulary_terms, None),
+                dictation_quality::decode_hints(&current.vocabulary_terms, None),
                 Arc::clone(current.engine.as_ref().unwrap()),
             )
         };
@@ -2740,7 +2740,7 @@ async fn dictation_transcribe_audio_file(
                     &samples,
                     false,
                     language.as_deref(),
-                    prompt.as_deref(),
+                    &hints,
                 );
                 match source {
                     Ok(text) if translate => {
@@ -2750,7 +2750,7 @@ async fn dictation_transcribe_audio_file(
                             &samples,
                             true,
                             language.as_deref(),
-                            prompt.as_deref(),
+                            &hints,
                         )
                         .ok()
                         .filter(|text| !text.trim().is_empty());
@@ -2901,7 +2901,7 @@ fn transcribe_samples_buffer(
     samples: &[f32],
     translate_to_english: bool,
     spoken_language: Option<&str>,
-    initial_prompt: Option<&str>,
+    hints: &dictation_quality::DecodeHints,
 ) -> Result<String, String> {
     let trimmed = dictation_quality::trim_silence(samples);
     if !trimmed.had_speech {
@@ -2946,7 +2946,7 @@ fn transcribe_samples_buffer(
                 params.set_no_timestamps(true);
                 params.set_translate(translate_to_english);
                 params.set_language(spoken_language);
-                if let Some(prompt) = initial_prompt {
+                if let Some(prompt) = hints.prompt.as_deref() {
                     params.set_initial_prompt(prompt);
                 }
                 params.set_print_progress(false);
@@ -2955,12 +2955,14 @@ fn transcribe_samples_buffer(
                 state
                     .full(params, samples)
                     .map_err(|_| "Local Whisper transcription failed".to_string())?;
-                Ok(state
+                let text = state
                     .as_iter()
                     .map(|segment| segment.to_string())
                     .collect::<String>()
                     .trim()
-                    .to_string())
+                    .to_string();
+                // With a glossary prompt, near-silent audio can come back as the prompt itself.
+                Ok(dictation_quality::accept_whisper_text(text, hints))
             }
             DictationEngine::Fluid(_) => Err("The selected speech engine is unavailable".into()),
         },
@@ -2968,10 +2970,19 @@ fn transcribe_samples_buffer(
             _ if translate_to_english => {
                 Err("The selected speech model cannot translate audio".into())
             }
-            DictationEngine::Fluid(engine) => engine
-                .transcribe_samples(samples)
-                .map(|result| result.text)
-                .map_err(|_| "Local transcription failed".to_string()),
+            DictationEngine::Fluid(engine) => {
+                // Parakeet takes no prompt; the bridge corrects dictionary terms after decoding.
+                // A failure here only means no correction, never a failed transcript.
+                let decoded = if hints.correct_terms {
+                    let _ = engine.set_asr_vocabulary(&hints.terms);
+                    engine.transcribe_samples(samples)
+                } else {
+                    engine.transcribe_samples_uncorrected(samples)
+                };
+                decoded
+                    .map(|result| result.text)
+                    .map_err(|_| "Local transcription failed".to_string())
+            }
             DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
         },
     }
@@ -3090,10 +3101,12 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         }
         let model = current.model;
         let spoken_language = current.spoken_language.clone();
-        let prompt = dictation_quality::build_initial_prompt(
+        // Preview text is replaced by the final decode, so it skips Parakeet's correction pass.
+        let hints = dictation_quality::decode_hints(
             &current.vocabulary_terms,
             current.focus_app_name().as_deref(),
-        );
+        )
+        .for_preview();
         let engine = current.engine.clone();
         let commit_state = Arc::clone(&current.commit_state);
         drop(current);
@@ -3105,7 +3118,7 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                     &samples,
                     false,
                     spoken_language.as_deref(),
-                    prompt.as_deref(),
+                    &hints,
                 )
             })
         });
@@ -3412,7 +3425,7 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
         let model = current.model;
         let capture_mode_epoch = current.capture_mode_epoch;
         let spoken_language = current.spoken_language.clone();
-        let prompt = dictation_quality::build_initial_prompt(&current.vocabulary_terms, None);
+        let hints = dictation_quality::decode_hints(&current.vocabulary_terms, None);
         let Some(engine) = current.engine.clone() else {
             continue;
         };
@@ -3449,7 +3462,7 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
             &samples,
             false,
             spoken_language.as_deref(),
-            prompt.as_deref(),
+            &hints,
         );
         let pitch = speech_coach::estimate_pitch_stats(&samples, 16_000);
         let initialization_error = engine.error().map(str::to_owned);
@@ -3578,10 +3591,8 @@ fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>
             if !chunk.is_empty() {
                 if let Some(runtime) = app.try_state::<DictationRuntime>() {
                     if let Ok(current) = runtime.0.lock() {
-                        let prompt = dictation_quality::build_initial_prompt(
-                            &current.vocabulary_terms,
-                            None,
-                        );
+                        let hints =
+                            dictation_quality::decode_hints(&current.vocabulary_terms, None);
                         if let Some(engine) = current.engine.as_ref() {
                             let engine_handle = engine.clone();
                             if let Ok(mut engine) = engine.lock() {
@@ -3591,7 +3602,7 @@ fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>
                                     &chunk,
                                     false,
                                     current.spoken_language.as_deref(),
-                                    prompt.as_deref(),
+                                    &hints,
                                 ) {
                                     let trimmed = text.trim();
                                     if !trimmed.is_empty() {
@@ -3604,7 +3615,7 @@ fn run_meeting_recorder(app: tauri::AppHandle, rx: std::sync::mpsc::Receiver<()>
                                                     &chunk,
                                                     true,
                                                     current.spoken_language.as_deref(),
-                                                    prompt.as_deref(),
+                                                    &hints,
                                                 )
                                                 .ok()
                                             })
@@ -5632,17 +5643,20 @@ fn dictation_model_delete(
     } else {
         home.join("Library/Application Support/FluidAudio/Models")
     };
-    if !path_is_safe_model_child(&cache_root, &model_path) {
-        return Err("The local model path is not safe to remove".into());
-    }
-    match std::fs::symlink_metadata(&model_path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err("The local model folder is not safe to remove".into());
-        }
-        Ok(_) => std::fs::remove_dir_all(&model_path)
-            .map_err(|_| "Could not remove this local model".to_string())?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err("Could not verify the local model folder".into()),
+    remove_model_folder(&cache_root, &model_path)?;
+    let other_parakeet = match model {
+        DictationModel::ParakeetV2 => Some(DictationModel::ParakeetV3),
+        DictationModel::ParakeetV3 => Some(DictationModel::ParakeetV2),
+        _ => None,
+    };
+    let other_parakeet_installed = other_parakeet
+        .is_some_and(|other| model_files_present_for(&model_cache_directory(&home, other), other));
+    if dictation::removes_parakeet_vocabulary(model, other_parakeet_installed) {
+        // Best effort: Parakeet is already gone, and a leftover folder is only disk space.
+        let _ = remove_model_folder(
+            &cache_root,
+            &dictation::parakeet_vocabulary_directory(&home),
+        );
     }
     if current.model == model {
         current.engine = None;
@@ -5651,6 +5665,25 @@ fn dictation_model_delete(
     }
     drop(current);
     dictation_model_inventory()
+}
+
+#[cfg(target_os = "macos")]
+fn remove_model_folder(
+    cache_root: &std::path::Path,
+    model_path: &std::path::Path,
+) -> Result<(), String> {
+    if !path_is_safe_model_child(cache_root, model_path) {
+        return Err("The local model path is not safe to remove".into());
+    }
+    match std::fs::symlink_metadata(model_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Err("The local model folder is not safe to remove".into())
+        }
+        Ok(_) => std::fs::remove_dir_all(model_path)
+            .map_err(|_| "Could not remove this local model".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("Could not verify the local model folder".into()),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -7823,7 +7856,7 @@ mod tests {
             &samples,
             false,
             Some("en"),
-            None,
+            &crate::dictation_quality::DecodeHints::default(),
         )
         .unwrap();
         assert!(
@@ -7838,7 +7871,7 @@ mod tests {
             &samples,
             false,
             Some("en"),
-            None,
+            &crate::dictation_quality::DecodeHints::default(),
         )
         .unwrap();
         assert_eq!(

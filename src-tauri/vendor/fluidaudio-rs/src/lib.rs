@@ -174,6 +174,26 @@ impl FluidAudio {
             .map_err(FluidAudioError::from)
     }
 
+    /// `transcribe_samples` without the personal-dictionary correction, for live previews
+    /// whose text is replaced moments later.
+    pub fn transcribe_samples_uncorrected(
+        &self,
+        samples: &[f32],
+    ) -> Result<AsrResult, FluidAudioError> {
+        self.bridge
+            .transcribe_samples_with_options(samples, false)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Set the personal-dictionary terms used to correct one-shot Parakeet transcripts
+    /// (`transcribe_samples`). Returns how many terms are active: 0 when the vocabulary
+    /// model is not on this Mac, which leaves transcripts unchanged.
+    pub fn set_asr_vocabulary(&self, terms: &[String]) -> Result<usize, FluidAudioError> {
+        self.bridge
+            .set_asr_vocabulary(terms)
+            .map_err(FluidAudioError::from)
+    }
+
     /// Check if ASR is initialized and ready
     pub fn is_asr_available(&self) -> bool {
         self.bridge.is_asr_available()

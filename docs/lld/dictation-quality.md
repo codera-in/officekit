@@ -1,6 +1,6 @@
 # Dictation quality pipeline — low-level design
 
-Version: 1.1.0 · 2026-10-20 · Implements `docs/hld/dictation-quality.md` 1.1.0. 1.1.0 replaces the planned design with what was built (pause-aligned R2, Swift bridges, Rust-side guards).
+**Version:** 1.2.0 · 2026-12-12 · Implements `docs/hld/dictation-quality.md` 1.3.0. 1.2.0 adds the Parakeet vocabulary booster and the Whisper glossary-echo guard. Earlier: 1.1.0 · 2026-10-20 · Implements `docs/hld/dictation-quality.md` 1.1.0. 1.1.0 replaces the planned design with what was built (pause-aligned R2, Swift bridges, Rust-side guards).
 
 ## Principles
 
@@ -15,6 +15,11 @@ Version: 1.1.0 · 2026-10-20 · Implements `docs/hld/dictation-quality.md` 1.1.0
 | --- | --- | --- |
 | `src-tauri/src/dictation_quality.rs` (new) | `trim_silence`, `find_commit_boundary`, `CommitState`, `join_committed`, `build_initial_prompt`, `validate_vocabulary_terms`, `ContextOptions`, `FocusContext`, `parse_focus_context`, `cleanup_request_body`, `accept_llm_output` | R1 R2 R3 R4 R5 |
 | `src-tauri/src/lib.rs` | trim before decode; `initial_prompt`; runtime fields `vocabulary_terms`, `context_options`, `focus_context` (leaf lock), `streaming_commit`, `llm_polish`, `commit_state`; `commit_ready_segment`; `polish_with_system_model`; commands `dictation_set_vocabulary`, `dictation_set_context_options`, `dictation_set_streaming_commit`, `dictation_set_llm_polish`, `dictation_polish_available`; `dictation_cleanup_and_paste` takes `mode` and `language` | R1–R5 |
+| `src-tauri/src/dictation_quality.rs` (1.2.0) | `DecodeHints { prompt, terms, correct_terms }`, `decode_hints` and `DecodeHints::for_preview` (live preview only) replace the bare prompt argument of `transcribe_samples_buffer`; `echoes_prompt` (reuses `guard_words`: an unbroken run of the prompt that includes the "glossary" label) and `accept_whisper_text` empty a Whisper result that only reads its prompt back | R3 R3b |
+| `src-tauri/vendor/fluidaudio-rs/swift/ParakeetVocabularyBoost.swift` (new, 1.2.0) | `ParakeetVocabularyBoostSettings` (min similarity 0.65, term length 3–64, 256 terms, 5 min audio) and `ParakeetVocabularyBooster` (`prepareInBackground`: offline `loadCached` via `CtcModels.loadDirect`, else one download; `setTerms`, which clears the vocabulary when a rebuild fails; `apply`; `unload` on bridge cleanup); every failure returns the transcript unchanged | R3b |
+| `src-tauri/src/dictation.rs` (1.2.0) | `parakeet_vocabulary_directory` and `removes_parakeet_vocabulary`: `dictation_model_delete` removes the CTC folder with the last installed Parakeet model | R3b |
+| `.github/workflows/ci.yml` | `swift test --package-path src-tauri/vendor/fluidaudio-rs` runs the bridge's own tests | R3b |
+| `src-tauri/vendor/fluidaudio-rs/swift/FluidAudioBridge.swift`, `src/ffi/bridge.rs`, `src/lib.rs` (1.2.0) | `fluidaudio_set_asr_vocabulary` / `set_asr_vocabulary` (newline-joined terms, returns active count); `transcribeSamples` applies the booster unless called through `fluidaudio_transcribe_samples_with_options` with correction off (`transcribe_samples_uncorrected`); both Parakeet init paths call `prepareInBackground` (offline load, else one download; Parakeet does not wait) and `cleanup` calls `unload` | R3b |
 | `src-tauri/macos-dictation-context.swift` (new) | AX reader, `officekit_dictation_focus_context`; secure fields never read | R5 |
 | `src-tauri/macos-dictation-polish.swift` (new) | `officekit_dictation_polish_available`, `officekit_dictation_polish` using Apple Foundation Models behind `canImport` and `#available(macOS 26)` | R4 |
 | `src-tauri/build.rs` | compile the two new Swift files with `-wmo`; when the SDK has `FoundationModels.framework`, suppress autolink and link it weakly | R4 |

@@ -1,22 +1,24 @@
 # Version history
 
-| 2026-12-12 | docs/TESTING.md | 1.12.441 → 1.12.442 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
+| 2026-12-12 | docs/TESTING.md | 1.12.442 → 1.12.443 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
 | 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.1.0 → 1.1.1 | Review round 1: placed-stamp geometry, frame preview panel, work-limit message, preview-room follow-up. |
 
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.50 → 1.9.51 | Screenshot Editor Auto crop: chip first in the Crop strip and ⇧C propose the content box as the pending crop (approved mock `screenshot-auto-crop`). |
 | 2026-12-12 | docs/PRD.md | 1.0.56 → 1.0.57 | Screenshot Auto crop acceptance SF-10 … SF-12. |
 | 2026-12-12 | docs/ARCHITECTURE.md | 1.2.12 → 1.2.13 | Decision record for Auto crop (in-page detection on a fresh render, proposal only). |
-| 2026-12-12 | docs/TESTING.md | 1.12.440 → 1.12.441 | Screenshot Auto crop test map. |
+| 2026-12-12 | docs/TESTING.md | 1.12.441 → 1.12.442 | Screenshot Auto crop test map. |
 | 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.0.0 → 1.1.0 | Auto crop design and the shared current-image fix for Remove background. |
 | 2026-12-12 | docs/lld/screenshot-frames-stamps.md | 1.0.0 → 1.1.0 | Auto crop files and tests. |
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.49 → 1.9.50 | Screenshot Editor stamps place on a click (drag still makes a callout) with Size S/M/L; Frame tool with nine backdrops, padding, corners and shadow (approved mock `screenshot-frames-stamps`). |
 | 2026-12-12 | API-CONTRACT.md | 1.118.0 → 1.119.0 | `stamp` takes one or two points and an optional `size`; new final `frame` operation with its own 422 message past 40 million pixels. |
 | 2026-12-12 | docs/ARCHITECTURE.md | 1.2.11 → 1.2.12 | Decision record for screenshot frames (final engine operation, CSS preview). |
 | 2026-12-12 | docs/PRD.md | 1.0.55 → 1.0.56 | Screenshot frames and click-to-place stamps acceptance SF-1 … SF-9. |
-| 2026-12-12 | docs/TESTING.md | 1.12.439 → 1.12.440 | Screenshot frames and stamps test map. |
+| 2026-12-12 | docs/TESTING.md | 1.12.440 → 1.12.441 | Screenshot frames and stamps test map. |
 | 2026-12-12 | docs/hld/screenshot-frames-stamps.md | new 1.0.0 | Design for click-to-place stamps and gradient frames. |
 | 2026-12-12 | docs/lld/screenshot-frames-stamps.md | new 1.0.0 | File-by-file build plan for the same. |
-
+| 2026-12-12 | docs/hld/dictation-quality.md | 1.2.0 → 1.3.0 | R3b: Parakeet vocabulary correction through FluidAudio's CTC keyword spotter and rescorer (min similarity 0.65); Whisper glossary-echo guard. |
+| 2026-12-12 | docs/lld/dictation-quality.md | 1.1.0 → 1.2.0 | `DecodeHints`, `echoes_prompt`, `ParakeetVocabularyBoost.swift` (background CTC load), `fluidaudio_set_asr_vocabulary`, CTC folder cleanup, CI Swift step. |
+| 2026-12-12 | docs/TESTING.md | 1.12.439 → 1.12.440 | Dictation vocabulary test map and the manual Parakeet correction check. |
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.48 → 1.9.49 | Activity strip Cancel (approved mock `activity-strip-cancel`): Cancel for stoppable tasks, Open Activity as an inline text link, "Stopping…" held until the task ends. |
 
 | 2026-12-12 | docs/MCP-AGENT-SUPPORT.md | 1.2.0 → 1.3.0 | Every one-shot tool offered to agents (113 actions, was 41); each route offered or excluded with a reason, CI-enforced by `tests/mcp_tool_coverage_unittest.py`; `help <group>` lists actions; two-file tools take ordered files; JSON options documented from route models; images in JSON results saved to files. |

@@ -78,6 +78,11 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
+      # The root cargo test does not run the vendored bridge's own tests (dictionary-correction
+      # bounds, cached loads that stay offline, FFI input checks). No models are downloaded.
+      - name: Run the FluidAudio bridge Swift tests
+        run: swift test --package-path src-tauri/vendor/fluidaudio-rs
+
   ui-suite:
     # The whole Playwright suite. Before this job only locked-app ran in CI, so the other specs went stale
     # unnoticed (257 of 1006 failing on main in November 2026). One run takes about 97 minutes, so it is
