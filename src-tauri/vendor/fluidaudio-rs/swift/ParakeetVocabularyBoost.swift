@@ -38,6 +38,7 @@ enum ParakeetVocabularyBoostSettings {
     }
 }
 
+
 /// Holds the CTC model and the prepared vocabulary. Every method is safe to call from any
 /// thread, and every failure leaves the transcript as Parakeet produced it.
 final class ParakeetVocabularyBooster: @unchecked Sendable {
@@ -49,6 +50,7 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
 
     private struct Prepared {
         let terms: [String]
+        let activeCount: Int
         let context: CustomVocabularyContext
         let spotter: CtcKeywordSpotter
         let rescorer: VocabularyRescorer
@@ -59,6 +61,7 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
     private var models: Models?
     private var prepared: Prepared?
     private var requestedTerms: [String] = []
+    private var loading = false
 
     private func locked<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
@@ -68,40 +71,58 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
 
     var modelsLoaded: Bool { locked { models != nil } }
 
-    var activeTermCount: Int { locked { prepared?.terms.count ?? 0 } }
+    /// Terms the tokenizer could encode, i.e. the ones that can actually be corrected.
+    var activeTermCount: Int { locked { prepared?.activeCount ?? 0 } }
 
-    /// Download the CTC model if it is missing, then load it. Called only from explicit
-    /// Parakeet preparation, which already downloads the speech model itself.
-    func downloadAndLoad() async throws {
-        let directory = try await CtcModels.download()
-        try await load(from: directory)
+    /// Make the vocabulary model ready without holding up Parakeet: load it from disk when it is
+    /// there, otherwise download it (about 100 MB, once) and then load it. Owner decision
+    /// 2026-12-12: an installed Parakeet fetches it automatically in the background. Until it is
+    /// ready, and if anything fails, transcripts pass through uncorrected.
+    func prepareInBackground(directory: URL = CtcModels.defaultCacheDirectory()) {
+        Task.detached(priority: .utility) { [self] in
+            if await self.loadCached(from: directory) { return }
+            guard let downloaded = try? await CtcModels.download(to: directory) else { return }
+            _ = await self.loadCached(from: downloaded)
+        }
     }
 
-    /// Load the CTC model only when it is already on disk. Never touches the network.
+    /// Load the vocabulary model only from files already on disk. Never touches the network:
+    /// `CtcModels.loadDirect` does not fall back to a download (unlike `CtcModels.load`, which
+    /// deletes and re-downloads a folder it cannot load). A folder that fails to load is kept.
     @discardableResult
-    func loadCachedIfPresent() async -> Bool {
-        let directory = CtcModels.defaultCacheDirectory()
+    func loadCached(from directory: URL = CtcModels.defaultCacheDirectory()) async -> Bool {
         guard CtcModels.modelsExist(at: directory) else { return false }
+        let claimed = locked { () -> Bool in
+            if models != nil || loading { return false }
+            loading = true
+            return true
+        }
+        guard claimed else { return modelsLoaded }
+        defer { locked { loading = false } }
         do {
-            try await load(from: directory)
+            let ctc = try await CtcModels.loadDirect(from: directory)
+            let tokenizer = try await CtcTokenizer.load(from: directory)
+            let pending = locked {
+                models = Models(ctc: ctc, directory: directory, tokenizer: tokenizer)
+                return requestedTerms
+            }
+            try? await prepare(pending)
             return true
         } catch {
             return false
         }
     }
 
-    private func load(from directory: URL) async throws {
-        if modelsLoaded { return }
-        let ctc = try await CtcModels.load(from: directory)
-        let tokenizer = try await CtcTokenizer.load(from: directory)
-        let pending = locked {
-            models = Models(ctc: ctc, directory: directory, tokenizer: tokenizer)
-            return requestedTerms
+    /// Release the model and the prepared vocabulary (bridge cleanup).
+    func unload() {
+        locked {
+            models = nil
+            prepared = nil
         }
-        try await prepare(pending)
     }
 
     /// Remember the terms and, when the model is loaded, rebuild the rescorer if they changed.
+    /// A failed rebuild clears the old vocabulary, so removed terms are never corrected again.
     func setTerms(_ raw: [String]) async throws {
         let terms = ParakeetVocabularyBoostSettings.normalizedTerms(raw)
         let unchanged = locked {
@@ -109,7 +130,12 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
             return (prepared?.terms ?? []) == terms
         }
         if unchanged { return }
-        try await prepare(terms)
+        do {
+            try await prepare(terms)
+        } catch {
+            publish(nil, for: terms)
+            throw error
+        }
     }
 
     private func prepare(_ terms: [String]) async throws {
@@ -144,7 +170,17 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
             ctcModelDirectory: loaded.directory
         )
         let cbw = ContextBiasingConstants.rescorerConfig(forVocabSize: vocabularyTerms.count).cbw
-        publish(Prepared(terms: terms, context: context, spotter: spotter, rescorer: rescorer, cbw: cbw), for: terms)
+        publish(
+            Prepared(
+                terms: terms,
+                activeCount: vocabularyTerms.count,
+                context: context,
+                spotter: spotter,
+                rescorer: rescorer,
+                cbw: cbw
+            ),
+            for: terms
+        )
     }
 
     /// A newer request may have arrived while this one was building; keep only the latest.

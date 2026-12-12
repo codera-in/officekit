@@ -597,8 +597,8 @@ pub fn build_initial_prompt(terms: &[String], app_name: Option<&str>) -> Option<
 
 /// What one decode may use from the personal dictionary. Whisper reads `prompt` before it
 /// decodes; Parakeet takes no prompt, so its bridge corrects `terms` after decoding when
-/// `correct_terms` is set. Live previews leave it off: the correction runs a second model
-/// over the same audio, and preview text is replaced moments later.
+/// `correct_terms` is set. Only the live preview leaves it off: the correction runs a second
+/// model over the same audio, and preview text is replaced moments later.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DecodeHints {
     pub prompt: Option<String>,
@@ -625,35 +625,29 @@ pub fn decode_hints(terms: &[String], app_name: Option<&str>) -> DecodeHints {
     }
 }
 
-/// A glossary prompt can make Whisper answer near-silent audio by reading the glossary back.
-const ECHO_MIN_TERMS: usize = 3;
+/// The label `build_initial_prompt` puts before the terms, as `guard_words` spells it.
+const PROMPT_LABEL_WORD: &str = "glossary";
 
-/// Whether `text` is the vocabulary read back rather than speech: at least three terms in list
-/// order with next to nothing else. A sentence that uses a few dictionary words is speech.
-pub fn echoes_vocabulary(text: &str, terms: &[String]) -> bool {
+/// Whether `text` is the Whisper prompt read back rather than speech. On near-silent audio
+/// Whisper can answer with its prompt ("Slack. Glossary: kubectl, Postgres."). Only output that
+/// is the prompt, or an unbroken run of it that includes the "Glossary" label, counts: a list of
+/// dictionary words the user really says is kept (owner decision 2026-12-12).
+pub fn echoes_prompt(text: &str, prompt: &str) -> bool {
     let said = guard_words(text);
-    if said.is_empty() {
-        return false;
+    let prompt_words = guard_words(prompt);
+    !said.is_empty()
+        && said.iter().any(|word| word == PROMPT_LABEL_WORD)
+        && prompt_words
+            .windows(said.len())
+            .any(|window| window == said.as_slice())
+}
+
+/// Whisper's text for one decode, or empty when it only read its prompt back.
+pub fn accept_whisper_text(text: String, hints: &DecodeHints) -> String {
+    match hints.prompt.as_deref() {
+        Some(prompt) if echoes_prompt(&text, prompt) => String::new(),
+        _ => text,
     }
-    let (mut at, mut found, mut covered) = (0, 0, 0);
-    for term in terms.iter().map(|term| guard_words(term)) {
-        if at >= said.len() {
-            break;
-        }
-        if term.is_empty() {
-            continue;
-        }
-        if let Some(offset) = said[at..]
-            .windows(term.len())
-            .position(|window| window == term.as_slice())
-        {
-            at += offset + term.len();
-            found += 1;
-            covered += term.len();
-        }
-    }
-    // At least three quarters of the output's words are glossary words in glossary order.
-    found >= ECHO_MIN_TERMS && covered * 4 >= said.len() * 3
 }
 
 const LLM_MIN_LENGTH_RATIO: f64 = 0.4;
@@ -878,54 +872,88 @@ mod tests {
     }
 
     #[test]
-    fn a_glossary_read_back_in_order_is_an_echo() {
+    fn the_prompt_whisper_was_given_read_back_is_an_echo() {
         let words = terms(&["Kubernetes", "kubectl", "Postgres", "machan", "seri"]);
-        assert!(echoes_vocabulary(
-            "Kubernetes, kubectl, Postgres, machan, seri.",
-            &words
-        ));
-        // The tail of the list, as Whisper tends to repeat it.
-        assert!(echoes_vocabulary("Postgres, machan, seri", &words));
-        assert!(echoes_vocabulary(
+        for app in [None, Some("Slack"), Some("Visual Studio Code")] {
+            let hints = decode_hints(&words, app);
+            let prompt = hints.prompt.clone().unwrap();
+            assert!(echoes_prompt(&prompt, &prompt), "{prompt}");
+            assert_eq!(accept_whisper_text(prompt.clone(), &hints), "");
+            // Case and punctuation do not matter.
+            assert!(echoes_prompt(
+                &prompt.to_uppercase().replace(['.', ','], ""),
+                &prompt
+            ));
+        }
+        let short = decode_hints(&terms(&["kubectl", "Postgres", "machan"]), Some("Slack"));
+        let prompt = short.prompt.as_deref().unwrap();
+        // An unbroken run of the prompt that includes the label.
+        assert!(echoes_prompt(
             "Glossary: kubectl, Postgres, machan.",
-            &words
+            prompt
         ));
-        // Multi-word terms count as one term.
-        let phrases = terms(&["pull request", "code review", "stand up"]);
-        assert!(echoes_vocabulary(
-            "Pull request, code review, stand up.",
-            &phrases
-        ));
+        assert!(echoes_prompt("Slack. Glossary:", prompt));
+        assert!(echoes_prompt("Glossary kubectl", prompt));
     }
 
     #[test]
-    fn speech_that_uses_dictionary_words_is_not_an_echo() {
+    fn dictation_that_uses_dictionary_words_is_kept() {
         let words = terms(&["Kubernetes", "kubectl", "Postgres", "machan", "seri"]);
-        // Fewer than three terms.
-        assert!(!echoes_vocabulary("kubectl Postgres", &words));
-        // Three terms inside a real sentence.
-        assert!(!echoes_vocabulary(
-            "seri machan, I restarted the Kubernetes pod with kubectl and checked Postgres logs",
-            &words
+        let hints = decode_hints(&words, Some("Slack"));
+        let prompt = hints.prompt.as_deref().unwrap();
+        // A short list the user really says: no label, so it is speech (owner decision).
+        assert!(!echoes_prompt("Kubernetes, kubectl, Postgres.", prompt));
+        assert!(!echoes_prompt(
+            "Kubernetes kubectl Postgres machan seri",
+            prompt
         ));
-        // Terms present but out of list order.
-        assert!(!echoes_vocabulary("seri machan Postgres", &words));
+        // A sentence with dictionary words.
+        assert!(!echoes_prompt(
+            "seri machan, I restarted the Kubernetes pod with kubectl and checked Postgres logs",
+            prompt
+        ));
+        // The label word in real speech, or the prompt with anything added, is speech.
+        assert!(!echoes_prompt("Check the glossary for kubectl", prompt));
+        assert!(!echoes_prompt(
+            "Glossary: kubectl, Postgres, machan, seri. Thanks",
+            prompt
+        ));
+        // Label and terms out of the prompt's order.
+        assert!(!echoes_prompt("kubectl Glossary", prompt));
         // Nothing to compare.
-        assert!(!echoes_vocabulary("", &words));
-        assert!(!echoes_vocabulary("Kubernetes kubectl Postgres", &[]));
-        assert!(!echoes_vocabulary("...", &words));
+        assert!(!echoes_prompt("", prompt));
+        assert!(!echoes_prompt("...", prompt));
+        assert!(!echoes_prompt("Glossary", ""));
+        let text = "kubectl get pods".to_string();
+        assert_eq!(accept_whisper_text(text.clone(), &hints), text);
+        // Without a prompt nothing is treated as an echo.
+        let none = DecodeHints::default();
+        assert_eq!(
+            accept_whisper_text("Glossary: kubectl.".into(), &none),
+            "Glossary: kubectl."
+        );
     }
 
     #[test]
-    fn echo_needs_three_quarters_of_the_output_to_be_glossary_words() {
-        let words = terms(&["alpha", "bravo", "charlie"]);
-        // 3 glossary words of 4: exactly the threshold.
-        assert!(echoes_vocabulary("alpha bravo charlie thanks", &words));
-        // 3 of 5: below it.
-        assert!(!echoes_vocabulary(
-            "alpha bravo charlie thanks everyone",
-            &words
-        ));
+    fn only_the_live_preview_skips_the_parakeet_correction() {
+        // Every final, commit, file, meeting and Speech Coach decode corrects dictionary terms
+        // (owner decision 2026-12-12: Coach too); the preview text is replaced moments later.
+        let source = include_str!("lib.rs");
+        let calls: Vec<usize> = source
+            .match_indices(".for_preview()")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(calls.len(), 1, "for_preview() must be used exactly once");
+        let preview = source
+            .find("fn run_dictation_preview")
+            .expect("preview function");
+        let after = source[preview..]
+            .find("\nfn ")
+            .map_or(source.len(), |end| preview + end);
+        assert!(
+            (preview..after).contains(&calls[0]),
+            "for_preview() outside the preview"
+        );
     }
 
     #[test]

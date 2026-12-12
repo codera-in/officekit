@@ -126,9 +126,9 @@ class FluidAudioBridgeInternal {
                 // fail with `notInitialized`.
                 self.asrDecoderState = try TdtDecoderState()
                 self.asrManager = manager
-                // Part of the same explicit model setup. Optional: if this download fails,
-                // Parakeet still works and the dictionary is applied by text cleanup only.
-                try? await self.vocabularyBooster.downloadAndLoad()
+                // Optional and in the background: Parakeet is ready now; dictionary correction
+                // starts once the vocabulary model is on disk and loaded.
+                self.vocabularyBooster.prepareInBackground()
             } catch {
                 initError = error
             }
@@ -154,8 +154,9 @@ class FluidAudioBridgeInternal {
                 self.asrModels = models
                 self.asrDecoderState = decoderState
                 self.asrManager = manager
-                // Cached load never downloads; use the vocabulary model only if it is on disk.
-                await self.vocabularyBooster.loadCachedIfPresent()
+                // Parakeet itself loads offline. The vocabulary model loads from disk, or is
+                // fetched once in the background when missing (owner decision 2026-12-12).
+                self.vocabularyBooster.prepareInBackground()
             } catch {
                 initError = error
             }
@@ -1153,6 +1154,7 @@ class FluidAudioBridgeInternal {
         kokoroManager = nil
         qwen3AsrManagerStorage = nil
         qwen3StreamingManagerStorage = nil
+        vocabularyBooster.unload()
     }
 }
 

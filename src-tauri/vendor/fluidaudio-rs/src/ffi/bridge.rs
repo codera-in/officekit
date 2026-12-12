@@ -49,17 +49,6 @@ extern "C" {
     ) -> i32;
     fn fluidaudio_is_asr_available(bridge: *mut std::ffi::c_void) -> i32;
     fn fluidaudio_set_asr_vocabulary(bridge: *mut std::ffi::c_void, terms: *const i8) -> i32;
-    fn fluidaudio_transcribe_samples(
-        bridge: *mut std::ffi::c_void,
-        samples: *const f32,
-        sample_count: u32,
-        out_text: *mut *mut i8,
-        out_confidence: *mut f32,
-        out_duration: *mut f64,
-        out_processing_time: *mut f64,
-        out_rtfx: *mut f32,
-    ) -> i32;
-
     fn fluidaudio_transcribe_samples_with_options(
         bridge: *mut std::ffi::c_void,
         samples: *const f32,

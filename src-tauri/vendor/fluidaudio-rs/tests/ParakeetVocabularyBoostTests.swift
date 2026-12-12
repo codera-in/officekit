@@ -7,14 +7,19 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
     func testTermsAreTrimmedDedupedAndBounded() {
         let terms = ParakeetVocabularyBoostSettings.normalizedTerms([
             "  kubectl ", "Kubectl", "pull\t request", "PR", "", "   ",
-            String(repeating: "x", count: 65), "machan",
+            String(repeating: "x", count: 65), "machan", "SQL",
         ])
-        XCTAssertEqual(terms, ["kubectl", "pull request", "machan"])
+        XCTAssertEqual(terms, ["kubectl", "pull request", "machan", "SQL"])
 
         let many = (0..<300).map { "term\($0)" }
         XCTAssertEqual(ParakeetVocabularyBoostSettings.normalizedTerms(many).count, 256)
         XCTAssertEqual(
             ParakeetVocabularyBoostSettings.normalizedTerms([String(repeating: "y", count: 64)]).count, 1)
+    }
+
+    func testSimilarityThresholdIsTheMeasuredValueNotTheLibraryDefault() {
+        // 0.55 (FluidAudio's default) made dozens of false replacements in MacParakeet's tests.
+        XCTAssertEqual(ParakeetVocabularyBoostSettings.minSimilarity, 0.65)
     }
 
     func testOnlyShortNonEmptyAudioIsCorrected() {
@@ -31,10 +36,45 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
         XCTAssertEqual(booster.activeTermCount, 0)
         let text = await booster.apply(
             transcript: "cube cuttle get pods",
-            tokenTimings: [],
+            tokenTimings: nil,
             samples: [Float](repeating: 0, count: 16_000)
         )
         XCTAssertEqual(text, "cube cuttle get pods")
+    }
+
+    func testCachedLoadIsOfflineAndKeepsAFolderItCannotLoad() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ctc-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let booster = ParakeetVocabularyBooster()
+
+        let missing = await booster.loadCached(from: root.appendingPathComponent("missing"))
+        XCTAssertFalse(missing)
+
+        // Every file the model check looks for exists, but none is a real model.
+        let broken = root.appendingPathComponent("broken", isDirectory: true)
+        for name in ModelNames.CTC.requiredModels {
+            try FileManager.default.createDirectory(
+                at: broken.appendingPathComponent(name, isDirectory: true),
+                withIntermediateDirectories: true)
+        }
+        try Data("{}".utf8).write(to: broken.appendingPathComponent(ModelNames.CTC.vocabularyPath))
+        XCTAssertTrue(CtcModels.modelsExist(at: broken))
+
+        let loaded = await booster.loadCached(from: broken)
+        XCTAssertFalse(loaded)
+        XCTAssertFalse(booster.modelsLoaded)
+        // `CtcModels.load` would delete this folder and download again; the offline path keeps it.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: broken.path))
+        XCTAssertTrue(CtcModels.modelsExist(at: broken))
+    }
+
+    func testUnloadLeavesTranscriptsUncorrected() async throws {
+        let booster = ParakeetVocabularyBooster()
+        try await booster.setTerms(["kubectl"])
+        booster.unload()
+        XCTAssertFalse(booster.modelsLoaded)
+        XCTAssertEqual(booster.activeTermCount, 0)
     }
 
     func testEntryPointRejectsBadInputAndReportsNoActiveTermsWithoutTheModel() {

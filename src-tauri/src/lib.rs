@@ -2961,13 +2961,8 @@ fn transcribe_samples_buffer(
                     .collect::<String>()
                     .trim()
                     .to_string();
-                // With a glossary prompt, near-silent audio can come back as the glossary itself.
-                if hints.prompt.is_some()
-                    && dictation_quality::echoes_vocabulary(&text, &hints.terms)
-                {
-                    return Ok(String::new());
-                }
-                Ok(text)
+                // With a glossary prompt, near-silent audio can come back as the prompt itself.
+                Ok(dictation_quality::accept_whisper_text(text, hints))
             }
             DictationEngine::Fluid(_) => Err("The selected speech engine is unavailable".into()),
         },
@@ -3430,8 +3425,7 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
         let model = current.model;
         let capture_mode_epoch = current.capture_mode_epoch;
         let spoken_language = current.spoken_language.clone();
-        // Speech Coach measures pace and fillers; dictionary spelling does not change that.
-        let hints = dictation_quality::decode_hints(&current.vocabulary_terms, None).for_preview();
+        let hints = dictation_quality::decode_hints(&current.vocabulary_terms, None);
         let Some(engine) = current.engine.clone() else {
             continue;
         };
@@ -5649,17 +5643,20 @@ fn dictation_model_delete(
     } else {
         home.join("Library/Application Support/FluidAudio/Models")
     };
-    if !path_is_safe_model_child(&cache_root, &model_path) {
-        return Err("The local model path is not safe to remove".into());
-    }
-    match std::fs::symlink_metadata(&model_path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err("The local model folder is not safe to remove".into());
-        }
-        Ok(_) => std::fs::remove_dir_all(&model_path)
-            .map_err(|_| "Could not remove this local model".to_string())?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err("Could not verify the local model folder".into()),
+    remove_model_folder(&cache_root, &model_path)?;
+    let other_parakeet = match model {
+        DictationModel::ParakeetV2 => Some(DictationModel::ParakeetV3),
+        DictationModel::ParakeetV3 => Some(DictationModel::ParakeetV2),
+        _ => None,
+    };
+    let other_parakeet_installed = other_parakeet
+        .is_some_and(|other| model_files_present_for(&model_cache_directory(&home, other), other));
+    if dictation::removes_parakeet_vocabulary(model, other_parakeet_installed) {
+        // Best effort: Parakeet is already gone, and a leftover folder is only disk space.
+        let _ = remove_model_folder(
+            &cache_root,
+            &dictation::parakeet_vocabulary_directory(&home),
+        );
     }
     if current.model == model {
         current.engine = None;
@@ -5668,6 +5665,25 @@ fn dictation_model_delete(
     }
     drop(current);
     dictation_model_inventory()
+}
+
+#[cfg(target_os = "macos")]
+fn remove_model_folder(
+    cache_root: &std::path::Path,
+    model_path: &std::path::Path,
+) -> Result<(), String> {
+    if !path_is_safe_model_child(cache_root, model_path) {
+        return Err("The local model path is not safe to remove".into());
+    }
+    match std::fs::symlink_metadata(model_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Err("The local model folder is not safe to remove".into())
+        }
+        Ok(_) => std::fs::remove_dir_all(model_path)
+            .map_err(|_| "Could not remove this local model".to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("Could not verify the local model folder".into()),
+    }
 }
 
 #[cfg(target_os = "macos")]

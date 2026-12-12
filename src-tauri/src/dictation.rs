@@ -915,6 +915,28 @@ pub fn model_cache_directory(home: &Path, model: DictationModel) -> PathBuf {
     model.cache_directory(home)
 }
 
+/// FluidAudio's folder for the small model that corrects dictionary words in Parakeet
+/// transcripts (CTC 110M, about 100 MB). Both Parakeet versions share it.
+const PARAKEET_VOCABULARY_SLUG: &str = "parakeet-ctc-110m-coreml";
+
+pub fn parakeet_vocabulary_directory(home: &Path) -> PathBuf {
+    DictationModel::ParakeetV3
+        .cache_directory(home)
+        .with_file_name(PARAKEET_VOCABULARY_SLUG)
+}
+
+/// Removing a Parakeet model also removes the shared vocabulary model, unless the other
+/// Parakeet version is still installed and needs it.
+pub fn removes_parakeet_vocabulary(
+    deleted: DictationModel,
+    other_parakeet_installed: bool,
+) -> bool {
+    matches!(
+        deleted,
+        DictationModel::ParakeetV2 | DictationModel::ParakeetV3
+    ) && !other_parakeet_installed
+}
+
 pub fn request_prepare(state: ModelState) -> PrepareDecision {
     match state {
         ModelState::Unsupported => PrepareDecision::Unsupported,
@@ -997,6 +1019,41 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn the_vocabulary_model_lives_beside_parakeet_and_goes_with_the_last_one() {
+        use super::{parakeet_vocabulary_directory, removes_parakeet_vocabulary, DictationModel};
+        let home = PathBuf::from("/Users/someone");
+        let folder = parakeet_vocabulary_directory(&home);
+        assert_eq!(
+            folder,
+            home.join("Library/Application Support/FluidAudio/Models/parakeet-ctc-110m-coreml")
+        );
+        assert_eq!(
+            folder.parent(),
+            DictationModel::ParakeetV2.cache_directory(&home).parent()
+        );
+        assert!(removes_parakeet_vocabulary(
+            DictationModel::ParakeetV3,
+            false
+        ));
+        assert!(removes_parakeet_vocabulary(
+            DictationModel::ParakeetV2,
+            false
+        ));
+        assert!(!removes_parakeet_vocabulary(
+            DictationModel::ParakeetV3,
+            true
+        ));
+        assert!(!removes_parakeet_vocabulary(
+            DictationModel::Qwen3Asr,
+            false
+        ));
+        assert!(!removes_parakeet_vocabulary(
+            DictationModel::WhisperSmall,
+            false
+        ));
+    }
 
     use super::{
         accessibility_permission_from_code, capture_start_allowed, capture_start_error_from_code,

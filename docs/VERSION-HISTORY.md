@@ -1,7 +1,7 @@
 # Version history
 
 | 2026-12-12 | docs/hld/dictation-quality.md | 1.2.0 → 1.3.0 | R3b: Parakeet vocabulary correction through FluidAudio's CTC keyword spotter and rescorer (min similarity 0.65); Whisper glossary-echo guard. |
-| 2026-12-12 | docs/lld/dictation-quality.md | 1.1.0 → 1.2.0 | `DecodeHints`, `echoes_vocabulary`, `ParakeetVocabularyBoost.swift`, `fluidaudio_set_asr_vocabulary`. |
+| 2026-12-12 | docs/lld/dictation-quality.md | 1.1.0 → 1.2.0 | `DecodeHints`, `echoes_prompt`, `ParakeetVocabularyBoost.swift` (background CTC load), `fluidaudio_set_asr_vocabulary`, CTC folder cleanup, CI Swift step. |
 | 2026-12-12 | docs/TESTING.md | 1.12.439 → 1.12.440 | Dictation vocabulary test map and the manual Parakeet correction check. |
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.48 → 1.9.49 | Activity strip Cancel (approved mock `activity-strip-cancel`): Cancel for stoppable tasks, Open Activity as an inline text link, "Stopping…" held until the task ends. |
 
