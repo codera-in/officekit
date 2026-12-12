@@ -1,6 +1,6 @@
 # Screenshot editor: click-to-place stamps and gradient frames (LLD)
 
-Version: 1.0.0 · 2026-12-12 · Build plan for `docs/hld/screenshot-frames-stamps.md`, acceptance SF-1 … SF-9.
+Version: 1.1.0 · 2026-12-12 · Adds Auto crop (SF-10 … SF-12). Earlier: 1.0.0 · Build plan for `docs/hld/screenshot-frames-stamps.md`, acceptance SF-1 … SF-9.
 
 ## File map
 
@@ -12,7 +12,11 @@ Version: 1.0.0 · 2026-12-12 · Build plan for `docs/hld/screenshot-frames-stamp
 | `assets/officekit-screenshot-frame.js` (new) | Presets, remembered settings, `frameOperation`, swatch strip, backdrop preview, framed size readout, `open` / `reset` / `choose`. | SF-5 … SF-8 |
 | `index.html` | Rail button, stamp picker names, `screenshot-strip-stampsize`, `screenshot-strip-frame`, shortcut sheet, `frame: null` state, open-on-tool, validator (frame last, stamp points and size), API client type list, export appends the frame (Copy uses the same list), clear resets it, script tag. | SF-4 … SF-7 |
 | `assets/officekit-workspace.js` | `officekitRenderScreenshotExact` re-renders the frame readout and preview. | SF-6 |
-| `scripts/build-ui-assets.mjs` | Ships the new script. | — |
+| `assets/officekit-screenshot-autocrop.js` (new) | `AUTO_CROP_*` limits; `contentBox`, `toImageBox`, `autoCrop`; the Auto chip and ⇧C (capture phase). | SF-10, SF-11 |
+| `assets/officekit-screenshot.js` (Auto crop) | `setPendingCrop` (`officekitSetScreenshotPendingCrop`), `cropAuto` pressed state cleared on drag, refit, cancel, clear and apply (restored if apply fails), `currentImage` (`officekitScreenshotCurrentImage`). | SF-10, SF-12 |
+| `assets/officekit-screenshot-remove-bg.js` | `currentImage` calls the editor's helper; no `lastExport`. | SF-12 |
+| `index.html` (Auto crop) | The Auto chip before Ratio, the ⇧C sheet row, the script tag. | SF-10 |
+| `scripts/build-ui-assets.mjs` | Ships the new scripts. | — |
 
 ## Interfaces
 
@@ -28,6 +32,8 @@ Version: 1.0.0 · 2026-12-12 · Build plan for `docs/hld/screenshot-frames-stamp
 | `tests/test_screenshot_frames_stamps_unittest.py` | Badge size and centre, default size unchanged, every stamp kind, invalid stamps; frame padding, defaults, gradient stops, presets, corners, shadow, transparency, crop + rotate, JPEG/WebP, invalid frames, pixel, side and work limits; HTTP accept/refuse/message. |
 | `tests/test_screenshot_editor_unittest.py` | Updated: one point is valid, zero or three are not. |
 | `tests/screenshot-objects.test.mjs` | Click places and keeps the tool; checklist; click over a mark; 6 px wander; drag callout with size; presets; `stampOperation` clamps; Size buttons for new and selected stamps; hit, move, resize; Enter; strip, title and hint; Frame gesture-free and F; backdrop re-placed with layers. |
+| `tests/screenshot-autocrop.test.mjs` | Shadow, soft shadow, noisy margin, stray pixel and hairline, corner margin, title bar and panel not trimmed, null cases, bad input, widening; the flow (current image, Crop tool, message, no border, 4096 scan, stale, busy, errors, Remove background), chip and ⇧C; markup, script, Remove background wiring. |
+| `tests/screenshot-objects.test.mjs` (Auto crop) | Pending crop clamp, Ratio Free, chip pressed and released, failed apply, bad rectangles; current image never the last saved file. |
 | `tests/screenshot-frame.test.mjs` | Swatches and engine colours match; choose / None; padding, corners, shadow; out-of-date save; no image; remembered and None remembered; bad or blocked storage; reset; preview geometry; readout; export appends the frame (Copy too); validator; API client; markup; dock still Copy and Save; script shipped and wired. |
 
 ## Checkpoints

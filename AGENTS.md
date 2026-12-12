@@ -53,3 +53,4 @@ Exception: the PDF editor and the Screenshot editor are full editors and may sho
 - The PII file-preparation flow defaults to partial Mask, retaining only limited hints; explicit Redact fully replaces selected values.
 - Screenshot Editor supports Text, translucent Highlight, Circle, and Rectangle annotations alongside crop, blur, and opaque mask tools.
 - Screenshot Editor stamps place on a click (a drag still draws a callout), and the Frame tool adds a gradient backdrop that Copy and Save include. Owner approval, 2026-12-12; details in DESIGN_SYSTEM.md → Screenshot and annotation workspace.
+- Screenshot Editor Crop has Auto (⇧C): it proposes the content box (clear or plain-colour edges) as the pending crop, which the user applies or adjusts. Owner approval, 2026-12-12.

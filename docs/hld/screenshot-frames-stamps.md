@@ -1,6 +1,6 @@
 # Screenshot editor: click-to-place stamps and gradient frames (HLD)
 
-Version: 1.0.0 · 2026-12-12 · Approved mock `screenshot-frames-stamps` (removed after approval); acceptance SF-1 … SF-9 in `docs/PRD.md` → Screenshot frames and click-to-place stamps acceptance; decision record in `docs/ARCHITECTURE.md` (2026-12-12).
+Version: 1.1.0 · 2026-12-12 · Adds Auto crop (approved mock `screenshot-auto-crop`, SF-10 … SF-12) and the shared current-image helper. Earlier: 1.0.0 · Approved mock `screenshot-frames-stamps` (removed after approval); acceptance SF-1 … SF-9 in `docs/PRD.md` → Screenshot frames and click-to-place stamps acceptance; decision record in `docs/ARCHITECTURE.md` (2026-12-12).
 
 ## 1. Problem and scope
 
@@ -38,9 +38,19 @@ No data model or storage change, and no tenancy surface (local, single-user desk
 
 **Engine frame.** After every other operation: padding = round(share × longer side); a 135° gradient from two resized ramps blended by `height / (width + height)` and mapped through a 256-entry colour table (any number of stops); a shadow blurred at ≤ 1024 px and scaled up; a round-corner mask with only the corner tile supersampled; the image pasted with that mask (times its own alpha). The result is opaque RGB, so every format carries it the same way.
 
+## 4a. Auto crop
+
+Owner, 2026-12-12: "also can u auto detect borders if possible" → "Auto crop as a Crop option", same PR; mock `screenshot-auto-crop` approved ("Approved, build it").
+
+- **Where it runs.** In the page (`assets/officekit-screenshot-autocrop.js`), not the engine: no new route, no agent tool to add, and the result is only a proposal the user adjusts. The scan reads `officekitScreenshotCurrentImage()` (the original, or a fresh PNG render of the edits) through `createImageBitmap` and a canvas, at most 4096 px on the longer side; a scaled box is widened outwards to whole image pixels.
+- **Rule.** `contentBox(rgba, width, height)` classifies each side's outer line as clear (alpha < 230 on 99.5 % of it), plain colour (the dominant colour, ±12 per channel, on 99.5 %), or content. Clear sides are accepted; a colour side only when a neighbouring side's outer line is the same colour. Rows are trimmed first across the full width, then columns between the trimmed rows. Under 8 px left, or nothing trimmed, is null.
+- **Flow.** Auto (chip or ⇧C, capture phase so C still selects Crop) → leaves Remove background → switches to Crop → scans → `officekitSetScreenshotPendingCrop(box, true)` (clamps, Ratio Free, presses the chip) → the existing Apply crop / Enter / Esc path. A token, the original and the operations are checked after the await, so a stale scan is dropped; one runs at a time.
+- **Current image fix.** Remove background used `lastExport` as the current image; the frames change made Save write the framed file there. Both now use `officekitScreenshotCurrentImage()`, and `lastExport` is only read to send the saved file on (Media Toolkit).
+
 ## 5. Pitfalls check
 
 - **P-002 (native behaviour tested only through helpers):** not native, but the same lesson applies: the tests drive the real pointer handlers, strip buttons and export function, not only `stampOperation` and `frameOperation`.
+- **P-004 (a saved file read back as the working image, new):** the Remove background fix above; recorded with its regression tests.
 - **P-003 (layout at one size):** the strip gained controls; at 1100 px the Frame strip's swatches collapse through the existing `fitStrip` order, and the backdrop is sized from the canvas at any zoom.
 
 ## 6. Risks

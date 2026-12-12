@@ -1,5 +1,11 @@
 # Version history
 
+| 2026-12-12 | DESIGN_SYSTEM.md | 1.9.50 → 1.9.51 | Screenshot Editor Auto crop: chip first in the Crop strip and ⇧C propose the content box as the pending crop (approved mock `screenshot-auto-crop`). |
+| 2026-12-12 | docs/PRD.md | 1.0.56 → 1.0.57 | Screenshot Auto crop acceptance SF-10 … SF-12. |
+| 2026-12-12 | docs/ARCHITECTURE.md | 1.2.12 → 1.2.13 | Decision record for Auto crop (in-page detection on a fresh render, proposal only). |
+| 2026-12-12 | docs/TESTING.md | 1.12.440 → 1.12.441 | Screenshot Auto crop test map. |
+| 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.0.0 → 1.1.0 | Auto crop design and the shared current-image fix for Remove background. |
+| 2026-12-12 | docs/lld/screenshot-frames-stamps.md | 1.0.0 → 1.1.0 | Auto crop files and tests. |
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.49 → 1.9.50 | Screenshot Editor stamps place on a click (drag still makes a callout) with Size S/M/L; Frame tool with nine backdrops, padding, corners and shadow (approved mock `screenshot-frames-stamps`). |
 | 2026-12-12 | API-CONTRACT.md | 1.118.0 → 1.119.0 | `stamp` takes one or two points and an optional `size`; new final `frame` operation with its own 422 message past 40 million pixels. |
 | 2026-12-12 | docs/ARCHITECTURE.md | 1.2.11 → 1.2.12 | Decision record for screenshot frames (final engine operation, CSS preview). |
