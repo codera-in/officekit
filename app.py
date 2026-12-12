@@ -943,7 +943,10 @@ async def edit_screenshot_endpoint(
     operations: str = Form(..., max_length=32_768),
     format: Literal["png", "jpeg", "webp"] = Form(default="png"),
 ):
-    """Annotate, crop, rotate, blur, pixelate and opaquely mask a selected image locally."""
+    """Annotate, stamp, crop, rotate, blur, pixelate, opaquely mask and frame a selected image locally.
+
+    A `frame` operation, when present, must be the last one.
+    """
     try:
         payload = ScreenshotEditorEngine.parse_operations_json(operations)
         request = ScreenshotEditRequest.model_validate({"operations": payload})

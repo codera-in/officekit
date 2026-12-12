@@ -2121,7 +2121,7 @@
                 <button type="button" id="screenshot-tool-mask" data-screenshot-tool="mask" aria-label="Mask" aria-pressed="false" data-tip="Mask · M" class="screenshot-tool"><i class="fa-solid fa-shield-halved text-sm" aria-hidden="true"></i></button>
                 <button type="button" id="screenshot-tool-pixelate" data-screenshot-tool="pixelate" aria-label="Pixelate" aria-pressed="false" data-tip="Pixelate · X" class="screenshot-tool"><i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i></button>
                               <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" data-tip="Remove background · ⇧R" class="screenshot-tool" disabled><i class="fa-solid fa-wand-magic-sparkles text-sm" aria-hidden="true"></i></button>
-                <button type="button" id="screenshot-tool-frame" data-screenshot-tool="frame" aria-label="Frame" aria-pressed="false" data-tip="Frame · F" class="screenshot-tool"><i class="fa-regular fa-square-full text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-frame" data-screenshot-tool="frame" aria-label="Frame" aria-pressed="false" data-tip="Frame · F" class="screenshot-tool"><i class="fa-solid fa-image text-sm" aria-hidden="true"></i></button>
               </nav>
               <div class="flex min-w-0 flex-1 flex-col">
                 <div id="screenshot-options-bar" class="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden border-b border-[var(--ok-line)] px-3 text-xs text-[var(--ok-muted)]">
@@ -6929,6 +6929,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             state.zoom = 1;
             state.drawing = null;
             state.lastExport = null;
+            state.rendered = null;
             state.exportUrl = null;
             state.crop = null;
             state.frame = null;

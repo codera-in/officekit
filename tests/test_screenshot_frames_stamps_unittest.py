@@ -240,15 +240,25 @@ def test_a_frame_that_would_pass_the_pixel_limit_is_refused_with_its_own_message
     assert ScreenshotEditorEngine.validate_operations([frame(padding="S")], (5000, 5000))[0]["padding"] == "S"
 
 
-def test_a_frame_that_would_pass_the_side_limit_is_refused():
+def test_a_frame_that_would_pass_the_side_limit_is_refused(monkeypatch):
+    # The pixel and work limits are lifted, so only the side check can refuse it (QA-6).
+    monkeypatch.setattr(ScreenshotEditorEngine, "MAX_PIXELS", 10**12)
+    monkeypatch.setattr(ScreenshotEditorEngine, "MAX_OPERATION_PIXELS", 10**12)
     with pytest.raises(ScreenshotFrameSizeError):
         ScreenshotEditorEngine.validate_operations([frame(padding="S")], (39_000, 100))
+    # 39 000 + 2 × 2 340 = 43 680 is over 40 000; 35 000 + 2 × 2 100 = 39 200 is under it and accepted.
+    assert ScreenshotEditorEngine.validate_operations([frame(padding="S")], (35_000, 100))[0]["type"] == "frame"
 
 
-def test_a_frame_counts_toward_the_cumulative_work_limit():
+def test_a_frame_counts_toward_the_cumulative_work_limit_with_the_general_message():
     blur = {"type": "blur", "x": 0, "y": 0, "width": 5000, "height": 5000}
-    with pytest.raises(ScreenshotFrameSizeError):
-        ScreenshotEditorEngine.validate_operations([blur, blur, frame(padding="L")], (5000, 5000))
+    # The framed image (6600 × 6600, 43.6 MP) is over the frame limit, so use M: 6000 × 6000 = 36 MP fits.
+    with pytest.raises(ScreenshotEditError) as raised:
+        ScreenshotEditorEngine.validate_operations([blur, blur, frame(padding="M")], (5000, 5000))
+    # The framed image itself fits, so the 40-million-pixel message would be untrue (CR-2).
+    assert not isinstance(raised.value, ScreenshotFrameSizeError)
+    # Without the earlier work it is accepted.
+    assert ScreenshotEditorEngine.validate_operations([frame(padding="M")], (5000, 5000))[-1]["type"] == "frame"
 
 
 # ---- HTTP contract ----
@@ -299,3 +309,72 @@ def test_the_http_contract_names_the_frame_pixel_limit():
         response = post(client, [frame(padding="L")], size=(6000, 6000))
     assert response.status_code == 422
     assert "40 million pixels" in response.json()["detail"]
+
+
+def test_every_copy_of_the_frame_choices_matches_the_engine():
+    # The presets, paddings and corners are listed in the engine, the request model, the Frame strip and the
+    # client validator; a preset added in one place only must fail here (CR-5).
+    import re
+    import typing
+    from pathlib import Path
+
+    engine_presets = list(ScreenshotEditorEngine.FRAME_PRESETS)
+    fields = api.ScreenshotFrameRequest.model_fields
+    assert list(typing.get_args(fields["preset"].annotation)) == engine_presets
+    assert sorted(typing.get_args(fields["padding"].annotation)) == sorted(ScreenshotEditorEngine.FRAME_PADDING_SHARE)
+    assert sorted(typing.get_args(fields["corners"].annotation)) == sorted(ScreenshotEditorEngine.FRAME_CORNERS)
+
+    root = Path(__file__).resolve().parents[1]
+    strip = (root / "assets" / "officekit-screenshot-frame.js").read_text(encoding="utf-8")
+    assert re.findall(r"\[\s*'([a-z]+)',\s*'[A-Z][a-z]+',\s*'linear-gradient", strip) == engine_presets
+
+    page = (root / "index.html").read_text(encoding="utf-8")
+    rule = re.search(r"if \(!\[([^\]]+)\]\.includes\(operation\.preset\) \|\| !\[([^\]]+)\]\.includes\(operation\.padding \?\? 'M'\) \|\| !\[([^\]]+)\]\.includes\(operation\.corners", page)
+    assert rule, "the client validator's frame rule"
+    presets, paddings, corners = (re.findall(r"'?([A-Za-z0-9]+)'?", group) for group in rule.groups())
+    assert presets == engine_presets
+    assert sorted(paddings) == sorted(ScreenshotEditorEngine.FRAME_PADDING_SHARE)
+    assert sorted(int(value) for value in corners) == sorted(ScreenshotEditorEngine.FRAME_CORNERS)
+
+
+def test_the_request_model_holds_every_stamp_and_frame_bound_itself():
+    # The engine repeats these checks; the DTO must refuse them on its own at the API boundary (QA-5).
+    from pydantic import ValidationError
+
+    bad = [
+        stamp([[50, 40]], size=11),
+        stamp([[50, 40]], size=257),
+        stamp([[50, 40]], size=24.0),
+        stamp([[10, 10], [20, 20], [30, 30]]),
+        stamp([]),
+        {"type": "frame", "preset": "rainbow"},
+        {"type": "frame", "preset": "ocean", "padding": "XL"},
+        {"type": "frame", "preset": "ocean", "corners": 6},
+        {"type": "frame", "preset": "ocean", "shadow": "true"},
+        {"type": "frame", "preset": "ocean", "colour": "#FFFFFF"},
+    ]
+    for operation in bad:
+        with pytest.raises(ValidationError):
+            api.ScreenshotEditRequest.model_validate({"operations": [operation]})
+    for size in (12, 256):
+        assert api.ScreenshotEditRequest.model_validate({"operations": [stamp([[50, 40]], size=size)]}).operations[0].size == size
+
+
+def test_the_gradient_runs_at_135_degrees_on_a_wide_frame():
+    # On a non-square frame t = (x + y) / (width + height); a fixed half-and-half blend would put the midpoint
+    # colour elsewhere (QA-7). A 400 × 100 source with L padding frames to 528 × 228.
+    image, dimensions = render([{"type": "frame", "preset": "ocean", "padding": "L", "corners": 0, "shadow": False}], source=png((400, 100)))
+    assert dimensions == (528, 228)
+    stops = [(offset, tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))) for offset, value in ScreenshotEditorEngine.FRAME_PRESETS["ocean"]]
+
+    def colour_at(t):
+        for (start, low), (end, high) in zip(stops, stops[1:]):
+            if t <= end:
+                share = (t - start) / (end - start)
+                return tuple(low[c] + (high[c] - low[c]) * share for c in range(3))
+        return stops[-1][1]
+
+    # x + y = 378 = half of 528 + 228, in the top padding (y = 10).
+    pixel = image.convert("RGB").getpixel((368, 10))
+    expected = colour_at(0.5)
+    assert all(abs(pixel[c] - expected[c]) <= 4 for c in range(3)), (pixel, expected)

@@ -14,7 +14,7 @@ const CONTENT = [40, 90, 200, 255];
 
 // Loads the module with a small fake page. `pixelsFor(width, height)` paints the scanned canvas.
 function load({ editor = null, pixelsFor = null, bitmapSize = [40, 30], hidden = false } = {}) {
-  const calls = { pending: [], hints: [], status: [], tools: [], removeBgOff: 0, draws: [] };
+  const calls = { pending: [], hints: [], status: [], statusMs: [], tools: [], removeBgOff: 0, draws: [] };
   const listeners = new Map(), nodes = new Map();
   const node = id => {
     if (!nodes.has(id)) {
@@ -47,7 +47,7 @@ function load({ editor = null, pixelsFor = null, bitmapSize = [40, 30], hidden =
     officekitScreenshotCurrentImage: async () => ({ size: 10 }),
     officekitSetScreenshotPendingCrop: (rect, auto) => { calls.pending.push([rect, auto]); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }; },
     officekitShowScreenshotHint: (text, ms) => calls.hints.push([text, ms]),
-    officekitScreenshotStatus: text => calls.status.push(text),
+    officekitScreenshotStatus: (text, ms) => { calls.status.push(text); calls.statusMs.push(ms); },
     officekitScreenshotSetTool: tool => { calls.tools.push(tool); if (editor) editor.tool = tool; },
     officekitScreenshotRemoveBackground: { state: { active: false }, deactivate() { calls.removeBgOff += 1; this.state.active = false; } },
   };
@@ -125,6 +125,11 @@ test('a flat strip of content touching one edge (a title bar, a solid panel) is 
   // The same with the strip down the right edge.
   const panel = pixels(40, 30, (x, y) => (x >= 34 ? [30, 30, 30, 255] : busy(x, y)));
   assert.equal(context.officekitScreenshotContentBox(panel, 40, 30), null);
+  // A grey title bar on top and a black panel down the right meet at a corner, but in different colours: neither
+  // is a margin (QA-2).
+  // Wide enough that each outer line is plain on 99.5 % of it despite the shared corner pixel.
+  const twoColours = pixels(400, 300, (x, y) => (x === 399 ? [30, 30, 30, 255] : y < 4 ? [220, 220, 220, 255] : busy(x, y)));
+  assert.equal(context.officekitScreenshotContentBox(twoColours, 400, 300), null);
 });
 
 test('nothing to trim, a gradient edge, one plain colour or a sliver left all return null', () => {
@@ -179,8 +184,9 @@ test('Auto scans the image as it is now, switches to Crop and proposes the conte
   assert.deepEqual(page.calls.tools, ['crop']);
   assert.deepEqual(JSON.parse(JSON.stringify(page.calls.pending)), [[{ x: 5, y: 4, width: 30, height: 22 }, true]]);
   assert.deepEqual({ ...crop }, { x: 5, y: 4, width: 30, height: 22 });
-  assert.equal(page.calls.hints.at(-1)[0], 'Found the edges · trimmed 5 px of shadow · Enter applies');
-  assert.equal(page.calls.status.at(-1), 'Found the edges · trimmed 5 px of shadow · Enter applies');
+  assert.deepEqual(page.calls.status, ['Found the edges · trimmed 5 px of shadow · Enter applies']);
+  assert.deepEqual(page.calls.statusMs, [8000], 'one call, held 8 s in the dock (UX-2)');
+  assert.equal(page.calls.hints.length, 0, 'no second call that would restart it at 3 s');
   assert.deepEqual(page.calls.draws, [[0, 0, 40, 30]], 'scanned at full size');
 });
 
@@ -189,12 +195,13 @@ test('a plain border reads as such, and an image with no border says so and prop
   const plain = load({ editor, pixelsFor: (w, h) => pixels(w, h, (x, y) => (inside(x, y, { x: 2, y: 2, width: 36, height: 26 }) ? CONTENT : [255, 255, 255, 255])) });
   await plain.context.officekitAutoCropScreenshot();
   assert.deepEqual(plain.calls.tools, [], 'already on Crop');
-  assert.equal(plain.calls.hints.at(-1)[0], 'Found the edges · trimmed a plain border · Enter applies');
+  assert.equal(plain.calls.status.at(-1), 'Found the edges · trimmed a plain border · Enter applies');
 
   const full = load({ editor: editorWith(), pixelsFor: (w, h) => pixels(w, h, () => CONTENT) });
   assert.equal(await full.context.officekitAutoCropScreenshot(), null);
   assert.equal(full.calls.pending.length, 0);
-  assert.equal(full.calls.hints.at(-1)[0], 'No plain border found · the image already fills its edges');
+  assert.equal(full.calls.status.at(-1), 'No plain border found · the image already fills its edges');
+  assert.equal(full.calls.statusMs.at(-1), 8000);
 });
 
 test('a large image is scanned at 4096 px on its longer side and the box is widened back to image pixels', async () => {

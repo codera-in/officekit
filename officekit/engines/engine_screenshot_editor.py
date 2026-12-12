@@ -189,8 +189,10 @@ class ScreenshotEditorEngine:
                 ):
                     raise ScreenshotFrameSizeError()
                 processed_pixels += framed_width * framed_height
+                # Past the total work budget the frame is refused like any other edit; the framed-size message
+                # above would be untrue here, since the framed image itself fits.
                 if processed_pixels > cls.MAX_OPERATION_PIXELS:
-                    raise ScreenshotFrameSizeError()
+                    raise ScreenshotEditError()
                 validated.append(frame)
                 canvas_width, canvas_height = framed_width, framed_height
                 continue

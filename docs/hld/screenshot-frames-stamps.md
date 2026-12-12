@@ -1,6 +1,6 @@
 # Screenshot editor: click-to-place stamps and gradient frames (HLD)
 
-Version: 1.1.0 · 2026-12-12 · Adds Auto crop (approved mock `screenshot-auto-crop`, SF-10 … SF-12) and the shared current-image helper. Earlier: 1.0.0 · Approved mock `screenshot-frames-stamps` (removed after approval); acceptance SF-1 … SF-9 in `docs/PRD.md` → Screenshot frames and click-to-place stamps acceptance; decision record in `docs/ARCHITECTURE.md` (2026-12-12).
+Version: 1.1.1 · 2026-12-12 · Review round 1: placed stamps move and resize from their centre and size; the frame preview clears the canvas panel; the work-limit message; follow-up noted for the preview room. Earlier: 1.1.0 · Adds Auto crop (approved mock `screenshot-auto-crop`, SF-10 … SF-12) and the shared current-image helper. Earlier: 1.0.0 · Approved mock `screenshot-frames-stamps` (removed after approval); acceptance SF-1 … SF-9 in `docs/PRD.md` → Screenshot frames and click-to-place stamps acceptance; decision record in `docs/ARCHITECTURE.md` (2026-12-12).
 
 ## 1. Problem and scope
 
@@ -56,4 +56,5 @@ Owner, 2026-12-12: "also can u auto detect borders if possible" → "Auto crop a
 ## 6. Risks
 
 - The CSS preview is close to, not identical with, the saved frame (shadow softness). The saved image is the engine's.
+- The preview reserves room around the canvas from the stage size, so with a frame on the working canvas is smaller than the framed image needs (UX-4, follow-up: fit the canvas to the framed size).
 - A very large capture with L padding can pass 40 million pixels; the named 422 tells the user to choose a smaller padding or crop.

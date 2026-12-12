@@ -88,7 +88,7 @@
     if (!frame) {
       const node = byId('screenshot-frame-backdrop');
       if (node) node.hidden = true;
-      Object.assign(canvas.style, { borderRadius: '', boxShadow: '' });
+      Object.assign(canvas.style, { borderRadius: '', boxShadow: '', backgroundColor: '', borderColor: '' });
       Object.assign(stage.style, { padding: '', isolation: '' });
       return;
     }
@@ -110,7 +110,10 @@
       background: GRADIENTS[frame.preset], borderRadius: '4px',
     });
     node.hidden = false;
+    // The canvas's own white panel and outline would show through a transparent capture's clear edges, which the
+    // saved file fills with the gradient, so they step aside while a frame shows.
     Object.assign(canvas.style, {
+      backgroundColor: 'transparent', borderColor: 'transparent',
       borderRadius: `${cornerRadius(frame.corners, editor.width || box.width, editor.height || box.height) * scale}px`,
       boxShadow: frame.shadow ? `0 ${Math.round(pad * 0.12)}px ${Math.round(pad * 0.6)}px rgb(0 0 0 / 35%)` : 'none',
     });
@@ -171,7 +174,7 @@
     const download = byId('screenshot-download-link');
     if (download) { download.removeAttribute('href'); download.hidden = true; }
     render();
-    root.officekitShowScreenshotHint?.(editor.frame ? `${PRESETS.find(([id]) => id === editor.frame.preset)[1]} frame · Copy and Save include it` : 'No frame');
+    root.officekitShowScreenshotHint?.(editor.frame ? `${PRESETS.find(([id]) => id === editor.frame.preset)[1]} frame` : 'No frame');
   }
 
   // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off).

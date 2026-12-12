@@ -96,7 +96,7 @@ test('choosing a swatch sets the frame operation that Copy and Save append; None
   assert.deepEqual(plain(e.context.officekitScreenshotFrameOperation()), { type: 'frame', preset: 'ocean', padding: 'M', corners: 12, shadow: true });
   assert.equal(e.swatch('ocean').getAttribute('aria-checked'), 'true');
   assert.equal(e.swatch('none').getAttribute('aria-checked'), 'false');
-  assert.equal(e.hints.at(-1), 'Ocean frame · Copy and Save include it');
+  assert.equal(e.hints.at(-1), 'Ocean frame');
   e.swatch('none').fire('click');
   assert.equal(e.context.officekitScreenshotFrameOperation(), null);
   assert.equal(e.state.frame, null);
@@ -150,9 +150,12 @@ test('the last choice is remembered and opening the Frame tool on the next image
 
 test('a remembered None leaves the next image without a frame when the tool opens', () => {
   const e = frameEditor({ storage: { 'officekit.screenshot.frame': JSON.stringify({ preset: 'none', padding: 'L', corners: 0, shadow: false }) } });
+  const saved = e.state.lastExport;
   e.context.officekitOpenScreenshotFrame();
   assert.equal(e.context.officekitScreenshotFrameOperation(), null);
   assert.equal(e.buttons.find(button => button.dataset.framePadding === 'L').getAttribute('aria-pressed'), 'true', 'its other settings still show');
+  assert.equal(e.state.lastExport, saved, 'opening the tool does not make the saved file out of date (QA-10)');
+  assert.deepEqual(e.hints, [], 'and says nothing');
 });
 
 test('opening the tool keeps a frame the image already has', () => {
@@ -198,6 +201,9 @@ test('the preview puts the gradient behind the canvas, padded by the share of it
   // 12-point corners on a 1000 px image, shown at 0.2 scale.
   assert.equal(e.node('screenshot-canvas').style.borderRadius, '2.4000000000000004px');
   assert.match(e.node('screenshot-canvas').style.boxShadow, /rgb\(0 0 0 \/ 35%\)/);
+  // The canvas's white panel and outline step aside, so clear edges show the backdrop as the saved file does (UX-1).
+  assert.equal(e.node('screenshot-canvas').style.backgroundColor, 'transparent');
+  assert.equal(e.node('screenshot-canvas').style.borderColor, 'transparent');
 });
 
 test('the preview follows shadow off and None', () => {
@@ -209,6 +215,8 @@ test('the preview follows shadow off and None', () => {
   e.swatch('none').fire('click');
   assert.equal(e.node('screenshot-frame-backdrop').hidden, true);
   assert.equal(e.node('screenshot-canvas').style.borderRadius, '');
+  assert.equal(e.node('screenshot-canvas').style.backgroundColor, '', 'its own panel comes back');
+  assert.equal(e.node('screenshot-canvas').style.borderColor, '');
   assert.equal(e.node('screenshot-canvas-stage').style.padding, '', 'the stage gets its own padding back');
 });
 
@@ -319,4 +327,11 @@ test('the exact render keeps its unframed PNG with the edits it was made from, a
   const body = source.slice(source.indexOf('async function officekitRenderScreenshotExact()'), source.indexOf('officekitRenderScreenshotFrame();', source.indexOf('async function officekitRenderScreenshotExact()')));
   assert.match(body, /const source=state\.operations;const operations=JSON\.parse\(JSON\.stringify\(source\)\);/);
   assert.match(body, /state\.rendered=output\?\{operations:source,original,blob:output\.blob\}:null;/);
+});
+
+test('Clear drops the cached preview render along with the last export (CR-3)', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const start = html.indexOf('state.fallbackUrl = null;');
+  const clear = html.slice(start, html.indexOf("document.getElementById('screenshot-canvas').hidden = true;", start));
+  assert.match(clear, /state\.lastExport = null;\n\s+state\.rendered = null;/);
 });

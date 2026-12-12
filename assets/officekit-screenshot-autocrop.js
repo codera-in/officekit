@@ -144,7 +144,8 @@
     }
   }
 
-  function say(text) { root.officekitShowScreenshotHint?.(text, HINT_MS); root.officekitScreenshotStatus?.(text); }
+  // One call: the status line is the dock hint once an image is open, and a second call would restart it at 3 s.
+  function say(text) { root.officekitScreenshotStatus?.(text, HINT_MS); }
 
   // Finds the content box of the image as it is now and makes it the pending crop. Returns the crop, or null.
   async function autoCrop() {

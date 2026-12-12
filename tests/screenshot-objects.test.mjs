@@ -951,7 +951,7 @@ test('the Size buttons resize a selected stamp around its centre, as one undo st
   const resized = plain(e.state.operations[0]);
   assert.equal(resized.size, 40);
   assert.deepEqual(resized.points, [[50, 50]], 'it stays where it was');
-  assert.ok(resized.width >= 40 && resized.x <= 30, 'its box grew to hold the larger badge');
+  assert.deepEqual(resized, plain(e.context.officekitScreenshotStampOperation('check', [50, 50], 40, 100, 100)), 'exactly the box of a 40 px stamp there');
   assert.equal(e.state.undo.length, 1);
 });
 
@@ -963,10 +963,32 @@ test('a placed stamp is hit on its badge, moves with its box and resizes as a ci
   assert.equal(context.officekitHitScreenshotObject(ops, 50, 60, 100, 80, -1, 'select'), -1, 'well outside it');
   const moved = plain(context.officekitMoveScreenshotObject(ops, 0, 10, -5, 100, 80));
   assert.deepEqual(moved.points, [[60, 35]]);
-  const resized = plain(context.officekitResizeScreenshotObject(ops, 0, 'br', 20, 20, 100, 80));
-  assert.equal(resized.size, Math.min(stamp.width + 20, stamp.height + 20) - 4, 'the new box sets the diameter');
+  const resized = plain(context.officekitResizeScreenshotObject(ops, 0, 'br', 10, 10, 100, 80));
+  assert.equal(resized.size, 44, 'the corner moving out 10 px grows the diameter by 20');
   assert.equal(resized.points.length, 1, 'still a placed stamp, not a callout');
-  assert.ok(resized.points[0][0] > 50 && resized.points[0][1] > 40, 'centred in the dragged box');
+  assert.deepEqual(resized.points, [[50, 40]], 'it keeps its centre');
+  // Dragging the top-left corner inward shrinks it, down to the smallest stamp.
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tl', 5, 5, 100, 80)).size, 14);
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tl', 50, 50, 100, 80)).size, 12);
+});
+
+test('a stamp placed at the image edge keeps its size and whole badge when moved or resized (CR-1)', () => {
+  const { context } = editor();
+  // A checklist down the left margin: the box is clipped at x = 0, the badge is not.
+  const stamp = context.officekitScreenshotStampOperation('check', [5, 40], 28, 200, 80);
+  assert.equal(stamp.x, 0);
+  assert.ok(stamp.width < 28, 'the box is clipped at the edge');
+  const ops = [stamp];
+  const moved = plain(context.officekitMoveScreenshotObject(ops, 0, 30, 0, 200, 80));
+  assert.deepEqual(moved, plain(context.officekitScreenshotStampOperation('check', [35, 40], 28, 200, 80)), 'rebuilt whole once inside');
+  assert.equal(moved.width, 33, 'the full badge box again (28 + 2 × 2 + 1)');
+  // Repeated resizes with no drag leave it exactly as it was: no creep, no jump.
+  let op = stamp;
+  for (let i = 0; i < 5; i += 1) op = plain(context.officekitResizeScreenshotObject([op], 0, 'br', 0, 0, 200, 80));
+  assert.deepEqual(op.points, [[5, 40]]);
+  assert.equal(op.size, 28);
+  // Moving past the edge keeps the centre on the image.
+  assert.deepEqual(plain(context.officekitMoveScreenshotObject(ops, 0, -50, 0, 200, 80)).points, [[0, 40]]);
 });
 
 test('Enter with the Stamp tool places a stamp in the centre, not a callout', async () => {
@@ -1105,4 +1127,19 @@ test('the current image reuses the preview render of exactly these edits, and re
   // Another image with the same edits does not reuse it either.
   e.state.rendered = { operations: e.state.operations, original: { name: 'old.png' }, blob: previewBlob };
   assert.notEqual(await e.context.officekitScreenshotCurrentImage(), previewBlob);
+});
+
+test('a callout box makes room for its badge at the chosen size, however large (QA-3)', () => {
+  const { context } = editor();
+  // L on an 1800 px short side is a 90 px badge (radius 45), more than the callout's own padding.
+  const callout = plain(context.officekitScreenshotPathOperation('stamp', [[300, 300], [600, 500]], 1800, 1800, { size: 90, stroke_width: 3, outer_width: 2 }));
+  assert.ok(callout.x <= 300 - 45 && callout.y <= 300 - 45, JSON.stringify(callout));
+  assert.ok(callout.x + callout.width > 600 + 45 && callout.y + callout.height > 500 + 45, JSON.stringify(callout));
+});
+
+test('the eraser removes a placed stamp it sweeps over, like any other mark (QA-9, SF-3)', () => {
+  const { context } = editor();
+  const ops = [context.officekitScreenshotStampOperation('heart', [50, 40], 24, 100, 80)];
+  assert.deepEqual([...context.officekitScreenshotEraserRemovals(ops, [{ x: 50, y: 40 }], 100, 80)], [0]);
+  assert.deepEqual([...context.officekitScreenshotEraserRemovals(ops, [{ x: 5, y: 5 }], 100, 80)], []);
 });

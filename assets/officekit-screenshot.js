@@ -97,6 +97,8 @@
   }
 
   // A stamp placed by a click: one point, its box the badge plus padding, clamped to the frame.
+  const isPlacedStamp = op => op?.type === 'stamp' && op.points?.length === 1;
+
   function stampOperation(stamp, point, size, width, height) {
     if (!Object.hasOwn(STAMP_NAMES, stamp)) throw new Error('Choose a stamp.');
     if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) throw new Error('Click where the stamp should go.');
@@ -332,6 +334,11 @@
     if (!op || op.type === 'crop' || !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('Select an annotation to move.');
     const dimensions = frame(operations, index, initialWidth, initialHeight);
     [dx, dy] = unrotateDelta(operations, index, dx, dy);
+    if (isPlacedStamp(op)) {
+      // A placed stamp is its centre and size; its box is clipped at the image edge, so it is rebuilt, never shifted.
+      const [px, py] = op.points[0];
+      return stampOperation(op.stamp, [px + Math.round(dx), py + Math.round(dy)], op.size, dimensions.width, dimensions.height);
+    }
     const x = Math.max(0, Math.min(dimensions.width - op.width, op.x + Math.round(dx)));
     const y = Math.max(0, Math.min(dimensions.height - op.height, op.y + Math.round(dy)));
     const moved = { ...op, x, y };
@@ -345,6 +352,12 @@
     const dimensions = frame(operations, index, initialWidth, initialHeight);
     [dx, dy] = unrotateDelta(operations, index, dx, dy);
     dx = Math.round(dx); dy = Math.round(dy);
+    if (isPlacedStamp(op)) {
+      // A placed stamp stays round and keeps its centre: the corner moving out by d grows the diameter by 2d.
+      // Sized from the stamp's own size, not its box, which is clipped at the image edge.
+      const outward = { br: Math.max(dx, dy), tl: Math.max(-dx, -dy), tr: Math.max(dx, -dy), bl: Math.max(-dx, dy) }[handle] ?? 0;
+      return stampOperation(op.stamp, op.points[0], (op.size ?? 24) + 2 * outward, dimensions.width, dimensions.height);
+    }
     let x = op.x, y = op.y, width = op.width, height = op.height;
     const minW = 8, minH = 8;
     if (handle === 'br') {
@@ -366,11 +379,6 @@
       width = op.width - (newX - op.x);
       height = Math.max(minH, Math.min(dimensions.height - op.y, op.height + dy));
       x = newX;
-    }
-    if (op.type === 'stamp' && op.points?.length === 1) {
-      // A placed stamp stays round: the new box sets its diameter, and it is centred in that box.
-      const size = Math.max(LIMITS.stampSize[0], Math.min(LIMITS.stampSize[1], Math.min(width, height) - 4));
-      return stampOperation(op.stamp, [x + Math.floor(width / 2), y + Math.floor(height / 2)], size, dimensions.width, dimensions.height);
     }
     const resized = { ...op, x, y, width, height };
     if (op.points && op.points.length >= 2) {
@@ -1340,7 +1348,7 @@
         try {
           const op = stampOperation(state.stamp, [gesture.start.x, gesture.start.y], inspectorStyle('stamp').size, state.width, state.height);
           const next = [...state.operations, op];
-          if (await commit(next)) officekitScreenshotStatus(`${STAMP_NAMES[state.stamp] || 'Check'} stamp added. Click to add another; drag to point at something.`);
+          if (await commit(next)) officekitScreenshotStatus(`${STAMP_NAMES[state.stamp] || 'Check'} stamp added.`);
         } catch (error) { officekitScreenshotStatus(error.message); }
       } else if (['arrow', 'freehand','line','stamp'].includes(gesture.kind)) {
         if (Math.hypot(end.x - gesture.start.x, end.y - gesture.start.y) < 3) {

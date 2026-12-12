@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-12 | docs/TESTING.md | 1.12.441 → 1.12.442 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
+| 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.1.0 → 1.1.1 | Review round 1: placed-stamp geometry, frame preview panel, work-limit message, preview-room follow-up. |
+
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.50 → 1.9.51 | Screenshot Editor Auto crop: chip first in the Crop strip and ⇧C propose the content box as the pending crop (approved mock `screenshot-auto-crop`). |
 | 2026-12-12 | docs/PRD.md | 1.0.56 → 1.0.57 | Screenshot Auto crop acceptance SF-10 … SF-12. |
 | 2026-12-12 | docs/ARCHITECTURE.md | 1.2.12 → 1.2.13 | Decision record for Auto crop (in-page detection on a fresh render, proposal only). |
