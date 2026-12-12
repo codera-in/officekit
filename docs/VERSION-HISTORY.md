@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-12 | DESIGN_SYSTEM.md | 1.9.48 → 1.9.49 | Activity strip Cancel (approved mock `activity-strip-cancel`): Cancel for stoppable tasks, Open Activity as an inline text link, "Stopping…" held until the task ends. |
+
 | 2026-12-11 | DESIGN_SYSTEM.md | 1.9.47 → 1.9.48 | Main window liquid glass: glass panes for panels and cards, lighter Clear tint, solid dialogs and menus (approved mock `main-window-liquid-glass`). |
 | 2026-12-11 | API-CONTRACT.md | 1.116.0 → 1.117.0 | Native `window_glass_place` (Exempt; main window only). |
 | 2026-12-11 | docs/ARCHITECTURE.md | 1.2.10 → 1.2.11 | Decision record for glass behind the main window. |
