@@ -1018,7 +1018,7 @@ test('an Auto crop is a pending crop: clamped to the image, Ratio back to Free, 
   e.state.tool = 'crop'; e.state.cropRatio = '16:9';
   const crop = e.context.officekitSetScreenshotPendingCrop({ x: -4.4, y: 6.6, width: 200, height: 30.2 }, true);
   assert.deepEqual(plain(crop), { x: 0, y: 7, width: 100, height: 30 });
-  assert.deepEqual(plain(e.state.crop), { x: 0, y: 7, width: 100, height: 30 });
+  assert.deepEqual(plain(e.state.crop), { x: 0, y: 7, width: 100, height: 30, auto: true });
   assert.equal(e.state.cropRatio, 'free');
   assert.equal(chip.attrs['aria-pressed'], 'true');
   assert.equal(e.node('screenshot-crop-actions').hidden, false, 'the dock shows Apply crop');
@@ -1055,7 +1055,7 @@ test('redrawing, refitting or cancelling an Auto crop releases the Auto chip; a 
   e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
   e.context.officekitValidateScreenshotOperations = () => { throw new Error('Too many edits.'); };
   assert.equal(await e.context.officekitApplyScreenshotCrop(), false);
-  assert.deepEqual(plain(e.state.crop), { x: 5, y: 5, width: 50, height: 40 });
+  assert.deepEqual(plain(e.state.crop), { x: 5, y: 5, width: 50, height: 40, auto: true });
   assert.equal(chip.attrs['aria-pressed'], 'true', 'the proposal stays when the apply fails');
 
   // A crop set by hand (not Auto) leaves the chip up.
@@ -1088,4 +1088,21 @@ test('the current image is the original when unedited, otherwise a fresh PNG ren
   assert.equal(calls.length, 1, 'no render when nothing is edited');
   e.state.original = null;
   await assert.rejects(e.context.officekitScreenshotCurrentImage(), /Choose an image first/);
+});
+
+test('the current image reuses the preview render of exactly these edits, and renders again once they change', async () => {
+  const e = editor();
+  const original = { name: 'shot.png' }, previewBlob = { size: 7 }, calls = [];
+  e.context.officekitEditScreenshot = async (...args) => { calls.push(args); return { blob: { size: 9 } }; };
+  e.state.original = original;
+  e.state.rendered = { operations: e.state.operations, original, blob: previewBlob };
+  assert.equal(await e.context.officekitScreenshotCurrentImage(), previewBlob);
+  assert.equal(calls.length, 0, 'no second engine round trip');
+  // A new edit replaces the operations array: the preview render no longer matches.
+  e.state.operations = [...e.state.operations];
+  assert.notEqual(await e.context.officekitScreenshotCurrentImage(), previewBlob);
+  assert.equal(calls.length, 1);
+  // Another image with the same edits does not reuse it either.
+  e.state.rendered = { operations: e.state.operations, original: { name: 'old.png' }, blob: previewBlob };
+  assert.notEqual(await e.context.officekitScreenshotCurrentImage(), previewBlob);
 });

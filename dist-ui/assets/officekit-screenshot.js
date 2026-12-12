@@ -576,7 +576,6 @@
       if (crop.y + height > state.height) { height = state.height - crop.y; width = Math.round(height * ratio); }
       if (crop.x + width > state.width) { width = state.width - crop.x; height = Math.round(width / ratio); }
       state.crop = { x: crop.x, y: crop.y, width: Math.max(1, width), height: Math.max(1, height) };
-      state.cropAuto = false;
     }
     renderCropOverlay();
     renderStrip();
@@ -585,7 +584,6 @@
   function cancelCrop() {
     if (!officekitScreenshot.crop) return;
     officekitScreenshot.crop = null;
-    officekitScreenshot.cropAuto = false;
     renderCropOverlay();
     renderStrip();
     officekitScreenshotStatus('Crop cancelled. The image is unchanged.');
@@ -595,14 +593,13 @@
   function clearPendingCrop() {
     if (!officekitScreenshot.crop) return;
     officekitScreenshot.crop = null;
-    officekitScreenshot.cropAuto = false;
     renderCropOverlay();
     renderStrip();
   }
 
   // Auto crop proposes a pending crop. It waits for Apply crop or Enter like a dragged one, can be adjusted first,
-  // and returns Ratio to Free because the content box has its own ratio. `auto` presses the Auto chip until the
-  // crop is redrawn, refitted, applied or cancelled.
+  // and returns Ratio to Free because the content box has its own ratio. `auto` is kept on the crop, so the Auto chip
+  // stays pressed until any new crop (redrawn, refitted, applied or cancelled) replaces it.
   function setPendingCrop(rect, auto = false) {
     const state = officekitScreenshot;
     if (!state.bitmap) throw new Error('Choose an image first.');
@@ -612,21 +609,23 @@
     if (!values.every(Number.isFinite)) throw new Error('That crop is not a rectangle.');
     const x = clamp(Math.round(rect.x), 0, W - 1), y = clamp(Math.round(rect.y), 0, H - 1);
     const width = clamp(Math.round(rect.width), 1, W - x), height = clamp(Math.round(rect.height), 1, H - y);
-    state.crop = { x, y, width, height };
+    state.crop = auto ? { x, y, width, height, auto: true } : { x, y, width, height };
     state.cropRatio = 'free';
-    state.cropAuto = Boolean(auto);
     renderCropOverlay();
     renderStrip();
-    return state.crop;
+    return { x, y, width, height };
   }
 
-  // The image as the editor shows it now, as a PNG blob: the original when nothing is edited, otherwise a fresh
-  // render of the edits. lastExport is never reused for this: Save writes the framed file there, and a JPEG or WebP
-  // save is lossy, so reading it back would bake the frame (or the loss) into the working image.
+  // The image as the editor shows it now, as a PNG blob: the original when nothing is edited, otherwise the
+  // preview's own render of these edits (state.rendered, kept by officekitRenderScreenshotExact) or a fresh one.
+  // lastExport is never reused for this: Save writes the framed file there, and a JPEG or WebP save is lossy, so
+  // reading it back would bake the frame (or the loss) into the working image.
   async function currentImage() {
     const state = officekitScreenshot;
     if (!state?.original) throw new Error('Choose an image first.');
     if (!state.operations.length) return state.original;
+    // Edits replace the operations array, so the same array means the same edits.
+    if (state.rendered?.operations === state.operations && state.rendered.original === state.original) return state.rendered.blob;
     const output = await officekitEditScreenshot(state.original, state.operations, 'png');
     return output.blob;
   }
@@ -636,13 +635,11 @@
     const state = officekitScreenshot, crop = state.crop;
     if (!crop || !state.bitmap) return false;
     const next = [...state.operations, { type: 'crop', x: crop.x, y: crop.y, width: crop.width, height: crop.height }];
-    const auto = state.cropAuto;
     state.crop = null;
-    state.cropAuto = false;
     renderCropOverlay();
     renderStrip();
     const applied = await commit(next);
-    if (!applied) { state.crop = crop; state.cropAuto = auto; renderCropOverlay(); renderStrip(); return false; }
+    if (!applied) { state.crop = crop; renderCropOverlay(); renderStrip(); return false; }
     officekitScreenshotStatus('Crop applied. Undo restores the full image.');
     return true;
   }
@@ -836,7 +833,7 @@
       pressPresets('data-stamp-size', sizes, settings.stampSize);
     }
     document.querySelectorAll('[data-crop-ratio]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.cropRatio === (state.cropRatio || 'free'))));
-    document.querySelectorAll('[data-crop-auto]').forEach(button => button.setAttribute('aria-pressed', String(Boolean(state.crop && state.cropAuto))));
+    document.querySelectorAll('[data-crop-auto]').forEach(button => button.setAttribute('aria-pressed', String(Boolean(state.crop?.auto))));
   }
 
   // The preset nearest the value is pressed (exact = only an identical value presses one; the slider fine-tunes).
@@ -1121,7 +1118,6 @@
       } else if (PATH_MARKS.includes(type)) {
         const middle = y + Math.floor(height / 2);
         operation = pathOperation(type, [[x, middle], [x + width - 1, middle]], W, H, inspectorStyle(type));
-        if (type === 'stamp') { operation.stamp = state.stamp; for (const key of ['color', 'outer_color', 'stroke_width', 'outer_width']) delete operation[key]; }
       } else return false;
     } catch (error) { officekitScreenshotStatus(error.message); return true; }
     const next = [...state.operations, operation];
@@ -1370,7 +1366,7 @@
         // A pending crop waits for Enter or Apply crop; a press that travels under 4 px leaves it as it was.
         if (!travelled) { renderCropOverlay(); return; }
         const rect = dragRect(gesture.start, end, cropRatio());
-        if (rect.width >= CROP_MIN_SIDE && rect.height >= CROP_MIN_SIDE) { state.crop = rect; state.cropAuto = false; officekitScreenshotStatus('Crop ready. Enter applies · Esc cancels.'); }
+        if (rect.width >= CROP_MIN_SIDE && rect.height >= CROP_MIN_SIDE) { state.crop = rect; officekitScreenshotStatus('Crop ready. Enter applies · Esc cancels.'); }
         renderCropOverlay();
         renderStrip();
       } else {

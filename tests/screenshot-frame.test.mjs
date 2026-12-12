@@ -313,3 +313,10 @@ test('the frame script ships with the UI and loads after the editor', () => {
   assert.match(section('function clearScreenshotEditor', 'async function officekitPasteScreenshotFromClipboard'), /state\.frame = null;[\s\S]*officekitResetScreenshotFrame\(\)/);
   assert.match(fs.readFileSync('assets/officekit-workspace.js', 'utf8'), /officekitRenderScreenshotFrame\(\);\n\}/);
 });
+
+test('the exact render keeps its unframed PNG with the edits it was made from, apart from what Save writes', () => {
+  const source = fs.readFileSync('assets/officekit-workspace.js', 'utf8');
+  const body = source.slice(source.indexOf('async function officekitRenderScreenshotExact()'), source.indexOf('officekitRenderScreenshotFrame();', source.indexOf('async function officekitRenderScreenshotExact()')));
+  assert.match(body, /const source=state\.operations;const operations=JSON\.parse\(JSON\.stringify\(source\)\);/);
+  assert.match(body, /state\.rendered=output\?\{operations:source,original,blob:output\.blob\}:null;/);
+});

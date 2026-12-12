@@ -96,7 +96,9 @@
     const share = PADDING_SHARE[frame.padding];
     const room = 16 + Math.ceil(share / (1 + 2 * share) * Math.max(stage.clientWidth || 0, stage.clientHeight || 0));
     // The stage becomes its own stacking context, so the backdrop (z-index -1) paints over its background, under the canvas.
-    Object.assign(stage.style, { padding: `${room}px`, isolation: 'isolate' });
+    // Written only when it changes: a new padding resizes the observed stage, which calls place() again.
+    if (stage.style.padding !== `${room}px`) stage.style.padding = `${room}px`;
+    if (stage.style.isolation !== 'isolate') stage.style.isolation = 'isolate';
     const box = canvas.getBoundingClientRect(), frameBox = stage.getBoundingClientRect();
     const left = box.left - frameBox.left - (stage.clientLeft || 0) + (stage.scrollLeft || 0);
     const top = box.top - frameBox.top - (stage.clientTop || 0) + (stage.scrollTop || 0);

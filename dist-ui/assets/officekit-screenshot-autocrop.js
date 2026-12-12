@@ -154,13 +154,14 @@
     if (root.officekitScreenshotRemoveBackground?.state?.active) root.officekitScreenshotRemoveBackground.deactivate();
     if (editor.tool !== 'crop') root.officekitScreenshotSetTool?.('crop');
     state.busy = true;
-    const token = ++state.token, original = editor.original, edits = JSON.stringify(editor.operations);
+    const token = ++state.token, original = editor.original, edits = editor.operations;
     const button = byId('screenshot-crop-auto');
     button?.setAttribute('aria-busy', 'true');
     try {
       const pixels = await readPixels(await root.officekitScreenshotCurrentImage());
-      // A different image, an undo or a new edit while scanning makes the result stale: drop it.
-      if (token !== state.token || editor.original !== original || JSON.stringify(editor.operations) !== edits) return null;
+      // A different image, an undo or a new edit while scanning makes the result stale: drop it. Edits replace the
+      // operations array, so comparing the array is enough.
+      if (token !== state.token || editor.original !== original || editor.operations !== edits) return null;
       const box = contentBox(pixels.data, pixels.width, pixels.height);
       if (!box) { say('No plain border found · the image already fills its edges'); return null; }
       const imageBox = toImageBox(box, pixels.scale, editor.width, editor.height);

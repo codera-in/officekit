@@ -928,7 +928,7 @@ function officekitPublishBinaryResult(container,blob,fileName,title,copyImage=fa
 let officekitScreenshotRenderSequence=0;
 async function officekitRenderScreenshotExact() {
   const state=officekitScreenshot;const original=state.original;if(!original||!state.bitmap)return;
-  const sequence=++officekitScreenshotRenderSequence;const operations=JSON.parse(JSON.stringify(state.operations));
+  const sequence=++officekitScreenshotRenderSequence;const source=state.operations;const operations=JSON.parse(JSON.stringify(source));
   let bitmap=state.bitmap,generated=false,output=null;
   let previewUrl=null;
   if(operations.length){
@@ -943,6 +943,8 @@ async function officekitRenderScreenshotExact() {
   canvas.style.width='';canvas.style.height='';canvas.style.maxWidth='';canvas.style.maxHeight='';canvas.style.flex='';
   if(state.zoom!==1){const fit=canvas.getBoundingClientRect();canvas.style.width=`${fit.width*state.zoom}px`;canvas.style.height=`${fit.height*state.zoom}px`;canvas.style.maxWidth='none';canvas.style.maxHeight='none';canvas.style.flex='none';}
   state.width=bitmap.width;state.height=bitmap.height;state.lastExport=output;
+  // The unframed PNG of exactly these edits, for Auto crop and Remove background (Save overwrites lastExport).
+  state.rendered=output?{operations:source,original,blob:output.blob}:null;
   if(generated)bitmap.close?.();
   if(previewUrl)URL.revokeObjectURL(previewUrl);
   document.getElementById('screenshot-dimensions').textContent=`${state.width} × ${state.height}`;
