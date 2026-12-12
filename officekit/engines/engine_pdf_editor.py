@@ -77,7 +77,12 @@ def render_page(data, page, scale=1):
     if isinstance(scale, bool) or not isinstance(scale, (float, int)) or not math.isfinite(scale) or not .1 <= scale <= 4:
         raise PdfEditorError('Render scale must be between 0.1 and 4.')
     with _LOCK, _open(data) as document, closing(_page(document, page)) as selected:
-        if math.ceil(selected.get_width() * scale) * math.ceil(selected.get_height() * scale) > MAX_RENDER_PIXELS:
+        width, height = selected.get_width(), selected.get_height()
+        # The UI asks for up to 4x on high-DPI screens and sizes the image with CSS, so a large
+        # page (A4 at 4x is ~8.02 MP) renders at the largest scale that fits instead of failing.
+        while scale > .01 and math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
+            scale = min(scale * .99, math.sqrt(MAX_RENDER_PIXELS / max(1, width * height)))
+        if math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
             raise PdfEditorError('Preview exceeds 8 million pixels.', 413)
         bitmap = selected.render(scale=scale)
         try:

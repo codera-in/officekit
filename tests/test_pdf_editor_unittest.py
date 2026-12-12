@@ -1,6 +1,7 @@
 import io
 
 import pytest
+from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 from pypdf import PdfReader, PdfWriter
 
@@ -144,6 +145,19 @@ def test_inspect_preview_and_replace_real_text():
     assert 'Changed text' in extracted
     assert 'Original text' not in extracted
     assert 'Original text' in PdfReader(io.BytesIO(source)).pages[0].extract_text()
+
+
+def test_preview_of_large_page_at_high_scale_fits_pixel_budget():
+    out = io.BytesIO()
+    # A4 at 4x (what a Retina screen asks for) is just over 8 million pixels; 14400 pt is PDF's maximum side.
+    for size, scale in (((595.28, 841.89), 4), ((14400, 14400), 4), ((14400, 14400), .1)):
+        out = io.BytesIO()
+        canvas = Canvas(out, pagesize=size)
+        canvas.drawString(30, 30, 'Page')
+        canvas.save()
+        image = Image.open(io.BytesIO(render_page(out.getvalue(), 1, scale=scale)))
+        assert image.width * image.height <= 8_000_000
+        assert image.width > 0 and image.height > 0
 
 
 def test_bounds_invalid_pdf_and_strict_dto():
