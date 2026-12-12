@@ -2107,11 +2107,11 @@
                 <details id="screenshot-stamp-picker" class="relative dropdown">
                   <summary class="screenshot-tool list-none cursor-pointer" aria-label="Stamps" data-tip="Stamps · N"><i class="fa-solid fa-stamp text-sm" aria-hidden="true"></i></summary>
                   <div class="dropdown-content absolute left-full top-0 z-40 ml-1 flex gap-1 rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-2 shadow-xl">
-                    <button type="button" data-stamp="check" title="Check callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-check text-emerald-600" aria-hidden="true"></i></button>
-                    <button type="button" data-stamp="question" title="Question callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-question text-sky-600" aria-hidden="true"></i></button>
-                    <button type="button" data-stamp="x" title="X callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-xmark text-rose-600" aria-hidden="true"></i></button>
-                    <button type="button" data-stamp="alert" title="Alert callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-exclamation text-amber-500" aria-hidden="true"></i></button>
-                    <button type="button" data-stamp="heart" title="Heart callout" class="btn btn-ghost btn-square"><i class="fa-solid fa-heart text-red-500" aria-hidden="true"></i></button>
+                    <button type="button" data-stamp="check" title="Check stamp" aria-label="Check stamp" class="btn btn-ghost btn-square"><i class="fa-solid fa-check text-emerald-600" aria-hidden="true"></i></button>
+                    <button type="button" data-stamp="question" title="Question stamp" aria-label="Question stamp" class="btn btn-ghost btn-square"><i class="fa-solid fa-question text-sky-600" aria-hidden="true"></i></button>
+                    <button type="button" data-stamp="x" title="X stamp" aria-label="X stamp" class="btn btn-ghost btn-square"><i class="fa-solid fa-xmark text-rose-600" aria-hidden="true"></i></button>
+                    <button type="button" data-stamp="alert" title="Alert stamp" aria-label="Alert stamp" class="btn btn-ghost btn-square"><i class="fa-solid fa-exclamation text-amber-500" aria-hidden="true"></i></button>
+                    <button type="button" data-stamp="heart" title="Heart stamp" aria-label="Heart stamp" class="btn btn-ghost btn-square"><i class="fa-solid fa-heart text-red-500" aria-hidden="true"></i></button>
                   </div>
                 </details>
                 <button type="button" id="screenshot-tool-eraser" data-screenshot-tool="eraser" aria-label="Eraser" aria-pressed="false" data-tip="Eraser · E" class="screenshot-tool"><i class="fa-solid fa-eraser text-sm" aria-hidden="true"></i></button>
@@ -2121,6 +2121,7 @@
                 <button type="button" id="screenshot-tool-mask" data-screenshot-tool="mask" aria-label="Mask" aria-pressed="false" data-tip="Mask · M" class="screenshot-tool"><i class="fa-solid fa-shield-halved text-sm" aria-hidden="true"></i></button>
                 <button type="button" id="screenshot-tool-pixelate" data-screenshot-tool="pixelate" aria-label="Pixelate" aria-pressed="false" data-tip="Pixelate · X" class="screenshot-tool"><i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i></button>
                               <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" data-tip="Remove background · ⇧R" class="screenshot-tool" disabled><i class="fa-solid fa-wand-magic-sparkles text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-frame" data-screenshot-tool="frame" aria-label="Frame" aria-pressed="false" data-tip="Frame · F" class="screenshot-tool"><i class="fa-solid fa-image text-sm" aria-hidden="true"></i></button>
               </nav>
               <div class="flex min-w-0 flex-1 flex-col">
                 <div id="screenshot-options-bar" class="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden border-b border-[var(--ok-line)] px-3 text-xs text-[var(--ok-muted)]">
@@ -2164,6 +2165,12 @@
                       <button type="button" class="screenshot-seg" data-size-preset="S" aria-pressed="false" title="Text size S">S</button><button type="button" class="screenshot-seg" data-size-preset="M" aria-pressed="false" title="Text size M">M</button><button type="button" class="screenshot-seg" data-size-preset="L" aria-pressed="false" title="Text size L">L</button><button type="button" class="screenshot-seg" data-size-preset="XL" aria-pressed="false" title="Text size XL">XL</button>
                     </span>
                   </span>
+                  <span id="screenshot-strip-stampsize" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
+                    <span>Size</span>
+                    <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Stamp size">
+                      <button type="button" class="screenshot-seg" data-stamp-size="S" aria-pressed="false" title="Stamp size S">S</button><button type="button" class="screenshot-seg" data-stamp-size="M" aria-pressed="true" title="Stamp size M">M</button><button type="button" class="screenshot-seg" data-stamp-size="L" aria-pressed="false" title="Stamp size L">L</button>
+                    </span>
+                  </span>
                   <span id="screenshot-strip-block" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
                     <span>Block size</span>
                     <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Block size preset">
@@ -2171,6 +2178,9 @@
                     </span>
                   </span>
                   <span id="screenshot-strip-crop" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
+                    <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Auto crop">
+                      <button type="button" id="screenshot-crop-auto" class="screenshot-seg" data-crop-auto aria-pressed="false" title="Auto · find the content's edges · ⇧C">Auto</button>
+                    </span>
                     <span>Ratio</span>
                     <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Crop ratio">
                       <button type="button" class="screenshot-seg" data-crop-ratio="free" aria-pressed="true" title="Free ratio">Free</button><button type="button" class="screenshot-seg" data-crop-ratio="original" aria-pressed="false" title="Original ratio">Original</button><button type="button" class="screenshot-seg" data-crop-ratio="1:1" aria-pressed="false" title="Square 1:1">1:1</button><button type="button" class="screenshot-seg" data-crop-ratio="16:9" aria-pressed="false" title="Widescreen 16:9">16:9</button><button type="button" class="screenshot-seg" data-crop-ratio="4:3" aria-pressed="false" title="Standard 4:3">4:3</button>
@@ -2184,6 +2194,22 @@
                       <button type="button" class="screenshot-seg" data-rbg-fill="none" aria-pressed="true" title="Transparent background">None</button><button type="button" class="screenshot-seg" data-rbg-fill="#FFFFFF" aria-pressed="false" title="White background">White</button><button type="button" class="screenshot-seg" data-rbg-fill="custom" aria-pressed="false" title="Choose a background colour">Colour</button>
                     </span>
                     <label class="ok-swatch ok-swatch--custom" title="Background colour"><span class="sr-only">Background colour</span><input id="screenshot-rbg-colour" type="color" value="#287bdd"></label>
+                  </span>
+                  <span id="screenshot-strip-frame" class="flex items-center gap-3 text-xs text-[var(--ok-text)]" hidden>
+                    <span id="screenshot-frame-swatches" class="ok-swatches" role="radiogroup" aria-label="Frame backdrop"></span>
+                    <span class="flex items-center gap-2">
+                      <span>Padding</span>
+                      <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Frame padding">
+                        <button type="button" class="screenshot-seg" data-frame-padding="S" aria-pressed="false" title="Small padding">S</button><button type="button" class="screenshot-seg" data-frame-padding="M" aria-pressed="true" title="Medium padding">M</button><button type="button" class="screenshot-seg" data-frame-padding="L" aria-pressed="false" title="Large padding">L</button>
+                      </span>
+                    </span>
+                    <span class="flex items-center gap-2">
+                      <span>Corners</span>
+                      <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Frame corners">
+                        <button type="button" class="screenshot-seg" data-frame-corners="0" aria-pressed="false" title="Square corners">0</button><button type="button" class="screenshot-seg" data-frame-corners="12" aria-pressed="true" title="Round corners">12</button><button type="button" class="screenshot-seg" data-frame-corners="24" aria-pressed="false" title="Rounder corners">24</button>
+                      </span>
+                    </span>
+                    <label class="flex items-center gap-2">Shadow<input id="screenshot-frame-shadow" type="checkbox" role="switch" class="toggle toggle-xs" title="Soft shadow under the screenshot" checked></label>
                   </span>
                   <span id="screenshot-strip-note" class="text-xs text-[var(--ok-muted)]" hidden>Strong blur</span>
                   <span id="screenshot-tool-hint" class="ml-auto min-w-0 truncate text-[var(--ok-muted)]"></span>
@@ -2246,9 +2272,11 @@
           <dialog id="screenshot-shortcuts" aria-labelledby="screenshot-shortcuts-title" class="m-auto w-full max-w-md rounded-xl border border-[var(--ok-line)] bg-[var(--ok-surface)] p-5 text-[var(--ok-text)] shadow-xl backdrop:bg-black/30">
             <h2 id="screenshot-shortcuts-title" class="text-base font-semibold">Keyboard shortcuts</h2>
             <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt><kbd>V</kbd> <kbd>P</kbd> <kbd>R</kbd> <kbd>A</kbd> <kbd>H</kbd> <kbd>T</kbd> <kbd>N</kbd> <kbd>E</kbd> <kbd>C</kbd> <kbd>B</kbd> <kbd>M</kbd> <kbd>X</kbd></dt><dd>Select, Pen, Shapes (R again cycles), Arrow, Highlight, Text, Stamps, Eraser, Crop, Blur, Mask, Pixelate</dd>
+              <dt><kbd>V</kbd> <kbd>P</kbd> <kbd>R</kbd> <kbd>A</kbd> <kbd>H</kbd> <kbd>T</kbd> <kbd>N</kbd> <kbd>E</kbd> <kbd>C</kbd> <kbd>B</kbd> <kbd>M</kbd> <kbd>X</kbd> <kbd>F</kbd></dt><dd>Select, Pen, Shapes (R again cycles), Arrow, Highlight, Text, Stamps, Eraser, Crop, Blur, Mask, Pixelate, Frame</dd>
               <dt><kbd>⇧</kbd> <kbd>R</kbd></dt><dd>Remove the background (click a subject to keep or drop it)</dd>
               <dt><kbd>Enter</kbd></dt><dd>Place a mark in the centre, or apply a crop</dd>
+              <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
+              <dt><kbd>⇧</kbd> <kbd>C</kbd></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
               <dt><kbd>Esc</kbd></dt><dd>Cancel a crop, or clear the selection</dd>
               <dt><kbd>Space</kbd> (hold)</dt><dd>Pan the image</dd>
               <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the selected mark · <kbd>⇧</kbd> moves 10 px · <kbd>⌥</kbd> resizes it</dd>
@@ -6544,7 +6572,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!(file instanceof Blob) || file.size < 1 || file.size > 64 * 1024 * 1024) throw new Error('Select an image between 1 byte and 64 MiB.');
             if (!['png', 'jpeg', 'webp'].includes(format)) throw new Error('Choose a supported output format: PNG, JPEG or WebP.');
             if (!Array.isArray(operations) || operations.length < 1 || operations.length > 50 || operations.some(operation =>
-                !operation || typeof operation !== 'object' || !['crop', 'blur', 'pixelate', 'rotate', 'mask', 'rectangle', 'rounded_rectangle', 'circle', 'highlight', 'text', 'line', 'arrow', 'freehand', 'stamp'].includes(operation.type))) {
+                !operation || typeof operation !== 'object' || !['crop', 'blur', 'pixelate', 'rotate', 'mask', 'rectangle', 'rounded_rectangle', 'circle', 'highlight', 'text', 'line', 'arrow', 'freehand', 'stamp', 'frame'].includes(operation.type))) {
                 throw new Error('Add between 1 and 50 valid crop, blur or mask operations.');
             }
             const operationJson = JSON.stringify(operations);
@@ -6676,7 +6704,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         const officekitScreenshot = {
             original: null, bitmap: null, fallbackUrl: null, operations: [], undo: [], redo: [],
             tool: 'crop', width: 0, height: 0, drawing: null, lastExport: null, exportUrl: null, zoom: 1, stamp: 'check',
-            toolDefaults: {}, crop: null, cropRatio: 'free', spaceRestore: null, saveFormat: 'png',
+            toolDefaults: {}, crop: null, cropRatio: 'free', spaceRestore: null, saveFormat: 'png', frame: null,
         };
         // Save formats: the engine encodes png, jpeg and webp; png-optimized stages the edited PNG in Media Toolkit.
         const OFFICEKIT_SAVE_FORMATS = { png: 'PNG', 'png-optimized': 'PNG', jpeg: 'JPEG', webp: 'WebP' };
@@ -6726,6 +6754,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
             // The strip's name and hint are written by officekitRefreshScreenshotObjectSelection, below.
             if (typeof officekitRefreshScreenshotObjectSelection === 'function') officekitRefreshScreenshotObjectSelection();
+            if (tool === 'frame') officekitOpenScreenshotFrame?.();
         }
 
         function officekitValidateScreenshotOperations(operations, initialWidth, initialHeight) {
@@ -6735,6 +6764,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             let work = 0;
             for (const operation of operations) {
                 const { type, x, y, width: regionWidth, height: regionHeight } = operation || {};
+                if (type === 'frame') {
+                    // The frame wraps the finished image, so it is the last operation (the engine refuses anything after it).
+                    if (operation !== operations[operations.length - 1]) throw new Error('A frame must be the last edit.');
+                    if (!['sunset', 'ocean', 'mint', 'amber', 'sky', 'peach', 'graphite', 'dusk'].includes(operation.preset) || !['S', 'M', 'L'].includes(operation.padding ?? 'M') || ![0, 12, 24].includes(operation.corners ?? 12) || typeof (operation.shadow ?? true) !== 'boolean') throw new Error('Choose a valid frame.');
+                    continue;
+                }
                 if (type === 'rotate') {
                     // A rotate is one full pass over the frame, counted like the engine; an odd quarter-turn count swaps the sides.
                     const turns = operation.quarter_turns ?? 1;
@@ -6750,10 +6785,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 }
                 if (type === 'blur' && (!Number.isInteger(operation.radius) || operation.radius < 1 || operation.radius > 100)) throw new Error('Blur strength must be between 1 and 100.');
                 if (type === 'pixelate' && (!Number.isInteger(operation.block_size) || operation.block_size < 2 || operation.block_size > 64)) throw new Error('Pixel block size must be between 2 and 64.');
-                if (type === 'stamp' && (!['check','question','x','alert','heart'].includes(operation.stamp) || !Array.isArray(operation.points) || operation.points.length !== 2)) throw new Error('Choose a valid directional callout stamp.');
+                if (type === 'stamp' && (!['check','question','x','alert','heart'].includes(operation.stamp) || !Array.isArray(operation.points) || operation.points.length < 1 || operation.points.length > 2 || (operation.size !== undefined && (!Number.isInteger(operation.size) || operation.size < 12 || operation.size > 256)))) throw new Error('Choose a valid stamp.');
                 if (['mask', 'rectangle', 'rounded_rectangle', 'circle', 'line', 'highlight', 'text','arrow','freehand'].includes(type) && !/^#[0-9a-f]{6}$/i.test(operation.color || '')) throw new Error('Choose a valid annotation color.');
                 if (operation.outer_color !== undefined && !/^#[0-9a-f]{6}$/i.test(operation.outer_color)) throw new Error('Choose a valid outer color.');
-                if (['arrow','freehand','line','stamp'].includes(type) && (!Array.isArray(operation.points) || operation.points.length < 2 || operation.points.length > 512 || operation.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isInteger) || point[0]<x || point[0]>=x+regionWidth || point[1]<y || point[1]>=y+regionHeight))) throw new Error('Invalid annotation path.');
+                if (['arrow','freehand','line','stamp'].includes(type) && (!Array.isArray(operation.points) || operation.points.length < (type === 'stamp' ? 1 : 2) || operation.points.length > 512 || operation.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isInteger) || point[0]<x || point[0]>=x+regionWidth || point[1]<y || point[1]>=y+regionHeight))) throw new Error('Invalid annotation path.');
                 // Line breaks are allowed (at most 20 lines); every other control character is refused.
                 if (type === 'text' && (typeof operation.text !== 'string' || !operation.text.trim() || operation.text.length > 200 || operation.text.split('\n').length > 20 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(operation.text))) throw new Error('Enter between 1 and 200 characters, up to 20 lines, for the annotation.');
                 work += regionWidth * regionHeight;
@@ -6894,9 +6929,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             state.zoom = 1;
             state.drawing = null;
             state.lastExport = null;
+            state.rendered = null;
             state.exportUrl = null;
             state.crop = null;
+            state.frame = null;
             if (typeof officekitRenderScreenshotCrop === 'function') officekitRenderScreenshotCrop();
+            if (typeof officekitResetScreenshotFrame === 'function') officekitResetScreenshotFrame();
             document.getElementById('screenshot-canvas').hidden = true;
             document.getElementById('screenshot-canvas').width = 1;
             document.getElementById('screenshot-canvas').height = 1;
@@ -6939,9 +6977,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
         }
 
+        // The marks to save, or a full-image crop when there are none, with the frame (if any) as the last step.
         function officekitScreenshotOperationsForExport() {
             const state = officekitScreenshot;
-            return state.operations.length ? state.operations : [{type:'crop',x:0,y:0,width:state.bitmap.width,height:state.bitmap.height}];
+            const operations = state.operations.length ? [...state.operations] : [{type:'crop',x:0,y:0,width:state.bitmap.width,height:state.bitmap.height}];
+            const frame = typeof officekitScreenshotFrameOperation === 'function' ? officekitScreenshotFrameOperation() : null;
+            return frame ? [...operations, frame] : operations;
         }
 
         async function officekitExportScreenshot() {
@@ -7017,8 +7058,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const state = officekitScreenshot;
             if (!state.original) return officekitScreenshotStatus('Choose an image first.');
             try {
-                const operations = state.operations.length ? state.operations : [{type:'crop',x:0,y:0,width:state.bitmap.width,height:state.bitmap.height}];
-                const result = await officekitEditScreenshot(state.original, operations, 'png');
+                const result = await officekitEditScreenshot(state.original, officekitScreenshotOperationsForExport(), 'png');
                 await officekitWriteScreenshotClipboardImage(result.blob);
                 officekitScreenshotStatus('Edited image copied to the clipboard.');
                 showAppFeedbackToast('Edited image copied to the clipboard.', 'success');
@@ -17738,6 +17778,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-storage-settings.js"></script>
 <script src="./assets/officekit-screenshot.js"></script>
 <script src="./assets/officekit-screenshot-remove-bg.js"></script>
+<script src="./assets/officekit-screenshot-frame.js"></script>
+<script src="./assets/officekit-screenshot-autocrop.js"></script>
 <script src="./assets/officekit-capture-bar.js"></script>
 <link rel="stylesheet" href="./assets/officekit-pdf-editor.css">
 <script src="./assets/officekit-pdf-editor.js"></script>

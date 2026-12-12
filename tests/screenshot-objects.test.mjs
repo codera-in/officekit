@@ -60,7 +60,8 @@ function svgNode(name) {
     remove() { this.removed = true; } };
 }
 
-function editor() {
+// selectors: document.querySelectorAll results by selector, for controls the editor binds by attribute.
+function editor({ selectors = {} } = {}) {
   const listeners = new Map(), nodes = new Map(), stageNodes = [], resizeCallbacks = [];
   function node(id) {
     if (nodes.has(id)) return nodes.get(id);
@@ -84,7 +85,7 @@ function editor() {
   const context = { console, TextEncoder, URL:{revokeObjectURL:()=>{}}, officekitScreenshot:state,
     getSelection:()=>({toString:()=>''}),
     document:{
-      getElementById:node, querySelectorAll:()=>[], activeElement:null,
+      getElementById:node, querySelectorAll:selector=>selectors[selector]||[], activeElement:null,
       addEventListener:(type,fn)=>listeners.set(type,fn),
       createElementNS:(namespace,name)=>svgNode(name),
       createElement:tagName=>{
@@ -835,4 +836,313 @@ test('Enter on a focused Cancel crop does not apply the crop (CR-17)', async () 
   await e.key({ key: 'Enter' });
   assert.equal(e.state.operations.length, 1, 'Enter is left to the button, so nothing is cropped');
   assert.notEqual(e.state.crop, null);
+});
+
+// ---- Click-to-place stamps (approved mock, 2026-12-12) ----
+
+const plain = value => JSON.parse(JSON.stringify(value));
+// A Size button as the editor binds it: data-stamp-size, a click handler and aria-pressed.
+const stampButton = size => ({ dataset: { stampSize: size }, attrs: { 'data-stamp-size': size }, handlers: [],
+  addEventListener(type, fn) { this.handlers.push(fn); }, setAttribute(key, value) { this.attrs[key] = String(value); },
+  getAttribute(key) { return this.attrs[key] ?? null; } });
+
+test('a click with the Stamp tool places the chosen stamp centred on the point and keeps the tool', async () => {
+  const e = editor();
+  e.state.tool = 'stamp'; e.state.stamp = 'check'; e.state.operations = [];
+  await e.pointer('pointerdown', 60, 50);
+  await e.pointer('pointerup', 60, 50);
+  assert.equal(e.state.operations.length, 1, 'one click is one stamp');
+  const stamp = plain(e.state.operations[0]);
+  assert.deepEqual(stamp.points, [[60, 50]]);
+  assert.equal(stamp.stamp, 'check');
+  assert.equal(stamp.size, 28, 'the M size on a small image');
+  assert.ok(stamp.x <= 60 - 14 && stamp.x + stamp.width > 60 + 14, 'the box holds the whole badge across');
+  assert.ok(stamp.y <= 50 - 14 && stamp.y + stamp.height > 50 + 14, 'and down');
+  assert.equal(stamp.color, undefined, 'a stamp carries no colour fields');
+  assert.equal(e.state.tool, 'stamp', 'the tool stays on Stamp for the next click');
+  assert.equal(e.state.undo.length, 1, 'the stamp is one undo step');
+  assert.equal(e.node('screenshot-strip-marklinks').hidden, true, 'nothing is selected, so the next click places another');
+});
+
+test('three clicks make three stamps (a checklist), each where it was clicked', async () => {
+  const e = editor();
+  e.state.tool = 'stamp'; e.state.stamp = 'x'; e.state.operations = [];
+  for (const y of [20, 45, 70]) { await e.pointer('pointerdown', 30, y); await e.pointer('pointerup', 30, y); }
+  assert.deepEqual(plain(e.state.operations.map(op => [op.stamp, op.points])), [['x', [[30, 20]]], ['x', [[30, 45]]], ['x', [[30, 70]]]]);
+  assert.equal(e.state.undo.length, 3);
+});
+
+test('a click over another mark places a stamp on it instead of selecting the mark', async () => {
+  const e = editor();
+  e.state.tool = 'stamp'; e.state.stamp = 'check';
+  await e.pointer('pointerdown', 15, 15);
+  await e.pointer('pointerup', 15, 15);
+  assert.equal(e.state.operations.length, 2, 'the highlight is kept and a stamp is added over it');
+  assert.deepEqual(plain(e.state.operations[1].points), [[15, 15]]);
+  assert.equal(e.state.tool, 'stamp');
+});
+
+test('a press that wanders up to 6 screen px is still a click; the stamp goes where it was pressed', async () => {
+  const e = editor();
+  e.state.tool = 'stamp'; e.state.stamp = 'check'; e.state.operations = [];
+  await e.pointer('pointerdown', 50, 50);
+  await e.pointer('pointermove', 54, 54);
+  await e.pointer('pointerup', 54, 54);
+  assert.equal(e.state.operations.length, 1);
+  assert.deepEqual(plain(e.state.operations[0].points), [[50, 50]]);
+});
+
+test('a drag of more than 6 px draws a callout from the stamp to the release point, at the stamp size', async () => {
+  const e = editor();
+  e.state.tool = 'stamp'; e.state.stamp = 'heart'; e.state.operations = [];
+  await e.pointer('pointerdown', 30, 30);
+  await e.pointer('pointermove', 70, 60);
+  await e.pointer('pointerup', 70, 60);
+  const callout = plain(e.state.operations[0]);
+  assert.deepEqual(callout.points, [[30, 30], [70, 60]]);
+  assert.equal(callout.stamp, 'heart');
+  assert.equal(callout.size, 28);
+  assert.equal(callout.stroke_width, undefined, 'style fields are dropped as before');
+  assert.equal(e.state.tool, 'select', 'a finished callout selects it, as before');
+});
+
+test('stamp size presets are 20, 28 and 40 px up to an 800 px short side, then scale with the image', () => {
+  const { officekitScreenshotStampPreset: preset } = editor().context;
+  assert.deepEqual(['S', 'M', 'L'].map(size => preset(size, 800)), [20, 28, 40]);
+  assert.deepEqual(['S', 'M', 'L'].map(size => preset(size, 300)), [20, 28, 40], 'small images keep the base sizes');
+  assert.deepEqual(['S', 'M', 'L'].map(size => preset(size, 1800)), [45, 63, 90]);
+  assert.equal(preset('L', 40000), 256, 'never past the engine limit');
+  assert.throws(() => preset('XL', 800), /S, M or L/);
+});
+
+test('stampOperation clamps the point and the box to the image and the size to 12-256', () => {
+  const { officekitScreenshotStampOperation: stampOperation } = editor().context;
+  const corner = plain(stampOperation('alert', [0, 0], 40, 100, 80));
+  assert.deepEqual([corner.x, corner.y, corner.points], [0, 0, [[0, 0]]]);
+  assert.equal(corner.width, 23); assert.equal(corner.height, 23);
+  const edge = plain(stampOperation('alert', [140, 95], 40, 100, 80));
+  assert.deepEqual(edge.points, [[99, 79]], 'a point past the edge is pulled onto the image');
+  assert.equal(edge.x + edge.width, 100); assert.equal(edge.y + edge.height, 80);
+  assert.equal(stampOperation('check', [50, 40], 2, 100, 80).size, 12);
+  assert.equal(stampOperation('check', [50, 40], 999, 100, 80).size, 256);
+  assert.throws(() => stampOperation('smile', [50, 40], 24, 100, 80), /Choose a stamp/);
+  assert.throws(() => stampOperation('check', [50], 24, 100, 80), /Click where/);
+  assert.throws(() => stampOperation('check', [50, 40], 24, 0, 80), /image first/);
+});
+
+test('the Size buttons set the size of new stamps', async () => {
+  const sizeButtons = ['S', 'M', 'L'].map(stampButton);
+  const e = editor({ selectors: { '[data-stamp-size]': sizeButtons } });
+  e.state.tool = 'stamp'; e.state.stamp = 'check'; e.state.operations = [];
+  await sizeButtons[2].handlers[0]();
+  e.context.officekitRefreshScreenshotObjectSelection();
+  assert.equal(sizeButtons[2].getAttribute('aria-pressed'), 'true', 'L is pressed');
+  assert.equal(sizeButtons[1].getAttribute('aria-pressed'), 'false');
+  await e.pointer('pointerdown', 50, 50); await e.pointer('pointerup', 50, 50);
+  assert.equal(e.state.operations[0].size, 40);
+});
+
+test('the Size buttons resize a selected stamp around its centre, as one undo step', async () => {
+  const sizeButtons = ['S', 'M', 'L'].map(stampButton);
+  const e = editor({ selectors: { '[data-stamp-size]': sizeButtons } });
+  e.state.operations = [e.context.officekitScreenshotStampOperation('check', [50, 50], 20, 100, 100)];
+  e.context.officekitSelectScreenshotObject(0);
+  await sizeButtons[2].handlers[0]();
+  const resized = plain(e.state.operations[0]);
+  assert.equal(resized.size, 40);
+  assert.deepEqual(resized.points, [[50, 50]], 'it stays where it was');
+  assert.deepEqual(resized, plain(e.context.officekitScreenshotStampOperation('check', [50, 50], 40, 100, 100)), 'exactly the box of a 40 px stamp there');
+  assert.equal(e.state.undo.length, 1);
+});
+
+test('a placed stamp is hit on its badge, moves with its box and resizes as a circle', () => {
+  const { context } = editor();
+  const stamp = context.officekitScreenshotStampOperation('question', [50, 40], 24, 100, 80);
+  const ops = [stamp];
+  assert.equal(context.officekitHitScreenshotObject(ops, 58, 40, 100, 80, -1, 'select'), 0, 'inside the badge');
+  assert.equal(context.officekitHitScreenshotObject(ops, 50, 60, 100, 80, -1, 'select'), -1, 'well outside it');
+  const moved = plain(context.officekitMoveScreenshotObject(ops, 0, 10, -5, 100, 80));
+  assert.deepEqual(moved.points, [[60, 35]]);
+  const resized = plain(context.officekitResizeScreenshotObject(ops, 0, 'br', 10, 10, 100, 80));
+  assert.equal(resized.size, 44, 'the corner moving out 10 px grows the diameter by 20');
+  assert.equal(resized.points.length, 1, 'still a placed stamp, not a callout');
+  assert.deepEqual(resized.points, [[50, 40]], 'it keeps its centre');
+  // The other two corners grow it outward too (QA-12).
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tr', 5, -5, 100, 80)).size, 34);
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'bl', -5, 5, 100, 80)).size, 34);
+  // Dragging the top-left corner inward shrinks it, down to the smallest stamp.
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tl', 5, 5, 100, 80)).size, 14);
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tl', 50, 50, 100, 80)).size, 12);
+});
+
+test('a stamp placed at the image edge keeps its size and whole badge when moved or resized (CR-1)', () => {
+  const { context } = editor();
+  // A checklist down the left margin: the box is clipped at x = 0, the badge is not.
+  const stamp = context.officekitScreenshotStampOperation('check', [5, 40], 28, 200, 80);
+  assert.equal(stamp.x, 0);
+  assert.ok(stamp.width < 28, 'the box is clipped at the edge');
+  const ops = [stamp];
+  const moved = plain(context.officekitMoveScreenshotObject(ops, 0, 30, 0, 200, 80));
+  assert.deepEqual(moved, plain(context.officekitScreenshotStampOperation('check', [35, 40], 28, 200, 80)), 'rebuilt whole once inside');
+  assert.equal(moved.width, 33, 'the full badge box again (28 + 2 × 2 + 1)');
+  // Repeated resizes with no drag leave it exactly as it was: no creep, no jump.
+  let op = stamp;
+  for (let i = 0; i < 5; i += 1) op = plain(context.officekitResizeScreenshotObject([op], 0, 'br', 0, 0, 200, 80));
+  assert.deepEqual(op.points, [[5, 40]]);
+  assert.equal(op.size, 28);
+  // Moving past the edge keeps the centre on the image.
+  assert.deepEqual(plain(context.officekitMoveScreenshotObject(ops, 0, -50, 0, 200, 80)).points, [[0, 40]]);
+});
+
+test('Enter with the Stamp tool places a stamp in the centre, not a callout', async () => {
+  const e = editor(); e.state.tool = 'stamp'; e.state.stamp = 'check';
+  await e.key({ key: 'Enter' });
+  const stamp = plain(e.state.operations[1]);
+  assert.deepEqual(stamp.points, [[50, 50]]);
+  assert.equal(stamp.size, 28);
+});
+
+test('the Stamp strip shows Size, and its title and hint say click to place and drag to point', () => {
+  const e = editor();
+  const { officekitScreenshotStrip: STRIP } = e.context;
+  assert.deepEqual([...STRIP.stamp], ['stampsize']);
+  assert.deepEqual([...STRIP.frame], ['frame']);
+  e.state.tool = 'stamp'; e.state.stamp = 'question';
+  e.context.officekitRefreshScreenshotObjectSelection();
+  assert.equal(e.node('screenshot-strip-stampsize').hidden, false);
+  assert.equal(e.node('screenshot-tool-hint').textContent, 'Click to place · drag to point at something');
+  assert.equal(e.context.officekitScreenshotToolTitle('stamp'), 'Question stamp selected · click to place, drag to point');
+});
+
+test('the Frame tool takes no canvas gesture, and F selects it', async () => {
+  const e = editor(); e.state.tool = 'frame';
+  await e.pointer('pointerdown', 50, 50); await e.pointer('pointermove', 80, 80); await e.pointer('pointerup', 80, 80);
+  assert.equal(e.state.operations.length, 1, 'nothing is drawn');
+  assert.equal(e.state.regions, undefined);
+  e.state.tool = 'select';
+  await e.key({ key: 'f' });
+  assert.equal(e.state.tool, 'frame');
+});
+
+test('the frame backdrop is placed again whenever the overlay layers are', () => {
+  const e = editor();
+  let placed = 0;
+  e.context.officekitPlaceScreenshotFrame = () => { placed += 1; };
+  e.context.officekitRepositionScreenshotLayers();
+  assert.equal(placed, 1);
+});
+
+// ---- Auto crop: the editor's pending-crop hook and the shared current image ----
+
+// The Auto chip as the strip renders it: data-crop-auto and aria-pressed.
+const autoChip = () => ({ dataset: { cropAuto: '' }, attrs: {}, setAttribute(key, value) { this.attrs[key] = String(value); }, getAttribute(key) { return this.attrs[key] ?? null; } });
+
+test('an Auto crop is a pending crop: clamped to the image, Ratio back to Free, and the Auto chip pressed', async () => {
+  const chip = autoChip();
+  const e = editor({ selectors: { '[data-crop-auto]': [chip] } });
+  e.state.tool = 'crop'; e.state.cropRatio = '16:9';
+  const crop = e.context.officekitSetScreenshotPendingCrop({ x: -4.4, y: 6.6, width: 200, height: 30.2 }, true);
+  assert.deepEqual(plain(crop), { x: 0, y: 7, width: 100, height: 30 });
+  assert.deepEqual(plain(e.state.crop), { x: 0, y: 7, width: 100, height: 30, auto: true });
+  assert.equal(e.state.cropRatio, 'free');
+  assert.equal(chip.attrs['aria-pressed'], 'true');
+  assert.equal(e.node('screenshot-crop-actions').hidden, false, 'the dock shows Apply crop');
+  assert.equal(e.node('screenshot-crop-size').textContent, '100 × 30');
+  assert.equal(e.state.undo.length, 0, 'nothing is cut until Apply');
+  // Apply is one undo step and releases the chip.
+  await e.key({ key: 'Enter' });
+  assert.deepEqual(plain(e.state.operations.at(-1)), { type: 'crop', x: 0, y: 7, width: 100, height: 30 });
+  assert.equal(e.state.undo.length, 1);
+  assert.equal(chip.attrs['aria-pressed'], 'false');
+});
+
+test('redrawing, refitting or cancelling an Auto crop releases the Auto chip; a failed apply keeps it', async () => {
+  const chip = autoChip();
+  const e = editor({ selectors: { '[data-crop-auto]': [chip] } });
+  e.state.tool = 'crop';
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  await e.pointer('pointerdown', 10, 10); await e.pointer('pointermove', 50, 40); await e.pointer('pointerup', 50, 40);
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'a dragged crop');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  e.context.officekitApplyScreenshotCropRatio('1:1');
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'a ratio refit');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  await e.key({ key: 'Escape' });
+  assert.equal(e.state.crop, null);
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'Esc');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  e.context.officekitClearScreenshotCrop();
+  assert.equal(chip.attrs['aria-pressed'], 'false', 'undo, redo or rotate');
+
+  e.context.officekitSetScreenshotPendingCrop({ x: 5, y: 5, width: 50, height: 40 }, true);
+  e.context.officekitValidateScreenshotOperations = () => { throw new Error('Too many edits.'); };
+  assert.equal(await e.context.officekitApplyScreenshotCrop(), false);
+  assert.deepEqual(plain(e.state.crop), { x: 5, y: 5, width: 50, height: 40, auto: true });
+  assert.equal(chip.attrs['aria-pressed'], 'true', 'the proposal stays when the apply fails');
+
+  // A crop set by hand (not Auto) leaves the chip up.
+  e.context.officekitSetScreenshotPendingCrop({ x: 1, y: 1, width: 20, height: 20 });
+  assert.equal(chip.attrs['aria-pressed'], 'false');
+});
+
+test('a pending crop needs an image and a real rectangle', () => {
+  const e = editor();
+  assert.throws(() => e.context.officekitSetScreenshotPendingCrop({ x: 0, y: 0, width: Number.NaN, height: 5 }), /not a rectangle/);
+  assert.throws(() => e.context.officekitSetScreenshotPendingCrop(null), /not a rectangle/);
+  e.state.bitmap = null;
+  assert.throws(() => e.context.officekitSetScreenshotPendingCrop({ x: 0, y: 0, width: 5, height: 5 }), /Choose an image first/);
+});
+
+test('the current image is the original when unedited, otherwise a fresh PNG render, never the last saved file', async () => {
+  const e = editor();
+  const original = { name: 'shot.png' }, rendered = { size: 5 }, calls = [];
+  e.context.officekitEditScreenshot = async (...args) => { calls.push(args); return { blob: rendered }; };
+  e.state.original = original;
+  // The last save carried the frame (or JPEG loss): it must not be read back as the working image.
+  e.state.lastExport = { blob: { size: 1, framed: true } };
+  assert.equal(await e.context.officekitScreenshotCurrentImage(), rendered);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], original);
+  assert.equal(calls[0][1], e.state.operations);
+  assert.equal(calls[0][2], 'png');
+  e.state.operations = [];
+  assert.equal(await e.context.officekitScreenshotCurrentImage(), original);
+  assert.equal(calls.length, 1, 'no render when nothing is edited');
+  e.state.original = null;
+  await assert.rejects(e.context.officekitScreenshotCurrentImage(), /Choose an image first/);
+});
+
+test('the current image reuses the preview render of exactly these edits, and renders again once they change', async () => {
+  const e = editor();
+  const original = { name: 'shot.png' }, previewBlob = { size: 7 }, calls = [];
+  e.context.officekitEditScreenshot = async (...args) => { calls.push(args); return { blob: { size: 9 } }; };
+  e.state.original = original;
+  e.state.rendered = { operations: e.state.operations, original, blob: previewBlob };
+  assert.equal(await e.context.officekitScreenshotCurrentImage(), previewBlob);
+  assert.equal(calls.length, 0, 'no second engine round trip');
+  // A new edit replaces the operations array: the preview render no longer matches.
+  e.state.operations = [...e.state.operations];
+  assert.notEqual(await e.context.officekitScreenshotCurrentImage(), previewBlob);
+  assert.equal(calls.length, 1);
+  // Another image with the same edits does not reuse it either.
+  e.state.rendered = { operations: e.state.operations, original: { name: 'old.png' }, blob: previewBlob };
+  assert.notEqual(await e.context.officekitScreenshotCurrentImage(), previewBlob);
+});
+
+test('a callout box makes room for its badge at the chosen size, however large (QA-3)', () => {
+  const { context } = editor();
+  // L on an 1800 px short side is a 90 px badge (radius 45), more than the callout's own padding.
+  const callout = plain(context.officekitScreenshotPathOperation('stamp', [[300, 300], [600, 500]], 1800, 1800, { size: 90, stroke_width: 3, outer_width: 2 }));
+  assert.ok(callout.x <= 300 - 45 && callout.y <= 300 - 45, JSON.stringify(callout));
+  assert.ok(callout.x + callout.width > 600 + 45 && callout.y + callout.height > 500 + 45, JSON.stringify(callout));
+});
+
+test('the eraser removes a placed stamp it sweeps over, like any other mark (QA-9, SF-3)', () => {
+  const { context } = editor();
+  const ops = [context.officekitScreenshotStampOperation('heart', [50, 40], 24, 100, 80)];
+  assert.deepEqual([...context.officekitScreenshotEraserRemovals(ops, [{ x: 50, y: 40 }], 100, 80)], [0]);
+  assert.deepEqual([...context.officekitScreenshotEraserRemovals(ops, [{ x: 5, y: 5 }], 100, 80)], []);
 });

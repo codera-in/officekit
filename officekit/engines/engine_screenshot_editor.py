@@ -62,6 +62,12 @@ class BoundedImageBuffer(io.BytesIO):
 BoundedPngBuffer = BoundedImageBuffer
 
 
+class ScreenshotFrameSizeError(ScreenshotEditError):
+    """The frame's padding would take the saved image past the pixel limit."""
+
+    public_message = "The framed image would exceed 40 million pixels. Choose a smaller padding or crop first."
+
+
 class ScreenshotEditorEngine:
     MAX_INPUT_BYTES = 64 * 1024 * 1024
     MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -81,6 +87,33 @@ class ScreenshotEditorEngine:
     MAX_WEBP_SIDE = 16_383
     SUPPORTED_FORMATS = ("png", "jpeg", "webp")
     _MASK_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+    # Stamps: a badge on its own (one point) or a callout pointing from the badge to a target (two points).
+    # size is the badge diameter in image pixels; 24 is the size every stamp had before sizes existed.
+    STAMP_COLORS = {
+        "check": (31, 166, 91), "question": (45, 115, 221), "x": (218, 48, 57),
+        "alert": (238, 108, 44), "heart": (226, 67, 125),
+    }
+    STAMP_DEFAULT_SIZE = 24
+    STAMP_MIN_SIZE = 12
+    STAMP_MAX_SIZE = 256
+    # Frames: a gradient backdrop drawn last, around the finished image. Each preset is its CSS 135° stops.
+    FRAME_PRESETS = {
+        "sunset": ((0.0, "#FF9A8B"), (0.55, "#FF6A88"), (1.0, "#FF99AC")),
+        "ocean": ((0.0, "#2193B0"), (1.0, "#6DD5ED")),
+        "mint": ((0.0, "#43E97B"), (1.0, "#38F9D7")),
+        "amber": ((0.0, "#F7971E"), (1.0, "#FFD200")),
+        "sky": ((0.0, "#A1C4FD"), (1.0, "#C2E9FB")),
+        "peach": ((0.0, "#FFECD2"), (1.0, "#FCB69F")),
+        "graphite": ((0.0, "#232526"), (1.0, "#414345")),
+        "dusk": ((0.0, "#667EEA"), (1.0, "#764BA2")),
+    }
+    # Padding is a share of the image's longer side, so a frame looks the same on a small crop and a full screen.
+    FRAME_PADDING_SHARE = {"S": 0.06, "M": 0.10, "L": 0.16}
+    FRAME_CORNERS = (0, 12, 24)
+    # Corner radii are points at 1x; a capture wider than this many pixels is treated as a 2x (or larger) capture.
+    FRAME_CORNER_REFERENCE_SIDE = 1440
+    FRAME_SHADOW_ALPHA = 90
+    FRAME_SHADOW_WORK_SIDE = 1024
 
     @classmethod
     def parse_operations_json(cls, value: Any) -> list[Any]:
@@ -139,9 +172,30 @@ class ScreenshotEditorEngine:
                 "line": {"type", "x", "y", "width", "height", "color", "points"},
                 "arrow": {"type", "x", "y", "width", "height", "color", "points"},
                 "freehand": {"type", "x", "y", "width", "height", "color", "points"},
-                "stamp": {"type", "stamp", "x", "y", "width", "height", "points"},
+                "stamp": {"type", "stamp", "x", "y", "width", "height", "points", "size"},
                 "rotate": {"type"},
             }.get(action)
+            if validated and validated[-1]["type"] == "frame":
+                # The frame wraps the finished image, so nothing may follow it.
+                raise ScreenshotEditError()
+            if action == "frame":
+                frame = cls._validate_frame(operation)
+                pad = cls.frame_padding(frame["padding"], canvas_width, canvas_height)
+                framed_width, framed_height = canvas_width + 2 * pad, canvas_height + 2 * pad
+                if (
+                    framed_width > cls.MAX_DIMENSION
+                    or framed_height > cls.MAX_DIMENSION
+                    or framed_width * framed_height > cls.MAX_PIXELS
+                ):
+                    raise ScreenshotFrameSizeError()
+                processed_pixels += framed_width * framed_height
+                # Past the total work budget the frame is refused like any other edit; the framed-size message
+                # above would be untrue here, since the framed image itself fits.
+                if processed_pixels > cls.MAX_OPERATION_PIXELS:
+                    raise ScreenshotEditError()
+                validated.append(frame)
+                canvas_width, canvas_height = framed_width, framed_height
+                continue
             if action == "rotate":
                 # quarter_turns counts clockwise 90° steps (1-3); one rotation pass costs the work of one full image.
                 turns = operation.get("quarter_turns", 1)
@@ -198,17 +252,22 @@ class ScreenshotEditorEngine:
                 normalized["block_size"] = block_size
             elif action == "stamp":
                 stamp = operation.get("stamp")
-                if not isinstance(stamp, str) or stamp not in ("check", "question", "x", "alert", "heart"):
+                if not isinstance(stamp, str) or stamp not in cls.STAMP_COLORS:
                     raise ScreenshotEditError()
+                size = operation.get("size", cls.STAMP_DEFAULT_SIZE)
+                if type(size) is not int or not cls.STAMP_MIN_SIZE <= size <= cls.STAMP_MAX_SIZE:
+                    raise ScreenshotEditError()
+                normalized["size"] = size
+                # One point places the badge there; two points draw a callout from the badge to the target.
                 points = operation.get("points")
-                if not isinstance(points, list) or len(points) != 2:
+                if not isinstance(points, list) or len(points) not in (1, 2):
                     raise ScreenshotEditError()
                 for point in points:
                     if (not isinstance(point, list) or len(point) != 2
                         or any(type(value) is not int for value in point)
                         or not x <= point[0] < x + width or not y <= point[1] < y + height):
                         raise ScreenshotEditError()
-                if points[0] == points[1]:
+                if len(points) == 2 and points[0] == points[1]:
                     raise ScreenshotEditError()
                 total_points += len(points)
                 if total_points > cls.MAX_TOTAL_POINTS:
@@ -267,6 +326,139 @@ class ScreenshotEditorEngine:
         return validated
 
     @classmethod
+    def _validate_frame(cls, operation: dict[str, Any]) -> dict[str, Any]:
+        if set(operation) - {"type", "preset", "padding", "corners", "shadow"}:
+            raise ScreenshotEditError()
+        preset = operation.get("preset")
+        padding = operation.get("padding", "M")
+        corners = operation.get("corners", 12)
+        shadow = operation.get("shadow", True)
+        if (
+            not isinstance(preset, str) or preset not in cls.FRAME_PRESETS
+            or not isinstance(padding, str) or padding not in cls.FRAME_PADDING_SHARE
+            or type(corners) is not int or corners not in cls.FRAME_CORNERS
+            or type(shadow) is not bool
+        ):
+            raise ScreenshotEditError()
+        return {"type": "frame", "preset": preset, "padding": padding, "corners": corners, "shadow": shadow}
+
+    @classmethod
+    def frame_padding(cls, padding: str, width: int, height: int) -> int:
+        """Padding in pixels on every side: the preset's share of the image's longer side."""
+        return round(cls.FRAME_PADDING_SHARE[padding] * max(width, height))
+
+    @classmethod
+    def frame_corner_radius(cls, corners: int, width: int, height: int) -> int:
+        """Corner radius in pixels: the 1x value, scaled up for 2x captures, never past half the shorter side."""
+        scale = max(1.0, max(width, height) / cls.FRAME_CORNER_REFERENCE_SIDE)
+        return min(round(corners * scale), min(width, height) // 2)
+
+    @classmethod
+    def _frame_gradient(cls, preset: str, size: tuple[int, int], image_module: Any) -> Any:
+        """The preset's 135° gradient (top left to bottom right) at full size, built from two resized ramps."""
+        width, height = size
+        ramp = image_module.linear_gradient("L")
+        vertical = ramp.resize(size, image_module.Resampling.BILINEAR)
+        # The ramp runs dark to light from top to bottom; swapping its axes makes it run left to right.
+        horizontal = ramp.transpose(image_module.Transpose.TRANSPOSE).resize(size, image_module.Resampling.BILINEAR)
+        # t = (x + y) / (width + height): a CSS 135° line, whatever the aspect ratio.
+        position = image_module.blend(horizontal, vertical, height / (width + height))
+        stops = [(offset, tuple(int(hex_colour[index:index + 2], 16) for index in (1, 3, 5)))
+                 for offset, hex_colour in cls.FRAME_PRESETS[preset]]
+
+        def colour_at(t: float) -> tuple[float, float, float]:
+            for (start, low), (end, high) in zip(stops, stops[1:]):
+                if t <= end:
+                    share = (t - start) / (end - start)
+                    return tuple(low[channel] + (high[channel] - low[channel]) * share for channel in range(3))
+            return stops[-1][1]
+
+        table = [colour_at(level / 255) for level in range(256)]
+        channels = [position.point([round(entry[channel]) for entry in table]) for channel in range(3)]
+        return image_module.merge("RGB", channels)
+
+    @classmethod
+    def _rounded_mask(cls, size: tuple[int, int], radius: int, image_module: Any, draw_module: Any) -> Any:
+        """An opaque mask with anti-aliased round corners; only the corner tile is supersampled."""
+        mask = image_module.new("L", size, 255)
+        if radius <= 0:
+            return mask
+        supersample = 4
+        tile = image_module.new("L", (radius * supersample, radius * supersample), 0)
+        draw_module.Draw(tile).pieslice((0, 0, 2 * radius * supersample - 1, 2 * radius * supersample - 1), 180, 270, fill=255)
+        tile = tile.resize((radius, radius), image_module.Resampling.LANCZOS)
+        width, height = size
+        mask.paste(tile, (0, 0))
+        mask.paste(tile.transpose(image_module.Transpose.FLIP_LEFT_RIGHT), (width - radius, 0))
+        mask.paste(tile.transpose(image_module.Transpose.FLIP_TOP_BOTTOM), (0, height - radius))
+        mask.paste(tile.transpose(image_module.Transpose.ROTATE_180), (width - radius, height - radius))
+        return mask
+
+    @classmethod
+    def apply_frame(cls, image: Any, frame: dict[str, Any], image_module: Any, draw_module: Any, filter_module: Any) -> Any:
+        """Puts the finished image on the preset's gradient, padded, with round corners and an optional shadow."""
+        width, height = image.size
+        pad = cls.frame_padding(frame["padding"], width, height)
+        size = (width + 2 * pad, height + 2 * pad)
+        backdrop = cls._frame_gradient(frame["preset"], size, image_module)
+        radius = cls.frame_corner_radius(frame["corners"], width, height)
+        if frame["shadow"] and pad > 0:
+            # The soft shadow is blurred at a reduced size, then scaled up: the blur is cheap on any image size.
+            reduce = max(1, math.ceil(max(size) / cls.FRAME_SHADOW_WORK_SIDE))
+            small = (max(1, size[0] // reduce), max(1, size[1] // reduce))
+            shadow = image_module.new("L", small, 0)
+            offset = pad * 0.12
+            box = ((pad) / reduce, (pad + offset) / reduce, (pad + width) / reduce, (pad + height + offset) / reduce)
+            draw_module.Draw(shadow).rounded_rectangle(box, radius=radius / reduce, fill=cls.FRAME_SHADOW_ALPHA)
+            shadow = shadow.filter(filter_module.GaussianBlur(max(1, pad * 0.3 / reduce)))
+            shadow = shadow.resize(size, image_module.Resampling.BILINEAR)
+            backdrop.paste((0, 0, 0), (0, 0), shadow)
+        mask = cls._rounded_mask(image.size, radius, image_module, draw_module)
+        if image.mode == "RGBA":
+            # A transparent screenshot keeps its own transparency inside the round corners.
+            from PIL import ImageChops
+
+            mask = ImageChops.multiply(mask, image.getchannel("A"))
+        backdrop.paste(image.convert("RGB"), (pad, pad), mask)
+        return backdrop
+
+    @classmethod
+    def _draw_stamp(cls, draw: Any, operation: dict[str, Any], scale: int, rgba: bool, font_module: Any) -> None:
+        """A badge at the first point; with a second point, a pointer from the badge to that target.
+
+        The glyph geometry is the 24 px badge's, scaled by size / 24, so the default size draws exactly as before.
+        """
+        x, y = operation["x"], operation["y"]
+        colour = cls.STAMP_COLORS[operation["stamp"]]
+        colour = (*colour, 255) if rgba else colour
+        white = (255, 255, 255, 255) if rgba else (255, 255, 255)
+        unit = operation.get("size", cls.STAMP_DEFAULT_SIZE) / cls.STAMP_DEFAULT_SIZE * scale
+        points = [(round((px - x) * scale), round((py - y) * scale)) for px, py in operation["points"]]
+        anchor_x, anchor_y = points[0]
+        if len(points) == 2:
+            tip_x, tip_y = points[1]
+            draw.line([(anchor_x, anchor_y), (tip_x, tip_y)], fill=colour, width=max(1, round(4 * unit)))
+            angle = math.atan2(tip_y - anchor_y, tip_x - anchor_x)
+            wings = [(tip_x - 8 * unit * math.cos(angle + offset), tip_y - 8 * unit * math.sin(angle + offset)) for offset in (-0.55, 0.55)]
+            draw.polygon([wings[0], (tip_x, tip_y), wings[1]], fill=colour)
+        radius = 12 * unit
+        draw.ellipse((anchor_x - radius, anchor_y - radius, anchor_x + radius, anchor_y + radius),
+                     fill=white, outline=colour, width=max(1, round(3 * unit)))
+        stroke = max(1, round(3 * unit))
+        if operation["stamp"] == "check":
+            draw.line([(anchor_x - 5 * unit, anchor_y), (anchor_x - 1 * unit, anchor_y + 4 * unit), (anchor_x + 6 * unit, anchor_y - 5 * unit)], fill=colour, width=stroke)
+        elif operation["stamp"] == "x":
+            draw.line([(anchor_x - 4 * unit, anchor_y - 4 * unit), (anchor_x + 4 * unit, anchor_y + 4 * unit)], fill=colour, width=stroke)
+            draw.line([(anchor_x + 4 * unit, anchor_y - 4 * unit), (anchor_x - 4 * unit, anchor_y + 4 * unit)], fill=colour, width=stroke)
+        elif operation["stamp"] == "heart":
+            draw.polygon([(anchor_x, anchor_y + 6 * unit), (anchor_x - 7 * unit, anchor_y - 1 * unit),
+                          (anchor_x - 5 * unit, anchor_y - 6 * unit), (anchor_x, anchor_y - 3 * unit),
+                          (anchor_x + 5 * unit, anchor_y - 6 * unit), (anchor_x + 7 * unit, anchor_y - 1 * unit)], fill=colour)
+        else:
+            glyph = "?" if operation["stamp"] == "question" else "!"
+            draw.text((anchor_x, anchor_y), glyph, fill=colour, font=font_module.load_default(size=max(1, round(15 * unit))), anchor="mm")
+
+    @classmethod
     def edit_image(cls, image_bytes: bytes, operations: Any, target_format: str = "png") -> tuple[bytes, tuple[int, int]]:
         if (
             not isinstance(image_bytes, bytes)
@@ -312,6 +504,10 @@ class ScreenshotEditorEngine:
                 if operation["type"] == "rotate":
                     # PIL rotates counter-clockwise for positive angles, so clockwise turns use negative angles.
                     image = image.rotate((-90 * operation["quarter_turns"]) % 360, expand=True)
+                    continue
+                if operation["type"] == "frame":
+                    # Always the last operation (validate_operations): it wraps the finished image.
+                    image = cls.apply_frame(image, operation, Image, ImageDraw, ImageFilter)
                     continue
                 x, y, width, height = (operation[key] for key in ("x", "y", "width", "height"))
                 box = (x, y, x + width, y + height)
@@ -364,33 +560,7 @@ class ScreenshotEditorEngine:
                             # 1) Base 1x raster pass (preserves exact test colors and centroid pixels)
                             base_draw = ImageDraw.Draw(region)
                             if operation["type"] == "stamp":
-                                stamp_colors = {
-                                    "check": (31, 166, 91), "question": (45, 115, 221), "x": (218, 48, 57),
-                                    "alert": (238, 108, 44), "heart": (226, 67, 125),
-                                }
-                                stamp_color_rgb = stamp_colors[operation["stamp"]]
-                                stamp_color = (*stamp_color_rgb, 255) if image.mode == "RGBA" else stamp_color_rgb
-                                (anchor_x, anchor_y), (tip_x, tip_y) = [(px - x, py - y) for px, py in operation["points"]]
-                                base_draw.line([(anchor_x, anchor_y), (tip_x, tip_y)], fill=stamp_color, width=4)
-                                angle = math.atan2(tip_y - anchor_y, tip_x - anchor_x)
-                                wings = [(tip_x - 8 * math.cos(angle + offset), tip_y - 8 * math.sin(angle + offset)) for offset in (-0.55, 0.55)]
-                                base_draw.polygon([wings[0], (tip_x, tip_y), wings[1]], fill=stamp_color)
-                                radius = 12
-                                base_draw.ellipse((anchor_x - radius, anchor_y - radius, anchor_x + radius, anchor_y + radius),
-                                                  fill=(255, 255, 255, 255) if image.mode == "RGBA" else (255, 255, 255), outline=stamp_color, width=3)
-                                if operation["stamp"] == "check":
-                                    base_draw.line([(anchor_x - 5, anchor_y), (anchor_x - 1, anchor_y + 4), (anchor_x + 6, anchor_y - 5)], fill=stamp_color, width=3)
-                                elif operation["stamp"] == "x":
-                                    base_draw.line([(anchor_x - 4, anchor_y - 4), (anchor_x + 4, anchor_y + 4)], fill=stamp_color, width=3)
-                                    base_draw.line([(anchor_x + 4, anchor_y - 4), (anchor_x - 4, anchor_y + 4)], fill=stamp_color, width=3)
-                                elif operation["stamp"] == "heart":
-                                    base_draw.polygon([(anchor_x, anchor_y + 6), (anchor_x - 7, anchor_y - 1),
-                                                       (anchor_x - 5, anchor_y - 6), (anchor_x, anchor_y - 3),
-                                                       (anchor_x + 5, anchor_y - 6), (anchor_x + 7, anchor_y - 1)], fill=stamp_color)
-                                else:
-                                    glyph = "?" if operation["stamp"] == "question" else "!"
-                                    base_draw.text((anchor_x, anchor_y), glyph, fill=stamp_color,
-                                                   font=ImageFont.load_default(size=15), anchor="mm")
+                                cls._draw_stamp(base_draw, operation, 1, image.mode == "RGBA", ImageFont)
                             elif operation["type"] in ("line", "arrow", "freehand"):
                                 points = [(px - x, py - y) for px, py in operation["points"]]
                                 if operation["type"] == "arrow":
@@ -432,32 +602,7 @@ class ScreenshotEditorEngine:
                             color_rgba = (*rgb, 255)
                             outer_rgba = (*tuple(int(outer[i:i+2], 16) for i in (1, 3, 5)), 255) if outer else None
                             if operation["type"] == "stamp":
-                                (anchor_x, anchor_y), (tip_x, tip_y) = [
-                                    (round((px - x) * scale), round((py - y) * scale)) for px, py in operation["points"]
-                                ]
-                                draw.line([(anchor_x, anchor_y), (tip_x, tip_y)], fill=stamp_color, width=4 * scale)
-                                angle = math.atan2(tip_y - anchor_y, tip_x - anchor_x)
-                                wings = [
-                                    (tip_x - 8 * scale * math.cos(angle + offset), tip_y - 8 * scale * math.sin(angle + offset))
-                                    for offset in (-0.55, 0.55)
-                                ]
-                                draw.polygon([wings[0], (tip_x, tip_y), wings[1]], fill=stamp_color)
-                                radius = 12 * scale
-                                draw.ellipse((anchor_x - radius, anchor_y - radius, anchor_x + radius, anchor_y + radius),
-                                             fill=(255, 255, 255, 255), outline=stamp_color, width=3 * scale)
-                                if operation["stamp"] == "check":
-                                    draw.line([(anchor_x - 5 * scale, anchor_y), (anchor_x - 1 * scale, anchor_y + 4 * scale), (anchor_x + 6 * scale, anchor_y - 5 * scale)], fill=stamp_color, width=3 * scale)
-                                elif operation["stamp"] == "x":
-                                    draw.line([(anchor_x - 4 * scale, anchor_y - 4 * scale), (anchor_x + 4 * scale, anchor_y + 4 * scale)], fill=stamp_color, width=3 * scale)
-                                    draw.line([(anchor_x + 4 * scale, anchor_y - 4 * scale), (anchor_x - 4 * scale, anchor_y + 4 * scale)], fill=stamp_color, width=3 * scale)
-                                elif operation["stamp"] == "heart":
-                                    draw.polygon([(anchor_x, anchor_y + 6 * scale), (anchor_x - 7 * scale, anchor_y - 1 * scale),
-                                                  (anchor_x - 5 * scale, anchor_y - 6 * scale), (anchor_x, anchor_y - 3 * scale),
-                                                  (anchor_x + 5 * scale, anchor_y - 6 * scale), (anchor_x + 7 * scale, anchor_y - 1 * scale)], fill=stamp_color)
-                                else:
-                                    glyph = "?" if operation["stamp"] == "question" else "!"
-                                    draw.text((anchor_x, anchor_y), glyph, fill=stamp_color,
-                                              font=ImageFont.load_default(size=15 * scale), anchor="mm")
+                                cls._draw_stamp(draw, operation, scale, True, ImageFont)
                             elif operation["type"] in ("line", "arrow", "freehand"):
                                 points = [(round((px - x) * scale), round((py - y) * scale)) for px, py in operation["points"]]
                                 if operation["type"] == "arrow":

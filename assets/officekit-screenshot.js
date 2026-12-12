@@ -25,11 +25,18 @@
     blur: ['note'],
     pixelate: ['block'],
     crop: ['crop'],
-    stamp: [],
+    stamp: ['stampsize'],
+    frame: ['frame'],
     eraser: [],
     pan: [],
   };
-  const STRIP_CONTROLS = ['colour', 'fill', 'outline', 'border', 'width', 'size', 'block', 'note', 'crop', 'marklinks'];
+  const STRIP_CONTROLS = ['colour', 'fill', 'outline', 'border', 'width', 'size', 'stampsize', 'block', 'note', 'crop', 'frame', 'marklinks'];
+  // Stamps: a click places the badge on the point; a drag of more than STAMP_CLICK_TRAVEL screen px draws a callout
+  // that points from the badge to where the pointer is released. Sizes are badge diameters for an 800 px short side,
+  // scaled up for larger images, inside the engine's 12-256 px range.
+  const STAMP_NAMES = { check: 'Check', question: 'Question', x: 'X', alert: 'Alert', heart: 'Heart' };
+  const STAMP_SIZE_AT_800 = { S: 20, M: 28, L: 40 };
+  const STAMP_CLICK_TRAVEL = 6;
   // Crop ratios: Free leaves the drag unconstrained; Original is the image's own ratio.
   const CROP_RATIOS = { free: null, original: 'original', '1:1': 1, '16:9': 16 / 9, '4:3': 4 / 3 };
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -58,18 +65,50 @@
   const WIDTH_SHARE = { S: 0.0025, M: 0.0065, L: 0.01, XL: 0.016 };
   const TEXT_AT_2400 = { S: 24, M: 32, L: 44, XL: 64 };
   const BLOCK_PRESETS = { S: 8, M: 16, L: 32 };
-  // Engine limits (officekit/engines/engine_screenshot_editor.py): widths 1-32, font 8-96, blocks 2-64.
-  const LIMITS = { width: [1, 32], outerWidth: [1, 32], fontSize: [8, 96], blockSize: [2, 64] };
-  const FIELD_OPERATION = { color: 'color', outerColor: 'outer_color', width: 'stroke_width', outerWidth: 'outer_width', fontSize: 'font_size', blockSize: 'block_size' };
+  // Engine limits (officekit/engines/engine_screenshot_editor.py): widths 1-32, font 8-96, blocks 2-64, stamps 12-256.
+  const LIMITS = { width: [1, 32], outerWidth: [1, 32], fontSize: [8, 96], blockSize: [2, 64], stampSize: [12, 256] };
+  const FIELD_OPERATION = { color: 'color', outerColor: 'outer_color', width: 'stroke_width', outerWidth: 'outer_width', fontSize: 'font_size', blockSize: 'block_size', stampSize: 'size' };
   // The name each tool carries on screen, as the approved mock labels it (the strip and the status line use it).
   const TOOL_NAMES = { select: 'Select', freehand: 'Pen', arrow: 'Arrow', rectangle: 'Rectangle', rounded_rectangle: 'Rounded',
     circle: 'Circle', line: 'Line', highlight: 'Highlight', text: 'Text', stamp: 'Stamps', mask: 'Mask', blur: 'Blur',
-    pixelate: 'Pixelate', crop: 'Crop', eraser: 'Eraser', pan: 'Pan' };
+    pixelate: 'Pixelate', crop: 'Crop', frame: 'Frame', eraser: 'Eraser', pan: 'Pan' };
   // One copy of the per-tool description: the status line and the toolbar description both read it.
-  const TOOL_TITLES = { select: 'Click annotation to select · drag to move or resize', crop: 'Crop selected · drag a rectangle', blur: 'Blur selected · drag over sensitive detail', mask: 'Opaque mask selected · drag over sensitive detail', pixelate: 'Pixelate selected · drag over an area', rectangle: 'Square selected · drag over an area', rounded_rectangle: 'Rounded rectangle selected · drag over an area', circle: 'Circle selected · drag over an area', line: 'Line selected · drag from start to end', highlight: 'Highlight selected · drag over an area', text: 'Text selected · click where the text should go', arrow: 'Arrow selected · drag from tail to tip', freehand: 'Freehand selected · draw on the image', stamp: (stamp) => `${stamp} callout selected · drag from marker to target`, eraser: 'Annotation eraser · drag across marks to remove them', pan: 'Pan view · drag to move the image' };
+  const TOOL_TITLES = { select: 'Click annotation to select · drag to move or resize', crop: 'Crop selected · drag a rectangle', blur: 'Blur selected · drag over sensitive detail', mask: 'Opaque mask selected · drag over sensitive detail', pixelate: 'Pixelate selected · drag over an area', rectangle: 'Square selected · drag over an area', rounded_rectangle: 'Rounded rectangle selected · drag over an area', circle: 'Circle selected · drag over an area', line: 'Line selected · drag from start to end', highlight: 'Highlight selected · drag over an area', text: 'Text selected · click where the text should go', arrow: 'Arrow selected · drag from tail to tip', freehand: 'Freehand selected · draw on the image', stamp: (stamp) => `${stamp} stamp selected · click to place, drag to point`, frame: 'Frame selected · choose a backdrop for the saved image', eraser: 'Annotation eraser · drag across marks to remove them', pan: 'Pan view · drag to move the image' };
   function toolTitle(tool) {
     const title = TOOL_TITLES[tool];
-    return typeof title === 'function' ? title(officekitScreenshot.stamp || 'Check') : title;
+    return typeof title === 'function' ? title(STAMP_NAMES[officekitScreenshot.stamp] || 'Check') : title;
+  }
+
+  // A stamp size preset in image pixels: the 800 px size, scaled by the short side above 800 px.
+  function officekitScreenshotStampPreset(size, shortSide) {
+    if (!Object.hasOwn(STAMP_SIZE_AT_800, size)) throw new Error('Choose a stamp size: S, M or L.');
+    const scale = Math.max(1, (Number(shortSide) || 0) / 800);
+    return Math.min(LIMITS.stampSize[1], Math.max(LIMITS.stampSize[0], Math.round(STAMP_SIZE_AT_800[size] * scale)));
+  }
+  function defaultStampSize() {
+    const state = officekitScreenshot;
+    return officekitScreenshotStampPreset('M', Math.min(state.width || 0, state.height || 0));
+  }
+
+  // Room around a stamp's points: the badge's radius plus a little, or the callout's own padding when that is larger.
+  function stampPadding(size, style = {}) {
+    const callout = (style.stroke_width || 3) + (style.outer_width || 2) * 2 + 16;
+    return Math.max(callout, Math.ceil((size || 24) / 2) + 4);
+  }
+
+  // A stamp placed by a click: one point, its box the badge plus padding, clamped to the frame.
+  const isPlacedStamp = op => op?.type === 'stamp' && op.points?.length === 1;
+
+  function stampOperation(stamp, point, size, width, height) {
+    if (!Object.hasOwn(STAMP_NAMES, stamp)) throw new Error('Choose a stamp.');
+    if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) throw new Error('Click where the stamp should go.');
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new Error('Choose an image first.');
+    const diameter = Math.min(LIMITS.stampSize[1], Math.max(LIMITS.stampSize[0], Math.round(Number(size) || 24)));
+    const px = Math.max(0, Math.min(width - 1, Math.round(point[0]))), py = Math.max(0, Math.min(height - 1, Math.round(point[1])));
+    const reach = Math.ceil(diameter / 2) + 2;
+    const x = Math.max(0, px - reach), y = Math.max(0, py - reach);
+    const right = Math.min(width, px + reach + 1), bottom = Math.min(height, py + reach + 1);
+    return { type: 'stamp', stamp, x, y, width: right - x, height: bottom - y, points: [[px, py]], size: diameter };
   }
 
   function officekitScreenshotPresetWidth(size, shortSide) {
@@ -126,7 +165,8 @@
     line: 'Drag from start to end',
     highlight: 'Fill is translucent; border stays solid',
     text: 'Enter adds a line · Esc or click outside to finish',
-    stamp: 'Drag from the marker to the target',
+    stamp: 'Click to place · drag to point at something',
+    frame: 'Copy and Save include the frame',
     eraser: 'Drag across marks to remove them',
     mask: 'Fully opaque · nothing underneath is kept in the saved image',
     blur: 'Drag over sensitive detail',
@@ -138,10 +178,13 @@
   function settingsOf(type) {
     if (selectedRef && selected >= 0) {
       return { color: selectedRef.color, outerColor: selectedRef.outer_color, width: selectedRef.stroke_width,
-        outerWidth: selectedRef.outer_width, fontSize: selectedRef.font_size, blockSize: selectedRef.block_size };
+        outerWidth: selectedRef.outer_width, fontSize: selectedRef.font_size, blockSize: selectedRef.block_size,
+        stampSize: selectedRef.type === 'stamp' ? (selectedRef.size ?? 24) : undefined };
     }
     const settings = toolSettings(type);
-    return type === 'text' && settings.fontSize == null ? { ...settings, fontSize: textDefaultSize() } : settings;
+    if (type === 'text' && settings.fontSize == null) return { ...settings, fontSize: textDefaultSize() };
+    if (type === 'stamp' && settings.stampSize == null) return { ...settings, stampSize: defaultStampSize() };
+    return settings;
   }
 
   // A rotate op turns the image by quarter_turns clockwise steps (1 by default; 3 is Rotate left).
@@ -242,7 +285,11 @@
       const margin = 14;
       if (x < box.x - margin || y < box.y - margin || x > box.x + box.width + margin || y > box.y + box.height + margin) continue;
 
-      if (['arrow', 'freehand', 'line', 'stamp'].includes(op.type) && Array.isArray(op.points) && op.points.length >= 2) {
+      if (op.type === 'stamp' && Array.isArray(op.points) && op.points.length === 1) {
+        // A placed stamp is hit anywhere on its badge.
+        const [px, py] = op.points[0];
+        if (Math.hypot(x - (px + box.x - op.x), y - (py + box.y - op.y)) <= (op.size ?? 24) / 2 + 4) return i;
+      } else if (['arrow', 'freehand', 'line', 'stamp'].includes(op.type) && Array.isArray(op.points) && op.points.length >= 2) {
         const offX = box.x - op.x, offY = box.y - op.y;
         const pts = op.points;
         const threshold = Math.max(14, ((op.stroke_width || 3) + (op.outer_width || 2) * 2) / 2 + 8);
@@ -287,6 +334,11 @@
     if (!op || op.type === 'crop' || !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('Select an annotation to move.');
     const dimensions = frame(operations, index, initialWidth, initialHeight);
     [dx, dy] = unrotateDelta(operations, index, dx, dy);
+    if (isPlacedStamp(op)) {
+      // A placed stamp is its centre and size; its box is clipped at the image edge, so it is rebuilt, never shifted.
+      const [px, py] = op.points[0];
+      return stampOperation(op.stamp, [px + Math.round(dx), py + Math.round(dy)], op.size, dimensions.width, dimensions.height);
+    }
     const x = Math.max(0, Math.min(dimensions.width - op.width, op.x + Math.round(dx)));
     const y = Math.max(0, Math.min(dimensions.height - op.height, op.y + Math.round(dy)));
     const moved = { ...op, x, y };
@@ -300,6 +352,12 @@
     const dimensions = frame(operations, index, initialWidth, initialHeight);
     [dx, dy] = unrotateDelta(operations, index, dx, dy);
     dx = Math.round(dx); dy = Math.round(dy);
+    if (isPlacedStamp(op)) {
+      // A placed stamp stays round and keeps its centre: the corner moving out by d grows the diameter by 2d.
+      // Sized from the stamp's own size, not its box, which is clipped at the image edge.
+      const outward = { br: Math.max(dx, dy), tl: Math.max(-dx, -dy), tr: Math.max(dx, -dy), bl: Math.max(-dx, dy) }[handle] ?? 0;
+      return stampOperation(op.stamp, op.points[0], (op.size ?? 24) + 2 * outward, dimensions.width, dimensions.height);
+    }
     let x = op.x, y = op.y, width = op.width, height = op.height;
     const minW = 8, minH = 8;
     if (handle === 'br') {
@@ -351,7 +409,8 @@
       return [Math.max(0, Math.min(width - 1, point[0])), Math.max(0, Math.min(height - 1, point[1]))];
     });
     if (normalized.every(p => p[0] === normalized[0][0] && p[1] === normalized[0][1])) throw new Error('Draw at least two distinct points.');
-    const padding = (style.stroke_width || 3) + (style.outer_width || 2) * 2 + (['arrow','stamp'].includes(type) ? 16 : 0);
+    const padding = type === 'stamp' ? stampPadding(style.size, style)
+      : (style.stroke_width || 3) + (style.outer_width || 2) * 2 + (type === 'arrow' ? 16 : 0);
     const xs = normalized.map(p => p[0]), ys = normalized.map(p => p[1]);
     const x = Math.max(0, Math.min(...xs) - padding), y = Math.max(0, Math.min(...ys) - padding);
     const right = Math.min(width, Math.max(...xs) + padding + 1), bottom = Math.min(height, Math.max(...ys) + padding + 1);
@@ -399,7 +458,8 @@
     return layers[key];
   }
   function dropLayer(key) { layers[key]?.remove(); delete layers[key]; }
-  function repositionLayers() { for (const svg of Object.values(layers)) positionLayer(svg); }
+  // The frame backdrop (officekit-screenshot-frame.js) follows the canvas like the layers do.
+  function repositionLayers() { for (const svg of Object.values(layers)) positionLayer(svg); root.officekitPlaceScreenshotFrame?.(); }
 
   // The rectangle a drag covers, clamped to the frame. A ratio (w / h) shrinks the longer side.
   // The smallest crop side, in image pixels, that a drag may leave pending.
@@ -533,6 +593,7 @@
     if (!officekitScreenshot.crop) return;
     officekitScreenshot.crop = null;
     renderCropOverlay();
+    renderStrip();
     officekitScreenshotStatus('Crop cancelled. The image is unchanged.');
   }
 
@@ -541,6 +602,40 @@
     if (!officekitScreenshot.crop) return;
     officekitScreenshot.crop = null;
     renderCropOverlay();
+    renderStrip();
+  }
+
+  // Auto crop proposes a pending crop. It waits for Apply crop or Enter like a dragged one, can be adjusted first,
+  // and returns Ratio to Free because the content box has its own ratio. `auto` is kept on the crop, so the Auto chip
+  // stays pressed until any new crop (redrawn, refitted, applied or cancelled) replaces it.
+  function setPendingCrop(rect, auto = false) {
+    const state = officekitScreenshot;
+    if (!state.bitmap) throw new Error('Choose an image first.');
+    const W = state.width, H = state.height;
+    const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+    const values = [rect?.x, rect?.y, rect?.width, rect?.height];
+    if (!values.every(Number.isFinite)) throw new Error('That crop is not a rectangle.');
+    const x = clamp(Math.round(rect.x), 0, W - 1), y = clamp(Math.round(rect.y), 0, H - 1);
+    const width = clamp(Math.round(rect.width), 1, W - x), height = clamp(Math.round(rect.height), 1, H - y);
+    state.crop = auto ? { x, y, width, height, auto: true } : { x, y, width, height };
+    state.cropRatio = 'free';
+    renderCropOverlay();
+    renderStrip();
+    return { x, y, width, height };
+  }
+
+  // The image as the editor shows it now, as a PNG blob: the original when nothing is edited, otherwise the
+  // preview's own render of these edits (state.rendered, kept by officekitRenderScreenshotExact) or a fresh one.
+  // lastExport is never reused for this: Save writes the framed file there, and a JPEG or WebP save is lossy, so
+  // reading it back would bake the frame (or the loss) into the working image.
+  async function currentImage() {
+    const state = officekitScreenshot;
+    if (!state?.original) throw new Error('Choose an image first.');
+    if (!state.operations.length) return state.original;
+    // Edits replace the operations array, so the same array means the same edits.
+    if (state.rendered?.operations === state.operations && state.rendered.original === state.original) return state.rendered.blob;
+    const output = await officekitEditScreenshot(state.original, state.operations, 'png');
+    return output.blob;
   }
 
   // Apply is one history step: the crop is appended as an operation and the exact render replaces the image.
@@ -550,8 +645,9 @@
     const next = [...state.operations, { type: 'crop', x: crop.x, y: crop.y, width: crop.width, height: crop.height }];
     state.crop = null;
     renderCropOverlay();
+    renderStrip();
     const applied = await commit(next);
-    if (!applied) { state.crop = crop; renderCropOverlay(); return false; }
+    if (!applied) { state.crop = crop; renderCropOverlay(); renderStrip(); return false; }
     officekitScreenshotStatus('Crop applied. Undo restores the full image.');
     return true;
   }
@@ -566,6 +662,7 @@
     });
     if (type === 'text') style.font_size = settings.fontSize ?? textDefaultSize();
     if (type === 'pixelate') style.block_size = settings.blockSize ?? 16;
+    if (type === 'stamp') style.size = settings.stampSize ?? defaultStampSize();
     return style;
   }
 
@@ -739,7 +836,12 @@
       pressPresets('data-size-preset', sizes, settings.fontSize);
     }
     if (settings.blockSize != null) pressPresets('data-block-preset', BLOCK_PRESETS, settings.blockSize);
+    if (type === 'stamp' && settings.stampSize != null) {
+      const sizes = Object.fromEntries(Object.keys(STAMP_SIZE_AT_800).map(size => [size, officekitScreenshotStampPreset(size, shortSide)]));
+      pressPresets('data-stamp-size', sizes, settings.stampSize);
+    }
     document.querySelectorAll('[data-crop-ratio]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.cropRatio === (state.cropRatio || 'free'))));
+    document.querySelectorAll('[data-crop-auto]').forEach(button => button.setAttribute('aria-pressed', String(Boolean(state.crop?.auto))));
   }
 
   // The preset nearest the value is pressed (exact = only an identical value presses one; the slider fine-tunes).
@@ -827,8 +929,13 @@
       Object.assign(op, fitText(op.text, op.font_size, op.outer_width, state.width, state.height, op.x, op.y));
       return;
     }
+    if (op.type === 'stamp' && op.points?.length === 1) {
+      Object.assign(op, stampOperation(op.stamp, op.points[0], op.size, state.width, state.height));
+      return;
+    }
     if (['arrow', 'line', 'freehand', 'stamp'].includes(op.type) && Array.isArray(op.points)) {
-      const padding = (op.stroke_width || 3) + (op.outer_width || 2) * 2 + (['arrow', 'stamp'].includes(op.type) ? 16 : 0);
+      const padding = op.type === 'stamp' ? stampPadding(op.size)
+        : (op.stroke_width || 3) + (op.outer_width || 2) * 2 + (op.type === 'arrow' ? 16 : 0);
       const xs = op.points.map(p => p[0]), ys = op.points.map(p => p[1]);
       const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
       op.x = Math.max(0, minX - padding);
@@ -1013,17 +1120,19 @@
     let operation;
     try {
       if (BOX_MARKS.includes(type)) operation = markOperation(type, x, y, width, height);
-      else if (PATH_MARKS.includes(type)) {
+      else if (type === 'stamp') {
+        // Enter places the stamp itself in the centre, as a click there would.
+        operation = stampOperation(state.stamp, [Math.floor(W / 2), Math.floor(H / 2)], inspectorStyle('stamp').size, W, H);
+      } else if (PATH_MARKS.includes(type)) {
         const middle = y + Math.floor(height / 2);
         operation = pathOperation(type, [[x, middle], [x + width - 1, middle]], W, H, inspectorStyle(type));
-        if (type === 'stamp') { operation.stamp = state.stamp; for (const key of ['color', 'outer_color', 'stroke_width', 'outer_width']) delete operation[key]; }
       } else return false;
     } catch (error) { officekitScreenshotStatus(error.message); return true; }
     const next = [...state.operations, operation];
     if (!(await commit(next, next.length - 1))) return true;
     if (SELECT_AFTER.includes(type)) officekitScreenshotSetTool('select');
     select(next.length - 1);
-    officekitScreenshotStatus(`${TOOL_NAMES[type]} added in the centre. Arrows move it, ⌥ arrows resize it, Delete removes it.`);
+    officekitScreenshotStatus(`${type === 'stamp' ? 'Stamp' : TOOL_NAMES[type]} added in the centre. Arrows move it, ⌥ arrows resize it, Delete removes it.`);
     return true;
   }
 
@@ -1055,7 +1164,8 @@
       if (textEditor) { textEditor.blur(); return; }
       event.preventDefault(); canvas.focus();
       const point = officekitScreenshotCoordinates(event);
-      if (state.tool === 'rotate') return;
+      // Frame changes the backdrop from the options strip; the canvas takes no gesture while it is the tool.
+      if (state.tool === 'rotate' || state.tool === 'frame') return;
 
       // 1. Check corner resize handles on the currently selected object
       const selectedBounds = selected >= 0 ? objectBounds(state.operations, selected, state.bitmap.width, state.bitmap.height) : null;
@@ -1105,7 +1215,8 @@
 
       // 6. Drawing tools. Over an existing mark the press is a candidate: a drag draws a new mark,
       // and a click without movement selects the mark (pointerup).
-      const candidate = hit >= 0 && state.tool !== 'crop' ? hit : -1;
+      // A stamp click places a stamp even over another mark (a tick on a highlighted row), so Stamp has no candidate.
+      const candidate = hit >= 0 && state.tool !== 'crop' && state.tool !== 'stamp' ? hit : -1;
       if (candidate < 0) select(-1);
       drag = { kind: state.tool, start: point, bitmap: state.bitmap, points: [[Math.min(state.width - 1, point.x), Math.min(state.height - 1, point.y)]], exceeded: false, candidate, moved: false };
       state.drawing = point;
@@ -1131,7 +1242,7 @@
           return;
         }
         if (state.tool === 'pan') canvas.style.cursor = 'grab';
-        else if (state.tool === 'select') canvas.style.cursor = 'default';
+        else if (state.tool === 'select' || state.tool === 'frame') canvas.style.cursor = 'default';
         else if (state.tool === 'text') canvas.style.cursor = hit >= 0 ? 'pointer' : 'text';
         else canvas.style.cursor = 'crosshair';
         return;
@@ -1231,6 +1342,14 @@
         const removed = eraserRemovals(state.operations,swept,state.bitmap.width,state.bitmap.height);
         if (removed.size) { const next=state.operations.filter((_,i)=>!removed.has(i)); if(await commit(next)) officekitScreenshotStatus(`${removed.size} annotation${removed.size===1?'':'s'} erased. Undo restores ${removed.size===1?'it':'them'}.`); }
         else officekitScreenshotStatus('No annotation crossed. Original image pixels are unchanged.');
+      } else if (gesture.kind === 'stamp' && Math.hypot(event.clientX - gesture.start.clientX, event.clientY - gesture.start.clientY) <= STAMP_CLICK_TRAVEL) {
+        // A click (or a press that wanders a few screen pixels) places the stamp where it was pressed. The tool stays on
+        // Stamp, so a checklist is one click per row.
+        try {
+          const op = stampOperation(state.stamp, [gesture.start.x, gesture.start.y], inspectorStyle('stamp').size, state.width, state.height);
+          const next = [...state.operations, op];
+          if (await commit(next)) officekitScreenshotStatus(`${STAMP_NAMES[state.stamp] || 'Check'} stamp added.`);
+        } catch (error) { officekitScreenshotStatus(error.message); }
       } else if (['arrow', 'freehand','line','stamp'].includes(gesture.kind)) {
         if (Math.hypot(end.x - gesture.start.x, end.y - gesture.start.y) < 3) {
           select(-1);
@@ -1245,7 +1364,7 @@
           if(gesture.kind==='stamp'){op.stamp=state.stamp;delete op.color;delete op.outer_color;delete op.stroke_width;delete op.outer_width;}
           const next = [...state.operations, op];
           if (await commit(next, next.length - 1)) {
-            const label = gesture.kind === 'stamp' ? 'Directional callout' : gesture.kind[0].toUpperCase() + gesture.kind.slice(1);
+            const label = gesture.kind === 'stamp' ? 'Stamp callout' : gesture.kind[0].toUpperCase() + gesture.kind.slice(1);
             officekitScreenshotSetTool('select');
             select(next.length - 1);
             officekitScreenshotStatus(`${label} added. Click to select, drag to move.`);
@@ -1257,6 +1376,7 @@
         const rect = dragRect(gesture.start, end, cropRatio());
         if (rect.width >= CROP_MIN_SIDE && rect.height >= CROP_MIN_SIDE) { state.crop = rect; officekitScreenshotStatus('Crop ready. Enter applies · Esc cancels.'); }
         renderCropOverlay();
+        renderStrip();
       } else {
         if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
           await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
@@ -1298,6 +1418,11 @@
     }));
     document.querySelectorAll('[data-block-preset]').forEach(button => button.addEventListener('click', () => {
       void applyStripPatch(officekitScreenshot.tool, { blockSize: officekitScreenshotBlockPreset(button.dataset.blockPreset) });
+    }));
+    // Stamp size: sets the size of new stamps, or of the selected stamp.
+    document.querySelectorAll('[data-stamp-size]').forEach(button => button.addEventListener('click', () => {
+      const state = officekitScreenshot;
+      void applyStripPatch('stamp', { stampSize: officekitScreenshotStampPreset(button.dataset.stampSize, Math.min(state.width, state.height)) });
     }));
     // Position… opens X / Y / W / H for the selected mark in a popover anchored to the link.
     element('screenshot-position-link')?.addEventListener('click', () => {
@@ -1389,7 +1514,7 @@
     // ⌘+ / ⌘− step the zoom; ⌘0 and the Fit button return to the fitted view.
     const zoomBy = factor => applyZoom(Math.max(.25,Math.min(4,officekitScreenshot.zoom*factor)));
     element('screenshot-fit-view')?.addEventListener('click',()=>{applyZoom(1);element('screenshot-canvas-stage').scrollTo(0,0);});
-    const shortcuts = {v:'select',p:'freehand',a:'arrow',h:'highlight',t:'text',n:'stamp',e:'eraser',c:'crop',b:'blur',m:'mask',x:'pixelate',o:'circle'};
+    const shortcuts = {v:'select',p:'freehand',a:'arrow',h:'highlight',t:'text',n:'stamp',e:'eraser',c:'crop',b:'blur',m:'mask',x:'pixelate',o:'circle',f:'frame'};
     // Held arrows: the first press is a history step; repeats move the mark and the run is committed on keyup.
     let nudging = false;
     document.addEventListener('keydown', async event => {
@@ -1504,11 +1629,12 @@
     officekitScreenshotObjectBounds: objectBounds, officekitScreenshotEraserRemovals: eraserRemovals, officekitHitScreenshotObject: hitObject,
     officekitMoveScreenshotObject: moveObject, officekitResizeScreenshotObject: resizeObject, officekitScreenshotPathOperation: pathOperation,
     officekitScreenshotPresetWidth, officekitScreenshotTextPreset, officekitScreenshotBlockPreset,
+    officekitScreenshotStampPreset, officekitScreenshotStampOperation: stampOperation,
     officekitScreenshotStrip: STRIP, officekitScreenshotStripControls: STRIP_CONTROLS, officekitScreenshotDefaults: DEFAULT_SETTINGS,
     officekitScreenshotToolStyle: inspectorStyle, officekitScreenshotFitText: fitText, officekitRenderScreenshotStrip: renderStrip,
     officekitScreenshotToolTitle: toolTitle, officekitScreenshotToolName: type => TOOL_NAMES[type] || 'Select', officekitScreenshotOpenTextEditor: openTextEditor, officekitRepositionScreenshotLayers: repositionLayers,
     officekitRenderScreenshotCrop: renderCropOverlay, officekitCancelScreenshotCrop: cancelCrop, officekitClearScreenshotCrop: clearPendingCrop,
-    officekitApplyScreenshotCrop: applyCrop,
+    officekitApplyScreenshotCrop: applyCrop, officekitSetScreenshotPendingCrop: setPendingCrop, officekitScreenshotCurrentImage: currentImage,
     officekitApplyScreenshotCropRatio: applyCropRatio, officekitScreenshotPlaceMark: placeDefaultMark, officekitScreenshotCropRect: dragRect,
     officekitEndScreenshotSpacePan: endSpacePan, officekitScreenshotCropRatioValue: cropRatio,
     officekitShowScreenshotHint: showTransient });

@@ -961,3 +961,59 @@ test('dropping a non-image file on the empty editor names the formats it takes (
   await expect(page.locator('#screenshot-status')).toContainText('Drop a PNG, JPEG, WebP or TIFF image.');
 });
 
+
+// ---- Stamps, Frame and Auto crop (SF-1 … SF-12, QA-4) ----
+
+const loadedButtons = ['Image menu', 'screenshot-copy-button', 'screenshot-export-button'];
+
+test('a click with Stamp places one stamp, a second click another, and the tool stays on Stamp (SF-1)', async ({ page }) => {
+  await openSourceImage(page);
+  await page.keyboard.press('n');
+  await expect(page.locator('#screenshot-strip-stampsize')).toBeVisible();
+  await clickCanvasPixel(page, 40, 30);
+  await expect.poll(() => operationCount(page)).toBe(1);
+  await clickCanvasPixel(page, 80, 50);
+  await expect.poll(() => operationCount(page)).toBe(2);
+  const stamps = await page.evaluate(() => officekitScreenshot.operations.map(op => ({ type: op.type, points: op.points.length, size: op.size })));
+  expect(stamps.map(op => [op.type, op.points])).toEqual([['stamp', 1], ['stamp', 1]]);
+  expect(stamps.every(op => op.size >= 12 && op.size <= 256)).toBe(true);
+  expect(await page.evaluate(() => officekitScreenshot.tool)).toBe('stamp');
+  expect(await countedVisibleButtons(page)).toEqual(loadedButtons);
+});
+
+test('Frame previews the backdrop, reads "framed" in the file bar, and Save sends it as the last edit (SF-5 … SF-7)', async ({ page }) => {
+  await openSourceImage(page);
+  await page.keyboard.press('f');
+  await expect(page.locator('#screenshot-strip-frame')).toBeVisible();
+  await page.getByRole('radio', { name: 'Ocean' }).click();
+  await expect(page.locator('#screenshot-frame-backdrop')).toBeVisible();
+  await expect(page.locator('#screenshot-dimensions')).toContainText('framed');
+  expect(await countedVisibleButtons(page)).toEqual(loadedButtons);
+  const request = page.waitForRequest(req => req.url().endsWith('/api/screenshot/edit') && /"type"\s*:\s*"frame"/.test(req.postData() || ''));
+  await page.locator('#screenshot-export-button').click();
+  const body = (await request).postData();
+  const operations = JSON.parse(body.match(/name="operations"\r\n\r\n([^\r]*)/)[1]);
+  expect(operations.at(-1)).toEqual({ type: 'frame', preset: 'ocean', padding: 'M', corners: 12, shadow: true });
+  // None removes it again.
+  await page.getByRole('radio', { name: 'No frame' }).click();
+  await expect(page.locator('#screenshot-frame-backdrop')).toBeHidden();
+  await expect(page.locator('#screenshot-dimensions')).not.toContainText('framed');
+});
+
+test('Shift+C finds the edges of a plain margin and proposes them as the pending crop (SF-10, SF-11)', async ({ page }) => {
+  // The test image is white with a blue block at 25,20 (45 × 35): a plain margin on every side.
+  await openSourceImage(page);
+  await page.keyboard.press('Shift+C');
+  await expect(page.locator('#screenshot-crop-apply')).toBeVisible();
+  await expect(page.locator('#screenshot-crop-auto')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => ({ ...officekitScreenshot.crop }))).toEqual({ x: 25, y: 20, width: 45, height: 35, auto: true });
+  await expect(page.locator('#screenshot-crop-size')).toHaveText('45 × 35');
+  await expect(page.locator('#screenshot-dock-hint')).toContainText('trimmed a plain border');
+  expect(await page.evaluate(() => officekitScreenshot.tool)).toBe('crop');
+  expect(await countedVisibleButtons(page)).toEqual(['Image menu', 'screenshot-crop-apply']);
+  expect(await operationCount(page)).toBe(0);
+  // Esc leaves the image as it was and releases the chip.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#screenshot-crop-auto')).toHaveAttribute('aria-pressed', 'false');
+  expect(await operationCount(page)).toBe(0);
+});

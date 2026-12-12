@@ -884,19 +884,38 @@ class ScreenshotStampRequest(ScreenshotRegionRequest):
 
     type: Literal["stamp"]
     stamp: Literal["check", "question", "x", "alert", "heart"]
-    points: List[tuple[StrictInt, StrictInt]] = PydanticField(min_length=2, max_length=2)
+    # One point places the badge there; two points draw a callout from the badge (first) to the target (second).
+    points: List[tuple[StrictInt, StrictInt]] = PydanticField(min_length=1, max_length=2)
+    # Badge diameter in image pixels; the engine uses 24 when it is left out.
+    size: StrictInt | None = PydanticField(
+        default=None, ge=ScreenshotEditorEngine.STAMP_MIN_SIZE, le=ScreenshotEditorEngine.STAMP_MAX_SIZE
+    )
 
     @model_validator(mode="after")
     def validate_points(self):
-        if self.points[0] == self.points[1]:
+        if len(self.points) == 2 and self.points[0] == self.points[1]:
             raise ValueError("Stamp pointer requires distinct endpoints")
         if any(not (self.x <= x < self.x + self.width and self.y <= y < self.y + self.height) for x, y in self.points):
             raise ValueError("Stamp pointer outside annotation bounds")
         return self
 
 
+class ScreenshotFrameRequest(BaseModel):
+    """A gradient backdrop around the finished image; it must be the last operation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["frame"]
+    preset: Literal["sunset", "ocean", "mint", "amber", "sky", "peach", "graphite", "dusk"]
+    # Padding on every side: S, M or L is 6, 10 or 16 % of the image's longer side.
+    padding: Literal["S", "M", "L"] = "M"
+    # Corner radius of the screenshot at 1x, scaled up for larger captures.
+    corners: Literal[0, 12, 24] = 12
+    shadow: StrictBool = True
+
+
 ScreenshotOperationRequest = Annotated[
-    Union[ScreenshotCropRequest, ScreenshotBlurRequest, ScreenshotPixelateRequest, ScreenshotRotateRequest, ScreenshotMaskRequest, ScreenshotRectangleRequest, ScreenshotRoundedRectangleRequest, ScreenshotCircleRequest, ScreenshotHighlightRequest, ScreenshotPathRequest, ScreenshotStampRequest, ScreenshotTextRequest],
+    Union[ScreenshotCropRequest, ScreenshotBlurRequest, ScreenshotPixelateRequest, ScreenshotRotateRequest, ScreenshotMaskRequest, ScreenshotRectangleRequest, ScreenshotRoundedRectangleRequest, ScreenshotCircleRequest, ScreenshotHighlightRequest, ScreenshotPathRequest, ScreenshotStampRequest, ScreenshotTextRequest, ScreenshotFrameRequest],
     PydanticField(discriminator="type"),
 ]
 
@@ -910,6 +929,8 @@ class ScreenshotEditRequest(BaseModel):
     def validate_total_points(self):
         if sum(len(getattr(operation, "points", [])) for operation in self.operations) > 1024:
             raise ValueError("Too many annotation points")
+        if any(operation.type == "frame" for operation in self.operations[:-1]):
+            raise ValueError("A frame must be the last operation")
         return self
 
 
@@ -922,7 +943,10 @@ async def edit_screenshot_endpoint(
     operations: str = Form(..., max_length=32_768),
     format: Literal["png", "jpeg", "webp"] = Form(default="png"),
 ):
-    """Annotate, crop, rotate, blur, pixelate and opaquely mask a selected image locally."""
+    """Annotate, stamp, crop, rotate, blur, pixelate, opaquely mask and frame a selected image locally.
+
+    A `frame` operation, when present, must be the last one.
+    """
     try:
         payload = ScreenshotEditorEngine.parse_operations_json(operations)
         request = ScreenshotEditRequest.model_validate({"operations": payload})
