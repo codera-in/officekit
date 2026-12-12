@@ -1,5 +1,13 @@
 # Version history
 
+| 2026-12-12 | DESIGN_SYSTEM.md | 1.9.49 → 1.9.50 | Screenshot Editor stamps place on a click (drag still makes a callout) with Size S/M/L; Frame tool with nine backdrops, padding, corners and shadow (approved mock `screenshot-frames-stamps`). |
+| 2026-12-12 | API-CONTRACT.md | 1.118.0 → 1.119.0 | `stamp` takes one or two points and an optional `size`; new final `frame` operation with its own 422 message past 40 million pixels. |
+| 2026-12-12 | docs/ARCHITECTURE.md | 1.2.11 → 1.2.12 | Decision record for screenshot frames (final engine operation, CSS preview). |
+| 2026-12-12 | docs/PRD.md | 1.0.55 → 1.0.56 | Screenshot frames and click-to-place stamps acceptance SF-1 … SF-9. |
+| 2026-12-12 | docs/TESTING.md | 1.12.439 → 1.12.440 | Screenshot frames and stamps test map. |
+| 2026-12-12 | docs/hld/screenshot-frames-stamps.md | new 1.0.0 | Design for click-to-place stamps and gradient frames. |
+| 2026-12-12 | docs/lld/screenshot-frames-stamps.md | new 1.0.0 | File-by-file build plan for the same. |
+
 | 2026-12-12 | DESIGN_SYSTEM.md | 1.9.48 → 1.9.49 | Activity strip Cancel (approved mock `activity-strip-cancel`): Cancel for stoppable tasks, Open Activity as an inline text link, "Stopping…" held until the task ends. |
 
 | 2026-12-12 | docs/MCP-AGENT-SUPPORT.md | 1.2.0 → 1.3.0 | Every one-shot tool offered to agents (113 actions, was 41); each route offered or excluded with a reason, CI-enforced by `tests/mcp_tool_coverage_unittest.py`; `help <group>` lists actions; two-file tools take ordered files; JSON options documented from route models; images in JSON results saved to files. |
