@@ -2178,6 +2178,9 @@
                     </span>
                   </span>
                   <span id="screenshot-strip-crop" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
+                    <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Auto crop">
+                      <button type="button" id="screenshot-crop-auto" class="screenshot-seg" data-crop-auto aria-pressed="false" title="Auto · find the content's edges · ⇧C">Auto</button>
+                    </span>
                     <span>Ratio</span>
                     <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Crop ratio">
                       <button type="button" class="screenshot-seg" data-crop-ratio="free" aria-pressed="true" title="Free ratio">Free</button><button type="button" class="screenshot-seg" data-crop-ratio="original" aria-pressed="false" title="Original ratio">Original</button><button type="button" class="screenshot-seg" data-crop-ratio="1:1" aria-pressed="false" title="Square 1:1">1:1</button><button type="button" class="screenshot-seg" data-crop-ratio="16:9" aria-pressed="false" title="Widescreen 16:9">16:9</button><button type="button" class="screenshot-seg" data-crop-ratio="4:3" aria-pressed="false" title="Standard 4:3">4:3</button>
@@ -2273,6 +2276,7 @@
               <dt><kbd>⇧</kbd> <kbd>R</kbd></dt><dd>Remove the background (click a subject to keep or drop it)</dd>
               <dt><kbd>Enter</kbd></dt><dd>Place a mark in the centre, or apply a crop</dd>
               <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
+              <dt><kbd>⇧</kbd> <kbd>C</kbd></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
               <dt><kbd>Esc</kbd></dt><dd>Cancel a crop, or clear the selection</dd>
               <dt><kbd>Space</kbd> (hold)</dt><dd>Pan the image</dd>
               <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the selected mark · <kbd>⇧</kbd> moves 10 px · <kbd>⌥</kbd> resizes it</dd>
@@ -17774,6 +17778,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-screenshot.js"></script>
 <script src="./assets/officekit-screenshot-remove-bg.js"></script>
 <script src="./assets/officekit-screenshot-frame.js"></script>
+<script src="./assets/officekit-screenshot-autocrop.js"></script>
 <script src="./assets/officekit-capture-bar.js"></script>
 <link rel="stylesheet" href="./assets/officekit-pdf-editor.css">
 <script src="./assets/officekit-pdf-editor.js"></script>
