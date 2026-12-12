@@ -2978,9 +2978,13 @@ fn transcribe_samples_buffer(
             DictationEngine::Fluid(engine) => {
                 // Parakeet takes no prompt; the bridge corrects dictionary terms after decoding.
                 // A failure here only means no correction, never a failed transcript.
-                let _ = engine.set_asr_vocabulary(&hints.terms);
-                engine
-                    .transcribe_samples(samples)
+                let decoded = if hints.correct_terms {
+                    let _ = engine.set_asr_vocabulary(&hints.terms);
+                    engine.transcribe_samples(samples)
+                } else {
+                    engine.transcribe_samples_uncorrected(samples)
+                };
+                decoded
                     .map(|result| result.text)
                     .map_err(|_| "Local transcription failed".to_string())
             }
@@ -3102,10 +3106,12 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         }
         let model = current.model;
         let spoken_language = current.spoken_language.clone();
+        // Preview text is replaced by the final decode, so it skips Parakeet's correction pass.
         let hints = dictation_quality::decode_hints(
             &current.vocabulary_terms,
             current.focus_app_name().as_deref(),
-        );
+        )
+        .for_preview();
         let engine = current.engine.clone();
         let commit_state = Arc::clone(&current.commit_state);
         drop(current);
@@ -3424,7 +3430,8 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
         let model = current.model;
         let capture_mode_epoch = current.capture_mode_epoch;
         let spoken_language = current.spoken_language.clone();
-        let hints = dictation_quality::decode_hints(&current.vocabulary_terms, None);
+        // Speech Coach measures pace and fillers; dictionary spelling does not change that.
+        let hints = dictation_quality::decode_hints(&current.vocabulary_terms, None).for_preview();
         let Some(engine) = current.engine.clone() else {
             continue;
         };

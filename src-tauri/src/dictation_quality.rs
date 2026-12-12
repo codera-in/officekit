@@ -596,11 +596,24 @@ pub fn build_initial_prompt(terms: &[String], app_name: Option<&str>) -> Option<
 }
 
 /// What one decode may use from the personal dictionary. Whisper reads `prompt` before it
-/// decodes; Parakeet takes no prompt, so its bridge corrects `terms` after decoding.
+/// decodes; Parakeet takes no prompt, so its bridge corrects `terms` after decoding when
+/// `correct_terms` is set. Live previews leave it off: the correction runs a second model
+/// over the same audio, and preview text is replaced moments later.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DecodeHints {
     pub prompt: Option<String>,
     pub terms: Vec<String>,
+    pub correct_terms: bool,
+}
+
+impl DecodeHints {
+    /// The same hints without the Parakeet correction pass.
+    pub fn for_preview(self) -> Self {
+        Self {
+            correct_terms: false,
+            ..self
+        }
+    }
 }
 
 /// Build the hints for one decode from the vocabulary and, when known, the focused app.
@@ -608,32 +621,26 @@ pub fn decode_hints(terms: &[String], app_name: Option<&str>) -> DecodeHints {
     DecodeHints {
         prompt: build_initial_prompt(terms, app_name),
         terms: terms.to_vec(),
+        correct_terms: true,
     }
 }
 
 /// A glossary prompt can make Whisper answer near-silent audio by reading the glossary back.
 const ECHO_MIN_TERMS: usize = 3;
-/// Share of the output's words that must be glossary words, in glossary order, to count as an echo.
-const ECHO_MIN_COVERAGE_NUMERATOR: usize = 3;
-const ECHO_MIN_COVERAGE_DENOMINATOR: usize = 4;
-
-fn echo_words(text: &str) -> Vec<String> {
-    text.split(|character: char| !character.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect()
-}
 
 /// Whether `text` is the vocabulary read back rather than speech: at least three terms in list
 /// order with next to nothing else. A sentence that uses a few dictionary words is speech.
 pub fn echoes_vocabulary(text: &str, terms: &[String]) -> bool {
-    let said = echo_words(text);
+    let said = guard_words(text);
     if said.is_empty() {
         return false;
     }
     let (mut at, mut found, mut covered) = (0, 0, 0);
-    for term in terms.iter().map(|term| echo_words(term)) {
-        if term.is_empty() || at >= said.len() {
+    for term in terms.iter().map(|term| guard_words(term)) {
+        if at >= said.len() {
+            break;
+        }
+        if term.is_empty() {
             continue;
         }
         if let Some(offset) = said[at..]
@@ -645,8 +652,8 @@ pub fn echoes_vocabulary(text: &str, terms: &[String]) -> bool {
             covered += term.len();
         }
     }
-    found >= ECHO_MIN_TERMS
-        && covered * ECHO_MIN_COVERAGE_DENOMINATOR >= said.len() * ECHO_MIN_COVERAGE_NUMERATOR
+    // At least three quarters of the output's words are glossary words in glossary order.
+    found >= ECHO_MIN_TERMS && covered * 4 >= said.len() * 3
 }
 
 const LLM_MIN_LENGTH_RATIO: f64 = 0.4;
@@ -862,7 +869,12 @@ mod tests {
             Some("Slack. Glossary: kubectl, Postgres, machan.")
         );
         assert_eq!(hints.terms, words);
-        assert_eq!(decode_hints(&[], Some("Slack")), DecodeHints::default());
+        assert!(hints.correct_terms);
+        let preview = hints.clone().for_preview();
+        assert!(!preview.correct_terms);
+        assert_eq!((preview.prompt, preview.terms), (hints.prompt, hints.terms));
+        let empty = decode_hints(&[], Some("Slack"));
+        assert_eq!((empty.prompt, empty.terms.len()), (None, 0));
     }
 
     #[test]

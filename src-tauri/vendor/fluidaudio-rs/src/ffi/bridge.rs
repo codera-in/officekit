@@ -60,6 +60,18 @@ extern "C" {
         out_rtfx: *mut f32,
     ) -> i32;
 
+    fn fluidaudio_transcribe_samples_with_options(
+        bridge: *mut std::ffi::c_void,
+        samples: *const f32,
+        sample_count: u32,
+        correct_vocabulary: i32,
+        out_text: *mut *mut i8,
+        out_confidence: *mut f32,
+        out_duration: *mut f64,
+        out_processing_time: *mut f64,
+        out_rtfx: *mut f32,
+    ) -> i32;
+
     // Streaming ASR
     fn fluidaudio_initialize_streaming_asr(bridge: *mut std::ffi::c_void) -> i32;
     fn fluidaudio_streaming_asr_start(bridge: *mut std::ffi::c_void) -> i32;
@@ -503,6 +515,14 @@ impl FluidAudioBridge {
     }
 
     pub fn transcribe_samples(&self, samples: &[f32]) -> Result<AsrResult, String> {
+        self.transcribe_samples_with_options(samples, true)
+    }
+
+    pub fn transcribe_samples_with_options(
+        &self,
+        samples: &[f32],
+        correct_vocabulary: bool,
+    ) -> Result<AsrResult, String> {
         let mut text_ptr: *mut i8 = std::ptr::null_mut();
         let mut confidence: f32 = 0.0;
         let mut duration: f64 = 0.0;
@@ -510,10 +530,11 @@ impl FluidAudioBridge {
         let mut rtfx: f32 = 0.0;
 
         let result = unsafe {
-            fluidaudio_transcribe_samples(
+            fluidaudio_transcribe_samples_with_options(
                 self.ptr,
                 samples.as_ptr(),
                 samples.len() as u32,
+                i32::from(correct_vocabulary),
                 &mut text_ptr,
                 &mut confidence,
                 &mut duration,

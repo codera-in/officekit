@@ -52,4 +52,19 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
             XCTAssertEqual(fluidaudio_set_asr_vocabulary(bridge, terms), 0)
         }
     }
+
+    func testTranscribeWithOptionsRejectsNullInputAndAnUnloadedModelEitherWay() {
+        let samples = [Float](repeating: 0, count: 16)
+        let bridge = fluidaudio_bridge_create()
+        defer { fluidaudio_bridge_destroy(bridge) }
+        for correct: Int32 in [0, 1] {
+            XCTAssertEqual(
+                fluidaudio_transcribe_samples_with_options(nil, samples, 16, correct, nil, nil, nil, nil, nil), -1)
+            XCTAssertEqual(
+                fluidaudio_transcribe_samples_with_options(bridge, nil, 0, correct, nil, nil, nil, nil, nil), -1)
+            // No Parakeet model is loaded, so both paths fail the same way instead of crashing.
+            XCTAssertEqual(
+                fluidaudio_transcribe_samples_with_options(bridge, samples, 16, correct, nil, nil, nil, nil, nil), -1)
+        }
+    }
 }

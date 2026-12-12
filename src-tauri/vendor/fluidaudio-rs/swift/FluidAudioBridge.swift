@@ -205,7 +205,12 @@ class FluidAudioBridgeInternal {
         return (r.text, r.confidence, r.duration, r.processingTime, r.rtfx)
     }
 
-    func transcribeSamples(_ samples: [Float]) throws -> (String, Float, Double, Double, Float) {
+    /// `correctVocabulary` runs the dictionary correction (a second model over the same audio);
+    /// callers skip it for throwaway previews.
+    func transcribeSamples(
+        _ samples: [Float],
+        correctVocabulary: Bool = true
+    ) throws -> (String, Float, Double, Double, Float) {
         // See `transcribeFile` for the rationale: fresh decoder state per call.
         guard let manager = asrManager else {
             throw BridgeError.notInitialized
@@ -220,6 +225,11 @@ class FluidAudioBridgeInternal {
         Task {
             do {
                 let decoded = try await manager.transcribe(samples, decoderState: &decoderState)
+                guard correctVocabulary else {
+                    result = decoded
+                    semaphore.signal()
+                    return
+                }
                 let corrected = await booster.apply(
                     transcript: decoded.text,
                     tokenTimings: decoded.tokenTimings,
@@ -1299,13 +1309,35 @@ public func fluidaudio_transcribe_samples(
     _ outProcessingTime: UnsafeMutablePointer<Double>?,
     _ outRtfx: UnsafeMutablePointer<Float>?
 ) -> Int32 {
+    fluidaudio_transcribe_samples_with_options(
+        ptr, samples, sampleCount, 1, outText, outConfidence, outDuration, outProcessingTime, outRtfx
+    )
+}
+
+/// `fluidaudio_transcribe_samples` with a switch: `correctVocabulary` 0 skips the dictionary
+/// correction (live previews), any other value applies it.
+@_cdecl("fluidaudio_transcribe_samples_with_options")
+public func fluidaudio_transcribe_samples_with_options(
+    _ ptr: UnsafeMutableRawPointer?,
+    _ samples: UnsafePointer<Float>?,
+    _ sampleCount: UInt32,
+    _ correctVocabulary: Int32,
+    _ outText: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
+    _ outConfidence: UnsafeMutablePointer<Float>?,
+    _ outDuration: UnsafeMutablePointer<Double>?,
+    _ outProcessingTime: UnsafeMutablePointer<Double>?,
+    _ outRtfx: UnsafeMutablePointer<Float>?
+) -> Int32 {
     guard let ptr = ptr, let samples = samples else { return -1 }
     let bridge = Unmanaged<FluidAudioBridgeInternal>.fromOpaque(ptr).takeUnretainedValue()
 
     let samplesArray = Array(UnsafeBufferPointer(start: samples, count: Int(sampleCount)))
 
     do {
-        let (text, confidence, duration, processingTime, rtfx) = try bridge.transcribeSamples(samplesArray)
+        let (text, confidence, duration, processingTime, rtfx) = try bridge.transcribeSamples(
+            samplesArray,
+            correctVocabulary: correctVocabulary != 0
+        )
 
         // Allocate and copy text
         if let outText = outText {

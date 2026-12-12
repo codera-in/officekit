@@ -60,17 +60,15 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
     private var prepared: Prepared?
     private var requestedTerms: [String] = []
 
-    var modelsLoaded: Bool {
+    private func locked<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
         defer { lock.unlock() }
-        return models != nil
+        return try body()
     }
 
-    var activeTermCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return prepared?.terms.count ?? 0
-    }
+    var modelsLoaded: Bool { locked { models != nil } }
+
+    var activeTermCount: Int { locked { prepared?.terms.count ?? 0 } }
 
     /// Download the CTC model if it is missing, then load it. Called only from explicit
     /// Parakeet preparation, which already downloads the speech model itself.
@@ -96,49 +94,41 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
         if modelsLoaded { return }
         let ctc = try await CtcModels.load(from: directory)
         let tokenizer = try await CtcTokenizer.load(from: directory)
-        lock.lock()
-        models = Models(ctc: ctc, directory: directory, tokenizer: tokenizer)
-        let pending = requestedTerms
-        lock.unlock()
+        let pending = locked {
+            models = Models(ctc: ctc, directory: directory, tokenizer: tokenizer)
+            return requestedTerms
+        }
         try await prepare(pending)
     }
 
     /// Remember the terms and, when the model is loaded, rebuild the rescorer if they changed.
     func setTerms(_ raw: [String]) async throws {
         let terms = ParakeetVocabularyBoostSettings.normalizedTerms(raw)
-        lock.lock()
-        requestedTerms = terms
-        let unchanged = prepared?.terms == terms || (terms.isEmpty && prepared == nil)
-        lock.unlock()
+        let unchanged = locked {
+            requestedTerms = terms
+            return (prepared?.terms ?? []) == terms
+        }
         if unchanged { return }
         try await prepare(terms)
     }
 
     private func prepare(_ terms: [String]) async throws {
-        lock.lock()
-        let loaded = models
-        lock.unlock()
-        guard let loaded, !terms.isEmpty else {
-            lock.lock()
-            prepared = nil
-            lock.unlock()
-            return
-        }
-        let vocabularyTerms = terms.compactMap { term -> CustomVocabularyTerm? in
-            let tokenIds = loaded.tokenizer.encode(term)
-            guard !tokenIds.isEmpty else { return nil }
-            return CustomVocabularyTerm(
-                text: term,
-                weight: ParakeetVocabularyBoostSettings.termWeight,
-                aliases: nil,
-                tokenIds: nil,
-                ctcTokenIds: tokenIds
-            )
-        }
-        guard !vocabularyTerms.isEmpty else {
-            lock.lock()
-            prepared = nil
-            lock.unlock()
+        let loaded = locked { models }
+        let vocabularyTerms = loaded.map { loaded in
+            terms.compactMap { term -> CustomVocabularyTerm? in
+                let tokenIds = loaded.tokenizer.encode(term)
+                guard !tokenIds.isEmpty else { return nil }
+                return CustomVocabularyTerm(
+                    text: term,
+                    weight: ParakeetVocabularyBoostSettings.termWeight,
+                    aliases: nil,
+                    tokenIds: nil,
+                    ctcTokenIds: tokenIds
+                )
+            }
+        } ?? []
+        guard let loaded, !vocabularyTerms.isEmpty else {
+            publish(nil, for: terms)
             return
         }
         let context = CustomVocabularyContext(
@@ -154,20 +144,20 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
             ctcModelDirectory: loaded.directory
         )
         let cbw = ContextBiasingConstants.rescorerConfig(forVocabSize: vocabularyTerms.count).cbw
-        lock.lock()
-        // A newer request may have arrived while this one was building; keep only the latest.
-        if requestedTerms == terms {
-            prepared = Prepared(terms: terms, context: context, spotter: spotter, rescorer: rescorer, cbw: cbw)
+        publish(Prepared(terms: terms, context: context, spotter: spotter, rescorer: rescorer, cbw: cbw), for: terms)
+    }
+
+    /// A newer request may have arrived while this one was building; keep only the latest.
+    private func publish(_ value: Prepared?, for terms: [String]) {
+        locked {
+            if requestedTerms == terms { prepared = value }
         }
-        lock.unlock()
     }
 
     /// Correct dictionary terms in a Parakeet transcript. Returns the input unchanged when there
     /// is no vocabulary, no model, no timings, audio is too long, or anything fails.
     func apply(transcript: String, tokenTimings: [TokenTiming]?, samples: [Float]) async -> String {
-        lock.lock()
-        let current = prepared
-        lock.unlock()
+        let current = locked { prepared }
         guard let current,
               let tokenTimings, !tokenTimings.isEmpty,
               !transcript.isEmpty,
