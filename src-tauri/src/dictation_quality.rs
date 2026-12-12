@@ -635,7 +635,8 @@ const PROMPT_LABEL_WORD: &str = "glossary";
 pub fn echoes_prompt(text: &str, prompt: &str) -> bool {
     let said = guard_words(text);
     let prompt_words = guard_words(prompt);
-    !said.is_empty()
+    // The label alone is a word the user may say; an echo carries at least one more prompt word.
+    said.len() >= 2
         && said.iter().any(|word| word == PROMPT_LABEL_WORD)
         && prompt_words
             .windows(said.len())
@@ -914,6 +915,7 @@ mod tests {
         ));
         // The label word in real speech, or the prompt with anything added, is speech.
         assert!(!echoes_prompt("Check the glossary for kubectl", prompt));
+        assert!(!echoes_prompt("Glossary.", prompt));
         assert!(!echoes_prompt(
             "Glossary: kubectl, Postgres, machan, seri. Thanks",
             prompt

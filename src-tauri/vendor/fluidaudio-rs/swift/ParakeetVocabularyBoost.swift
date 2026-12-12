@@ -38,7 +38,6 @@ enum ParakeetVocabularyBoostSettings {
     }
 }
 
-
 /// Holds the CTC model and the prepared vocabulary. Every method is safe to call from any
 /// thread, and every failure leaves the transcript as Parakeet produced it.
 final class ParakeetVocabularyBooster: @unchecked Sendable {
@@ -62,6 +61,10 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
     private var prepared: Prepared?
     private var requestedTerms: [String] = []
     private var loading = false
+    /// One background fetch per booster at a time.
+    private var fetching = false
+    /// Bumped by `unload`, so a load that finishes afterwards is dropped, not kept in memory.
+    private var generation = 0
 
     private func locked<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
@@ -79,9 +82,18 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
     /// 2026-12-12: an installed Parakeet fetches it automatically in the background. Until it is
     /// ready, and if anything fails, transcripts pass through uncorrected.
     func prepareInBackground(directory: URL = CtcModels.defaultCacheDirectory()) {
+        let start = locked { () -> Int? in
+            if models != nil || fetching { return nil }
+            fetching = true
+            return generation
+        }
+        guard let start else { return }
         Task.detached(priority: .utility) { [self] in
+            defer { self.locked { self.fetching = false } }
             if await self.loadCached(from: directory) { return }
             guard let downloaded = try? await CtcModels.download(to: directory) else { return }
+            // Cleanup ran during the download: keep the files, do not load them into memory.
+            guard self.locked({ self.generation == start }) else { return }
             _ = await self.loadCached(from: downloaded)
         }
     }
@@ -92,20 +104,22 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
     @discardableResult
     func loadCached(from directory: URL = CtcModels.defaultCacheDirectory()) async -> Bool {
         guard CtcModels.modelsExist(at: directory) else { return false }
-        let claimed = locked { () -> Bool in
-            if models != nil || loading { return false }
+        let claim = locked { () -> Int? in
+            if models != nil || loading { return nil }
             loading = true
-            return true
+            return generation
         }
-        guard claimed else { return modelsLoaded }
+        guard let claim else { return modelsLoaded }
         defer { locked { loading = false } }
         do {
             let ctc = try await CtcModels.loadDirect(from: directory)
             let tokenizer = try await CtcTokenizer.load(from: directory)
-            let pending = locked {
+            let pending = locked { () -> [String]? in
+                guard generation == claim else { return nil }
                 models = Models(ctc: ctc, directory: directory, tokenizer: tokenizer)
                 return requestedTerms
             }
+            guard let pending else { return false }
             try? await prepare(pending)
             return true
         } catch {
@@ -116,6 +130,7 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
     /// Release the model and the prepared vocabulary (bridge cleanup).
     func unload() {
         locked {
+            generation += 1
             models = nil
             prepared = nil
         }

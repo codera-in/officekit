@@ -69,7 +69,18 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
         XCTAssertTrue(CtcModels.modelsExist(at: broken))
     }
 
-    func testUnloadLeavesTranscriptsUncorrected() async throws {
+    func testTheVocabularyFolderIsTheOneTheAppRemovesWithParakeet() {
+        // dictation::parakeet_vocabulary_directory deletes this folder with the last Parakeet.
+        let folder = CtcModels.defaultCacheDirectory()
+        XCTAssertEqual(folder.lastPathComponent, "parakeet-ctc-110m-coreml")
+        XCTAssertEqual(folder.deletingLastPathComponent().lastPathComponent, "Models")
+        XCTAssertEqual(
+            folder.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent,
+            "FluidAudio")
+    }
+
+    // Without a model, unload is a no-op; the loaded-model cases are manual (docs/TESTING.md).
+    func testUnloadWithoutAModelIsSafe() async throws {
         let booster = ParakeetVocabularyBooster()
         try await booster.setTerms(["kubectl"])
         booster.unload()
