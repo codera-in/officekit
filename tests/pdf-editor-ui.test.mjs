@@ -81,6 +81,37 @@ test('PDF editor reports the document ready once the page preview shows, without
   assert.match(render,/void thumbnails\(\)/);
 });
 
+test('editing existing text starts from the original font, size and colour',()=>{
+  // Regression: edits came out regular 12 pt black whatever the original looked like.
+  const {textEditDefaults}=context.OfficeKitPdfEditor;
+  const bold=textEditDefaults({font:'Helvetica-Bold',font_size:22,color:'#cc1a1a',source_font:'Arial-BoldMT'});
+  assert.equal(bold.font,'Helvetica-Bold');
+  assert.equal(bold.fontSize,22);
+  assert.equal(bold.color,'#cc1a1a');
+  assert.match(bold.note,/Matched to the original font \(Arial-BoldMT\)/);
+  for(const bad of [{},null,{font:'Arial',font_size:0,color:'red'},{font_size:301,color:'#12345'},{font_size:Number.NaN}]){
+    const fallback=textEditDefaults(bad);
+    assert.deepEqual([fallback.font,fallback.fontSize,fallback.color],['Helvetica',12,'#000000']);
+    assert.doesNotMatch(fallback.note,/Matched to/);
+  }
+});
+
+test('the replacement font list matches the fonts the API accepts, with bold and italic',()=>{
+  const {REPLACEMENT_FONTS}=context.OfficeKitPdfEditor;
+  const models=readFileSync(new URL('../officekit/engines/pdf_editor_models.py',import.meta.url),'utf8');
+  const accepted=[...(models.match(/BuiltInFont = Literal\[([^\]]*)\]/)?.[1]||'').matchAll(/'([^']+)'/g)].map(match=>match[1]);
+  assert.equal(accepted.length,12);
+  assert.deepEqual([...REPLACEMENT_FONTS.map(([key])=>key)],accepted);
+  assert.ok(REPLACEMENT_FONTS.some(([,label])=>label==='Times Bold Italic'));
+});
+
+test('replacing text sends the pre-filled colour and no longer forces a font choice first',()=>{
+  const source=readFileSync(new URL('../assets/officekit-pdf-editor.js',import.meta.url),'utf8');
+  assert.match(source,/select\('Replacement font',REPLACEMENT_FONTS,ui\.inspector\);fallback\.value=defaults\.font;/);
+  assert.match(source,/type:'replace_text'[^}]*color:defaults\.color/);
+  assert.doesNotMatch(source,/Choose replacement font…/);
+});
+
 test('PDF editor shows Delete selected as a text link only while something is selected',()=>{
   const source=readFileSync(new URL('../assets/officekit-pdf-editor.js',import.meta.url),'utf8');
   const css=readFileSync(new URL('../assets/officekit-pdf-editor.css',import.meta.url),'utf8');
