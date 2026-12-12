@@ -43,6 +43,21 @@ def test_pdf_commands_use_the_same_folder_guards(tmp_path):
     assert code == 1 and out == "" and "outside the allowed folders" in err
 
 
+def test_help_lists_a_group_and_two_file_tools_work_from_the_cli(tmp_path):
+    allowed, env = environment(tmp_path)
+    code, out, _ = invoke(["help", "pdf"], env)
+    assert code == 0 and "compare: Text differences between two PDFs" in out and "watermark:" in out
+    old, new = allowed / "old.pdf", allowed / "new.pdf"
+    write_pdf(old, ["Price 10"])
+    write_pdf(new, ["Price 12"])
+    code, out, err = invoke(["call", "pdf", "compare", "--file", str(old), "--file", str(new),
+                             "--params", json.dumps({"options": {"whitespace": "ignore"}})], env)
+    assert code == 0, err
+    assert "12" in out
+    code, _, err = invoke(["call", "pdf", "compare", "--file", str(old)], env)
+    assert code == 1 and "old, new" in err
+
+
 def test_bad_params_and_groups_fail_cleanly(tmp_path):
     _, env = environment(tmp_path)
     code, _, err = invoke(["call", "calc", "loan-emi", "--params", "{nope"], env)

@@ -45,8 +45,10 @@
   }
   function update(id, patch = {}) {
     const record = records.get(String(id)); if (!record) return;
-    for (const key of ['title','tool','tab','phase','summary','unit']) if (typeof patch[key] === 'string') record[key] = patch[key];
     if (['queued','running','complete','failed','cancelled'].includes(patch.state)) record.state = patch.state;
+    // While a stop is pending, a tool's progress ticks must not put "Checking" back over "Stopping…".
+    const holdPhase = record.cancelRequested && running(record);
+    for (const key of ['title','tool','tab','phase','summary','unit']) if (typeof patch[key] === 'string' && !(key === 'phase' && holdPhase)) record[key] = patch[key];
     if (patch.progress === null || Number.isFinite(patch.progress)) record.progress = patch.progress;
     if (patch.total === null || Number.isFinite(patch.total)) record.total = patch.total;
     if (patch.percent === null || Number.isFinite(patch.percent)) record.percent = patch.percent === null ? null : Math.max(0,Math.min(100,patch.percent));
@@ -72,10 +74,21 @@
     if (typeof record.returnTo === 'function') record.returnTo();
     else if (typeof global.switchTab === 'function') global.switchTab(record.tab);
   }
+  // Cancel shows only while it can still act: a task that supports stopping, still running, and
+  // not already asked to stop. The phase reads "Stopping…" until the tool finishes the record.
+  const canCancel = record => Boolean(record.cancel) && running(record) && !record.cancelRequested;
   async function cancel(id) {
-    const record = records.get(String(id)); if (!record?.cancel || !running(record)) return;
-    try { await record.cancel(); update(id,{phase:'Cancellation requested'}); }
-    catch (error) { update(id,{phase:error?.message || 'Cancellation failed'}); }
+    const record = records.get(String(id)); if (!record || !canCancel(record)) return;
+    const stop = record.cancel;
+    record.phase = 'Stopping…'; record.cancelRequested = true; update(id);
+    // A stop callback reports failure by throwing or by returning false (tools that show their own error).
+    let failure = null;
+    try { if (await stop() === false) failure = 'Cancellation failed'; }
+    catch (error) { failure = error?.message || 'Cancellation failed'; }
+    // Recover only the same task while it still runs: a late error must not overwrite Complete or Cancelled.
+    if (!failure || records.get(String(id)) !== record || !running(record)) return;
+    record.cancelRequested = false;
+    update(id,{phase:failure});
   }
   const formatNumber = value => Number.isFinite(value) ? Math.trunc(value).toLocaleString() : '—';
   function button(label, action, className = 'btn btn-outline') {
@@ -121,7 +134,7 @@
     const actions = document.createElement('div'); actions.className = 'ok-activity-actions';
     if (isActive) actions.append(button(record.background ? 'Return to tool' : 'Open tool',() => open(record.id),'btn btn-primary'));
     else if (record.returnTo) actions.append(button('Open result',() => open(record.id),'btn btn-outline'));
-    if (isActive && record.cancel) actions.append(button('Cancel',() => void cancel(record.id),'btn btn-outline'));
+    if (isActive && canCancel(record)) actions.append(button('Cancel',() => void cancel(record.id),'btn btn-outline'));
     if (isActive && !record.background && record.tab !== 'activity') actions.append(button('Continue in background',() => continueInBackground(record.id),'btn btn-soft'));
     if (actions.childElementCount) card.append(actions);
     return card;
@@ -146,8 +159,14 @@
         const detail = document.createElement('span'); detail.textContent = record.insights.length
           ? record.insights.map(metric => `${metric.label}: ${metric.value}`).join(' · ')
           : record.total !== null ? `${formatNumber(record.progress||0)} / ${formatNumber(record.total)} ${record.unit}` : record.progress !== null ? `${formatNumber(record.progress||0)} ${record.unit} processed` : record.phase;
-        row.append(detail,button('Open Activity',() => { global.switchTab('activity'); },'btn btn-ghost'));
-        if (!record.background && record.tab !== 'activity') row.append(button('Continue in background',() => continueInBackground(record.id),'btn btn-soft'));
+        // Approved mock activity-strip-cancel (2026-12-12): Open Activity is an inline text link so
+        // Cancel fits without passing the three-button limit.
+        detail.append(' · ',button('Open Activity',() => { global.switchTab('activity'); },'ok-text-link ok-activity-mini-link'));
+        const controls = document.createElement('div');
+        if (canCancel(record)) controls.append(button('Cancel',() => void cancel(record.id),'btn btn-outline'));
+        if (!record.background && record.tab !== 'activity') controls.append(button('Continue in background',() => continueInBackground(record.id),'btn btn-soft'));
+        row.append(detail);
+        if (controls.childElementCount) row.append(controls);
         item.append(row); mini.append(item);
       }
     }

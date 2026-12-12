@@ -8,6 +8,8 @@ lazily so `initialize` and `tools/list` stay instant.
 """
 
 import asyncio
+import base64
+import importlib
 import json
 import os
 import re
@@ -51,11 +53,11 @@ def enabled_groups(environment) -> list[str]:
 def tool_definitions(groups) -> list[dict]:
     tools = [{
         "name": f"{PREFIX}help",
-        "description": "Parameters for one action. Call before using an unfamiliar action.",
+        "description": "Parameters for one action; omit action to list a group's actions.",
         "inputSchema": {
             "type": "object",
             "properties": {"group": {"type": "string", "enum": list(groups)}, "action": {"type": "string"}},
-            "required": ["group", "action"],
+            "required": ["group"],
         },
     }]
     for name in groups:
@@ -163,16 +165,21 @@ class OfficeKitMcpServer:
         return result
 
     async def _help(self, arguments) -> str:
-        action = self._action(arguments.get("group"), arguments.get("action"))
-        if action.kind == "form":
-            files = {"file": "file", "files": "files"}[action.files]
-            return f"Uses {files}. {action.hint}"
+        group = arguments.get("group")
+        if arguments.get("action") in (None, "") and group in self.groups:
+            # The action list, so a skill (which has no tool schema) can discover every action.
+            entry = GROUPS[group]
+            return "\n".join([entry["description"], *(f"{name}: {action.summary}"
+                                                       for name, action in entry["actions"].items())])
+        action = self._action(group, arguments.get("action"))
         if action.kind == "none":
             return "No parameters."
         spec = _load_app().openapi()
         operation = spec["paths"][action.path][action.method.lower()]
         if action.kind == "query":
             return json.dumps({p["name"]: _summarize(p["schema"]) for p in operation.get("parameters", [])})
+        if action.kind == "form":
+            return json.dumps(_form_help(action, operation, spec))
         schema = operation["requestBody"]["content"]["application/json"]["schema"]
         return json.dumps(_properties(schema, spec))
 
@@ -194,9 +201,8 @@ class OfficeKitMcpServer:
         client = await self._http()
         try:
             if action.kind == "form":
-                names, payloads = self._read_inputs(action, arguments)
-                files = [("file" if action.files == "file" else "files", (n, p, "application/octet-stream"))
-                         for n, p in zip(names, payloads)]
+                files = [(field, (name, payload, "application/octet-stream"))
+                         for field, name, payload in self._read_inputs(action, arguments)]
                 data = {key: _form_value(value) for key, value in params.items()}
                 response = await client.request(action.method, action.path, files=files, data=data)
             elif action.kind == "json":
@@ -219,14 +225,33 @@ class OfficeKitMcpServer:
         return self._render(response, action), "ok"
 
     def _read_inputs(self, action, arguments):
+        """(form field, file name, bytes) for each input, read under the folder policy."""
         if action.files == "file":
-            values = [arguments.get("file")]
-        else:
+            fields, values = ["file"], [arguments.get("file")]
+        elif action.files == "files":
             values = arguments.get("files")
             if not isinstance(values, list) or not values:
                 raise ValueError("files must be a non-empty list of paths")
+            fields = ["files"] * len(values)
+        else:
+            fields, values = self._fill_slots(action, arguments)
         loaded = [self.policy.read_file(value) for value in values]
-        return [name for name, _ in loaded], [content for _, content in loaded]
+        return [(field, name, content) for field, (name, content) in zip(fields, loaded)]
+
+    @staticmethod
+    def _fill_slots(action, arguments):
+        """Named one-file slots (e.g. old, new) take the agent's files in order."""
+        given = arguments.get("files")
+        if given is None:
+            given = [arguments["file"]] if arguments.get("file") is not None else []
+        if not isinstance(given, list):
+            raise ValueError("files must be a list of paths")
+        slots = action.file_slots
+        needed = [slot for slot in slots if not slot.endswith("?")]
+        order = ", ".join(slot.rstrip("?") + (" (optional)" if slot.endswith("?") else "") for slot in slots)
+        if not len(needed) <= len(given) <= len(slots):
+            raise ValueError(f"{action.path.rsplit('/', 1)[-1]} takes files in this order: {order}")
+        return [slot.rstrip("?") for slot in slots[:len(given)]], given
 
     # Responses ----------------------------------------------------------
     def _render(self, response, action) -> dict:
@@ -235,6 +260,8 @@ class OfficeKitMcpServer:
             body = response.json()
             if action.mask_matches:
                 body = _mask_matches(body)
+            if not action.keep_encoded:
+                body = self._save_encoded(body)
             text = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
             return self._inline_or_file(text, ".json", "result")
         if media_type.startswith("text/"):
@@ -242,6 +269,21 @@ class OfficeKitMcpServer:
             return self._inline_or_file(response.text, suffix, "result")
         saved = self.policy.write_file(_attachment_name(response), response.content, "result.bin")
         return _text(json.dumps({"saved": str(saved), "bytes": len(response.content)}))
+
+    def _save_encoded(self, value, key="result"):
+        """Images and files a JSON result carries as base64 or data URIs (a QR code, a diff image) are
+        written to the output folder and replaced by their path, so they never fill the agent's context."""
+        if isinstance(value, dict):
+            return {name: self._save_encoded(item, name) for name, item in value.items()}
+        if isinstance(value, list):
+            return [self._save_encoded(item, key) for item in value]
+        decoded = _decode_encoded(value) if isinstance(value, str) else None
+        if decoded is None:
+            return value
+        content, extension = decoded
+        saved = self.policy.write_file(f"{re.sub(r'[^A-Za-z0-9_-]+', '_', str(key))[:40] or 'result'}{extension}",
+                                       content, f"result{extension}")
+        return {"saved": str(saved), "bytes": len(content)}
 
     def _inline_or_file(self, text: str, suffix: str, fallback: str) -> dict:
         if len(text) <= MAX_INLINE_CHARS:
@@ -318,6 +360,77 @@ def _mask_matches(body):
     return body
 
 
+# Encoded payloads worth a file: long enough that inlining them would waste the agent's context.
+MIN_ENCODED_CHARS = 512
+_DATA_URI = re.compile(r"data:([a-z0-9.+-]+/[a-z0-9.+-]+)(?:;[a-z0-9=.+-]+)*;base64,([A-Za-z0-9+/=\s]+)", re.I)
+_BASE64 = re.compile(r"[A-Za-z0-9+/\s]+={0,2}")
+_MAGIC = ((b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"GIF8", ".gif"), (b"%PDF-", ".pdf"),
+          (b"PK\x03\x04", ".zip"), (b"<svg", ".svg"), (b"<?xml", ".svg"))
+_MEDIA_EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
+                     "image/svg+xml": ".svg", "application/pdf": ".pdf", "application/zip": ".zip"}
+
+
+def _decode_encoded(text: str):
+    """(bytes, extension) when `text` is a long data URI, or long base64 of a known file type."""
+    if len(text) < MIN_ENCODED_CHARS:
+        return None
+    match = _DATA_URI.fullmatch(text.strip())
+    if match:
+        try:
+            content = base64.b64decode(match.group(2), validate=False)
+        except ValueError:
+            return None
+        return content, _MEDIA_EXTENSIONS.get(match.group(1).lower(), ".bin")
+    if text.lstrip().startswith("<svg") and text.rstrip().endswith("</svg>"):
+        return text.encode("utf-8"), ".svg"
+    if not _BASE64.fullmatch(text):
+        return None
+    try:
+        content = base64.b64decode(text, validate=False)
+    except ValueError:
+        return None
+    extension = next((ext for magic, ext in _MAGIC if content.startswith(magic)), None)
+    return (content, extension) if extension else None
+
+
+def _form_help(action, operation, spec) -> dict:
+    """Files, form fields and the fields of each JSON-object option, from the route's own schema."""
+    schema = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
+    if "$ref" in schema:
+        schema = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
+    required = set(schema.get("required", []))
+    slots = action.file_slots
+    files = ("one input file" if action.files == "file" else "several input files, in order" if action.files == "files"
+             else "files in this order: " + ", ".join(
+                 slot.rstrip("?") + (" (optional)" if slot.endswith("?") else "") for slot in slots))
+    options = dict(action.options)
+    params = {}
+    for name, prop in schema.get("properties", {}).items():
+        if name in {slot.rstrip("?") for slot in slots}:
+            continue
+        described = {**_summarize(prop), **({"required": True} if name in required else {})}
+        if name in options:
+            model, field = option_model(options[name])
+            model_schema = model.model_json_schema()
+            defs = {"components": {"schemas": model_schema.get("$defs", {})}}
+            if field:  # the form value is that field's value itself, e.g. a bare list of operations
+                inner = _properties({"properties": {field: model_schema["properties"][field]}}, defs)[field]
+                described = {**inner, "type": f"{inner.get('type', 'value')} (JSON)",
+                             **({"required": True} if name in required else {})}
+            else:
+                described = {"type": "object (JSON)", **({"required": True} if name in required else {}),
+                             "fields": _properties(model_schema, defs)}
+        params[name] = described
+    return {"files": files, "params": params, **({"hint": action.hint} if action.hint else {})}
+
+
+def option_model(path: str):
+    """(model, field or None) for an Action option path "module:Class" or "module:Class.field"."""
+    module, _, attribute = path.partition(":")
+    name, _, field = attribute.partition(".")
+    return getattr(importlib.import_module(module), name), field or None
+
+
 def _form_value(value) -> str:
     return value if isinstance(value, str) else json.dumps(value)
 
@@ -329,21 +442,38 @@ def _attachment_name(response) -> str:
 
 
 def _summarize(schema: dict) -> dict:
-    keys = ("type", "enum", "minimum", "maximum", "minLength", "maxLength", "default", "description")
+    keys = ("type", "const", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern", "default", "description")
     options = schema.get("anyOf")
     if options and "type" not in schema:
         schema = next((o for o in options if o.get("type") != "null"), schema)
     return {key: schema[key] for key in keys if key in schema}
 
 
-def _properties(schema: dict, spec: dict) -> dict:
-    if "$ref" in schema:
-        schema = spec["components"]["schemas"][schema["$ref"].rsplit("/", 1)[-1]]
+def _properties(schema: dict, spec: dict, depth: int = 0) -> dict:
+    """Field summaries of an object schema; nested objects (e.g. a header band) show their fields too."""
+    def resolve(value):
+        return spec["components"]["schemas"][value["$ref"].rsplit("/", 1)[-1]] if "$ref" in value else value
+
+    schema = resolve(schema)
     required = set(schema.get("required", []))
-    return {
-        name: {**_summarize(prop), **({"required": True} if name in required else {})}
-        for name, prop in schema.get("properties", {}).items()
-    }
+    fields = {}
+    for name, prop in schema.get("properties", {}).items():
+        options = prop.get("anyOf", [prop])
+        target = next((resolve(option) for option in options if "$ref" in option), None)
+        items = prop.get("items", {})
+        if target is None:
+            target = resolve(items) if "$ref" in items else None
+        described = _summarize(prop)
+        # A list of a discriminated union (rotate | flip | …): show every variant, or agents cannot build one.
+        variants = [resolve(choice) for choice in items.get("oneOf", items.get("anyOf", [])) if "$ref" in choice]
+        if len(variants) > 1 and depth < 2:
+            described["one_of"] = [_properties(variant, spec, depth + 1) for variant in variants]
+        if target is not None:
+            described = {**{k: v for k, v in _summarize(target).items() if k != "description"}, **described}
+            if target.get("properties") and depth < 2:
+                described["fields"] = _properties(target, spec, depth + 1)
+        fields[name] = {**described, **({"required": True} if name in required else {})}
+    return fields
 
 
 def serve(environment, stdin=None, stdout=None) -> None:

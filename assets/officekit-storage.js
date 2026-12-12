@@ -337,7 +337,7 @@ function officekitStorageFoundSafe(scan) {
 }
 async function officekitStorageStop() {
   if(!officekitStorage.scan)return;
-  try{await officekitStorageRequest(`/api/storage-scans/${encodeURIComponent(officekitStorage.scan)}`,{method:'DELETE'});officekitStorageSetStatus('Stopping the check…');}catch(error){officekitStorageSetStatus(error.message,true);}
+  try{await officekitStorageRequest(`/api/storage-scans/${encodeURIComponent(officekitStorage.scan)}`,{method:'DELETE'});officekitStorageSetStatus('Stopping the check…');return true;}catch(error){officekitStorageSetStatus(error.message,true);return false;}
 }
 function officekitStorageMetaAction() {
   if(officekitStorage.view==='checking')return officekitStorageStop();

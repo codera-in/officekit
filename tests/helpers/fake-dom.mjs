@@ -53,6 +53,7 @@ export class FakeElement {
     this.focused = 0;
   }
   get children() { return this.childNodes.filter(node => node.nodeType === 1); }
+  get childElementCount() { return this.children.length; }
   get id() { return this.getAttribute('id') ?? ''; }
   set id(value) { this.setAttribute('id', value); }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }

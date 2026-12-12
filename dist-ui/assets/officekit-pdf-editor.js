@@ -60,6 +60,19 @@
   };
   const SHAPES=[['rectangle','Rectangle'],['circle','Circle'],['line','Line'],['arrow','Arrow'],['callout','Text callout']];
   const SHAPE_KEYS=SHAPES.map(([key])=>key);
+  // The 12 built-in PDF fonts the API accepts (pdf_editor_models.BuiltInFont).
+  const REPLACEMENT_FONTS=[['Helvetica','Helvetica'],['Helvetica-Bold','Helvetica Bold'],['Helvetica-Oblique','Helvetica Italic'],['Helvetica-BoldOblique','Helvetica Bold Italic'],
+    ['Times-Roman','Times Roman'],['Times-Bold','Times Bold'],['Times-Italic','Times Italic'],['Times-BoldItalic','Times Bold Italic'],
+    ['Courier','Courier'],['Courier-Bold','Courier Bold'],['Courier-Oblique','Courier Italic'],['Courier-BoldOblique','Courier Bold Italic']];
+  // Replacing existing text starts from the closest match to the original, so an edit keeps its look.
+  function textEditDefaults(obj){
+    const font=REPLACEMENT_FONTS.some(([key])=>key===obj?.font)?obj.font:'Helvetica';
+    const size=Number(obj?.font_size);
+    const fontSize=Number.isFinite(size)&&size>=1&&size<=300?size:12;
+    const color=/^#[0-9a-f]{6}$/i.test(obj?.color||'')?obj.color:'#000000';
+    const source=typeof obj?.source_font==='string'&&obj.source_font?obj.source_font.slice(0,80):'';
+    return {font,fontSize,color,note:`${source?`Matched to the original font (${source}). `:''}Built-in fonts cover Western European letters and common punctuation. Review the layout after applying.`};
+  }
   const TOOL_TITLES={text:'Text',freehand:'Pen',highlight:'Highlight',add_text:'Add text',add_image:'Add image',signature:'Signature appearance',...Object.fromEntries(SHAPES)};
   const STYLE_TOOLS=['text','add_text','freehand','circle','rectangle','line','highlight','arrow','callout','signature'];
   const TEXT_TOOLS=['text','callout','add_text'];
@@ -247,11 +260,12 @@
       let get;const position=()=>{const details=disclosure(ui.inspector,'Position and size');details.append(node('p','PDF points. Arrow keys nudge a selected image or annotation.','ok-pdf-muted'));get=precise(details,obj);};
       if(obj.kind==='text'){
         const text=node('textarea');text.value=obj.text||'';text.maxLength=10000;text.setAttribute('aria-label','Text content');ui.inspector.append(text);
-        const fallback=select('Replacement font',[['','Choose replacement font…'],['Helvetica','Helvetica'],['Times-Roman','Times Roman'],['Courier','Courier']],ui.inspector);
-        const fontSize=input('Text size','number',obj.font_size||12,ui.inspector);
-        ui.inspector.append(node('p','Embedded font editing requires an explicit replacement font. Built-in fonts support Latin text. Review the rendered layout after applying.','ok-pdf-muted'));
+        const defaults=textEditDefaults(obj);
+        const fallback=select('Replacement font',REPLACEMENT_FONTS,ui.inspector);fallback.value=defaults.font;
+        const fontSize=input('Text size','number',defaults.fontSize,ui.inspector);
+        ui.inspector.append(node('p',defaults.note,'ok-pdf-muted'));
         position();
-        state.pendingEdit=()=>{if(!fallback.value)throw Error('Choose a replacement font before editing existing text.');return mutate([{type:'replace_text',object_id:obj.id,page:state.page,...get(),text:text.value,font_size:Number(fontSize.value),font_fallback:fallback.value}]);};
+        state.pendingEdit=()=>{if(!fallback.value)throw Error('Choose a replacement font before editing existing text.');return mutate([{type:'replace_text',object_id:obj.id,page:state.page,...get(),text:text.value,font_size:Number(fontSize.value),color:defaults.color,font_fallback:fallback.value}]);};
       }else if(obj.kind==='image'){
         const image=input('Replacement image','file',undefined,ui.inspector);image.accept='image/png,image/jpeg';
         const rotation=select('Rotate image',[['','No rotation'],['90','90° clockwise'],['180','180°'],['270','270° clockwise']],ui.inspector);
@@ -326,5 +340,5 @@
     }
     const api={openFile: picked=>run(()=>openFile(picked)),clear:()=>run(clear),state,async destroy(){state.destroyed=true;resizeObserver?.disconnect();railObserver?.disconnect();await release();root.replaceChildren();delete root.pdfEditor;}};root.pdfEditor=api;update();return api;
   }
-  global.OfficeKitPdfEditor={mount,pointInPage,displayPoint,annotationChange,previewDescriptor};
+  global.OfficeKitPdfEditor={mount,pointInPage,displayPoint,annotationChange,previewDescriptor,textEditDefaults,REPLACEMENT_FONTS};
 })(typeof window==='undefined'?globalThis:window);

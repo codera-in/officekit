@@ -3,6 +3,8 @@
     officekit call pdf text --file report.pdf --params '{"page_ranges": "1-2"}'
     officekit call calc loan-emi --params '{"principal": 100000, ...}'
     officekit help pdf merge
+    officekit help pdf            # lists the group's actions
+    officekit call pdf compare --file old.pdf --file new.pdf
 """
 
 import argparse
@@ -21,7 +23,10 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("call", "help"):
         sub = commands.add_parser(name)
         sub.add_argument("group", choices=list(GROUPS))
-        sub.add_argument("action")
+        if name == "help":
+            sub.add_argument("action", nargs="?", help="Omit to list the group's actions.")
+        else:
+            sub.add_argument("action")
         if name == "call":
             sub.add_argument("--file", action="append", default=[], help="Input path; repeat for several files.")
             sub.add_argument("--params", default="{}", help="JSON object of action parameters.")

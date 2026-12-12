@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import json
 from pathlib import Path
@@ -126,7 +127,8 @@ def test_invalid_arguments_return_tool_errors(tmp_path):
 def test_every_registered_action_targets_a_route_the_app_serves():
     import app as api
 
-    served = {(method, route.path) for route in api.app.routes if hasattr(route, "methods") for method in route.methods}
+    # OpenAPI lists every route; `app.routes` nests included routers (PDF tools, developer tools).
+    served = {(method.upper(), path) for path, operations in api.app.openapi()["paths"].items() for method in operations}
     for group in GROUPS.values():
         for name, action in group["actions"].items():
             assert (action.method, action.path) in served, name
@@ -162,9 +164,115 @@ def test_pii_scan_never_returns_raw_personal_data_but_redact_still_works(tmp_pat
 
 
 def test_secret_generators_are_not_offered_to_agents():
-    assert set(GROUPS["dev"]["actions"]) == {"devtools", "hashes"}
+    from officekit.mcp.registry import exclusion_reason
+
+    assert not {"password", "passphrase"} & {word for name in GROUPS["dev"]["actions"] for word in name.split("-")}
+    assert "secret" in exclusion_reason("POST", "/api/crypto/password")
+    assert "secret" in exclusion_reason("POST", "/api/crypto/passphrase")
     assert not any("/crypto/password" in a.path or "/crypto/passphrase" in a.path
                    for group in GROUPS.values() for a in group["actions"].values())
+
+
+def saved_path(result):
+    return Path(json.loads(text_of(result))["saved"])
+
+
+def pdf_page_count(path):
+    from pypdf import PdfReader
+
+    return len(PdfReader(str(path)).pages)
+
+
+def test_two_file_tools_take_their_files_in_order(tmp_path):
+    server, allowed = make_server(tmp_path)
+    old, new = allowed / "old.pdf", allowed / "new.pdf"
+    write_pdf(old, ["Total 100", "Page two"])
+    write_pdf(new, ["Total 250", "Page two"])
+
+    compared = call(server, "officekit_pdf", action="compare", files=[str(old), str(new)],
+                    params={"options": {"whitespace": "ignore"}})
+    assert "isError" not in compared, text_of(compared)
+    assert "250" in text_of(compared)
+
+    interleaved = call(server, "officekit_pdf", action="interleave", files=[str(old), str(new)],
+                       params={"options": {"reverse_b": False, "uneven": "append"}})
+    assert "isError" not in interleaved, text_of(interleaved)
+    assert pdf_page_count(saved_path(interleaved)) == 4
+
+    for files in ([str(old)], [str(old), str(new), str(old)]):
+        wrong = call(server, "officekit_pdf", action="compare", files=files, params={"options": {"whitespace": "ignore"}})
+        assert wrong["isError"] and "takes files in this order: old, new" in text_of(wrong)
+
+
+def test_optional_file_slots_can_be_left_out(tmp_path):
+    server, allowed = make_server(tmp_path)
+    source = allowed / "report.pdf"
+    write_pdf(source, ["Quarterly report"])
+    stamped = call(server, "officekit_pdf", action="watermark", file=str(source), params={"options": {
+        "kind": "text", "text": "DRAFT", "font_size": 48, "color": "#888888", "opacity": 30, "angle": 45,
+        "position": "center"}})
+    assert "isError" not in stamped, text_of(stamped)
+    assert saved_path(stamped).read_bytes().startswith(b"%PDF")
+
+    written = call(server, "officekit_pdf", action="document-to-pdf", params={
+        "text": "# Notes\n\nHello from an agent.", "source_format": "markdown",
+        "options": {"page": "a4", "margin_mm": 20, "font_size": 11, "page_numbers": False, "toc": False}})
+    assert "isError" not in written, text_of(written)
+    assert saved_path(written).read_bytes().startswith(b"%PDF")
+
+
+def test_images_inside_json_results_are_saved_not_inlined(tmp_path):
+    server, _ = make_server(tmp_path)
+    result = call(server, "officekit_dev", action="qr-code", params={"payload": "https://example.com", "size_px": 512})
+    assert "isError" not in result, text_of(result)
+    body = json.loads(text_of(result))
+    saved = Path(body["data"]["saved"])
+    assert saved.parent == (tmp_path / "out").resolve() and saved.read_bytes().startswith(b"\x89PNG")
+    assert len(text_of(result)) < 600, "the image must not be inlined into the agent's context"
+    assert body["format"] == "png"
+
+
+def test_text_tools_keep_base64_output_that_looks_like_a_file(tmp_path):
+    # CodeRabbit: Base64 of text starting "%PDF-" decodes to PDF magic; it is still the requested result.
+    server, _ = make_server(tmp_path)
+    content = "%PDF-" + "A" * 379
+    result = call(server, "officekit_dev", action="devtools", params={"operation": "base64_encode", "content": content})
+    assert "isError" not in result, text_of(result)
+    body = json.loads(text_of(result))
+    assert base64.b64decode(body["result"]).decode() == content
+    assert not list((tmp_path / "out").glob("*")) if (tmp_path / "out").exists() else True
+
+
+def test_an_encoder_keeps_its_encoded_result(tmp_path):
+    from PIL import Image
+
+    server, allowed = make_server(tmp_path)
+    image = allowed / "noise.png"
+    Image.effect_noise((64, 64), 80).convert("RGB").save(image)
+    result = call(server, "officekit_dev", action="data-uri-encode", file=str(image))
+    assert "isError" not in result, text_of(result)
+    assert "data:image/png;base64," in text_of(result) and len(text_of(result)) > 512
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("data:image/png;base64," + "iVBORw0KGgo" + "A" * 601, ".png"),  # valid base64 length
+    ("A" * 600, None),  # base64 of nothing recognisable stays as text
+    ("short", None),
+    ("<svg xmlns='http://www.w3.org/2000/svg'>" + " " * 600 + "</svg>", ".svg"),
+])
+def test_only_long_encoded_files_are_recognised(text, expected):
+    from officekit.mcp.server import _decode_encoded
+
+    decoded = _decode_encoded(text)
+    assert (decoded[1] if decoded else None) == expected
+
+
+def test_new_text_and_calculator_tools_run_end_to_end(tmp_path):
+    server, _ = make_server(tmp_path)
+    cased = call(server, "officekit_dev", action="text-case", params={"text": "hello agent world", "style": "kebab"})
+    assert "hello-agent-world" in text_of(cased)
+    listed = text_of(call(server, "officekit_help", group="calc"))
+    assert "roi: Return on investment" in listed and "loan-emi:" in listed
 
 
 def test_path_policy_defaults_are_user_folders_and_output_dir(tmp_path):

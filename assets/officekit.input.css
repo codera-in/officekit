@@ -125,6 +125,7 @@
 .ok-activity-mini-row { color: var(--ok-muted); font-size: 11px; }
 .ok-activity-mini-row > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .ok-activity-mini-row .btn { min-height: 30px; padding: 4px 9px; font-size: 11px; }
+.ok-activity-mini-row .ok-activity-mini-link { min-height: 0; height: auto; padding: 0; border: 0; background: none; color: var(--ok-accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; cursor: pointer; }
 .ok-activity-mini .progress, .ok-activity-card .progress { display: block; width: 100%; height: 6px; margin: 5px 0; }
 .ok-activity-progress-compact { height: 4px !important; margin: 4px 0 !important; }
 .ok-activity-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 5px; padding: 0 4px; border-radius: 999px; background: var(--ok-accent); color: var(--ok-on-accent); font-size: 10px; font-weight: 750; line-height: 1; }

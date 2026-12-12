@@ -1,5 +1,11 @@
 # Version history
 
+| 2026-12-12 | DESIGN_SYSTEM.md | 1.9.48 → 1.9.49 | Activity strip Cancel (approved mock `activity-strip-cancel`): Cancel for stoppable tasks, Open Activity as an inline text link, "Stopping…" held until the task ends. |
+
+| 2026-12-12 | docs/MCP-AGENT-SUPPORT.md | 1.2.0 → 1.3.0 | Every one-shot tool offered to agents (113 actions, was 41); each route offered or excluded with a reason, CI-enforced by `tests/mcp_tool_coverage_unittest.py`; `help <group>` lists actions; two-file tools take ordered files; JSON options documented from route models; images in JSON results saved to files. |
+| 2026-12-12 | docs/TESTING.md | 1.12.438 → 1.12.439 | Agent tool coverage test map (`tests/mcp_tool_coverage_unittest.py`) and the new end-to-end agent cases. |
+| 2026-12-12 | API-CONTRACT.md | 1.117.0 → 1.118.0 | The agent token opens every registered agent route (113); every route is an agent action or excluded with a reason. |
+
 | 2026-12-11 | DESIGN_SYSTEM.md | 1.9.47 → 1.9.48 | Main window liquid glass: glass panes for panels and cards, lighter Clear tint, solid dialogs and menus (approved mock `main-window-liquid-glass`). |
 | 2026-12-11 | API-CONTRACT.md | 1.116.0 → 1.117.0 | Native `window_glass_place` (Exempt; main window only). |
 | 2026-12-11 | docs/ARCHITECTURE.md | 1.2.10 → 1.2.11 | Decision record for glass behind the main window. |

@@ -28,6 +28,61 @@ MAX_PDF_BYTES = 64 * 1024 * 1024
 MAX_RENDER_PIXELS = 8_000_000
 _LOCK = threading.RLock()
 
+# Matching an original font to the closest built-in one (PDF font descriptor flags, PDF 32000 9.8.2).
+_FIXED_PITCH_FLAG, _SERIF_FLAG, _ITALIC_FLAG, _FORCE_BOLD_FLAG = 1, 2, 64, 1 << 18
+_BOLD_WEIGHT = 600
+_MONOSPACE_NAMES = ('courier', 'mono', 'consol', 'menlo', 'monaco', 'inconsolata', 'sourcecode', 'lucidaconsole')
+_SERIF_NAMES = ('times', 'serif', 'roman', 'georgia', 'garamond', 'cambria', 'palatino', 'bookman',
+                'baskerville', 'minion', 'didot', 'caslon', 'century')
+_BUILT_IN_STYLES = {  # family -> (regular, bold, italic, bold italic)
+    'Helvetica': ('Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'),
+    'Times': ('Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'),
+    'Courier': ('Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'),
+}
+# The built-in fonts are written with WinAnsiEncoding, which is Windows-1252.
+_BUILT_IN_ENCODING = 'cp1252'
+_MIN_FONT_SIZE, _MAX_FONT_SIZE = 1, 300
+
+
+def replacement_font(name, flags, weight, italic_angle):
+    """The built-in font closest to an original font, from its name and descriptor."""
+    name = (name or '').rsplit('+', 1)[-1].lower().replace(' ', '')
+    flags = max(0, flags or 0)
+    if flags & _FIXED_PITCH_FLAG or any(part in name for part in _MONOSPACE_NAMES):
+        family = 'Courier'
+    elif 'sans' not in name and (flags & _SERIF_FLAG or any(part in name for part in _SERIF_NAMES)):
+        family = 'Times'
+    else:
+        family = 'Helvetica'
+    bold = (weight or 0) >= _BOLD_WEIGHT or bool(flags & _FORCE_BOLD_FLAG) or any(
+        part in name for part in ('bold', 'black', 'heavy'))
+    italic = bool(italic_angle) or bool(flags & _ITALIC_FLAG) or 'italic' in name or 'oblique' in name
+    return _BUILT_IN_STYLES[family][bold + 2 * italic]
+
+
+def _text_style(obj):
+    """Font, effective size and fill colour of an existing text object, as the editor pre-fills them."""
+    font = raw.FPDFTextObj_GetFont(obj)
+    name_buffer = ctypes.create_string_buffer(256)
+    name = name_buffer.value.decode('latin-1') if font and raw.FPDFFont_GetBaseFontName(font, name_buffer, 256) else ''
+    angle = ctypes.c_int(0)
+    if not font or not raw.FPDFFont_GetItalicAngle(font, angle):
+        angle.value = 0
+    size = ctypes.c_float(12)
+    if not raw.FPDFTextObj_GetFontSize(obj, size):
+        size.value = 12
+    _, _, c, d, _, _ = obj.get_matrix().get()
+    # Glyph height follows the matrix's vertical axis; a horizontal-only (condensed) scale leaves it unchanged.
+    effective = size.value * math.hypot(c, d)
+    effective = min(_MAX_FONT_SIZE, max(_MIN_FONT_SIZE, round(effective * 2) / 2 if math.isfinite(effective) else 12))
+    red, green, blue, alpha = (ctypes.c_uint(0) for _ in range(4))
+    if not raw.FPDFPageObj_GetFillColor(obj, red, green, blue, alpha):
+        red.value = green.value = blue.value = 0
+    return {'font': replacement_font(name, raw.FPDFFont_GetFlags(font) if font else 0,
+                                     raw.FPDFFont_GetWeight(font) if font else -1, angle.value),
+            'source_font': name.rsplit('+', 1)[-1][:120] or 'Unknown font', 'font_size': effective,
+            'color': f'#{red.value & 255:02x}{green.value & 255:02x}{blue.value & 255:02x}'}
+
 
 class PdfEditorError(ValueError):
     def __init__(self, message='This PDF could not be processed.', status_code=422):
@@ -73,11 +128,16 @@ def inspect_document(data):
                 'warnings': ['General editing creates a new PDF and does not preserve existing signature validity.']}
 
 
-def render_page(data, page, scale=1):
+def render_page(data, page, scale=1, fit=True):
     if isinstance(scale, bool) or not isinstance(scale, (float, int)) or not math.isfinite(scale) or not .1 <= scale <= 4:
         raise PdfEditorError('Render scale must be between 0.1 and 4.')
     with _LOCK, _open(data) as document, closing(_page(document, page)) as selected:
-        if math.ceil(selected.get_width() * scale) * math.ceil(selected.get_height() * scale) > MAX_RENDER_PIXELS:
+        width, height = selected.get_width(), selected.get_height()
+        # The UI asks for up to 4x on high-DPI screens and sizes the image with CSS, so a large
+        # page (A4 at 4x is ~8.02 MP) renders at the largest scale that fits instead of failing.
+        while fit and scale > .01 and math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
+            scale = min(scale * .99, math.sqrt(MAX_RENDER_PIXELS / max(1, width * height)))
+        if math.ceil(width * scale) * math.ceil(height * scale) > MAX_RENDER_PIXELS:
             raise PdfEditorError('Preview exceeds 8 million pixels.', 413)
         bitmap = selected.render(scale=scale)
         try:
@@ -110,6 +170,7 @@ def list_objects(data, page, revision=0, offset=0, limit=100):
                 left, bottom, right, top = item['rect']
                 item.update(page=page, x=left, y=bottom, width=right-left, height=top-bottom)
                 if kind == 'text':
+                    item.update(_text_style(obj))
                     size = raw.FPDFTextObj_GetText(obj, textpage, None, 0)
                     if size > 200002:
                         item.update(editable=False, reason='Text object exceeds editing limit.')
@@ -158,9 +219,14 @@ def _rect(selected, rect):
     return rect
 
 
-def _text(document, selected, op, rect, invisible=False):
-    if any(ord(char) > 255 for char in op.text):
-        raise PdfEditorError('This replacement font cannot encode the text. Choose supported Latin text.')
+def _text(document, selected, op, rect, invisible=False, extend_right=False):
+    """Write `op.text` at the rect's lower-left. New boxes must hold the text; replaced text may
+    run longer than the original, to the right, as long as it stays on the page."""
+    try:
+        op.text.encode(_BUILT_IN_ENCODING)
+    except UnicodeEncodeError:
+        raise PdfEditorError('The built-in fonts cannot encode this text. They support Western European '
+                             'letters and common punctuation.') from None
     obj = raw.FPDFPageObj_NewTextObj(document, op.font.encode('ascii'), op.font_size)
     if not obj:
         raise PdfEditorError('Replacement font is unavailable.', 503)
@@ -178,7 +244,11 @@ def _text(document, selected, op, rect, invisible=False):
     original = owned.get_bounds()
     raw.FPDFPageObj_Transform(owned, 1, 0, 0, 1, rect[0]-original[0], rect[1]-original[1])
     bounds = owned.get_bounds()
-    if bounds[2] > rect[2] + .1 or bounds[3] > rect[3] + .1:
+    if extend_right:
+        _, _, page_right, page_top = selected.get_cropbox()
+        if bounds[2] > page_right + .1 or bounds[3] > page_top + .1:
+            raise PdfEditorError('Replacement text runs past the page edge. Shorten it or use a smaller size.')
+    elif bounds[2] > rect[2] + .1 or bounds[3] > rect[3] + .1:
         raise PdfEditorError('Replacement text does not fit the selected region.')
 
 
@@ -366,7 +436,7 @@ def apply_operations(data, operations, revision=0):
                         raise PdfEditorError('This object does not support the requested edit.')
                     rect = _rect(selected, op.rect or list(obj.get_bounds()))
                     if op.kind == 'replace_text':
-                        _text(document, selected, op, rect)
+                        _text(document, selected, op, rect, extend_right=True)
                     elif op.action == 'move':
                         left, bottom, right, top = obj.get_bounds()
                         if right <= left or top <= bottom:
@@ -453,7 +523,8 @@ def recognize_regions(data, pages, language='eng', recognize=None):
         with _LOCK, _open(data) as document, closing(_page(document, page)) as selected:
             if selected.get_rotation() or selected.get_cropbox()[:2] != (0, 0):
                 raise PdfEditorError('OCR requires an unrotated page with a zero-origin crop box.', 503)
-        image = Image.open(io.BytesIO(render_page(data, page, scale=1)))
+        # 1:1, never fitted: OCR rectangles are image pixels used as page points.
+        image = Image.open(io.BytesIO(render_page(data, page, scale=1, fit=False)))
         pixels += image.width * image.height
         if pixels > 40_000_000:
             image.close()

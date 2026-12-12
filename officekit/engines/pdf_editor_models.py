@@ -5,6 +5,13 @@ import math
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+BuiltInFont = Literal[
+    'Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique',
+    'Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic',
+    'Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique',
+]
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
@@ -17,7 +24,7 @@ class Operation(StrictModel):
     review_id: str | None = Field(default=None, max_length=100)
     region_id: str | None = Field(default=None, max_length=100)
     text: str = Field(default='', max_length=100000)
-    font: Literal['Helvetica', 'Times-Roman', 'Courier'] = 'Helvetica'
+    font: BuiltInFont = 'Helvetica'
     font_size: float = Field(default=12, ge=1, le=300, allow_inf_nan=False)
     color: str = Field(default='#000000', pattern=r'^#[0-9a-fA-F]{6}$')
     outer_color: str = Field(default='#ffffff', pattern=r'^#[0-9a-fA-F]{6}$')
