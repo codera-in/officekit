@@ -967,6 +967,9 @@ test('a placed stamp is hit on its badge, moves with its box and resizes as a ci
   assert.equal(resized.size, 44, 'the corner moving out 10 px grows the diameter by 20');
   assert.equal(resized.points.length, 1, 'still a placed stamp, not a callout');
   assert.deepEqual(resized.points, [[50, 40]], 'it keeps its centre');
+  // The other two corners grow it outward too (QA-12).
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tr', 5, -5, 100, 80)).size, 34);
+  assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'bl', -5, 5, 100, 80)).size, 34);
   // Dragging the top-left corner inward shrinks it, down to the smallest stamp.
   assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tl', 5, 5, 100, 80)).size, 14);
   assert.equal(plain(context.officekitResizeScreenshotObject(ops, 0, 'tl', 50, 50, 100, 80)).size, 12);
