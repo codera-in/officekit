@@ -1,7 +1,9 @@
 # OfficeKit MCP and agent skill support
 
-Version: 1.2.0 (2026-12-11) · Agent tools are served by the running app (the agent session),
-licence errors are readable, and calls are logged. Earlier: 1.1.1 (2026-10-21).
+Version: 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
+every route is offered or excluded with a reason (CI-enforced), `help <group>` lists actions, and
+two-file tools take their files in order. Earlier: 1.2.0 (2026-12-11), agent tools served by the
+running app, readable licence errors and the call log; 1.1.1 (2026-10-21).
 
 ## What it is
 
@@ -55,11 +57,30 @@ session file, it logs `sidecar session error kind=<class>` there. That is the li
 when agents say the app cannot be reached while it is open.
 
 ### Scope
-- Every action maps to a route the app serves (`tests/mcp_server_unittest.py` checks method and path against the FastAPI routes)
-  (`tests/mcp_server_unittest.py` fails if one is not), so request validation, size limits and
-  release scope stay in one place.
-- Not exposed: process control, storage cleaner, file jobs/workspaces (native file-grant flows),
-  dictation. Nothing exposed deletes or overwrites a user file.
+- Every action maps to a route the app serves, so request validation, size limits and release
+  scope stay in one place.
+- **Every tool reaches agents unless it is excluded on purpose (owner rule, 2026-12-12).**
+  `officekit/mcp/registry.py` is the single list: each API route is either an action in `GROUPS`
+  or listed in `NOT_FOR_AGENTS` with its reason. `tests/mcp_tool_coverage_unittest.py` fails on any
+  route that is neither, so a new tool cannot ship without that choice, and the default is to
+  expose it. The same test checks that each action matches its route (method, input kind, upload
+  fields, JSON options) and that every consumer offers every action: the MCP tool enums, the CLI,
+  the agent token's allow-list, `SKILL.md`, the Settings group lists (Rust and JS) and the table below.
+- Excluded, with reasons in the registry: process control, storage cleanup and Trash restores
+  (they move files and need the user's review), folder tools on native file grants (file jobs,
+  workspaces, duplicate finder, folder compare: phase 2 needs a folder adapter), Media Toolkit
+  jobs and automations, invoice libraries, data tables, the PDF editor and signing (stateful
+  sessions), live previews, licence, support and update plumbing, and dictation. Nothing exposed
+  deletes or overwrites a user file.
+- Two-file tools (`pdf compare`, `pdf compare-report`, `pdf interleave`, `image compare`) take
+  `files` in the order `help` gives; `pdf watermark` takes an optional image after the PDF.
+  Options that are JSON objects (`options`, `operations`, `layout`, `sheet`) are passed as objects,
+  and `help` shows their fields from the route's own model.
+- Images that a JSON result carries as base64 or a data URI (a QR code, a diff image) are written
+  to the output folder and replaced by their path; `dev data-uri-encode` keeps its data URI,
+  because that is its result.
+- Network diagnostics (`system network-*`) are included: they run only when the agent calls them,
+  and their results (including local addresses) reach the model provider.
 - Password and passphrase generators are not offered: the generated secret would be written into
   the agent's conversation. Users generate secrets in the app.
 - **Never exposed, enforced in code:** clipboard history and snippets, dictation and transcript
@@ -72,16 +93,21 @@ when agents say the app cannot be reached while it is open.
 
 | Tool | Actions |
 | --- | --- |
-| `officekit_help` | parameters for any action |
-| `officekit_calc` | loan-emi, compound/simple-interest, vat-sales-tax, freelance-rate, margin-markup, break-even, depreciation, percent-of, percentage-change, discount, math-eval, units-convert, units-catalog, colors-convert |
-| `officekit_dev` | devtools (JSON/YAML/Base64/URL/JWT), hashes |
-| `officekit_pdf` | text, tables, tables-export, page-counts, merge, split-groups, delete-pages, reorder-pages, compress, strip-metadata, protect, unlock, to-images, extract-statement |
-| `officekit_image` | convert, resize, strip-metadata |
+| `officekit_help` | the actions of a group, or the parameters of one action |
+| `officekit_calc` | loan-emi, compound-interest, simple-interest, vat-sales-tax, freelance-rate, margin-markup, break-even, depreciation, roi, cagr, percent-of, percentage-change, discount, ages, date-difference, business-days, work-hours, time-zone-convert, time-zones, averages, statistics, fractions, gcd-lcm, quadratic, geometry, math-eval, units-convert, units-all, units-catalog, colors-convert, result-export |
+| `officekit_dev` | devtools, hashes, json-diff, text-diff, text-analysis, text-case, text-transform, line-operations, text-replace, text-extract, markdown-convert, markdown-render, markdown-toc, qr-code, uuids, timestamp-convert, time-zones, rename-plan, data-convert, data-sheets, data-uri-encode, data-uri-decode |
+| `officekit_pdf` | text, tables, tables-export, inspect, page-counts, password-check, merge, split, split-groups, delete-pages, reorder-pages, rotate-pages, resize-pages, images-to-pdf, document-to-pdf, watermark, page-numbers, headers-footers, bates, grayscale, flatten, n-up, booklet, content-boxes, margin-crop, blank-pages, interleave, compare, compare-report, compress, strip-metadata, protect, unlock, to-images, extract-statement, statement-csv, statement-xlsx, statement-xls |
+| `officekit_image` | convert, resize, resize-batch, rendition, rendition-batch, screenshot-edit, collage, contact-sheet, icon-pack, compare, palette, metadata-report, strip-metadata |
 | `officekit_privacy` | pii-scan, pii-redact |
-| `officekit_system` | info, resources, metrics |
+| `officekit_system` | info, resources, metrics, network-health, network-ping, network-dns, network-interfaces |
 
 Grouping keeps the always-loaded tool definitions small; `officekit_help` returns exact
-parameters on demand (generated from the app's OpenAPI schema for JSON actions).
+parameters on demand, generated from the app's OpenAPI schema and, for JSON-object form options,
+from the route's own model. Without an action it lists the group's actions with one line each.
+
+Size with 113 actions (2026-12-12, chars / 4): tool definitions 4,391 chars, about 1,100 tokens
+(was about 770 for 41 actions; `tests/mcp_server_unittest.py` caps it at 1,500); skill description
+about 100 tokens (was 80); skill body about 970 tokens, loaded only when the skill is used (was about 400).
 
 ## Safety model
 

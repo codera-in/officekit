@@ -30,6 +30,10 @@ Use Conventional Commit prefixes such as `feat:`, `fix:`, `docs:`, or `chore(tau
 
 Never commit signing credentials, license secrets, private files, or installers. Keep network use explicit; validate paths and archive contents, and avoid shell-interpolated input. Review `docs/TESTING.md` before changing file-processing or licensing boundaries.
 
+## AI agent tools
+
+Every tool is available to AI agents unless it is excluded on purpose. Owner rule, 2026-12-12. When you add or change an API route, add it as an action in `officekit/mcp/registry.py` (the default) or list it in `NOT_FOR_AGENTS` there with the reason. `tests/mcp_tool_coverage_unittest.py` fails until you do. The registry feeds every consumer: the MCP server, the CLI the skill runs, and the agent token's route allow-list. Keep the other consumers in step in the same change: the action lines in `assets/agent-skill/SKILL.md`, the tool table in `docs/MCP-AGENT-SUPPORT.md`, and, for a new group, `TOOL_GROUPS` in `src-tauri/src/agent_settings.rs` and `GROUP_IDS` in `assets/officekit-agents.js`. The same test checks all of them. Exclude only for a stated reason: secrets (clipboard, dictation, generated passwords), deleting or moving user files, process control, the user's private records, stateful sessions with no agent adapter yet, or app plumbing. Give a JSON-object form option its model in `options` so `help` can show its fields.
+
 ## Mock Review Workflow
 
 Always open HTML design mocks in the Superset Browser and inspect them there before presenting them for review or asking for approval. Use a new browser tab when opening a mock so existing browser work is preserved.
