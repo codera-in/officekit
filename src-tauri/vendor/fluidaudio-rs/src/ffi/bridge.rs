@@ -48,6 +48,7 @@ extern "C" {
         out_rtfx: *mut f32,
     ) -> i32;
     fn fluidaudio_is_asr_available(bridge: *mut std::ffi::c_void) -> i32;
+    fn fluidaudio_set_asr_vocabulary(bridge: *mut std::ffi::c_void, terms: *const i8) -> i32;
     fn fluidaudio_transcribe_samples(
         bridge: *mut std::ffi::c_void,
         samples: *const f32,
@@ -546,6 +547,16 @@ impl FluidAudioBridge {
 
     pub fn is_asr_available(&self) -> bool {
         unsafe { fluidaudio_is_asr_available(self.ptr) != 0 }
+    }
+
+    pub fn set_asr_vocabulary(&self, terms: &[String]) -> Result<usize, String> {
+        if terms.iter().any(|term| term.contains('\n')) {
+            return Err("Vocabulary terms cannot contain line breaks".to_string());
+        }
+        let joined = CString::new(terms.join("\n"))
+            .map_err(|_| "Vocabulary terms cannot contain NUL characters".to_string())?;
+        let result = unsafe { fluidaudio_set_asr_vocabulary(self.ptr, joined.as_ptr()) };
+        usize::try_from(result).map_err(|_| "The vocabulary could not be prepared".to_string())
     }
 
     pub fn initialize_streaming_asr(&self) -> Result<(), String> {

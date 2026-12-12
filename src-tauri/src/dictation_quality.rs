@@ -595,6 +595,60 @@ pub fn build_initial_prompt(terms: &[String], app_name: Option<&str>) -> Option<
     Some(prompt)
 }
 
+/// What one decode may use from the personal dictionary. Whisper reads `prompt` before it
+/// decodes; Parakeet takes no prompt, so its bridge corrects `terms` after decoding.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DecodeHints {
+    pub prompt: Option<String>,
+    pub terms: Vec<String>,
+}
+
+/// Build the hints for one decode from the vocabulary and, when known, the focused app.
+pub fn decode_hints(terms: &[String], app_name: Option<&str>) -> DecodeHints {
+    DecodeHints {
+        prompt: build_initial_prompt(terms, app_name),
+        terms: terms.to_vec(),
+    }
+}
+
+/// A glossary prompt can make Whisper answer near-silent audio by reading the glossary back.
+const ECHO_MIN_TERMS: usize = 3;
+/// Share of the output's words that must be glossary words, in glossary order, to count as an echo.
+const ECHO_MIN_COVERAGE_NUMERATOR: usize = 3;
+const ECHO_MIN_COVERAGE_DENOMINATOR: usize = 4;
+
+fn echo_words(text: &str) -> Vec<String> {
+    text.split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether `text` is the vocabulary read back rather than speech: at least three terms in list
+/// order with next to nothing else. A sentence that uses a few dictionary words is speech.
+pub fn echoes_vocabulary(text: &str, terms: &[String]) -> bool {
+    let said = echo_words(text);
+    if said.is_empty() {
+        return false;
+    }
+    let (mut at, mut found, mut covered) = (0, 0, 0);
+    for term in terms.iter().map(|term| echo_words(term)) {
+        if term.is_empty() || at >= said.len() {
+            continue;
+        }
+        if let Some(offset) = said[at..]
+            .windows(term.len())
+            .position(|window| window == term.as_slice())
+        {
+            at += offset + term.len();
+            found += 1;
+            covered += term.len();
+        }
+    }
+    found >= ECHO_MIN_TERMS
+        && covered * ECHO_MIN_COVERAGE_DENOMINATOR >= said.len() * ECHO_MIN_COVERAGE_NUMERATOR
+}
+
 const LLM_MIN_LENGTH_RATIO: f64 = 0.4;
 const LLM_MAX_LENGTH_RATIO: f64 = 1.25;
 const LLM_MIN_SHARED_PREFIX: usize = 4;
@@ -797,6 +851,69 @@ mod tests {
 
     fn terms(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn decode_hints_carry_the_whisper_prompt_and_the_raw_terms_for_parakeet() {
+        let words = terms(&["kubectl", "Postgres", "machan"]);
+        let hints = decode_hints(&words, Some("Slack"));
+        assert_eq!(
+            hints.prompt.as_deref(),
+            Some("Slack. Glossary: kubectl, Postgres, machan.")
+        );
+        assert_eq!(hints.terms, words);
+        assert_eq!(decode_hints(&[], Some("Slack")), DecodeHints::default());
+    }
+
+    #[test]
+    fn a_glossary_read_back_in_order_is_an_echo() {
+        let words = terms(&["Kubernetes", "kubectl", "Postgres", "machan", "seri"]);
+        assert!(echoes_vocabulary(
+            "Kubernetes, kubectl, Postgres, machan, seri.",
+            &words
+        ));
+        // The tail of the list, as Whisper tends to repeat it.
+        assert!(echoes_vocabulary("Postgres, machan, seri", &words));
+        assert!(echoes_vocabulary(
+            "Glossary: kubectl, Postgres, machan.",
+            &words
+        ));
+        // Multi-word terms count as one term.
+        let phrases = terms(&["pull request", "code review", "stand up"]);
+        assert!(echoes_vocabulary(
+            "Pull request, code review, stand up.",
+            &phrases
+        ));
+    }
+
+    #[test]
+    fn speech_that_uses_dictionary_words_is_not_an_echo() {
+        let words = terms(&["Kubernetes", "kubectl", "Postgres", "machan", "seri"]);
+        // Fewer than three terms.
+        assert!(!echoes_vocabulary("kubectl Postgres", &words));
+        // Three terms inside a real sentence.
+        assert!(!echoes_vocabulary(
+            "seri machan, I restarted the Kubernetes pod with kubectl and checked Postgres logs",
+            &words
+        ));
+        // Terms present but out of list order.
+        assert!(!echoes_vocabulary("seri machan Postgres", &words));
+        // Nothing to compare.
+        assert!(!echoes_vocabulary("", &words));
+        assert!(!echoes_vocabulary("Kubernetes kubectl Postgres", &[]));
+        assert!(!echoes_vocabulary("...", &words));
+    }
+
+    #[test]
+    fn echo_needs_three_quarters_of_the_output_to_be_glossary_words() {
+        let words = terms(&["alpha", "bravo", "charlie"]);
+        // 3 glossary words of 4: exactly the threshold.
+        assert!(echoes_vocabulary("alpha bravo charlie thanks", &words));
+        // 3 of 5: below it.
+        assert!(!echoes_vocabulary(
+            "alpha bravo charlie thanks everyone",
+            &words
+        ));
     }
 
     #[test]
