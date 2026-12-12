@@ -68,6 +68,8 @@ class FluidAudioBridgeInternal {
     // guarded by `if #available(macOS 15, iOS 18, *)`.
     private var qwen3AsrManagerStorage: Any?
     private var qwen3StreamingManagerStorage: Any?
+    /// Personal-dictionary correction for one-shot Parakeet transcription (`transcribeSamples`).
+    let vocabularyBooster = ParakeetVocabularyBooster()
 
     init() {}
 
@@ -124,6 +126,9 @@ class FluidAudioBridgeInternal {
                 // fail with `notInitialized`.
                 self.asrDecoderState = try TdtDecoderState()
                 self.asrManager = manager
+                // Optional and in the background: Parakeet is ready now; dictionary correction
+                // starts once the vocabulary model is on disk and loaded.
+                self.vocabularyBooster.prepareInBackground()
             } catch {
                 initError = error
             }
@@ -149,6 +154,9 @@ class FluidAudioBridgeInternal {
                 self.asrModels = models
                 self.asrDecoderState = decoderState
                 self.asrManager = manager
+                // Parakeet itself loads offline. The vocabulary model loads from disk, or is
+                // fetched once in the background when missing (owner decision 2026-12-12).
+                self.vocabularyBooster.prepareInBackground()
             } catch {
                 initError = error
             }
@@ -198,7 +206,12 @@ class FluidAudioBridgeInternal {
         return (r.text, r.confidence, r.duration, r.processingTime, r.rtfx)
     }
 
-    func transcribeSamples(_ samples: [Float]) throws -> (String, Float, Double, Double, Float) {
+    /// `correctVocabulary` runs the dictionary correction (a second model over the same audio);
+    /// callers skip it for throwaway previews.
+    func transcribeSamples(
+        _ samples: [Float],
+        correctVocabulary: Bool = true
+    ) throws -> (String, Float, Double, Double, Float) {
         // See `transcribeFile` for the rationale: fresh decoder state per call.
         guard let manager = asrManager else {
             throw BridgeError.notInitialized
@@ -209,9 +222,23 @@ class FluidAudioBridgeInternal {
         var result: ASRResult?
         var transcribeError: Error?
 
+        let booster = vocabularyBooster
         Task {
             do {
-                result = try await manager.transcribe(samples, decoderState: &decoderState)
+                let decoded = try await manager.transcribe(samples, decoderState: &decoderState)
+                guard correctVocabulary else {
+                    result = decoded
+                    semaphore.signal()
+                    return
+                }
+                let corrected = await booster.apply(
+                    transcript: decoded.text,
+                    tokenTimings: decoded.tokenTimings,
+                    samples: samples
+                )
+                result = corrected == decoded.text
+                    ? decoded
+                    : decoded.withRescoring(text: corrected, detected: nil, applied: nil)
             } catch {
                 transcribeError = error
             }
@@ -1127,6 +1154,7 @@ class FluidAudioBridgeInternal {
         kokoroManager = nil
         qwen3AsrManagerStorage = nil
         qwen3StreamingManagerStorage = nil
+        vocabularyBooster.unload()
     }
 }
 
@@ -1283,13 +1311,35 @@ public func fluidaudio_transcribe_samples(
     _ outProcessingTime: UnsafeMutablePointer<Double>?,
     _ outRtfx: UnsafeMutablePointer<Float>?
 ) -> Int32 {
+    fluidaudio_transcribe_samples_with_options(
+        ptr, samples, sampleCount, 1, outText, outConfidence, outDuration, outProcessingTime, outRtfx
+    )
+}
+
+/// `fluidaudio_transcribe_samples` with a switch: `correctVocabulary` 0 skips the dictionary
+/// correction (live previews), any other value applies it.
+@_cdecl("fluidaudio_transcribe_samples_with_options")
+public func fluidaudio_transcribe_samples_with_options(
+    _ ptr: UnsafeMutableRawPointer?,
+    _ samples: UnsafePointer<Float>?,
+    _ sampleCount: UInt32,
+    _ correctVocabulary: Int32,
+    _ outText: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?,
+    _ outConfidence: UnsafeMutablePointer<Float>?,
+    _ outDuration: UnsafeMutablePointer<Double>?,
+    _ outProcessingTime: UnsafeMutablePointer<Double>?,
+    _ outRtfx: UnsafeMutablePointer<Float>?
+) -> Int32 {
     guard let ptr = ptr, let samples = samples else { return -1 }
     let bridge = Unmanaged<FluidAudioBridgeInternal>.fromOpaque(ptr).takeUnretainedValue()
 
     let samplesArray = Array(UnsafeBufferPointer(start: samples, count: Int(sampleCount)))
 
     do {
-        let (text, confidence, duration, processingTime, rtfx) = try bridge.transcribeSamples(samplesArray)
+        let (text, confidence, duration, processingTime, rtfx) = try bridge.transcribeSamples(
+            samplesArray,
+            correctVocabulary: correctVocabulary != 0
+        )
 
         // Allocate and copy text
         if let outText = outText {
@@ -1307,6 +1357,32 @@ public func fluidaudio_transcribe_samples(
         print("Transcribe samples error: \(error)")
         return -1
     }
+}
+
+/// Set the personal-dictionary terms (newline-separated UTF-8) used to correct one-shot
+/// Parakeet transcripts. Returns the number of active terms (0 when the vocabulary model is
+/// not on this Mac yet), or -1 on invalid input or a failure to prepare the terms.
+@_cdecl("fluidaudio_set_asr_vocabulary")
+public func fluidaudio_set_asr_vocabulary(
+    _ ptr: UnsafeMutableRawPointer?,
+    _ terms: UnsafePointer<CChar>?
+) -> Int32 {
+    guard let ptr, let terms, let joined = String(validatingCString: terms) else { return -1 }
+    let bridge = Unmanaged<FluidAudioBridgeInternal>.fromOpaque(ptr).takeUnretainedValue()
+    let booster = bridge.vocabularyBooster
+    let list = joined.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+    let semaphore = DispatchSemaphore(value: 0)
+    var failed = false
+    Task {
+        do {
+            try await booster.setTerms(list)
+        } catch {
+            failed = true
+        }
+        semaphore.signal()
+    }
+    semaphore.wait()
+    return failed ? -1 : Int32(booster.activeTermCount)
 }
 
 @_cdecl("fluidaudio_is_asr_available")

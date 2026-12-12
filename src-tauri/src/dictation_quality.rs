@@ -595,6 +595,62 @@ pub fn build_initial_prompt(terms: &[String], app_name: Option<&str>) -> Option<
     Some(prompt)
 }
 
+/// What one decode may use from the personal dictionary. Whisper reads `prompt` before it
+/// decodes; Parakeet takes no prompt, so its bridge corrects `terms` after decoding when
+/// `correct_terms` is set. Only the live preview leaves it off: the correction runs a second
+/// model over the same audio, and preview text is replaced moments later.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DecodeHints {
+    pub prompt: Option<String>,
+    pub terms: Vec<String>,
+    pub correct_terms: bool,
+}
+
+impl DecodeHints {
+    /// The same hints without the Parakeet correction pass.
+    pub fn for_preview(self) -> Self {
+        Self {
+            correct_terms: false,
+            ..self
+        }
+    }
+}
+
+/// Build the hints for one decode from the vocabulary and, when known, the focused app.
+pub fn decode_hints(terms: &[String], app_name: Option<&str>) -> DecodeHints {
+    DecodeHints {
+        prompt: build_initial_prompt(terms, app_name),
+        terms: terms.to_vec(),
+        correct_terms: true,
+    }
+}
+
+/// The label `build_initial_prompt` puts before the terms, as `guard_words` spells it.
+const PROMPT_LABEL_WORD: &str = "glossary";
+
+/// Whether `text` is the Whisper prompt read back rather than speech. On near-silent audio
+/// Whisper can answer with its prompt ("Slack. Glossary: kubectl, Postgres."). Only output that
+/// is the prompt, or an unbroken run of it that includes the "Glossary" label, counts: a list of
+/// dictionary words the user really says is kept (owner decision 2026-12-12).
+pub fn echoes_prompt(text: &str, prompt: &str) -> bool {
+    let said = guard_words(text);
+    let prompt_words = guard_words(prompt);
+    // The label alone is a word the user may say; an echo carries at least one more prompt word.
+    said.len() >= 2
+        && said.iter().any(|word| word == PROMPT_LABEL_WORD)
+        && prompt_words
+            .windows(said.len())
+            .any(|window| window == said.as_slice())
+}
+
+/// Whisper's text for one decode, or empty when it only read its prompt back.
+pub fn accept_whisper_text(text: String, hints: &DecodeHints) -> String {
+    match hints.prompt.as_deref() {
+        Some(prompt) if echoes_prompt(&text, prompt) => String::new(),
+        _ => text,
+    }
+}
+
 const LLM_MIN_LENGTH_RATIO: f64 = 0.4;
 const LLM_MAX_LENGTH_RATIO: f64 = 1.25;
 const LLM_MIN_SHARED_PREFIX: usize = 4;
@@ -797,6 +853,109 @@ mod tests {
 
     fn terms(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn decode_hints_carry_the_whisper_prompt_and_the_raw_terms_for_parakeet() {
+        let words = terms(&["kubectl", "Postgres", "machan"]);
+        let hints = decode_hints(&words, Some("Slack"));
+        assert_eq!(
+            hints.prompt.as_deref(),
+            Some("Slack. Glossary: kubectl, Postgres, machan.")
+        );
+        assert_eq!(hints.terms, words);
+        assert!(hints.correct_terms);
+        let preview = hints.clone().for_preview();
+        assert!(!preview.correct_terms);
+        assert_eq!((preview.prompt, preview.terms), (hints.prompt, hints.terms));
+        let empty = decode_hints(&[], Some("Slack"));
+        assert_eq!((empty.prompt, empty.terms.len()), (None, 0));
+    }
+
+    #[test]
+    fn the_prompt_whisper_was_given_read_back_is_an_echo() {
+        let words = terms(&["Kubernetes", "kubectl", "Postgres", "machan", "seri"]);
+        for app in [None, Some("Slack"), Some("Visual Studio Code")] {
+            let hints = decode_hints(&words, app);
+            let prompt = hints.prompt.clone().unwrap();
+            assert!(echoes_prompt(&prompt, &prompt), "{prompt}");
+            assert_eq!(accept_whisper_text(prompt.clone(), &hints), "");
+            // Case and punctuation do not matter.
+            assert!(echoes_prompt(
+                &prompt.to_uppercase().replace(['.', ','], ""),
+                &prompt
+            ));
+        }
+        let short = decode_hints(&terms(&["kubectl", "Postgres", "machan"]), Some("Slack"));
+        let prompt = short.prompt.as_deref().unwrap();
+        // An unbroken run of the prompt that includes the label.
+        assert!(echoes_prompt(
+            "Glossary: kubectl, Postgres, machan.",
+            prompt
+        ));
+        assert!(echoes_prompt("Slack. Glossary:", prompt));
+        assert!(echoes_prompt("Glossary kubectl", prompt));
+    }
+
+    #[test]
+    fn dictation_that_uses_dictionary_words_is_kept() {
+        let words = terms(&["Kubernetes", "kubectl", "Postgres", "machan", "seri"]);
+        let hints = decode_hints(&words, Some("Slack"));
+        let prompt = hints.prompt.as_deref().unwrap();
+        // A short list the user really says: no label, so it is speech (owner decision).
+        assert!(!echoes_prompt("Kubernetes, kubectl, Postgres.", prompt));
+        assert!(!echoes_prompt(
+            "Kubernetes kubectl Postgres machan seri",
+            prompt
+        ));
+        // A sentence with dictionary words.
+        assert!(!echoes_prompt(
+            "seri machan, I restarted the Kubernetes pod with kubectl and checked Postgres logs",
+            prompt
+        ));
+        // The label word in real speech, or the prompt with anything added, is speech.
+        assert!(!echoes_prompt("Check the glossary for kubectl", prompt));
+        assert!(!echoes_prompt("Glossary.", prompt));
+        assert!(!echoes_prompt(
+            "Glossary: kubectl, Postgres, machan, seri. Thanks",
+            prompt
+        ));
+        // Label and terms out of the prompt's order.
+        assert!(!echoes_prompt("kubectl Glossary", prompt));
+        // Nothing to compare.
+        assert!(!echoes_prompt("", prompt));
+        assert!(!echoes_prompt("...", prompt));
+        assert!(!echoes_prompt("Glossary", ""));
+        let text = "kubectl get pods".to_string();
+        assert_eq!(accept_whisper_text(text.clone(), &hints), text);
+        // Without a prompt nothing is treated as an echo.
+        let none = DecodeHints::default();
+        assert_eq!(
+            accept_whisper_text("Glossary: kubectl.".into(), &none),
+            "Glossary: kubectl."
+        );
+    }
+
+    #[test]
+    fn only_the_live_preview_skips_the_parakeet_correction() {
+        // Every final, commit, file, meeting and Speech Coach decode corrects dictionary terms
+        // (owner decision 2026-12-12: Coach too); the preview text is replaced moments later.
+        let source = include_str!("lib.rs");
+        let calls: Vec<usize> = source
+            .match_indices(".for_preview()")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(calls.len(), 1, "for_preview() must be used exactly once");
+        let preview = source
+            .find("fn run_dictation_preview")
+            .expect("preview function");
+        let after = source[preview..]
+            .find("\nfn ")
+            .map_or(source.len(), |end| preview + end);
+        assert!(
+            (preview..after).contains(&calls[0]),
+            "for_preview() outside the preview"
+        );
     }
 
     #[test]
