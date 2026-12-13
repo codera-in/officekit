@@ -16,7 +16,7 @@ const PERMISSIONS = [
   { id: 'calendar', label: 'Calendar', optional: true, features: ['Meeting notes'] },
 ];
 const MODELS = [
-  { id: 'parakeet_v3', label: 'Parakeet v3', size: '460 MB', note: 'Recommended · 25 European languages' },
+  { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages' },
   { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
   { id: 'whisper_small', label: 'Whisper <Small> & "fast"', size: '488 MB', note: 'Multilingual & <quoted>' },
 ];

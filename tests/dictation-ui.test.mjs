@@ -183,17 +183,20 @@ test('downloaded model inventory failures stay visible and can be retried', asyn
 });
 
 test('the Parakeet dictionary model is listed and counted in size, with no Delete of its own', () => {
-  const helpers = source.match(/function formatLocalModelSize\([\s\S]*?(?=\n        function deleteDictationModel\()/)?.[0];
-  assert.ok(helpers, 'model inventory rendering helpers exist');
+  // Up to the confirm step, so the dialog wiring in deleteDictationModel runs too.
+  const helpers = source.match(/function formatLocalModelSize\([\s\S]*?(?=\n        async function confirmDeleteDictationModel\()/)?.[0];
+  assert.ok(helpers, 'model inventory rendering and delete helpers exist');
   const elements = new Map();
   const makeElement = tag => ({
     tag, textContent: '', className: '', dataset: {}, children: [],
     classList: { hidden: true, toggle(_name, value) { this.hidden = value; } },
     setAttribute() {}, replaceChildren() { this.children = []; }, append(...children) { this.children.push(...children); },
   });
-  for (const id of ['dictation-model-library', 'dictation-model-library-list', 'dictation-model-library-total', 'dictation-model-library-error', 'dictation-model-library-retry']) {
+  for (const id of ['dictation-model-library', 'dictation-model-library-list', 'dictation-model-library-total', 'dictation-model-library-error', 'dictation-model-library-retry', 'dictation-model-delete-copy']) {
     elements.set(id, makeElement('div'));
   }
+  const dialog = { opened: 0, showModal() { this.opened += 1; } };
+  elements.set('dictation-model-delete-dialog', dialog);
   const MB = 1024 ** 2;
   // The shape dictation_model_inventory returns: the backend decides what is removable and
   // what a delete also frees, so the UI knows no model ids.
@@ -202,6 +205,7 @@ test('the Parakeet dictionary model is listed and counted in size, with no Delet
   const whisper = { model_id: 'whisper_base', model: 'Whisper Base', state: 'installed', size_bytes: 148 * MB, removable: true, also_removes_bytes: 0 };
   const context = {
     dictationModelInventory: [v3, vocabulary, whisper], dictationModelInventoryLoaded: true, dictationModelInventoryError: '',
+    dictationModelPendingDelete: null,
     document: { getElementById: id => elements.get(id) || null, createElement: makeElement },
   };
   vm.runInNewContext(helpers, context);
@@ -216,7 +220,21 @@ test('the Parakeet dictionary model is listed and counted in size, with no Delet
   assert.deepEqual(rest, [], 'the dictionary row has no Delete action');
   assert.equal(label.textContent, 'Parakeet dictionary model · 100 MB');
   assert.equal(label.children[0].textContent, 'Removed with the last Parakeet model');
+  // A caption at the 12px floor (DESIGN_SYSTEM.md), not <small>'s default 80% of the label.
+  assert.match(label.children[0].className, /\btext-xs\b/);
   for (const row of [rows[0], rows[2]]) assert.equal(row.children[1].textContent, 'Delete');
+
+  // Delete on the last Parakeet row opens the dialog with the approved wording.
+  context.deleteDictationModel('parakeet_v3');
+  assert.equal(dialog.opened, 1);
+  assert.equal(context.dictationModelPendingDelete, 'parakeet_v3');
+  assert.equal(elements.get('dictation-model-delete-copy').textContent,
+    'Remove Parakeet v3 (461 MB) and its dictionary model (100 MB) from this Mac? Saved transcripts will stay here.');
+  // The dictionary model has no Delete of its own, even if asked by id.
+  context.dictationModelPendingDelete = null;
+  context.deleteDictationModel('parakeet_vocabulary');
+  assert.equal(dialog.opened, 1);
+  assert.equal(context.dictationModelPendingDelete, null);
 
   // Removing the last Parakeet model names the dictionary model it also frees; otherwise nothing extra.
   assert.equal(context.deleteDictationModelCopy(v3),
@@ -232,6 +250,19 @@ test('the Parakeet dictionary model is listed and counted in size, with no Delet
   assert.equal(elements.get('dictation-model-library-list').children[0].children[1].textContent, 'Delete');
   assert.equal(context.deleteDictationModelCopy(legacy),
     'Remove Whisper Base (148 MB) from this Mac? Saved transcripts will stay here.');
+});
+
+test('the Parakeet model card quotes the approved size with the dictionary model', () => {
+  const v3 = 'About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+';
+  const v2 = 'About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+';
+  // The static fallback shown before the script runs, and the per-model details it switches to.
+  assert.equal(source.match(/<p id="dictation-model-footprint">([^<]*)<\/p>/)?.[1], v3);
+  const details = source.match(/const DICTATION_MODEL_DETAILS = Object\.freeze\(\{[\s\S]*?\n        \}\);/)?.[0];
+  assert.ok(details, 'per-model details exist');
+  const footprint = id => details.match(new RegExp(`${id}: \\{[\\s\\S]*?footprint: '([^']*)'`))?.[1];
+  assert.equal(footprint('parakeet_v3'), v3);
+  assert.equal(footprint('parakeet_v2'), v2);
+  assert.doesNotMatch(source, /About 4[46]0 MB on disk/);
 });
 
 test('global appearance preference supports System, Light, and Dark before first paint', () => {

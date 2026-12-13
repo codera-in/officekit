@@ -67,6 +67,13 @@ const readyReplies = (extra = {}) => ({
   ...extra,
 });
 
+test('the setup model step quotes Parakeet v3 with its dictionary model (approved mock parakeet-size-text)', () => {
+  const { setup } = sandbox();
+  const parakeet = setup.MODELS.find(model => model.id === 'parakeet_v3');
+  assert.equal(parakeet.size, '560 MB');
+  assert.equal(setup.MODELS.find(model => model.id === 'parakeet_v2').size, '');
+});
+
 test('the list has one row each for the launcher and clipboard history, with the other rows as before', () => {
   const { setup } = sandbox();
   const ids = setup.TOOLS.map(entry => entry.id);

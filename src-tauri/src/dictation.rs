@@ -933,6 +933,30 @@ pub fn parakeet_vocabulary_directory(home: &Path) -> PathBuf {
         .with_file_name(PARAKEET_VOCABULARY_SLUG)
 }
 
+/// The files FluidAudio's `CtcModels.modelsExist` requires: a folder missing one is still
+/// downloading (or broken), so it is not listed as downloaded.
+pub const CTC_VOCABULARY_DIRECTORIES: [&str; 2] =
+    ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc"];
+pub const CTC_VOCABULARY_FILE: &str = "vocab.json";
+
+pub fn parakeet_vocabulary_present(directory: &Path) -> bool {
+    let is = |path: PathBuf, directory: bool| {
+        fs::symlink_metadata(path).is_ok_and(|metadata| {
+            !metadata.file_type().is_symlink()
+                && if directory {
+                    metadata.is_dir()
+                } else {
+                    metadata.is_file()
+                }
+        })
+    };
+    is(directory.to_path_buf(), true)
+        && CTC_VOCABULARY_DIRECTORIES
+            .iter()
+            .all(|name| is(directory.join(name), true))
+        && is(directory.join(CTC_VOCABULARY_FILE), false)
+}
+
 /// Removing a Parakeet model also removes the shared vocabulary model, unless the other
 /// Parakeet version is still installed and needs it.
 pub fn removes_parakeet_vocabulary(

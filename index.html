@@ -8415,7 +8415,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     row.append(remove);
                 } else {
                     const note = document.createElement('small');
-                    note.className = 'block font-normal text-slate-500';
+                    note.className = 'block text-xs font-normal text-slate-500';
                     note.textContent = 'Removed with the last Parakeet model';
                     label.append(note);
                 }
@@ -8449,7 +8449,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function deleteDictationModel(modelId) {
             const model = dictationModelInventory.find(item => item.model_id === modelId);
-            if (!model) return;
+            if (!model || !isSpeechModel(model)) return;
             dictationModelPendingDelete = modelId;
             document.getElementById('dictation-model-delete-copy').textContent = deleteDictationModelCopy(model);
             document.getElementById('dictation-model-delete-dialog').showModal();
