@@ -8,8 +8,8 @@
 | 2026-12-13 | docs/MCP-AGENT-SUPPORT.md | 1.3.0 → 1.3.1 | Image `read-text` action. |
 | 2026-12-13 | docs/TOOL-GUIDE.md | 1.199.161 → 1.199.162 | Image to text search entry; counts regenerated. |
 | 2026-12-13 | docs/FIRST-MAC-RELEASE.md | 1.0.223 → 1.0.224 | `image_text` joins the development-only image rows. |
-| 2026-12-13 | docs/hld/ocr-copy-text.md | new 1.0.0 | Copy text design. |
-| 2026-12-13 | docs/lld/ocr-copy-text.md | new 1.0.0 | Copy text files and tests. |
+| 2026-12-13 | docs/hld/ocr-copy-text.md | new → 1.0.0 | Copy text design. |
+| 2026-12-13 | docs/lld/ocr-copy-text.md | new → 1.0.0 | Copy text files and tests. |
 | 2026-12-12 | docs/TESTING.md | 1.12.442 → 1.12.443 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
 | 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.1.0 → 1.1.1 | Review round 1: placed-stamp geometry, frame preview panel, work-limit message, preview-room follow-up. |
 
