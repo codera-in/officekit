@@ -63,7 +63,9 @@ jobs:
         # It takes about 10 minutes. A step that times out fails with its log kept; a job that hits its own
         # 60-minute limit is cancelled and its log is lost, which hid a hang here on 2026-12-13.
         timeout-minutes: 25
-        run: npm test
+        # No standard input: a step's stdin is a pipe the runner never closes, and every passing run of the
+        # 2026-12-13 hang had an empty one.
+        run: npm test < /dev/null
 
       - name: Install the browser the UI tests use
         run: npx playwright install webkit
