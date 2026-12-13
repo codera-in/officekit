@@ -60,6 +60,17 @@ func captureBarCopyButton(feedback: CaptureBarCopyFeedback?, at now: TimeInterva
     return ("Copy", 0x4f8cff)
 }
 
+// MARK: - Right-click menu
+
+/// The File section of the card's right-click menu, in order. Copy text (⌘T) reads the image's text onto the
+/// clipboard, right after Copy to clipboard (approved OCR mock, 2026-12-13).
+let captureBarFileMenu: [(title: String, action: String, key: String)] = [
+    ("Save as…", "save", "s"),
+    ("Copy to clipboard", "copy", "c"),
+    ("Copy text", "copy-text", "t"),
+    ("Show in Finder", "finder", "f"),
+]
+
 // MARK: - Privacy row (Mask PII, approved mock design/mocks/screenshot-capture-mask-pii.html, 2026-12-10)
 
 /// The one line of shortcuts under the buttons; the right-click menu still lists them all.

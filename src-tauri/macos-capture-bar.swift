@@ -465,9 +465,9 @@ private final class CaptureBarContentView: NSView {
         let masking = card.isMasking
         overlay.text = captureBarWorkingText(masking: masking)
         detailOverlay.isHidden = !masking
-        // A failed or "Already optimal" card says why on the hover card too. A mask's detail is on the meta line.
-        let says = card.state == "failed" || card.state == "optimal" ? card.message : nil
-        dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: says)
+        // A failed or "Already optimal" card says why on the hover card too, and Copy text says what it copied
+        // (Rust sends a message only for those). A mask's detail is on the meta line.
+        dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: card.message)
         let imageLabel = "Screenshot " + card.name
         restingImage.setAccessibilityLabel(imageLabel)
         detailImage.setAccessibilityLabel(imageLabel)
@@ -844,6 +844,7 @@ private final class CaptureBarPanel: NSPanel {
         } else {
             switch event.charactersIgnoringModifiers?.lowercased() ?? "" {
             case "c": action = "copy"
+            case "t": action = "copy-text"
             case "s": action = "save"
             case "e": action = "edit"
             case "k": action = "crop"
@@ -1104,9 +1105,9 @@ private final class CaptureBarController: NSObject, NSMenuDelegate {
         menu.addItem(m.item("Compare with original", "compare", key: "d", enabled: hasOriginal))
         menu.addItem(.separator())
         menu.addItem(m.header("File"))
-        menu.addItem(m.item("Save as…", "save", key: "s"))
-        menu.addItem(m.item("Copy to clipboard", "copy", key: "c"))
-        menu.addItem(m.item("Show in Finder", "finder", key: "f"))
+        for entry in captureBarFileMenu {
+            menu.addItem(m.item(entry.title, entry.action, key: entry.key))
+        }
         menu.addItem(.separator())
         menu.addItem(m.header("Edit"))
         menu.addItem(m.item("Open in Screenshot Editor", "edit", key: "e"))

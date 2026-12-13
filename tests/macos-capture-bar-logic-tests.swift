@@ -119,6 +119,18 @@ struct MacOSCaptureBarLogicTests {
         let legendWidth = (captureBarLegendText as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width
         require(legendWidth <= 280, "The legend fits 280 pt (measured \(legendWidth))")
 
+        // Copy text (approved OCR mock, 2026-12-13): File › Copy text, right after Copy to clipboard, on ⌘T.
+        let fileActions = captureBarFileMenu.map { $0.action }
+        require(fileActions == ["save", "copy", "copy-text", "finder"], "Copy text follows Copy to clipboard in File")
+        let copyText = captureBarFileMenu.first { $0.action == "copy-text" }
+        require(copyText?.title == "Copy text" && copyText?.key == "t", "Copy text reads Copy text on ⌘T")
+        let menuKeys = ["\u{7F}", "z", " ", "d", "e", "k", "a", "1", "2", "3", ","] + captureBarFileMenu.map { $0.key }
+        require(Set(menuKeys).count == menuKeys.count, "⌘T is not used by another menu item")
+        require(captureBarDimsText(dims: "1440 × 900", message: "Copied 3 lines of text") == "Copied 3 lines of text · 1440 × 900",
+                "Copy text's note leads the dimensions line")
+        require(captureBarDimsText(dims: "1440 × 900", message: "Reading text…") == "Reading text… · 1440 × 900",
+                "The card says it is reading")
+
         workingOverlayLayout()
         workingOverlaySpinner()
         workingOverlayViewLayout()
