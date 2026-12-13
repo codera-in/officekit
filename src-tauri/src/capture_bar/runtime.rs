@@ -787,6 +787,8 @@ const READING_TEXT: &str = "Reading text…";
 const NO_TEXT: &str = "No text found";
 const TEXT_UNAVAILABLE: &str = "Text reading isn't available";
 const TEXT_FAILED: &str = "Couldn't read the text";
+/// The text was read but the clipboard refused it: say so, not that the reading failed.
+const TEXT_NOT_COPIED: &str = "Couldn't copy the text";
 
 /// Starts a Copy text on the card. False while one is already running: the caller does nothing.
 fn begin_text_read(info: &mut CardInfo) -> bool {
@@ -865,7 +867,7 @@ fn copy_text(
         Ok(read) if read.text.trim().is_empty() => NO_TEXT.to_string(),
         Ok(read) => {
             if !set_clipboard(&read.text) {
-                return TEXT_FAILED.to_string();
+                return TEXT_NOT_COPIED.to_string();
             }
             // A reader that sent text without line boxes still gets an honest count.
             let lines = if read.lines > 0 {
@@ -3255,12 +3257,12 @@ mod tests {
             assert_eq!(note, "Couldn't read the text", "{status}");
             assert_eq!(clipboard, None);
         }
-        // A clipboard that refuses the text is a failure, not "Copied".
+        // A clipboard that refuses the text is a failure, not "Copied", and not a failed read.
         let (sidecar, _) = text_sidecar(200, text_lines(&["x"]));
         let (dir, file) = text_card();
         assert_eq!(
             copy_text(&sidecar, Some(&file), |_| false),
-            "Couldn't read the text"
+            "Couldn't copy the text"
         );
         // No readable image at all.
         assert_eq!(
