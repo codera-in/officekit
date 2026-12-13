@@ -16,6 +16,9 @@
   const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
   const FILL_PATTERN = /^#[0-9a-f]{6}$/i;
   const HINT_MS = 3_600_000;
+  // A "subject" covering at least this share of the image is the whole screenshot (Vision lifts a UI screenshot as one
+  // subject, with ragged half-clear edges). Then Panel is the tool that keeps one card or window.
+  const SCREENSHOT_SUBJECT_SHARE = 0.9;
 
   const state = { active: false, busy: false, available: false, subjects: [], kept: new Set(), labels: null, labelWidth: 0, labelHeight: 0, fill: 'none', colour: '#287bdd', source: null, token: 0 };
 
@@ -137,6 +140,12 @@
       state.labelWidth = analysis.labelWidth;
       state.labelHeight = analysis.labelHeight;
       if (state.labels.length !== state.labelWidth * state.labelHeight || !Array.isArray(analysis.subjects) || !analysis.subjects.length) throw new Error('No subject found.');
+      if (subjectShare(state.labels) >= SCREENSHOT_SUBJECT_SHARE) {
+        deactivate();
+        root.officekitScreenshotChoosePanel?.(true);
+        root.officekitScreenshotStatus?.('This looks like a screenshot, not a photo · Panel is on: click the card or window to keep', 8000);
+        return;
+      }
       state.subjects = analysis.subjects;
       state.kept = new Set(analysis.subjects);
       state.source = blob;
@@ -148,6 +157,14 @@
     } finally {
       if (token === state.token) state.busy = false;
     }
+  }
+
+  // The share of the subject map that belongs to any subject.
+  function subjectShare(labels) {
+    if (!labels?.length) return 0;
+    let covered = 0;
+    for (const label of labels) if (label) covered += 1;
+    return covered / labels.length;
   }
 
   function deactivate() {

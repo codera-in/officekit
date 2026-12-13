@@ -54,3 +54,4 @@ Exception: the PDF editor and the Screenshot editor are full editors and may sho
 - Screenshot Editor supports Text, translucent Highlight, Circle, and Rectangle annotations alongside crop, blur, and opaque mask tools.
 - Screenshot Editor stamps place on a click (a drag still draws a callout), and the Frame tool adds a gradient backdrop that Copy and Save include. Owner approval, 2026-12-12; details in DESIGN_SYSTEM.md → Screenshot and annotation workspace.
 - Screenshot Editor Crop has Auto (⇧C): it proposes the content box (clear or plain-colour edges) as the pending crop, which the user applies or adjusts. Owner approval, 2026-12-12.
+- Screenshot Editor Crop has Panel (⇧P): with it on, a click proposes the card, dialog or window under the pointer as the pending crop. Remove background on a UI screenshot (one subject covering 90% or more) turns Panel on instead of cutting. Owner approval, 2026-12-13 (mock `screenshot-panel-crop`).
