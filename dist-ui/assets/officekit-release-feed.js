@@ -53,6 +53,20 @@
     return versions.filter(entry => compareVersions(entry.version, installed) > 0);
   }
 
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  // "2026-12-13" reads as "13 Dec 2026". The date was checked against DATE when the feed was parsed.
+  function formatDate(date) {
+    const [year, month, day] = String(date).split('-').map(Number);
+    return MONTHS[month - 1] ? `${day} ${MONTHS[month - 1]} ${year}` : String(date);
+  }
+
+  // Older feeds carry raw commit subjects ("cancel a task…"); a line always starts with a capital.
+  function displayLine(line) {
+    const text = String(line);
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
   // Builds the list as DOM nodes. Every feed string goes in through textContent.
   function renderEntries(container, entries, documentRef = global.document) {
     container.replaceChildren();
@@ -63,18 +77,19 @@
       heading.textContent = entry.version;
       const date = documentRef.createElement('span');
       date.className = 'ok-whatsnew__date';
-      date.textContent = entry.date;
-      heading.append(date);
+      date.textContent = formatDate(entry.date);
+      heading.append(' ', date);
       block.append(heading);
       for (const [key, title] of GROUPS) {
         if (!entry[key].length) continue;
         const label = documentRef.createElement('p');
         label.className = 'ok-whatsnew__group';
+        label.dataset.kind = key;
         label.textContent = title;
         const list = documentRef.createElement('ul');
         for (const line of entry[key]) {
           const item = documentRef.createElement('li');
-          item.textContent = line;
+          item.textContent = displayLine(line);
           list.append(item);
         }
         block.append(label, list);
@@ -85,6 +100,6 @@
   }
 
   global.OfficeKitReleaseFeed = Object.freeze({
-    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, renderEntries,
+    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, formatDate, displayLine, renderEntries,
   });
 })(typeof window !== 'undefined' ? window : globalThis);

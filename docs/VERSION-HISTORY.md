@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.51 → 1.9.52 | What's new reads as a list: date at the right, coloured New/Improved/Fixed labels, bullets, a rule between versions (approved mock `whats-new-readable`). |
+| 2026-12-13 | docs/TESTING.md | 1.12.443 → 1.12.444 | What's new list tests: date, group labels, capitalised lines, review subjects left out of the feed. |
 | 2026-12-13 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.0.1 → 1.0.2 | Record the approved Parakeet size text: 560/540 MB including the dictionary model, its Downloaded models row with no Delete, and the remove-dialog wording. |
 | 2026-12-13 | docs/lld/dictation-quality.md | 1.2.0 → 1.2.1 | The downloaded-models inventory lists the Parakeet dictionary model (`parakeet_vocabulary`) after the Parakeet rows. |
 | 2026-12-12 | docs/TESTING.md | 1.12.442 → 1.12.443 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |

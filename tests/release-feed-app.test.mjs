@@ -26,7 +26,7 @@ const toPlain = value => JSON.parse(JSON.stringify(value));
 // A minimal DOM stand-in: createElement, append, replaceChildren, and the text it holds. No innerHTML anywhere.
 function fakeDocument() {
   const make = tag => ({
-    tag, children: [], textContent: '', className: '',
+    tag, children: [], textContent: '', className: '', dataset: {},
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = [...nodes]; },
   });
@@ -77,6 +77,37 @@ test('feed text is written with text nodes only, so nothing from a release can b
   assert.equal(item.textContent, hostile);
   assert.equal(item.innerHTML, undefined);
   assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML/, 'the feed module never writes markup');
+});
+
+test('What\'s new reads as a list: a readable date, a labelled group per kind, lines that start with a capital', () => {
+  // Approved mock whats-new-readable, 2026-12-13.
+  const entry = { version: '1.0.174', date: '2026-12-13', new: ['cancel a running task'], improved: [], fixed: ['Read the current image'] };
+  const container = fakeDocument().createElement('div');
+  feed.renderEntries(container, [entry], fakeDocument());
+  const [heading, newLabel, newList, fixedLabel, fixedList] = container.children[0].children;
+  assert.equal(heading.textContent, '1.0.174');
+  const date = heading.children.find(node => node?.className === 'ok-whatsnew__date');
+  assert.equal(date.textContent, '13 Dec 2026');
+  assert.equal(heading.children.includes(' '), true, 'a space keeps the version and date apart when styles are missing');
+  assert.equal(newLabel.dataset.kind, 'new');
+  assert.equal(newList.children[0].textContent, 'Cancel a running task');
+  assert.equal(fixedLabel.dataset.kind, 'fixed');
+  assert.equal(fixedList.children[0].textContent, 'Read the current image');
+  assert.equal(feed.formatDate('2026-01-05'), '5 Jan 2026');
+  assert.equal(feed.formatDate('2026-13-05'), '2026-13-05', 'a month out of range is shown as given');
+  assert.equal(feed.displayLine('élan'), 'Élan');
+});
+
+test('the What\'s new list is styled: date at the right, coloured group labels in both themes, bullets', () => {
+  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
+  assert.match(css, /\.ok-whatsnew__version h3 \{[^}]*justify-content: space-between/);
+  assert.match(css, /\.ok-whatsnew__date \{[^}]*color: var\(--ok-muted\)/);
+  for (const kind of ['new', 'improved', 'fixed']) {
+    assert.match(css, new RegExp(`\\.ok-whatsnew__group\\[data-kind="${kind}"\\] \\{ color: var\\(--ok-whatsnew-${kind}\\)`));
+  }
+  assert.match(css, /:root\[data-theme="dark"\] \.ok-whatsnew \{[^}]*--ok-whatsnew-new:[^}]*--ok-whatsnew-fixed:/);
+  assert.match(css, /\.ok-whatsnew__version ul \{[^}]*list-style: disc/);
+  assert.match(css, /\.ok-whatsnew__version \+ \.ok-whatsnew__version \{[^}]*border-top/);
 });
 
 test('the main window has a What\'s new list that loads the feed through Rust and checks it first', () => {

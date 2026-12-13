@@ -1336,6 +1336,21 @@
 .ok-update-banner__close:hover { background: color-mix(in srgb, var(--ok-muted) 15%, transparent); }
 .ok-update-banner__close:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 2px; }
 
+/* What's new list (approved mock whats-new-readable, 2026-12-13): version and date on one line, coloured group labels, bulleted lines. */
+.ok-whatsnew { --ok-whatsnew-new: #1f7a45; --ok-whatsnew-improved: var(--ok-accent); --ok-whatsnew-fixed: #8a5a00; }
+:root[data-theme="dark"] .ok-whatsnew { --ok-whatsnew-new: #7fd49c; --ok-whatsnew-fixed: #f0c36b; }
+.ok-whatsnew__list { padding-right: 4px; }
+.ok-whatsnew__version + .ok-whatsnew__version { margin-top: 18px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--ok-muted) 25%, transparent); }
+.ok-whatsnew__version h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; font-size: 15px; font-weight: 700; }
+.ok-whatsnew__date { font-size: 12px; font-weight: 500; color: var(--ok-muted); white-space: nowrap; }
+.ok-whatsnew__group { margin: 12px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.ok-whatsnew__group[data-kind="new"] { color: var(--ok-whatsnew-new); }
+.ok-whatsnew__group[data-kind="improved"] { color: var(--ok-whatsnew-improved); }
+.ok-whatsnew__group[data-kind="fixed"] { color: var(--ok-whatsnew-fixed); }
+.ok-whatsnew__version ul { margin: 0; padding-left: 18px; list-style: disc; }
+.ok-whatsnew__version li { margin: 4px 0; font-size: 14px; line-height: 1.45; }
+.ok-whatsnew__version li::marker { color: var(--ok-muted); }
+
 /* ===== One slim top bar (item 16) and the one Tools page (item 15), 2026-12-04 ===== */
 .ok-app > header.ok-topbar {
   position: relative;
