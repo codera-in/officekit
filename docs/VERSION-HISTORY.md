@@ -1,5 +1,15 @@
 # Version history
 
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.51 → 1.9.52 | Copy text: editor tool (G, scan-frame icon), capture bar File › Copy text, Images › Image to text (approved mock `ocr-copy-text`). |
+| 2026-12-13 | docs/PRD.md | 1.0.57 → 1.0.58 | Copy text (OCR) acceptance OC-1 … OC-8. |
+| 2026-12-13 | docs/ARCHITECTURE.md | 1.2.13 → 1.2.14 | Decision record: one local route, Apple Vision first. |
+| 2026-12-13 | docs/TESTING.md | 1.12.443 → 1.12.444 | Copy text (OCR) test map. |
+| 2026-12-13 | API-CONTRACT.md | 1.119.0 → 1.120.0 | `POST /api/image-texts`. |
+| 2026-12-13 | docs/MCP-AGENT-SUPPORT.md | 1.3.0 → 1.3.1 | Image `read-text` action. |
+| 2026-12-13 | docs/TOOL-GUIDE.md | 1.199.161 → 1.199.162 | Image to text search entry; counts regenerated. |
+| 2026-12-13 | docs/FIRST-MAC-RELEASE.md | 1.0.223 → 1.0.224 | `image_text` joins the development-only image rows. |
+| 2026-12-13 | docs/hld/ocr-copy-text.md | new 1.0.0 | Copy text design. |
+| 2026-12-13 | docs/lld/ocr-copy-text.md | new 1.0.0 | Copy text files and tests. |
 | 2026-12-12 | docs/TESTING.md | 1.12.442 → 1.12.443 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
 | 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.1.0 → 1.1.1 | Review round 1: placed-stamp geometry, frame preview panel, work-limit message, preview-room follow-up. |
 
