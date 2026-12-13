@@ -64,10 +64,10 @@ const hint = page => page.locator('#screenshot-dock-hint');
 const clickImage = (page, fx) => page.locator('#screenshot-canvas').boundingBox().then(box => page.mouse.click(box.x + box.width * fx, box.y + box.height * 0.5));
 const sourceName = page => page.evaluate(() => officekitScreenshot.original.name);
 
-test('Remove background sits just before Frame at the end of the rail, 40 px, and greyed out with the reason when it cannot run', async ({ page, context }) => {
+test('Remove background sits just before Frame and Copy text at the end of the rail, 40 px, and greyed out with the reason when it cannot run', async ({ page, context }) => {
   await start(page, context, { bridge: { ...two, available: false } });
   const rail = await page.evaluate(() => [...document.querySelectorAll('#screenshot-toolbar > button, #screenshot-toolbar > details > summary')].map(node => node.id || node.getAttribute('aria-label')));
-  expect(rail.slice(-2)).toEqual(['screenshot-tool-remove-bg', 'screenshot-tool-frame']);
+  expect(rail.slice(-3)).toEqual(['screenshot-tool-remove-bg', 'screenshot-tool-frame', 'screenshot-tool-copy-text']);
   const button = page.locator('#screenshot-tool-remove-bg');
   await expect(button).toBeDisabled();
   await expect(button).toHaveAttribute('data-tip', 'Remove background · Needs macOS 14');
