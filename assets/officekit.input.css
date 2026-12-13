@@ -1634,3 +1634,16 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 :root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-chip__count { opacity: 1; }
 :root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-app :is([class*="text-base-content/5"], [class*="text-base-content/6"], [class*="text-base-content/7"]) { color: var(--ok-muted); }
 :root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-settings-nav__badge { color: var(--ok-warning); }
+
+/* Copy text (OCR): the scan-frame icon (corner brackets around lines of text) wherever a tool icon is a
+   Font Awesome class name; it takes the text colour like the glyphs around it. */
+.fa-solid.ok-scan-text::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'1.6'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M1.5%205V2.5a1%201%200%200%201%201-1H5M11%201.5h2.5a1%201%200%200%201%201%201V5M14.5%2011v2.5a1%201%200%200%201-1%201H11M5%2014.5H2.5a1%201%200%200%201-1-1V11'%2F%3E%3Cpath%20d%3D'M5%205.5h6M5%208h6M5%2010.5h3.5'%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'1.6'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M1.5%205V2.5a1%201%200%200%201%201-1H5M11%201.5h2.5a1%201%200%200%201%201%201V5M14.5%2011v2.5a1%201%200%200%201-1%201H11M5%2014.5H2.5a1%201%200%200%201-1-1V11'%2F%3E%3Cpath%20d%3D'M5%205.5h6M5%208h6M5%2010.5h3.5'%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}

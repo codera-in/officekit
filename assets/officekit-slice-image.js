@@ -15,6 +15,7 @@ window.OfficeKitExtensions.register({
     image_border: { tab: 'image-batch', sliceView: 'batch:border' },
     image_palette: { tab: 'workspace', sliceView: 'photo' },
     image_data_uri: { tab: 'image-tools', sliceView: 'data-uri' },
+    image_text: { tab: 'image-tools', sliceView: 'image-text' },
     image_icon_pack: { tab: 'image-tools', sliceView: 'icon-pack' },
     image_collage: { tab: 'image-tools', sliceView: 'collage-sheet' },
     image_contact_sheet: { tab: 'image-tools', sliceView: 'collage-sheet:pages' },
@@ -90,6 +91,7 @@ window.OfficeKitExtensions.register({
     { slug: 'icon-pack', title: 'App & web icons', group: 'Export', tool: 'image_icon_pack' },
     // Until Compare (item 21) and Developer utilities › Base64 take these over, they keep a page of their own.
     { slug: 'compare', title: 'Compare images', group: 'Inspect', tool: 'image_compare' },
+    { slug: 'image-text', title: 'Image to text', group: 'Inspect', tool: 'image_text' },
     { slug: 'data-uri', title: 'Image ↔ data URI', group: 'Export', tool: 'image_data_uri' },
   ]);
   const GROUPS = Object.freeze(['Combine', 'Export', 'Inspect']);
@@ -423,6 +425,7 @@ window.OfficeKitExtensions.register({
     section: null, slug: null, files: {}, urls: {}, objectUrls: new Set(), previewUrl: null, preview: null,
     comparison: null, compareMode: 'side', overlayOpacity: 50, threshold: 8, alignment: 'none',
     sheetMode: 'image', orderedPreviewUrl: null, palette: null, metadata: null, includeLocation: false, dataUri: null, statusRevision: 0,
+    imageText: { token: 0, result: null },
   };
 
   function apiUrl(path) {
@@ -933,6 +936,87 @@ window.OfficeKitExtensions.register({
     renderBody();
   }
 
+  // ---- Image to text: reads the image on this Mac through the shared client (officekit-image-text.js) ----
+  const READERS = { vision: 'Apple Vision', rapidocr: 'the built-in OCR', tesseract: 'Tesseract' };
+
+  function imageTextMarkup() {
+    if (!state.files.file) {
+      return html`<div class="image-tools__empty" data-role="image-text-drop"><p>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</p>${fileSlot('file')}<p class="muted">PNG, JPEG, WebP, TIFF, BMP or GIF · up to 40 MP</p><p class="muted" data-role="pick-error"></p></div>`;
+    }
+    return html`${fileBar()}<div class="image-text__result">
+        <img class="image-text__preview" src="${urlFor('file')}" alt="The image being read">
+        <label class="image-tools__field image-text__field">Recognised text<textarea rows="12" spellcheck="false" data-role="image-text-output" readonly></textarea></label>
+      </div>
+      ${dock('Reading text…', [{ action: 'save-text', label: 'Download .txt', disabled: true }, { action: 'copy-text', label: 'Copy text', primary: true, disabled: true }])}`;
+  }
+
+  async function readImageTextInto(root) {
+    const token = ++state.imageText.token;
+    state.imageText.result = null;
+    const output = root.querySelector('[data-role="image-text-output"]');
+    const buttons = [...root.querySelectorAll('[data-action="copy-text"], [data-action="save-text"]')];
+    try {
+      const result = await window.officekitImageText.readImageText(state.files.file);
+      if (token !== state.imageText.token) return;
+      state.imageText.result = result;
+      if (output) { output.value = result.text; output.readOnly = false; }
+      buttons.forEach(button => { button.disabled = !result.lines.length; });
+      const summary = window.officekitImageText.summary(result);
+      setStatus(result.lines.length ? `${summary} · read on this Mac with ${READERS[result.engine]}` : 'No text found in this image.');
+    } catch (error) {
+      if (token !== state.imageText.token) return;
+      if (output) output.value = '';
+      setStatus(error.message || window.officekitImageText.FAILED, { error: true });
+    }
+  }
+
+  function imageFromTransfer(transfer) {
+    const file = [...(transfer?.files || [])].find(item => /^image\//.test(item.type));
+    if (!file) return null;
+    if (file.name && /\.[a-z0-9]+$/i.test(file.name)) return file;
+    const extension = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/tiff': 'tiff', 'image/bmp': 'bmp' }[file.type] || 'png';
+    return new File([file], `pasted-image.${extension}`, { type: file.type });
+  }
+
+  // ⌘V pastes an image into Image to text while that view is open (one document listener for the page's life).
+  let imageTextPasteBound = false;
+  function bindImageTextPaste() {
+    if (imageTextPasteBound) return;
+    imageTextPasteBound = true;
+    document.addEventListener('paste', event => {
+      if (state.slug !== 'image-text' || !state.section || state.section.classList.contains('hidden')) return;
+      const active = document.activeElement;
+      if (active?.isContentEditable || ['INPUT', 'TEXTAREA'].includes(active?.tagName)) return;
+      const file = imageFromTransfer(event.clipboardData);
+      if (!file) return;
+      event.preventDefault();
+      pickFile('file', file);
+    });
+  }
+
+  function bindImageText(root) {
+    bindImageTextPaste();
+    root.addEventListener('dragover', event => { if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault(); });
+    root.addEventListener('drop', event => {
+      const file = imageFromTransfer(event.dataTransfer);
+      if (!file) return;
+      event.preventDefault();
+      pickFile('file', file);
+    });
+    root.addEventListener('click', event => {
+      const button = event.target.closest('[data-action="copy-text"], [data-action="save-text"]');
+      if (!button || button.disabled) return;
+      const text = root.querySelector('[data-role="image-text-output"]')?.value || '';
+      if (button.dataset.action === 'copy-text') {
+        window.officekitCopyResultText(text).then(() => setStatus('Text copied.'), error => setStatus(error.message, { error: true }));
+      } else {
+        window.officekitDownloadResultBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseNameOf(state.files.file)}-text.txt`)
+          .then(outcome => setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'Text saved.'), error => setStatus(error.message, { error: true }));
+      }
+    });
+    if (state.files.file) void readImageTextInto(root);
+  }
+
   async function saveIconPack(root) {
     const file = state.files.file;
     const params = collectParams(root);
@@ -1046,6 +1130,10 @@ window.OfficeKitExtensions.register({
           <div data-role="data-uri-body"></div>`;
       },
       bind: bindDataUri,
+    },
+    'image-text': {
+      markup: imageTextMarkup,
+      bind: bindImageText,
     },
     'icon-pack': {
       markup() {

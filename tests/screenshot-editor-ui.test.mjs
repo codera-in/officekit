@@ -78,7 +78,11 @@ test('loaded editor shows Copy, Save and the image menu, never more than three c
   const subjectActions = sectionBetween('<div id="screenshot-subject-actions"', '</div>');
   assert.match(subjectActions, /^<div id="screenshot-subject-actions"[^>]*\bhidden\b/, 'the subject actions start hidden');
   assert.equal(countedButtons(subjectActions), 1, 'Remove background is the one counted button while choosing subjects; Cancel is a link');
-  const dockOnScreen = dock.replace(cropActions, '').replace(subjectActions, '').replace(savePopup, '');
+  // Copy text's button is hidden the same way until the Copy text tool is on (the editor is exempt from the limit).
+  const textActions = sectionBetween('<div id="screenshot-text-actions"', '</div>');
+  assert.match(textActions, /^<div id="screenshot-text-actions"[^>]*\bhidden\b/, 'the Copy text action starts hidden');
+  assert.equal(countedButtons(textActions), 1, 'Copy text is the one counted button the tool adds');
+  const dockOnScreen = dock.replace(cropActions, '').replace(subjectActions, '').replace(textActions, '').replace(savePopup, '');
   assert.equal(countedButtons(dockOnScreen), 2, 'the dock shows Copy and Save (with its caret) outside a crop');
   assert.equal(countedButtons(cropActions), 1, 'Apply crop is the one counted button while cropping; Cancel is a link');
   assert.match(cropActions, /<button\b[^>]*id="screenshot-crop-cancel"[^>]*class="link/, 'Cancel is a link-styled button');
