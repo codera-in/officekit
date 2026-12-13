@@ -16,6 +16,8 @@ let maxPiiEntities = 2_000
 let maxPiiFaces = 200
 let maxPiiCodes = 200
 let maxPiiOutputBytes = 4 * 1024 * 1024
+/// `--text` output cap: about 1 MiB of text plus its boxes.
+let maxTextOutputBytes = 4 * 1024 * 1024
 private let maxLineBytes = 4096
 
 private func fail(_ code: Int32) -> Never {
@@ -105,11 +107,14 @@ enum HelperMode: Equatable {
     case words
     /// `--pii [--faces] [--barcodes]`: lines, entities, faces and codes in top-left pixels.
     case pii(faces: Bool, barcodes: Bool)
+    /// `--text`: lines with top-left pixel boxes and the dominant language, for copying text.
+    case text
 }
 
 /// Fixed flags only; anything else (a path, a repeat, an unknown flag) is invalid input.
 func parseHelperArguments(_ arguments: [String]) -> HelperMode? {
     guard !arguments.isEmpty else { return .words }
+    if arguments == ["--text"] { return .text }
     guard Set(arguments).count == arguments.count,
           arguments.contains("--pii"),
           arguments.allSatisfy({ ["--pii", "--faces", "--barcodes"].contains($0) }) else { return nil }
@@ -298,6 +303,58 @@ private func piiOutput(from image: CGImage, faces: Bool, barcodes: Bool) -> Data
     return output
 }
 
+// MARK: - Text mode
+
+/// The smallest rect holding every word box of a line; nil when there are none.
+func lineRect(_ words: [CGRect]) -> CGRect? {
+    guard var rect = words.first else { return nil }
+    for word in words.dropFirst() { rect = rect.union(word) }
+    return rect
+}
+
+/// The dominant language of the recognised text as a BCP 47 code, or nil when too little text to tell.
+func dominantLanguageCode(_ lines: [String]) -> String? {
+    let text = lines.joined(separator: "\n")
+    guard text.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count >= 3 else { return nil }
+    let recognizer = NLLanguageRecognizer()
+    recognizer.processString(text)
+    guard let language = recognizer.dominantLanguage, language != .undetermined else { return nil }
+    return language.rawValue
+}
+
+func encodeTextOutput(_ object: [String: Any]) -> Data? {
+    guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+          data.count <= maxTextOutputBytes else { return nil }
+    return data
+}
+
+private func textOutput(from image: CGImage) -> Data {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.automaticallyDetectsLanguage = true
+    // Text the user copies reads better corrected; PII mode keeps it off to match exact strings.
+    request.usesLanguageCorrection = true
+    request.revision = VNRecognizeTextRequestRevision3
+    request.minimumTextHeight = 0.006
+    perform([request], on: image, describingError: false)
+
+    let width = image.width, height = image.height
+    var lines: [[String: Any]] = []
+    var texts: [String] = []
+    for (candidate, words) in recognizedLines(request) {
+        let rects = words.compactMap { pixelRect(normalized: $0.normalized, imageWidth: width, imageHeight: height) }
+        guard let rect = lineRect(rects) else { continue }
+        var row = boxJSON(rect)
+        row["text"] = candidate.string
+        lines.append(row)
+        texts.append(candidate.string)
+    }
+    var object: [String: Any] = ["width": width, "height": height, "lines": lines]
+    object["language"] = dominantLanguageCode(texts) ?? NSNull()
+    guard let output = encodeTextOutput(object) else { fail(invalidInputExit) }
+    return output
+}
+
 // MARK: - Program
 
 // Built with -parse-as-library; the tests compile this file without the entry point.
@@ -334,6 +391,8 @@ struct OfficeKitVisionOcr {
             result.write(output)
         case let .pii(faces, barcodes):
             result.write(piiOutput(from: image, faces: faces, barcodes: barcodes))
+        case .text:
+            result.write(textOutput(from: image))
         }
         try? result.close()
     }

@@ -417,6 +417,55 @@ def recognize_pii(
     return parse_pii_output(stdout, width, height)
 
 
+TEXT_OUTPUT_KEYS = frozenset({"width", "height", "lines", "language"})
+MAX_TEXT_OUTPUT_BYTES = 4 * 1024 * 1024
+TEXT_TIMEOUT_SECONDS = 30
+LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$")
+
+
+def parse_text_output(raw_output: bytes, width: int, height: int) -> dict:
+    """Strict, bounded parse of ``--text`` output: exact keys, finite numbers, boxes inside the image."""
+    if not isinstance(raw_output, bytes) or len(raw_output) > MAX_TEXT_OUTPUT_BYTES:
+        raise VisionOcrError()
+    try:
+        decoded = json.loads(raw_output.decode("utf-8"), parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise VisionOcrError() from error
+    if not isinstance(decoded, dict) or set(decoded) != TEXT_OUTPUT_KEYS:
+        raise VisionOcrError()
+    if any(isinstance(decoded[key], bool) or not isinstance(decoded[key], int) for key in ("width", "height")):
+        raise VisionOcrError()
+    if (decoded["width"], decoded["height"]) != (width, height):
+        raise VisionOcrError()
+    lines, language = decoded["lines"], decoded["language"]
+    if not isinstance(lines, list) or len(lines) > MAX_OCR_OBSERVATIONS:
+        raise VisionOcrError()
+    if language is not None and (not isinstance(language, str) or not LANGUAGE_CODE.match(language)):
+        raise VisionOcrError()
+    parsed = []
+    for line in lines:
+        box = _pii_box(line, width, height, frozenset({"text"}))
+        box["text"] = _pii_text(line["text"])
+        parsed.append(box)
+    return {"width": width, "height": height, "lines": parsed, "language": language}
+
+
+def recognize_text(
+    image,
+    helper_path: str | Path | None = None,
+    runner=None,
+    helper_lookup=find_vision_helper,
+    timeout_seconds: float = TEXT_TIMEOUT_SECONDS,
+) -> dict:
+    """Run the helper's copy-text mode on a decoded image: lines with pixel boxes and the language."""
+    helper = _resolve_helper(helper_path, helper_lookup)
+    if not _is_valid_timeout(timeout_seconds, TEXT_TIMEOUT_SECONDS):
+        raise VisionOcrError()
+    stdout = _run_helper([str(helper), "--text"], image_to_png_bytes(image), timeout_seconds, runner)
+    width, height = image.size
+    return parse_text_output(stdout, width, height)
+
+
 def is_available() -> bool:
     """Whether this build has a runnable macOS Vision helper."""
     return find_vision_helper() is not None

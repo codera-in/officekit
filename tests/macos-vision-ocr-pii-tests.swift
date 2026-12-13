@@ -44,6 +44,22 @@ struct MacOSVisionOcrPiiTests {
         require(parseHelperArguments(["--pii", "--pii"]) == nil, "A repeated flag is rejected")
         require(parseHelperArguments(["--pii", "--verbose"]) == nil, "An unknown flag is rejected")
         require(parseHelperArguments(["/etc/passwd"]) == nil, "A path argument is rejected")
+        require(parseHelperArguments(["--text"]) == .text, "--text selects the copy-text output")
+        require(parseHelperArguments(["--text", "--pii"]) == nil, "--text does not combine with --pii")
+        require(parseHelperArguments(["--text", "--text"]) == nil, "A repeated --text is rejected")
+        require(parseHelperArguments(["--text", "--faces"]) == nil, "--text takes no detector flags")
+
+        // Text mode: a line's box holds all its words; the language comes from the text itself.
+        require(lineRect([]) == nil, "A line with no word boxes has no box")
+        require(close(lineRect([CGRect(x: 10, y: 20, width: 30, height: 8), CGRect(x: 50, y: 18, width: 20, height: 12)]),
+                      CGRect(x: 10, y: 18, width: 60, height: 12)), "A line box is the union of its words")
+        require(dominantLanguageCode([]) == nil, "No text has no language")
+        require(dominantLanguageCode(["42", "7"]) == nil, "Digits alone have no language")
+        require(dominantLanguageCode(["The amount due is shown below.", "Please pay by Friday."]) == "en", "English text is English")
+        requireOffCI(dominantLanguageCode(["Le montant dû est indiqué ci-dessous.", "Merci de payer avant vendredi."]) == "fr", "French text is French")
+        require(encodeTextOutput(["lines": [String](repeating: String(repeating: "x", count: 4096), count: 1100)]) == nil,
+                "Text output over the cap is refused")
+        require(encodeTextOutput(["width": 1, "height": 1, "lines": [], "language": NSNull()]) != nil, "An empty result encodes")
     }
 
     static func coordinateTests() {
@@ -182,6 +198,24 @@ struct MacOSVisionOcrPiiTests {
             require(false, "The text-only PII run returns JSON")
         }
         require(run(helper, ["--faces"], fixture).status == 65, "A bad flag exits 65")
+
+        // --text: lines in reading order with pixel boxes, the language, and nothing on stderr.
+        let copied = run(helper, ["--text"], fixture)
+        require(copied.status == 0, "The text run succeeds")
+        requireOffCI(copied.stderr.isEmpty, "The text run writes nothing to stderr")
+        require(!String(decoding: copied.stderr, as: UTF8.self).contains("Appleseed"), "The text run's stderr never contains recognised text")
+        if let object = try? JSONSerialization.jsonObject(with: copied.stdout) as? [String: Any] {
+            require(Set(object.keys) == ["width", "height", "lines", "language"], "The text output has its four keys")
+            require(object["width"] as? Int == 1200 && object["height"] as? Int == 300, "The text output reports the pixel size")
+            let rows = object["lines"] as? [[String: Any]] ?? []
+            require(rows.count == 3, "Three drawn lines give three lines")
+            require(rows.allSatisfy { Set($0.keys) == ["text", "x", "y", "width", "height"] }, "Each line carries its text and a pixel box")
+            require((rows.first?["text"] as? String)?.contains("Account owner") == true, "Lines come in reading order")
+            require(rows.map { ($0["y"] as? Double) ?? 0 } == rows.map { ($0["y"] as? Double) ?? 0 }.sorted(), "Lines run top to bottom")
+            requireOffCI(object["language"] as? String == "en", "The language is English")
+        } else {
+            require(false, "The text output is a JSON object")
+        }
         require(run(helper, ["--pii"], Data("not an image".utf8)).status == 65, "A bad image exits 65")
     }
 
