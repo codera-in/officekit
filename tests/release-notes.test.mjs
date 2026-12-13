@@ -61,12 +61,28 @@ test('control characters, emphasis and over-long lines are cleaned before they r
 });
 
 test('a PR with no release notes falls back to its feat or fix title, and chores are left out', () => {
-  assert.deepEqual(fallbackFromTitle('feat(tools): simpler Tools landing page'), { kind: 'new', line: 'simpler Tools landing page' });
-  assert.deepEqual(fallbackFromTitle('fix: traffic lights'), { kind: 'fixed', line: 'traffic lights' });
-  assert.deepEqual(fallbackFromTitle('feat!: breaking change'), { kind: 'new', line: 'breaking change' });
+  assert.deepEqual(fallbackFromTitle('feat(tools): simpler Tools landing page'), { kind: 'new', line: 'Simpler Tools landing page' });
+  assert.deepEqual(fallbackFromTitle('fix: traffic lights'), { kind: 'fixed', line: 'Traffic lights' });
+  assert.deepEqual(fallbackFromTitle('feat!: breaking change'), { kind: 'new', line: 'Breaking change' });
   assert.equal(fallbackFromTitle('chore(release): v1.0.154 [skip ci]'), null);
   assert.equal(fallbackFromTitle('docs: notes'), null);
   assert.equal(fallbackFromTitle(undefined), null);
+});
+
+test('review-process subjects never reach What\'s new, and every fallback line starts with a capital', () => {
+  // The 1.0.174 feed carried these as Fixed lines (owner report, 2026-12-13).
+  for (const title of [
+    'fix(screenshot): address review round 2 (background load races, echo label alone)',
+    'fix(screenshot): review round 1 fixes for stamps, frames and Auto crop',
+    'fix(dictation): address review round 1 for Parakeet vocabulary correction',
+    'refactor: simplify pass before review',
+    'fix: simplify pass before review',
+    'fix: apply review comments',
+  ]) assert.equal(fallbackFromTitle(title), null, title);
+  assert.deepEqual(fallbackFromTitle('fix(screenshot): read the current image from a fresh render'), { kind: 'fixed', line: 'Read the current image from a fresh render' });
+  // A product line that merely mentions reviewing stays.
+  assert.deepEqual(fallbackFromTitle('feat: review PDFs side by side'), { kind: 'new', line: 'Review PDFs side by side' });
+  assert.equal(fallbackFromTitle('fix: '), null);
 });
 
 test('a PR that says "none" under release notes is not given a fallback from its title', () => {

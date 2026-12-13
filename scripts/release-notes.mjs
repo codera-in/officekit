@@ -46,11 +46,17 @@ export function parseReleaseNotes(body) {
   return notes;
 }
 
+// Subjects about the review process, not the product ("address review round 2", "simplify pass before review").
+const INTERNAL_SUBJECT = /\breview round\b|\bsimplify pass\b|\breview (?:fixes|comments|feedback)\b/i;
+
 // Commit subjects like "feat(tools): …" or "fix: …" give a fallback when a PR has no release notes.
+// Internal subjects are left out, and the line starts with a capital so the list reads as sentences.
 export function fallbackFromTitle(title) {
   const match = /^(feat|fix)(?:\([^)]*\))?!?:\s*(.+)$/i.exec(String(title || '').trim());
-  if (!match) return null;
-  return { kind: match[1].toLowerCase() === 'feat' ? 'new' : 'fixed', line: cleanLine(match[2]) };
+  if (!match || INTERNAL_SUBJECT.test(match[2])) return null;
+  const line = cleanLine(match[2]);
+  if (!line) return null;
+  return { kind: match[1].toLowerCase() === 'feat' ? 'new' : 'fixed', line: line.charAt(0).toUpperCase() + line.slice(1) };
 }
 
 // Notes for one release: the PRs merged for it, each either its release-notes lines or its title fallback.

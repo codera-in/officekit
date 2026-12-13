@@ -1,19 +1,21 @@
 # Version history
 
-| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.52 → 1.9.53 | Copy text review round 1: strip and rail while on, 34 px rail tools at short windows, Images status visible in the shared bar. |
-| 2026-12-13 | docs/TESTING.md | 1.12.444 → 1.12.445 | Copy text review round 1 test additions. |
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.53 → 1.9.54 | Copy text review round 1: strip and rail while on, 34 px rail tools at short windows, Images status visible in the shared bar. |
+| 2026-12-13 | docs/TESTING.md | 1.12.445 → 1.12.446 | Copy text review round 1 test additions. |
 | 2026-12-13 | docs/hld/ocr-copy-text.md | 1.0.0 → 1.0.1 | Review round 1: Vision mode conversion and oversize fallback, waiting for a running mask, 120 s capture bar request, the strip and rail while on, the Images status in the shared bar. |
 | 2026-12-13 | docs/lld/ocr-copy-text.md | 1.0.0 → 1.0.1 | Review round 1: new seams and hooks, the hover-key table, the fitted dimensions line, the docked-group blur fix, test map. |
-| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.51 → 1.9.52 | Copy text: editor tool (G, scan-frame icon), capture bar File › Copy text, Images › Image to text (approved mock `ocr-copy-text`). |
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.52 → 1.9.53 | Copy text: editor tool (G, scan-frame icon), capture bar File › Copy text, Images › Image to text (approved mock `ocr-copy-text`). |
 | 2026-12-13 | docs/PRD.md | 1.0.57 → 1.0.58 | Copy text (OCR) acceptance OC-1 … OC-8. |
 | 2026-12-13 | docs/ARCHITECTURE.md | 1.2.13 → 1.2.14 | Decision record: one local route, Apple Vision first. |
-| 2026-12-13 | docs/TESTING.md | 1.12.443 → 1.12.444 | Copy text (OCR) test map. |
+| 2026-12-13 | docs/TESTING.md | 1.12.444 → 1.12.445 | Copy text (OCR) test map. |
 | 2026-12-13 | API-CONTRACT.md | 1.119.0 → 1.120.0 | `POST /api/image-texts`. |
 | 2026-12-13 | docs/MCP-AGENT-SUPPORT.md | 1.3.0 → 1.3.1 | Image `read-text` action. |
 | 2026-12-13 | docs/TOOL-GUIDE.md | 1.199.161 → 1.199.162 | Image to text search entry; counts regenerated. |
 | 2026-12-13 | docs/FIRST-MAC-RELEASE.md | 1.0.223 → 1.0.224 | `image_text` joins the development-only image rows. |
 | 2026-12-13 | docs/hld/ocr-copy-text.md | new → 1.0.0 | Copy text design. |
 | 2026-12-13 | docs/lld/ocr-copy-text.md | new → 1.0.0 | Copy text files and tests. |
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.51 → 1.9.52 | What's new reads as a list: date at the right, coloured New/Improved/Fixed labels, bullets, a rule between versions (approved mock `whats-new-readable`). |
+| 2026-12-13 | docs/TESTING.md | 1.12.443 → 1.12.444 | What's new list tests: date, group labels, capitalised lines, review subjects left out of the feed. |
 | 2026-12-13 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.0.1 → 1.0.2 | Record the approved Parakeet size text: 560/540 MB including the dictionary model, its Downloaded models row with no Delete, and the remove-dialog wording. |
 | 2026-12-13 | docs/lld/dictation-quality.md | 1.2.0 → 1.2.1 | The downloaded-models inventory lists the Parakeet dictionary model (`parakeet_vocabulary`) after the Parakeet rows. |
 | 2026-12-12 | docs/TESTING.md | 1.12.442 → 1.12.443 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
