@@ -275,7 +275,7 @@ test('choosing a level saves it through app_settings_save and presses it', async
   const saved = { ...scenario.saved };
   const context = {
     document,
-    officekitSetup: { MODELS: [{ id: 'parakeet_v3', label: 'Parakeet v3', size: '460 MB', note: 'Recommended' }], PERMISSIONS: [], readSaved: async () => saved, saveSettings: update => context.__TAURI__.core.invoke('app_settings_save', { update }), readTools: async () => scenario.tools, refreshAccess: async () => {}, accessState: () => scenario.access, accessAction: () => null, modelSummary: () => ({ ready: true, busy: false, fraction: null, text: '' }) },
+    officekitSetup: { MODELS: [{ id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended' }], PERMISSIONS: [], readSaved: async () => saved, saveSettings: update => context.__TAURI__.core.invoke('app_settings_save', { update }), readTools: async () => scenario.tools, refreshAccess: async () => {}, accessState: () => scenario.access, accessAction: () => null, modelSummary: () => ({ ready: true, busy: false, fraction: null, text: '' }) },
     __TAURI__: { core: { invoke: async (command, args) => {
       if (command === 'app_settings_save') { saves.push(args); Object.assign(saved, args.update); return { ...saved }; }
       return command === 'dictation_model_status' ? scenario.model : (scenario.native[command] ?? null);

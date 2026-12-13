@@ -374,6 +374,11 @@ impl DictationModel {
         }
     }
 
+    /// The Parakeet versions share the dictionary model that corrects their transcripts.
+    pub const fn is_parakeet(self) -> bool {
+        matches!(self, Self::ParakeetV2 | Self::ParakeetV3)
+    }
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::ParakeetV2 => "parakeet_v2",
@@ -918,11 +923,39 @@ pub fn model_cache_directory(home: &Path, model: DictationModel) -> PathBuf {
 /// FluidAudio's folder for the small model that corrects dictionary words in Parakeet
 /// transcripts (CTC 110M, about 100 MB). Both Parakeet versions share it.
 const PARAKEET_VOCABULARY_SLUG: &str = "parakeet-ctc-110m-coreml";
+/// The id the downloaded-models list gives the dictionary model. It is not a speech model,
+/// so `DictationModel::from_id` rejects it and it can't be selected or deleted on its own.
+pub const PARAKEET_VOCABULARY_ID: &str = "parakeet_vocabulary";
 
 pub fn parakeet_vocabulary_directory(home: &Path) -> PathBuf {
     DictationModel::ParakeetV3
         .cache_directory(home)
         .with_file_name(PARAKEET_VOCABULARY_SLUG)
+}
+
+/// The files FluidAudio's `CtcModels.modelsExist` requires: a folder missing one is still
+/// downloading (or broken), so it is not listed as downloaded.
+pub const CTC_VOCABULARY_DIRECTORIES: [&str; 2] =
+    ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc"];
+pub const CTC_VOCABULARY_FILE: &str = "vocab.json";
+
+pub fn parakeet_vocabulary_present(directory: &Path) -> bool {
+    // symlink_metadata describes a link itself, which is neither a file nor a folder, so a
+    // symlinked entry (or folder) never counts.
+    let is = |path: PathBuf, directory: bool| {
+        fs::symlink_metadata(path).is_ok_and(|metadata| {
+            if directory {
+                metadata.is_dir()
+            } else {
+                metadata.is_file()
+            }
+        })
+    };
+    is(directory.to_path_buf(), true)
+        && CTC_VOCABULARY_DIRECTORIES
+            .iter()
+            .all(|name| is(directory.join(name), true))
+        && is(directory.join(CTC_VOCABULARY_FILE), false)
 }
 
 /// Removing a Parakeet model also removes the shared vocabulary model, unless the other
@@ -931,10 +964,7 @@ pub fn removes_parakeet_vocabulary(
     deleted: DictationModel,
     other_parakeet_installed: bool,
 ) -> bool {
-    matches!(
-        deleted,
-        DictationModel::ParakeetV2 | DictationModel::ParakeetV3
-    ) && !other_parakeet_installed
+    deleted.is_parakeet() && !other_parakeet_installed
 }
 
 pub fn request_prepare(state: ModelState) -> PrepareDecision {
@@ -1019,6 +1049,80 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[cfg(unix)]
+    #[test]
+    fn the_dictionary_model_counts_as_downloaded_only_with_every_file_it_needs() {
+        use super::{parakeet_vocabulary_present, CTC_VOCABULARY_DIRECTORIES, CTC_VOCABULARY_FILE};
+        let root = std::env::temp_dir().join(format!(
+            "officekit-ctc-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        // FluidAudio's names (ModelNames.CTC), spelled out so the constants are checked too.
+        let entries = [
+            ("MelSpectrogram.mlmodelc", true),
+            ("AudioEncoder.mlmodelc", true),
+            ("vocab.json", false),
+        ];
+        assert_eq!(
+            CTC_VOCABULARY_DIRECTORIES,
+            ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc"]
+        );
+        assert_eq!(CTC_VOCABULARY_FILE, "vocab.json");
+        let build = |folder: &std::path::Path, skip: Option<&str>| {
+            fs::create_dir_all(folder).unwrap();
+            for (name, is_directory) in &entries {
+                if Some(*name) == skip {
+                    continue;
+                }
+                if *is_directory {
+                    fs::create_dir_all(folder.join(name)).unwrap();
+                } else {
+                    fs::write(folder.join(name), b"{}").unwrap();
+                }
+            }
+        };
+
+        let complete = root.join("complete");
+        build(&complete, None);
+        assert!(parakeet_vocabulary_present(&complete));
+        assert!(!parakeet_vocabulary_present(&root.join("missing")));
+
+        // Each required entry, missing on its own, means the download is not complete.
+        for (name, _) in &entries {
+            let folder = root.join(format!("without-{name}"));
+            build(&folder, Some(name));
+            assert!(!parakeet_vocabulary_present(&folder), "{name} missing");
+        }
+
+        // The wrong kind of entry does not count.
+        let file_as_folder = root.join("vocab-is-a-folder");
+        build(&file_as_folder, Some("vocab.json"));
+        fs::create_dir_all(file_as_folder.join("vocab.json")).unwrap();
+        assert!(!parakeet_vocabulary_present(&file_as_folder));
+        let folder_as_file = root.join("encoder-is-a-file");
+        build(&folder_as_file, Some("AudioEncoder.mlmodelc"));
+        fs::write(folder_as_file.join("AudioEncoder.mlmodelc"), b"x").unwrap();
+        assert!(!parakeet_vocabulary_present(&folder_as_file));
+
+        // Symlinks are not followed: not for an entry, and not for the folder itself.
+        let linked_entry = root.join("linked-vocab");
+        build(&linked_entry, Some(CTC_VOCABULARY_FILE));
+        std::os::unix::fs::symlink(
+            complete.join(CTC_VOCABULARY_FILE),
+            linked_entry.join(CTC_VOCABULARY_FILE),
+        )
+        .unwrap();
+        assert!(!parakeet_vocabulary_present(&linked_entry));
+        let linked_folder = root.join("linked-folder");
+        std::os::unix::fs::symlink(&complete, &linked_folder).unwrap();
+        assert!(!parakeet_vocabulary_present(&linked_folder));
+
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn the_vocabulary_model_lives_beside_parakeet_and_goes_with_the_last_one() {

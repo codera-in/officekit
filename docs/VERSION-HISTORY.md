@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-13 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.0.1 → 1.0.2 | Record the approved Parakeet size text: 560/540 MB including the dictionary model, its Downloaded models row with no Delete, and the remove-dialog wording. |
+| 2026-12-13 | docs/lld/dictation-quality.md | 1.2.0 → 1.2.1 | The downloaded-models inventory lists the Parakeet dictionary model (`parakeet_vocabulary`) after the Parakeet rows. |
 | 2026-12-12 | docs/TESTING.md | 1.12.442 → 1.12.443 | Screenshot frames, stamps and Auto crop review round 1 tests (browser specs, edge stamps, DTO bounds, gradient, preset lists). |
 | 2026-12-12 | docs/hld/screenshot-frames-stamps.md | 1.1.0 → 1.1.1 | Review round 1: placed-stamp geometry, frame preview panel, work-limit message, preview-room follow-up. |
 
