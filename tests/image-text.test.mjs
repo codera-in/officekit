@@ -170,6 +170,7 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
     officekitImageText: {
       readImageText: async blob => { calls.reads += 1; return read(blob); },
       summary: value => `${value.lines.length} lines`,
+      lineCount: count => `${count} ${count === 1 ? 'line' : 'lines'}`,
       chosenText: (value, chosen) => (chosen.size ? [...chosen].sort().map(index => value.lines[index].text) : value.lines.map(item => item.text)).join('\n'),
       FAILED: 'The text could not be read. Try a clearer image.',
     },
@@ -195,7 +196,7 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('choosing Copy text reads the edited image and shows the strip, the lines and one primary action', async () => {
-  const { tool, calls, node } = loadTool();
+  const { context, tool, calls, node } = loadTool();
   await tool.activate();
   assert.equal(calls.reads, 1);
   assert.equal(calls.crops, 1, 'a pending crop is cancelled first');
@@ -210,12 +211,14 @@ test('choosing Copy text reads the edited image and shows the strip, the lines a
   assert.equal(node('screenshot-export-button').classes.has('btn-primary'), false, 'Save steps down to outline');
   assert.equal(node('screenshot-export-button').classes.has('btn-outline'), true);
   assert.equal(node('screenshot-text-summary').textContent, '2 lines');
-  assert.equal(node('screenshot-dock-hint').textContent, 'All 2 lines');
+  // The editor's dock asks the tool for its state while it is on.
+  assert.equal(context.officekitScreenshotModeHint(), 'All 2 lines');
+  assert.equal(calls.hints.at(-1), null, 'any passing message is cleared so the dock shows it');
   assert.equal(calls.strokes.length, 2, 'each line is outlined');
 });
 
 test('Copy text with nothing chosen copies all of it; a chosen line copies only that line', async () => {
-  const { tool, calls, node, pointer } = loadTool();
+  const { context, tool, calls, node, pointer } = loadTool();
   await tool.activate();
   await tool.copy();
   assert.deepEqual(calls.copies, ['Hello\nWorld']);
@@ -225,7 +228,7 @@ test('Copy text with nothing chosen copies all of it; a chosen line copies only 
   pointer('pointerup', 10, 50);
   assert.deepEqual([...tool.state.chosen], [1]);
   assert.equal(node('screenshot-copy-text-button').textContent, 'Copy 1 line');
-  assert.equal(node('screenshot-dock-hint').textContent, '1 of 2 lines chosen');
+  assert.equal(context.officekitScreenshotModeHint(), '1 of 2 lines chosen');
   await tool.copy();
   assert.equal(calls.copies.at(-1), 'World');
   assert.match(calls.status.at(-1), /Copied 1 line of text/);
@@ -329,11 +332,11 @@ test('an unavailable reader or a failed read shows the message and leaves the to
 });
 
 test('an image with no text says so and keeps Copy text disabled', async () => {
-  const { tool, calls, node } = loadTool({ read: async () => result([], { text: '', language: null }) });
+  const { context, tool, calls, node } = loadTool({ read: async () => result([], { text: '', language: null }) });
   await tool.activate();
   assert.equal(tool.state.active, true);
   assert.equal(node('screenshot-copy-text-button').disabled, true);
-  assert.equal(calls.hints.at(-1), 'No text found in this image.');
+  assert.equal(context.officekitScreenshotModeHint(), 'No text found in this image.');
   await tool.copy();
   assert.deepEqual(calls.copies, []);
 });

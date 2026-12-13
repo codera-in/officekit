@@ -20,7 +20,8 @@
     if (!body || typeof body !== 'object' || typeof body.text !== 'string' || !Array.isArray(body.lines)) return false;
     if (!whole(body.width, 1) || !whole(body.height, 1) || !ENGINES.has(body.engine)) return false;
     if (body.language !== null && !(typeof body.language === 'string' && LANGUAGE.test(body.language))) return false;
-    if (body.lines.length > MAX_LINES || new TextEncoder().encode(body.text).length > MAX_TEXT_BYTES) return false;
+    // A UTF-16 unit is at most 3 UTF-8 bytes, so only text that could be over the cap is encoded to measure it.
+    if (body.lines.length > MAX_LINES || (body.text.length * 3 > MAX_TEXT_BYTES && new TextEncoder().encode(body.text).length > MAX_TEXT_BYTES)) return false;
     return body.lines.every(line => line && typeof line.text === 'string' && line.text.length >= 1 && line.text.length <= MAX_LINE_LENGTH
       && whole(line.x, 0) && whole(line.y, 0) && whole(line.width, 1) && whole(line.height, 1)
       && line.x + line.width <= body.width && line.y + line.height <= body.height);
@@ -57,12 +58,15 @@
     try { return new Intl.DisplayNames([locale], { type: 'language' }).of(code) || code; } catch (_) { return code; }
   }
 
+  // "1 line", "5 lines".
+  const lineCount = count => `${count} ${count === 1 ? 'line' : 'lines'}`;
+
   // "5 lines · English", "1 line", or "No text found".
   function summary(result) {
     const count = result?.lines?.length || 0;
     if (!count) return 'No text found';
     const language = languageName(result.language);
-    return `${count} ${count === 1 ? 'line' : 'lines'}${language ? ` · ${language}` : ''}`;
+    return `${lineCount(count)}${language ? ` · ${language}` : ''}`;
   }
 
   // The chosen lines (indexes into result.lines) in reading order, or all of them when none is chosen.
@@ -72,5 +76,5 @@
     return picked.map(index => lines[index].text).join('\n');
   }
 
-  root.officekitImageText = { readImageText, validResult, languageName, summary, chosenText, UNAVAILABLE, FAILED };
+  root.officekitImageText = { readImageText, validResult, languageName, lineCount, summary, chosenText, UNAVAILABLE, FAILED };
 })();

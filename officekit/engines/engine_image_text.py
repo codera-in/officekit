@@ -7,6 +7,7 @@ or only the lines a user chose. Image bytes and recognised text are never logged
 from __future__ import annotations
 
 import io
+import math
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -16,10 +17,11 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from officekit.engines import engine_macos_ocr, engine_rapidocr
 from officekit.engines.engine_ocr import ImageTextRecognitionError, ImageTextRecognitionUnavailable
 
-MAX_IMAGE_PIXELS = 40_000_000
-MAX_TEXT_BYTES = 1024 * 1024
-MAX_LINES = 10_000
-MAX_LINE_LENGTH = 4096
+# The same OCR bounds the Vision helper's output is checked against (one source of truth).
+MAX_IMAGE_PIXELS = engine_macos_ocr.MAX_IMAGE_PIXELS
+MAX_TEXT_BYTES = engine_macos_ocr.MAX_OCR_TEXT_BYTES
+MAX_LINES = engine_macos_ocr.MAX_OCR_OBSERVATIONS
+MAX_LINE_LENGTH = engine_macos_ocr.MAX_OCR_LINE_LENGTH
 # Two words share a line when their vertical overlap is at least this share of the shorter one.
 SAME_LINE_OVERLAP = 0.5
 TESSERACT_TIMEOUT_SECONDS = 30
@@ -30,8 +32,8 @@ Recognizer = Callable[[Any], dict]
 def _box(x: float, y: float, width: float, height: float, image_width: int, image_height: int) -> dict:
     """Whole pixels that still contain the box, clamped to the image."""
     left, top = max(0, int(x)), max(0, int(y))
-    right = min(image_width, int(-(-(x + width) // 1)))
-    bottom = min(image_height, int(-(-(y + height) // 1)))
+    right = min(image_width, math.ceil(x + width))
+    bottom = min(image_height, math.ceil(y + height))
     return {"x": left, "y": top, "width": max(1, right - left), "height": max(1, bottom - top)}
 
 
@@ -68,7 +70,9 @@ def _vision(image) -> dict:
 def _rapidocr(image) -> dict:
     if not engine_rapidocr.is_available():
         raise ImageTextRecognitionUnavailable()
-    words = engine_rapidocr.recognize_observations(image.convert("RGB"))
+    # RapidOCR gives each word's vertical centre; the grouping works from top edges.
+    words = [{**word, "y": word["center_y"] - word["height"] / 2}
+             for word in engine_rapidocr.recognize_observations(image.convert("RGB"))]
     return {"lines": group_words_into_lines(words), "language": None, "engine": "rapidocr"}
 
 
@@ -106,14 +110,14 @@ def _open(content: bytes):
     if not isinstance(content, (bytes, bytearray)) or not content:
         raise ImageTextRecognitionError()
     try:
-        with Image.open(io.BytesIO(content)) as opened:
-            width, height = opened.size
-            if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
-                raise ImageTextRecognitionError()
-            opened.seek(0)
-            image = ImageOps.exif_transpose(opened)
-            image.load()
-            return image
+        # A BytesIO holds no file handle, so the image is kept open and turned in place (no second raster).
+        image = Image.open(io.BytesIO(content))
+        width, height = image.size
+        if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+            raise ImageTextRecognitionError()
+        image.load()
+        ImageOps.exif_transpose(image, in_place=True)
+        return image
     except ImageTextRecognitionError:
         raise
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:

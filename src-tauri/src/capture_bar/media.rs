@@ -236,8 +236,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } el
 /// Copy text: the OCR helper may take up to 30 s on a large image, so its request has a
 /// longer deadline than the job API's.
 const TEXT_REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 45_000 });
-/// The image-texts route's own input limit (64 MiB).
-pub const MAX_TEXT_IMAGE_BYTES: u64 = if cfg!(test) { 1024 } else { 64 * 1024 * 1024 };
+/// The image-texts route's own input limit: 64 MiB, the same as an artifact.
+pub const MAX_TEXT_IMAGE_BYTES: u64 = MAX_ARTIFACT_BYTES;
 /// The text and line boxes of a large page stay well under this.
 const MAX_TEXT_JSON_BYTES: u64 = 8 * 1024 * 1024;
 /// The `code` the image-texts route answers 503 with when no text reader is available.
@@ -283,8 +283,13 @@ pub fn text_upload_type(path: &Path) -> Option<&'static str> {
 /// A multipart filename that needs no quoting: the stem keeps letters, digits, spaces, `.`,
 /// `-` and `_` (at most 64), and the extension is the file's own, lower-cased.
 pub fn upload_file_name(path: &Path) -> Option<String> {
-    text_upload_type(path)?;
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !TEXT_UPLOAD_TYPES
+        .iter()
+        .any(|(known, _)| *known == extension)
+    {
+        return None;
+    }
     let stem: String = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -298,16 +303,21 @@ pub fn upload_file_name(path: &Path) -> Option<String> {
     Some(format!("{stem}.{extension}"))
 }
 
+fn multipart_head(boundary: &str, filename: &str, content_type: &str) -> String {
+    format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+    )
+}
+
+fn multipart_tail(boundary: &str) -> String {
+    format!("\r\n--{boundary}--\r\n")
+}
+
 /// One `file` part of a multipart/form-data body, closed by the final boundary.
 pub fn multipart_body(boundary: &str, filename: &str, content_type: &str, bytes: &[u8]) -> Vec<u8> {
-    let head = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
-    );
-    let tail = format!("\r\n--{boundary}--\r\n");
-    let mut body = Vec::with_capacity(head.len() + bytes.len() + tail.len());
-    body.extend_from_slice(head.as_bytes());
+    let mut body = multipart_head(boundary, filename, content_type).into_bytes();
     body.extend_from_slice(bytes);
-    body.extend_from_slice(tail.as_bytes());
+    body.extend_from_slice(multipart_tail(boundary).as_bytes());
     body
 }
 
@@ -316,10 +326,12 @@ pub fn multipart_body(boundary: &str, filename: &str, content_type: &str, bytes:
 fn image_text_from(value: &Value) -> Result<ImageText, TextError> {
     let text = value["text"].as_str().ok_or(TextError::Failed)?;
     let lines = value["lines"].as_array().ok_or(TextError::Failed)?.len();
-    Ok(ImageText {
-        text: text.replace('\0', ""),
-        lines,
-    })
+    let text = if text.contains('\0') {
+        text.replace('\0', "")
+    } else {
+        text.to_string()
+    };
+    Ok(ImageText { text, lines })
 }
 
 fn agent() -> &'static ureq::Agent {
@@ -370,19 +382,21 @@ impl Sidecar {
     pub fn read_text(&self, path: &Path) -> Result<ImageText, TextError> {
         let content_type = text_upload_type(path).ok_or(TextError::Failed)?;
         let filename = upload_file_name(path).ok_or(TextError::Failed)?;
-        let mut bytes = Vec::new();
+        // The file is read straight into the request body, so the image is held once.
+        let boundary = format!("officekit-{}", Uuid::new_v4().simple());
+        let mut body = multipart_head(&boundary, &filename, content_type).into_bytes();
+        let head_len = body.len();
         use std::io::Read;
         std::fs::File::open(path)
             .map_err(|_| TextError::Failed)?
             .take(MAX_TEXT_IMAGE_BYTES + 1)
-            .read_to_end(&mut bytes)
+            .read_to_end(&mut body)
             .map_err(|_| TextError::Failed)?;
-        if bytes.is_empty() || bytes.len() as u64 > MAX_TEXT_IMAGE_BYTES {
+        let file_len = (body.len() - head_len) as u64;
+        if file_len == 0 || file_len > MAX_TEXT_IMAGE_BYTES {
             return Err(TextError::Failed);
         }
-        let boundary = format!("officekit-{}", Uuid::new_v4().simple());
-        let body = multipart_body(&boundary, &filename, content_type, &bytes);
-        drop(bytes);
+        body.extend_from_slice(multipart_tail(&boundary).as_bytes());
         let response = agent()
             .post(self.url("/api/image-texts"))
             .config()

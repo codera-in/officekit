@@ -10,7 +10,6 @@
   const root = typeof globalThis !== 'undefined' ? globalThis : window;
   const byId = id => document.getElementById(id);
   const editorState = () => (typeof officekitScreenshot === 'undefined' ? null : officekitScreenshot);
-  const HINT_MS = 3_600_000;
   // A press that travels at most this many screen pixels is a click, not a box.
   const CLICK_TRAVEL = 4;
   const HINTS = {
@@ -21,8 +20,18 @@
   const state = { active: false, busy: false, token: 0, result: null, chosen: new Set(), source: null, drag: null };
 
   const client = () => root.officekitImageText;
-  function say(message, ms = HINT_MS) { root.officekitShowScreenshotHint?.(message, ms); }
-  function quiet() { root.officekitShowScreenshotHint?.(null); }
+  // Clears any passing message, so the dock shows modeHint() (the editor asks for it while the tool is on).
+  function refreshDock() { root.officekitShowScreenshotHint?.(null); }
+  // What the dock says while Copy text is on; null when it is off.
+  function modeHint() {
+    if (!state.active) return null;
+    if (!state.result) return 'Reading text…';
+    const total = state.result.lines.length, count = state.chosen.size;
+    if (!total) return 'No text found in this image.';
+    return count ? `${count} of ${client().lineCount(total)} chosen` : `All ${client().lineCount(total)}`;
+  }
+  root.officekitScreenshotModeHint = modeHint;
+  let paintFrame = 0;
 
   // ---- geometry ----
   // Image pixels of the read image for a point on screen; null outside the image.
@@ -68,11 +77,17 @@
     canvas.style.width = `${box.width}px`;
     canvas.style.height = `${box.height}px`;
   }
+  // At most one paint a frame: a drag moves the pointer far more often than the screen refreshes.
   function drawOverlay() {
+    if (typeof root.requestAnimationFrame !== 'function') { paintOverlay(); return; }
+    if (!paintFrame) paintFrame = root.requestAnimationFrame(() => { paintFrame = 0; paintOverlay(); });
+  }
+  function paintOverlay() {
     const canvas = overlay();
     if (!canvas || !state.result) return;
-    canvas.width = state.result.width;
-    canvas.height = state.result.height;
+    // Resizing a canvas reallocates it, so only when the image read is a different size.
+    if (canvas.width !== state.result.width) canvas.width = state.result.width;
+    if (canvas.height !== state.result.height) canvas.height = state.result.height;
     const context = canvas.getContext('2d');
     context.clearRect(0, 0, canvas.width, canvas.height);
     const unit = Math.max(1, Math.round(Math.max(canvas.width, canvas.height) / 800));
@@ -121,15 +136,14 @@
     const count = state.chosen.size, total = state.result?.lines.length || 0;
     const button = byId('screenshot-copy-text-button');
     if (button) {
-      button.textContent = count ? `Copy ${count} ${count === 1 ? 'line' : 'lines'}` : 'Copy text';
+      button.textContent = count ? `Copy ${client().lineCount(count)}` : 'Copy text';
       button.disabled = !total || state.busy;
     }
     const summary = byId('screenshot-text-summary');
     if (summary) { summary.textContent = state.result ? client().summary(state.result) : 'Reading text…'; summary.hidden = !total && !state.busy && !state.result; }
     const hint = byId('screenshot-text-hint');
     if (hint) hint.textContent = !total ? '' : count ? HINTS.some : HINTS.none;
-    const dock = byId('screenshot-dock-hint');
-    if (dock && state.active && total) dock.textContent = count ? `${count} of ${total} lines chosen` : `All ${total} ${total === 1 ? 'line' : 'lines'}`;
+    refreshDock();
     drawOverlay();
   }
 
@@ -147,13 +161,11 @@
     state.source = { original: editor.original, operations: editor.operations };
     chrome(true);
     syncChoice();
-    say('Reading text…');
     try {
       const blob = await root.officekitScreenshotCurrentImage();
       const result = await client().readImageText(blob);
       if (token !== state.token || !state.active) return;
       state.result = result;
-      say(result.lines.length ? `${client().summary(result)} · Copy text copies it` : 'No text found in this image.', result.lines.length ? 8000 : HINT_MS);
     } catch (error) {
       if (token !== state.token) return;
       const message = error?.message || client().FAILED;
@@ -174,7 +186,7 @@
     state.drag = null;
     hideOverlay();
     chrome(false);
-    quiet();
+    refreshDock();
   }
 
   // The image changed under the tool (an undo, a new image): what was read no longer matches it.
@@ -191,7 +203,7 @@
     try {
       if (typeof root.officekitCopyResultText !== 'function') throw new Error('Clipboard access failed.');
       await root.officekitCopyResultText(text);
-      root.officekitScreenshotStatus?.(`Copied ${count} ${count === 1 ? 'line' : 'lines'} of text`, 4000);
+      root.officekitScreenshotStatus?.(`Copied ${client().lineCount(count)} of text`, 4000);
     } catch (error) {
       root.officekitScreenshotStatus?.(error?.message || 'Clipboard access failed.', 6000);
     }

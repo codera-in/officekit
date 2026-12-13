@@ -150,11 +150,15 @@ def test_rapidocr_reports_unavailable_without_its_models_and_groups_its_words(mo
     with pytest.raises(ImageTextRecognitionUnavailable):
         engine_image_text._rapidocr(image)
     monkeypatch.setattr(engine_image_text.engine_rapidocr, "is_available", lambda: True)
+    # RapidOCR's own shape: a word's vertical centre (`center_y`), not its top edge.
     monkeypatch.setattr(engine_image_text.engine_rapidocr, "recognize_observations", lambda image: [
-        {"text": "b", "x": 30, "y": 5, "width": 10, "height": 10}, {"text": "a", "x": 5, "y": 5, "width": 10, "height": 10},
+        {"text": "b", "x": 30.0, "center_y": 10.0, "width": 10.0, "height": 10.0},
+        {"text": "a", "x": 5.0, "center_y": 10.0, "width": 10.0, "height": 10.0},
+        {"text": "c", "x": 5.0, "center_y": 35.0, "width": 10.0, "height": 10.0},
     ])
     result = engine_image_text._rapidocr(image)
-    assert ([item["text"] for item in result["lines"]], result["engine"], result["language"]) == (["a b"], "rapidocr", None)
+    assert ([item["text"] for item in result["lines"]], result["engine"], result["language"]) == (["a b", "c"], "rapidocr", None)
+    assert (result["lines"][0]["y"], result["lines"][0]["height"], result["lines"][1]["y"]) == (5.0, 10.0, 30.0)
 
 
 def test_tesseract_reports_a_missing_binary_as_unavailable_and_groups_its_words(monkeypatch):

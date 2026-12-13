@@ -32,6 +32,7 @@ from officekit.engines.engine_image_compose import (
     PLATFORMS,
 )
 from officekit.engines.engine_image_text import MAX_LINE_LENGTH, MAX_LINES, MAX_TEXT_BYTES, read_image_text
+from officekit.engines.engine_macos_ocr import LANGUAGE_CODE
 from officekit.engines.engine_image_tools import (
     MAX_BATCH_FILES,
     MAX_DATA_URI_BINARY_BYTES,
@@ -336,7 +337,7 @@ class ImageText(BaseModel):
     lines: list[ImageTextLine] = Field(max_length=MAX_LINES)
     width: int = Field(ge=1)
     height: int = Field(ge=1)
-    language: Optional[str] = Field(None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$")
+    language: Optional[str] = Field(None, pattern=LANGUAGE_CODE.pattern)
     engine: Literal["vision", "rapidocr", "tesseract"]
 
 

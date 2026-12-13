@@ -887,6 +887,9 @@
   // The dock's one text slot: the state hint from the mock, or a transient result for a few seconds.
   let transient = null, transientTimer = null;
   function dockStateHint() {
+    // A modal tool (Copy text) names its own state while it is on; null means it has nothing to say.
+    const modeHint = globalThis.officekitScreenshotModeHint?.();
+    if (modeHint) return modeHint;
     if (officekitScreenshot.crop) return 'Cropping · marks outside the crop are kept until you save';
     if (selectedRef && selected >= 0) return '1 mark selected · arrows nudge 1 px, Shift+arrows 10 px';
     // Idle: the tool's name and what it does, as the mock's dock status reads ("Select · click a mark to edit it").

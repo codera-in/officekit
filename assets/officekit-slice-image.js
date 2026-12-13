@@ -425,7 +425,8 @@ window.OfficeKitExtensions.register({
     section: null, slug: null, files: {}, urls: {}, objectUrls: new Set(), previewUrl: null, preview: null,
     comparison: null, compareMode: 'side', overlayOpacity: 50, threshold: 8, alignment: 'none',
     sheetMode: 'image', orderedPreviewUrl: null, palette: null, metadata: null, includeLocation: false, dataUri: null, statusRevision: 0,
-    imageText: { token: 0, result: null },
+    // The last read and the file it came from, so coming back to the view does not read the same file again.
+    imageText: { token: 0, result: null, file: null },
   };
 
   function apiUrl(path) {
@@ -952,22 +953,30 @@ window.OfficeKitExtensions.register({
 
   async function readImageTextInto(root) {
     const token = ++state.imageText.token;
+    const file = state.files.file;
+    if (state.imageText.file === file && state.imageText.result) { showImageText(root, state.imageText.result); return; }
     state.imageText.result = null;
-    const output = root.querySelector('[data-role="image-text-output"]');
-    const buttons = [...root.querySelectorAll('[data-action="copy-text"], [data-action="save-text"]')];
+    state.imageText.file = null;
     try {
-      const result = await window.officekitImageText.readImageText(state.files.file);
+      const result = await window.officekitImageText.readImageText(file);
       if (token !== state.imageText.token) return;
       state.imageText.result = result;
-      if (output) { output.value = result.text; output.readOnly = false; }
-      buttons.forEach(button => { button.disabled = !result.lines.length; });
-      const summary = window.officekitImageText.summary(result);
-      setStatus(result.lines.length ? `${summary} · read on this Mac with ${READERS[result.engine]}` : 'No text found in this image.');
+      state.imageText.file = file;
+      showImageText(root, result);
     } catch (error) {
       if (token !== state.imageText.token) return;
+      const output = root.querySelector('[data-role="image-text-output"]');
       if (output) output.value = '';
       setStatus(error.message || window.officekitImageText.FAILED, { error: true });
     }
+  }
+
+  function showImageText(root, result) {
+    const output = root.querySelector('[data-role="image-text-output"]');
+    if (output) { output.value = result.text; output.readOnly = false; }
+    root.querySelectorAll('[data-action="copy-text"], [data-action="save-text"]').forEach(button => { button.disabled = !result.lines.length; });
+    const summary = window.officekitImageText.summary(result);
+    setStatus(result.lines.length ? `${summary} · read on this Mac with ${READERS[result.engine]}` : 'No text found in this image.');
   }
 
   function imageFromTransfer(transfer) {

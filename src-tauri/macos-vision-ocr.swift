@@ -15,9 +15,10 @@ private let unavailableExit: Int32 = 69
 let maxPiiEntities = 2_000
 let maxPiiFaces = 200
 let maxPiiCodes = 200
-let maxPiiOutputBytes = 4 * 1024 * 1024
-/// `--text` output cap: about 1 MiB of text plus its boxes.
-let maxTextOutputBytes = 4 * 1024 * 1024
+/// Every JSON mode's output cap (`--pii`, and `--text`: about 1 MiB of text plus its boxes).
+let maxHelperOutputBytes = 4 * 1024 * 1024
+let maxPiiOutputBytes = maxHelperOutputBytes
+let maxTextOutputBytes = maxHelperOutputBytes
 private let maxLineBytes = 4096
 
 private func fail(_ code: Int32) -> Never {
@@ -239,11 +240,14 @@ func piiCountsWithinCaps(entities: Int, faces: Int, codes: Int) -> Bool {
     entities <= maxPiiEntities && faces <= maxPiiFaces && codes <= maxPiiCodes
 }
 
-func encodePiiOutput(_ object: [String: Any]) -> Data? {
+/// Sorted-key JSON within the helper's output cap, or nil.
+func encodeHelperOutput(_ object: [String: Any]) -> Data? {
     guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-          data.count <= maxPiiOutputBytes else { return nil }
+          data.count <= maxHelperOutputBytes else { return nil }
     return data
 }
+
+func encodePiiOutput(_ object: [String: Any]) -> Data? { encodeHelperOutput(object) }
 
 // MARK: - PII mode, Vision run
 
@@ -312,21 +316,20 @@ func lineRect(_ words: [CGRect]) -> CGRect? {
     return rect
 }
 
+private let languageSampleCharacters = 20_000
+
 /// The dominant language of the recognised text as a BCP 47 code, or nil when too little text to tell.
 func dominantLanguageCode(_ lines: [String]) -> String? {
-    let text = lines.joined(separator: "\n")
-    guard text.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count >= 3 else { return nil }
+    // The first lines decide the dominant language as well as all of them would.
+    let text = String(lines.joined(separator: "\n").prefix(languageSampleCharacters))
+    guard text.unicodeScalars.lazy.filter({ CharacterSet.letters.contains($0) }).prefix(3).count == 3 else { return nil }
     let recognizer = NLLanguageRecognizer()
     recognizer.processString(text)
     guard let language = recognizer.dominantLanguage, language != .undetermined else { return nil }
     return language.rawValue
 }
 
-func encodeTextOutput(_ object: [String: Any]) -> Data? {
-    guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-          data.count <= maxTextOutputBytes else { return nil }
-    return data
-}
+func encodeTextOutput(_ object: [String: Any]) -> Data? { encodeHelperOutput(object) }
 
 private func textOutput(from image: CGImage) -> Data {
     let request = VNRecognizeTextRequest()
@@ -340,17 +343,15 @@ private func textOutput(from image: CGImage) -> Data {
 
     let width = image.width, height = image.height
     var lines: [[String: Any]] = []
-    var texts: [String] = []
     for (candidate, words) in recognizedLines(request) {
         let rects = words.compactMap { pixelRect(normalized: $0.normalized, imageWidth: width, imageHeight: height) }
         guard let rect = lineRect(rects) else { continue }
         var row = boxJSON(rect)
         row["text"] = candidate.string
         lines.append(row)
-        texts.append(candidate.string)
     }
     var object: [String: Any] = ["width": width, "height": height, "lines": lines]
-    object["language"] = dominantLanguageCode(texts) ?? NSNull()
+    object["language"] = dominantLanguageCode(lines.compactMap { $0["text"] as? String }) ?? NSNull()
     guard let output = encodeTextOutput(object) else { fail(invalidInputExit) }
     return output
 }
