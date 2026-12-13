@@ -262,11 +262,27 @@ struct MacOSVisionOcrPiiTests {
         process.standardOutput = stdout
         process.standardError = stderr
         do { try process.run() } catch { fatalError("Could not start the helper") }
-        stdin.fileHandleForWriting.write(input)
-        try? stdin.fileHandleForWriting.close()
-        let out = stdout.fileHandleForReading.readDataToEndOfFile()
-        let err = stderr.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        // Both pipes are drained at once: reading stdout to the end first deadlocked on CI, where Vision writes
+        // enough warnings to fill the stderr pipe while the helper still holds stdout open (three 60-minute
+        // timeouts, 2026-12-13). A helper that runs past the deadline is stopped and reported, never waited on.
+        var out = Data(), err = Data()
+        let drained = DispatchGroup()
+        drained.enter()
+        DispatchQueue.global().async { out = stdout.fileHandleForReading.readDataToEndOfFile(); drained.leave() }
+        drained.enter()
+        DispatchQueue.global().async { err = stderr.fileHandleForReading.readDataToEndOfFile(); drained.leave() }
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        DispatchQueue.global().async {
+            stdin.fileHandleForWriting.write(input)
+            try? stdin.fileHandleForWriting.close()
+        }
+        if exited.wait(timeout: .now() + helperDeadlineSeconds) == .timedOut {
+            print("HELPER DEADLINE: \(arguments.joined(separator: " ")) ran past \(Int(helperDeadlineSeconds)) s and was stopped")
+            process.terminate()
+            _ = exited.wait(timeout: .now() + 5)
+        }
+        _ = drained.wait(timeout: .now() + 5)
         return (process.terminationStatus, out, err)
     }
 
@@ -277,6 +293,8 @@ struct MacOSVisionOcrPiiTests {
     }
 
     /// True on CI (`CI` or `GITHUB_ACTIONS` set), where the runner image's OS assets vary.
+    // Longest one helper run may take in these tests; a slow CI Mac reads the fixture in well under this.
+    static let helperDeadlineSeconds: Double = 120
     static let onCI: Bool = ["CI", "GITHUB_ACTIONS"].contains { name in
         let value = (ProcessInfo.processInfo.environment[name] ?? "").lowercased()
         return !value.isEmpty && value != "false" && value != "0"
