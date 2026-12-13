@@ -60,6 +60,9 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Run Node and Python test suites
+        # It takes about 10 minutes. A step that times out fails with its log kept; a job that hits its own
+        # 60-minute limit is cancelled and its log is lost, which hid a hang here on 2026-12-13.
+        timeout-minutes: 25
         run: npm test
 
       - name: Install the browser the UI tests use
