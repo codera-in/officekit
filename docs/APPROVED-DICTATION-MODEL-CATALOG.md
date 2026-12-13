@@ -1,5 +1,6 @@
 # Approved dictation model catalog and shell contrast
 
+**Version:** 1.0.2 · 2026-12-13
 **Date:** 2026-10-13
 **Approval:** The user reviewed the model catalog mock with per-model speed and accuracy fields, spoken-language and transcript-output controls, high-contrast banner dismissal and sidebar navigation, and a footer version label, then said **"ok build it"**.
 
