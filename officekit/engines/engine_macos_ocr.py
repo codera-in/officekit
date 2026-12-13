@@ -420,6 +420,8 @@ def recognize_pii(
 TEXT_OUTPUT_KEYS = frozenset({"width", "height", "lines", "language"})
 MAX_TEXT_OUTPUT_BYTES = 4 * 1024 * 1024
 TEXT_TIMEOUT_SECONDS = 30
+# Pillow modes a PNG holds as they are; any other is converted before the helper sees it.
+PNG_MODES = frozenset({"1", "L", "LA", "P", "RGB", "RGBA", "I", "I;16"})
 LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$")
 
 
@@ -461,7 +463,15 @@ def recognize_text(
     helper = _resolve_helper(helper_path, helper_lookup)
     if not _is_valid_timeout(timeout_seconds, TEXT_TIMEOUT_SECONDS):
         raise VisionOcrError()
-    stdout = _run_helper([str(helper), "--text"], image_to_png_bytes(image), timeout_seconds, runner)
+    # The helper takes PNG: modes PNG cannot hold (CMYK print scans, float TIFFs) go as RGB.
+    if image.mode not in PNG_MODES:
+        image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+    try:
+        png = image_to_png_bytes(image, max_image_bytes=MAX_IMAGE_BYTES)
+    except VisionOcrError as error:
+        # Too large or unencodable for the helper: the next reader takes the decoded image.
+        raise VisionOcrUnavailable() from error
+    stdout = _run_helper([str(helper), "--text"], png, timeout_seconds, runner)
     width, height = image.size
     return parse_text_output(stdout, width, height)
 

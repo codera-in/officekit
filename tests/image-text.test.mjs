@@ -134,7 +134,9 @@ function element(id, extra = {}) {
 function loadTool({ bitmap = true, read = async () => result(), copy = async () => {} } = {}) {
   const calls = { reads: 0, copies: [], status: [], hints: [], removeBgOff: 0, crops: 0, strokes: [], fills: [] };
   const nodes = new Map();
-  const editor = { bitmap: bitmap ? {} : null, original: 'o1', operations: [] };
+  // lastExport is the last saved file (a framed Save includes the frame); the read must never use it (P-004).
+  const editor = { bitmap: bitmap ? {} : null, original: 'o1', operations: [], lastExport: { saved: true } };
+  const current = { size: 10, current: true };
   // The overlay canvas exists only once the tool has appended it to the stage.
   const node = id => {
     if (id === 'screenshot-text-overlay') return nodes.get(id) || null;
@@ -150,6 +152,11 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
   node('screenshot-strip-frame').hidden = true;
   node('screenshot-text-actions').hidden = true;
   node('screenshot-export-button').classes.add('btn-primary');
+  // The rail: Select is the pressed drawing tool until Copy text sets it aside.
+  const select = node('screenshot-tool-select');
+  select.classList.add = name => select.classes.add(name);
+  select.setAttribute('aria-pressed', 'true');
+  node('screenshot-toolbar').querySelectorAll = () => [select, node('screenshot-tool-copy-text')];
   const listeners = new Map();
   const context = {
     console, Math, Set, Map, Number, Error, Promise,
@@ -168,16 +175,17 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
     MutationObserver: class { observe() {} },
     getSelection: () => ({ toString: () => '' }),
     officekitImageText: {
-      readImageText: async blob => { calls.reads += 1; return read(blob); },
+      readImageText: async blob => { calls.reads += 1; calls.blobs = [...(calls.blobs || []), blob]; return read(blob); },
       summary: value => `${value.lines.length} lines`,
       lineCount: count => `${count} ${count === 1 ? 'line' : 'lines'}`,
       chosenText: (value, chosen) => (chosen.size ? [...chosen].sort().map(index => value.lines[index].text) : value.lines.map(item => item.text)).join('\n'),
       FAILED: 'The text could not be read. Try a clearer image.',
     },
-    officekitScreenshotCurrentImage: async () => ({ size: 10 }),
+    officekitScreenshotCurrentImage: async () => current,
     officekitCopyResultText: async text => { calls.copies.push(text); return copy(text); },
-    officekitScreenshotStatus: text => calls.status.push(text),
-    officekitShowScreenshotHint: text => calls.hints.push(text),
+    officekitScreenshotStatus: text => { calls.status.push(text); calls.dock = text; },
+    // A null hint re-renders the dock from the editor's state, which drops a passing status message.
+    officekitShowScreenshotHint: text => { calls.hints.push(text); if (text === null) calls.dock = 'state'; },
     officekitCancelScreenshotCrop: () => { calls.crops += 1; },
     officekitScreenshotRemoveBackground: { state: { active: true }, deactivate() { calls.removeBgOff += 1; this.state.active = false; } },
   };
@@ -190,7 +198,7 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
   const pointer = (type, clientX, clientY, extra = {}) => node('screenshot-canvas-stage').handlers.get(type)({
     button: 0, clientX, clientY, pointerId: 1, shiftKey: false, target: {}, preventDefault() {}, stopPropagation() {}, ...extra,
   });
-  return { context, tool: context.officekitScreenshotCopyText, calls, node, editor, key, pointer, listeners };
+  return { context, tool: context.officekitScreenshotCopyText, calls, node, editor, key, pointer, listeners, current };
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -215,6 +223,34 @@ test('choosing Copy text reads the edited image and shows the strip, the lines a
   assert.equal(context.officekitScreenshotModeHint(), 'All 2 lines');
   assert.equal(calls.hints.at(-1), null, 'any passing message is cleared so the dock shows it');
   assert.equal(calls.strokes.length, 2, 'each line is outlined');
+});
+
+test('Copy text reads the image as edited now, never the last saved file (P-004)', async () => {
+  const { tool, calls, current, editor } = loadTool();
+  await tool.activate();
+  assert.equal(calls.blobs.length, 1);
+  assert.equal(calls.blobs[0], current, 'the current edited image is read');
+  assert.notEqual(calls.blobs[0], editor.lastExport);
+});
+
+test('while Copy text is on, the strip names it and only it is pressed in the rail', async () => {
+  const { context, tool, node } = loadTool();
+  assert.equal(context.officekitScreenshotModeName(), null);
+  await tool.activate();
+  assert.equal(context.officekitScreenshotModeName(), 'Copy text');
+  assert.equal(node('screenshot-tool-description').textContent, 'Copy text');
+  assert.equal(node('screenshot-tool-hint').textContent, '', "the drawing tool's hint is cleared");
+  assert.equal(node('screenshot-tool-select').getAttribute('aria-pressed'), 'false');
+  assert.equal(node('screenshot-tool-copy-text').getAttribute('aria-pressed'), 'true');
+  tool.deactivate();
+  assert.equal(context.officekitScreenshotModeName(), null);
+  assert.equal(node('screenshot-tool-select').getAttribute('aria-pressed'), 'true', 'the set-aside tool is pressed again');
+  assert.equal(node('screenshot-tool-copy-text').getAttribute('aria-pressed'), 'false');
+});
+
+test('the editor strip asks the modal tool for its name before the drawing tool', () => {
+  const editorSource = fs.readFileSync(new URL('../assets/officekit-screenshot.js', import.meta.url), 'utf8');
+  assert.match(editorSource, /const modeName = globalThis\.officekitScreenshotModeName\?\.\(\);\n\s+if \(name\) name\.textContent = modeName \|\| TOOL_NAMES\[type\] \|\| 'Select';\n\s+if \(hint\) hint\.textContent = modeName \? '' :/);
 });
 
 test('Copy text with nothing chosen copies all of it; a chosen line copies only that line', async () => {
@@ -328,6 +364,7 @@ test('an unavailable reader or a failed read shows the message and leaves the to
     await tool.activate();
     assert.equal(tool.state.active, false);
     assert.equal(calls.status.at(-1), message || 'The text could not be read. Try a clearer image.');
+    assert.notEqual(calls.dock, 'state', 'the failure stays on the dock after the tool leaves');
   }
 });
 
@@ -407,10 +444,28 @@ test('the scripts load in order and ship with the UI', () => {
   assert.ok(at('officekit-image-text.js') < at('officekit-slice-image.js'));
   assert.ok(at('officekit-screenshot-text.js') > at('officekit-screenshot-autocrop.js'));
   const build = fs.readFileSync('scripts/build-ui-assets.mjs', 'utf8');
-  assert.match(build, /'officekit-image-text\.js', 'officekit-screenshot-text\.js'/);
   for (const name of ['officekit-image-text.js', 'officekit-screenshot-text.js']) {
-    if (fs.existsSync(`dist-ui/assets/${name}`)) assert.equal(fs.readFileSync(`dist-ui/assets/${name}`, 'utf8'), fs.readFileSync(`assets/${name}`, 'utf8'), `${name} is current in dist-ui`);
+    assert.ok(build.includes(`copyFile(path.join(resolvedRoot, 'assets', '${name}'), path.join(stage, '${name}'))`), `the build copies ${name}`);
+    assert.ok(fs.existsSync(`dist-ui/assets/${name}`), `${name} is in dist-ui`);
+    assert.equal(fs.readFileSync(`dist-ui/assets/${name}`, 'utf8'), fs.readFileSync(`assets/${name}`, 'utf8'), `${name} is current in dist-ui`);
   }
+});
+
+// ARCH-3: the client checks replies against the same limits the route enforces.
+test('the client limits match the Python engine and route', () => {
+  const client = fs.readFileSync('assets/officekit-image-text.js', 'utf8');
+  const ocr = fs.readFileSync('officekit/engines/engine_macos_ocr.py', 'utf8');
+  const value = (source, pattern) => {
+    const match = source.match(pattern);
+    assert.ok(match, `found ${pattern}`);
+    return Function(`return (${match[1].replace(/_/g, '')});`)();
+  };
+  assert.equal(value(client, /MAX_LINES = ([\d_]+);/), value(ocr, /^MAX_OCR_OBSERVATIONS = ([\d_]+)/m));
+  assert.equal(value(client, /MAX_LINE_LENGTH = ([\d_]+);/), value(ocr, /^MAX_OCR_LINE_LENGTH = ([\d_]+)/m));
+  assert.equal(value(client, /MAX_TEXT_BYTES = ([\d_ *]+);/), value(ocr, /^MAX_OCR_TEXT_BYTES = ([\d_ *]+)/m));
+  const route = fs.readFileSync('officekit/routes/image.py', 'utf8');
+  assert.match(route, /64 MiB input limit/);
+  assert.equal(value(client, /MAX_IMAGE_BYTES = ([\d_ *]+);/), 64 * 1024 * 1024);
 });
 
 test('choosing any other tool or Remove background ends Copy text', () => {

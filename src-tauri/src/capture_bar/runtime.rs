@@ -469,9 +469,7 @@ impl CaptureBarRuntime {
 
     /// Puts a finished job's card info in place, unless the card closed meanwhile.
     fn store(&self, id: Uuid, next: CardInfo) {
-        if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
-            store_job_info(entry, next);
-        }
+        store_card_info(&mut lock(&self.inner).info, id, next);
     }
 
     fn finish(self: &Arc<Self>, id: Uuid, result: Result<Option<u64>, CaptureError>) {
@@ -508,10 +506,7 @@ impl CaptureBarRuntime {
         if lock(&self.inner).stack.get(id).is_none() {
             return;
         }
-        let cleared = lock(&self.inner)
-            .info
-            .get_mut(&id)
-            .is_some_and(|entry| clear_text_note(entry, action));
+        let cleared = clear_card_note(&mut lock(&self.inner).info, id, action);
         if cleared {
             self.render(id);
         }
@@ -544,19 +539,16 @@ impl CaptureBarRuntime {
                 crate::show_main_window(&self.app);
                 let _ = self.app.emit("capture-bar-settings", ());
             }
-            "copy-text" => {
+            COPY_TEXT_ACTION => {
                 // Not a card job: the card's state, file and sizes stay as they are.
-                let source = {
-                    let mut inner = lock(&self.inner);
-                    let Some(entry) = inner.info.get_mut(&id) else {
-                        return;
-                    };
-                    if !begin_text_read(entry) {
-                        return;
-                    }
-                    text_source(entry)
-                };
+                let start = start_copy_text(&mut lock(&self.inner).info, id);
+                if start == TextStart::Ignored {
+                    return;
+                }
                 self.render(id);
+                let TextStart::Read(source) = start else {
+                    return;
+                };
                 let runtime = self.clone();
                 std::thread::spawn(move || {
                     // `expected` is the count just read, so the copy replaces whatever is on
@@ -789,6 +781,50 @@ const TEXT_UNAVAILABLE: &str = "Text reading isn't available";
 const TEXT_FAILED: &str = "Couldn't read the text";
 /// The text was read but the clipboard refused it: say so, not that the reading failed.
 const TEXT_NOT_COPIED: &str = "Couldn't copy the text";
+/// A mask is still being applied: the current file still shows what it will hide.
+const TEXT_WAIT_FOR_MASK: &str = "Wait for masking to finish";
+
+/// The action File › Copy text and ⌘T send (`captureBarFileMenu` in macos-capture-bar-logic.swift).
+const COPY_TEXT_ACTION: &str = "copy-text";
+
+/// How a Copy text press starts on a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TextStart {
+    /// No such card, or a read is already running: nothing changes.
+    Ignored,
+    /// The card only says why it cannot read yet (a mask is being applied).
+    Noted,
+    /// A read starts on this file (None: no file the reader can take).
+    Read(Option<PathBuf>),
+}
+
+/// Copy text pressed on card `id`: what to do, with the card's note already set.
+fn start_copy_text(info: &mut HashMap<Uuid, CardInfo>, id: Uuid) -> TextStart {
+    let Some(entry) = info.get_mut(&id) else {
+        return TextStart::Ignored;
+    };
+    if masking_in_progress(entry) {
+        entry.text_note = Some(TEXT_WAIT_FOR_MASK.to_string());
+        return TextStart::Noted;
+    }
+    if !begin_text_read(entry) {
+        return TextStart::Ignored;
+    }
+    TextStart::Read(text_source(entry))
+}
+
+/// A finished job's info for card `id`, keeping Copy text's fields (see `store_job_info`).
+fn store_card_info(info: &mut HashMap<Uuid, CardInfo>, id: Uuid, next: CardInfo) {
+    if let Some(entry) = info.get_mut(&id) {
+        store_job_info(entry, next);
+    }
+}
+
+/// Any action but a passive one clears card `id`'s Copy text note; true when it changed.
+fn clear_card_note(info: &mut HashMap<Uuid, CardInfo>, id: Uuid, action: &str) -> bool {
+    info.get_mut(&id)
+        .is_some_and(|entry| clear_text_note(entry, action))
+}
 
 /// Starts a Copy text on the card. False while one is already running: the caller does nothing.
 fn begin_text_read(info: &mut CardInfo) -> bool {
@@ -812,7 +848,7 @@ fn end_text_read(info: &mut CardInfo, note: String) {
 fn clear_text_note(info: &mut CardInfo, action: &str) -> bool {
     let passive = matches!(
         action,
-        "hover-enter" | "hover-leave" | "menu-open" | "menu-close" | "copy-text"
+        "hover-enter" | "hover-leave" | "menu-open" | "menu-close" | COPY_TEXT_ACTION
     );
     if passive || info.reading_text || info.text_note.is_none() {
         return false;
@@ -833,7 +869,11 @@ fn store_job_info(entry: &mut CardInfo, mut next: CardInfo) {
 /// convert to a format the text reader does not take (AVIF, HEIC, PDF), an unmasked card reads
 /// its original instead; a masked card never does, since its original holds what the mask hides.
 fn text_source(info: &CardInfo) -> Option<PathBuf> {
-    let fallbacks = if info.privacy || info.pending_privacy == Some(true) {
+    // Until the mask is applied, the current file is still the unmasked capture.
+    if masking_in_progress(info) {
+        return None;
+    }
+    let fallbacks = if info.privacy {
         [None, None]
     } else {
         [info.backup.as_ref(), Some(&info.original_path)]
@@ -843,6 +883,11 @@ fn text_source(info: &CardInfo) -> Option<PathBuf> {
         .flatten()
         .find(|path| media::text_upload_type(path).is_some())
         .cloned()
+}
+
+/// A mask is being applied to this card right now.
+fn masking_in_progress(info: &CardInfo) -> bool {
+    info.pending_privacy == Some(true)
 }
 
 /// "Copied 1 line of text", "Copied 3 lines of text".
@@ -3380,6 +3425,72 @@ mod tests {
         assert_eq!(entry.text_note.as_deref(), Some("Copied 1 line of text"));
     }
 
+    /// QA-2: the card-map steps handle_action and store run for Copy text, in the order they run.
+    #[test]
+    fn copy_text_on_the_card_map_starts_once_survives_a_racing_job_and_clears_on_the_next_action() {
+        let id = Uuid::new_v4();
+        let mut cards = HashMap::from([(id, info("/Desktop/Shot.png", "/Desktop/Shot.png"))]);
+        assert_eq!(
+            start_copy_text(&mut HashMap::new(), id),
+            TextStart::Ignored,
+            "no card"
+        );
+        // A finished convert's info was cloned before the read began.
+        let stale = cards[&id].clone();
+        assert_eq!(
+            start_copy_text(&mut cards, id),
+            TextStart::Read(Some(PathBuf::from("/Desktop/Shot.png")))
+        );
+        assert_eq!(cards[&id].text_note.as_deref(), Some("Reading text…"));
+        assert_eq!(
+            start_copy_text(&mut cards, id),
+            TextStart::Ignored,
+            "a second press while reading"
+        );
+        store_card_info(&mut cards, id, stale);
+        assert!(
+            cards[&id].reading_text,
+            "a job finishing mid-read keeps the read"
+        );
+        assert_eq!(
+            start_copy_text(&mut cards, id),
+            TextStart::Ignored,
+            "so a second read cannot start"
+        );
+        assert!(!clear_card_note(&mut cards, id, "hover-enter"));
+        end_text_read(cards.get_mut(&id).unwrap(), copied_note(3));
+        for passive in [
+            "hover-enter",
+            "hover-leave",
+            "menu-open",
+            "menu-close",
+            COPY_TEXT_ACTION,
+        ] {
+            assert!(
+                !clear_card_note(&mut cards, id, passive),
+                "{passive} keeps the note"
+            );
+        }
+        assert!(clear_card_note(&mut cards, id, "convert:webp"));
+        assert_eq!(cards[&id].text_note, None);
+        // While a mask is applied, the card says to wait and nothing is read.
+        cards.get_mut(&id).unwrap().pending_privacy = Some(true);
+        assert_eq!(start_copy_text(&mut cards, id), TextStart::Noted);
+        assert_eq!(
+            cards[&id].text_note.as_deref(),
+            Some("Wait for masking to finish")
+        );
+        assert!(!cards[&id].reading_text);
+    }
+
+    /// The action name the Swift menu and ⌘T send is the one handle_action matches.
+    #[test]
+    fn the_swift_copy_text_menu_sends_the_action_rust_handles() {
+        let swift = include_str!("../../macos-capture-bar-logic.swift");
+        assert!(swift.contains(&format!("(\"Copy text\", \"{COPY_TEXT_ACTION}\", \"t\")")));
+        assert!(swift.contains(&format!("\"t\": \"{COPY_TEXT_ACTION}\"")));
+    }
+
     #[test]
     fn copy_text_reads_the_current_file_and_never_an_unmasked_original() {
         let plain = info("/Desktop/Shot.png", "/Desktop/Shot.png");
@@ -3406,5 +3517,23 @@ mod tests {
         let mut masking = info("/Desktop/Shot.avif", "/Desktop/Shot.png");
         masking.pending_privacy = Some(true);
         assert_eq!(text_source(&masking), None, "a mask in progress counts");
+        // While the mask is being applied, even a readable current file is still unmasked.
+        let mut masking_png = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        masking_png.pending_privacy = Some(true);
+        assert!(masking_in_progress(&masking_png));
+        assert_eq!(
+            text_source(&masking_png),
+            None,
+            "the unmasked capture is never read"
+        );
+        // Turning the mask off keeps reading the masked file until the job ends.
+        let mut unmasking = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        unmasking.privacy = true;
+        unmasking.pending_privacy = Some(false);
+        assert!(!masking_in_progress(&unmasking));
+        assert_eq!(
+            text_source(&unmasking),
+            Some(PathBuf::from("/Desktop/Shot.png"))
+        );
     }
 }

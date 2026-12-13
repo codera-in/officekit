@@ -490,7 +490,7 @@ async def api_image_palette(
 @router.post("/api/image-texts", response_model=ImageText)
 @_guarded
 async def api_image_text(file: UploadFile = File(...)):
-    """Read the text in an image on this Mac (Apple Vision, else the bundled OCR). No text is an empty result."""
+    """Read the text in an image on this Mac: Apple Vision, else the bundled RapidOCR, else Tesseract. No text is an empty result."""
     _require_extension(_source_name(file), IMAGE_EXTENSIONS)
     content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
     return await run_in_threadpool(read_image_text, content)

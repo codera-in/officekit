@@ -173,12 +173,110 @@ test('Images › Image to text: Choose image, the text appears editable, Copy te
   await expect.poll(() => page.evaluate(() => window.__copied.at(-1))).toBe('Invoice 2041 (edited)');
 });
 
-test('Images › Image to text: no text and an unavailable reader are stated, and Copy stays off', async ({ page }) => {
+test('Images › Image to text: a read that finishes after leaving the view says nothing in the next one', async ({ page }) => {
+  await start(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/image-texts', async route => {
+    await held;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(READ) });
+  });
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  await page.locator('#tab-image-tools input[type=file][data-slot=file]').setInputFiles({ name: 'invoice.png', mimeType: 'image/png', buffer: await png(page) });
+  await expect(page.locator('#tab-image-tools .ok-action-dock__status')).toHaveText('Reading text…');
+  expect(await page.evaluate(() => selectSearchTool('image_data_uri'))).toBe(true);
+  await expect(page.locator('#image-tools-view-title')).not.toHaveText('Image to text');
+  const status = page.locator('#tab-image-tools .ok-action-dock__status');
+  const before = await status.textContent();
+  release();
+  // Let the late reply arrive and be handled before checking that nothing changed.
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').filter(entry => entry.name.includes('/api/image-texts')).length)).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await expect(status).toHaveText(before ?? '');
+  await expect(page.getByText('read on this Mac')).toHaveCount(0);
+});
+
+// The bar's status line can be seen, not only found in the DOM: the point it is drawn at hits it.
+async function expectStatusVisible(page, expected) {
+  const status = page.locator('#tab-image-tools .ok-action-dock__status');
+  await expect(status).toHaveText(expected);
+  const seen = await status.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + 4, box.top + box.height / 2);
+    return box.bottom <= innerHeight && box.top >= 0 && (hit === element || element.contains(hit));
+  });
+  expect(seen, `"${expected}" is drawn inside the window`).toBe(true);
+}
+
+test('Images › Image to text: when no reader is available the bar says so and both buttons stay off', async ({ page }) => {
+  await start(page, { reply: { status: 503, body: { detail: "Text reading isn't available on this Mac.", code: 'TEXT_READING_UNAVAILABLE' } } });
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  await expect(page.locator('#image-tools-view-title')).toHaveText('Image to text');
+  await page.locator('#tab-image-tools input[type=file][data-slot=file]').setInputFiles({ name: 'invoice.png', mimeType: 'image/png', buffer: await png(page) });
+  await expectStatusVisible(page, "Text reading isn't available on this Mac.");
+  await expect(page.locator('[data-action="copy-text"]')).toBeDisabled();
+  await expect(page.locator('[data-action="save-text"]')).toBeDisabled();
+});
+
+test('at the 1100 x 760 minimum window every rail tool, Copy text last, fits above the dock without moving the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await start(page);
+  await openEditorImage(page);
+  const fits = await page.evaluate(() => {
+    const rail = document.getElementById('screenshot-toolbar').getBoundingClientRect();
+    const dock = document.getElementById('screenshot-action-dock').getBoundingClientRect();
+    const tools = [...document.querySelectorAll('#screenshot-toolbar .screenshot-tool')].filter(tool => tool.getClientRects().length);
+    return { last: tools.at(-1).id, outside: tools.filter(tool => { const box = tool.getBoundingClientRect(); return box.bottom > rail.bottom + 1 || box.bottom > dock.top + 1; }).map(tool => tool.id) };
+  });
+  expect(fits.last).toBe('screenshot-tool-copy-text');
+  expect(fits.outside).toEqual([]);
+  const scrollBefore = await page.evaluate(() => [...document.querySelectorAll('*')].reduce((sum, node) => sum + node.scrollTop, 0));
+  await page.locator('#screenshot-tool-copy-text').click();
+  await expect(page.locator('#screenshot-text-summary')).toHaveText('3 lines · English');
+  const scrollAfter = await page.evaluate(() => [...document.querySelectorAll('*')].reduce((sum, node) => sum + node.scrollTop, 0));
+  expect(scrollAfter).toBe(scrollBefore);
+  await expect(page.locator('#screenshot-tool-description')).toHaveText('Copy text');
+  await expect(page.locator('#screenshot-toolbar [aria-pressed="true"]')).toHaveCount(1);
+});
+
+test('Images › Image to text: a pasted image with no name is read, and Download .txt names the file after it', async ({ page }) => {
+  const requests = await start(page);
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  await expect(page.locator('#image-tools-view-title')).toHaveText('Image to text');
+  await page.evaluate(() => {
+    window.__saved = [];
+    window.officekitDownloadResultBlob = async (blob, name) => { window.__saved.push(name); return { state: window.__saved.length > 1 ? 'cancelled' : 'saved' }; };
+  });
+  const bytes = [...await png(page)];
+  await page.evaluate(data => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(data)], '', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  }, bytes);
+  await expectStatusVisible(page, '3 lines · English · read on this Mac with Apple Vision');
+  expect(requests).toHaveLength(1);
+  await page.locator('[data-action="save-text"]').click();
+  await expect.poll(() => page.evaluate(() => window.__saved.at(-1))).toBe('pasted-image-text.txt');
+  await expectStatusVisible(page, 'Text saved.');
+  await page.locator('[data-action="save-text"]').click();
+  await expectStatusVisible(page, 'Save cancelled.');
+});
+
+test('Images › Image to text: an image the reader cannot read is stated in the bar', async ({ page }) => {
+  await start(page, { reply: { status: 422, body: { detail: 'This image could not be read.', code: 'INVALID_IMAGE' } } });
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  await expect(page.locator('#image-tools-view-title')).toHaveText('Image to text');
+  await page.locator('#tab-image-tools input[type=file][data-slot=file]').setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: await png(page) });
+  await expectStatusVisible(page, 'This image could not be read.');
+  await expect(page.locator('[data-action="copy-text"]')).toBeDisabled();
+});
+
+test('Images › Image to text: an image with no text says so in the bar, and Copy stays off', async ({ page }) => {
   await start(page, { reply: { status: 200, body: { ...READ, text: '', lines: [], language: null } } });
   expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
   await expect(page.locator('#image-tools-view-title')).toHaveText('Image to text');
   await page.locator('#tab-image-tools input[type=file][data-slot=file]').setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: await png(page) });
-  await expect(page.locator('#tab-image-tools .ok-action-dock__status')).toHaveText('No text found in this image.');
+  await expectStatusVisible(page, 'No text found in this image.');
   await expect(page.locator('[data-action="copy-text"]')).toBeDisabled();
   await expect(page.locator('[data-action="save-text"]')).toBeDisabled();
 });

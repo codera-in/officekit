@@ -144,6 +144,21 @@ def test_the_default_chain_puts_vision_first_only_where_it_can_run(monkeypatch):
     assert engine_image_text._vision not in engine_image_text.default_recognizers()
 
 
+def test_vision_answers_with_its_engine_and_language_and_passes_on_when_the_helper_cannot_run(monkeypatch):
+    monkeypatch.setattr(engine_macos_ocr, "recognize_text", lambda _image: {
+        "lines": [{"text": "Bonjour", "x": 1, "y": 2, "width": 30, "height": 8}], "language": "fr"})
+    result = read_image_text(png(), [engine_image_text._vision])
+    assert (result["engine"], result["language"], result["text"]) == ("vision", "fr", "Bonjour")
+
+    def helper_cannot_run(_image):
+        raise VisionOcrUnavailable()
+
+    monkeypatch.setattr(engine_macos_ocr, "recognize_text", helper_cannot_run)
+    fallback = {"lines": [{"text": "Hello", "x": 1, "y": 2, "width": 30, "height": 8}], "language": None, "engine": "rapidocr"}
+    result = read_image_text(png(), [engine_image_text._vision, lambda _image: fallback])
+    assert result["engine"] == "rapidocr" and result["text"] == "Hello"
+
+
 def test_rapidocr_reports_unavailable_without_its_models_and_groups_its_words(monkeypatch):
     image = Image.new("RGB", (100, 50))
     monkeypatch.setattr(engine_image_text.engine_rapidocr, "is_available", lambda: False)
@@ -246,6 +261,28 @@ def test_recognize_text_sends_png_bytes_with_the_fixed_flag_and_maps_exit_codes(
                                         runner=lambda *a, **k: subprocess.CompletedProcess(a, 65, b"", b""))
     with pytest.raises(VisionOcrError):
         engine_macos_ocr.recognize_text(image, helper_path="/opt/helper", runner=runner, timeout_seconds=31)
+
+
+@pytest.mark.parametrize("mode", ["CMYK", "F", "YCbCr"])
+def test_recognize_text_sends_images_png_cannot_hold_as_rgb(mode):
+    seen = {}
+
+    def runner(arguments, **kwargs):
+        seen["input"] = kwargs["input"]
+        return subprocess.CompletedProcess(arguments, 0, stdout=text_output(width=20, height=10, lines=[]), stderr=b"")
+
+    engine_macos_ocr.recognize_text(Image.new(mode, (20, 10)), helper_path="/opt/helper", runner=runner)
+    sent = Image.open(io.BytesIO(seen["input"]))
+    assert sent.format == "PNG" and sent.mode == "RGB" and sent.size == (20, 10)
+
+
+def test_an_image_over_the_helpers_budget_passes_to_the_next_reader(monkeypatch):
+    monkeypatch.setattr(engine_macos_ocr, "MAX_IMAGE_BYTES", 10)
+    ran = []
+    with pytest.raises(VisionOcrUnavailable):
+        engine_macos_ocr.recognize_text(Image.new("RGB", (20, 10)), helper_path="/opt/helper",
+                                        runner=lambda *a, **k: ran.append(a))
+    assert ran == [], "the helper never runs on an image it cannot take"
 
 
 BUILT_HELPER = __import__("pathlib").Path(__file__).resolve().parents[1] / ".build" / "tests" / "officekit-vision-ocr"

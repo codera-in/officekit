@@ -467,7 +467,10 @@ private final class CaptureBarContentView: NSView {
         detailOverlay.isHidden = !masking
         // A failed or "Already optimal" card says why on the hover card too, and Copy text says what it copied
         // (Rust sends a message only for those). A mask's detail is on the meta line.
-        dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: card.message)
+        let dimsFont = dimsLabel.font ?? .systemFont(ofSize: captureBarDetailTextSize)
+        dimsLabel.stringValue = captureBarDimsText(dims: card.dims, message: card.message) { line in
+            (line as NSString).size(withAttributes: [.font: dimsFont]).width + captureBarLabelPadding <= captureBarDimsLineWidth
+        }
         let imageLabel = "Screenshot " + card.name
         restingImage.setAccessibilityLabel(imageLabel)
         detailImage.setAccessibilityLabel(imageLabel)
@@ -689,7 +692,7 @@ private final class CaptureBarContentView: NSView {
         let badgeWidth = badgeLabel.frame.width + 8
         place(badgeLabel, x: 10, top: 188, width: badgeWidth, height: 14)
         place(sizeLabel, x: 10 + badgeWidth + 6, top: 188, width: 280 - badgeWidth - 6, height: 14)
-        place(dimsLabel, x: 10, top: 204, width: 176, height: 14)
+        place(dimsLabel, x: 10, top: 204, width: captureBarDimsLineWidth, height: 14)
         place(restoreButton, x: 190, top: 202, width: 100, height: 18)
         place(formatControl, x: 10, top: 224, width: 280, height: 22)
         place(compressionControl, x: 10, top: 252, width: 280, height: 22)
@@ -842,22 +845,8 @@ private final class CaptureBarPanel: NSPanel {
         if event.keyCode == 51 {
             action = "dismiss"
         } else {
-            switch event.charactersIgnoringModifiers?.lowercased() ?? "" {
-            case "c": action = "copy"
-            case "t": action = "copy-text"
-            case "s": action = "save"
-            case "e": action = "edit"
-            case "k": action = "crop"
-            case "a": action = "aggressive"
-            case "z": action = "restore"
-            case "d": action = "compare"
-            case "f": action = "finder"
-            case "1": action = "convert:jpeg"
-            case "2": action = "convert:webp"
-            case "3": action = "convert:avif"
-            case "m": action = captureBarPrivacyToggleAction(privacy: card.privacy)
-            default: action = nil
-            }
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            action = key == "m" ? captureBarPrivacyToggleAction(privacy: card.privacy) : captureBarHoverKeyAction(key)
         }
         guard let action else {
             return super.performKeyEquivalent(with: event)

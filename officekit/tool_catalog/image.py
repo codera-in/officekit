@@ -27,7 +27,7 @@ TOOLS = [
     {"id": "image_icon_pack", "name": "App & web icons", "category": "Images", "tab": IMAGE_TOOLS_TAB, "desc": "Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square", "icon": "fa-icons"},
     {"id": "image_collage", "search_only": True, "name": "Image Collage", "category": "Images", "tab": IMAGE_TOOLS_TAB, "desc": "Arrange 2 to 50 images in a grid with set columns, cell size, gap, padding and background", "icon": "fa-table-cells-large"},
     {"id": "image_contact_sheet", "search_only": True, "name": "Contact Sheet", "category": "Images", "tab": IMAGE_TOOLS_TAB, "desc": "Lay out many images on A4 or Letter pages as one document or a ZIP of page images, with optional file names", "icon": "fa-table-cells"},
-    {"id": "image_text", "search_only": True, "name": "Image to text", "category": "Images", "tab": IMAGE_TOOLS_TAB, "desc": "Read the text in a screenshot, photo or scan and copy it; read on this Mac with Apple Vision, nothing is uploaded", "icon": "ok-scan-text"},
+    {"id": "image_text", "search_only": True, "name": "Image to text", "category": "Images", "tab": IMAGE_TOOLS_TAB, "desc": "Read the text in a screenshot, photo or scan and copy it; read on this Mac (Apple Vision where available), nothing is uploaded", "icon": "ok-scan-text"},
     {"id": "image_compare", "search_only": True, "name": "Compare Images", "category": "Images", "tab": IMAGE_TOOLS_TAB, "desc": "Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold", "icon": "fa-code-compare"},
 ]
 

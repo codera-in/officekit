@@ -63,6 +63,7 @@ def group_words_into_lines(words: list[dict]) -> list[dict]:
 
 
 def _vision(image) -> dict:
+    # Vision's own line order is kept: it follows columns, which re-sorting by row would interleave.
     result = engine_macos_ocr.recognize_text(image)
     return {"lines": result["lines"], "language": result["language"], "engine": "vision"}
 

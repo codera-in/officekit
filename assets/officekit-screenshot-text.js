@@ -31,6 +31,8 @@
     return count ? `${count} of ${client().lineCount(total)} chosen` : `All ${client().lineCount(total)}`;
   }
   root.officekitScreenshotModeHint = modeHint;
+  // What the strip names while the tool is on; null when it is off.
+  root.officekitScreenshotModeName = () => (state.active ? 'Copy text' : null);
   let paintFrame = 0;
 
   // ---- geometry ----
@@ -77,6 +79,12 @@
     canvas.style.width = `${box.width}px`;
     canvas.style.height = `${box.height}px`;
   }
+  // The theme's accent (it follows Glass and dark mode); the fallback is the light theme's.
+  function accentColour() {
+    const value = root.getComputedStyle?.(document.documentElement).getPropertyValue('--ok-accent').trim();
+    return value || 'rgb(47 111 223)';
+  }
+
   // At most one paint a frame: a drag moves the pointer far more often than the screen refreshes.
   function drawOverlay() {
     if (typeof root.requestAnimationFrame !== 'function') { paintOverlay(); return; }
@@ -91,19 +99,21 @@
     const context = canvas.getContext('2d');
     context.clearRect(0, 0, canvas.width, canvas.height);
     const unit = Math.max(1, Math.round(Math.max(canvas.width, canvas.height) / 800));
+    const accent = accentColour();
+    const tint = share => `color-mix(in srgb, ${accent} ${share}%, transparent)`;
     state.result.lines.forEach((line, index) => {
       const on = state.chosen.has(index);
-      context.fillStyle = on ? 'rgb(47 111 223 / 28%)' : 'rgb(47 111 223 / 9%)';
+      context.fillStyle = on ? tint(28) : tint(9);
       context.fillRect(line.x, line.y, line.width, line.height);
       context.lineWidth = on ? 1.5 * unit : unit;
-      context.strokeStyle = on ? 'rgb(47 111 223)' : 'rgb(47 111 223 / 45%)';
+      context.strokeStyle = on ? accent : tint(45);
       context.strokeRect(line.x, line.y, line.width, line.height);
     });
     if (state.drag?.moved) {
       const { start, end } = state.drag;
       context.setLineDash([4 * unit, 3 * unit]);
       context.lineWidth = unit;
-      context.strokeStyle = 'rgb(47 111 223)';
+      context.strokeStyle = accent;
       context.strokeRect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y));
       context.setLineDash([]);
     }
@@ -115,6 +125,13 @@
   // ---- chrome: rail, strip, dock ----
   function chrome(on) {
     byId('screenshot-tool-copy-text')?.setAttribute('aria-pressed', String(on));
+    // Only Copy text looks pressed while it is on; the drawing tool it set aside is pressed again after.
+    const rail = byId('screenshot-toolbar');
+    if (rail) for (const tool of rail.querySelectorAll('.screenshot-tool')) {
+      if (tool.id === 'screenshot-tool-copy-text') continue;
+      if (on && tool.getAttribute('aria-pressed') === 'true') { tool.dataset.textPressed = '1'; tool.setAttribute('aria-pressed', 'false'); }
+      else if (!on && tool.dataset.textPressed) { delete tool.dataset.textPressed; tool.setAttribute('aria-pressed', 'true'); }
+    }
     const bar = byId('screenshot-options-bar');
     if (bar) for (const child of bar.children) {
       if (child.id === 'screenshot-tool-description' || child.id === 'screenshot-tool-hint') continue;
@@ -124,6 +141,8 @@
     }
     const description = byId('screenshot-tool-description');
     if (on && description) description.textContent = 'Copy text';
+    const toolHint = byId('screenshot-tool-hint');
+    if (on && toolHint) toolHint.textContent = '';
     const group = byId('screenshot-text-actions');
     if (group) group.hidden = !on;
     // One primary action at a time: while Copy text is on, Save steps down to an outline button.
@@ -143,7 +162,8 @@
     if (summary) { summary.textContent = state.result ? client().summary(state.result) : 'Reading text…'; summary.hidden = !total && !state.busy && !state.result; }
     const hint = byId('screenshot-text-hint');
     if (hint) hint.textContent = !total ? '' : count ? HINTS.some : HINTS.none;
-    refreshDock();
+    // Only while on: after a failed read the dock shows the failure, which this must not clear.
+    if (state.active) refreshDock();
     drawOverlay();
   }
 

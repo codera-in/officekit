@@ -233,9 +233,10 @@ pub struct JobOutput {
 /// `JOB_TIMEOUT` or keep the file grant from being released.
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 20_000 });
 
-/// Copy text: the OCR helper may take up to 30 s on a large image, so its request has a
-/// longer deadline than the job API's.
-const TEXT_REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 45_000 });
+/// Copy text: the server tries Vision (up to 30 s), then RapidOCR, then Tesseract (up to 30 s),
+/// so the request outlasts the whole chain on a large image rather than giving up mid-read.
+const TEXT_REQUEST_TIMEOUT: Duration =
+    Duration::from_millis(if cfg!(test) { 500 } else { 120_000 });
 /// The image-texts route's own input limit: 64 MiB, the same as an artifact.
 pub const MAX_TEXT_IMAGE_BYTES: u64 = MAX_ARTIFACT_BYTES;
 /// The text and line boxes of a large page stay well under this.
@@ -313,7 +314,9 @@ fn multipart_tail(boundary: &str) -> String {
     format!("\r\n--{boundary}--\r\n")
 }
 
-/// One `file` part of a multipart/form-data body, closed by the final boundary.
+/// One `file` part of a multipart/form-data body, closed by the final boundary (the tests'
+/// view of what `read_text` sends).
+#[cfg(test)]
 pub fn multipart_body(boundary: &str, filename: &str, content_type: &str, bytes: &[u8]) -> Vec<u8> {
     let mut body = multipart_head(boundary, filename, content_type).into_bytes();
     body.extend_from_slice(bytes);

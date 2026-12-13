@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.52 → 1.9.53 | Copy text review round 1: strip and rail while on, 34 px rail tools at short windows, Images status visible in the shared bar. |
+| 2026-12-13 | docs/TESTING.md | 1.12.444 → 1.12.445 | Copy text review round 1 test additions. |
+| 2026-12-13 | docs/hld/ocr-copy-text.md | 1.0.0 → 1.0.1 | Review round 1: Vision mode conversion and oversize fallback, waiting for a running mask, 120 s capture bar request, the strip and rail while on, the Images status in the shared bar. |
+| 2026-12-13 | docs/lld/ocr-copy-text.md | 1.0.0 → 1.0.1 | Review round 1: new seams and hooks, the hover-key table, the fitted dimensions line, the docked-group blur fix, test map. |
 | 2026-12-13 | DESIGN_SYSTEM.md | 1.9.51 → 1.9.52 | Copy text: editor tool (G, scan-frame icon), capture bar File › Copy text, Images › Image to text (approved mock `ocr-copy-text`). |
 | 2026-12-13 | docs/PRD.md | 1.0.57 → 1.0.58 | Copy text (OCR) acceptance OC-1 … OC-8. |
 | 2026-12-13 | docs/ARCHITECTURE.md | 1.2.13 → 1.2.14 | Decision record: one local route, Apple Vision first. |

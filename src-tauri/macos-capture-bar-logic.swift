@@ -71,6 +71,18 @@ let captureBarFileMenu: [(title: String, action: String, key: String)] = [
     ("Show in Finder", "finder", "f"),
 ]
 
+/// ⌘ + key while a card is hovered: the action it sends. ⌘⌫ (dismiss) and ⌘M (the privacy toggle, which depends on
+/// the card) are handled beside it in the panel.
+let captureBarHoverKeys: [String: String] = [
+    "c": "copy", "t": "copy-text", "s": "save", "e": "edit", "k": "crop", "a": "aggressive", "z": "restore",
+    "d": "compare", "f": "finder", "1": "convert:jpeg", "2": "convert:webp", "3": "convert:avif",
+]
+
+/// The action a hovered card's ⌘ + key sends, or nil.
+func captureBarHoverKeyAction(_ key: String) -> String? {
+    captureBarHoverKeys[key.lowercased()]
+}
+
 // MARK: - Privacy row (Mask PII, approved mock design/mocks/screenshot-capture-mask-pii.html, 2026-12-10)
 
 /// The one line of shortcuts under the buttons; the right-click menu still lists them all.
@@ -144,9 +156,12 @@ func captureBarMetaLineWidth(badgeWidth: CGFloat) -> CGFloat {
 
 /// The dimensions line: a failed or "Already optimal" card says why first; a masked card's detail never goes here
 /// (it cut off "1440 × 900 · Faces and codes not checked", review round 1 UX-3).
-func captureBarDimsText(dims: String, message: String?) -> String {
+/// `fits` measures a candidate line; when the message and the dimensions do not fit together, the message wins.
+func captureBarDimsText(dims: String, message: String?, fits: (String) -> Bool = { _ in true }) -> String {
     guard let message, !message.isEmpty else { return dims }
-    return dims.isEmpty ? message : message + " · " + dims
+    if dims.isEmpty { return message }
+    let both = message + " · " + dims
+    return fits(both) ? both : message
 }
 
 /// What follows a mask's head on the meta line: " · 1 face, 1 code", then " · 171 KB" when something was masked

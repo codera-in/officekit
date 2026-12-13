@@ -942,7 +942,7 @@ window.OfficeKitExtensions.register({
 
   function imageTextMarkup() {
     if (!state.files.file) {
-      return html`<div class="image-tools__empty" data-role="image-text-drop"><p>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</p>${fileSlot('file')}<p class="muted">PNG, JPEG, WebP, TIFF, BMP or GIF · up to 40 MP</p><p class="muted" data-role="pick-error"></p></div>`;
+      return html`<div class="image-tools__empty" data-role="image-text-drop"><p>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</p>${fileSlot('file')}<p class="muted" data-role="pick-error"></p></div>`;
     }
     return html`${fileBar()}<div class="image-text__result">
         <img class="image-text__preview" src="${urlFor('file')}" alt="The image being read">
@@ -962,9 +962,10 @@ window.OfficeKitExtensions.register({
       if (token !== state.imageText.token) return;
       state.imageText.result = result;
       state.imageText.file = file;
-      showImageText(root, result);
+      // The user may have moved to another Images view while it read: keep the result, show nothing.
+      if (root.isConnected) showImageText(root, result);
     } catch (error) {
-      if (token !== state.imageText.token) return;
+      if (token !== state.imageText.token || !root.isConnected) return;
       const output = root.querySelector('[data-role="image-text-output"]');
       if (output) output.value = '';
       setStatus(error.message || window.officekitImageText.FAILED, { error: true });
