@@ -5548,7 +5548,40 @@ fn dictation_model_inventory() -> Result<Vec<DictationModelInventoryEntry>, Stri
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .ok_or_else(|| "The local model folder is unavailable".to_string())?;
-    Ok([
+    let models = speech_model_inventory(&home);
+    let vocabulary_size = model_cache_size(&dictation::parakeet_vocabulary_directory(&home));
+    Ok(with_parakeet_vocabulary(models, vocabulary_size))
+}
+
+/// The Parakeet dictionary model is listed after the Parakeet rows, and only once it has
+/// downloaded. It has no Delete action: it goes with the last Parakeet model.
+#[cfg(target_os = "macos")]
+fn with_parakeet_vocabulary(
+    mut models: Vec<DictationModelInventoryEntry>,
+    vocabulary_size: u64,
+) -> Vec<DictationModelInventoryEntry> {
+    if vocabulary_size == 0 {
+        return models;
+    }
+    let after_parakeet = models
+        .iter()
+        .rposition(|entry| entry.model_id.starts_with("parakeet_"))
+        .map_or(0, |index| index + 1);
+    models.insert(
+        after_parakeet,
+        DictationModelInventoryEntry {
+            model_id: dictation::PARAKEET_VOCABULARY_ID,
+            model: "Parakeet dictionary model",
+            state: ModelState::Installed,
+            size_bytes: vocabulary_size,
+        },
+    );
+    models
+}
+
+#[cfg(target_os = "macos")]
+fn speech_model_inventory(home: &std::path::Path) -> Vec<DictationModelInventoryEntry> {
+    [
         DictationModel::ParakeetV3,
         DictationModel::ParakeetV2,
         DictationModel::Qwen3Asr,
@@ -5562,7 +5595,7 @@ fn dictation_model_inventory() -> Result<Vec<DictationModelInventoryEntry>, Stri
     ]
     .into_iter()
     .map(|model| {
-        let directory = model_cache_directory(&home, model);
+        let directory = model_cache_directory(home, model);
         let installed = model_files_present_for(&directory, model);
         let size_bytes = if installed {
             model_cache_size(&directory)
@@ -5580,7 +5613,7 @@ fn dictation_model_inventory() -> Result<Vec<DictationModelInventoryEntry>, Stri
             size_bytes,
         }
     })
-    .collect())
+    .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -7470,6 +7503,46 @@ mod tests {
         // No capture numbers at all is not "silence".
         let (text, _) = super::stop_failure_report(&mut current, no_speech, Some("Mic"));
         assert_eq!(text.as_deref(), Some(no_speech));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_dictionary_model_is_listed_after_parakeet_only_once_it_has_downloaded() {
+        use crate::dictation;
+        let home =
+            std::env::temp_dir().join(format!("officekit-inventory-{}", uuid::Uuid::new_v4()));
+        let ids = |entries: &[super::DictationModelInventoryEntry]| {
+            entries
+                .iter()
+                .map(|entry| entry.model_id)
+                .collect::<Vec<_>>()
+        };
+        let models = super::speech_model_inventory(&home);
+        let speech_ids = ids(&models);
+        assert!(!speech_ids.contains(&dictation::PARAKEET_VOCABULARY_ID));
+
+        // Not downloaded: the list is just the speech models.
+        let listed = super::with_parakeet_vocabulary(super::speech_model_inventory(&home), 0);
+        assert_eq!(ids(&listed), speech_ids);
+
+        // Downloaded: one row, right after the Parakeet rows, with its size from disk.
+        let listed = super::with_parakeet_vocabulary(models, 104_857_600);
+        assert_eq!(listed.len(), speech_ids.len() + 1);
+        assert_eq!(
+            ids(&listed)[..3],
+            [
+                "parakeet_v3",
+                "parakeet_v2",
+                dictation::PARAKEET_VOCABULARY_ID
+            ]
+        );
+        let row = &listed[2];
+        assert_eq!(row.model, "Parakeet dictionary model");
+        assert_eq!(row.size_bytes, 104_857_600);
+        assert!(matches!(row.state, super::ModelState::Installed));
+
+        // It is not a speech model, so it can't be selected or deleted on its own.
+        assert!(super::DictationModel::from_id(dictation::PARAKEET_VOCABULARY_ID).is_none());
     }
 
     #[cfg(target_os = "macos")]

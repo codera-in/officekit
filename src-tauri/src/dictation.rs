@@ -918,6 +918,9 @@ pub fn model_cache_directory(home: &Path, model: DictationModel) -> PathBuf {
 /// FluidAudio's folder for the small model that corrects dictionary words in Parakeet
 /// transcripts (CTC 110M, about 100 MB). Both Parakeet versions share it.
 const PARAKEET_VOCABULARY_SLUG: &str = "parakeet-ctc-110m-coreml";
+/// The id the downloaded-models list gives the dictionary model. It is not a speech model,
+/// so `DictationModel::from_id` rejects it and it can't be selected or deleted on its own.
+pub const PARAKEET_VOCABULARY_ID: &str = "parakeet_vocabulary";
 
 pub fn parakeet_vocabulary_directory(home: &Path) -> PathBuf {
     DictationModel::ParakeetV3

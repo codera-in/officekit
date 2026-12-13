@@ -182,6 +182,53 @@ test('downloaded model inventory failures stay visible and can be retried', asyn
   assert.equal(context.dictationModelInventoryLoaded, false);
 });
 
+test('the Parakeet dictionary model is listed and counted in size, with no Delete of its own', () => {
+  const helpers = source.match(/function formatLocalModelSize\([\s\S]*?(?=\n        function deleteDictationModel\()/)?.[0];
+  assert.ok(helpers, 'model inventory rendering helpers exist');
+  const elements = new Map();
+  const makeElement = tag => ({
+    tag, textContent: '', className: '', dataset: {}, children: [],
+    classList: { hidden: true, toggle(_name, value) { this.hidden = value; } },
+    setAttribute() {}, replaceChildren() { this.children = []; }, append(...children) { this.children.push(...children); },
+  });
+  for (const id of ['dictation-model-library', 'dictation-model-library-list', 'dictation-model-library-total', 'dictation-model-library-error', 'dictation-model-library-retry']) {
+    elements.set(id, makeElement('div'));
+  }
+  const MB = 1024 ** 2;
+  const v3 = { model_id: 'parakeet_v3', model: 'Parakeet v3', state: 'installed', size_bytes: 461 * MB };
+  const v2 = { model_id: 'parakeet_v2', model: 'Parakeet v2', state: 'installed', size_bytes: 441 * MB };
+  const vocabulary = { model_id: 'parakeet_vocabulary', model: 'Parakeet dictionary model', state: 'installed', size_bytes: 100 * MB };
+  const whisper = { model_id: 'whisper_base', model: 'Whisper Base', state: 'installed', size_bytes: 148 * MB };
+  const context = {
+    dictationModelInventory: [v3, vocabulary, whisper], dictationModelInventoryLoaded: true, dictationModelInventoryError: '',
+    document: { getElementById: id => elements.get(id) || null, createElement: makeElement },
+  };
+  vm.runInNewContext(helpers, context);
+  context.renderDictationModelInventory();
+
+  // Two speech models; the total counts the dictionary model's size once.
+  assert.equal(elements.get('dictation-model-library-total').textContent, '2 models · 709 MB');
+  const rows = elements.get('dictation-model-library-list').children;
+  assert.equal(rows.length, 3);
+  const [, dictionaryRow] = rows;
+  const [label, ...rest] = dictionaryRow.children;
+  assert.deepEqual(rest, [], 'the dictionary row has no Delete action');
+  assert.equal(label.textContent, 'Parakeet dictionary model · 100 MB');
+  assert.equal(label.children[0].textContent, 'Removed with the last Parakeet model');
+  for (const row of [rows[0], rows[2]]) assert.equal(row.children[1].textContent, 'Delete');
+
+  // Removing the last Parakeet model names the dictionary model; with the other one left, it stays.
+  assert.equal(context.deleteDictationModelCopy(v3, [v3, vocabulary, whisper]),
+    'Remove Parakeet v3 (461 MB) and its dictionary model (100 MB) from this Mac? Saved transcripts will stay here.');
+  assert.equal(context.deleteDictationModelCopy(v3, [v3, v2, vocabulary]),
+    'Remove Parakeet v3 (461 MB) from this Mac? Saved transcripts will stay here.');
+  assert.equal(context.deleteDictationModelCopy(whisper, [v3, vocabulary, whisper]),
+    'Remove Whisper Base (148 MB) from this Mac? Saved transcripts will stay here.');
+  // Not downloaded yet: nothing to name.
+  assert.equal(context.deleteDictationModelCopy(v3, [v3]),
+    'Remove Parakeet v3 (461 MB) from this Mac? Saved transcripts will stay here.');
+});
+
 test('global appearance preference supports System, Light, and Dark before first paint', () => {
   assert.match(source, /root\.dataset\.themePreference = preference/);
   assert.match(source, /prefers-color-scheme: dark/);

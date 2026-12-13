@@ -1340,7 +1340,7 @@
                                 <option value="whisper_large_v3">Whisper Large v3 · multilingual · 3.10 GB</option>
                                 <option value="whisper_large_v3_turbo">Whisper Large v3 Turbo · fast · 1.63 GB</option>
                                 <option value="whisper_large_v3_turbo_q5">Whisper Large v3 Turbo Quantized · 574 MB</option>
-                            </select><p id="dictation-model-support">25 European languages</p><p id="dictation-model-fit">Best for supported European languages. Does not cover Tamil or Hindi.</p><p id="dictation-model-footprint">About 460 MB on disk after setup · macOS 14+</p><p id="dictation-model-license">Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.</p></div>
+                            </select><p id="dictation-model-support">25 European languages</p><p id="dictation-model-fit">Best for supported European languages. Does not cover Tamil or Hindi.</p><p id="dictation-model-footprint">About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+</p><p id="dictation-model-license">Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.</p></div>
                 <section id="dictation-model-library" class="hidden grid gap-1" aria-labelledby="dictation-model-library-heading">
                                 <div class="flex flex-wrap items-baseline justify-between gap-2"><h4 id="dictation-model-library-heading" class="text-sm font-semibold text-slate-800">Downloaded models</h4><span id="dictation-model-library-total" class="text-xs text-slate-500"></span></div>
                                 <p id="dictation-model-library-error" role="alert" aria-live="assertive" class="hidden mt-2 text-sm text-rose-700"></p>
@@ -8363,6 +8363,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${Math.round(value / 1024 ** 2)} MB`;
         }
 
+        // Parakeet's dictionary model: listed and counted in the total, but not a speech model,
+        // so it has no Delete action and is not in the model count. It goes with the last Parakeet model.
+        const PARAKEET_VOCABULARY_ID = 'parakeet_vocabulary';
+        const PARAKEET_MODEL_IDS = ['parakeet_v3', 'parakeet_v2'];
+
+        function deleteDictationModelCopy(model, inventory) {
+            const size = formatLocalModelSize(model.size_bytes);
+            const vocabulary = inventory.find(item => item.model_id === PARAKEET_VOCABULARY_ID);
+            const otherParakeet = inventory.some(item => item.model_id !== model.model_id
+                && PARAKEET_MODEL_IDS.includes(item.model_id) && (item.state === 'installed' || item.state === 'ready'));
+            const withVocabulary = vocabulary && PARAKEET_MODEL_IDS.includes(model.model_id) && !otherParakeet
+                ? ` and its dictionary model (${formatLocalModelSize(vocabulary.size_bytes)})` : '';
+            return `Remove ${model.model} (${size})${withVocabulary} from this Mac? Saved transcripts will stay here.`;
+        }
+
         function renderDictationModelInventory() {
             const section = document.getElementById('dictation-model-library');
             const list = document.getElementById('dictation-model-library-list');
@@ -8377,7 +8392,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             retryButton.classList.toggle('hidden', !dictationModelInventoryError);
             list.replaceChildren();
             const totalBytes = installed.reduce((sum, model) => sum + (Number(model.size_bytes) || 0), 0);
-            total.textContent = `${installed.length} ${installed.length === 1 ? 'model' : 'models'} · ${formatLocalModelSize(totalBytes)}`;
+            const speechModels = installed.filter(model => model.model_id !== PARAKEET_VOCABULARY_ID).length;
+            total.textContent = `${speechModels} ${speechModels === 1 ? 'model' : 'models'} · ${formatLocalModelSize(totalBytes)}`;
             if (!installed.length) {
                 const empty = document.createElement('li');
                 empty.className = 'py-2 text-xs text-slate-500';
@@ -8391,6 +8407,15 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const label = document.createElement('span');
                 label.className = 'min-w-0 flex-1 text-xs font-medium text-slate-700';
                 label.textContent = `${model.model} · ${formatLocalModelSize(model.size_bytes)}`;
+                if (model.model_id === PARAKEET_VOCABULARY_ID) {
+                    const note = document.createElement('small');
+                    note.className = 'block font-normal text-slate-500';
+                    note.textContent = 'Removed with the last Parakeet model';
+                    label.append(note);
+                    row.append(label);
+                    list.append(row);
+                    continue;
+                }
                 const remove = document.createElement('button');
                 remove.type = 'button';
                 remove.className = 'btn btn-sm ok-row-action text-rose-700';
@@ -8428,10 +8453,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function deleteDictationModel(modelId) {
             const model = dictationModelInventory.find(item => item.model_id === modelId);
-            if (!model) return;
+            if (!model || modelId === PARAKEET_VOCABULARY_ID) return;
             dictationModelPendingDelete = modelId;
-            document.getElementById('dictation-model-delete-copy').textContent =
-                `Remove ${model.model} (${formatLocalModelSize(model.size_bytes)}) from this Mac? Saved transcripts will stay here.`;
+            document.getElementById('dictation-model-delete-copy').textContent = deleteDictationModelCopy(model, dictationModelInventory);
             document.getElementById('dictation-model-delete-dialog').showModal();
         }
 
@@ -8578,13 +8602,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             parakeet_v3: {
                 languages: '25 European languages',
                 fit: 'Best for supported European languages. Does not cover Tamil or Hindi.',
-                footprint: 'About 460 MB on disk after setup · macOS 14+',
+                footprint: 'About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+',
                 license: 'Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.',
             },
             parakeet_v2: {
                 languages: 'English only',
                 fit: 'A compact choice when you dictate in English.',
-                footprint: 'About 440 MB on disk after setup · macOS 14+',
+                footprint: 'About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+',
                 license: 'Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by accent, microphone and background noise.',
             },
             qwen3_asr: {

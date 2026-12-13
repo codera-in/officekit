@@ -74,8 +74,9 @@
   }
 
   // The same models as the Speech model card. Sizes are the download, not the disk use.
+  // Parakeet's size includes the ~100 MB dictionary model it downloads the first time it loads.
   const MODELS = [
-    { id: 'parakeet_v3', label: 'Parakeet v3', size: '460 MB', note: 'Recommended · 25 European languages · fastest to download' },
+    { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
     { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
