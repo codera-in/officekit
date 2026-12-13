@@ -1025,7 +1025,7 @@
                     <button type="button" role="menuitem" id="officekit-help-shortcuts">Keyboard shortcuts<kbd>⌘/</kbd></button>
                     <button type="button" role="menuitem" data-officekit-click="openSupportModal()">Report a problem…</button>
                     <div class="ok-help-menu__appearance" role="group" aria-label="Appearance"><span id="officekit-appearance-label">Appearance</span><span class="ok-segmented"><button type="button" class="ok-segment" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" class="ok-segment" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" class="ok-segment" data-theme-choice="system" aria-pressed="true">Auto</button></span></div>
-                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.0.174</span><span id="officekit-help-licence-state"></span></button>
+                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.0.175</span><span id="officekit-help-licence-state"></span></button>
                     <p class="ok-help-menu__privacy">Files stay on this Mac</p>
                 </div>
             </div>
@@ -1340,7 +1340,7 @@
                                 <option value="whisper_large_v3">Whisper Large v3 · multilingual · 3.10 GB</option>
                                 <option value="whisper_large_v3_turbo">Whisper Large v3 Turbo · fast · 1.63 GB</option>
                                 <option value="whisper_large_v3_turbo_q5">Whisper Large v3 Turbo Quantized · 574 MB</option>
-                            </select><p id="dictation-model-support">25 European languages</p><p id="dictation-model-fit">Best for supported European languages. Does not cover Tamil or Hindi.</p><p id="dictation-model-footprint">About 460 MB on disk after setup · macOS 14+</p><p id="dictation-model-license">Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.</p></div>
+                            </select><p id="dictation-model-support">25 European languages</p><p id="dictation-model-fit">Best for supported European languages. Does not cover Tamil or Hindi.</p><p id="dictation-model-footprint">About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+</p><p id="dictation-model-license">Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.</p></div>
                 <section id="dictation-model-library" class="hidden grid gap-1" aria-labelledby="dictation-model-library-heading">
                                 <div class="flex flex-wrap items-baseline justify-between gap-2"><h4 id="dictation-model-library-heading" class="text-sm font-semibold text-slate-800">Downloaded models</h4><span id="dictation-model-library-total" class="text-xs text-slate-500"></span></div>
                                 <p id="dictation-model-library-error" role="alert" aria-live="assertive" class="hidden mt-2 text-sm text-rose-700"></p>
@@ -8372,6 +8372,18 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${Math.round(value / 1024 ** 2)} MB`;
         }
 
+        // A support model (Parakeet's dictionary model) is listed and counted in the total size, but it
+        // is not a speech model: no Delete action, not in the model count. The backend marks it
+        // `removable: false`, and gives the row whose delete also frees it `also_removes_bytes`.
+        const isSpeechModel = model => model.removable !== false;
+
+        function deleteDictationModelCopy(model) {
+            const size = formatLocalModelSize(model.size_bytes);
+            const alsoRemoves = Number(model.also_removes_bytes) > 0
+                ? ` and its dictionary model (${formatLocalModelSize(model.also_removes_bytes)})` : '';
+            return `Remove ${model.model} (${size})${alsoRemoves} from this Mac? Saved transcripts will stay here.`;
+        }
+
         function renderDictationModelInventory() {
             const section = document.getElementById('dictation-model-library');
             const list = document.getElementById('dictation-model-library-list');
@@ -8386,7 +8398,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             retryButton.classList.toggle('hidden', !dictationModelInventoryError);
             list.replaceChildren();
             const totalBytes = installed.reduce((sum, model) => sum + (Number(model.size_bytes) || 0), 0);
-            total.textContent = `${installed.length} ${installed.length === 1 ? 'model' : 'models'} · ${formatLocalModelSize(totalBytes)}`;
+            const speechModels = installed.filter(isSpeechModel).length;
+            total.textContent = `${speechModels} ${speechModels === 1 ? 'model' : 'models'} · ${formatLocalModelSize(totalBytes)}`;
             if (!installed.length) {
                 const empty = document.createElement('li');
                 empty.className = 'py-2 text-xs text-slate-500';
@@ -8400,13 +8413,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const label = document.createElement('span');
                 label.className = 'min-w-0 flex-1 text-xs font-medium text-slate-700';
                 label.textContent = `${model.model} · ${formatLocalModelSize(model.size_bytes)}`;
-                const remove = document.createElement('button');
-                remove.type = 'button';
-                remove.className = 'btn btn-sm ok-row-action text-rose-700';
-                remove.dataset.inlineAction = '';
-                remove.textContent = 'Delete';
-                remove.setAttribute('data-officekit-click', `deleteDictationModel('${model.model_id}')`);
-                row.append(label, remove);
+                row.append(label);
+                if (isSpeechModel(model)) {
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'btn btn-sm ok-row-action text-rose-700';
+                    remove.dataset.inlineAction = '';
+                    remove.textContent = 'Delete';
+                    remove.setAttribute('data-officekit-click', `deleteDictationModel('${model.model_id}')`);
+                    row.append(remove);
+                } else {
+                    const note = document.createElement('small');
+                    note.className = 'block text-xs font-normal text-slate-500';
+                    note.textContent = 'Removed with the last Parakeet model';
+                    label.append(note);
+                }
                 list.append(row);
             }
         }
@@ -8437,10 +8458,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function deleteDictationModel(modelId) {
             const model = dictationModelInventory.find(item => item.model_id === modelId);
-            if (!model) return;
+            if (!model || !isSpeechModel(model)) return;
             dictationModelPendingDelete = modelId;
-            document.getElementById('dictation-model-delete-copy').textContent =
-                `Remove ${model.model} (${formatLocalModelSize(model.size_bytes)}) from this Mac? Saved transcripts will stay here.`;
+            document.getElementById('dictation-model-delete-copy').textContent = deleteDictationModelCopy(model);
             document.getElementById('dictation-model-delete-dialog').showModal();
         }
 
@@ -8587,13 +8607,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             parakeet_v3: {
                 languages: '25 European languages',
                 fit: 'Best for supported European languages. Does not cover Tamil or Hindi.',
-                footprint: 'About 460 MB on disk after setup · macOS 14+',
+                footprint: 'About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+',
                 license: 'Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.',
             },
             parakeet_v2: {
                 languages: 'English only',
                 fit: 'A compact choice when you dictate in English.',
-                footprint: 'About 440 MB on disk after setup · macOS 14+',
+                footprint: 'About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+',
                 license: 'Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by accent, microphone and background noise.',
             },
             qwen3_asr: {
