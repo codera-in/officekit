@@ -262,6 +262,50 @@ test('Images › Image to text: a pasted image with no name is read, and Downloa
   await expectStatusVisible(page, 'Save cancelled.');
 });
 
+test('Images › Image to text: a dropped image is read once', async ({ page }) => {
+  const requests = await start(page);
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  await expect(page.locator('#image-tools-view-title')).toHaveText('Image to text');
+  const bytes = [...await png(page)];
+  await page.evaluate(data => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(data)], 'dropped.png', { type: 'image/png' }));
+    const zone = document.querySelector('[data-role="image-text-drop"]');
+    zone.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  }, bytes);
+  await expectStatusVisible(page, '3 lines · English · read on this Mac with Apple Vision');
+  await expect(page.locator('[data-role="image-text-output"]')).toHaveValue(READ.text);
+  expect(requests).toHaveLength(1);
+});
+
+test('Images › Image to text: a slow read of an earlier image never replaces the text of the one chosen after it', async ({ page }) => {
+  await start(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let calls = 0;
+  const second = { ...READ, text: 'Receipt 77', lines: [{ text: 'Receipt 77', x: 10, y: 10, width: 200, height: 30 }] };
+  await page.route('**/api/image-texts', async route => {
+    calls += 1;
+    if (calls === 1) await held;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(calls === 1 ? READ : second) });
+  });
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  const input = page.locator('#tab-image-tools input[type=file][data-slot=file]');
+  await input.setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: await png(page) });
+  await expect.poll(() => calls).toBe(1);
+  await page.locator('#tab-image-tools input[type=file][data-slot=file]').setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: await png(page) });
+  await expect(page.locator('[data-role="image-text-output"]')).toHaveValue('Receipt 77');
+  release();
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-role="image-text-output"]')).toHaveValue('Receipt 77');
+  // The late reply must not take the cache either: coming back shows the second image's text without a new read.
+  expect(await page.evaluate(() => selectSearchTool('image_data_uri'))).toBe(true);
+  await expect(page.locator('#image-tools-view-title')).not.toHaveText('Image to text');
+  expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);
+  await expect(page.locator('[data-role="image-text-output"]')).toHaveValue('Receipt 77');
+  expect(calls).toBe(2);
+});
+
 test('Images › Image to text: an image the reader cannot read is stated in the bar', async ({ page }) => {
   await start(page, { reply: { status: 422, body: { detail: 'This image could not be read.', code: 'INVALID_IMAGE' } } });
   expect(await page.evaluate(() => selectSearchTool('image_text'))).toBe(true);

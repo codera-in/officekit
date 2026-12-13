@@ -263,7 +263,7 @@ def test_recognize_text_sends_png_bytes_with_the_fixed_flag_and_maps_exit_codes(
         engine_macos_ocr.recognize_text(image, helper_path="/opt/helper", runner=runner, timeout_seconds=31)
 
 
-@pytest.mark.parametrize("mode", ["CMYK", "F", "YCbCr"])
+@pytest.mark.parametrize("mode", ["CMYK", "F", "YCbCr", "LAB"])
 def test_recognize_text_sends_images_png_cannot_hold_as_rgb(mode):
     seen = {}
 

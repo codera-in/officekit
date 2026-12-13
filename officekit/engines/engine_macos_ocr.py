@@ -465,7 +465,8 @@ def recognize_text(
         raise VisionOcrError()
     # The helper takes PNG: modes PNG cannot hold (CMYK print scans, float TIFFs) go as RGB.
     if image.mode not in PNG_MODES:
-        image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+        # An alpha band keeps its transparency; LAB's "A" is a colour axis, not alpha.
+        image = image.convert("RGBA" if image.mode in {"PA", "La", "RGBa"} else "RGB")
     try:
         png = image_to_png_bytes(image, max_image_bytes=MAX_IMAGE_BYTES)
     except VisionOcrError as error:
