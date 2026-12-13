@@ -374,6 +374,11 @@ impl DictationModel {
         }
     }
 
+    /// The Parakeet versions share the dictionary model that corrects their transcripts.
+    pub const fn is_parakeet(self) -> bool {
+        matches!(self, Self::ParakeetV2 | Self::ParakeetV3)
+    }
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::ParakeetV2 => "parakeet_v2",
@@ -934,10 +939,7 @@ pub fn removes_parakeet_vocabulary(
     deleted: DictationModel,
     other_parakeet_installed: bool,
 ) -> bool {
-    matches!(
-        deleted,
-        DictationModel::ParakeetV2 | DictationModel::ParakeetV3
-    ) && !other_parakeet_installed
+    deleted.is_parakeet() && !other_parakeet_installed
 }
 
 pub fn request_prepare(state: ModelState) -> PrepareDecision {

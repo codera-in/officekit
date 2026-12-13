@@ -1367,6 +1367,10 @@ struct DictationModelInventoryEntry {
     model: &'static str,
     state: ModelState,
     size_bytes: u64,
+    /// False for a support model (Parakeet's dictionary model) that goes with its speech model.
+    removable: bool,
+    /// Bytes a delete of this row also frees: the dictionary model, on the last Parakeet row.
+    also_removes_bytes: u64,
 }
 
 #[derive(serde::Serialize)]
@@ -5554,7 +5558,8 @@ fn dictation_model_inventory() -> Result<Vec<DictationModelInventoryEntry>, Stri
 }
 
 /// The Parakeet dictionary model is listed after the Parakeet rows, and only once it has
-/// downloaded. It has no Delete action: it goes with the last Parakeet model.
+/// downloaded. It is not removable on its own: deleting the last installed Parakeet model
+/// removes it too, and that row's `also_removes_bytes` says how much it frees.
 #[cfg(target_os = "macos")]
 fn with_parakeet_vocabulary(
     mut models: Vec<DictationModelInventoryEntry>,
@@ -5563,9 +5568,29 @@ fn with_parakeet_vocabulary(
     if vocabulary_size == 0 {
         return models;
     }
+    let is_installed_parakeet = |entry: &DictationModelInventoryEntry| {
+        entry.state == ModelState::Installed
+            && DictationModel::from_id(entry.model_id).is_some_and(DictationModel::is_parakeet)
+    };
+    let installed_parakeet = models
+        .iter()
+        .filter(|entry| is_installed_parakeet(entry))
+        .count();
+    for entry in models.iter_mut() {
+        let Some(model) = DictationModel::from_id(entry.model_id) else {
+            continue;
+        };
+        if is_installed_parakeet(entry)
+            && dictation::removes_parakeet_vocabulary(model, installed_parakeet > 1)
+        {
+            entry.also_removes_bytes = vocabulary_size;
+        }
+    }
     let after_parakeet = models
         .iter()
-        .rposition(|entry| entry.model_id.starts_with("parakeet_"))
+        .rposition(|entry| {
+            DictationModel::from_id(entry.model_id).is_some_and(DictationModel::is_parakeet)
+        })
         .map_or(0, |index| index + 1);
     models.insert(
         after_parakeet,
@@ -5574,6 +5599,8 @@ fn with_parakeet_vocabulary(
             model: "Parakeet dictionary model",
             state: ModelState::Installed,
             size_bytes: vocabulary_size,
+            removable: false,
+            also_removes_bytes: 0,
         },
     );
     models
@@ -5611,6 +5638,8 @@ fn speech_model_inventory(home: &std::path::Path) -> Vec<DictationModelInventory
                 ModelState::NotInstalled
             },
             size_bytes,
+            removable: true,
+            also_removes_bytes: 0,
         }
     })
     .collect()
@@ -7540,9 +7569,47 @@ mod tests {
         assert_eq!(row.model, "Parakeet dictionary model");
         assert_eq!(row.size_bytes, 104_857_600);
         assert!(matches!(row.state, super::ModelState::Installed));
+        assert!(!row.removable);
+        assert!(listed
+            .iter()
+            .filter(|entry| entry.model_id != dictation::PARAKEET_VOCABULARY_ID)
+            .all(|entry| entry.removable));
 
         // It is not a speech model, so it can't be selected or deleted on its own.
         assert!(super::DictationModel::from_id(dictation::PARAKEET_VOCABULARY_ID).is_none());
+
+        // Deleting the last installed Parakeet model also frees the dictionary model.
+        let installed = |ids: &[&str]| {
+            let mut models = super::speech_model_inventory(&home);
+            for entry in models.iter_mut() {
+                if ids.contains(&entry.model_id) {
+                    entry.state = super::ModelState::Installed;
+                }
+            }
+            super::with_parakeet_vocabulary(models, 104_857_600)
+        };
+        let freed = |entries: &[super::DictationModelInventoryEntry], id: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.model_id == id)
+                .unwrap()
+                .also_removes_bytes
+        };
+        let only_v3 = installed(&["parakeet_v3", "whisper_base"]);
+        assert_eq!(freed(&only_v3, "parakeet_v3"), 104_857_600);
+        assert_eq!(freed(&only_v3, "parakeet_v2"), 0, "not installed");
+        assert_eq!(freed(&only_v3, "whisper_base"), 0);
+        // With both installed, deleting either leaves the other one needing it.
+        let both = installed(&["parakeet_v3", "parakeet_v2"]);
+        assert_eq!(freed(&both, "parakeet_v3"), 0);
+        assert_eq!(freed(&both, "parakeet_v2"), 0);
+        // Not downloaded: nothing extra to free.
+        let mut models = super::speech_model_inventory(&home);
+        models[0].state = super::ModelState::Installed;
+        assert_eq!(
+            freed(&super::with_parakeet_vocabulary(models, 0), "parakeet_v3"),
+            0
+        );
     }
 
     #[cfg(target_os = "macos")]

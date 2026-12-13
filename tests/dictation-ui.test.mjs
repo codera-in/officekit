@@ -195,10 +195,11 @@ test('the Parakeet dictionary model is listed and counted in size, with no Delet
     elements.set(id, makeElement('div'));
   }
   const MB = 1024 ** 2;
-  const v3 = { model_id: 'parakeet_v3', model: 'Parakeet v3', state: 'installed', size_bytes: 461 * MB };
-  const v2 = { model_id: 'parakeet_v2', model: 'Parakeet v2', state: 'installed', size_bytes: 441 * MB };
-  const vocabulary = { model_id: 'parakeet_vocabulary', model: 'Parakeet dictionary model', state: 'installed', size_bytes: 100 * MB };
-  const whisper = { model_id: 'whisper_base', model: 'Whisper Base', state: 'installed', size_bytes: 148 * MB };
+  // The shape dictation_model_inventory returns: the backend decides what is removable and
+  // what a delete also frees, so the UI knows no model ids.
+  const v3 = { model_id: 'parakeet_v3', model: 'Parakeet v3', state: 'installed', size_bytes: 461 * MB, removable: true, also_removes_bytes: 100 * MB };
+  const vocabulary = { model_id: 'parakeet_vocabulary', model: 'Parakeet dictionary model', state: 'installed', size_bytes: 100 * MB, removable: false, also_removes_bytes: 0 };
+  const whisper = { model_id: 'whisper_base', model: 'Whisper Base', state: 'installed', size_bytes: 148 * MB, removable: true, also_removes_bytes: 0 };
   const context = {
     dictationModelInventory: [v3, vocabulary, whisper], dictationModelInventoryLoaded: true, dictationModelInventoryError: '',
     document: { getElementById: id => elements.get(id) || null, createElement: makeElement },
@@ -217,16 +218,20 @@ test('the Parakeet dictionary model is listed and counted in size, with no Delet
   assert.equal(label.children[0].textContent, 'Removed with the last Parakeet model');
   for (const row of [rows[0], rows[2]]) assert.equal(row.children[1].textContent, 'Delete');
 
-  // Removing the last Parakeet model names the dictionary model; with the other one left, it stays.
-  assert.equal(context.deleteDictationModelCopy(v3, [v3, vocabulary, whisper]),
+  // Removing the last Parakeet model names the dictionary model it also frees; otherwise nothing extra.
+  assert.equal(context.deleteDictationModelCopy(v3),
     'Remove Parakeet v3 (461 MB) and its dictionary model (100 MB) from this Mac? Saved transcripts will stay here.');
-  assert.equal(context.deleteDictationModelCopy(v3, [v3, v2, vocabulary]),
+  assert.equal(context.deleteDictationModelCopy({ ...v3, also_removes_bytes: 0 }),
     'Remove Parakeet v3 (461 MB) from this Mac? Saved transcripts will stay here.');
-  assert.equal(context.deleteDictationModelCopy(whisper, [v3, vocabulary, whisper]),
+  assert.equal(context.deleteDictationModelCopy(whisper),
     'Remove Whisper Base (148 MB) from this Mac? Saved transcripts will stay here.');
-  // Not downloaded yet: nothing to name.
-  assert.equal(context.deleteDictationModelCopy(v3, [v3]),
-    'Remove Parakeet v3 (461 MB) from this Mac? Saved transcripts will stay here.');
+  // An entry without the fields (an older inventory) is a plain removable speech model.
+  const { removable, also_removes_bytes, ...legacy } = whisper;
+  context.dictationModelInventory = [legacy];
+  context.renderDictationModelInventory();
+  assert.equal(elements.get('dictation-model-library-list').children[0].children[1].textContent, 'Delete');
+  assert.equal(context.deleteDictationModelCopy(legacy),
+    'Remove Whisper Base (148 MB) from this Mac? Saved transcripts will stay here.');
 });
 
 test('global appearance preference supports System, Light, and Dark before first paint', () => {

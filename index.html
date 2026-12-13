@@ -8363,19 +8363,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             return value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${Math.round(value / 1024 ** 2)} MB`;
         }
 
-        // Parakeet's dictionary model: listed and counted in the total, but not a speech model,
-        // so it has no Delete action and is not in the model count. It goes with the last Parakeet model.
-        const PARAKEET_VOCABULARY_ID = 'parakeet_vocabulary';
-        const PARAKEET_MODEL_IDS = ['parakeet_v3', 'parakeet_v2'];
+        // A support model (Parakeet's dictionary model) is listed and counted in the total size, but it
+        // is not a speech model: no Delete action, not in the model count. The backend marks it
+        // `removable: false`, and gives the row whose delete also frees it `also_removes_bytes`.
+        const isSpeechModel = model => model.removable !== false;
 
-        function deleteDictationModelCopy(model, inventory) {
+        function deleteDictationModelCopy(model) {
             const size = formatLocalModelSize(model.size_bytes);
-            const vocabulary = inventory.find(item => item.model_id === PARAKEET_VOCABULARY_ID);
-            const otherParakeet = inventory.some(item => item.model_id !== model.model_id
-                && PARAKEET_MODEL_IDS.includes(item.model_id) && (item.state === 'installed' || item.state === 'ready'));
-            const withVocabulary = vocabulary && PARAKEET_MODEL_IDS.includes(model.model_id) && !otherParakeet
-                ? ` and its dictionary model (${formatLocalModelSize(vocabulary.size_bytes)})` : '';
-            return `Remove ${model.model} (${size})${withVocabulary} from this Mac? Saved transcripts will stay here.`;
+            const alsoRemoves = Number(model.also_removes_bytes) > 0
+                ? ` and its dictionary model (${formatLocalModelSize(model.also_removes_bytes)})` : '';
+            return `Remove ${model.model} (${size})${alsoRemoves} from this Mac? Saved transcripts will stay here.`;
         }
 
         function renderDictationModelInventory() {
@@ -8392,7 +8389,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             retryButton.classList.toggle('hidden', !dictationModelInventoryError);
             list.replaceChildren();
             const totalBytes = installed.reduce((sum, model) => sum + (Number(model.size_bytes) || 0), 0);
-            const speechModels = installed.filter(model => model.model_id !== PARAKEET_VOCABULARY_ID).length;
+            const speechModels = installed.filter(isSpeechModel).length;
             total.textContent = `${speechModels} ${speechModels === 1 ? 'model' : 'models'} · ${formatLocalModelSize(totalBytes)}`;
             if (!installed.length) {
                 const empty = document.createElement('li');
@@ -8407,22 +8404,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 const label = document.createElement('span');
                 label.className = 'min-w-0 flex-1 text-xs font-medium text-slate-700';
                 label.textContent = `${model.model} · ${formatLocalModelSize(model.size_bytes)}`;
-                if (model.model_id === PARAKEET_VOCABULARY_ID) {
+                row.append(label);
+                if (isSpeechModel(model)) {
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'btn btn-sm ok-row-action text-rose-700';
+                    remove.dataset.inlineAction = '';
+                    remove.textContent = 'Delete';
+                    remove.setAttribute('data-officekit-click', `deleteDictationModel('${model.model_id}')`);
+                    row.append(remove);
+                } else {
                     const note = document.createElement('small');
                     note.className = 'block font-normal text-slate-500';
                     note.textContent = 'Removed with the last Parakeet model';
                     label.append(note);
-                    row.append(label);
-                    list.append(row);
-                    continue;
                 }
-                const remove = document.createElement('button');
-                remove.type = 'button';
-                remove.className = 'btn btn-sm ok-row-action text-rose-700';
-                remove.dataset.inlineAction = '';
-                remove.textContent = 'Delete';
-                remove.setAttribute('data-officekit-click', `deleteDictationModel('${model.model_id}')`);
-                row.append(label, remove);
                 list.append(row);
             }
         }
@@ -8453,9 +8449,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function deleteDictationModel(modelId) {
             const model = dictationModelInventory.find(item => item.model_id === modelId);
-            if (!model || modelId === PARAKEET_VOCABULARY_ID) return;
+            if (!model) return;
             dictationModelPendingDelete = modelId;
-            document.getElementById('dictation-model-delete-copy').textContent = deleteDictationModelCopy(model, dictationModelInventory);
+            document.getElementById('dictation-model-delete-copy').textContent = deleteDictationModelCopy(model);
             document.getElementById('dictation-model-delete-dialog').showModal();
         }
 
