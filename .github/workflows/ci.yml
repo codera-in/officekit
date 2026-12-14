@@ -60,10 +60,7 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Run Node and Python test suites
-        # It takes about 10 minutes. It runs in its own process group (scripts/run-isolated.mjs): run directly,
-        # it hung the runner until the job's 60-minute limit on 2026-12-13, taking the log with it.
-        timeout-minutes: 30
-        run: node scripts/run-isolated.mjs 25 npm test
+        run: npm test
 
       - name: Install the browser the UI tests use
         run: npx playwright install webkit
