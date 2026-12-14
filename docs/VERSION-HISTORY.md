@@ -693,6 +693,11 @@
 | 2026-10-19 | review/media-toolkit/requirements.md / docs/lld/media-toolkit.md / docs/TESTING.md / docs/TOOL-GUIDE.md | 1.0.54 → 1.0.55 / 1.0.61 → 1.0.62 / 1.12.285 → 1.12.286 / 1.197.102 → 1.197.103 | Add typed audio-to-MP3, video-to-GIF, and 2x-silent video presets to the shared CLI/MCP contract; pin their operation mappings and extension guards. |
 | Date | Document | Version | Change |
 | --- | --- | --- | --- |
+| 2026-12-14 | API-CONTRACT.md | 1.120.0 → 1.121.0 | `POST /api/image-texts`: Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec. |
+| 2026-12-14 | docs/hld/ocr-copy-text.md | 1.0.1 → 1.0.2 | Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec. |
+| 2026-12-14 | docs/lld/ocr-copy-text.md | 1.0.1 → 1.0.2 | Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec. |
+| 2026-12-14 | docs/PRD.md | 1.0.58 → 1.0.59 | Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec. |
+| 2026-12-14 | docs/TESTING.md | 1.12.447 → 1.12.448 | HEIC in Copy text: route conversion and refusal, one real photo on macOS, the client name and the view list. |
 | 2026-10-19 | docs/ARCHITECTURE.md | 1.0.4 → 1.0.5 | Record the global desktop layer decision (clipboard, snippets, window manager). |
 | 2026-10-19 | docs/hld/global-desktop-tools.md / docs/lld/global-desktop-tools.md | New 1.0.0 / New 1.0.0 | Specify the shared global shortcut and panel layer, global clipboard history and snippets with keyword expansion, and the global window manager. |
 | 2026-10-20 | API-CONTRACT.md | 1.74.177 → 1.74.178 | Renumber the dictation quality contract rows (cleanup mode and language, vocabulary, context options, faster results, optional on-device polish) after merging main. |

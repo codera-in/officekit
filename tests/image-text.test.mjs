@@ -64,7 +64,7 @@ test('readImageText posts the image as multipart and returns the checked result'
   // A blob with no usable name (the editor's render, a paste) goes up as image.png.
   await client.readImageText(new Blob([new Uint8Array(3)], { type: 'image/png' }), fetch);
   assert.equal(seen[1].init.body.get('file').name, 'image.png');
-  await client.readImageText(png('notes.heic'), fetch);
+  await client.readImageText(png('notes.avif'), fetch);
   assert.equal(seen[2].init.body.get('file').name, 'image.png');
 });
 
@@ -520,4 +520,15 @@ test('Image to text: one Choose image in the drop zone, then Copy text and Downl
   assert.ok(loaded.indexOf('save-text') < loaded.indexOf('copy-text'), 'the primary action is last');
   assert.match(loaded, /<textarea[^>]*data-role="image-text-output" readonly>/);
   assert.match(loaded, /<img class="image-text__preview" src="blob:x"/);
+});
+
+test('an iPhone photo keeps its name, and only Image to text offers to open one', async () => {
+  const { client } = loadClient();
+  const sent = [];
+  const fetch = async (_, options) => { sent.push(options.body.get('file').name); return { ok: false, status: 503 }; };
+  for (const name of ['IMG_1.HEIC', 'IMG_2.heif']) await assert.rejects(client.readImageText(png(name), fetch));
+  assert.deepEqual(sent, ['IMG_1.HEIC', 'IMG_2.heif']);
+  const view = fs.readFileSync('assets/officekit-slice-image.js', 'utf8');
+  assert.match(view, /slug === 'image-text' \? \[\.\.\.SUPPORTED_EXTENSIONS, \.\.\.HEIC_EXTENSIONS\] : SUPPORTED_EXTENSIONS/);
+  assert.match(view, /if \(slug !== 'image-text' && isHeic\(state\.files\.file\)\) delete state\.files\.file;/);
 });

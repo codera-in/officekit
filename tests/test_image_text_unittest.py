@@ -2,7 +2,9 @@
 
 import io
 import json
+import os
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -366,3 +368,32 @@ def test_the_response_model_holds_its_bounds():
                    {"lines": [{"text": "a", "x": -1, "y": 0, "width": 1, "height": 1}]}):
         with pytest.raises(ValidationError):
             image_routes.ImageText.model_validate({**good, **change})
+
+
+def test_the_route_converts_a_heic_photo_before_reading(monkeypatch):
+    seen = []
+    monkeypatch.setattr(image_routes, "readable_bytes", lambda name, content: seen.append(name) or png())
+    monkeypatch.setattr(image_routes, "read_image_text", lambda content: read_image_text(content, [fixed([line("From a phone")])]))
+    response = post(b"heic bytes", name="IMG_1.HEIC")
+    assert (response.status_code, response.json()["text"], seen) == (200, "From a phone", ["IMG_1.HEIC"])
+
+
+def test_the_route_says_why_a_heic_photo_did_not_open(monkeypatch):
+    def refuse(name, content):
+        raise ValueError("This photo could not be opened.")
+
+    monkeypatch.setattr(image_routes, "readable_bytes", refuse)
+    monkeypatch.setattr(image_routes, "read_image_text", lambda content: pytest.fail("must not read"))
+    response = post(b"broken", name="IMG_1.heic")
+    assert (response.status_code, response.json()) == (422, {"detail": "This photo could not be opened.", "code": "INVALID_IMAGE"})
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not os.path.exists("/usr/bin/sips"), reason="needs the macOS HEIC codec")
+def test_a_real_heic_photo_is_converted_and_read(tmp_path, monkeypatch):
+    source, photo = tmp_path / "photo.png", tmp_path / "photo.heic"
+    source.write_bytes(png((320, 240)))
+    subprocess.run(["/usr/bin/sips", "-s", "format", "heic", str(source), "--out", str(photo)], check=True, capture_output=True)
+    monkeypatch.setattr(image_routes, "read_image_text", lambda content: read_image_text(content, [fixed([])]))
+    response = post(photo.read_bytes(), name="photo.heic")
+    assert response.status_code == 200
+    assert (response.json()["width"], response.json()["height"]) == (320, 240)

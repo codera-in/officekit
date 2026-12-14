@@ -50,6 +50,10 @@ window.OfficeKitExtensions.register({
   const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
   const SUPPORTED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.gif'];
   const ACCEPT = SUPPORTED_EXTENSIONS.join(',');
+  // Image to text also reads iPhone photos: its route converts them on this Mac. No other view here opens them.
+  const HEIC_EXTENSIONS = ['.heic', '.heif'];
+  const isHeic = file => HEIC_EXTENSIONS.some(extension => file?.name?.toLowerCase().endsWith(extension));
+  const extensionsFor = slug => (slug === 'image-text' ? [...SUPPORTED_EXTENSIONS, ...HEIC_EXTENSIONS] : SUPPORTED_EXTENSIONS);
   const METADATA_GROUPS = ['date', 'camera', 'exposure', 'image', 'location'];
   const METADATA_STATUSES = ['present', 'missing', 'unsupported', 'malformed'];
   const RESPONSE_ERROR = 'The server returned an unexpected response. Try again.';
@@ -566,7 +570,7 @@ window.OfficeKitExtensions.register({
   function pickFile(slot, file) {
     if (!file) return;
     const extension = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
-    if (!SUPPORTED_EXTENSIONS.includes(extension)) {
+    if (!extensionsFor(state.slug).includes(extension)) {
       if (state.preview) state.preview.abort();
       state.preview = null;
       const message = `Choose a supported image file.${state.files[slot] ? ' The current image is unchanged.' : ''}`;
@@ -582,7 +586,7 @@ window.OfficeKitExtensions.register({
   }
 
   function fileSlot(slot, multiple = false, label = 'Choose image') {
-    return html`<label class="btn btn-primary">${label}<input type="file"${multiple ? ' multiple' : ''} hidden accept="${ACCEPT}" data-slot="${slot}"></label>`;
+    return html`<label class="btn btn-primary">${label}<input type="file"${multiple ? ' multiple' : ''} hidden accept="${extensionsFor(state.slug).join(',')}" data-slot="${slot}"></label>`;
   }
 
   function emptyState(slot, text) {
@@ -594,7 +598,7 @@ window.OfficeKitExtensions.register({
     const file = state.files[slot];
     if (!file) return '';
     return html`<div class="image-tools__filebar"><span>${label}${file.name}</span> · <button type="button" class="link" data-action="change-file" data-slot="${slot}">${label ? `Change ${label.trim()}` : 'Change image'}</button>
-      <input type="file" hidden accept="${ACCEPT}" data-slot="${slot}"></div>`;
+      <input type="file" hidden accept="${extensionsFor(state.slug).join(',')}" data-slot="${slot}"></div>`;
   }
 
   // kind: 'collage' or 'contact-sheet'. The dock is the view's persistent action area (P-172): it sticks to the bottom.
@@ -981,7 +985,7 @@ window.OfficeKitExtensions.register({
   }
 
   function imageFromTransfer(transfer) {
-    const file = [...(transfer?.files || [])].find(item => /^image\//.test(item.type));
+    const file = [...(transfer?.files || [])].find(item => /^image\//.test(item.type) || isHeic(item));
     if (!file) return null;
     if (file.name && /\.[a-z0-9]+$/i.test(file.name)) return file;
     const extension = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/tiff': 'tiff', 'image/bmp': 'bmp' }[file.type] || 'png';
@@ -1176,6 +1180,7 @@ window.OfficeKitExtensions.register({
       revokeUrls();
     }
     state.slug = slug;
+    if (slug !== 'image-text' && isHeic(state.files.file)) delete state.files.file;
     renderShell(section);
     markRail(slug);
     const main = section.querySelector('#image-tools-main');
