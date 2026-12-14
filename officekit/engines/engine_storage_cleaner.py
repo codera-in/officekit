@@ -560,6 +560,8 @@ class StorageStatus(BaseModel):
     # The cache folders are measured first; once safeReady, the safe groups can be cleaned while the rest is checked.
     safeReady: bool = False
     phase: Literal['caches', 'disk', 'extras', 'done'] = 'caches'
+    # Only with ?candidates=safe while the check runs: the cache folders that can be cleaned before it finishes.
+    safeCandidates: list[StorageCandidate] = Field(default_factory=list, max_length=MAX_UNIT_CANDIDATES)
 
 
 class StorageSummary(BaseModel):
@@ -713,7 +715,7 @@ class StorageCleaner:
     def wait(self, key):
         self._job(key)['future'].result(timeout=30)
 
-    def status(self, key):
+    def status(self, key, safe_candidates=False):
         with self.lock:
             job = self._job(key)
             result = {name: job[name] for name in ('id', 'state', 'progress', 'entriesScanned', 'candidateCount',
@@ -721,6 +723,10 @@ class StorageCleaner:
                                                     'safeReady', 'phase')}
             result['groups'] = [{'id': group, 'count': count, 'sizeBytes': size}
                                 for group, (count, size) in sorted(job['groups'].items())]
+            result['safeCandidates'] = []
+            if safe_candidates and job['safeReady'] and job['state'] in {'queued', 'running'}:
+                result['safeCandidates'] = [dict(candidate) for candidate, signature in job['candidates'].values()
+                                            if candidate['method'] == 'delete'][:MAX_UNIT_CANDIDATES]
             return result
 
     def latest(self):

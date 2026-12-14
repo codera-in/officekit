@@ -767,3 +767,28 @@ def test_a_saved_check_with_a_malformed_identity_is_left_out(home):
         marker['identity'] = marker['identity'][:3]
     state.write_text(json.dumps(saved))
     assert service_for(home, state_path=str(state)).latest()['report']['candidates'] == []
+
+
+def test_the_status_lists_cache_folders_only_when_asked_while_the_check_runs(home, monkeypatch):
+    write(home / 'Library/Caches/com.example.app/old.bin')
+    write(home / 'Downloads/old.dmg')
+    service = service_for(home)
+    release, reached = threading.Event(), threading.Event()
+    original = service._walk
+
+    def slow_walk(*args):
+        reached.set()
+        release.wait(10)
+        return original(*args)
+    monkeypatch.setattr(service, '_walk', slow_walk)
+    job = service.submit(ScanRequest(olderThanDays=30), 'secret')
+    assert reached.wait(10)
+    try:
+        assert service.status(job['id'])['safeCandidates'] == []
+        early = service.status(job['id'], True)['safeCandidates']
+        assert [item['unit'] for item in early] == ['com.example.app']
+        assert all(item['method'] == 'delete' for item in early)
+    finally:
+        release.set()
+        service.wait(job['id'])
+    assert service.status(job['id'], True)['safeCandidates'] == []

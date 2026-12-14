@@ -589,7 +589,23 @@
 #storage-settings .ok-storage-skip-list { display: grid; gap: 4px; margin: 0; padding: 0 12px; list-style: none; font-size: 12px; }
 #storage-settings .ok-storage-skip-list li { display: flex; gap: 10px; align-items: center; }
 #storage-settings .ok-storage-skip-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 600px) { .ok-storage-row { flex-wrap: wrap; } .ok-storage-row.is-sub, .ok-storage-row.is-sub2 { padding-left: 24px; } .ok-storage-photos { padding-left: 12px; } .ok-storage-big { flex-direction: column; align-items: flex-start; } }
+/* Clean up | Space map toggle, the early-cleanup note and the Space map treemap (docs/hld/storage-cleaner-parity.md). */
+.ok-storage-meta .ok-storage-modes { margin-left: 12px; padding: 2px; gap: 2px; }
+.ok-storage-meta .ok-storage-modes .ok-segment { min-height: 0; padding: 3px 10px; font-size: 12px; }
+.ok-storage-hint.is-ok { color: var(--ok-storage-good); font-weight: 600; }
+.ok-storage-crumbs { font-size: 12px; color: var(--ok-muted); overflow-wrap: anywhere; }
+.ok-storage-crumbs b { color: var(--ok-text); }
+/* Capped so the detail row under it stays in view on a wide window; the blocks are laid out in percentages. */
+.ok-storage-map { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 50vh; border-radius: 10px; overflow: hidden; background: var(--ok-line); }
+.ok-storage-block { position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px; overflow: hidden; border: 1px solid var(--ok-surface-raised); border-radius: 0; background: color-mix(in srgb, var(--c) 55%, var(--ok-surface-raised)); color: var(--ok-text); font: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.ok-storage-block b { font-size: 12px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ok-storage-block.is-clean { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.13) 0 3px, transparent 3px 8px); }
+.ok-storage-block.is-more { cursor: default; opacity: .75; }
+.ok-storage-block.is-small > * { display: none; }
+.ok-storage-block:hover, .ok-storage-block:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: -2px; z-index: 1; }
+.ok-storage-badge { margin-top: auto; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,.55); color: #fff; font-weight: 700; }
+@media (prefers-reduced-transparency: reduce) { .ok-storage-block { background: var(--c); } }
+@media (max-width: 600px) { .ok-storage-row { flex-wrap: wrap; } .ok-storage-row.is-sub, .ok-storage-row.is-sub2 { padding-left: 24px; } .ok-storage-photos { padding-left: 12px; } .ok-storage-big { flex-direction: column; align-items: flex-start; } .ok-storage-map { aspect-ratio: 4 / 5; } .ok-storage-meta { flex-wrap: wrap; } }
 .ok-calc-stale { color: var(--ok-warning); font-weight: 600; }
 .ok-app .ok-calc-stale-card { margin-bottom: 1rem; padding: .75rem 1rem; border: 1px solid var(--ok-line); border-left: 3px solid var(--ok-warning); border-radius: .5rem; background: var(--ok-warning-wash); color: var(--ok-text); }
 .ok-app .ok-calc-stale-card strong { display: block; margin-bottom: .25rem; }

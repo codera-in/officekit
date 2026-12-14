@@ -28,16 +28,17 @@ try{
     ['/api/storage-scans',{method:'POST',body:'{"olderThanDays":90}'},403],
     ['/api/storage-scans',{method:'POST',body:'{"paths":["/"]}'},422],
     ['/api/storage-scans/missing',{},404],
+    ['/api/storage-scans/missing?candidates=all',{},422],
     ['/api/storage-scans/missing',{method:'DELETE'},404],
     ['/api/storage-cleanup-plans',{method:'POST',body:'{"scanId":"missing","candidateIds":["missing"]}'},404],
     ['/api/storage-cleanup-plans/missing/execution',{method:'POST',body:'{}'},403],
   ];
   for(const [route,options,expected]of checks){const result=await request(route,options);if(result.status!==expected)throw Error(`Storage boundary ${route} returned ${result.status}, expected ${expected}`);}
   const spec=await(await request('/openapi.json')).json();
-  for(const [model,field]of [['StorageReport','largestFiles'],['StorageReport','largestFolders'],['StorageTool','usage'],['StorageExecution','items']]){
+  for(const [model,field]of [['StorageReport','largestFiles'],['StorageReport','largestFolders'],['StorageReport','tree'],['StorageStatus','safeReady'],['StorageStatus','phase'],['StorageStatus','safeCandidates'],['StorageCandidate','fileCount'],['StorageTool','usage'],['StorageExecution','items']]){
     if(!spec.components.schemas[model]?.properties[field])throw Error(`Packaged schema lacks ${model}.${field}`);
   }
-  console.log('Packaged storage API: 6 boundary checks and final typed schemas passed. No real scan or cleanup ran.');
+  console.log('Packaged storage API: 7 boundary checks and final typed schemas passed. No real scan or cleanup ran.');
 }finally{
   child.kill('SIGTERM');
   if(child.exitCode===null)await new Promise(resolve=>{child.once('exit',resolve);setTimeout(()=>{child.kill('SIGKILL');resolve();},3000).unref();});

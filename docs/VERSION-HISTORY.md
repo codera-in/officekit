@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-14 | API-CONTRACT.md | 1.122.0 → 1.122.1 | `GET /api/storage-scans/{scan_id}?candidates=safe` and `safeCandidates`: the cache folders a running check can already clean; `browser` and `logs` listed among the safe groups. |
+| 2026-12-14 | docs/TOOL-GUIDE.md | 1.199.162 → 1.199.163 | Pending storage and system tools: Applications (`applications`), Startup items (`startup_items`) and Security check (`security_check`) rows; catalogue counts regenerated (170 search entries). |
+| 2026-12-14 | docs/FIRST-MAC-RELEASE.md | 1.0.224 → 1.0.225 | Applications, Startup items and Security check join a new development-only section; `release-profile.json` is unchanged. |
 | 2026-12-14 | API-CONTRACT.md | 1.121.0 → 1.122.0 | Storage cleaner parity (delete outcome, `safeReady`/`phase`, Space map tree and folder reveals, early cache cleanup) and the Applications, Startup items and Security check routes. |
 | 2026-12-14 | docs/MCP-AGENT-SUPPORT.md | 1.3.1 → 1.3.2 | System `startup-items` and `security-status` offered to agents (read-only); app removal and startup item changes excluded. |
 | 2026-12-14 | docs/hld/storage-cleaner-parity.md | 1.0.1 → 1.0.2 | Removal plan field is `orphanIds` (leftovers of apps no longer installed); an app's own leftovers go with it. |

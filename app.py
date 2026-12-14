@@ -3150,9 +3150,10 @@ def get_latest_storage_scan():
 
 
 @app.get('/api/storage-scans/{scan_id}', response_model=StorageStatus)
-def get_storage_scan(scan_id: str):
+def get_storage_scan(scan_id: str, candidates: Literal['safe'] | None = None):
+    """The check's status. ?candidates=safe adds the cache folders that can be cleaned while the check still runs."""
     try:
-        return storage_cleaner.status(scan_id)
+        return storage_cleaner.status(scan_id, candidates == 'safe')
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
