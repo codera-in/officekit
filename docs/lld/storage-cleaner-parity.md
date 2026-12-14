@@ -1,6 +1,6 @@
 # Storage cleaner parity — LLD
 
-Version: 1.0.0 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
+Version: 1.0.1 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
 
 ## File map
 
@@ -70,3 +70,7 @@ returns 409 "Wait for the check to finish to clean your files."
 4. feat(tauri): native commands
 5. feat(ui): storage page changes, Space map, three tool pages (+ UI tests)
 6. docs: contract, design system, guides, version history
+
+As built: the early cache candidates come from `StorageCleaner.status(key, safe_candidates=True)` behind
+`?candidates=safe`; the Space map lives in `assets/officekit-storage-map.js` (`officekitStorageSquarify`,
+`officekitStorageMapView`); the three new pages share `assets/officekit-system-tools.js` and `.css`.

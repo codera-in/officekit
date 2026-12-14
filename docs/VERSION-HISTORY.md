@@ -1,5 +1,10 @@
 # Version history
 
+| 2026-12-14 | DESIGN_SYSTEM.md | 1.9.55 → 1.9.56 | Storage analyser: cache folders freed in place, one delete confirmation, early cleanup during a check, the Space map; the three new system pages. |
+| 2026-12-14 | docs/PRD.md | 1.0.59 → 1.0.60 | Storage cleaner parity acceptance criteria SCP-1 to SCP-11. |
+| 2026-12-14 | docs/TESTING.md | 1.12.448 → 1.12.449 | Storage cleaner parity and new system tools test map; local Chromium run for the WebKit specs. |
+| 2026-12-14 | docs/hld/storage-cleaner-parity.md | 1.0.2 → 1.0.3 | Early cache candidates read through `?candidates=safe`; folders freed early are left out of the finished result. |
+| 2026-12-14 | docs/lld/storage-cleaner-parity.md | 1.0.0 → 1.0.1 | As-built notes: status query, Space map module, shared system-tools files. |
 | 2026-12-14 | API-CONTRACT.md | 1.122.0 → 1.122.1 | `GET /api/storage-scans/{scan_id}?candidates=safe` and `safeCandidates`: the cache folders a running check can already clean; `browser` and `logs` listed among the safe groups. |
 | 2026-12-14 | docs/TOOL-GUIDE.md | 1.199.162 → 1.199.163 | Pending storage and system tools: Applications (`applications`), Startup items (`startup_items`) and Security check (`security_check`) rows; catalogue counts regenerated (170 search entries). |
 | 2026-12-14 | docs/FIRST-MAC-RELEASE.md | 1.0.224 → 1.0.225 | Applications, Startup items and Security check join a new development-only section; `release-profile.json` is unchanged. |

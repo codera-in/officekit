@@ -1,6 +1,6 @@
 # Storage cleaner parity — HLD
 
-Version: 1.0.2 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
+Version: 1.0.3 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
 `design/mocks/storage-cleaner-parity.html` ("Approved, build it"). Requirements: `review/storage-cleaner-parity/requirements.md`.
 
 ## Problem and scope
@@ -71,6 +71,9 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 - Phase `caches`: a `ThreadPoolExecutor(8)` measures every known unit, publishes the safe candidates and sets
   `safeReady: true` on the scan status (new field) along with `phase`. `POST /api/storage-cleanup-plans` accepts
   safe-group candidates while the scan is running once `safeReady` is true. Every other selection still needs `ready`.
+  The UI reads those candidates once with `GET /api/storage-scans/{id}?candidates=safe` (`safeCandidates`, empty
+  unless asked while the check runs); the finished report still lists folders freed early, so the UI leaves out the
+  ids it already cleaned for that scan.
 - Phase `disk`: the volume walk skips the measured unit folders (their totals go into the volume's categories) and the
   sync-state folders. Directory reads run on the same 8-thread pool, with a bounded queue of pending folders.
   The limits stay at 250,000 entries and 120 s.
