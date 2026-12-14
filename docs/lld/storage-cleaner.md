@@ -1,6 +1,6 @@
 # Storage cleaner implementation plan
 
-Version: 1.0.1
+Version: 1.0.2
 
 | File | Responsibility |
 | --- | --- |
@@ -12,7 +12,7 @@ Version: 1.0.1
 | index.html and shared styles/registry | Reuse the existing storage destination and load the new module |
 | tests/test_storage_cleaner_unittest.py | Detector, mutation, bounds, identity and contract tests |
 | tests/storage-cleaner-ui.test.mjs | Strict client validation and selection/review/progress behaviours |
-| tests/test_storage_tool_runtime_unittest.py | Actual npm/pip3/uv cleanup against disposable fixtures, including staging restoration |
+| tests/test_storage_parity_unittest.py | Cache folder units (measure, delete, keep fresh and open files), new groups, sync-state exclusion, old downloads, fast pass, Space map tree and the shared Trash helper. npm/pip3/uv tool-run cleanup was retired; see docs/lld/storage-cleaner-parity.md |
 | ui-tests/storage-cleaner.spec.mjs | Complete rendered shell flow with mocked native authority and Docker/permission coverage |
 | scripts/smoke-storage-sidecar.mjs | Packaged resource boundaries and final typed schemas without scanning or cleaning user data |
 

@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-14 | docs/hld/storage-cleaner-parity.md | 1.0.0 → 1.0.1 | Docker handling stays unchanged (its build-cache prune keeps `method: "tool"`); only npm, pip and uv tool runs are retired. Fixes a contradiction with the stated scope. |
+| 2026-12-14 | docs/lld/storage-cleaner.md | 1.0.1 → 1.0.2 | The npm/pip3/uv runtime test is replaced by the storage parity tests. |
 | 2026-12-14 | docs/lld/storage-cleaner-parity.md | new → 1.0.0 | File map, interfaces, test hooks and checkpoints for storage cleaner parity. |
 | 2026-12-14 | docs/hld/storage-cleaner-parity.md | new → 1.0.0 | Safe caches deleted as folder units, new groups, sync-state exclusion, downloads rule, fast pass, Space map; Applications, Startup items and Security check tools (owner agreed). |
 | 2026-12-14 | docs/ARCHITECTURE.md | 1.2.14 → 1.2.15 | Decision record: storage cleaner parity with Cleanly. |

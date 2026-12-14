@@ -3155,9 +3155,10 @@ def get_storage_scan_summary(scan_id: str):
 
 @app.post('/api/storage-scans/{scan_id}/reveals', response_model=StorageReveal)
 def reveal_storage_candidate(scan_id: str, body: RevealRequest, request: Request):
-    """Native shell only: the location of an item this scan found, for Show in Finder."""
+    """Native shell only: the location of an item or Space map folder this scan found, for Show in Finder."""
     try:
-        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get('X-OfficeKit-Native-Grant', ''),
+                                      body.nodePath)
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 

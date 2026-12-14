@@ -1,6 +1,6 @@
 # Storage cleaner parity — HLD
 
-Version: 1.0.0 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
+Version: 1.0.1 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
 `design/mocks/storage-cleaner-parity.html` ("Approved, build it"). Requirements: `review/storage-cleaner-parity/requirements.md`.
 
 ## Problem and scope
@@ -37,8 +37,9 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 - Freed bytes are the sum of `st_blocks × 512` of the unlinked single-link files. The new outcome status `deleted`
   reports them, and the execution's `reclaimedBytes` carries the total. `measuredFreeSpaceChangeBytes` stays as measured.
 - Package caches are measured folder units. The npm, pip and uv tool-run cleanup is retired. Assumed: one deletion path
-  is simpler, and it measures what it frees. `StorageTool` keeps Docker usage (inspection only) and the
-  `cleanupSupported: false` detection rows. `method: "tool"` is removed from the enum.
+  is simpler, and it measures what it frees. Docker handling is out of scope and unchanged: its usage rows and its
+  build-cache prune (`method: "tool"`, outcome `cleaned`) stay as they were. npm, pip and uv now report
+  `cleanupSupported: false`.
 - Your files (downloads, duplicates, similar photos) keep `method: "trash"`, the Restore ledger and the identity checks.
   `_trash` accepts a directory (a downloads folder). The single-link rule applies to regular files only, and a
   directory's open check uses the same lsof snapshot by prefix.
