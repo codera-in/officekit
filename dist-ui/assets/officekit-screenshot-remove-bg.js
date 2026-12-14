@@ -160,12 +160,12 @@
     }
   }
 
-  // The share of the subject map that belongs to any subject.
+  // The share of the subject map that the largest single subject covers. Several subjects are a photo to choose from.
   function subjectShare(labels) {
     if (!labels?.length) return 0;
-    let covered = 0;
-    for (const label of labels) if (label) covered += 1;
-    return covered / labels.length;
+    const sizes = new Map();
+    for (const label of labels) if (label) sizes.set(label, (sizes.get(label) || 0) + 1);
+    return Math.max(0, ...sizes.values()) / labels.length;
   }
 
   function deactivate() {
@@ -308,5 +308,5 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
   else bind();
-  root.officekitScreenshotRemoveBackground = { activate, deactivate, apply, state, refreshAvailability };
+  root.officekitScreenshotRemoveBackground = { activate, deactivate, apply, state, refreshAvailability, subjectShare };
 })();

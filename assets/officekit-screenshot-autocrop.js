@@ -34,6 +34,7 @@
   const PANEL_COLOUR_TOLERANCE = 10;
   // The panel's background is the commonest colour this many pixels around the click, so a click on text still works.
   const PANEL_SEED_RADIUS = 12;
+  const PANEL_NEAR_RADIUS = 2;
   // A region spanning at least this share of the width and the height is the page itself, not a panel on it.
   const PANEL_WHOLE_SHARE = 0.97;
   // A click that travels further than this (CSS px) is a dragged crop, not a Panel click.
@@ -129,11 +130,20 @@
 
   // The panel under a point of RGBA pixels: { box } or { reason: 'none' | 'whole' | 'small' }.
   function panelBox(data, width, height, px, py) {
+    const found = fillPanel(data, width, height, px, py, PANEL_SEED_RADIUS);
+    if (found.reason !== 'whole') return found;
+    // A click just inside a panel's corner sees mostly page around it: look again, closer. Only a box of some size
+    // counts, so a click on a line of the page's own text still finds nothing.
+    const near = fillPanel(data, width, height, px, py, PANEL_NEAR_RADIUS);
+    return near.box && Math.min(near.box.width, near.box.height) >= 2 * PANEL_SEED_RADIUS ? near : found;
+  }
+
+  function fillPanel(data, width, height, px, py, radius) {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return { reason: 'none' };
     if (!data || data.length < width * height * 4 || !Number.isFinite(px) || !Number.isFinite(py)) return { reason: 'none' };
     const cx = Math.max(0, Math.min(width - 1, Math.floor(px))), cy = Math.max(0, Math.min(height - 1, Math.floor(py)));
-    const x0 = Math.max(0, cx - PANEL_SEED_RADIUS), x1 = Math.min(width - 1, cx + PANEL_SEED_RADIUS);
-    const y0 = Math.max(0, cy - PANEL_SEED_RADIUS), y1 = Math.min(height - 1, cy + PANEL_SEED_RADIUS);
+    const x0 = Math.max(0, cx - radius), x1 = Math.min(width - 1, cx + radius);
+    const y0 = Math.max(0, cy - radius), y1 = Math.min(height - 1, cy + radius);
     const buckets = new Map();
     for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
       const offset = (y * width + x) * 4;
@@ -271,6 +281,8 @@
     try {
       const pixels = await readPixels(await root.officekitScreenshotCurrentImage(), PANEL_SCAN_SIDE);
       if (token !== state.token || editor.original !== original || editor.operations !== edits) return null;
+      // Another tool picked, or Panel turned off, while the image was decoding: nothing is proposed.
+      if (editor.tool !== 'crop' || !state.panel) return null;
       const found = panelBox(pixels.data, pixels.width, pixels.height, point.x * pixels.scale, point.y * pixels.scale);
       if (!found.box) {
         say(found.reason === 'whole' ? 'No separate panel here · click inside a card, dialog or window'

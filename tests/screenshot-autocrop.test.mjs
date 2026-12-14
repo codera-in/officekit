@@ -420,6 +420,37 @@ test('a Panel result that went stale while scanning is dropped, and Auto turns P
   assert.equal(page.node('screenshot-crop-panel').attrs['aria-pressed'], 'false');
 });
 
+test('a click just inside a card\'s corner still finds the card', () => {
+  const card = { x: 50, y: 40, width: 100, height: 80 };
+  const data = pixels(200, 160, (x, y) => (inside(x, y, card) ? CARD : PAGE));
+  assert.deepEqual(toPlain(page0.panelBox(data, 200, 160, 51, 41)), { box: card });
+  assert.deepEqual(toPlain(page0.panelBox(data, 200, 160, 10, 10)), { reason: 'whole' });
+});
+
+test('a Panel result is dropped when another tool is picked or Panel is turned off while scanning', async () => {
+  for (const leave of [editor => { editor.tool = 'arrow'; }, (editor, page) => page.context.officekitScreenshotChoosePanel(false)]) {
+    const editor = editorWith({ tool: 'crop' });
+    const page = load({ editor, pixelsFor: dialog });
+    page.context.officekitScreenshotChoosePanel(true);
+    const pending = page.context.officekitScreenshotPanelCrop({ x: 20, y: 10 });
+    leave(editor, page);
+    assert.equal(await pending, null);
+    assert.equal(page.calls.pending.length, 0);
+  }
+});
+
+test('Remove background counts one subject, not all of them together', () => {
+  const root = {};
+  const document = { readyState: 'loading', addEventListener() {}, getElementById: () => null };
+  vm.runInNewContext(fs.readFileSync('assets/officekit-screenshot-remove-bg.js', 'utf8'), { window: root, globalThis: root, document });
+  const { subjectShare } = root.officekitScreenshotRemoveBackground;
+  const map = (...runs) => Uint8Array.from(runs.flatMap(([label, count]) => Array(count).fill(label)));
+  assert.equal(subjectShare(map([1, 45], [2, 45], [0, 10])), 0.45);
+  assert.equal(subjectShare(map([1, 95], [0, 5])), 0.95);
+  assert.equal(subjectShare(map([0, 10])), 0);
+  assert.equal(subjectShare(new Uint8Array(0)), 0);
+});
+
 test('Panel without an image says so; Shift+P turns Panel on from any tool and leaves Remove background', () => {
   const empty = load({ editor: editorWith({ bitmap: null }) });
   assert.equal(empty.context.officekitScreenshotChoosePanel(true), false);
