@@ -233,6 +233,110 @@ pub struct JobOutput {
 /// `JOB_TIMEOUT` or keep the file grant from being released.
 const REQUEST_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 20_000 });
 
+/// Copy text: the server tries Vision (up to 30 s), then RapidOCR, then Tesseract (up to 30 s),
+/// so the request outlasts the whole chain on a large image rather than giving up mid-read.
+const TEXT_REQUEST_TIMEOUT: Duration =
+    Duration::from_millis(if cfg!(test) { 500 } else { 120_000 });
+/// The image-texts route's own input limit: 64 MiB, the same as an artifact.
+pub const MAX_TEXT_IMAGE_BYTES: u64 = MAX_ARTIFACT_BYTES;
+/// The text and line boxes of a large page stay well under this.
+const MAX_TEXT_JSON_BYTES: u64 = 8 * 1024 * 1024;
+/// The `code` the image-texts route answers 503 with when no text reader is available.
+const TEXT_READING_UNAVAILABLE: &str = "TEXT_READING_UNAVAILABLE";
+
+/// Formats the image-texts route accepts, with the Content-Type each is uploaded as.
+const TEXT_UPLOAD_TYPES: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("webp", "image/webp"),
+    ("bmp", "image/bmp"),
+    ("tif", "image/tiff"),
+    ("tiff", "image/tiff"),
+    ("gif", "image/gif"),
+];
+
+/// The text read from an image: all of it, and how many lines it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageText {
+    pub text: String,
+    pub lines: usize,
+}
+
+/// Why no text came back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextError {
+    /// The sidecar has no text reader on this Mac (503 `TEXT_READING_UNAVAILABLE`).
+    Unavailable,
+    /// Anything else: an unreadable file, a bad image, a timeout, a malformed answer.
+    Failed,
+}
+
+/// The Content-Type the image-texts route accepts for a file with this extension.
+pub fn text_upload_type(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    TEXT_UPLOAD_TYPES
+        .iter()
+        .find(|(known, _)| *known == extension)
+        .map(|(_, mime)| *mime)
+}
+
+/// A multipart filename that needs no quoting: the stem keeps letters, digits, spaces, `.`,
+/// `-` and `_` (at most 64), and the extension is the file's own, lower-cased.
+pub fn upload_file_name(path: &Path) -> Option<String> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !TEXT_UPLOAD_TYPES
+        .iter()
+        .any(|(known, _)| *known == extension)
+    {
+        return None;
+    }
+    let stem: String = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_'))
+        .take(64)
+        .collect();
+    let stem = stem.trim();
+    let stem = if stem.is_empty() { "capture" } else { stem };
+    Some(format!("{stem}.{extension}"))
+}
+
+fn multipart_head(boundary: &str, filename: &str, content_type: &str) -> String {
+    format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+    )
+}
+
+fn multipart_tail(boundary: &str) -> String {
+    format!("\r\n--{boundary}--\r\n")
+}
+
+/// One `file` part of a multipart/form-data body, closed by the final boundary (the tests'
+/// view of what `read_text` sends).
+#[cfg(test)]
+pub fn multipart_body(boundary: &str, filename: &str, content_type: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut body = multipart_head(boundary, filename, content_type).into_bytes();
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(multipart_tail(boundary).as_bytes());
+    body
+}
+
+/// Reads the image-texts answer: the text (NUL characters dropped, so it can go on the
+/// clipboard) and its line count. Anything malformed is `Failed`.
+fn image_text_from(value: &Value) -> Result<ImageText, TextError> {
+    let text = value["text"].as_str().ok_or(TextError::Failed)?;
+    let lines = value["lines"].as_array().ok_or(TextError::Failed)?.len();
+    let text = if text.contains('\0') {
+        text.replace('\0', "")
+    } else {
+        text.to_string()
+    };
+    Ok(ImageText { text, lines })
+}
+
 fn agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     AGENT.get_or_init(|| {
@@ -274,6 +378,55 @@ impl Sidecar {
             .limit(MAX_JSON_BYTES)
             .read_json::<Value>()
             .map_err(|_| CaptureError::CompressFailed)
+    }
+
+    /// Reads the text in one image through `POST /api/image-texts`. The text and the image
+    /// bytes are never logged.
+    pub fn read_text(&self, path: &Path) -> Result<ImageText, TextError> {
+        let content_type = text_upload_type(path).ok_or(TextError::Failed)?;
+        let filename = upload_file_name(path).ok_or(TextError::Failed)?;
+        // The file is read straight into the request body, so the image is held once.
+        let boundary = format!("officekit-{}", Uuid::new_v4().simple());
+        let mut body = multipart_head(&boundary, &filename, content_type).into_bytes();
+        let head_len = body.len();
+        use std::io::Read;
+        std::fs::File::open(path)
+            .map_err(|_| TextError::Failed)?
+            .take(MAX_TEXT_IMAGE_BYTES + 1)
+            .read_to_end(&mut body)
+            .map_err(|_| TextError::Failed)?;
+        let file_len = (body.len() - head_len) as u64;
+        if file_len == 0 || file_len > MAX_TEXT_IMAGE_BYTES {
+            return Err(TextError::Failed);
+        }
+        body.extend_from_slice(multipart_tail(&boundary).as_bytes());
+        let response = agent()
+            .post(self.url("/api/image-texts"))
+            .config()
+            .timeout_global(Some(TEXT_REQUEST_TIMEOUT))
+            .http_status_as_error(false)
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_token))
+            .header(
+                "Content-Type",
+                &format!("multipart/form-data; boundary={boundary}"),
+            )
+            .send(&body[..])
+            .map_err(|_| TextError::Failed)?;
+        let status = response.status().as_u16();
+        let value = response
+            .into_body()
+            .with_config()
+            .limit(MAX_TEXT_JSON_BYTES)
+            .read_json::<Value>()
+            .map_err(|_| TextError::Failed)?;
+        match status {
+            200 => image_text_from(&value),
+            503 if value["code"].as_str() == Some(TEXT_READING_UNAVAILABLE) => {
+                Err(TextError::Unavailable)
+            }
+            _ => Err(TextError::Failed),
+        }
     }
 
     /// The operations of a saved image pipeline.
@@ -415,7 +568,10 @@ pub(super) mod fake_sidecar {
         pub path: String,
         pub bearer: Option<String>,
         pub grant: Option<String>,
+        pub content_type: Option<String>,
         pub body: Value,
+        /// The body as sent, for the multipart upload.
+        pub raw: Vec<u8>,
     }
 
     pub type Route = dyn Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync;
@@ -440,7 +596,8 @@ pub(super) mod fake_sidecar {
                 let mut parts = line.split_whitespace();
                 let method = parts.next().unwrap_or_default().to_string();
                 let path = parts.next().unwrap_or_default().to_string();
-                let (mut length, mut bearer, mut grant) = (0usize, None, None);
+                let (mut length, mut bearer, mut grant, mut content_type) =
+                    (0usize, None, None, None);
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
@@ -452,6 +609,7 @@ pub(super) mod fake_sidecar {
                         "content-length" => length = value.parse().unwrap_or(0),
                         "authorization" => bearer = Some(value),
                         "x-officekit-native-grant" => grant = Some(value),
+                        "content-type" => content_type = Some(value),
                         _ => {}
                     }
                 }
@@ -462,7 +620,9 @@ pub(super) mod fake_sidecar {
                     path: path.clone(),
                     bearer,
                     grant,
+                    content_type,
                     body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+                    raw: body,
                 });
                 let (status, payload) = route(&method, &path);
                 let mut stream = reader.into_inner();
@@ -1084,6 +1244,229 @@ mod tests {
         // An item without attributes reads as an empty object, never a failure.
         let (plain, _) = stub(job_route("ready", b"RIFF0000WEBPdata"));
         assert_eq!(plain.run(&file, vec![]).unwrap().attributes, json!({}));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // --- Copy text (POST /api/image-texts) ----------------------------------------------
+
+    fn text_route(status: u16, body: Value) -> Arc<Route> {
+        Arc::new(move |method, path| match (method, path) {
+            ("POST", "/api/image-texts") => (status, body.to_string().into_bytes()),
+            _ => (404, b"{}".to_vec()),
+        })
+    }
+
+    fn two_lines() -> Value {
+        json!({
+            "text": "Invoice 42\nTotal 9.99",
+            "lines": [
+                { "text": "Invoice 42", "x": 1, "y": 2, "width": 50, "height": 10 },
+                { "text": "Total 9.99", "x": 1, "y": 20, "width": 50, "height": 10 },
+            ],
+            "width": 100, "height": 40, "language": "en", "engine": "vision",
+        })
+    }
+
+    #[test]
+    fn the_multipart_body_is_one_file_part_with_its_bytes_intact() {
+        let bytes = b"\x89PNG\r\n\x1a\n\x00\xff--not-a-boundary\r\n";
+        let body = multipart_body("officekit-abc", "Shot.png", "image/png", bytes);
+        let head = b"--officekit-abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Shot.png\"\r\nContent-Type: image/png\r\n\r\n";
+        let tail = b"\r\n--officekit-abc--\r\n";
+        assert!(body.starts_with(head));
+        assert!(body.ends_with(tail));
+        assert_eq!(&body[head.len()..body.len() - tail.len()], bytes);
+        // An empty file is still a well-formed part.
+        assert_eq!(
+            multipart_body("b", "a.png", "image/png", b"").len(),
+            "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n\r\n--b--\r\n".len()
+        );
+    }
+
+    #[test]
+    fn the_upload_name_is_sanitised_and_keeps_a_supported_extension() {
+        for (path, name, mime) in [
+            ("/d/Shot.png", "Shot.png", "image/png"),
+            ("/d/Photo.JPG", "Photo.jpg", "image/jpeg"),
+            ("/d/a.webp", "a.webp", "image/webp"),
+            ("/d/Scan.TIFF", "Scan.tiff", "image/tiff"),
+            (
+                "/d/Screenshot 2026-12-13 at 9.41.00.png",
+                "Screenshot 2026-12-13 at 9.41.00.png",
+                "image/png",
+            ),
+            ("/d/x\"; name=evil\r\n.png", "x nameevil.png", "image/png"),
+            ("/d/\u{201c}\u{201d}.gif", "capture.gif", "image/gif"),
+        ] {
+            assert_eq!(
+                upload_file_name(Path::new(path)).as_deref(),
+                Some(name),
+                "{path}"
+            );
+            assert_eq!(text_upload_type(Path::new(path)), Some(mime), "{path}");
+        }
+        let long = format!("/d/{}.png", "a".repeat(200));
+        assert_eq!(
+            upload_file_name(Path::new(&long)).unwrap(),
+            format!("{}.png", "a".repeat(64))
+        );
+        for unsupported in ["/d/a.heic", "/d/a.avif", "/d/a.pdf", "/d/a", "/d/a.svg"] {
+            assert_eq!(
+                upload_file_name(Path::new(unsupported)),
+                None,
+                "{unsupported}"
+            );
+            assert_eq!(text_upload_type(Path::new(unsupported)), None);
+        }
+    }
+
+    #[test]
+    fn reading_text_uploads_the_file_and_returns_its_text_and_line_count() {
+        let (sidecar, seen) = stub(text_route(200, two_lines()));
+        let (dir, file) = screenshot();
+        let text = sidecar.read_text(&file).unwrap();
+        assert_eq!(
+            text,
+            ImageText {
+                text: "Invoice 42\nTotal 9.99".into(),
+                lines: 2
+            }
+        );
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        let request = &seen[0];
+        assert_eq!(
+            (request.method.as_str(), request.path.as_str()),
+            ("POST", "/api/image-texts")
+        );
+        assert_eq!(request.bearer.as_deref(), Some("Bearer api-token"));
+        let content_type = request.content_type.clone().unwrap();
+        let boundary = content_type
+            .strip_prefix("multipart/form-data; boundary=")
+            .expect("a multipart upload");
+        assert!(boundary.len() >= 32, "a random boundary");
+        assert_eq!(
+            request.raw,
+            multipart_body(boundary, "Shot.png", "image/png", b"\x89PNG\r\n\x1a\nfake")
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_upload_gets_its_own_boundary() {
+        let (sidecar, seen) = stub(text_route(200, two_lines()));
+        let (dir, file) = screenshot();
+        sidecar.read_text(&file).unwrap();
+        sidecar.read_text(&file).unwrap();
+        let seen = seen.lock().unwrap().clone();
+        assert_ne!(seen[0].content_type, seen[1].content_type);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn no_text_is_an_empty_result_not_a_failure() {
+        let (sidecar, _) = stub(text_route(
+            200,
+            json!({ "text": "", "lines": [], "width": 10, "height": 10, "language": null, "engine": "vision" }),
+        ));
+        let (dir, file) = screenshot();
+        assert_eq!(
+            sidecar.read_text(&file),
+            Ok(ImageText {
+                text: String::new(),
+                lines: 0
+            })
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_reader_that_is_not_available_is_told_apart_from_a_failure() {
+        let (dir, file) = screenshot();
+        let (unavailable, _) = stub(text_route(
+            503,
+            json!({ "code": "TEXT_READING_UNAVAILABLE", "message": "x" }),
+        ));
+        assert_eq!(unavailable.read_text(&file), Err(TextError::Unavailable));
+        for (status, body) in [
+            (503, json!({ "code": "SOMETHING_ELSE" })),
+            (422, json!({ "code": "INVALID_IMAGE" })),
+            (415, json!({ "code": "UNSUPPORTED_MEDIA" })),
+            (500, json!({})),
+            (200, json!({ "text": "x" })),
+            (200, json!({ "text": 7, "lines": [] })),
+            (200, json!(null)),
+        ] {
+            let (sidecar, _) = stub(text_route(status, body.clone()));
+            assert_eq!(
+                sidecar.read_text(&file),
+                Err(TextError::Failed),
+                "{status} {body}"
+            );
+        }
+        let (garbage, _) = stub(Arc::new(|_, _| (200, b"not json".to_vec())));
+        assert_eq!(garbage.read_text(&file), Err(TextError::Failed));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn nul_characters_never_reach_the_clipboard_text() {
+        let (sidecar, _) = stub(text_route(
+            200,
+            json!({ "text": "a\u{0}b", "lines": [{ "text": "ab" }] }),
+        ));
+        let (dir, file) = screenshot();
+        assert_eq!(sidecar.read_text(&file).unwrap().text, "ab");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sidecar_that_never_answers_the_text_request_times_out() {
+        let (sidecar, _) = stub(Arc::new(|_, _| {
+            std::thread::sleep(Duration::from_secs(3));
+            (200, b"{}".to_vec())
+        }));
+        let (dir, file) = screenshot();
+        let started = Instant::now();
+        assert_eq!(sidecar.read_text(&file), Err(TextError::Failed));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_over_the_cap_missing_empty_or_unsupported_is_never_sent() {
+        let (sidecar, seen) = stub(text_route(200, two_lines()));
+        let dir = std::env::temp_dir().join(format!("officekit-capture-text-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let over = dir.join("Over.png");
+        std::fs::write(&over, vec![b'x'; MAX_TEXT_IMAGE_BYTES as usize + 1]).unwrap();
+        let empty = dir.join("Empty.png");
+        std::fs::write(&empty, b"").unwrap();
+        let heic = dir.join("Shot.heic");
+        std::fs::write(&heic, b"ftypheic").unwrap();
+        for path in [over, empty, heic, dir.join("Gone.png")] {
+            assert_eq!(sidecar.read_text(&path), Err(TextError::Failed), "{path:?}");
+        }
+        assert!(seen.lock().unwrap().is_empty());
+        let at_cap = dir.join("AtCap.png");
+        std::fs::write(&at_cap, vec![b'x'; MAX_TEXT_IMAGE_BYTES as usize]).unwrap();
+        assert!(
+            sidecar.read_text(&at_cap).is_ok(),
+            "a file at the cap is sent"
+        );
+        let request = seen.lock().unwrap()[0].clone();
+        let boundary = request.content_type.as_deref().unwrap()
+            ["multipart/form-data; boundary=".len()..]
+            .to_string();
+        assert_eq!(
+            request.raw,
+            multipart_body(
+                &boundary,
+                "AtCap.png",
+                "image/png",
+                &vec![b'x'; MAX_TEXT_IMAGE_BYTES as usize]
+            )
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

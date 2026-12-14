@@ -1025,7 +1025,7 @@
                     <button type="button" role="menuitem" id="officekit-help-shortcuts">Keyboard shortcuts<kbd>⌘/</kbd></button>
                     <button type="button" role="menuitem" data-officekit-click="openSupportModal()">Report a problem…</button>
                     <div class="ok-help-menu__appearance" role="group" aria-label="Appearance"><span id="officekit-appearance-label">Appearance</span><span class="ok-segmented"><button type="button" class="ok-segment" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" class="ok-segment" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" class="ok-segment" data-theme-choice="system" aria-pressed="true">Auto</button></span></div>
-                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.0.175</span><span id="officekit-help-licence-state"></span></button>
+                    <button type="button" role="menuitem" id="officekit-help-licence" data-officekit-click="openLicenseBadge()" class="ok-help-menu__about"><span id="app-build-version">Version 1.0.176</span><span id="officekit-help-licence-state"></span></button>
                     <p class="ok-help-menu__privacy">Files stay on this Mac</p>
                 </div>
             </div>
@@ -2122,6 +2122,7 @@
                 <button type="button" id="screenshot-tool-pixelate" data-screenshot-tool="pixelate" aria-label="Pixelate" aria-pressed="false" data-tip="Pixelate · X" class="screenshot-tool"><i class="fa-solid fa-table-cells-large text-sm" aria-hidden="true"></i></button>
                               <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" data-tip="Remove background · ⇧R" class="screenshot-tool" disabled><i class="fa-solid fa-wand-magic-sparkles text-sm" aria-hidden="true"></i></button>
                 <button type="button" id="screenshot-tool-frame" data-screenshot-tool="frame" aria-label="Frame" aria-pressed="false" data-tip="Frame · F" class="screenshot-tool"><i class="fa-solid fa-image text-sm" aria-hidden="true"></i></button>
+                <button type="button" id="screenshot-tool-copy-text" aria-label="Copy text" aria-pressed="false" data-tip="Copy text · G" class="screenshot-tool"><svg class="ok-icon-scan-text" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 5V2.5a1 1 0 0 1 1-1H5M11 1.5h2.5a1 1 0 0 1 1 1V5M14.5 11v2.5a1 1 0 0 1-1 1H11M5 14.5H2.5a1 1 0 0 1-1-1V11"/><path d="M5 5.5h6M5 8h6M5 10.5h3.5"/></svg></button>
               </nav>
               <div class="flex min-w-0 flex-1 flex-col">
                 <div id="screenshot-options-bar" class="flex h-10 shrink-0 items-center gap-2.5 overflow-hidden border-b border-[var(--ok-line)] px-3 text-xs text-[var(--ok-muted)]">
@@ -2196,6 +2197,10 @@
                     </span>
                     <label class="ok-swatch ok-swatch--custom" title="Background colour"><span class="sr-only">Background colour</span><input id="screenshot-rbg-colour" type="color" value="#287bdd"></label>
                   </span>
+                  <span id="screenshot-strip-text" class="flex min-w-0 items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
+                    <span id="screenshot-text-summary" class="shrink-0 rounded-full bg-[var(--ok-accent-wash)] px-2 py-0.5" role="status">Reading text…</span>
+                    <span id="screenshot-text-hint" class="truncate text-[var(--ok-muted)]"></span>
+                  </span>
                   <span id="screenshot-strip-frame" class="flex items-center gap-3 text-xs text-[var(--ok-text)]" hidden>
                     <span id="screenshot-frame-swatches" class="ok-swatches" role="radiogroup" aria-label="Frame backdrop"></span>
                     <span class="flex items-center gap-2">
@@ -2244,6 +2249,8 @@
             <p id="screenshot-dock-hint" class="ok-action-dock__hint text-xs text-[var(--ok-muted)]">Select · click a mark to edit it</p>
             <a id="screenshot-download-link" class="px-3 py-2 text-sm font-semibold text-[var(--ok-accent)] underline" download hidden></a>
             <div class="ok-action-dock__controls">
+              <!-- Shown only while Copy text is on; Save steps down to an outline button then (one primary action). -->
+              <div id="screenshot-text-actions" class="flex items-center gap-3" hidden><button type="button" id="screenshot-copy-text-button" class="min-h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-40 btn btn-primary" title="Copy the chosen text, or all of it (⌘C)" disabled>Copy text</button></div>
               <button type="button" id="screenshot-copy-button" disabled class="min-h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-40 btn btn-outline">Copy</button>
               <!-- Save and its format caret are one split control (one counted button; the caret has no btn class). -->
               <div id="screenshot-save-group" class="ok-save-group">
@@ -2278,6 +2285,7 @@
               <dt><kbd>Enter</kbd></dt><dd>Place a mark in the centre, or apply a crop</dd>
               <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
               <dt><kbd>⇧</kbd> <kbd>C</kbd></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
+              <dt><kbd>G</kbd></dt><dd>Copy text · click lines or drag a box to choose, ⌘C copies</dd>
               <dt><kbd>⇧</kbd> <kbd>P</kbd></dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies</dd>
               <dt><kbd>Esc</kbd></dt><dd>Cancel a crop, or clear the selection</dd>
               <dt><kbd>Space</kbd> (hold)</dt><dd>Pan the image</dd>
@@ -6727,6 +6735,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function officekitScreenshotSetTool(tool) {
+            if (window.officekitScreenshotCopyText?.state?.active) window.officekitScreenshotCopyText.deactivate();
             // A pending crop belongs to the Crop tool: leaving it cancels the crop, and the dock returns to Copy and Save.
             if (tool !== 'crop' && officekitScreenshot.crop) {
                 officekitScreenshot.crop = null;
@@ -17778,6 +17787,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-select.js"></script>
 <script src="./assets/officekit-action-icons.js"></script>
 <script src="./assets/officekit-results.js"></script>
+<script src="./assets/officekit-image-text.js"></script>
 <link rel="stylesheet" href="./assets/officekit-result-state.css">
 <script src="./assets/officekit-result-state.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
@@ -17802,6 +17812,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-screenshot-remove-bg.js"></script>
 <script src="./assets/officekit-screenshot-frame.js"></script>
 <script src="./assets/officekit-screenshot-autocrop.js"></script>
+<script src="./assets/officekit-screenshot-text.js"></script>
 <script src="./assets/officekit-capture-bar.js"></script>
 <link rel="stylesheet" href="./assets/officekit-pdf-editor.css">
 <script src="./assets/officekit-pdf-editor.js"></script>

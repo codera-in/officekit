@@ -16,7 +16,7 @@ export const SEARCH_ONLY_IDS = Object.freeze([
   'file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare',
   'zip_create', 'zip_extract', 'archive_inspector',
   'image_converter', 'image_resize', 'image_compress', 'image_rotate_flip', 'image_grayscale', 'image_adjust', 'image_border', 'image_dpi',
-  'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri',
+  'image_exif_view', 'image_palette', 'image_collage', 'image_contact_sheet', 'image_compare', 'image_data_uri', 'image_text',
   'json_compare', 'text_diff', 'timestamp_converter', 'uuid_generator', 'text_metrics', 'text_case', 'devtools_format', 'url_codec',
   'jwt_inspector', 'crypto_hashes', 'network_dns', 'network_ping', 'network_interfaces',
   'data_clean_explore', 'data_profile', 'data_duplicates', 'data_validate', 'data_chart',

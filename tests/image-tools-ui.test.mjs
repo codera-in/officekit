@@ -28,6 +28,7 @@ const ROUTES = {
   image_contact_sheet: { tab: 'image-tools', sliceView: 'collage-sheet:pages' },
   image_collage_sheet: { tab: 'image-tools', sliceView: 'collage-sheet' },
   image_compare: { tab: 'image-tools', sliceView: 'compare' },
+  image_text: { tab: 'image-tools', sliceView: 'image-text' },
 };
 const IMAGE_IDS = Object.keys(ROUTES);
 
@@ -82,10 +83,11 @@ test('core destination IDs are not overridden and a second registration is refus
 
 test('view slugs are unique and the groups match the approved rail', () => {
   const slugs = api.VIEWS.map(view => view.slug);
-  assert.equal(new Set(slugs).size, 4);
+  assert.equal(new Set(slugs).size, 5);
   assert.deepEqual(plain(api.GROUPS), ['Combine', 'Export', 'Inspect']);
-  assert.deepEqual(plain(api.VIEWS.map(view => view.slug)), ['collage-sheet', 'icon-pack', 'compare', 'data-uri']);
-  assert.equal(api.VIEWS.filter(view => view.group === 'Inspect').length, 1);
+  assert.deepEqual(plain(api.VIEWS.map(view => view.slug)), ['collage-sheet', 'icon-pack', 'compare', 'image-text', 'data-uri']);
+  // Image to text (owner-approved mock, 2026-12-13) joins Compare under Inspect.
+  assert.deepEqual(plain(api.VIEWS.filter(view => view.group === 'Inspect').map(view => view.slug)), ['compare', 'image-text']);
 });
 
 // AGENTS.md "Button Limit": count what a user sees as a button. Tabs, in-text links and row actions are not counted.

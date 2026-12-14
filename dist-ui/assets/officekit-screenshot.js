@@ -737,8 +737,10 @@
 
     // The strip names the tool (or the selected mark's tool) and shows its one-line hint on the right.
     const name = element('screenshot-tool-description'), hint = element('screenshot-tool-hint');
-    if (name) name.textContent = TOOL_NAMES[type] || 'Select';
-    if (hint) hint.textContent = hasSelection
+    // A modal tool (Copy text) names itself while it is on and brings its own hint, so the tool's is cleared.
+    const modeName = globalThis.officekitScreenshotModeName?.();
+    if (name) name.textContent = modeName || TOOL_NAMES[type] || 'Select';
+    if (hint) hint.textContent = modeName ? '' : hasSelection
       ? (selectedRef.type === 'text' ? 'Double-click to edit · Delete removes it' : 'Drag to move or resize · Delete removes it')
       : (TOOL_HINTS[state.tool] || '');
     // The Position… popover belongs to a selected mark; it closes when nothing is selected.
@@ -887,6 +889,9 @@
   // The dock's one text slot: the state hint from the mock, or a transient result for a few seconds.
   let transient = null, transientTimer = null;
   function dockStateHint() {
+    // A modal tool (Copy text) names its own state while it is on; null means it has nothing to say.
+    const modeHint = globalThis.officekitScreenshotModeHint?.();
+    if (modeHint) return modeHint;
     if (officekitScreenshot.crop) return 'Cropping · marks outside the crop are kept until you save';
     if (selectedRef && selected >= 0) return '1 mark selected · arrows nudge 1 px, Shift+arrows 10 px';
     // Idle: the tool's name and what it does, as the mock's dock status reads ("Select · click a mark to edit it").

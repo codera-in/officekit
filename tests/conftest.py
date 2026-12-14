@@ -14,6 +14,17 @@ from officekit.engines.engine_license_gate import GATE_STATE
 TEST_ENTITLEMENT_SECONDS = 3600
 
 
+# pytest names a parametrized test after its raw value, and `-v` prints that name. Two 4 MB inputs made two
+# 4 MB log lines, and the macOS CI runner hung until the job's limit (2026-12-14).
+MAX_PARAMETER_ID = 100
+
+
+def pytest_make_parametrize_id(config, val, argname):
+    if isinstance(val, (str, bytes)) and len(val) > MAX_PARAMETER_ID:
+        return f"{argname}-{len(val)}-long"
+    return None
+
+
 @pytest.fixture(autouse=True, scope="session")
 def session_entitlement():
     """Cover class- and module-level setup that calls the API before any per-test fixture runs."""

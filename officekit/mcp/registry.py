@@ -234,6 +234,8 @@ GROUPS = {
             "compare": _form("/api/image-comparisons", "Pixel differences between two images", ("image_a", "image_b"),
                              hint="files: image A, then image B; params: alignment, threshold"),
             "palette": _form("/api/image-palettes", "Dominant colours", hint="params: count, alpha_threshold"),
+            "read-text": _form("/api/image-texts", "Read the text in an image (OCR, on this Mac)",
+                               hint="returns text, lines with pixel boxes, language"),
             "metadata-report": _form("/api/image-metadata-reports", "Camera, date and other metadata",
                                      hint="params: include_location (GPS reaches the model provider; ask first)"),
             "strip-metadata": _form("/api/image/metadata", "Remove metadata"),
