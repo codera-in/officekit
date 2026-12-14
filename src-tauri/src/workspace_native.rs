@@ -1794,17 +1794,208 @@ pub async fn storage_scan_folder(
     .map_err(|_| "Storage scan is unavailable".to_string())?
 }
 
+/// Longest Space map node path the native side forwards (PATH_MAX on macOS).
+const MAX_NODE_PATH_BYTES: usize = 4096;
+
+/// Builds the reveal route and body for a storage item: either a candidate the scan reported
+/// (`candidateId`) or a Space map node (`nodePath`), never both.
+fn storage_reveal_request(
+    scan_id: &str,
+    candidate_id: Option<&str>,
+    node_path: Option<&str>,
+) -> Result<(String, Value), String> {
+    let body = match (candidate_id, node_path) {
+        (Some(candidate_id), None) => {
+            validate_reveal_ids(scan_id, candidate_id)?;
+            json!({"candidateId": candidate_id})
+        }
+        (None, Some(node_path)) => {
+            if !canonical_uuid(scan_id) {
+                return Err("Invalid scanned item".into());
+            }
+            if node_path.is_empty()
+                || node_path.len() > MAX_NODE_PATH_BYTES
+                || node_path.contains('\0')
+                || !is_absolute_path(node_path)
+            {
+                return Err("Scanned item has an invalid location".into());
+            }
+            json!({"nodePath": node_path})
+        }
+        _ => return Err("Invalid scanned item".into()),
+    };
+    Ok((format!("storage-scans/{scan_id}/reveals"), body))
+}
+
+fn is_absolute_path(path: &str) -> bool {
+    path.starts_with('/') || std::path::Path::new(path).is_absolute()
+}
+
 /// Show in Finder for an item the storage check found. The location comes from the service,
 /// which only knows items its own scan reported.
 #[tauri::command]
 pub async fn storage_reveal(
     scan_id: String,
-    candidate_id: String,
+    candidate_id: Option<String>,
+    node_path: Option<String>,
     token: State<'_, NativeGrantToken>,
     api_token: State<'_, super::BackendApiToken>,
     backend_address: State<'_, super::BackendApiAddress>,
 ) -> Result<(), String> {
-    validate_reveal_ids(&scan_id, &candidate_id)?;
+    let (route, body) =
+        storage_reveal_request(&scan_id, candidate_id.as_deref(), node_path.as_deref())?;
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = register(address, &credential, &api_credential, &route, body)?;
+        reveal_in_finder(&result)
+    })
+    .await
+    .map_err(|_| "Finder is unavailable".to_string())?
+}
+
+/// Show in Finder on the `path` a service reveal answered with.
+fn reveal_in_finder(result: &Value) -> Result<(), String> {
+    let path = result["path"]
+        .as_str()
+        .ok_or("Scanned location is unavailable")?;
+    #[cfg(target_os = "macos")]
+    {
+        let status = finder_command(path)?
+            .status()
+            .map_err(|_| "Finder could not be opened")?;
+        if !status.success() {
+            return Err("Finder could not reveal this item".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("Show in Finder is available on macOS".into())
+    }
+}
+
+fn is_lower_hex(value: &str, len: usize) -> bool {
+    value.len() == len
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Length of an application or leftover id (a sha256 prefix, lowercase hex).
+const APPLICATION_ID_HEX: usize = 24;
+/// Length of a startup item id (lowercase hex).
+const STARTUP_ITEM_ID_HEX: usize = 32;
+
+fn application_plan_route(plan_id: &str) -> Result<String, String> {
+    if !canonical_uuid(plan_id) {
+        return Err("The removal plan is invalid".into());
+    }
+    Ok(format!("application-removal-plans/{plan_id}/execution"))
+}
+
+/// `leaf` is fixed by the caller ("reveals" or "uninstallers"); both ids are checked first.
+fn application_item_route(scan_id: &str, item_id: &str, leaf: &str) -> Result<String, String> {
+    if !canonical_uuid(scan_id)
+        || !is_lower_hex(item_id, APPLICATION_ID_HEX)
+        || !matches!(leaf, "reveals" | "uninstallers")
+    {
+        return Err("Invalid application".into());
+    }
+    Ok(format!("application-scans/{scan_id}/{leaf}"))
+}
+
+fn startup_item_body(item_id: &str, enabled: bool) -> Result<Value, String> {
+    if !is_lower_hex(item_id, STARTUP_ITEM_ID_HEX) {
+        return Err("Invalid startup item".into());
+    }
+    Ok(json!({"itemId": item_id, "enabled": enabled}))
+}
+
+/// The service-supplied uninstaller must be an absolute `.app` bundle path.
+fn validate_uninstaller_path(path: &str) -> Result<&str, String> {
+    if path.contains('\0')
+        || !path.starts_with('/')
+        || path.len() < 5
+        || !path.is_char_boundary(path.len() - 4)
+        || !path[path.len() - 4..].eq_ignore_ascii_case(".app")
+    {
+        return Err("The uninstaller has an invalid location".into());
+    }
+    Ok(path)
+}
+
+/// Fixed System Settings panes; the argument only selects one, it is never put in the URL.
+fn security_pane_url(pane: &str) -> Result<&'static str, String> {
+    match pane {
+        "firewall" => Ok("x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall"),
+        "filevault" => {
+            Ok("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?FileVault")
+        }
+        "privacy-security" => {
+            Ok("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")
+        }
+        "software-update" => {
+            Ok("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
+        }
+        _ => Err("Unknown settings pane".into()),
+    }
+}
+
+/// Lists installed applications; the service decides which folders it reads.
+#[tauri::command]
+pub async fn application_scan_start(
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<Value, String> {
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        register(
+            address,
+            &credential,
+            &api_credential,
+            "application-scans",
+            json!({}),
+        )
+    })
+    .await
+    .map_err(|_| "Applications scan is unavailable".to_string())?
+}
+
+/// Only a reviewed, expiring service-issued plan can authorize an application removal.
+#[tauri::command]
+pub async fn application_removal_apply(
+    plan_id: String,
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<Value, String> {
+    let route = application_plan_route(&plan_id)?;
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        register(address, &credential, &api_credential, &route, json!({}))
+    })
+    .await
+    .map_err(|_| "Application removal is unavailable".to_string())?
+}
+
+/// Show in Finder for an application or leftover the applications scan reported.
+#[tauri::command]
+pub async fn application_reveal(
+    scan_id: String,
+    item_id: String,
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<(), String> {
+    let route = application_item_route(&scan_id, &item_id, "reveals")?;
     let credential = token.0.clone();
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
@@ -1813,30 +2004,113 @@ pub async fn storage_reveal(
             address,
             &credential,
             &api_credential,
-            &format!("storage-scans/{scan_id}/reveals"),
-            json!({"candidateId":candidate_id}),
+            &route,
+            json!({"itemId": item_id}),
         )?;
-        let path = result["path"]
-            .as_str()
-            .ok_or("Scanned location is unavailable")?;
+        reveal_in_finder(&result)
+    })
+    .await
+    .map_err(|_| "Finder is unavailable".to_string())?
+}
+
+/// Opens the vendor's own uninstaller the applications scan found for an app.
+#[tauri::command]
+pub async fn application_uninstaller_open(
+    scan_id: String,
+    app_id: String,
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<(), String> {
+    let route = application_item_route(&scan_id, &app_id, "uninstallers")?;
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = register(
+            address,
+            &credential,
+            &api_credential,
+            &route,
+            json!({"appId": app_id}),
+        )?;
+        let path = validate_uninstaller_path(
+            result["path"]
+                .as_str()
+                .ok_or("The uninstaller is unavailable")?,
+        )?;
         #[cfg(target_os = "macos")]
         {
-            let status = finder_command(path)?
+            let status = std::process::Command::new("/usr/bin/open")
+                .arg(path)
                 .status()
-                .map_err(|_| "Finder could not be opened")?;
+                .map_err(|_| "The uninstaller could not be opened")?;
             if !status.success() {
-                return Err("Finder could not reveal this item".into());
+                return Err("The uninstaller could not be opened".into());
             }
             Ok(())
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = path;
-            Err("Show in Finder is available on macOS".into())
+            Err("Opening an uninstaller is available on macOS".into())
         }
     })
     .await
-    .map_err(|_| "Finder is unavailable".to_string())?
+    .map_err(|_| "The uninstaller is unavailable".to_string())?
+}
+
+/// Turns a startup item on or off. A system item can raise the macOS administrator prompt, so
+/// this request keeps no native deadline (`register` sets none); the service bounds the wait.
+#[tauri::command]
+pub async fn startup_item_set(
+    item_id: String,
+    enabled: bool,
+    token: State<'_, NativeGrantToken>,
+    api_token: State<'_, super::BackendApiToken>,
+    backend_address: State<'_, super::BackendApiAddress>,
+) -> Result<Value, String> {
+    let body = startup_item_body(&item_id, enabled)?;
+    let credential = token.0.clone();
+    let api_credential = api_token.0.clone();
+    let address = backend_address.0;
+    tauri::async_runtime::spawn_blocking(move || {
+        register(
+            address,
+            &credential,
+            &api_credential,
+            "startup-item-changes",
+            body,
+        )
+    })
+    .await
+    .map_err(|_| "Startup items are unavailable".to_string())?
+}
+
+/// Opens an OS-owned security pane from a fixed allow-list; the user changes it there.
+#[tauri::command]
+pub async fn security_settings_open(pane: String) -> Result<Value, String> {
+    let url = security_pane_url(&pane)?;
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let status = std::process::Command::new("/usr/bin/open")
+                .arg(url)
+                .status()
+                .map_err(|_| "System Settings could not be opened".to_string())?;
+            if !status.success() {
+                return Err("System Settings could not be opened".into());
+            }
+            Ok(json!({"state": "opened"}))
+        })
+        .await
+        .map_err(|_| "System Settings could not be opened".to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = url;
+        Err("Review security settings in your operating system settings".into())
+    }
 }
 
 /// Only a reviewed, expiring service-issued plan can authorize cleanup.
@@ -3332,6 +3606,150 @@ mod tests {
             "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
         ] {
             assert!(storage_plan_route(invalid).is_err());
+        }
+    }
+    #[test]
+    fn application_routes_take_only_canonical_ids_and_cannot_retarget() {
+        let scan = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let app = "0123456789abcdef01234567";
+        assert_eq!(
+            application_plan_route(scan).unwrap(),
+            format!("application-removal-plans/{scan}/execution")
+        );
+        assert_eq!(
+            application_item_route(scan, app, "reveals").unwrap(),
+            format!("application-scans/{scan}/reveals")
+        );
+        assert_eq!(
+            application_item_route(scan, app, "uninstallers").unwrap(),
+            format!("application-scans/{scan}/uninstallers")
+        );
+        for invalid in [
+            "",
+            "../../storage-cleanup-plans",
+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/execution",
+            "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+            "aaaaaaaabbbbccccddddeeeeeeeeeeee",
+        ] {
+            assert!(application_plan_route(invalid).is_err());
+            assert!(application_item_route(invalid, app, "reveals").is_err());
+        }
+        for invalid in [
+            "",
+            "0123456789abcdef0123456",
+            "0123456789abcdef012345678",
+            "0123456789ABCDEF01234567",
+            "0123456789abcdef0123456g",
+            "../../../../etc/passwd/xx",
+            "0123456789abcdef/1234567",
+        ] {
+            assert!(application_item_route(scan, invalid, "reveals").is_err());
+            assert!(application_item_route(scan, invalid, "uninstallers").is_err());
+        }
+        assert!(application_item_route(scan, app, "../execution").is_err());
+    }
+    #[test]
+    fn startup_item_ids_are_32_lowercase_hex() {
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            startup_item_body(id, true).unwrap(),
+            json!({"itemId": id, "enabled": true})
+        );
+        assert_eq!(
+            startup_item_body(id, false).unwrap(),
+            json!({"itemId": id, "enabled": false})
+        );
+        for invalid in [
+            "",
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "../0123456789abcdef0123456789abc",
+        ] {
+            assert!(startup_item_body(invalid, true).is_err());
+        }
+    }
+    #[test]
+    fn security_panes_come_from_a_fixed_allow_list() {
+        assert_eq!(
+            security_pane_url("firewall").unwrap(),
+            "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall"
+        );
+        assert_eq!(
+            security_pane_url("filevault").unwrap(),
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?FileVault"
+        );
+        assert_eq!(
+            security_pane_url("privacy-security").unwrap(),
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+        );
+        assert_eq!(
+            security_pane_url("software-update").unwrap(),
+            "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
+        );
+        for invalid in [
+            "",
+            "Firewall",
+            "firewall ",
+            "x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall",
+            "https://example.com",
+            "file:///Applications/Calculator.app",
+            "/Applications/Calculator.app",
+            "firewall?Privacy_AllFiles",
+        ] {
+            assert!(security_pane_url(invalid).is_err());
+        }
+    }
+    #[test]
+    fn uninstaller_path_must_be_an_absolute_app_bundle() {
+        for valid in [
+            "/Applications/Foo Uninstaller.app",
+            "/Applications/Foo.app/Contents/Resources/Uninstall.APP",
+        ] {
+            assert_eq!(validate_uninstaller_path(valid).unwrap(), valid);
+        }
+        for invalid in [
+            "",
+            ".app",
+            "Applications/Foo Uninstaller.app",
+            "/Applications/Foo Uninstaller",
+            "/Applications/uninstall.sh",
+            "/Applications/Foo.app/",
+            "/Applications/Foo\0.app",
+            "/Applications/é",
+        ] {
+            assert!(validate_uninstaller_path(invalid).is_err());
+        }
+    }
+    #[test]
+    fn storage_reveal_takes_exactly_one_item_reference() {
+        let scan = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let candidate = "11111111-2222-3333-4444-555555555555";
+        assert_eq!(
+            storage_reveal_request(scan, Some(candidate), None).unwrap(),
+            (
+                format!("storage-scans/{scan}/reveals"),
+                json!({"candidateId": candidate})
+            )
+        );
+        assert_eq!(
+            storage_reveal_request(scan, None, Some("/Users/me/Library")).unwrap(),
+            (
+                format!("storage-scans/{scan}/reveals"),
+                json!({"nodePath": "/Users/me/Library"})
+            )
+        );
+        assert!(storage_reveal_request(scan, None, None).is_err());
+        assert!(storage_reveal_request(scan, Some(candidate), Some("/Users/me")).is_err());
+        assert!(storage_reveal_request(scan, Some("../../etc"), None).is_err());
+        for invalid_scan in ["../x", "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", ""] {
+            assert!(storage_reveal_request(invalid_scan, None, Some("/Users/me")).is_err());
+        }
+        let oversize = format!("/{}", "a".repeat(MAX_NODE_PATH_BYTES));
+        let longest = format!("/{}", "a".repeat(MAX_NODE_PATH_BYTES - 1));
+        assert!(storage_reveal_request(scan, None, Some(&longest)).is_ok());
+        for invalid_path in ["", "relative/path", "Users/me", "/Users/a\0b", &oversize] {
+            assert!(storage_reveal_request(scan, None, Some(invalid_path)).is_err());
         }
     }
     #[test]

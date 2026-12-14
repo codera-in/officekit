@@ -30,6 +30,9 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
         || command.starts_with("calendar_permission_")
         || command.starts_with("trash_")
         || command.starts_with("invoice_")
+        || command.starts_with("application_")
+        || command.starts_with("startup_item_")
+        || command.starts_with("security_settings_")
     {
         return window == "main";
     }
@@ -117,6 +120,23 @@ mod tests {
             assert!(command_allowed("main", command, "private-beta"));
             assert!(!command_allowed("quick-controls", command, "development"));
             assert!(!command_allowed("ergonomics", command, "development"));
+        }
+    }
+
+    #[test]
+    fn application_startup_and_security_commands_are_main_window_only() {
+        for command in [
+            "application_scan_start",
+            "application_removal_apply",
+            "application_reveal",
+            "application_uninstaller_open",
+            "startup_item_set",
+            "security_settings_open",
+        ] {
+            assert!(command_allowed("main", command, "production"));
+            for window in ["quick-controls", "ergonomics", "coach-workspace", "other"] {
+                assert!(!command_allowed(window, command, "production"));
+            }
         }
     }
 
