@@ -50,7 +50,7 @@ const colours = ['#7cc0ef', '#f472b6', '#a78bfa'];
 const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${colours[index % 3]}"/><circle cx="${60 + index * 12}" cy="60" r="30" fill="#fff8"/></svg>`;
 
 async function setup(page, { latest = 'ready', fastPass = false } = {}) {
-  const state = { latest, fastPass, polls: 0, plans: new Map(), planBodies: [] };
+  const state = { latest, fastPass, polls: 0, plans: new Map(), planBodies: [], cleaned: new Set() };
   await page.context().route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.pathname === '/api/storage-scans/latest') {
@@ -61,7 +61,7 @@ async function setup(page, { latest = 'ready', fastPass = false } = {}) {
       if (request.method() === 'DELETE') { state.cancelled = true; return route.fulfill({ status: 204, body: '' }); }
       state.polls += 1;
       if (state.cancelled) return route.fulfill({ json: { ...running, state: 'cancelled' } });
-      if (state.finish) return route.fulfill({ json: { ...ready, id: 'scan-2', checkedAt: now } });
+      if (state.finish) return route.fulfill({ json: { ...ready, id: 'scan-2', checkedAt: now, report: { ...ready.report, candidates: ready.report.candidates.filter(item => !state.cleaned.has(item.id)) } } });
       if (state.fastPass) return route.fulfill({ json: { ...early, safeCandidates: url.searchParams.get('candidates') === 'safe' ? earlyFolders : [] } });
       return route.fulfill({ json: running });
     }
@@ -80,6 +80,7 @@ async function setup(page, { latest = 'ready', fastPass = false } = {}) {
   });
   await page.exposeFunction('__storageApply', planId => {
     const items = state.plans.get(planId) || [];
+    for (const item of items) state.cleaned.add(item.id);
     return { id: planId, items: items.map(item => ({ id: item.id, status: { tool: 'cleaned', delete: 'deleted' }[item.method] || 'moved', sizeBytes: item.sizeBytes, message: item.freshCount ? `Deleted · ${item.freshCount} files in use kept · 0 could not be deleted.` : '' })), movedBytes: 0, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 0, reclaimedBytes: 0 };
   });
   await page.exposeFunction('__storageFinish', () => { state.finish = true; });

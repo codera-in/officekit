@@ -121,7 +121,6 @@ function officekitAppsOrphanName(bundleId) { return bundleId.split('.').filter(B
 function officekitAppsKinds(items) { return [...new Set(items.map(item=>item.kind))].join(', '); }
 function officekitAppsHome(path) { return path.replace(/^\/Users\/[^/]+/,'~'); }
 function officekitAppsInitials(name) { const letters=name.replace(/[^\p{L}\p{N}]/gu,'');return letters?`${letters[0].toUpperCase()}${(letters[1]||'').toLowerCase()}`:'?'; }
-function officekitAppsHue(text) { let hash=0;for(const char of text)hash=(hash*31+char.codePointAt(0))%360;return hash; }
 
 /* ---- Opening and checking ---- */
 function officekitApplicationsShow(on) {
@@ -215,7 +214,7 @@ function officekitAppsCheckbox(id, label, state, onchange) {
 }
 function officekitAppsIcon(text, seed) {
   const icon=officekitSysNode('span',text,'ok-systool-ico');icon.setAttribute('aria-hidden','true');
-  icon.style.setProperty?.('--c',`hsl(${officekitAppsHue(seed)} 42% 46%)`);return icon;
+  icon.style.setProperty?.('--c',`hsl(${officekitSysHue(seed)} 42% 46%)`);return icon;
 }
 function officekitAppsSub(app) {
   if(app.apple)return 'Part of macOS · can’t be removed';

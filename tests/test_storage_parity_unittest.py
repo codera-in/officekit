@@ -11,10 +11,10 @@ import pytest
 from officekit.engines import engine_app_trash as trash
 from officekit.engines import engine_storage_cleaner as engine
 from officekit.engines import engine_storage_units as units
-from officekit.engines.engine_app_trash import OpenFiles, lsof_snapshot, move_to_trash, parse_lsof
+from officekit.engines.engine_app_trash import OpenFiles, lsof_snapshot, move_to_trash, parse_lsof, parse_mdls
 from officekit.engines.engine_storage_cleaner import (
     PlanRequest, RevealRequest, ScanRequest, StorageCleaner, StorageReport, folder_recently_used,
-    parse_spotlight_dates, spotlight_last_used,
+    spotlight_last_used,
 )
 from officekit.engines.engine_trash_ledger import TrashLedger
 
@@ -323,9 +323,9 @@ def test_folder_recently_used_bounds(tmp_path):
 
 
 def test_spotlight_dates_parse_and_fail_soft():
-    assert parse_spotlight_dates('2024-01-02 03:04:05 +0000', 1) == [1704164645.0]
-    assert parse_spotlight_dates('(null)\x002024-01-02 03:04:05 +0000', 2) == [None, 1704164645.0]
-    assert parse_spotlight_dates('', 2) == [None, None]
+    assert parse_mdls('2024-01-02 03:04:05 +0000', 1) == [1704164645.0]
+    assert parse_mdls('(null)\x002024-01-02 03:04:05 +0000', 2) == [None, 1704164645.0]
+    assert parse_mdls('', 2) == [None, None]
     calls = []
 
     def runner(argv, **kwargs):
@@ -438,6 +438,36 @@ def test_caches_can_be_cleaned_while_the_disk_is_still_checked_but_files_cannot(
     service.jobs[job['id']]['state'] = 'running'
     with pytest.raises(ValueError, match='completed scan'):
         service.plan(PlanRequest(scanId=job['id'], candidateIds=[candidates['app-caches']['id']]))
+
+
+def test_a_cache_folder_cleaned_while_the_check_runs_is_not_in_its_finished_report(home, monkeypatch):
+    write(home / 'Library/Caches/com.example.app/old.bin', b'o' * 9000)
+    write(home / 'Library/Caches/com.other.app/old.bin', b'o' * 9000)
+    service = service_for(home)
+    release, reached = threading.Event(), threading.Event()
+    original = service._walk
+
+    def slow_walk(*args):
+        reached.set()
+        release.wait(10)
+        return original(*args)
+    monkeypatch.setattr(service, '_walk', slow_walk)
+    job = service.submit(ScanRequest(olderThanDays=30), 'secret')
+    assert reached.wait(10)
+    try:
+        status = service.status(job['id'], True)
+        cleaned = next(item for item in status['safeCandidates'] if item['name'] == 'com.example.app')
+        plan = service.plan(PlanRequest(scanId=job['id'], candidateIds=[cleaned['id']]))
+        assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'deleted'
+        assert all(item['id'] != cleaned['id'] for item in service.status(job['id'], True)['safeCandidates'])
+    finally:
+        release.set()
+        service.wait(job['id'])
+    report = service.status(job['id'])['report']
+    names = {item['name'] for item in report['candidates']}
+    assert 'com.example.app' not in names and 'com.other.app' in names
+    with pytest.raises(ValueError, match='unavailable'):
+        service.plan(PlanRequest(scanId=job['id'], candidateIds=[cleaned['id']]))
 
 
 def test_a_cache_unit_and_a_file_inside_it_cannot_share_a_plan(home):

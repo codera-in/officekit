@@ -6,7 +6,6 @@ an argument vector; only an all-users item that needs administrator rights goes 
 quoted shell string run by osascript.
 """
 import hashlib
-import hmac
 import os
 import plistlib
 import re
@@ -18,6 +17,8 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
+
+from officekit.engines.engine_license_gate import is_native_grant_valid
 
 
 MAX_ITEMS = 500
@@ -152,7 +153,7 @@ class StartupItemsEngine:
         self.publishers = {}
 
     def authorize(self, credential):
-        if not self.native_token or not isinstance(credential, str) or not hmac.compare_digest(self.native_token, credential):
+        if not is_native_grant_valid(credential, self.native_token):
             raise PermissionError('Native startup item authorization required')
 
     def _folders(self):

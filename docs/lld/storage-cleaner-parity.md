@@ -1,6 +1,6 @@
 # Storage cleaner parity — LLD
 
-Version: 1.0.1 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
+Version: 1.0.2 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
 
 ## File map
 
@@ -74,3 +74,11 @@ returns 409 "Wait for the check to finish to clean your files."
 As built: the early cache candidates come from `StorageCleaner.status(key, safe_candidates=True)` behind
 `?candidates=safe`; the Space map lives in `assets/officekit-storage-map.js` (`officekitStorageSquarify`,
 `officekitStorageMapView`); the three new pages share `assets/officekit-system-tools.js` and `.css`.
+
+Simplify pass: the engine owns what was cleaned. A plan records its `scanId`; after execution `_forget` drops the
+moved, deleted and cleaned ids from that check's candidates, tallies, report and saved copy (so the menu-bar
+summary and agents see the disk as it is, and a plan cannot name them again), and a check still running leaves
+them out of its report when it ends. The UI no longer keeps its own cleaned-id map. `safeReady` is set before the
+Downloads pass, and Spotlight is asked only about items the file dates already call old. One Spotlight date
+parser (`parse_mdls` in `engine_app_trash.py`) serves Storage and Applications; the new engines check the grant
+with `is_native_grant_valid`.

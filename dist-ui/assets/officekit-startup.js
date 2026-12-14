@@ -97,7 +97,7 @@ function officekitStartupRender() {
 function officekitStartupRow(item) {
   const row=officekitSysNode('div','','ok-storage-row');row.id=`startup-row-${item.id}`;
   const icon=officekitSysNode('span',(item.name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase(),'ok-systool-ico');icon.setAttribute('aria-hidden','true');
-  icon.style.setProperty?.('--c',`hsl(${officekitStartupHue(item.label)} 42% 46%)`);
+  icon.style.setProperty?.('--c',`hsl(${officekitSysHue(item.label)} 42% 46%)`);
   let sub;
   if(item.broken)sub=['Its program is missing · ',officekitSysNode('span','Broken','ok-storage-tag is-review')];
   else sub=`${item.label}${item.publisher?` · ${item.publisher}`:''}${item.switchable?'':' · can’t be switched here'}`;
@@ -108,4 +108,3 @@ function officekitStartupRow(item) {
   row.append(icon,officekitSysRowText(item.name,sub),toggle);
   return row;
 }
-function officekitStartupHue(text) { let hash=0;for(const char of text)hash=(hash*31+char.codePointAt(0))%360;return hash; }

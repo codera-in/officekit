@@ -7,7 +7,7 @@
 const officekitStorage = { busy:false, scan:null, status:null, report:null, selected:new Set(), expanded:new Set(), showAll:new Set(),
   keepRule:'oldest', keepFolder:'', keepOverride:new Map(), similarIndex:0, seenSets:new Set(), view:'loading', done:null,
   focusGroup:null, pollToken:0, activity:null, olderThanDays:90, folderName:'', moving:false,
-  mode:'clean', mapPath:[], mapFocus:null, early:null, cleaned:new Map() };
+  mode:'clean', mapPath:[], mapFocus:null, early:null };
 const officekitStorageCategories = Object.freeze({ applications:'Applications', documents:'Documents', media:'Photos & media', developer:'Developer data', caches:'Caches', system:'System', other:'Other', unclassified:'Unclassified', available:'Available' });
 const officekitStorageGroupIds = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build','downloads','duplicates','similar']);
 const officekitStorageSafeGroups = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build']);
@@ -201,8 +201,7 @@ function officekitStorageGroupSub(id,units,items) {
   if(id==='similar')return `Bursts and near-copies · ${officekitStorageCount(units.length,'set')} in Pictures, Desktop, Downloads`;
   return officekitStorageNames(units);
 }
-function officekitStorageTotals(report) {
-  const groups=officekitStorageGroups(report);
+function officekitStorageTotals(report,groups=officekitStorageGroups(report)) {
   return {safe:groups.filter(group=>group.section==='safe').reduce((sum,group)=>sum+officekitStorageSum(group.eligible.filter(item=>item.method!=='tool')),0),
     yours:groups.filter(group=>group.section==='yours').reduce((sum,group)=>sum+group.size,0)};
 }
@@ -342,9 +341,8 @@ async function officekitStorageLoadLatest() {
 function officekitStorageShowResult(scan) {
   officekitStorage.scan=scan.id;officekitStorage.status=scan;officekitStorage.early=null;
   if(scan.state==='failed'||!scan.report){officekitStorage.view='message';officekitStorage.message=scan.error||'The check could not finish. No files were changed.';officekitStorageRender();return;}
-  // Cache folders freed while this check ran are gone; the finished report still lists them as measured.
-  const cleaned=officekitStorage.cleaned.get(scan.id);
-  officekitStorage.report=cleaned?{...scan.report,candidates:scan.report.candidates.filter(item=>!cleaned.has(item.id))}:scan.report;officekitStorage.done=null;
+  // The engine leaves out of the finished report what was already cleaned while the check ran.
+  officekitStorage.report=scan.report;officekitStorage.done=null;
   officekitStorage.mapPath=[];officekitStorage.mapFocus=null;if(!scan.report.tree.length)officekitStorage.mode='clean';
   officekitStorage.keepOverride=new Map();officekitStorage.seenSets=new Set();officekitStorage.similarIndex=0;officekitStorage.showAll=new Set();
   officekitStorage.selected=scan.state==='ready'?officekitStoragePreselect(scan.report):new Set();
@@ -375,14 +373,15 @@ async function officekitStorageCheck(folder=false) {
 }
 /* Polls a running check; it keeps going if the person leaves the page and the result shows here when it is done. */
 async function officekitStoragePoll(id) {
-  const token=++officekitStorage.pollToken;officekitStorage.busy=true;
+  const token=++officekitStorage.pollToken;officekitStorage.busy=true;officekitStorage.asked=false;
   try{
     while(token===officekitStorage.pollToken){
       // The cache folders are asked for once, as soon as the fast pass has measured them.
-      const ask=!officekitStorage.early;
+      const ask=!officekitStorage.early&&!officekitStorage.asked;
       const scan=officekitStorageValidateScan(await officekitStorageRequest(`/api/storage-scans/${encodeURIComponent(id)}${ask?'?candidates=safe':''}`));
       if(token!==officekitStorage.pollToken)return;
       officekitStorage.status=scan;
+      if(ask&&scan.safeReady)officekitStorage.asked=true;
       if(ask&&scan.safeCandidates.length)officekitStorageStartEarly(scan);
       officekitStorage.activity?.update({phase:'Checking',progress:scan.entriesScanned,total:null,percent:scan.progress||null,insights:[{label:'Can be freed safely',value:officekitStorageBytes(officekitStorageFoundSafe(scan))}]});
       if(['ready','cancelled','failed'].includes(scan.state)){
@@ -404,9 +403,8 @@ async function officekitStoragePoll(id) {
 }
 /* Fast pass done: the measured cache folders can be freed while the rest of the disk is checked (mock frame 2). */
 function officekitStorageStartEarly(scan) {
-  const cleaned=officekitStorage.cleaned.get(scan.id)||new Set();
   officekitStorage.early={scanId:scan.id,previous:officekitStorage.report,freedBytes:0};
-  officekitStorage.report={early:true,candidates:scan.safeCandidates.filter(item=>!cleaned.has(item.id))};
+  officekitStorage.report={early:true,candidates:scan.safeCandidates};
   officekitStorage.selected=officekitStoragePreselect(officekitStorage.report);officekitStorage.showAll=new Set();
   if(officekitStorage.view==='checking')officekitStorageRender();
 }
@@ -460,7 +458,7 @@ function officekitStorageEarly() {
   const text=officekitStorageNode('span','','ok-storage-big-text');
   const elapsed=officekitStorageNode('span','');elapsed.id='storage-early-elapsed';
   text.append(officekitStorageNode('span','of caches can be freed right now. '),elapsed);
-  big.append(officekitStorageNode('span',officekitStorageBytes(officekitStorageTotals(report).safe),'ok-storage-big-n'),text);nodes.push(big);
+  big.append(officekitStorageNode('span',officekitStorageBytes(officekitStorageTotals(report,groups).safe),'ok-storage-big-n'),text);nodes.push(big);
   if(officekitStorage.early.freedBytes)nodes.push(officekitStorageNode('p',`✓ ${officekitStorageBytes(officekitStorage.early.freedBytes)} freed so far.`,'ok-storage-hint is-ok'));
   const list=groups.filter(group=>group.section==='safe');
   if(list.length){
@@ -523,7 +521,7 @@ function officekitStorageDisk(report,safeBytes) {
 }
 function officekitStorageResults() {
   const report=officekitStorage.report,nodes=[];if(!report)return nodes;
-  const totals=officekitStorageTotals(report),groups=officekitStorageGroups(report);
+  const groups=officekitStorageGroups(report),totals=officekitStorageTotals(report,groups);
   const disk=officekitStorageDisk(report,totals.safe);if(disk)nodes.push(disk);
   const big=officekitStorageNode('div','','ok-storage-big');big.id='storage-headline';
   const text=officekitStorageNode('span','','ok-storage-big-text');
@@ -767,11 +765,9 @@ async function officekitStorageMove() {
   officekitStorage.moving=false;
   if(!outcomes.length){officekitStorageRender();officekitStorageSetStatus(error?.message||'Nothing was cleaned up. Check again.',true);return;}
   const moved=outcomes.filter(item=>item.status==='moved'),deleted=outcomes.filter(item=>item.status==='deleted'),cleaned=outcomes.filter(item=>item.status==='cleaned'),skipped=outcomes.filter(item=>['skipped','failed'].includes(item.status));
-  // What was moved, deleted or cleared leaves the result (and this check's finished report), so the totals reflect the disk.
+  // What was moved, deleted or cleared leaves the result (the engine drops it from the check too), so the totals reflect the disk.
   const gone=new Set([...moved,...deleted,...cleaned].map(item=>item.id));
-  if(!officekitStorage.cleaned.has(scanId))officekitStorage.cleaned.set(scanId,new Set());
-  for(const id of gone){officekitStorage.cleaned.get(scanId).add(id);officekitStorage.selected.delete(id);}
-  if(officekitStorage.cleaned.size>8)officekitStorage.cleaned.delete(officekitStorage.cleaned.keys().next().value);
+  for(const id of gone)officekitStorage.selected.delete(id);
   const report=officekitStorage.report;
   officekitStorage.report={...report,candidates:report.candidates.filter(item=>!gone.has(item.id))};
   const freedBytes=officekitStorageSum(deleted);
@@ -784,8 +780,8 @@ async function officekitStorageMove() {
   const groups=new Map();
   for(const outcome of [...deleted,...moved,...cleaned]){
     const item=byId.get(outcome.id);if(!item)continue;
-    const entry=groups.get(item.group)||{bytes:0,count:0,deleted:false,moved:false,tool:false,inUse:0};
-    entry.bytes+=outcome.sizeBytes;entry.count+=1;entry.inUse+=officekitStorageInUseKept(outcome.message);
+    const entry=groups.get(item.group)||{bytes:0,deleted:false,moved:false,tool:false,inUse:0};
+    entry.bytes+=outcome.sizeBytes;entry.inUse+=officekitStorageInUseKept(outcome.message);
     entry[outcome.status==='deleted'?'deleted':outcome.status==='moved'?'moved':'tool']=true;groups.set(item.group,entry);
   }
   officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:(early?.freedBytes||0)+freedBytes,moved:moved.length,count:gone.size,groups,skipped:skipped.length,

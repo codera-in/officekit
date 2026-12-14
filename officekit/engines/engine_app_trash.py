@@ -6,6 +6,7 @@ times); folders are checked by device and inode only, because apps keep writing 
 """
 import bisect
 import ctypes
+import datetime
 import os
 import stat
 import subprocess
@@ -43,6 +44,27 @@ def parse_lsof(output):
     return [line[1:] for line in output.splitlines() if line.startswith('n/')]
 
 
+def parse_last_used(value):
+    """Seconds since the epoch from an mdls date ('YYYY-MM-DD HH:MM:SS +0000'), or None."""
+    value = value.strip()
+    if not value or value == '(null)':
+        return None
+    try:
+        return datetime.datetime.strptime(value, '%Y-%m-%d %H:%M:%S %z').timestamp()
+    except ValueError:
+        return None
+
+
+def parse_mdls(output, count):
+    """Values of `mdls -raw` for count files: NUL-separated. Any other shape is not an answer (all None)."""
+    values = output.split('\0')
+    if len(values) == count + 1 and not values[-1].strip():
+        values = values[:-1]
+    if len(values) != count:
+        return [None] * count
+    return [parse_last_used(value) for value in values]
+
+
 def lsof_snapshot(executable=LSOF, runner=subprocess.run):
     """Open files of the current user's processes. Raises ValueError when the answer is not certain (fail closed)."""
     if not os.path.isfile(executable):
@@ -56,7 +78,7 @@ def lsof_snapshot(executable=LSOF, runner=subprocess.run):
     if result.returncode not in (0, 1) or result.stderr:
         raise ValueError('In-use detection was inconclusive')
     paths = parse_lsof(result.stdout.decode('utf-8', 'surrogateescape'))
-    return OpenFiles(os.path.realpath(path) if os.path.exists(path) else path for path in paths)
+    return OpenFiles(os.path.realpath(path) if os.path.exists(path) else path for path in set(paths))
 
 
 def _rename_across(source, destination, parent_fd, trash_fd):

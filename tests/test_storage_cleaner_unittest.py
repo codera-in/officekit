@@ -88,6 +88,25 @@ def test_real_trash_review_identity_expiry_and_outcomes(tmp_path, monkeypatch):
     report = completed(service)
     candidate = report['report']['candidates'][0]
     request = PlanRequest(scanId=report['id'], candidateIds=[candidate['id']])
+    with pytest.raises(ValueError):
+        service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']] * 2))
+    plan = service.plan(request)
+    service.plans[plan['id']]['expiresAt'] = 0
+    with pytest.raises(FileNotFoundError):
+        service.execute(plan['id'], 'secret')
+    trash = service._trash
+    plan = service.plan(request)
+    monkeypatch.setattr(service, '_trash', Mock(side_effect=OSError()))
+    assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'failed'
+    plan = service.plan(request)
+    monkeypatch.setattr(service, '_trash', Mock(side_effect=FileExistsError()))
+    assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'skipped'
+    service.platform = 'linux'
+    plan = service.plan(request)
+    with pytest.raises(PermissionError):
+        service.execute(plan['id'], 'secret')
+    service.platform = 'darwin'
+    monkeypatch.setattr(service, '_trash', trash)
     plan = service.plan(request)
     with pytest.raises(PermissionError):
         service.execute(plan['id'], '')
@@ -99,22 +118,12 @@ def test_real_trash_review_identity_expiry_and_outcomes(tmp_path, monkeypatch):
     assert next((home / '.Trash').iterdir()).read_text() == 'old'
     with pytest.raises(FileNotFoundError):
         service.execute(plan['id'], 'secret')
-    with pytest.raises(ValueError):
-        service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']] * 2))
-    plan = service.plan(request)
-    service.plans[plan['id']]['expiresAt'] = 0
-    with pytest.raises(FileNotFoundError):
-        service.execute(plan['id'], 'secret')
-    plan = service.plan(request)
-    result = service.execute(plan['id'], 'secret')
-    assert result['items'][0]['status'] == 'failed'
-    plan = service.plan(request)
-    monkeypatch.setattr(service, '_trash', Mock(side_effect=FileExistsError()))
-    assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'skipped'
-    service.platform = 'linux'
-    plan = service.plan(request)
-    with pytest.raises(PermissionError):
-        service.execute(plan['id'], 'secret')
+    # What was moved leaves the check: its report, tallies and the menu-bar summary, and no plan can name it again.
+    assert service.status(report['id'])['report']['candidates'] == []
+    assert service.status(report['id'])['candidateCount'] == 0
+    assert service.summary(report['id'])['yourFilesBytes'] == 0
+    with pytest.raises(ValueError, match='unavailable'):
+        service.plan(request)
 
 
 def test_trash_guards_and_rollback(tmp_path, monkeypatch):
@@ -249,6 +258,20 @@ def test_docker_build_cache_prune_still_runs_after_review(tmp_path, monkeypatch)
     plan = service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']]))
     assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'cleaned'
     command.assert_called_once_with(['/bin/docker', 'builder', 'prune'])
+    with pytest.raises(ValueError, match='unavailable'):
+        service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']]))
+
+
+def test_docker_prune_is_skipped_when_the_tool_changed_after_review(tmp_path, monkeypatch):
+    service = StorageCleaner(native_token='secret', home=str(tmp_path), roots=[str(tmp_path)], platform='darwin')
+    tool = {'id': 'docker', 'available': True, 'cleanupSupported': True, 'reason': 'Validated local tool cache.',
+            'cachePath': 'unix:///fixture.sock', 'command': ['/bin/docker', 'builder', 'prune'], 'usage': [],
+            'impact': 'Permanently prunes unused Docker build cache older than 7 days on this local daemon.'}
+    monkeypatch.setattr(service, '_tools', lambda: [tool])
+    monkeypatch.setattr(service, '_tool', lambda name: dict(tool))
+    monkeypatch.setattr(service, '_command', Mock(return_value=''))
+    report = completed(service)
+    candidate = next(item for item in report['report']['candidates'] if item['method'] == 'tool')
     plan = service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']]))
     monkeypatch.setattr(service, '_tool', lambda name: {})
     assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'skipped'
@@ -431,7 +454,7 @@ def test_largest_entries_recursive_counts_and_top100(tmp_path, monkeypatch):
             raise PermissionError()
         return original(path, **kwargs)
     monkeypatch.setattr(engine.os, 'stat', unavailable)
-    folders = [entry['path'] for entry in service._largest_folders(tree, [str(tmp_path)])]
+    folders = [entry['path'] for entry in service._largest_folders(tree)]
     assert str(parent) not in folders and str(child) in folders
     monkeypatch.setattr(engine, 'TREE_FOLDER_LIMIT', 1)
     capped = {}

@@ -35,6 +35,9 @@ function officekitSysAgo(seconds) {
   const years=Math.floor(days/365);return `${years} year${years===1?'':'s'} ago`;
 }
 
+// A steady icon colour for a name (the same name always gets the same hue).
+function officekitSysHue(text) { let hash=0;for(const char of text)hash=(hash*31+char.codePointAt(0))%360;return hash; }
+
 /* ---- Validation: exact keys, bounded values ---- */
 function officekitSysExact(value, keys) { return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key)); }
 function officekitSysText(value, max=4096, min=0) { return typeof value==='string'&&value.length>=min&&value.length<=max; }

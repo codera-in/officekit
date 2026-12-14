@@ -5,10 +5,10 @@ apps that need an administrator and apps with their own uninstaller are listed b
 by exact bundle id; leftovers of removed apps are offered only when Spotlight can say which apps are installed.
 Removal uses the shared move-to-Trash (identity check, in-use check, Trash ledger) so Restore from Trash can undo it.
 """
+import collections
 import concurrent.futures
 import datetime
 import hashlib
-import hmac
 import os
 import plistlib
 import re
@@ -23,8 +23,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 
-from officekit.engines.engine_app_trash import lsof_snapshot, move_to_trash, tree_size
+from officekit.engines.engine_app_trash import lsof_snapshot, move_to_trash, parse_last_used, parse_mdls, tree_size  # noqa: F401
 from officekit.engines.engine_file_selections import identity
+from officekit.engines.engine_license_gate import is_native_grant_valid
 from officekit.engines.engine_trash_ledger import TrashLedger
 
 COMMAND_ENV = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'C'}
@@ -208,27 +209,6 @@ def _item_id(kind, value):
     return hashlib.sha256(f'{kind}\0{value}'.encode('utf-8', 'surrogateescape')).hexdigest()[:24]
 
 
-def parse_last_used(value):
-    """Seconds since the epoch from an mdls date ('YYYY-MM-DD HH:MM:SS +0000'), or None."""
-    value = value.strip()
-    if not value or value == '(null)':
-        return None
-    try:
-        return datetime.datetime.strptime(value, '%Y-%m-%d %H:%M:%S %z').timestamp()
-    except ValueError:
-        return None
-
-
-def parse_mdls(output, count):
-    """Values of `mdls -raw` for count files: NUL-separated. Any other shape is not an answer (all None)."""
-    values = output.split('\0')
-    if len(values) == count + 1 and not values[-1].strip():
-        values = values[:-1]
-    if len(values) != count:
-        return [None] * count
-    return [parse_last_used(value) for value in values]
-
-
 def _lstat(path):
     try:
         return os.lstat(path)
@@ -314,7 +294,7 @@ class ApplicationsEngine:
         self.plans = {}
 
     def authorize(self, credential):
-        if not self.native_token or not isinstance(credential, str) or not hmac.compare_digest(self.native_token, credential):
+        if not is_native_grant_valid(credential, self.native_token):
             raise PermissionError('Native applications authorization required')
 
     # Jobs
@@ -542,7 +522,8 @@ class ApplicationsEngine:
             if len(apps) >= MAX_APPS:
                 break
         ids = [app['bundleId'] for app in apps]
-        leftovers = {app['id']: ([] if ids.count(app['bundleId']) > 1 else self._leftovers(app['bundleId'])) for app in apps}
+        shared = collections.Counter(ids)
+        leftovers = {app['id']: ([] if shared[app['bundleId']] > 1 else self._leftovers(app['bundleId'])) for app in apps}
         sized = bundles + [path for pairs in leftovers.values() for path, kind in pairs]
         with concurrent.futures.ThreadPoolExecutor(max_workers=SIZE_WORKERS, thread_name_prefix='application-size') as pool:
             sizes = dict(zip(sized, pool.map(lambda path: tree_size(path)[0], sized)))

@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-14 | docs/lld/storage-cleaner-parity.md | 1.0.1 → 1.0.2 | Simplify pass: the engine drops cleaned items from their check; fast pass ready before Downloads; one Spotlight parser; shared grant check. |
 | 2026-12-14 | DESIGN_SYSTEM.md | 1.9.55 → 1.9.56 | Storage analyser: cache folders freed in place, one delete confirmation, early cleanup during a check, the Space map; the three new system pages. |
 | 2026-12-14 | docs/PRD.md | 1.0.59 → 1.0.60 | Storage cleaner parity acceptance criteria SCP-1 to SCP-11. |
 | 2026-12-14 | docs/TESTING.md | 1.12.448 → 1.12.449 | Storage cleaner parity and new system tools test map; local Chromium run for the WebKit specs. |

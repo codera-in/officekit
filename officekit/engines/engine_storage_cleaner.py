@@ -32,7 +32,8 @@ from collections import defaultdict
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 from officekit.engines.engine_file_selections import checked_path, identity, open_parent
 from officekit.engines.engine_trash_ledger import TrashLedger
-from officekit.engines.engine_app_trash import OpenFiles, lsof_snapshot, move_to_trash
+from officekit.engines import engine_app_trash
+from officekit.engines.engine_app_trash import OpenFiles, lsof_snapshot, move_to_trash, parse_mdls
 from officekit.engines.engine_storage_units import FRESH_SECONDS, measure_unit, purge_unit, unit_specs
 
 
@@ -274,19 +275,6 @@ def folder_recently_used(path, cutoff, device, limit=DOWNLOAD_FOLDER_ENTRY_LIMIT
     return False, size
 
 
-def parse_spotlight_dates(output, count):
-    """kMDItemLastUsedDate values from `mdls -raw` (NUL-separated for several files); None where Spotlight has none."""
-    values = output.split('\0') if count > 1 else [output]
-    result = []
-    for value in (values + [''] * count)[:count]:
-        value = value.strip()
-        try:
-            result.append(datetime.datetime.strptime(value, '%Y-%m-%d %H:%M:%S %z').timestamp())
-        except ValueError:
-            result.append(None)
-    return result
-
-
 def spotlight_last_used(paths, runner=subprocess.run):
     """Spotlight's last-opened date per path. Best effort: a failed batch adds nothing (stat times still count)."""
     result = {}
@@ -300,7 +288,7 @@ def spotlight_last_used(paths, runner=subprocess.run):
             continue
         if process.returncode != 0:
             continue
-        for path, when in zip(batch, parse_spotlight_dates(process.stdout.decode('utf-8', 'replace'), len(batch))):
+        for path, when in zip(batch, parse_mdls(process.stdout.decode('utf-8', 'replace'), len(batch))):
             if when is not None:
                 result[path] = when
     return result
@@ -419,8 +407,6 @@ StorageGroup = Literal['xcode', 'browser', 'app-caches', 'package-caches', 'logs
                        'downloads', 'duplicates', 'similar']
 # Safe groups rebuild themselves and are pre-selected; the rest are the person's own files.
 SAFE_GROUPS = frozenset({'xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'assistant', 'build'})
-# Safe groups whose candidates are cache folders, emptied for good. Assistant history stays file by file in the Trash.
-DELETE_GROUPS = frozenset({'xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'build'})
 YOUR_FILES_GROUPS = frozenset({'downloads', 'duplicates', 'similar'})
 
 
@@ -815,7 +801,8 @@ class StorageCleaner:
         """Save a finished whole-Mac check so the page can open on it. Best effort: a failure keeps the old file."""
         if self.state_path is None or job['folder']:
             return
-        private = {key: ({'tool': signature['id']} if candidate['method'] == 'tool' else {'identity': list(signature)})
+        private = {key: ({'tool': signature.get('id') or signature.get('restoredTool')} if candidate['method'] == 'tool'
+                         else {'identity': list(signature)})
                    for key, (candidate, signature) in job['candidates'].items()}
         payload = {'version': STATE_VERSION, 'checkedAt': job['checkedAt'], 'report': job['report'], 'private': private}
         folder = os.path.dirname(self.state_path)
@@ -969,6 +956,9 @@ class StorageCleaner:
         try:
             report = self._scan(job, request)
             with self.lock:
+                gone = job.get('cleaned')
+                if gone:
+                    report = {**report, 'candidates': [item for item in report['candidates'] if item['id'] not in gone]}
                 job['report'] = report
                 job['state'] = 'cancelled' if job['cancel'].is_set() else 'ready'
                 job['progress'] = 100
@@ -997,6 +987,8 @@ class StorageCleaner:
             job['candidateBytes'] += candidate['sizeBytes']
             count, size = job['groups'].get(candidate['group'], (0, 0))
             job['groups'][candidate['group']] = (count + 1, size + candidate['sizeBytes'])
+            if candidate['method'] == 'delete':
+                job['unitCount'] = job.get('unitCount', 0) + 1
 
     def _skipped(self, path, skipped):
         display = self._display_path(path)
@@ -1014,10 +1006,10 @@ class StorageCleaner:
             # Phase 1: the known cache folders, measured in parallel, so the safe groups are ready in seconds.
             seen = set()  # (device, inode) counted once, shared with the measured cache folders
             units = {} if folder_scope else self._fast_pass(job, candidates, pool, skipped, seen)
-            downloads = [] if folder_scope else self._downloads_items(job, candidates, request.olderThanDays, skipped)
             with self.lock:
                 job['safeReady'] = True
                 job['phase'] = 'disk'
+            downloads = [] if folder_scope else self._downloads_items(job, candidates, request.olderThanDays, skipped)
             # Phase 2: the disk walk, for the breakdown, the Space map, duplicates and photos.
             walk = self._walk(job, request, roots, scope_root, skipped, units, downloads, candidates, pool, started, seen)
         finally:
@@ -1043,7 +1035,7 @@ class StorageCleaner:
                 'entriesScanned': walk['entries'], 'tools': [StorageTool.model_validate(tool).model_dump() for tool in tools],
                 'mutationSupported': self.platform == 'darwin',
                 'largestFiles': sorted((entry[3] for entry in walk['largestFiles']), key=lambda entry: (-entry['sizeBytes'], entry['path'])),
-                'largestFolders': self._largest_folders(walk['tree'], walk['treeRoots']),
+                'largestFolders': self._largest_folders(walk['tree']),
                 'tree': tree,
                 'limitations': ['Logical file sizes are estimates, not physical category usage.',
                                 'Protected credentials, virtual environments, Trash and other mounted volumes are not traversed.',
@@ -1104,8 +1096,9 @@ class StorageCleaner:
         items = [(path, value) for path, name, value in listed
                  if name.lower() not in DOWNLOAD_IGNORED_NAMES and (stat.S_ISREG(value.st_mode) or stat.S_ISDIR(value.st_mode))
                  and not self._skipped(path, skipped)]
-        last_used = spotlight_last_used([path for path, value in items]) if self.platform == 'darwin' else {}
         cutoff = self.clock() - older_than_days * 86400
+        items = [(path, value) for path, value in items if touched_at(value) < cutoff]
+        last_used = spotlight_last_used([path for path, value in items]) if self.platform == 'darwin' and items else {}
         offered = []
         for path, value in sorted(items):
             if job['cancel'].is_set() or len(offered) >= MAX_DOWNLOAD_CANDIDATES:
@@ -1209,7 +1202,7 @@ class StorageCleaner:
                                     allocated['developer'] += measured['totalBytes']
                                     counts['developer'] += measured['logicalBytes']
                                     self._tree_add(tree, display, root_display, measured['logicalBytes'], 'developer', folder=True)
-                                    if measured['totalBytes'] and sum(item['method'] == 'delete' or item['group'] == 'build' for item in candidates) < MAX_UNIT_CANDIDATES:
+                                    if measured['totalBytes'] and job.get('unitCount', 0) < MAX_UNIT_CANDIDATES:
                                         project_name = os.path.basename(os.path.dirname(display)) or child.name
                                         self._add_candidate(job, candidates, self._unit_candidate(display, value, 'build', project_name, measured), identity(value))
                                     continue
@@ -1298,7 +1291,7 @@ class StorageCleaner:
             node['files'] += 1
             node['cats'][category] += size
 
-    def _largest_folders(self, tree, roots):
+    def _largest_folders(self, tree):
         entries = []
         for path, node in sorted(tree.items(), key=lambda item: (-item[1]['size'], item[0]))[:100]:
             try:
@@ -1632,7 +1625,7 @@ class StorageCleaner:
                 'Your files move to the Trash; their space comes back when the Trash is emptied.' if moved else '') if part)
             public = {'id': key, 'expiresAt': now + 300, 'items': [item for item, signature in selected],
                       'estimatedBytes': sum(item['sizeBytes'] for item, signature in selected), 'impact': impact}
-            self.plans[key] = {**public, 'selected': selected, 'survivors': survivors}
+            self.plans[key] = {**public, 'selected': selected, 'survivors': survivors, 'scanId': request.scanId}
             return public
 
     @staticmethod
@@ -1703,11 +1696,41 @@ class StorageCleaner:
             progress['done'] += 1
             progress['movedBytes'] = sum(entry['sizeBytes'] for entry in outcomes)
         progress['state'] = 'finished'
+        self._forget(plan.get('scanId'),{item['id'] for item in outcomes if item['status'] in {'moved', 'deleted', 'cleaned'}})
         moved = sum(item['sizeBytes'] for item in outcomes if item['status'] == 'moved')
         deleted = sum(item['sizeBytes'] for item in outcomes if item['status'] == 'deleted')
         return {'id': key, 'items': outcomes, 'movedBytes': moved + deleted,
                 'measuredFreeSpaceChangeBytes': shutil.disk_usage(self.home).free - before,
                 'trashOccupancyIncreaseBytes': moved, 'reclaimedBytes': deleted}
+
+    def _forget(self, scan_id, gone):
+        """Cleaned items leave their check: its candidates, tallies, report and saved copy (the menu-bar summary reads
+        them, and a plan can never name them again). A check still running drops them from its report when it ends."""
+        if not gone:
+            return
+        with self.lock:
+            job = self.jobs.get(scan_id)
+            if job is None:
+                return
+            job.setdefault('cleaned', set()).update(gone)
+            for candidate_id in gone:
+                entry = job['candidates'].pop(candidate_id, None)
+                if entry is None:
+                    continue
+                candidate = entry[0]
+                job['candidateCount'] = max(0, job['candidateCount'] - 1)
+                job['candidateBytes'] = max(0, job['candidateBytes'] - candidate['sizeBytes'])
+                count, size = job['groups'].get(candidate['group'], (0, 0))
+                if count <= 1:
+                    job['groups'].pop(candidate['group'], None)
+                else:
+                    job['groups'][candidate['group']] = (count - 1, max(0, size - candidate['sizeBytes']))
+            ready = job['state'] == 'ready' and job['report'] is not None
+            if ready:
+                job['report'] = {**job['report'], 'candidates': [item for item in job['report']['candidates']
+                                                                 if item['id'] not in gone]}
+        if ready:
+            self._persist(job)
 
     def _open_snapshot(self):
         return lsof_snapshot()
@@ -1768,16 +1791,7 @@ class StorageCleaner:
                              rename=self._trash_move, remember=self._remember)
 
     def _remember(self, path, name, destination, parent_fd, trash_fd, size):
-        try:
-            moved = os.stat(destination, dir_fd=trash_fd, follow_symlinks=False)
-            original = os.fstat(parent_fd)
-            self.ledger.add(trash_name=destination, trash_identity=(moved.st_dev, moved.st_ino),
-                            original_parent_path=os.path.dirname(os.path.abspath(path)),
-                            original_parent_identity=(original.st_dev, original.st_ino),
-                            original_name=name, size=size)
-            return True
-        except Exception:
-            return False
+        return engine_app_trash._remember(self.ledger, path, name, destination, parent_fd, trash_fd, size)
 
     @staticmethod
     def _ensure_not_in_use(path):
@@ -1811,13 +1825,7 @@ class StorageCleaner:
 
     @staticmethod
     def _trash_move(source, destination, parent_fd, trash_fd):
-        library = ctypes.CDLL(None, use_errno=True)
-        function = library.renameatx_np
-        function.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        function.restype = ctypes.c_int
-        if function(parent_fd, os.fsencode(source), trash_fd, os.fsencode(destination), 4) != 0:
-            error = ctypes.get_errno()
-            raise OSError(error, os.strerror(error))
+        engine_app_trash._rename_across(source, destination, parent_fd, trash_fd)
 
 
 storage_cleaner = StorageCleaner(state_path=os.path.join(
