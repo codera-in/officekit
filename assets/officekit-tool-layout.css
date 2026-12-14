@@ -121,6 +121,11 @@
 #tab-screenshot #screenshot-toolbar .screenshot-tool i, #tab-screenshot #screenshot-toolbar .screenshot-tool svg { font-size: 22px; width: 22px; height: 22px; line-height: 1; }
 #tab-screenshot #screenshot-toolbar .screenshot-tool[aria-pressed="true"],
 #tab-screenshot #screenshot-toolbar details[open] > summary.screenshot-tool { color: var(--ok-on-accent) !important; background: var(--ok-accent) !important; box-shadow: none; }
+/* Short windows (down to the 760 px minimum): 34 px tools so the whole rail, Copy text last, fits above the dock. */
+@media (max-height: 860px) {
+  #tab-screenshot #screenshot-toolbar .screenshot-tool { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
+  #tab-screenshot #screenshot-toolbar .screenshot-tool i, #tab-screenshot #screenshot-toolbar .screenshot-tool svg { font-size: 20px; width: 20px; height: 20px; }
+}
 /* One name-and-shortcut tip on hover or focus, drawn to the right of the rail. */
 #tab-screenshot #screenshot-toolbar [data-tip]:hover::after, #tab-screenshot #screenshot-toolbar [data-tip]:focus-visible::after {
   content: attr(data-tip); position: absolute; z-index: 70; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 10px; padding: 5px 9px; border: 1px solid var(--ok-line); border-radius: 8px;

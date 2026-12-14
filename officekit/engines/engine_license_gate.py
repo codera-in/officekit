@@ -192,6 +192,7 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/image-collages"): None,
     ("POST", "/api/contact-sheets"): None,
     ("POST", "/api/image-comparisons"): None,
+    ("POST", "/api/image-texts"): None,
     ("POST", "/api/pdf/page-rotations"): None,
     ("POST", "/api/pdf/image-pdfs"): None,
     ("POST", "/api/pdf/inspections"): None,

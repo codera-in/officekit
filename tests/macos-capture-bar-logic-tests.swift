@@ -119,6 +119,34 @@ struct MacOSCaptureBarLogicTests {
         let legendWidth = (captureBarLegendText as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width
         require(legendWidth <= 280, "The legend fits 280 pt (measured \(legendWidth))")
 
+        // Copy text (approved OCR mock, 2026-12-13): File › Copy text, right after Copy to clipboard, on ⌘T.
+        let fileActions = captureBarFileMenu.map { $0.action }
+        require(fileActions == ["save", "copy", "copy-text", "finder"], "Copy text follows Copy to clipboard in File")
+        let copyText = captureBarFileMenu.first { $0.action == "copy-text" }
+        require(copyText?.title == "Copy text" && copyText?.key == "t", "Copy text reads Copy text on ⌘T")
+        // QA-3: the panel reads this one table, so ⌘T is tested where it is defined.
+        require(captureBarHoverKeyAction("t") == "copy-text" && captureBarHoverKeyAction("T") == "copy-text", "⌘T sends Copy text")
+        require(captureBarHoverKeyAction("m") == nil, "⌘M is the privacy toggle, handled with the card")
+        for item in captureBarFileMenu {
+            require(captureBarHoverKeyAction(item.key) == item.action, "File › \(item.title) and ⌘\(item.key.uppercased()) send the same action")
+        }
+        require(Set(captureBarHoverKeys.values).count == captureBarHoverKeys.count, "No two keys send the same action")
+        // P-003: every note Rust's copy_text can send fits the 176 pt line, with the widest dimensions a card shows;
+        // when note and dimensions do not fit together, the note is shown on its own.
+        let dimsFits: (String) -> Bool = { fieldWidth($0) <= captureBarDimsLineWidth }
+        let notes = ["Reading text…", "No text found", "Text reading isn't available", "Couldn't read the text",
+                     "Couldn't copy the text", "Wait for masking to finish", "Copied 1 line of text", "Copied 99 lines of text",
+                     "Copied 9999 lines of text"]
+        for note in notes {
+            for dims in ["1440 × 900", "3024 × 1964", "16384 × 16384"] {
+                let line = captureBarDimsText(dims: dims, message: note, fits: dimsFits)
+                require(fieldWidth(line) <= captureBarDimsLineWidth, "\(line) fits the dimensions line (measured \(fieldWidth(line)))")
+                require(line.hasPrefix(note), "\(note) is never cut")
+            }
+        }
+        require(captureBarDimsText(dims: "3024 × 1964", message: "Text reading isn't available", fits: dimsFits) == "Text reading isn't available",
+                "A note too long to share the line drops the dimensions")
+
         workingOverlayLayout()
         workingOverlaySpinner()
         workingOverlayViewLayout()

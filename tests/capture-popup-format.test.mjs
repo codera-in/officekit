@@ -75,7 +75,8 @@ test('the Privacy row sends privacy:off or privacy:mask, and the right-click men
 });
 
 test('⌘M toggles the Privacy row on a hovered card', () => {
-  assert.match(swift, /case "m": action = captureBarPrivacyToggleAction\(privacy: card\.privacy\)/);
+  // ⌘M depends on the card; every other hover key comes from captureBarHoverKeys (macos-capture-bar-logic.swift).
+  assert.match(swift, /action = key == "m" \? captureBarPrivacyToggleAction\(privacy: card\.privacy\) : captureBarHoverKeyAction\(key\)/);
 });
 
 test('while masking, the card says so on the preview and the meta line', () => {

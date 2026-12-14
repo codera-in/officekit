@@ -122,6 +122,7 @@
     const editor = editorState();
     if (!state.available || state.busy || state.active || !editor?.bitmap) return;
     root.officekitCancelScreenshotCrop?.();
+    if (root.officekitScreenshotCopyText?.state?.active) root.officekitScreenshotCopyText.deactivate();
     state.busy = true;
     const token = ++state.token;
     state.active = true;

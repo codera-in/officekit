@@ -1,6 +1,6 @@
 # OfficeKit MCP and agent skill support
 
-Version: 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
+Version: 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
 every route is offered or excluded with a reason (CI-enforced), `help <group>` lists actions, and
 two-file tools take their files in order. Earlier: 1.2.0 (2026-12-11), agent tools served by the
 running app, readable licence errors and the call log; 1.1.1 (2026-10-21).
@@ -97,7 +97,7 @@ when agents say the app cannot be reached while it is open.
 | `officekit_calc` | loan-emi, compound-interest, simple-interest, vat-sales-tax, freelance-rate, margin-markup, break-even, depreciation, roi, cagr, percent-of, percentage-change, discount, ages, date-difference, business-days, work-hours, time-zone-convert, time-zones, averages, statistics, fractions, gcd-lcm, quadratic, geometry, math-eval, units-convert, units-all, units-catalog, colors-convert, result-export |
 | `officekit_dev` | devtools, hashes, json-diff, text-diff, text-analysis, text-case, text-transform, line-operations, text-replace, text-extract, markdown-convert, markdown-render, markdown-toc, qr-code, uuids, timestamp-convert, time-zones, rename-plan, data-convert, data-sheets, data-uri-encode, data-uri-decode |
 | `officekit_pdf` | text, tables, tables-export, inspect, page-counts, password-check, merge, split, split-groups, delete-pages, reorder-pages, rotate-pages, resize-pages, images-to-pdf, document-to-pdf, watermark, page-numbers, headers-footers, bates, grayscale, flatten, n-up, booklet, content-boxes, margin-crop, blank-pages, interleave, compare, compare-report, compress, strip-metadata, protect, unlock, to-images, extract-statement, statement-csv, statement-xlsx, statement-xls |
-| `officekit_image` | convert, resize, resize-batch, rendition, rendition-batch, screenshot-edit, collage, contact-sheet, icon-pack, compare, palette, metadata-report, strip-metadata |
+| `officekit_image` | convert, resize, resize-batch, rendition, rendition-batch, screenshot-edit, collage, contact-sheet, icon-pack, compare, palette, read-text, metadata-report, strip-metadata |
 | `officekit_privacy` | pii-scan, pii-redact |
 | `officekit_system` | info, resources, metrics, network-health, network-ping, network-dns, network-interfaces |
 

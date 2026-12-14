@@ -18,6 +18,7 @@ from typing import Annotated, Literal, Optional, Union
 from fastapi import APIRouter, Body, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from officekit.engines.engine_conversion_errors import ConversionInputError
 from officekit.engines.engine_file_converter import ImageOutputLimitError, ImageWorkLimitError
@@ -30,6 +31,8 @@ from officekit.engines.engine_image_compose import (
     ImageComposeEngine,
     PLATFORMS,
 )
+from officekit.engines.engine_image_text import MAX_LINE_LENGTH, MAX_LINES, MAX_TEXT_BYTES, read_image_text
+from officekit.engines.engine_macos_ocr import LANGUAGE_CODE
 from officekit.engines.engine_image_tools import (
     MAX_BATCH_FILES,
     MAX_DATA_URI_BINARY_BYTES,
@@ -38,6 +41,7 @@ from officekit.engines.engine_image_tools import (
     ImageToolsEngine,
     RenditionOp,
 )
+from officekit.engines.engine_ocr import ImageTextRecognitionError, ImageTextRecognitionUnavailable
 from officekit.engines.engine_uploads import UploadTooLargeError, read_bounded_upload
 from officekit.routes.coded_errors import coded_route
 from officekit.routes.common import MAX_API_UPLOAD_BYTES, MAX_MULTIPART_OVERHEAD_BYTES
@@ -65,6 +69,7 @@ BODY_LIMITS = {
     "/api/image-rendition-batches": MAX_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
     "/api/image-metadata-reports": MAX_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
     "/api/image-palettes": MAX_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
+    "/api/image-texts": MAX_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
     "/api/data-uris": MAX_DATA_URI_BINARY_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
     "/api/data-uri-images": MAX_DATA_URI_BODY_BYTES,
     "/api/icon-packs": MAX_UPLOAD_BYTES + MAX_MULTIPART_OVERHEAD_BYTES,
@@ -127,6 +132,10 @@ def _guarded(handler):
             return _error_response(error.status_code, error.public_message, error.code)
         except ConversionInputError:
             return _error_response(422, ConversionInputError.public_message, "INVALID_IMAGE")
+        except ImageTextRecognitionUnavailable:
+            return _error_response(503, "Text reading isn't available on this Mac.", "TEXT_READING_UNAVAILABLE")
+        except ImageTextRecognitionError:
+            return _error_response(422, "This image could not be read. Try a clearer or smaller image.", "INVALID_IMAGE")
 
     return wrapper
 
@@ -314,6 +323,24 @@ class Palette(BaseModel):
     excluded_transparent_pixels: int
 
 
+class ImageTextLine(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_LINE_LENGTH)
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
+class ImageText(BaseModel):
+    """The text found in an image: newline-joined lines in reading order, and each line's pixel box."""
+    text: str = Field(max_length=MAX_TEXT_BYTES)
+    lines: list[ImageTextLine] = Field(max_length=MAX_LINES)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    language: Optional[str] = Field(None, pattern=LANGUAGE_CODE.pattern)
+    engine: Literal["vision", "rapidocr", "tesseract"]
+
+
 class DataUri(BaseModel):
     mime: str
     byte_length: int
@@ -458,6 +485,15 @@ async def api_image_palette(
     _require_extension(_source_name(file), IMAGE_EXTENSIONS)
     content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
     return ImageToolsEngine.palette(content, count=count, alpha_threshold=alpha_threshold)
+
+
+@router.post("/api/image-texts", response_model=ImageText)
+@_guarded
+async def api_image_text(file: UploadFile = File(...)):
+    """Read the text in an image on this Mac: Apple Vision, else the bundled RapidOCR, else Tesseract. No text is an empty result."""
+    _require_extension(_source_name(file), IMAGE_EXTENSIONS)
+    content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    return await run_in_threadpool(read_image_text, content)
 
 
 @router.post("/api/data-uris", response_model=DataUri)

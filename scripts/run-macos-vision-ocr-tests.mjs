@@ -42,11 +42,15 @@ if (status === 0) {
 if (status !== 0) {
   process.exitCode = status;
 } else {
+  // A hung run fails here with a message instead of holding the CI job until its 60-minute limit.
   const tests = spawnSync(testBinary, [], {
     cwd: root,
     stdio: 'inherit',
     env: { ...process.env, OFFICEKIT_VISION_HELPER: helper },
+    timeout: 15 * 60 * 1000,
+    killSignal: 'SIGKILL',
   });
-  if (tests.error) process.stderr.write(`Could not start native test binary: ${tests.error.message}\n`);
+  if (tests.error?.code === 'ETIMEDOUT') process.stderr.write('The Vision OCR tests ran past 15 minutes and were stopped.\n');
+  else if (tests.error) process.stderr.write(`Could not start native test binary: ${tests.error.message}\n`);
   process.exitCode = tests.error ? 1 : (tests.status ?? 1);
 }

@@ -309,7 +309,7 @@ test('the rail has a Frame button under Remove background, and the strip has the
 
 test('the bottom bar still shows only Copy and Save with a frame on', () => {
   const dock = section('<footer id="screenshot-action-dock"', '</footer>');
-  const visible = dock.slice(0, dock.indexOf('<!-- Shown only while a crop is pending'));
+  const visible = dock.slice(0, dock.indexOf('<!-- Shown only while a crop is pending')).replace(/<div id="screenshot-text-actions"[^>]*\bhidden\b[^>]*>[\s\S]*?<\/div>/, '');
   assert.deepEqual([...visible.matchAll(/<button[^>]*class="[^"]*\bbtn\b[^"]*"[^>]*>([^<]+)</g)].map(match => match[1]).filter(label => !/PNG|JPEG|WebP/.test(label)), ['Copy', 'Save']);
 });
 

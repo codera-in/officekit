@@ -84,6 +84,11 @@ struct CardInfo {
     mask_summary: Option<MaskSummary>,
     /// The Privacy choice a running job is applying, so the row and the working text show it.
     pending_privacy: Option<bool>,
+    /// Copy text's word on the card ("Reading text…", "Copied 3 lines of text"). It is the
+    /// card's message only while the state has none of its own, and clears on the next action.
+    text_note: Option<String>,
+    /// A Copy text request is running; a second one on this card is ignored until it ends.
+    reading_text: bool,
 }
 
 /// What one card job asks for.
@@ -293,6 +298,8 @@ impl CaptureBarRuntime {
                     recipe: None,
                     mask_summary: None,
                     pending_privacy: None,
+                    text_note: None,
+                    reading_text: false,
                 },
             );
             let effects = stack::step(
@@ -462,9 +469,7 @@ impl CaptureBarRuntime {
 
     /// Puts a finished job's card info in place, unless the card closed meanwhile.
     fn store(&self, id: Uuid, next: CardInfo) {
-        if let Some(entry) = lock(&self.inner).info.get_mut(&id) {
-            *entry = next;
-        }
+        store_card_info(&mut lock(&self.inner).info, id, next);
     }
 
     fn finish(self: &Arc<Self>, id: Uuid, result: Result<Option<u64>, CaptureError>) {
@@ -501,6 +506,10 @@ impl CaptureBarRuntime {
         if lock(&self.inner).stack.get(id).is_none() {
             return;
         }
+        let cleared = clear_card_note(&mut lock(&self.inner).info, id, action);
+        if cleared {
+            self.render(id);
+        }
         match action {
             "hover-enter" => self.event(Event::HoverEnter(id)),
             "hover-leave" => self.event(Event::HoverLeave(id)),
@@ -529,6 +538,30 @@ impl CaptureBarRuntime {
             "settings" => {
                 crate::show_main_window(&self.app);
                 let _ = self.app.emit("capture-bar-settings", ());
+            }
+            COPY_TEXT_ACTION => {
+                // Not a card job: the card's state, file and sizes stay as they are.
+                let start = start_copy_text(&mut lock(&self.inner).info, id);
+                if start == TextStart::Ignored {
+                    return;
+                }
+                self.render(id);
+                let TextStart::Read(source) = start else {
+                    return;
+                };
+                let runtime = self.clone();
+                std::thread::spawn(move || {
+                    // `expected` is the count just read, so the copy replaces whatever is on
+                    // the clipboard now; the marker it adds makes the clipboard watcher skip it.
+                    // One retry covers another app copying in between.
+                    let note = copy_text(&runtime.sidecar, source.as_deref(), |text| {
+                        (0..2).any(|_| clipboard_set_text(text, clipboard_change_count()).is_some())
+                    });
+                    if let Some(entry) = lock(&runtime.inner).info.get_mut(&id) {
+                        end_text_read(entry, note);
+                    }
+                    runtime.render(id);
+                });
             }
             // Handled entirely by the panel (pasteboard, Save panel, Finder, Quick Look).
             "copy" | "save" | "finder" | "quicklook" | "compare" => {}
@@ -709,6 +742,10 @@ fn card_view(
             ),
         ),
     };
+    // Copy text's note never hides why a card failed or was already optimal.
+    let message = message
+        .map(str::to_string)
+        .or_else(|| info.text_note.clone());
     let close_after = settings.close_after_ms().unwrap_or(0);
     let privacy = info.pending_privacy.unwrap_or(info.privacy);
     json!({
@@ -734,6 +771,163 @@ fn card_view(
         "losslessAvailable": media::lossless_supported(&normalize_ext(&extension_of(&info.original_path))),
         "pipelines": pipelines.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
     })
+}
+
+// --- Copy text -----------------------------------------------------------------------
+
+const READING_TEXT: &str = "Reading text…";
+const NO_TEXT: &str = "No text found";
+const TEXT_UNAVAILABLE: &str = "Text reading isn't available";
+const TEXT_FAILED: &str = "Couldn't read the text";
+/// The text was read but the clipboard refused it: say so, not that the reading failed.
+const TEXT_NOT_COPIED: &str = "Couldn't copy the text";
+/// A mask is still being applied: the current file still shows what it will hide.
+const TEXT_WAIT_FOR_MASK: &str = "Wait for masking to finish";
+
+/// The action File › Copy text and ⌘T send (`captureBarFileMenu` in macos-capture-bar-logic.swift).
+const COPY_TEXT_ACTION: &str = "copy-text";
+
+/// How a Copy text press starts on a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TextStart {
+    /// No such card, or a read is already running: nothing changes.
+    Ignored,
+    /// The card only says why it cannot read yet (a mask is being applied).
+    Noted,
+    /// A read starts on this file (None: no file the reader can take).
+    Read(Option<PathBuf>),
+}
+
+/// Copy text pressed on card `id`: what to do, with the card's note already set.
+fn start_copy_text(info: &mut HashMap<Uuid, CardInfo>, id: Uuid) -> TextStart {
+    let Some(entry) = info.get_mut(&id) else {
+        return TextStart::Ignored;
+    };
+    if masking_in_progress(entry) {
+        entry.text_note = Some(TEXT_WAIT_FOR_MASK.to_string());
+        return TextStart::Noted;
+    }
+    if !begin_text_read(entry) {
+        return TextStart::Ignored;
+    }
+    TextStart::Read(text_source(entry))
+}
+
+/// A finished job's info for card `id`, keeping Copy text's fields (see `store_job_info`).
+fn store_card_info(info: &mut HashMap<Uuid, CardInfo>, id: Uuid, next: CardInfo) {
+    if let Some(entry) = info.get_mut(&id) {
+        store_job_info(entry, next);
+    }
+}
+
+/// Any action but a passive one clears card `id`'s Copy text note; true when it changed.
+fn clear_card_note(info: &mut HashMap<Uuid, CardInfo>, id: Uuid, action: &str) -> bool {
+    info.get_mut(&id)
+        .is_some_and(|entry| clear_text_note(entry, action))
+}
+
+/// Starts a Copy text on the card. False while one is already running: the caller does nothing.
+fn begin_text_read(info: &mut CardInfo) -> bool {
+    if info.reading_text {
+        return false;
+    }
+    info.reading_text = true;
+    info.text_note = Some(READING_TEXT.to_string());
+    true
+}
+
+/// Ends a Copy text with what the card says about it.
+fn end_text_read(info: &mut CardInfo, note: String) {
+    info.reading_text = false;
+    info.text_note = Some(note);
+}
+
+/// The next action clears Copy text's note. Hover, the menu opening or closing, and Copy text
+/// itself are not actions on the image, and a running read keeps its "Reading text…".
+/// True when the note changed (the card is drawn again).
+fn clear_text_note(info: &mut CardInfo, action: &str) -> bool {
+    let passive = matches!(
+        action,
+        "hover-enter" | "hover-leave" | "menu-open" | "menu-close" | COPY_TEXT_ACTION
+    );
+    if passive || info.reading_text || info.text_note.is_none() {
+        return false;
+    }
+    info.text_note = None;
+    true
+}
+
+/// Puts a finished job's card info in place but keeps Copy text's own fields: the job's info
+/// was cloned when it started, and a read may have begun or ended since.
+fn store_job_info(entry: &mut CardInfo, mut next: CardInfo) {
+    next.text_note = entry.text_note.take();
+    next.reading_text = entry.reading_text;
+    *entry = next;
+}
+
+/// The image Copy text reads: the card's current file (masked when Privacy is on). After a
+/// convert to a format the text reader does not take (AVIF, HEIC, PDF), an unmasked card reads
+/// its original instead; a masked card never does, since its original holds what the mask hides.
+fn text_source(info: &CardInfo) -> Option<PathBuf> {
+    // Until the mask is applied, the current file is still the unmasked capture.
+    if masking_in_progress(info) {
+        return None;
+    }
+    let fallbacks = if info.privacy {
+        [None, None]
+    } else {
+        [info.backup.as_ref(), Some(&info.original_path)]
+    };
+    std::iter::once(Some(&info.current))
+        .chain(fallbacks)
+        .flatten()
+        .find(|path| media::text_upload_type(path).is_some())
+        .cloned()
+}
+
+/// A mask is being applied to this card right now.
+fn masking_in_progress(info: &CardInfo) -> bool {
+    info.pending_privacy == Some(true)
+}
+
+/// "Copied 1 line of text", "Copied 3 lines of text".
+fn copied_note(lines: usize) -> String {
+    format!(
+        "Copied {lines} {} of text",
+        if lines == 1 { "line" } else { "lines" }
+    )
+}
+
+/// Reads the text in `source` and puts it on the clipboard with `set_clipboard`; returns what
+/// the card says. The text itself is never logged or kept.
+fn copy_text(
+    sidecar: &Sidecar,
+    source: Option<&Path>,
+    set_clipboard: impl FnOnce(&str) -> bool,
+) -> String {
+    let Some(source) = source else {
+        return TEXT_FAILED.to_string();
+    };
+    match sidecar.read_text(source) {
+        Ok(read) if read.text.trim().is_empty() => NO_TEXT.to_string(),
+        Ok(read) => {
+            if !set_clipboard(&read.text) {
+                return TEXT_NOT_COPIED.to_string();
+            }
+            // A reader that sent text without line boxes still gets an honest count.
+            let lines = if read.lines > 0 {
+                read.lines
+            } else {
+                read.text
+                    .lines()
+                    .filter(|line| !line.trim().is_empty())
+                    .count()
+            };
+            copied_note(lines)
+        }
+        Err(media::TextError::Unavailable) => TEXT_UNAVAILABLE.to_string(),
+        Err(media::TextError::Failed) => TEXT_FAILED.to_string(),
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1708,6 +1902,8 @@ mod tests {
             recipe: None,
             mask_summary: None,
             pending_privacy: None,
+            text_note: None,
+            reading_text: false,
         }
     }
 
@@ -3020,5 +3216,324 @@ mod tests {
         ));
         assert_eq!(std::fs::read(&next.current).unwrap(), one_pixel_png());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // --- Copy text -------------------------------------------------------------------
+
+    fn text_sidecar(
+        status: u16,
+        body: Value,
+    ) -> (Sidecar, Arc<Mutex<Vec<media::fake_sidecar::Seen>>>) {
+        media::fake_sidecar::stub(Arc::new(move |method, path| match (method, path) {
+            ("POST", "/api/image-texts") => (status, body.to_string().into_bytes()),
+            _ => (404, b"{}".to_vec()),
+        }))
+    }
+
+    fn text_lines(lines: &[&str]) -> Value {
+        json!({
+            "text": lines.join("\n"),
+            "lines": lines.iter().map(|line| json!({ "text": line, "x": 0, "y": 0, "width": 1, "height": 1 })).collect::<Vec<_>>(),
+            "width": 10, "height": 10, "language": "en", "engine": "vision",
+        })
+    }
+
+    /// A card file on disk, so the reader has bytes to upload.
+    fn text_card() -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("officekit-copy-text-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Shot.png");
+        std::fs::write(&file, one_pixel_png()).unwrap();
+        (dir, file)
+    }
+
+    /// Runs Copy text against the stub and returns the note and what reached the clipboard.
+    fn run_copy_text(status: u16, body: Value) -> (String, Option<String>) {
+        let (sidecar, _) = text_sidecar(status, body);
+        let (dir, file) = text_card();
+        let mut clipboard = None;
+        let note = copy_text(&sidecar, Some(&file), |text| {
+            clipboard = Some(text.to_string());
+            true
+        });
+        let _ = std::fs::remove_dir_all(dir);
+        (note, clipboard)
+    }
+
+    #[test]
+    fn copy_text_puts_the_text_on_the_clipboard_and_counts_the_lines() {
+        let (note, clipboard) =
+            run_copy_text(200, text_lines(&["Invoice 42", "Total 9.99", "Paid"]));
+        assert_eq!(note, "Copied 3 lines of text");
+        assert_eq!(clipboard.as_deref(), Some("Invoice 42\nTotal 9.99\nPaid"));
+        let (note, clipboard) = run_copy_text(200, text_lines(&["Hello"]));
+        assert_eq!(note, "Copied 1 line of text", "singular");
+        assert_eq!(clipboard.as_deref(), Some("Hello"));
+        assert_eq!(copied_note(0), "Copied 0 lines of text");
+        assert_eq!(copied_note(2), "Copied 2 lines of text");
+        // Text without line boxes is still counted by its lines.
+        let (note, _) = run_copy_text(200, json!({ "text": "a\n\nb", "lines": [] }));
+        assert_eq!(note, "Copied 2 lines of text");
+    }
+
+    #[test]
+    fn copy_text_with_nothing_to_read_leaves_the_clipboard_alone() {
+        for empty in ["", "  \n\t "] {
+            let (note, clipboard) = run_copy_text(
+                200,
+                json!({ "text": empty, "lines": [], "width": 1, "height": 1 }),
+            );
+            assert_eq!(note, "No text found", "{empty:?}");
+            assert_eq!(clipboard, None);
+        }
+    }
+
+    #[test]
+    fn copy_text_says_when_reading_is_unavailable_or_failed() {
+        let (note, clipboard) = run_copy_text(503, json!({ "code": "TEXT_READING_UNAVAILABLE" }));
+        assert_eq!(note, "Text reading isn't available");
+        assert_eq!(clipboard, None);
+        for (status, body) in [
+            (422, json!({ "code": "INVALID_IMAGE" })),
+            (500, json!({ "detail": "boom" })),
+            (503, json!({ "code": "BUSY" })),
+        ] {
+            let (note, clipboard) = run_copy_text(status, body);
+            assert_eq!(note, "Couldn't read the text", "{status}");
+            assert_eq!(clipboard, None);
+        }
+        // A clipboard that refuses the text is a failure, not "Copied", and not a failed read.
+        let (sidecar, _) = text_sidecar(200, text_lines(&["x"]));
+        let (dir, file) = text_card();
+        assert_eq!(
+            copy_text(&sidecar, Some(&file), |_| false),
+            "Couldn't copy the text"
+        );
+        // No readable image at all.
+        assert_eq!(
+            copy_text(&sidecar, None, |_| true),
+            "Couldn't read the text"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn copy_text_on_a_sidecar_that_never_answers_times_out_with_a_failure() {
+        let (sidecar, _) = media::fake_sidecar::stub(Arc::new(|_, _| {
+            std::thread::sleep(Duration::from_secs(3));
+            (200, b"{}".to_vec())
+        }));
+        let (dir, file) = text_card();
+        let started = Instant::now();
+        assert_eq!(
+            copy_text(&sidecar, Some(&file), |_| true),
+            "Couldn't read the text"
+        );
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_second_copy_text_is_ignored_until_the_first_finishes() {
+        let mut card = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        assert!(begin_text_read(&mut card));
+        assert_eq!(card.text_note.as_deref(), Some("Reading text…"));
+        assert!(!begin_text_read(&mut card), "one read at a time");
+        end_text_read(&mut card, "Copied 2 lines of text".into());
+        assert!(!card.reading_text);
+        assert_eq!(card.text_note.as_deref(), Some("Copied 2 lines of text"));
+        assert!(
+            begin_text_read(&mut card),
+            "a new read after the first ends"
+        );
+    }
+
+    #[test]
+    fn the_text_note_shows_only_when_the_state_has_no_message_of_its_own() {
+        let settings = CaptureBarSettings::default();
+        let mut noted = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        noted.text_note = Some("Copied 3 lines of text".into());
+        let view = |state, info: &CardInfo| {
+            card_view(&card(state, None), info, 0, &settings, &[], 0)["message"].clone()
+        };
+        assert_eq!(view(CardState::Ready, &noted), "Copied 3 lines of text");
+        assert_eq!(
+            view(CardState::Compressing, &noted),
+            "Copied 3 lines of text"
+        );
+        assert_eq!(view(CardState::AlreadyOptimal, &noted), "Already optimal");
+        noted.error = Some(CaptureError::Changed);
+        assert_eq!(
+            view(CardState::Failed, &noted),
+            CaptureError::Changed.message()
+        );
+        let plain = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        assert_eq!(view(CardState::Ready, &plain), Value::Null);
+    }
+
+    #[test]
+    fn the_text_note_clears_on_the_next_action_but_not_on_hover_or_the_menu() {
+        let mut card = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        card.text_note = Some("No text found".into());
+        for passive in [
+            "hover-enter",
+            "hover-leave",
+            "menu-open",
+            "menu-close",
+            "copy-text",
+        ] {
+            assert!(!clear_text_note(&mut card, passive), "{passive}");
+            assert!(card.text_note.is_some(), "{passive}");
+        }
+        for action in [
+            "copy",
+            "convert:webp",
+            "restore",
+            "privacy:mask",
+            "edit",
+            "save",
+        ] {
+            card.text_note = Some("No text found".into());
+            assert!(clear_text_note(&mut card, action), "{action}");
+            assert_eq!(card.text_note, None, "{action}");
+            assert!(!clear_text_note(&mut card, action), "nothing left to clear");
+        }
+        // A running read keeps its "Reading text…" until it ends.
+        assert!(begin_text_read(&mut card));
+        assert!(!clear_text_note(&mut card, "convert:webp"));
+        assert_eq!(card.text_note.as_deref(), Some("Reading text…"));
+    }
+
+    #[test]
+    fn a_job_that_finishes_keeps_the_cards_copy_text_state() {
+        let mut entry = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        let mut next = entry.clone();
+        next.current = PathBuf::from("/Desktop/Shot.webp");
+        // A read began after the job cloned the card's info.
+        assert!(begin_text_read(&mut entry));
+        store_job_info(&mut entry, next.clone());
+        assert_eq!(entry.current, PathBuf::from("/Desktop/Shot.webp"));
+        assert!(entry.reading_text);
+        assert_eq!(entry.text_note.as_deref(), Some("Reading text…"));
+        // A read that ended first keeps its note.
+        end_text_read(&mut entry, "Copied 1 line of text".into());
+        let mut stale = next;
+        stale.reading_text = true;
+        stale.text_note = Some("Reading text…".into());
+        store_job_info(&mut entry, stale);
+        assert!(!entry.reading_text);
+        assert_eq!(entry.text_note.as_deref(), Some("Copied 1 line of text"));
+    }
+
+    /// QA-2: the card-map steps handle_action and store run for Copy text, in the order they run.
+    #[test]
+    fn copy_text_on_the_card_map_starts_once_survives_a_racing_job_and_clears_on_the_next_action() {
+        let id = Uuid::new_v4();
+        let mut cards = HashMap::from([(id, info("/Desktop/Shot.png", "/Desktop/Shot.png"))]);
+        assert_eq!(
+            start_copy_text(&mut HashMap::new(), id),
+            TextStart::Ignored,
+            "no card"
+        );
+        // A finished convert's info was cloned before the read began.
+        let stale = cards[&id].clone();
+        assert_eq!(
+            start_copy_text(&mut cards, id),
+            TextStart::Read(Some(PathBuf::from("/Desktop/Shot.png")))
+        );
+        assert_eq!(cards[&id].text_note.as_deref(), Some("Reading text…"));
+        assert_eq!(
+            start_copy_text(&mut cards, id),
+            TextStart::Ignored,
+            "a second press while reading"
+        );
+        store_card_info(&mut cards, id, stale);
+        assert!(
+            cards[&id].reading_text,
+            "a job finishing mid-read keeps the read"
+        );
+        assert_eq!(
+            start_copy_text(&mut cards, id),
+            TextStart::Ignored,
+            "so a second read cannot start"
+        );
+        assert!(!clear_card_note(&mut cards, id, "hover-enter"));
+        end_text_read(cards.get_mut(&id).unwrap(), copied_note(3));
+        for passive in [
+            "hover-enter",
+            "hover-leave",
+            "menu-open",
+            "menu-close",
+            COPY_TEXT_ACTION,
+        ] {
+            assert!(
+                !clear_card_note(&mut cards, id, passive),
+                "{passive} keeps the note"
+            );
+        }
+        assert!(clear_card_note(&mut cards, id, "convert:webp"));
+        assert_eq!(cards[&id].text_note, None);
+        // While a mask is applied, the card says to wait and nothing is read.
+        cards.get_mut(&id).unwrap().pending_privacy = Some(true);
+        assert_eq!(start_copy_text(&mut cards, id), TextStart::Noted);
+        assert_eq!(
+            cards[&id].text_note.as_deref(),
+            Some("Wait for masking to finish")
+        );
+        assert!(!cards[&id].reading_text);
+    }
+
+    /// The action name the Swift menu and ⌘T send is the one handle_action matches.
+    #[test]
+    fn the_swift_copy_text_menu_sends_the_action_rust_handles() {
+        let swift = include_str!("../../macos-capture-bar-logic.swift");
+        assert!(swift.contains(&format!("(\"Copy text\", \"{COPY_TEXT_ACTION}\", \"t\")")));
+        assert!(swift.contains(&format!("\"t\": \"{COPY_TEXT_ACTION}\"")));
+    }
+
+    #[test]
+    fn copy_text_reads_the_current_file_and_never_an_unmasked_original() {
+        let plain = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        assert_eq!(
+            text_source(&plain),
+            Some(PathBuf::from("/Desktop/Shot.png"))
+        );
+        // A convert the reader cannot take falls back to the backed-up original.
+        let converted = info("/Desktop/Shot.heic", "/Desktop/Shot.png");
+        assert_eq!(
+            text_source(&converted),
+            Some(PathBuf::from("/data/capture-originals/id.png"))
+        );
+        // A masked card reads only its masked file.
+        let mut masked = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        masked.privacy = true;
+        assert_eq!(
+            text_source(&masked),
+            Some(PathBuf::from("/Desktop/Shot.png"))
+        );
+        let mut masked_heic = info("/Desktop/Shot.heic", "/Desktop/Shot.png");
+        masked_heic.privacy = true;
+        assert_eq!(text_source(&masked_heic), None);
+        let mut masking = info("/Desktop/Shot.avif", "/Desktop/Shot.png");
+        masking.pending_privacy = Some(true);
+        assert_eq!(text_source(&masking), None, "a mask in progress counts");
+        // While the mask is being applied, even a readable current file is still unmasked.
+        let mut masking_png = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        masking_png.pending_privacy = Some(true);
+        assert!(masking_in_progress(&masking_png));
+        assert_eq!(
+            text_source(&masking_png),
+            None,
+            "the unmasked capture is never read"
+        );
+        // Turning the mask off keeps reading the masked file until the job ends.
+        let mut unmasking = info("/Desktop/Shot.png", "/Desktop/Shot.png");
+        unmasking.privacy = true;
+        unmasking.pending_privacy = Some(false);
+        assert!(!masking_in_progress(&unmasking));
+        assert_eq!(
+            text_source(&unmasking),
+            Some(PathBuf::from("/Desktop/Shot.png"))
+        );
     }
 }
