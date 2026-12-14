@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storage cleaner parity</title>
+<link rel="stylesheet" href="../officekit-tokens.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px 64px;background:var(--ok-bg);color:var(--ok-text);font:14px/1.45 var(--ok-font,-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif)}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:36px 0 6px} p.lead{color:var(--ok-muted);margin:0 0 12px;max-width:980px}
+  .row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+  .frame{background:color-mix(in srgb,var(--ok-line) 60%,var(--ok-bg));border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;width:600px;max-width:100%}
+  .frame-head{display:flex;justify-content:space-between;gap:12px;font-size:12px;font-weight:600}
+  .count{font-weight:500;color:var(--ok-muted)}
+  .note{font-size:12px;color:var(--ok-muted)}
+  .new{outline:2px dashed #ffb020;outline-offset:2px;border-radius:8px}
+  /* tool page */
+  .page{background:var(--ok-surface-opaque);border:1px solid var(--ok-line);border-radius:12px;display:flex;flex-direction:column;min-height:520px;overflow:hidden}
+  .ph{padding:16px 18px 6px} .ph h3{margin:0;font-size:18px} .ph p{margin:2px 0 0;color:var(--ok-muted);font-size:12.5px}
+  .meta{padding:0 18px 8px;font-size:12px;color:var(--ok-muted)} .link{color:var(--ok-accent);text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;font:inherit;font-size:12px}
+  .body{padding:4px 18px 14px;display:flex;flex-direction:column;gap:10px;flex:1}
+  .bar{border-top:1px solid var(--ok-line);padding:10px 18px;display:flex;align-items:center;gap:12px;background:var(--ok-surface-raised)}
+  .bar .st{flex:1;font-size:12.5px;color:var(--ok-muted)} .bar .st.ok{color:var(--ok-storage-good,#2f8f5b)}
+  .btn{border-radius:8px;padding:7px 14px;font:600 13px/1.2 inherit;border:1px solid var(--ok-line);background:var(--ok-surface-opaque);color:var(--ok-text)}
+  .btn-primary{background:var(--ok-accent);color:#fff;border-color:transparent} .btn-danger{background:#c0392b;color:#fff;border-color:transparent}
+  .card{border:1px solid var(--ok-line);border-radius:10px;padding:10px 12px;background:var(--ok-surface-raised)}
+  .dtop{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-bottom:8px;font-size:12px;color:var(--ok-muted)} .dtop b{font-size:14px;color:var(--ok-text)} .dtop .free{margin-left:auto;font-weight:700;color:var(--ok-text)}
+  .stack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--ok-line)} .stack i{display:block;height:100%;background:var(--c)}
+  .stack i.clean{background-image:repeating-linear-gradient(45deg,rgba(0,0,0,.35) 0 3px,transparent 3px 7px)}
+  .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:11.5px;color:var(--ok-muted)} .legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--c);margin-right:5px}
+  .big{display:flex;align-items:center;gap:12px} .big-n{font-size:26px;font-weight:800;color:var(--ok-storage-good,#2f8f5b);white-space:nowrap} .big-t{font-size:12.5px;color:var(--ok-muted)} .big-t small{display:block;font-size:11.5px}
+  .sec{display:flex;gap:8px;align-items:center;margin:4px 2px -4px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ok-muted)}
+  .tag{font-size:10px;font-weight:700;border-radius:4px;padding:1px 6px} .tag.safe{background:color-mix(in srgb,#2f8f5b 14%,transparent);color:#2f8f5b} .tag.rev{background:color-mix(in srgb,#b7791f 16%,transparent);color:#b7791f} .tag.bad{background:color-mix(in srgb,#c0392b 14%,transparent);color:#c0392b}
+  .rows{border:1px solid var(--ok-line);border-radius:10px;overflow:hidden}
+  .r{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--ok-line);font-size:12.5px;background:var(--ok-surface-raised)} .r:first-child{border-top:0}
+  .r.sub{padding-left:40px;background:var(--ok-surface)} .r .tx{flex:1;min-width:0} .r .tx b{display:block;font-weight:600} .r .tx small{color:var(--ok-muted)}
+  .r .sz{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap} .dot{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
+  .cb{width:14px;height:14px;border:1.5px solid var(--ok-muted);border-radius:3px;flex:none} .cb.on{background:var(--ok-accent);border-color:var(--ok-accent)} .cb.mix{background:linear-gradient(var(--ok-accent),var(--ok-accent)) center/8px 2px no-repeat}
+  .row-act{color:var(--ok-accent);text-decoration:underline;font-size:12px;background:none;border:0;padding:0}
+  .seg{display:inline-flex;border:1px solid var(--ok-line);border-radius:8px;overflow:hidden;font-size:12px} .seg span{padding:4px 12px} .seg span[aria-pressed=true]{background:var(--ok-accent-wash);font-weight:600}
+  .progress{height:6px;border-radius:3px;background:var(--ok-line);overflow:hidden} .progress i{display:block;height:100%;width:38%;background:var(--ok-accent)}
+  .dim{opacity:.55}
+  .spin{display:inline-block;width:10px;height:10px;border:2px solid var(--ok-line);border-top-color:var(--ok-accent);border-radius:50%}
+  /* treemap */
+  .crumbs{font-size:12px;color:var(--ok-muted)} .crumbs b{color:var(--ok-text)}
+  .tm{position:relative;height:300px;border-radius:10px;overflow:hidden;background:var(--ok-line)}
+  .t{position:absolute;border:2px solid var(--ok-surface-opaque);border-radius:6px;background:var(--c);color:#fff;padding:5px 7px;font-size:11.5px;line-height:1.25;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+  .t b{display:block;font-size:12.5px} .t.clean{background-image:repeating-linear-gradient(45deg,rgba(0,0,0,.22) 0 3px,transparent 3px 8px)}
+  .t .badge{position:absolute;right:5px;top:5px;background:rgba(0,0,0,.45);border-radius:9px;padding:0 6px;font-size:10.5px;font-weight:700}
+  /* dialog */
+  .scrim{background:rgba(20,30,40,.35);border-radius:12px;padding:40px 24px;min-height:300px;display:flex;align-items:center;justify-content:center}
+  .modal{background:var(--ok-surface-opaque);border-radius:12px;padding:18px 20px;max-width:430px;box-shadow:0 18px 50px rgba(0,0,0,.25)} .modal h4{margin:0 0 8px;font-size:15px} .modal p{margin:0 0 8px;font-size:13px} .modal .act{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+  .warn{color:#b7791f;font-weight:600}
+  .done{display:flex;gap:12px;align-items:flex-start} .tick{width:30px;height:30px;border-radius:50%;background:color-mix(in srgb,#2f8f5b 18%,transparent);color:#2f8f5b;display:flex;align-items:center;justify-content:center;font-weight:800} .done h4{margin:0;font-size:17px} .done p{margin:2px 0 0;font-size:12.5px;color:var(--ok-muted)}
+  .ico{width:26px;height:26px;border-radius:6px;background:var(--c,#8aa);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700}
+  .sw{width:32px;height:18px;border-radius:9px;background:var(--ok-line);position:relative;flex:none} .sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)} .sw.on{background:#34c759} .sw.on::after{left:16px}
+  .pill{font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap} .pill.ok{background:color-mix(in srgb,#2f8f5b 15%,transparent);color:#2f8f5b} .pill.att{background:color-mix(in srgb,#b7791f 18%,transparent);color:#9a6416}
+  table.ctl{border-collapse:collapse;font-size:12.5px;max-width:1300px;width:100%;background:var(--ok-surface-opaque);border:1px solid var(--ok-line)} table.ctl td,table.ctl th{padding:6px 10px;border-top:1px solid var(--ok-line);text-align:left;vertical-align:top} table.ctl th{font-size:12px}
+</style>
+</head>
+<body>
+<h1>Storage cleaner parity: free space at once, find more, and three new tools</h1>
+<p class="lead">The approved direction (ADR 2026-12-14) is mocked here. Safe caches are deleted as folders, so the space comes back straight away; your own files still go to the Trash. New safe groups: browser caches, logs, and Xcode device support and simulator caches. Safe groups appear within seconds while the rest of the disk is checked. A <b>Space map</b> treemap sits beside Clean up. Three new tools follow: <b>Applications</b> (Storage &amp; Cleanup), <b>Startup items</b> and <b>Security check</b> (System). New or changed parts have an orange dashed outline. This is a desktop app with a minimum window of 1100 × 760; each frame shows the tool's main column. Each frame states its button count (limit 3); text links, row actions, switches and segmented toggles are not counted.</p>
+
+<h2>1 · Storage analyser — results</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Before: today's results</span><span class="count">Buttons: 1</span></div>
+    <div class="page">
+      <div class="ph"><h3>Storage analyser &amp; cleaner</h3><p>Finds what takes up space and what can safely go. OfficeKit never deletes anything without your confirmation.</p></div>
+      <div class="meta">Checked 2 hours ago · <span class="link">Check now</span></div>
+      <div class="body">
+        <div class="card"><div class="dtop"><b>Macintosh HD</b><span>431 GB of 494 GB used</span><span class="free">63 GB free</span></div>
+          <div class="stack"><i style="width:14%;--c:var(--ok-storage-applications)"></i><i style="width:12%;--c:var(--ok-storage-documents)"></i><i style="width:18%;--c:var(--ok-storage-media)"></i><i class="clean" style="width:16%;--c:var(--ok-storage-developer)"></i><i class="clean" style="width:6%;--c:var(--ok-storage-caches)"></i><i style="width:21%;--c:var(--ok-storage-system)"></i></div>
+          <div class="legend"><span style="--c:var(--ok-storage-applications)">Apps 69 GB</span><span style="--c:var(--ok-storage-documents)">Documents 59 GB</span><span style="--c:var(--ok-storage-media)">Media 89 GB</span><span style="--c:var(--ok-storage-developer)">Developer 79 GB</span><span style="--c:var(--ok-storage-caches)">Caches 30 GB</span><span style="--c:var(--ok-storage-system)">System 105 GB</span></div></div>
+        <div class="big"><span class="big-n">9.8 GB</span><span class="big-t">can be freed safely, and <b>6.4 GB</b> more in your files once you’ve checked them.<small>Hatched in the bar above. Nothing is removed until you confirm.</small></span></div>
+        <div class="sec"><span class="tag safe">SAFE</span>Rebuilt automatically when needed</div>
+        <div class="rows">
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Xcode build data</b><small>DerivedData · 6 projects, oldest 4 months</small></span><span class="sz">4.1 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-caches)"></span><span class="tx"><b>App caches</b><small>Spotify, Slack, Google and 41 more</small></span><span class="sz">3.2 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Package caches</b><small>npm, Homebrew, pip</small></span><span class="sz">2.5 GB</span><button class="row-act">Review</button></div>
+        </div>
+        <div class="sec"><span class="tag rev">YOUR FILES</span>Check before removing · not selected</div>
+        <div class="rows">
+          <div class="r"><span class="cb"></span><span class="dot" style="--c:var(--ok-storage-documents)"></span><span class="tx"><b>Old downloads</b><small>Not changed in 90+ days · 212 files</small></span><span class="sz">3.9 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb"></span><span class="dot" style="--c:var(--ok-storage-documents)"></span><span class="tx"><b>Duplicate files</b><small>Exact copies · 18 sets · one copy of each is always kept</small></span><span class="sz">2.5 GB</span><button class="row-act">Review</button></div>
+        </div>
+        <p class="note">Want to check one folder only, such as an external drive? <span class="link">Choose a folder…</span></p>
+      </div>
+      <div class="bar"><span class="st">3 groups selected</span><button class="btn btn-primary">Move 9.8 GB to Trash</button></div>
+    </div>
+    <p class="note">Controls doing related jobs: Check now (meta link), group and unit checkboxes, Review/Hide, Show in Finder, Choose a folder…, Review access…, the primary button, and Empty Trash… in the done state. The App caches group also holds iCloud sync state (com.apple.bird, CloudKit). Browser profile caches, ~/Library/Logs and Xcode device support aren't found. Each file is a separate Trash move, and 2,000 files at most are offered per check.</p>
+  </div>
+
+  <div class="frame">
+    <div class="frame-head"><span>After: results, Clean up view</span><span class="count">Buttons: 1</span></div>
+    <div class="page">
+      <div class="ph"><h3>Storage analyser &amp; cleaner</h3><p>Finds what takes up space and what can safely go. OfficeKit never deletes anything without your confirmation.</p></div>
+      <div class="meta" style="display:flex;align-items:center;gap:10px"><span>Checked 2 hours ago · <span class="link">Check now</span></span><span class="seg new" style="margin-left:auto"><span aria-pressed="true">Clean up</span><span aria-pressed="false">Space map</span></span></div>
+      <div class="body">
+        <div class="card"><div class="dtop"><b>Macintosh HD</b><span>431 GB of 494 GB used</span><span class="free">63 GB free</span></div>
+          <div class="stack"><i style="width:14%;--c:var(--ok-storage-applications)"></i><i style="width:12%;--c:var(--ok-storage-documents)"></i><i style="width:18%;--c:var(--ok-storage-media)"></i><i class="clean" style="width:16%;--c:var(--ok-storage-developer)"></i><i class="clean" style="width:6%;--c:var(--ok-storage-caches)"></i><i style="width:21%;--c:var(--ok-storage-system)"></i></div>
+          <div class="legend"><span style="--c:var(--ok-storage-applications)">Apps 69 GB</span><span style="--c:var(--ok-storage-documents)">Documents 59 GB</span><span style="--c:var(--ok-storage-media)">Media 89 GB</span><span style="--c:var(--ok-storage-developer)">Developer 79 GB</span><span style="--c:var(--ok-storage-caches)">Caches 30 GB</span><span style="--c:var(--ok-storage-system)">System 105 GB</span></div></div>
+        <div class="big"><span class="big-n">31.6 GB</span><span class="big-t">can be freed right now, and <b>9.2 GB</b> more in your files once you’ve checked them.<small class="new">Safe caches are deleted, so the space comes back at once; apps rebuild them. Your files go to the Trash.</small></span></div>
+        <div class="sec"><span class="tag safe">SAFE</span>Deleted now · rebuilt automatically when needed</div>
+        <div class="rows">
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Xcode</b><small class="new">DerivedData, iOS device support (3 versions), simulator caches</small></span><span class="sz">19.8 GB</span><button class="row-act">Review</button></div>
+          <div class="r new"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-caches)"></span><span class="tx"><b>Browser caches</b><small>Chrome (3 profiles), Safari, Arc · logins, history and cookies stay</small></span><span class="sz">4.6 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-caches)"></span><span class="tx"><b>App caches</b><small>Spotify, Slack, Figma and 38 more</small></span><span class="sz">3.0 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Package caches</b><small>npm, Homebrew, pip</small></span><span class="sz">2.5 GB</span><button class="row-act">Review</button></div>
+          <div class="r new"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-system)"></span><span class="tx"><b>Logs</b><small>App and diagnostic logs in your Library · nothing needs them to run</small></span><span class="sz">1.7 GB</span><button class="row-act">Review</button></div>
+        </div>
+        <div class="sec"><span class="tag rev">YOUR FILES</span>Moved to the Trash · not selected</div>
+        <div class="rows">
+          <div class="r"><span class="cb"></span><span class="dot" style="--c:var(--ok-storage-documents)"></span><span class="tx"><b>Old downloads</b><small class="new">Not opened or changed in 90+ days · 37 items (folders count as one)</small></span><span class="sz">6.7 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb"></span><span class="dot" style="--c:var(--ok-storage-documents)"></span><span class="tx"><b>Duplicate files</b><small>Exact copies · 18 sets · one copy of each is always kept</small></span><span class="sz">2.5 GB</span><button class="row-act">Review</button></div>
+        </div>
+        <p class="note">Want to check one folder only, such as an external drive? <span class="link">Choose a folder…</span></p>
+      </div>
+      <div class="bar"><span class="st">5 groups selected</span><button class="btn btn-primary new">Free 31.6 GB</button></div>
+    </div>
+    <p class="note">The label follows the selection: "Free 31.6 GB" for caches only; "Clean up 33.9 GB" once your files are ticked too, with the status line "31.6 GB freed now · 2.3 GB to the Trash". The Review rows show one row per cache folder (an app, a browser profile, a project) instead of per file. Items changed in the last 24 hours are kept and marked "In use — kept".</p>
+  </div>
+</div>
+
+<h2>2 · Storage analyser — a check in progress (fast pass)</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>Before: checking (about 2 min, nothing actionable until done)</span><span class="count">Buttons: 0</span></div>
+    <div class="page" style="min-height:360px">
+      <div class="ph"><h3>Storage analyser &amp; cleaner</h3></div>
+      <div class="meta">Checking… · <span class="link">Stop</span></div>
+      <div class="body">
+        <div class="card"><div class="dtop"><b>Checking this Mac</b><span>0:48 so far · usually about 2 min</span></div><div class="progress"><i></i></div>
+          <p class="note">Found so far: 3.1 GB that can be freed safely. You can leave this page; OfficeKit keeps checking and shows the result here.</p></div>
+        <div class="rows dim"><div class="r"><span class="dot" style="--c:var(--ok-storage-caches)"></span><span class="tx"><b>App caches</b></span><span class="sz">2.0 GB</span></div><div class="r"><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Package caches</b></span><span class="sz">1.1 GB</span></div></div>
+      </div>
+      <div class="bar"><span class="st">Checking…</span></div>
+    </div>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: safe caches ready in seconds, the rest keeps going</span><span class="count">Buttons: 1</span></div>
+    <div class="page" style="min-height:360px">
+      <div class="ph"><h3>Storage analyser &amp; cleaner</h3></div>
+      <div class="meta">Checking the rest of the disk… · <span class="link">Stop</span></div>
+      <div class="body">
+        <div class="big new"><span class="big-n">31.6 GB</span><span class="big-t">of caches can be freed right now.<small><span class="spin"></span> Still checking your files, duplicates and the space map (0:48 so far).</small></span></div>
+        <div class="sec"><span class="tag safe">SAFE</span>Deleted now · rebuilt automatically when needed</div>
+        <div class="rows">
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Xcode</b><small>DerivedData, iOS device support, simulator caches</small></span><span class="sz">19.8 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-caches)"></span><span class="tx"><b>Browser caches</b><small>Chrome (3 profiles), Safari, Arc</small></span><span class="sz">4.6 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-caches)"></span><span class="tx"><b>App caches</b><small>Spotify, Slack, Figma and 38 more</small></span><span class="sz">3.0 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Package caches</b><small>npm, Homebrew, pip</small></span><span class="sz">2.5 GB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb on"></span><span class="dot" style="--c:var(--ok-storage-system)"></span><span class="tx"><b>Logs</b><small>App and diagnostic logs in your Library</small></span><span class="sz">1.7 GB</span><button class="row-act">Review</button></div>
+        </div>
+        <div class="sec dim"><span class="tag rev">YOUR FILES</span>Appear when the check finishes</div>
+      </div>
+      <div class="bar"><span class="st">5 groups selected</span><button class="btn btn-primary new">Free 31.6 GB</button></div>
+    </div>
+    <p class="note">Freeing caches during the check is allowed; the disk walk carries on and the bar and totals are measured again when it finishes.</p>
+  </div>
+</div>
+
+<h2>3 · Storage analyser — confirm and done</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>After: confirmation (in-page dialog)</span><span class="count">Buttons: 2</span></div>
+    <div class="scrim"><div class="modal new">
+      <h4>Delete 31.6 GB of caches?</h4>
+      <p>Xcode, browser, app and package caches and logs are deleted now, so the space comes back at once. Apps rebuild what they need; the first launch or build may be slower.</p>
+      <p>2.3 GB of your files move to the Trash, where you can put them back.</p>
+      <p class="warn">Deleted caches can’t be put back.</p>
+      <div class="act"><button class="btn">Cancel</button><button class="btn btn-primary">Delete and clean up</button></div>
+    </div></div>
+    <p class="note">Shown on every cleanup that deletes something. Only your files: no dialog (they go to the Trash), as today.</p>
+  </div>
+  <div class="frame">
+    <div class="frame-head"><span>After: done</span><span class="count">Buttons: 1</span></div>
+    <div class="page" style="min-height:300px">
+      <div class="ph"><h3>Storage analyser &amp; cleaner</h3></div>
+      <div class="body">
+        <div class="done new"><span class="tick">✓</span><div><h4>31.4 GB freed</h4><p>Free space 63 GB → 94 GB. 2.3 GB of your files are in the Trash.</p></div></div>
+        <div class="rows">
+          <div class="r"><span style="color:#2f8f5b">✓</span><span class="tx"><b>Xcode</b><small>Deleted</small></span><span class="sz">19.8 GB</span></div>
+          <div class="r"><span style="color:#2f8f5b">✓</span><span class="tx"><b>Browser caches</b><small>Deleted · 4 files in use were kept</small></span><span class="sz">4.4 GB</span></div>
+          <div class="r"><span style="color:#2f8f5b">✓</span><span class="tx"><b>App caches, Package caches, Logs</b><small>Deleted</small></span><span class="sz">7.2 GB</span></div>
+          <div class="r"><span style="color:#2f8f5b">✓</span><span class="tx"><b>Old downloads</b><small>Moved to the Trash</small></span><span class="sz">2.3 GB</span></div>
+        </div>
+        <p class="note" style="text-align:center"><span class="link">Put items back (Restore from Trash)</span></p>
+      </div>
+      <div class="bar"><span class="st ok">✓ 31.4 GB freed · 2.3 GB in Trash</span><button class="btn btn-primary">Empty Trash…</button></div>
+    </div>
+    <p class="note">Empty Trash… appears only when something went to the Trash.</p>
+  </div>
+</div>
+
+<h2>4 · Storage analyser — Space map (new view)</h2>
+<div class="row">
+  <div class="frame" style="width:760px">
+    <div class="frame-head"><span>After: Space map, drilled into your home folder</span><span class="count">Buttons: 1</span></div>
+    <div class="page new" style="min-height:480px">
+      <div class="ph"><h3>Storage analyser &amp; cleaner</h3></div>
+      <div class="meta" style="display:flex;align-items:center;gap:10px"><span>Checked 2 hours ago · <span class="link">Check now</span></span><span class="seg" style="margin-left:auto"><span aria-pressed="false">Clean up</span><span aria-pressed="true">Space map</span></span></div>
+      <div class="body">
+        <div class="crumbs"><span class="link">Macintosh HD</span> › <span class="link">Users</span> › <b>sedhu</b> · 286 GB · hatched = can be freed</div>
+        <div class="tm">
+          <div class="t clean" style="left:0;top:0;width:38%;height:62%;--c:var(--ok-storage-developer)"><b>Library</b>98 GB<span class="badge">−29 GB</span></div>
+          <div class="t" style="left:38%;top:0;width:30%;height:62%;--c:var(--ok-storage-media)"><b>Movies</b>71 GB</div>
+          <div class="t" style="left:68%;top:0;width:32%;height:34%;--c:var(--ok-storage-media)"><b>Pictures</b>38 GB</div>
+          <div class="t clean" style="left:68%;top:34%;width:32%;height:28%;--c:var(--ok-storage-developer)"><b>Work</b>31 GB<span class="badge">−2.4 GB</span></div>
+          <div class="t clean" style="left:0;top:62%;width:26%;height:38%;--c:var(--ok-storage-documents)"><b>Downloads</b>22 GB<span class="badge">−6.7 GB</span></div>
+          <div class="t" style="left:26%;top:62%;width:22%;height:38%;--c:var(--ok-storage-documents)"><b>Documents</b>14 GB</div>
+          <div class="t" style="left:48%;top:62%;width:18%;height:38%;--c:var(--ok-storage-other)"><b>.docker</b>6 GB</div>
+          <div class="t" style="left:66%;top:62%;width:14%;height:38%;--c:var(--ok-storage-documents)"><b>Desktop</b>3 GB</div>
+          <div class="t" style="left:80%;top:62%;width:20%;height:38%;--c:var(--ok-storage-other)"><b>12 more</b>3 GB</div>
+        </div>
+        <div class="rows">
+          <div class="r"><span class="dot" style="--c:var(--ok-storage-developer)"></span><span class="tx"><b>Library</b><small>98 GB · 29 GB can be freed (Xcode, caches, logs)</small></span><button class="row-act">Show in Finder</button><button class="row-act">Open</button></div>
+        </div>
+        <p class="note">Click a block to open it, the path to go back. Hover or focus shows the row below it. Up to 12 blocks per level, the rest grouped as "N more". Sizes come from the last check.</p>
+      </div>
+      <div class="bar"><span class="st">5 groups selected</span><button class="btn btn-primary">Free 31.6 GB</button></div>
+    </div>
+    <p class="note">The map replaces nothing visible (the largest-folder data was computed but never shown). It needs no new request: the check's report gains a folder tree (depth ≤ 6, ≤ 12 children per folder, sizes and cleanable bytes). Keyboard: Tab through blocks, Enter opens, Backspace goes up.</p>
+  </div>
+</div>
+
+<h2>5 · Applications (new tool · Storage &amp; Cleanup)</h2>
+<div class="row">
+  <div class="frame" style="width:760px">
+    <div class="frame-head"><span>After: Applications</span><span class="count">Buttons: 1</span></div>
+    <div class="page new">
+      <div class="ph"><h3>Applications</h3><p>Every app on this Mac with its size and when you last used it. Removing an app moves it and its leftovers to the Trash.</p></div>
+      <div class="meta" style="display:flex;align-items:center;gap:10px"><span>84 apps · 61 GB · leftovers from removed apps: 3.4 GB</span><span class="seg" style="margin-left:auto"><span aria-pressed="true">Size</span><span aria-pressed="false">Last used</span><span aria-pressed="false">Name</span></span></div>
+      <div class="body">
+        <div class="rows">
+          <div class="r"><span class="cb on"></span><span class="ico" style="--c:#5a6">Xc</span><span class="tx"><b>Xcode</b><small>Last used 7 months ago · App Store</small></span><span class="sz">12.4 GB</span><button class="row-act">Hide</button></div>
+          <div class="r sub"><span class="tx"><b>Xcode.app</b><small>/Applications</small></span><span class="sz">11.2 GB</span></div>
+          <div class="r sub"><span class="tx"><b>Leftovers</b><small>Application Support, Caches, Preferences, Saved State, Logs · 6 items</small></span><span class="sz">1.2 GB</span><button class="row-act">Show in Finder</button></div>
+          <div class="r"><span class="cb"></span><span class="ico" style="--c:#c64">Ps</span><span class="tx"><b>Adobe Photoshop 2025</b><small>Last used 3 days ago · <span class="tag rev">USE ITS UNINSTALLER</span></small></span><span class="sz">5.1 GB</span><button class="row-act">Open uninstaller</button></div>
+          <div class="r"><span class="cb on"></span><span class="ico" style="--c:#66a">Zm</span><span class="tx"><b>zoom.us</b><small>Last used 1 year ago</small></span><span class="sz">410 MB</span><button class="row-act">Review</button></div>
+          <div class="r"><span class="cb" style="opacity:.35"></span><span class="ico" style="--c:#999">Sa</span><span class="tx"><b>Safari</b><small>Part of macOS · can’t be removed</small></span><span class="sz">—</span></div>
+          <div class="r new"><span class="cb"></span><span class="ico" style="--c:#aaa">?</span><span class="tx"><b>Leftovers from removed apps</b><small>Sketch, Docker, Cisco Webex and 9 more · app no longer installed</small></span><span class="sz">3.4 GB</span><button class="row-act">Review</button></div>
+        </div>
+      </div>
+      <div class="bar"><span class="st">2 apps selected · 12.8 GB</span><button class="btn btn-primary">Move 2 apps to Trash</button></div>
+    </div>
+    <p class="note">Rules: apps that are running, part of macOS (/System) or not writable by you are not selectable. A writable app with a vendor uninstaller in the bundle shows "Open uninstaller" instead of a checkbox. Leftovers are matched by bundle id only (never by name guess) in ~/Library: Application Support, Caches, Containers, Group Containers, Preferences, Saved Application State, Logs, HTTPStorages, WebKit. Moving uses the same Trash path and Restore record as the storage cleaner. Confirmation: "Move Xcode and zoom.us to the Trash? Their settings go too. You can put them back from Restore from Trash." (Cancel / Move to Trash).</p>
+  </div>
+</div>
+
+<h2>6 · Startup items (new tool · System)</h2>
+<div class="row">
+  <div class="frame">
+    <div class="frame-head"><span>After: Startup items</span><span class="count">Buttons: 0</span></div>
+    <div class="page new" style="min-height:440px">
+      <div class="ph"><h3>Startup items</h3><p>Background helpers that start when you log in. Switching one off doesn’t delete it; you can switch it back on any time.</p></div>
+      <div class="meta">11 items · 8 on</div>
+      <div class="body">
+        <div class="sec">Your login</div>
+        <div class="rows">
+          <div class="r"><span class="ico" style="--c:#36c">G</span><span class="tx"><b>Google Updater</b><small>com.google.GoogleUpdater.wake · Google LLC</small></span><span class="sw on" role="switch" aria-checked="true"></span></div>
+          <div class="r"><span class="ico" style="--c:#c63">Z</span><span class="tx"><b>Zoom updater</b><small>us.zoom.updater.login.check · Zoom Video Communications</small></span><span class="sw on" role="switch" aria-checked="true"></span></div>
+          <div class="r"><span class="ico" style="--c:#888">?</span><span class="tx"><b>com.example.helper</b><small>Its program is missing · <span class="tag rev">BROKEN</span></small></span><span class="sw on" role="switch" aria-checked="true"></span></div>
+        </div>
+        <div class="sec">All users · asks for your password</div>
+        <div class="rows">
+          <div class="r"><span class="ico" style="--c:#a33">A</span><span class="tx"><b>Adobe Creative Cloud</b><small>com.adobe.ccxprocess · Adobe Inc.</small></span><span class="sw on" role="switch" aria-checked="true"></span></div>
+          <div class="r"><span class="ico" style="--c:#2a7">M</span><span class="tx"><b>Microsoft AutoUpdate</b><small>com.microsoft.update.agent</small></span><span class="sw" role="switch" aria-checked="false"></span></div>
+        </div>
+        <p class="note">Apps that add themselves to Login Items are managed by macOS. <span class="link">Open Login Items in System Settings</span></p>
+      </div>
+      <div class="bar"><span class="st">Switch changes apply at once.</span></div>
+    </div>
+    <p class="note">Lists ~/Library/LaunchAgents and /Library/LaunchAgents (never LaunchDaemons or Apple's own). A switch runs launchctl disable/enable and bootout/bootstrap in your GUI session. All-users items ask for your password through the macOS prompt each time. Nothing is deleted.</p>
+  </div>
+
+<h2 style="flex-basis:100%;margin-top:10px">7 · Security check (new tool · System)</h2>
+  <div class="frame">
+    <div class="frame-head"><span>After: Security check</span><span class="count">Buttons: 0</span></div>
+    <div class="page new" style="min-height:440px">
+      <div class="ph"><h3>Security check</h3><p>Checks that the protection built into macOS is on and up to date. It doesn’t replace antivirus and changes nothing on its own.</p></div>
+      <div class="meta">Checked just now · <span class="link">Check again</span></div>
+      <div class="body">
+        <div class="big"><span class="big-n" style="font-size:22px">5 of 6</span><span class="big-t">protections are on. <b>1 needs attention.</b></span></div>
+        <div class="rows">
+          <div class="r"><span class="pill att">Off</span><span class="tx"><b>Firewall</b><small>Blocks unwanted incoming connections.</small></span><button class="row-act">Open Settings</button></div>
+          <div class="r"><span class="pill ok">On</span><span class="tx"><b>FileVault</b><small>Your disk is encrypted.</small></span></div>
+          <div class="r"><span class="pill ok">On</span><span class="tx"><b>Gatekeeper</b><small>Only apps from the App Store and identified developers open.</small></span></div>
+          <div class="r"><span class="pill ok">On</span><span class="tx"><b>System Integrity Protection</b><small>macOS system files can’t be changed.</small></span></div>
+          <div class="r"><span class="pill ok">Current</span><span class="tx"><b>XProtect</b><small>Malware definitions 5293, updated 3 days ago.</small></span></div>
+          <div class="r"><span class="pill ok">On</span><span class="tx"><b>Automatic security updates</b><small>Security responses and system files install automatically.</small></span></div>
+        </div>
+      </div>
+      <div class="bar"><span class="st">Nothing was changed.</span></div>
+    </div>
+    <p class="note">Each row is read locally (spctl, csrutil, fdesetup, socketfilterfw, XProtect's version file, the SoftwareUpdate preferences). Nothing goes over the network. "Open Settings" opens the matching System Settings pane. XProtect counts as out of date after 30 days without an update. A row that can't be read shows "Unknown" with the reason.</p>
+  </div>
+</div>
+
+<h2>Controls on the changed screens</h2>
+<table class="ctl">
+  <tr><th>Control</th><th>Before</th><th>After</th></tr>
+  <tr><td>Primary (bottom bar)</td><td>Move N GB to Trash</td><td>Free N GB / Clean up N GB (same button; the label follows the selection)</td></tr>
+  <tr><td>Clean up | Space map</td><td>—</td><td>New segmented toggle in the meta line (not counted)</td></tr>
+  <tr><td>Confirm dialog</td><td>Only for tool caches ("Some caches are cleared for good")</td><td>Replaced by one dialog for any cleanup that deletes something</td></tr>
+  <tr><td>Empty Trash…</td><td>Done state, always</td><td>Done state, only when something went to the Trash</td></tr>
+  <tr><td>Check now / Stop, Choose a folder…, Review access…, Review, Show in Finder</td><td>as is</td><td>unchanged</td></tr>
+  <tr><td>Applications, Startup items, Security check</td><td>—</td><td>New tool pages: 1, 0, 0 counted buttons</td></tr>
+</table>
+</body>
+</html>

@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-14 | docs/lld/storage-cleaner-parity.md | new → 1.0.0 | File map, interfaces, test hooks and checkpoints for storage cleaner parity. |
+| 2026-12-14 | docs/hld/storage-cleaner-parity.md | new → 1.0.0 | Safe caches deleted as folder units, new groups, sync-state exclusion, downloads rule, fast pass, Space map; Applications, Startup items and Security check tools (owner agreed). |
+| 2026-12-14 | docs/ARCHITECTURE.md | 1.2.14 → 1.2.15 | Decision record: storage cleaner parity with Cleanly. |
 | 2026-12-13 | DESIGN_SYSTEM.md | 1.9.54 → 1.9.55 | Screenshot Editor Crop › Panel (⇧P), Remove background hands UI screenshots to Panel, options-strip switches keep their own size (approved mock `screenshot-panel-crop`). |
 | 2026-12-13 | docs/TESTING.md | 1.12.446 → 1.12.447 | Crop › Panel and Shadow switch tests. |
 | 2026-12-13 | DESIGN_SYSTEM.md | 1.9.53 → 1.9.54 | Copy text review round 1: strip and rail while on, 34 px rail tools at short windows, Images status visible in the shared bar. |
