@@ -31,7 +31,7 @@
   async function readImageText(blob, fetchImpl = root.fetch?.bind(root)) {
     if (!(blob instanceof Blob) || blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MiB.');
     const form = new FormData();
-    const name = typeof blob.name === 'string' && /\.(png|jpe?g|webp|bmp|tiff?|gif)$/i.test(blob.name) ? blob.name : 'image.png';
+    const name = typeof blob.name === 'string' && /\.(png|jpe?g|webp|bmp|tiff?|gif|heic|heif)$/i.test(blob.name) ? blob.name : 'image.png';
     form.set('file', blob, name);
     let response;
     try {

@@ -1,6 +1,6 @@
 # Copy text (OCR) — high-level design
 
-**Version:** 1.0.1 · Review round 1: images PNG cannot hold go to Vision as RGB, and one too large for the helper passes to the next reader; the capture bar waits for a running mask and allows 120 s; the strip and rail name only Copy text while it is on; the Images status shows in the shared bar, 2026-12-13. Earlier: 1.0.0 · New: read the text in an image on this Mac, in the Screenshot editor, the capture bar and Images, 2026-12-13.
+**Version:** 1.0.2 · Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec, 2026-12-14. Earlier: 1.0.1 · Review round 1: images PNG cannot hold go to Vision as RGB, and one too large for the helper passes to the next reader; the capture bar waits for a running mask and allows 120 s; the strip and rail name only Copy text while it is on; the Images status shows in the shared bar, 2026-12-13. Earlier: 1.0.0 · New: read the text in an image on this Mac, in the Screenshot editor, the capture bar and Images, 2026-12-13.
 
 ## Problem and scope
 
@@ -36,5 +36,5 @@ No stored data, no tenant data: the route is stateless and nothing is written to
 ## Departures from the mock
 
 - Shortcut G, not R: R already chooses Shapes and cycles them.
-- No HEIC: the bundled Pillow cannot read it, so the route accepts PNG, JPEG, WebP, BMP, TIFF and GIF.
+- HEIC and HEIF: the bundled Pillow cannot read them, so the route converts them with the macOS system codec (`sips`, the same step batch image work uses) before reading. The temporary files are removed at once. The Screenshot Editor does not open them.
 - The capture bar item has ⌘T while hovered, matching the bar's other hover keys.

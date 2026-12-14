@@ -31,6 +31,7 @@ from officekit.engines.engine_image_compose import (
     ImageComposeEngine,
     PLATFORMS,
 )
+from officekit.engines.engine_image_batch import HEIC_EXTENSIONS, readable_bytes
 from officekit.engines.engine_image_text import MAX_LINE_LENGTH, MAX_LINES, MAX_TEXT_BYTES, read_image_text
 from officekit.engines.engine_macos_ocr import LANGUAGE_CODE
 from officekit.engines.engine_image_tools import (
@@ -491,8 +492,13 @@ async def api_image_palette(
 @_guarded
 async def api_image_text(file: UploadFile = File(...)):
     """Read the text in an image on this Mac: Apple Vision, else the bundled RapidOCR, else Tesseract. No text is an empty result."""
-    _require_extension(_source_name(file), IMAGE_EXTENSIONS)
+    name = _source_name(file)
+    _require_extension(name, IMAGE_EXTENSIONS | HEIC_EXTENSIONS)
     content = await _read(file, MAX_UPLOAD_BYTES, "The image exceeds the supported 64 MiB input limit.")
+    try:
+        content = await run_in_threadpool(readable_bytes, name, content)
+    except ValueError as error:  # the HEIC converter's own fixed messages
+        raise _RouteError(422, str(error), "INVALID_IMAGE") from None
     return await run_in_threadpool(read_image_text, content)
 
 
