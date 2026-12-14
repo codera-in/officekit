@@ -1,6 +1,6 @@
 # Storage cleaner parity — HLD
 
-Version: 1.0.1 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
+Version: 1.0.2 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
 `design/mocks/storage-cleaner-parity.html` ("Approved, build it"). Requirements: `review/storage-cleaner-parity/requirements.md`.
 
 ## Problem and scope
@@ -106,7 +106,8 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 - Engine `officekit/engines/engine_applications.py`, routes:
   `POST /api/application-scans` (native grant) → 201 status;
   `GET /api/application-scans/{id}`;
-  `POST /api/application-removal-plans {scanId, appIds[1..50], leftoverIds[0..200]}` → plan (5-minute expiry, identity snapshot);
+  `POST /api/application-removal-plans {scanId, appIds[0..50], orphanIds[0..200]}` (at least one id; an app's own
+  leftovers go with it, `orphanIds` are leftovers of apps no longer installed) → plan (5-minute expiry, identity snapshot);
   `POST /api/application-removal-plans/{id}/execution` (native grant);
   `POST /api/application-scans/{id}/reveals {itemId}` and `POST /api/application-scans/{id}/uninstallers {appId}`
   (native grant; both return `{path}` and the shell opens it).

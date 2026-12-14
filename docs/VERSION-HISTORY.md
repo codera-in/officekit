@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-14 | API-CONTRACT.md | 1.121.0 → 1.122.0 | Storage cleaner parity (delete outcome, `safeReady`/`phase`, Space map tree and folder reveals, early cache cleanup) and the Applications, Startup items and Security check routes. |
+| 2026-12-14 | docs/MCP-AGENT-SUPPORT.md | 1.3.1 → 1.3.2 | System `startup-items` and `security-status` offered to agents (read-only); app removal and startup item changes excluded. |
+| 2026-12-14 | docs/hld/storage-cleaner-parity.md | 1.0.1 → 1.0.2 | Removal plan field is `orphanIds` (leftovers of apps no longer installed); an app's own leftovers go with it. |
 | 2026-12-14 | docs/hld/storage-cleaner-parity.md | 1.0.0 → 1.0.1 | Docker handling stays unchanged (its build-cache prune keeps `method: "tool"`); only npm, pip and uv tool runs are retired. Fixes a contradiction with the stated scope. |
 | 2026-12-14 | docs/lld/storage-cleaner.md | 1.0.1 → 1.0.2 | The npm/pip3/uv runtime test is replaced by the storage parity tests. |
 | 2026-12-14 | docs/lld/storage-cleaner-parity.md | new → 1.0.0 | File map, interfaces, test hooks and checkpoints for storage cleaner parity. |

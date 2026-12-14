@@ -407,6 +407,10 @@ class RevealRequest(BaseModel):
         return self
 
 
+class ScanStillRunningError(RuntimeError):
+    """Only cache folders can be cleaned before the disk check finishes."""
+
+
 class LastCopyError(ValueError):
     """A cleanup would remove every copy in a duplicate or similar-photo set."""
 
@@ -1583,7 +1587,7 @@ class StorageCleaner:
                     raise ValueError('Candidate is unavailable for cleanup')
                 selected.append(job['candidates'][key])
             if early and any(item['method'] != 'delete' for item, signature in selected):
-                raise RuntimeError('Wait for the check to finish to clean your files.')
+                raise ScanStillRunningError('Wait for the check to finish to clean your files.')
             # Never every copy: each duplicate or similar-photo set keeps at least one member that is not in
             # this plan. Execution checks again that such a copy still exists before moving anything.
             chosen = set(request.candidateIds)

@@ -1,6 +1,6 @@
 # OfficeKit MCP and agent skill support
 
-Version: 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
+Version: 1.3.2 (2026-12-14) · System `startup-items` and `security-status` (read-only); Applications removal and startup item changes stay in the app. 1.3.1 (2026-12-13) · Image `read-text` (Copy text, OCR on this Mac). 1.3.0 (2026-12-12) · Every one-shot tool is offered to agents (113 actions, up from 41),
 every route is offered or excluded with a reason (CI-enforced), `help <group>` lists actions, and
 two-file tools take their files in order. Earlier: 1.2.0 (2026-12-11), agent tools served by the
 running app, readable licence errors and the call log; 1.1.1 (2026-10-21).
@@ -81,6 +81,8 @@ when agents say the app cannot be reached while it is open.
   because that is its result.
 - Network diagnostics (`system network-*`) are included: they run only when the agent calls them,
   and their results (including local addresses) reach the model provider.
+- Startup items and the security status are read-only. Turning a startup item on or off, and
+  removing apps, are not offered: they change what runs on this Mac or move files to the Trash.
 - Password and passphrase generators are not offered: the generated secret would be written into
   the agent's conversation. Users generate secrets in the app.
 - **Never exposed, enforced in code:** clipboard history and snippets, dictation and transcript
@@ -99,7 +101,7 @@ when agents say the app cannot be reached while it is open.
 | `officekit_pdf` | text, tables, tables-export, inspect, page-counts, password-check, merge, split, split-groups, delete-pages, reorder-pages, rotate-pages, resize-pages, images-to-pdf, document-to-pdf, watermark, page-numbers, headers-footers, bates, grayscale, flatten, n-up, booklet, content-boxes, margin-crop, blank-pages, interleave, compare, compare-report, compress, strip-metadata, protect, unlock, to-images, extract-statement, statement-csv, statement-xlsx, statement-xls |
 | `officekit_image` | convert, resize, resize-batch, rendition, rendition-batch, screenshot-edit, collage, contact-sheet, icon-pack, compare, palette, read-text, metadata-report, strip-metadata |
 | `officekit_privacy` | pii-scan, pii-redact |
-| `officekit_system` | info, resources, metrics, network-health, network-ping, network-dns, network-interfaces |
+| `officekit_system` | info, resources, metrics, network-health, network-ping, network-dns, network-interfaces, startup-items, security-status |
 
 Grouping keeps the always-loaded tool definitions small; `officekit_help` returns exact
 parameters on demand, generated from the app's OpenAPI schema and, for JSON-object form options,
