@@ -446,7 +446,7 @@ test('the Crop strip has Panel beside Auto with its hint, the shortcut sheet lis
   assert.match(html, /<dt><kbd>⇧<\/kbd> <kbd>P<\/kbd><\/dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies<\/dd>/);
   const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
   // The strip's 28 px rule squashed the Shadow switch into a square (owner report, 2026-12-13).
-  assert.match(css, /#screenshot-options-bar :is\(input:not\(\.toggle\), select, button\) \{ height: 28px !important;/);
+  assert.match(css, /#screenshot-options-bar :is\(input, select, button\):not\(:where\(\.toggle\)\) \{ height: 28px !important;/);
   assert.match(css, /#screenshot-options-bar \.toggle \{ --size: 18px;/);
 });
 

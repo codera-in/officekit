@@ -364,7 +364,7 @@
 #screenshot-options-bar > * { flex: 0 0 auto; }
 #screenshot-options-bar > #screenshot-tool-description { flex: 0 0 auto; }
 #screenshot-options-bar label { height: 28px; line-height: 1; }
-#screenshot-options-bar :is(input:not(.toggle), select, button) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
+#screenshot-options-bar :is(input, select, button):not(:where(.toggle)) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
 /* A switch keeps its own proportions on the strip's 28 px line (approved mock screenshot-panel-crop, 2026-12-13). */
 #screenshot-options-bar .toggle { --size: 18px; align-self: center; }
 #screenshot-options-bar .screenshot-seg { height: 26px !important; min-height: 26px !important; padding: 0 8px; font-size: 12px; color: var(--ok-text); background: var(--ok-surface); }

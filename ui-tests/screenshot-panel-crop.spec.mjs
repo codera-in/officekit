@@ -8,11 +8,21 @@ import { expect, test } from '@playwright/test';
 const CARD = { x: 200, y: 120, width: 420, height: 260 };
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
 
+const solidPng = async (page, { width, height }) => Buffer.from(await page.evaluate(([w, h]) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').fillRect(0, 0, w, h);
+  return canvas.toDataURL('image/png').split(',')[1];
+}, [width, height]), 'base64');
+
 async function open(page, context) {
   await page.addInitScript(() => { try { localStorage.setItem('officekit.favorites.seeded.v1', '1'); } catch { /* storage blocked */ } });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith('/api/')) return route.continue();
+    // WebKit gives the proxy no body for a file upload, so the edit is stubbed with a card-sized image, as the
+    // editor specs do. The engine's crop has its own Python tests.
+    if (url.pathname === '/api/screenshot/edit') return route.fulfill({ status: 200, contentType: 'image/png', body: await solidPng(page, CARD) });
     const response = await route.fetch({ url: `${API}${url.pathname}${url.search}`, headers: { ...route.request().headers(), authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` } });
     await route.fulfill({ response });
   });
@@ -71,6 +81,7 @@ test('Crop › Panel: a click on the tweet proposes the card, Enter keeps only t
   await page.locator('#screenshot-canvas').focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => [officekitScreenshot.width, officekitScreenshot.height])).toEqual([CARD.width, CARD.height]);
+  expect(await page.evaluate(() => officekitScreenshot.operations.at(-1))).toEqual({ type: 'crop', ...CARD });
 });
 
 test('Crop › Panel: a click on the page says there is no separate panel and proposes nothing; a drag still crops', async ({ page, context }) => {
