@@ -9,7 +9,7 @@ async function start(page, context, { bridge }) {
   await page.addInitScript(() => { try { localStorage.setItem('officekit.favorites.seeded.v1', '1'); } catch { /* storage blocked */ } });
   if (bridge) {
     await page.addInitScript(config => {
-      window.__rbg = { calls: [], subjects: config.subjects, failAnalyze: config.failAnalyze, available: config.available };
+      window.__rbg = { calls: [], subjects: config.subjects, failAnalyze: config.failAnalyze, available: config.available, whole: Boolean(config.whole) };
       const png = async (width, height, color) => {
         const canvas = document.createElement('canvas');
         canvas.width = width; canvas.height = height;
@@ -26,8 +26,14 @@ async function start(page, context, { bridge }) {
         if (command === 'remove_background_status') return window.__rbg.available ? { available: true, reason: null } : { available: false, reason: 'Needs macOS 14' };
         if (command === 'remove_background_analyze') {
           if (window.__rbg.failAnalyze) throw 'No subject found. Try an image with a clear person, animal or object.';
-          // An 8 x 6 map: the left half is subject 1, the right half subject 2.
-          const labels = new Uint8Array(48).map((_, index) => (index % 8 < 4 ? 1 : 2));
+          // An 8 x 6 map: the left half is subject 1, the right half subject 2, with background on the top and bottom
+          // rows. `whole` makes every cell subject 1, as Vision does with a UI screenshot.
+          const labels = new Uint8Array(48).map((_, index) => {
+            if (window.__rbg.whole) return 1;
+            const row = Math.floor(index / 8);
+            if (row === 0 || row === 5) return 0;
+            return index % 8 < 4 ? 1 : 2;
+          });
           let text = '';
           for (const value of labels) text += String.fromCharCode(value);
           return { subjects: window.__rbg.subjects, labelWidth: 8, labelHeight: 6, labels: btoa(text) };
@@ -156,5 +162,20 @@ test('a single subject needs no choosing; Shift+R starts it and Esc cancels', as
   await page.keyboard.press('Escape');
   await expect(page.locator('#screenshot-tool-remove-bg')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#screenshot-copy-button')).toBeVisible();
+  expect(await sourceName(page)).toBe('subject.png');
+});
+
+test('a subject that covers the whole image is a screenshot: nothing is cut, and Crop opens with Panel on', async ({ page, context }) => {
+  // Owner report 2026-12-13: Remove background on a tweet screenshot kept the whole page with ragged edges.
+  await start(page, context, { bridge: { subjects: [1], failAnalyze: false, available: true, whole: true } });
+  await page.locator('#screenshot-tool-remove-bg').click();
+  await expect(hint(page)).toHaveText('This looks like a screenshot, not a photo · Panel is on: click the card or window to keep');
+  await expect(page.locator('#screenshot-tool-remove-bg')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#screenshot-strip-background')).toBeHidden();
+  await expect(page.locator('#screenshot-strip-crop')).toBeVisible();
+  await expect(page.locator('#screenshot-crop-panel')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#screenshot-crop-panel-hint')).toBeVisible();
+  const calls = await page.evaluate(() => window.__rbg.calls.map(call => call.command));
+  expect(calls).not.toContain('remove_background_apply');
   expect(await sourceName(page)).toBe('subject.png');
 });

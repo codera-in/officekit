@@ -2180,7 +2180,7 @@
                   </span>
                   <span id="screenshot-strip-crop" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
                     <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Auto crop">
-                      <button type="button" id="screenshot-crop-auto" class="screenshot-seg" data-crop-auto aria-pressed="false" title="Auto · find the content's edges · ⇧C">Auto</button>
+                      <button type="button" id="screenshot-crop-auto" class="screenshot-seg" data-crop-auto aria-pressed="false" title="Auto · find the content's edges · ⇧C">Auto</button><button type="button" id="screenshot-crop-panel" class="screenshot-seg" data-crop-panel aria-pressed="false" title="Panel · click a card, dialog or window to crop to it · ⇧P">Panel</button>
                     </span>
                     <span>Ratio</span>
                     <span class="inline-flex overflow-hidden rounded-lg border border-[var(--ok-control-line)]" role="group" aria-label="Crop ratio">
@@ -2188,6 +2188,7 @@
                     </span>
                     <span>Size</span>
                     <span id="screenshot-crop-size" class="tabular-nums text-[var(--ok-text)]">Drag over the image</span>
+                    <span id="screenshot-crop-panel-hint" class="text-[var(--ok-muted)]" hidden>Click a card or window to crop to it</span>
                   </span>
                   <span id="screenshot-strip-background" class="flex items-center gap-2 text-xs text-[var(--ok-text)]" hidden>
                     <span>Background</span>
@@ -2285,6 +2286,7 @@
               <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
               <dt><kbd>⇧</kbd> <kbd>C</kbd></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
               <dt><kbd>G</kbd></dt><dd>Copy text · click lines or drag a box to choose, ⌘C copies</dd>
+              <dt><kbd>⇧</kbd> <kbd>P</kbd></dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies</dd>
               <dt><kbd>Esc</kbd></dt><dd>Cancel a crop, or clear the selection</dd>
               <dt><kbd>Space</kbd> (hold)</dt><dd>Pan the image</dd>
               <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the selected mark · <kbd>⇧</kbd> moves 10 px · <kbd>⌥</kbd> resizes it</dd>

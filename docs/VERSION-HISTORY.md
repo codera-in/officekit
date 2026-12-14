@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-13 | DESIGN_SYSTEM.md | 1.9.54 → 1.9.55 | Screenshot Editor Crop › Panel (⇧P), Remove background hands UI screenshots to Panel, options-strip switches keep their own size (approved mock `screenshot-panel-crop`). |
+| 2026-12-13 | docs/TESTING.md | 1.12.446 → 1.12.447 | Crop › Panel and Shadow switch tests. |
 | 2026-12-13 | DESIGN_SYSTEM.md | 1.9.53 → 1.9.54 | Copy text review round 1: strip and rail while on, 34 px rail tools at short windows, Images status visible in the shared bar. |
 | 2026-12-13 | docs/TESTING.md | 1.12.445 → 1.12.446 | Copy text review round 1 test additions. |
 | 2026-12-13 | docs/hld/ocr-copy-text.md | 1.0.0 → 1.0.1 | Review round 1: Vision mode conversion and oversize fallback, waiting for a running mask, 120 s capture bar request, the strip and rail while on, the Images status in the shared bar. |
