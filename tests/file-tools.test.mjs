@@ -19,6 +19,16 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const OLD_IDS = ['file_hash', 'file_type', 'file_info', 'symlink_inspector', 'file_age_finder', 'empty_file_finder', 'empty_folder_finder', 'file_compare', 'zip_create', 'zip_extract', 'archive_inspector'];
 const BROWSABLE = ['archive_manager', 'batch_rename', 'file_inspector', 'file_split_join', 'find_files', 'folder_compare'];
 
+function loadToolsWithDocument(document) {
+  const context = { console, Date, Math, Number, Promise, Error, JSON, Object, Array, String, Map, Set, setTimeout, Element: class {}, Blob, document };
+  context.window = context;
+  context.addEventListener = () => {};
+  vm.createContext(context);
+  vm.runInContext(resultsSource, context);
+  vm.runInContext(toolsSource, context);
+  return context.officekitFileTools;
+}
+
 function loadTools() {
   const listeners = [];
   const context = { console, Date, Math, Number, Promise, Error, JSON, Object, Array, String, Map, Set, setTimeout, Element: class {}, Blob };
@@ -54,6 +64,23 @@ test('every old name opens the merged tool in the right mode or chip', () => {
   for (const [id, view] of Object.entries(expected)) assert.deepEqual(plain(fileTools.viewFor(id)), view, id);
   assert.equal(fileTools.viewFor('pdf_merge'), null);
   assert.equal(fileTools.viewFor('trash_restore'), null);
+});
+
+test('a file tool hides every system page while it shows, and leaves them hidden after (CodeRabbit, PR 71)', () => {
+  const node = () => ({ hidden: false, className: '', children: [], attributes: {}, append(...items) { this.children.push(...items); },
+    setAttribute(name, value) { this.attributes[name] = value; }, classList: { add() {}, remove() {}, toggle() {} } });
+  const ids = ['tab-workspace', 'direct-file-title', 'direct-file-description', 'storage-system', 'applications-system',
+    'startup-system', 'security-system', 'trash-restore'];
+  const nodes = Object.fromEntries(ids.map(id => [id, node()]));
+  const sandbox = loadToolsWithDocument({ getElementById: id => nodes[id] || null, createElement: () => node() });
+  sandbox.show(true);
+  for (const id of ['direct-file-title', 'direct-file-description', 'storage-system', 'applications-system', 'startup-system',
+    'security-system', 'trash-restore']) assert.equal(nodes[id].hidden, true, id + ' hides while a file tool shows');
+  sandbox.show(false);
+  assert.equal(nodes['direct-file-title'].hidden, false);
+  for (const id of ['storage-system', 'applications-system', 'startup-system', 'security-system']) {
+    assert.equal(nodes[id].hidden, true, id + ' stays hidden until its own page opens');
+  }
 });
 
 test('the Files slice registers a destination for each new and old name and routes them to the file tools', () => {

@@ -1017,9 +1017,11 @@
   function show(on) {
     const root = ensureRoot();
     root.hidden = !on;
-    for (const id of ['direct-file-title', 'direct-file-description', 'storage-system']) {
+    // System pages (Storage, Applications, Startup items, Security check) only hide here; their own open shows them again.
+    const systemPages = ['storage-system', 'applications-system', 'startup-system', 'security-system'];
+    for (const id of ['direct-file-title', 'direct-file-description', ...systemPages]) {
       const node = document.getElementById(id); if (!node) continue;
-      if (on) node.hidden = true; else if (id !== 'storage-system') node.hidden = false;
+      if (on) node.hidden = true; else if (!systemPages.includes(id)) node.hidden = false;
     }
     const trash = document.getElementById('trash-restore'); if (on && trash) trash.hidden = true;
   }

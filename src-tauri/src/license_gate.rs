@@ -972,6 +972,12 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("storage_auto_status", Paid),
     ("storage_auto_badge_clear", Paid),
     ("storage_trash_empty", Paid),
+    ("application_scan_start", Paid),
+    ("application_removal_apply", Paid),
+    ("application_reveal", Paid),
+    ("application_uninstaller_open", Paid),
+    ("startup_item_set", Paid),
+    ("security_settings_open", Paid),
     // Desktop: window snap, tray, drawers, global shortcuts, launcher apps.
     ("window_snap", Paid),
     ("window_snap_set_edge_enabled", Paid),

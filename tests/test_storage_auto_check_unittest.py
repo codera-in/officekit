@@ -6,12 +6,15 @@ import time
 import pytest
 
 from officekit.engines import engine_storage_cleaner as engine
+from officekit.engines.engine_app_trash import OpenFiles
 from officekit.engines.engine_storage_cleaner import (
     LastCopyError, PlanRequest, ScanRequest, StorageCleaner, candidate_group, find_duplicate_sets,
     image_sharpness, keep_oldest, personal_file,
 )
 
 OLD = 1_600_000_000
+# Cache freshness counts the status-change time, which writing a file sets to now: run three days ahead.
+LATER = time.time() + 3 * 86400
 FOREVER = 3650
 MB = 1024 * 1024
 
@@ -37,6 +40,7 @@ def home(tmp_path):
 
 
 def service_for(home, **options):
+    options.setdefault('clock', lambda: LATER)
     service = StorageCleaner(native_token='secret', roots=[str(home)], home=str(home), platform='darwin', **options)
     service._tools = lambda: []
     return service
@@ -49,7 +53,6 @@ def test_candidates_are_grouped_into_safe_groups_and_your_files():
         ('/Users/demo/Library/Caches/com.google.Chrome/data', 'Cache file', 'caches'): ('app-caches', 'com.google.Chrome'),
         ('/Users/demo/Library/Caches/Homebrew/downloads/x.tar', 'Cache file', 'caches'): ('package-caches', 'Homebrew'),
         ('/Users/demo/.npm/_cacache/content/x', 'Cache file', 'caches'): ('package-caches', 'npm'),
-        ('/Users/demo/.cursor/cache/x', 'Cursor cache/history file', 'caches'): ('assistant', 'Cursor'),
         ('/Users/demo/code/site/node_modules/react/index.js', 'Generated project file', 'developer'): ('build', 'site'),
         ('/Users/demo/Downloads/setup.dmg', 'Old download', 'downloads'): ('downloads', 'setup.dmg'),
     }
@@ -205,24 +208,30 @@ def test_last_check_is_saved_and_the_page_can_open_on_it(home):
     assert status['checkedAt'] is not None
     assert oct(state.stat().st_mode & 0o777) == '0o600'
     saved = json.loads(state.read_text())
-    assert saved['version'] == 1 and set(saved['private']) == {item['id'] for item in status['report']['candidates']}
+    assert saved['version'] == 2 and set(saved['private']) == {item['id'] for item in status['report']['candidates']}
     assert service.latest()['id'] == status['id']
+    unit = next(item for item in status['report']['candidates'] if item['name'] == 'com.example')
     summary = service.summary(status['id'])
-    assert summary['safeBytes'] == 6 and summary['yourFilesBytes'] == 6
+    assert summary['safeBytes'] == unit['sizeBytes'] > 0 and summary['yourFilesBytes'] == 6
     assert summary['freeBytes'] > 0 and summary['capacityBytes'] >= summary['freeBytes']
     assert 'installer' not in json.dumps(summary)
-    # A new session (app restart) opens on the saved check. A file that changed since is left out.
+    # A new session (app restart) opens on the saved check. A file that changed since is left out; a cache folder
+    # whose contents changed is still the same folder and is kept.
     (downloads / 'changed.zip').write_bytes(b'123')
     os.utime(downloads / 'changed.zip', (OLD, OLD))
+    old_file(home / 'Library' / 'Caches' / 'com.example' / 'more', b'gh')
     restarted = service_for(home, state_path=str(state))
     latest = restarted.latest()
     assert latest['state'] == 'ready' and latest['checkedAt'] == status['checkedAt']
     names = sorted(item['name'] for item in latest['report']['candidates'])
-    assert names == ['blob', 'installer.dmg']
-    blob = next(item for item in latest['report']['candidates'] if item['name'] == 'blob')
-    assert blob['safe'] and blob['group'] == 'app-caches' and blob['unit'] == 'com.example'
-    result = restarted.execute(restarted.plan(PlanRequest(scanId=latest['id'], candidateIds=[blob['id']]))['id'], 'secret')
-    assert result['items'][0]['status'] == 'moved'
+    assert names == ['com.example', 'installer.dmg']
+    cache = next(item for item in latest['report']['candidates'] if item['name'] == 'com.example')
+    assert cache['safe'] and cache['group'] == 'app-caches' and cache['unit'] == 'com.example' and cache['method'] == 'delete'
+    restarted._open_snapshot = lambda: OpenFiles(())
+    result = restarted.execute(restarted.plan(PlanRequest(scanId=latest['id'], candidateIds=[cache['id']]))['id'], 'secret')
+    assert result['items'][0]['status'] == 'deleted'
+    assert (home / 'Library' / 'Caches' / 'com.example').is_dir()
+    assert not list((home / 'Library' / 'Caches' / 'com.example').iterdir())
 
 
 def test_a_tampered_or_foreign_saved_check_is_ignored(home):

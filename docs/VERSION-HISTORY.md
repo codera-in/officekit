@@ -1,5 +1,45 @@
 # Version history
 
+| 2026-12-15 | API-CONTRACT.md | 1.122.2 → 1.122.3 | PR 71 review: storage plan before the cache folders are measured is 409; measured folders count every file; Applications rejects replaced items (404) and keeps shared leftovers when another copy is installed; duplicate startup labels are not switchable; feature renamed to storage cleanup. |
+| 2026-12-15 | DESIGN_SYSTEM.md | 1.9.57 → 1.9.58 | Feature renamed to storage cleanup (no comparison with another product). |
+| 2026-12-15 | docs/PRD.md | 1.0.62 → 1.0.63 | Feature renamed to storage cleanup; criteria SCP-n renumbered SCU-n; no comparison with another product. |
+| 2026-12-15 | docs/ARCHITECTURE.md | 1.2.15 → 1.2.16 | Storage cleanup ADR reworded without reference to another product. |
+| 2026-12-15 | docs/TESTING.md | 1.12.450 → 1.12.451 | Storage cleanup suite renamed to tests/test_storage_cleanup_unittest.py; PR 71 review regression tests. |
+| 2026-12-15 | docs/TEST-PLAN.md | 1.0.31 → 1.0.32 | Storage cleanup rows renamed; PR 71 review regression tests. |
+| 2026-12-15 | docs/FIRST-MAC-RELEASE.md | 1.0.226 → 1.0.227 | Storage cleanup naming. |
+| 2026-12-15 | docs/TOOL-GUIDE.md | 1.199.163 → 1.199.164 | Storage cleanup naming. |
+| 2026-12-15 | docs/MCP-AGENT-SUPPORT.md | 1.3.2 → 1.3.3 | The startup-items and security-status agent reads are development-only (not in the release profile). |
+| 2026-12-15 | docs/hld/storage-cleanup.md | 1.0.5 → 1.0.6 | Renamed to storage cleanup; PR 71 review: skipped and protected folders inside units, measured identity, home boundary for generated folders, bounded Downloads pass, per-folder in-use refresh and Downloads recheck (stated limits), guarded unlink, development-only tools. |
+| 2026-12-15 | docs/lld/storage-cleanup.md | 1.0.4 → 1.0.5 | Renamed to storage cleanup; PR 71 review: Trash helper interfaces corrected, tool and cleaned statuses, purge budget. |
+| 2026-12-15 | docs/lld/storage-cleaner.md | 1.0.2 → 1.0.3 | Links point at the renamed storage cleanup docs. |
+| 2026-12-15 | docs/TEST-PLAN.md | 1.0.30 → 1.0.31 | Rows for storage cleanup and the Applications, Startup items and Security check tools. |
+| 2026-12-15 | docs/hld/storage-cleanup.md | 1.0.4 → 1.0.5 | Review round 2: project memory folders (`~/.claude/projects`, `~/.cursor/projects`) are never units. |
+| 2026-12-15 | docs/lld/storage-cleanup.md | 1.0.3 → 1.0.4 | Review round 2: CR-8 project memory folders removed from the assistant units and cache roots. |
+| 2026-12-15 | docs/PRD.md | 1.0.61 → 1.0.62 | Review round 2: SCU-3 never includes a project's memory. |
+| 2026-12-15 | DESIGN_SYSTEM.md | 1.9.56 → 1.9.57 | Review round 1: AI assistant caches deleted like caches; Space map solid blocks and size-based labels; split kept wording; Login Items link. |
+| 2026-12-15 | docs/PRD.md | 1.0.60 → 1.0.61 | Review round 1: SCU-2 status-change freshness and split kept counts; SCU-3 AI assistant caches; SCU-6 timing recorded. |
+| 2026-12-15 | docs/lld/storage-cleanup.md | 1.0.2 → 1.0.3 | Review round 1: parallel Spotlight batches; fixes listed in the round-1 section. |
+| 2026-12-15 | docs/TESTING.md | 1.12.449 → 1.12.450 | Review round 1: storage guard tests proven by mutation; timing fixture recorded. |
+| 2026-12-15 | docs/FIRST-MAC-RELEASE.md | 1.0.225 → 1.0.226 | Storage analyser row: the installed-Mac checks permanent cache deletion needs before beta. |
+| 2026-12-15 | API-CONTRACT.md | 1.122.1 → 1.122.2 | Review round 1: Applications error codes match the storage routes (409 running, 404 gone, 500 file-system fault); AI assistant caches deleted as cache folders. |
+| 2026-12-15 | docs/hld/storage-cleanup.md | 1.0.3 → 1.0.4 | Review round 1: freshness counts the status-change time; startup change stays a POST (release manifest); `security_settings_open` gains `login-items` and is not an agent action; AI assistant caches are units; Space map look and split kept wording. |
+| 2026-12-14 | docs/lld/storage-cleanup.md | 1.0.1 → 1.0.2 | Simplify pass: the engine drops cleaned items from their check; fast pass ready before Downloads; one Spotlight parser; shared grant check. |
+| 2026-12-14 | DESIGN_SYSTEM.md | 1.9.55 → 1.9.56 | Storage analyser: cache folders freed in place, one delete confirmation, early cleanup during a check, the Space map; the three new system pages. |
+| 2026-12-14 | docs/PRD.md | 1.0.59 → 1.0.60 | Storage cleanup acceptance criteria SCU-1 to SCU-11. |
+| 2026-12-14 | docs/TESTING.md | 1.12.448 → 1.12.449 | Storage cleanup and new system tools test map; local Chromium run for the WebKit specs. |
+| 2026-12-14 | docs/hld/storage-cleanup.md | 1.0.2 → 1.0.3 | Early cache candidates read through `?candidates=safe`; folders freed early are left out of the finished result. |
+| 2026-12-14 | docs/lld/storage-cleanup.md | 1.0.0 → 1.0.1 | As-built notes: status query, Space map module, shared system-tools files. |
+| 2026-12-14 | API-CONTRACT.md | 1.122.0 → 1.122.1 | `GET /api/storage-scans/{scan_id}?candidates=safe` and `safeCandidates`: the cache folders a running check can already clean; `browser` and `logs` listed among the safe groups. |
+| 2026-12-14 | docs/TOOL-GUIDE.md | 1.199.162 → 1.199.163 | Pending storage and system tools: Applications (`applications`), Startup items (`startup_items`) and Security check (`security_check`) rows; catalogue counts regenerated (170 search entries). |
+| 2026-12-14 | docs/FIRST-MAC-RELEASE.md | 1.0.224 → 1.0.225 | Applications, Startup items and Security check join a new development-only section; `release-profile.json` is unchanged. |
+| 2026-12-14 | API-CONTRACT.md | 1.121.0 → 1.122.0 | Storage cleanup (delete outcome, `safeReady`/`phase`, Space map tree and folder reveals, early cache cleanup) and the Applications, Startup items and Security check routes. |
+| 2026-12-14 | docs/MCP-AGENT-SUPPORT.md | 1.3.1 → 1.3.2 | System `startup-items` and `security-status` offered to agents (read-only); app removal and startup item changes excluded. |
+| 2026-12-14 | docs/hld/storage-cleanup.md | 1.0.1 → 1.0.2 | Removal plan field is `orphanIds` (leftovers of apps no longer installed); an app's own leftovers go with it. |
+| 2026-12-14 | docs/hld/storage-cleanup.md | 1.0.0 → 1.0.1 | Docker handling stays unchanged (its build-cache prune keeps `method: "tool"`); only npm, pip and uv tool runs are retired. Fixes a contradiction with the stated scope. |
+| 2026-12-14 | docs/lld/storage-cleaner.md | 1.0.1 → 1.0.2 | The npm/pip3/uv runtime test is replaced by the storage cleanup tests. |
+| 2026-12-14 | docs/lld/storage-cleanup.md | new → 1.0.0 | File map, interfaces, test hooks and checkpoints for storage cleanup. |
+| 2026-12-14 | docs/hld/storage-cleanup.md | new → 1.0.0 | Safe caches deleted as folder units, new groups, sync-state exclusion, downloads rule, fast pass, Space map; Applications, Startup items and Security check tools (owner agreed). |
+| 2026-12-14 | docs/ARCHITECTURE.md | 1.2.14 → 1.2.15 | Decision record: storage cleanup upgrade. |
 | 2026-12-13 | DESIGN_SYSTEM.md | 1.9.54 → 1.9.55 | Screenshot Editor Crop › Panel (⇧P), Remove background hands UI screenshots to Panel, options-strip switches keep their own size (approved mock `screenshot-panel-crop`). |
 | 2026-12-13 | docs/TESTING.md | 1.12.446 → 1.12.447 | Crop › Panel and Shadow switch tests. |
 | 2026-12-13 | DESIGN_SYSTEM.md | 1.9.53 → 1.9.54 | Copy text review round 1: strip and rail while on, 34 px rail tools at short windows, Images status visible in the shared bar. |

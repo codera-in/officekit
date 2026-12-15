@@ -97,8 +97,15 @@ from officekit.engines.engine_media_pipeline_triggers import MediaPipelineTrigge
 from officekit.engines.engine_storage_cleaner import (
     storage_cleaner, ScanRequest, PlanRequest, EmptyRequest, RevealRequest, LastCopyError,
     StorageStatus, StoragePlan, StorageExecution, StorageCancellation, StorageExecutionProgress, StorageExecutionStop,
-    StorageSummary, StorageReveal,
+    StorageSummary, StorageReveal, ScanStillRunningError,
 )
+from officekit.engines.engine_applications import (
+    applications_engine, ApplicationScanRequest, ApplicationScanStatus, ApplicationRemovalPlanRequest,
+    ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRevealRequest, ApplicationUninstallerRequest,
+    ApplicationPath, CheckRunningError, ItemUnavailableError,
+)
+from officekit.engines.engine_startup_items import startup_items, StartupItem, StartupItemList, StartupItemChangeRequest
+from officekit.engines.engine_security_check import security_check, SecurityStatus
 from officekit.engines.engine_workspace_exports import WorkspaceExportLimitError, render_folder_comparison_csv
 from officekit.engines.engine_similar_images import SimilarImageDependencyError, SimilarImageEngine
 from officekit.engines.engine_screenshot_editor import ScreenshotEditError, ScreenshotOutputLimitError, ScreenshotEditorEngine
@@ -231,9 +238,15 @@ app.add_middleware(
         "/api/media-preset-zones/*": 16 * 1024,
         "/api/media-jobs/*/cancellations": 1024,
         "/api/storage-scans": 160 * 1024,
-        "/api/storage-scans/*/reveals": 1024,
+        "/api/storage-scans/*/reveals": 32 * 1024,
         "/api/storage-cleanup-plans": 32 * 1024,
         "/api/storage-cleanup-plans/*/execution": 1024,
+        "/api/application-scans": 1024,
+        "/api/application-scans/*/reveals": 1024,
+        "/api/application-scans/*/uninstallers": 1024,
+        "/api/application-removal-plans": 32 * 1024,
+        "/api/application-removal-plans/*/execution": 1024,
+        "/api/startup-item-changes": 1024,
         "/api/trash-restore-grants": 8 * 1024,
         "/api/trash-restorations": 8 * 1024,
         "/api/workspaces/*/extractions": 8 * 1024 * 1024,
@@ -3099,7 +3112,7 @@ class FileRevealResponse(BaseModel):
 @app.post('/api/file-jobs/{job_id}/reveals', response_model=FileRevealResponse)
 def resolve_file_reveal(job_id: str, body: FileRevealRequest, request: Request):
     try:
-        file_selection_store.authorize(request.headers.get('X-OfficeKit-Native-Grant', ''))
+        file_selection_store.authorize(request.headers.get(NATIVE_GRANT_HEADER, ''))
         return {'path': file_job_store.reveal_path(job_id, body.itemId)}
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
@@ -3120,7 +3133,7 @@ def direct_file_error(error):
 @app.post('/api/storage-scans', status_code=201, response_model=StorageStatus)
 def create_storage_scan(body: ScanRequest, request: Request):
     try:
-        result = storage_cleaner.submit(body, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        result = storage_cleaner.submit(body, request.headers.get(NATIVE_GRANT_HEADER, ''))
         return JSONResponse(StorageStatus.model_validate(result).model_dump(), status_code=201,
                             headers={'Location': f"/api/storage-scans/{result['id']}"})
     except (OSError, ValueError, RuntimeError) as error:
@@ -3137,9 +3150,10 @@ def get_latest_storage_scan():
 
 
 @app.get('/api/storage-scans/{scan_id}', response_model=StorageStatus)
-def get_storage_scan(scan_id: str):
+def get_storage_scan(scan_id: str, candidates: Literal['safe'] | None = None):
+    """The check's status. ?candidates=safe adds the cache folders that can be cleaned while the check still runs."""
     try:
-        return storage_cleaner.status(scan_id)
+        return storage_cleaner.status(scan_id, candidates == 'safe')
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3155,9 +3169,10 @@ def get_storage_scan_summary(scan_id: str):
 
 @app.post('/api/storage-scans/{scan_id}/reveals', response_model=StorageReveal)
 def reveal_storage_candidate(scan_id: str, body: RevealRequest, request: Request):
-    """Native shell only: the location of an item this scan found, for Show in Finder."""
+    """Native shell only: the location of an item or Space map folder this scan found, for Show in Finder."""
     try:
-        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get(NATIVE_GRANT_HEADER, ''),
+                                      body.nodePath)
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3190,6 +3205,8 @@ def create_storage_cleanup_plan(body: PlanRequest):
                             headers={'Location': f"/api/storage-cleanup-plans/{result['id']}"})
     except LastCopyError:
         raise HTTPException(status_code=409, detail='Keep at least one copy of every file.') from None
+    except ScanStillRunningError:
+        raise HTTPException(status_code=409, detail='Wait for the check to finish to clean your files.') from None
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3197,7 +3214,7 @@ def create_storage_cleanup_plan(body: PlanRequest):
 @app.post('/api/storage-cleanup-plans/{plan_id}/execution', response_model=StorageExecution)
 def execute_storage_cleanup(plan_id: str, body: EmptyRequest, request: Request):
     try:
-        return storage_cleaner.execute(plan_id, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return storage_cleaner.execute(plan_id, request.headers.get(NATIVE_GRANT_HEADER, ''))
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3216,6 +3233,101 @@ def stop_storage_cleanup(plan_id: str):
         return storage_cleaner.stop_execution(plan_id)
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
+
+
+def _system_tool_error(error, busy='Another check is already running. Wait for it to finish.'):
+    """Fixed, path-free messages for the Applications and Startup items routes, with the storage routes' codes:
+    a check still running is 409, an item no longer in the check is 404, and a file-system fault is 500."""
+    if isinstance(error, PermissionError):
+        return HTTPException(status_code=403, detail='The change was cancelled or not allowed.')
+    if isinstance(error, FileNotFoundError):
+        return HTTPException(status_code=404, detail='This check or plan is no longer available. Check again.')
+    if isinstance(error, ItemUnavailableError):
+        return HTTPException(status_code=404, detail='This item is no longer in the check. Check again.')
+    if isinstance(error, CheckRunningError):
+        return HTTPException(status_code=409, detail='Wait for the check to finish, then try again.')
+    if isinstance(error, RuntimeError):
+        return HTTPException(status_code=409, detail=busy)
+    if isinstance(error, OSError):
+        return HTTPException(status_code=500, detail='This could not be completed. Check again.')
+    return HTTPException(status_code=422, detail='This item cannot be changed here. Check again.')
+
+
+@app.post('/api/application-scans', status_code=201, response_model=ApplicationScanStatus)
+def create_application_scan(body: ApplicationScanRequest, request: Request):
+    """Native shell only: list installed apps, their sizes and leftovers, in the background."""
+    try:
+        result = applications_engine.submit(body, request.headers.get(NATIVE_GRANT_HEADER, ''))
+        return JSONResponse(ApplicationScanStatus.model_validate(result).model_dump(), status_code=201,
+                            headers={'Location': f"/api/application-scans/{result['id']}"})
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.get('/api/application-scans/{scan_id}', response_model=ApplicationScanStatus)
+def get_application_scan(scan_id: str):
+    try:
+        return applications_engine.status(scan_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.post('/api/application-scans/{scan_id}/reveals', response_model=ApplicationPath)
+def reveal_application_item(scan_id: str, body: ApplicationRevealRequest, request: Request):
+    """Native shell only: the location of an app or leftover this check found, for Show in Finder."""
+    try:
+        return applications_engine.reveal(scan_id, body.itemId, request.headers.get(NATIVE_GRANT_HEADER, ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.post('/api/application-scans/{scan_id}/uninstallers', response_model=ApplicationPath)
+def find_application_uninstaller(scan_id: str, body: ApplicationUninstallerRequest, request: Request):
+    """Native shell only: the app's own uninstaller this check found, for the shell to open."""
+    try:
+        return applications_engine.uninstaller(scan_id, body.appId, request.headers.get(NATIVE_GRANT_HEADER, ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.post('/api/application-removal-plans', status_code=201, response_model=ApplicationRemovalPlan)
+def create_application_removal_plan(body: ApplicationRemovalPlanRequest):
+    try:
+        result = applications_engine.plan(body)
+        return JSONResponse(ApplicationRemovalPlan.model_validate(result).model_dump(), status_code=201,
+                            headers={'Location': f"/api/application-removal-plans/{result['id']}"})
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error, busy='Too many removals are waiting. Try again in a few minutes.') from None
+
+
+@app.post('/api/application-removal-plans/{plan_id}/execution', response_model=ApplicationRemovalExecution)
+def execute_application_removal(plan_id: str, body: EmptyRequest, request: Request):
+    """Native shell only: move the reviewed apps and leftovers to the Trash."""
+    try:
+        return applications_engine.execute(plan_id, request.headers.get(NATIVE_GRANT_HEADER, ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error) from None
+
+
+@app.get('/api/startup-items', response_model=StartupItemList)
+def list_startup_items():
+    """Login and background items (launch agents) on this Mac, read-only."""
+    return startup_items.list()
+
+
+@app.post('/api/startup-item-changes', response_model=StartupItem)
+def change_startup_item(body: StartupItemChangeRequest, request: Request):
+    """Native shell only: turn one startup item on or off."""
+    try:
+        return startup_items.set(body.itemId, body.enabled, request.headers.get(NATIVE_GRANT_HEADER, ''))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise _system_tool_error(error, busy='macOS did not allow this change.') from None
+
+
+@app.get('/api/security-status', response_model=SecurityStatus)
+def get_security_status():
+    """Firewall, FileVault, Gatekeeper, SIP, XProtect and automatic security updates, read-only."""
+    return security_check.status()
 
 
 def _trash_development_only():
