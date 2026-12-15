@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-15 | docs/TEST-PLAN.md | 1.0.30 → 1.0.31 | Rows for storage cleaner parity and the Applications, Startup items and Security check tools. |
 | 2026-12-15 | docs/hld/storage-cleaner-parity.md | 1.0.4 → 1.0.5 | Review round 2: project memory folders (`~/.claude/projects`, `~/.cursor/projects`) are never units. |
 | 2026-12-15 | docs/lld/storage-cleaner-parity.md | 1.0.3 → 1.0.4 | Review round 2: CR-8 project memory folders removed from the assistant units and cache roots. |
 | 2026-12-15 | docs/PRD.md | 1.0.61 → 1.0.62 | Review round 2: SCP-3 never includes a project's memory. |
