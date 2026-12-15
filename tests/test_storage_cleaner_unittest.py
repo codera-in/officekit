@@ -60,7 +60,7 @@ def test_scan_candidates_accounting_and_single_use(tmp_path):
 
 
 def test_cancel_and_unknown_job(tmp_path):
-    service = StorageCleaner(native_token='secret', roots=[str(tmp_path)])
+    service = StorageCleaner(native_token='secret', roots=[str(tmp_path)], home=str(tmp_path))
     with pytest.raises(FileNotFoundError):
         service.status('unknown')
     job = service.submit(ScanRequest(), 'secret')
@@ -88,6 +88,27 @@ def test_real_trash_review_identity_expiry_and_outcomes(tmp_path, monkeypatch):
     report = completed(service)
     candidate = report['report']['candidates'][0]
     request = PlanRequest(scanId=report['id'], candidateIds=[candidate['id']])
+    with pytest.raises(ValueError):
+        service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']] * 2))
+    plan = service.plan(request)
+    service.plans[plan['id']]['expiresAt'] = 0
+    with pytest.raises(FileNotFoundError):
+        service.execute(plan['id'], 'secret')
+    trash = service._trash
+    plan = service.plan(request)
+    monkeypatch.setattr(service, '_trash', Mock(side_effect=OSError()))
+    assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'failed'
+    plan = service.plan(request)
+    monkeypatch.setattr(service, '_trash', Mock(side_effect=FileExistsError()))
+    assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'skipped'
+    service.platform = 'linux'
+    plan = service.plan(request)
+    with pytest.raises(PermissionError):
+        service.execute(plan['id'], 'secret')
+    service.platform = 'darwin'
+    monkeypatch.setattr(service, '_trash', trash)
+    # A certain, empty in-use answer: this branch tests the real move and the ledger, not the host's lsof.
+    monkeypatch.setattr(service, '_open_paths', lambda paths, chunk=100: set())
     plan = service.plan(request)
     with pytest.raises(PermissionError):
         service.execute(plan['id'], '')
@@ -99,22 +120,12 @@ def test_real_trash_review_identity_expiry_and_outcomes(tmp_path, monkeypatch):
     assert next((home / '.Trash').iterdir()).read_text() == 'old'
     with pytest.raises(FileNotFoundError):
         service.execute(plan['id'], 'secret')
-    with pytest.raises(ValueError):
-        service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']] * 2))
-    plan = service.plan(request)
-    service.plans[plan['id']]['expiresAt'] = 0
-    with pytest.raises(FileNotFoundError):
-        service.execute(plan['id'], 'secret')
-    plan = service.plan(request)
-    result = service.execute(plan['id'], 'secret')
-    assert result['items'][0]['status'] == 'failed'
-    plan = service.plan(request)
-    monkeypatch.setattr(service, '_trash', Mock(side_effect=FileExistsError()))
-    assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'skipped'
-    service.platform = 'linux'
-    plan = service.plan(request)
-    with pytest.raises(PermissionError):
-        service.execute(plan['id'], 'secret')
+    # What was moved leaves the check: its report, tallies and the menu-bar summary, and no plan can name it again.
+    assert service.status(report['id'])['report']['candidates'] == []
+    assert service.status(report['id'])['candidateCount'] == 0
+    assert service.summary(report['id'])['yourFilesBytes'] == 0
+    with pytest.raises(ValueError, match='unavailable'):
+        service.plan(request)
 
 
 def test_trash_guards_and_rollback(tmp_path, monkeypatch):
@@ -185,7 +196,8 @@ def test_scan_bounds_classification_and_protection(tmp_path, monkeypatch):
 
 
 def test_scan_unavailable_failure_cancel_and_queue(tmp_path, monkeypatch):
-    service = StorageCleaner(native_token='secret', roots=[str(tmp_path / 'missing')])
+    # A fixture home: the scan never reads the real home folder's caches or Downloads.
+    service = StorageCleaner(native_token='secret', roots=[str(tmp_path / 'missing')], home=str(tmp_path))
     assert completed(service)['report']['coverage'][0]['state'] == 'inaccessible'
     monkeypatch.setattr(service, '_scan', Mock(side_effect=OSError()))
     assert completed(service)['state'] == 'failed'
@@ -194,7 +206,7 @@ def test_scan_unavailable_failure_cancel_and_queue(tmp_path, monkeypatch):
     service.jobs['busy'] = {'created': service.clock(), 'state': 'running'}
     with pytest.raises(RuntimeError):
         service.submit(ScanRequest(), 'secret')
-    with pytest.raises(ValueError):
+    with pytest.raises(engine.ScanStillRunningError):  # not ready yet: 409, wait and retry
         service.plan(PlanRequest(scanId='busy', candidateIds=['x']))
 
 
@@ -218,38 +230,51 @@ def test_command_bounds_and_failure(tmp_path, monkeypatch):
         service._command(['/bin/test'])
 
 
-def test_package_tools_and_execution(tmp_path, monkeypatch):
+def test_package_tools_are_detected_but_never_run(tmp_path, monkeypatch):
+    # npm, pip and uv caches are emptied as measured cache folders now; the tools themselves are never run.
     executable = tmp_path / 'tool'
     executable.write_text('fixture')
     executable.chmod(0o700)
-    cache = tmp_path / '.npm'
-    cache.mkdir()
     service = StorageCleaner(native_token='secret', home=str(tmp_path), roots=[str(tmp_path)], platform='darwin')
     monkeypatch.setattr(engine.shutil, 'which', lambda name, path=None: str(executable))
-    command = Mock(return_value=str(cache))
+    command = Mock(return_value='unused')
     monkeypatch.setattr(service, '_command', command)
-    tool = service._tool('npm')
-    assert tool['cleanupSupported'] is True
-    assert tool['command'] == [str(executable), 'cache', 'clean', '--force', '--cache', str(cache)]
-    assert service._tool('yarn')['cleanupSupported'] is False
-    assert service._tool('pnpm')['cleanupSupported'] is False
-    for name in ('pip', 'uv'):
-        location = tmp_path / '.cache' / name
-        location.mkdir(parents=True)
-        command.return_value = str(location)
-        assert service._tool(name)['cleanupSupported'] is True
-    command.return_value = str(tmp_path)
-    assert service._tool('npm')['cleanupSupported'] is False
-    command.return_value = str(cache)
+    for name in ('npm', 'yarn', 'pnpm', 'pip', 'uv'):
+        tool = service._tool(name)
+        assert tool['available'] is True
+        assert tool['cleanupSupported'] is False
+        assert 'command' not in tool
+    command.assert_not_called()
+
+
+def test_docker_build_cache_prune_still_runs_after_review(tmp_path, monkeypatch):
+    service = StorageCleaner(native_token='secret', home=str(tmp_path), roots=[str(tmp_path)], platform='darwin')
+    tool = {'id': 'docker', 'available': True, 'cleanupSupported': True, 'reason': 'Validated local tool cache.',
+            'cachePath': 'unix:///fixture.sock', 'command': ['/bin/docker', 'builder', 'prune'], 'usage': [],
+            'impact': 'Permanently prunes unused Docker build cache older than 7 days on this local daemon.'}
     monkeypatch.setattr(service, '_tools', lambda: [tool])
+    monkeypatch.setattr(service, '_tool', lambda name: dict(tool))
+    command = Mock(return_value='')
+    monkeypatch.setattr(service, '_command', command)
     report = completed(service)
     candidate = next(item for item in report['report']['candidates'] if item['method'] == 'tool')
     plan = service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']]))
     assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'cleaned'
-    assert command.call_args.args[0][:-1] == tool['command'][:-1]
-    assert '/.officekit-cache-' in command.call_args.args[0][-1]
-    assert command.call_args.args[0][-1].endswith('/cache')
-    assert cache.is_dir()
+    command.assert_called_once_with(['/bin/docker', 'builder', 'prune'])
+    with pytest.raises(ValueError, match='unavailable'):
+        service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']]))
+
+
+def test_docker_prune_is_skipped_when_the_tool_changed_after_review(tmp_path, monkeypatch):
+    service = StorageCleaner(native_token='secret', home=str(tmp_path), roots=[str(tmp_path)], platform='darwin')
+    tool = {'id': 'docker', 'available': True, 'cleanupSupported': True, 'reason': 'Validated local tool cache.',
+            'cachePath': 'unix:///fixture.sock', 'command': ['/bin/docker', 'builder', 'prune'], 'usage': [],
+            'impact': 'Permanently prunes unused Docker build cache older than 7 days on this local daemon.'}
+    monkeypatch.setattr(service, '_tools', lambda: [tool])
+    monkeypatch.setattr(service, '_tool', lambda name: dict(tool))
+    monkeypatch.setattr(service, '_command', Mock(return_value=''))
+    report = completed(service)
+    candidate = next(item for item in report['report']['candidates'] if item['method'] == 'tool')
     plan = service.plan(PlanRequest(scanId=report['id'], candidateIds=[candidate['id']]))
     monkeypatch.setattr(service, '_tool', lambda name: {})
     assert service.execute(plan['id'], 'secret')['items'][0]['status'] == 'skipped'
@@ -328,6 +353,7 @@ def test_scan_permission_entries_and_cancel(tmp_path, monkeypatch):
     monkeypatch.setattr(engine.os, 'scandir', original)
     class Child:
         name = 'file'
+        path = str(tmp_path / 'file')
         def stat(self, **kwargs):
             raise PermissionError()
     class Iterator:
@@ -374,7 +400,8 @@ def test_trash_replacement_after_quarantine(tmp_path, monkeypatch):
     (tmp_path / '.Trash').mkdir()
     service = StorageCleaner(home=str(tmp_path), platform='darwin')
     expected = identity(file.stat())
-    original = engine.exclusive_rename
+    from officekit.engines import engine_app_trash
+    original = engine_app_trash.exclusive_rename
     def swapped(source, destination, fd):
         original(source, destination, fd)
         if destination.startswith('.officekit-trash-'):
@@ -382,23 +409,14 @@ def test_trash_replacement_after_quarantine(tmp_path, monkeypatch):
             descriptor = os.open(destination, os.O_CREAT | os.O_WRONLY, dir_fd=fd)
             os.write(descriptor, b'replacement')
             os.close(descriptor)
-    monkeypatch.setattr(engine, 'exclusive_rename', swapped)
+    monkeypatch.setattr(engine_app_trash, 'exclusive_rename', swapped)
     with pytest.raises(FileExistsError):
         service._trash(str(file), expected)
     assert file.read_text() == 'replacement'
 
 
-def test_tool_directory_replacement_and_atomic_destination_collision(tmp_path, monkeypatch):
+def test_atomic_destination_collision(tmp_path):
     service = StorageCleaner(home=str(tmp_path), platform='darwin')
-    cache = tmp_path / 'cache'
-    cache.mkdir()
-    tool = {'id': 'npm', 'cachePath': str(cache), 'scopeIdentity': (0,) * 6, 'command': ['/bin/npm', '--cache', str(cache)]}
-    with pytest.raises(FileExistsError):
-        service._clean_tool(tool)
-    command = Mock(return_value='done')
-    monkeypatch.setattr(service, '_command', command)
-    service._clean_tool({'id': 'docker', 'command': ['/bin/docker', 'builder', 'prune']})
-    command.assert_called_once_with(['/bin/docker', 'builder', 'prune'])
     source = tmp_path / 'source'
     destination = tmp_path / 'destination'
     source.write_text('source')
@@ -428,19 +446,23 @@ def test_largest_entries_recursive_counts_and_top100(tmp_path, monkeypatch):
     assert nested['partial'] is True
     assert all(entry['partial'] is False for entry in report['largestFiles'])
     assert all(entry['modifiedAt'] > 0 for entry in report['largestFiles'])
-    folders = {}
+    tree = {}
+    service._tree_add(tree, str(child / 'file'), str(tmp_path), 4, 'other')
+    assert tree[str(child)]['size'] == tree[str(parent)]['size'] == tree[str(tmp_path)]['size'] == 4
+    service._tree_add(tree, '/elsewhere/file', str(tmp_path), 4, 'other')
+    assert '/elsewhere' not in tree
     original = engine.os.stat
     def unavailable(path, **kwargs):
         if path == str(parent):
             raise PermissionError()
         return original(path, **kwargs)
     monkeypatch.setattr(engine.os, 'stat', unavailable)
-    service._folder_totals(str(child / 'file'), str(tmp_path), 4, folders)
-    assert str(parent) not in folders
-    assert folders[str(child)]['sizeBytes'] == 4
-    capped = {f'/already/{index}': {} for index in range(10000)}
-    service._folder_totals(str(child / 'file'), str(tmp_path), 4, capped)
-    assert len(capped) == 10000
+    folders = [entry['path'] for entry in service._largest_folders(tree)]
+    assert str(parent) not in folders and str(child) in folders
+    monkeypatch.setattr(engine, 'TREE_FOLDER_LIMIT', 1)
+    capped = {}
+    service._tree_add(capped, str(child / 'file'), str(tmp_path), 4, 'other')
+    assert list(capped) == [str(tmp_path)]
 
 
 def test_in_use_guard_fails_closed_and_fixed_command(tmp_path, monkeypatch):
@@ -468,80 +490,14 @@ def test_in_use_guard_fails_closed_and_fixed_command(tmp_path, monkeypatch):
         StorageCleaner._ensure_not_in_use(path)
 
 
-def test_tool_staging_success_failure_recreated_and_removed_cache(tmp_path, monkeypatch):
-    cache = tmp_path / 'cache'
-    cache.mkdir()
-    file = cache / 'fixture'
-    file.write_text('fixture')
-    service = StorageCleaner(home=str(tmp_path), platform='darwin')
-    def tool():
-        return {'id': 'uv', 'cachePath': str(cache), 'scopeIdentity': identity(cache.stat()),
-                'command': ['/bin/uv', 'cache', 'clean', '--cache-dir', str(cache)]}
-    def clean(argv):
-        staged = engine.Path(argv[-1])
-        assert staged.parent.stat().st_mode & 0o077 == 0
-        assert not cache.exists()
-        (staged / 'fixture').unlink()
-        staged.rmdir()
-        return ''
-    monkeypatch.setattr(service, '_command', clean)
-    service._clean_tool(tool())
-    assert cache.is_dir()
-    assert not list(tmp_path.glob('.officekit-cache-*'))
-    file.write_text('preserve')
-    monkeypatch.setattr(service, '_command', Mock(side_effect=ValueError('tool failed')))
-    with pytest.raises(ValueError):
-        service._clean_tool(tool())
-    assert file.read_text() == 'preserve'
-    def concurrent(argv):
-        cache.mkdir()
-        (cache / 'new-writer').write_text('new')
-        return ''
-    monkeypatch.setattr(service, '_command', concurrent)
-    with pytest.raises(engine.CleanupRecoveryError, match='Preserved data may be at'):
-        service._clean_tool(tool())
-    assert (cache / 'new-writer').read_text() == 'new'
-    staged = next(tmp_path.glob('.officekit-cache-*')) / 'cache'
-    assert (staged / 'fixture').read_text() == 'preserve'
-
-
-def test_tool_staging_identity_and_pip3_fallback(tmp_path, monkeypatch):
+def test_pip3_fallback_is_detected(tmp_path, monkeypatch):
     executable = tmp_path / 'pip3'
     executable.write_text('fixture')
     executable.chmod(0o700)
-    cache = tmp_path / '.cache' / 'pip'
-    cache.mkdir(parents=True)
     service = StorageCleaner(home=str(tmp_path), platform='darwin')
     monkeypatch.setattr(engine.shutil, 'which', lambda name, path=None: str(executable) if name == 'pip3' else None)
-    monkeypatch.setattr(service, '_command', Mock(return_value=str(cache)))
     assert service._tool('pip')['available'] is True
-    assert service._tool('pip')['command'][0] == str(executable)
-    tool = {'id': 'pip', 'cachePath': str(cache), 'scopeIdentity': identity(cache.stat()),
-            'command': [str(executable), 'cache', 'purge', '--cache-dir', str(cache)]}
-    move = service._trash_move
-    def replace(source, destination, source_fd, target_fd):
-        move(source, destination, source_fd, target_fd)
-        if source == 'pip':
-            descriptor = os.open('cache', os.O_RDONLY | os.O_DIRECTORY, dir_fd=target_fd)
-            os.mkdir('changed', dir_fd=descriptor)
-            os.close(descriptor)
-    monkeypatch.setattr(service, '_trash_move', replace)
-    with pytest.raises(FileExistsError):
-        service._clean_tool(tool)
-    assert (cache / 'changed').is_dir()
-    monkeypatch.setattr(service, '_trash_move', move)
-    tool['scopeIdentity'] = identity(cache.stat())
-    original_stat = engine.os.stat
-    def replacement_stat(path, **kwargs):
-        value = original_stat(path, **kwargs)
-        if str(path).startswith(str(cache.parent / '.officekit-cache-')):
-            return type('Stat', (), {'st_dev': -1, 'st_ino': -1, 'st_size': 0, 'st_mtime_ns': 0,
-                                    'st_ctime_ns': 0})()
-        return value
-    monkeypatch.setattr(engine.os, 'stat', replacement_stat)
-    with pytest.raises(FileExistsError):
-        service._clean_tool(tool)
-    assert cache.is_dir()
+    assert service._tool('uv')['available'] is False
 
 
 @pytest.mark.parametrize('text,expected', [('2.5GB', 2500000000), ('4 KiB', 4096),
@@ -627,14 +583,12 @@ def test_codex_claude_roots_and_downloads_node_modules_filter(tmp_path):
 
     # Installer should be candidate
     assert str(installer) in candidate_paths
-    # Claude and Codex cache files should be candidates with appropriate reasons
-    assert str(claude_file) in candidate_paths
-    claude_cand = next(c for c in candidates if c['path'] == str(claude_file))
-    assert 'Claude' in claude_cand['reason']
-
-    assert str(codex_file) in candidate_paths
-    codex_cand = next(c for c in candidates if c['path'] == str(codex_file))
-    assert 'Codex' in codex_cand['reason']
+    # Claude and Codex cache folders are offered whole, as AI assistant caches deleted for good
+    claude_cand = next(c for c in candidates if c['path'] == str(claude_cache))
+    assert claude_cand['group'] == 'assistant' and claude_cand['unit'] == 'Claude' and claude_cand['method'] == 'delete'
+    codex_cand = next(c for c in candidates if c['path'] == str(codex_tmp))
+    assert codex_cand['group'] == 'assistant' and codex_cand['unit'] == 'Codex' and codex_cand['method'] == 'delete'
+    assert str(claude_file) not in candidate_paths and str(codex_file) not in candidate_paths
 
     # Files inside Downloads/actions-runner/node_modules must NOT be candidates
     assert str(runner_modules / 'index.js') not in candidate_paths
@@ -650,7 +604,6 @@ def test_antigravity_gemini_cursor_windsurf_history_is_reviewed_and_work_is_neve
         '.gemini/antigravity/log/agent.log': 'Antigravity',
         '.gemini/antigravity/scratch/note.txt': 'Antigravity',
         '.gemini/tmp/abc123/shell.log': 'Gemini',
-        '.cursor/projects/p/history.json': 'Cursor',
         '.windsurf/cache/blob': 'Windsurf',
         'Library/Application Support/Antigravity/Cache/Cache_Data/f_1': 'Antigravity',
         'Library/Application Support/Antigravity/CachedData/abc/js': 'Antigravity',
@@ -666,6 +619,7 @@ def test_antigravity_gemini_cursor_windsurf_history_is_reviewed_and_work_is_neve
         '.gemini/antigravity/skills/s/SKILL.md',
         '.gemini/antigravity/installation_id',
         '.cursor/mcp.json',
+        '.cursor/projects/p/rules.md',
         'Library/Application Support/Antigravity/User/settings.json',
     ]
     for relative in list(offered) + never:
@@ -674,13 +628,16 @@ def test_antigravity_gemini_cursor_windsurf_history_is_reviewed_and_work_is_neve
         target.write_text('x')
         os.utime(str(target), (1000000000, 1000000000))
     service = StorageCleaner(native_token='secret', home=str(home), roots=[str(home)], platform='darwin', clock=lambda: 2000000000)
-    candidates = {c['path']: c for c in completed(service)['report']['candidates']}
+    candidates = completed(service)['report']['candidates']
+
+    def holder(path):
+        return next((c for c in candidates if path.startswith(c['path'] + os.sep)), None)
     for relative, tool in offered.items():
-        found = candidates.get(str(home / relative))
+        found = holder(str(home / relative))
         assert found is not None, relative
-        assert tool in found['reason'], (relative, found['reason'])
+        assert found['group'] == 'assistant' and found['unit'] == tool and found['method'] == 'delete', (relative, found)
     for relative in never:
-        assert str(home / relative) not in candidates, relative
+        assert holder(str(home / relative)) is None and all(c['path'] != str(home / relative) for c in candidates), relative
 
 
 def test_open_paths_batches_one_call_and_fails_closed(tmp_path, monkeypatch):

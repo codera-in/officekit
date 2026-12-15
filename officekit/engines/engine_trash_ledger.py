@@ -27,11 +27,23 @@ def _valid_record(value):
             and isinstance(value['moved_at'], (int, float)) and type(value['size']) is int and value['size'] >= 0)
 
 
+_PATH_LOCKS = {}
+_PATH_LOCKS_GUARD = threading.Lock()
+
+
+def _path_lock(path):
+    """One lock per ledger file, shared by every TrashLedger on it (Storage, Applications and Restore each make their
+    own), so one read-modify-write can never overwrite another's record."""
+    key = os.path.normcase(os.path.abspath(path))
+    with _PATH_LOCKS_GUARD:
+        return _PATH_LOCKS.setdefault(key, threading.RLock())
+
+
 class TrashLedger:
     def __init__(self, path, clock=time.time):
         self.path = path
         self.clock = clock
-        self.lock = threading.RLock()
+        self.lock = _path_lock(path)
 
     def _load(self):
         try:

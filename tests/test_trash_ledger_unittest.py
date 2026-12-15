@@ -164,3 +164,33 @@ def test_nothing_is_logged_or_printed(tmp_path, capsys, caplog):
     captured = capsys.readouterr()
     assert 'secret-name' not in captured.out + captured.err
     assert 'secret-name' not in caplog.text
+
+
+def test_two_ledgers_on_one_file_keep_both_records_when_writing_at_once(tmp_path):
+    # Storage, Applications and Restore each make their own TrashLedger on the same file.
+    import threading
+    path = str(tmp_path / 'trash-ledger.json')
+    first, second = TrashLedger(path, clock=Clock()), TrashLedger(path, clock=Clock())
+    loaded, release = threading.Event(), threading.Event()
+    real_load = first._load
+
+    def slow_load():
+        records = real_load()
+        loaded.set()
+        release.wait(0.5)  # the second ledger's write, if not excluded, lands here
+        return records
+
+    first._load = slow_load
+    writer = threading.Thread(target=add, args=(first, 'from-applications.txt'))
+    writer.start()
+    assert loaded.wait(5)
+    other = threading.Thread(target=add, args=(second, 'from-storage.txt'))
+    other.start()
+    other.join(0.2)
+    release.set()
+    writer.join(5)
+    other.join(5)
+    names = sorted(record['original_name'] for record in TrashLedger(path, clock=Clock()).page(0, 10)['records'])
+    assert names == ['from-applications.txt', 'from-storage.txt']
+    assert first.lock is second.lock
+    assert TrashLedger(str(tmp_path / 'other.json')).lock is not first.lock

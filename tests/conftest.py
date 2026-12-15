@@ -44,6 +44,18 @@ def isolated_agent_session(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_spotlight_lookups(request, monkeypatch):
+    """Storage checks on fixture homes never ask the real Spotlight (`mdls`, up to 10 s a call under load).
+    Tests of the lookup itself call `spotlight_last_used` with their own runner."""
+    if "storage" not in request.node.nodeid and "trash" not in request.node.nodeid:
+        return
+    from officekit.engines import engine_storage_cleaner
+    real = engine_storage_cleaner.spotlight_last_used
+    monkeypatch.setattr(engine_storage_cleaner, "spotlight_last_used",
+                        lambda paths, runner=None: real(paths, runner=runner) if runner else {})
+
+
+@pytest.fixture(autouse=True)
 def installed_entitlement():
     """Paid routes need a live entitlement; install one through the real state object.
 
