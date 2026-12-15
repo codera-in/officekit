@@ -1,6 +1,6 @@
 # Storage cleaner parity — HLD
 
-Version: 1.0.3 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
+**Version:** 1.0.4 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
 `design/mocks/storage-cleaner-parity.html` ("Approved, build it"). Requirements: `review/storage-cleaner-parity/requirements.md`.
 
 ## Problem and scope
@@ -23,8 +23,11 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 
 - A safe candidate becomes one **cache folder**: `~/Library/Caches/<app>`, a browser profile's cache folder, a
   `DerivedData/<project>`, a `DeviceSupport/<version>`, `CoreSimulator/Caches`, `~/Library/Logs/<entry>`, a package cache
-  root, an assistant cache folder, or a project's generated folder (`node_modules`, `target`, …).
+  root, an AI assistant cache folder (group `assistant`, owner decision 2026-12-15 "Delete like caches"; settings and
+  config are never units), or a project's generated folder (`node_modules`, `target`, …).
 - `method: "delete"` (new). `sizeBytes` counts the regular files in it that weren't changed in the last 24 hours
+  (changed = the newer of the modified and status-change times: package tools keep an archive's old modified time when
+  they extract or download a file, review round 1 CR-1)
   (`FRESH_SECONDS = 86_400`). `fileCount` and `newestAt` are new optional fields. A folder that has only fresh files
   is listed with `eligible: false` ("In use — kept").
 - Execution (`_purge`) opens the unit through `open_parent` and checks its recorded identity (device and inode).
@@ -89,7 +92,8 @@ This is a local desktop feature. It has no database, tenant or network. The mult
   `category` is the node's largest category. `cleanableBytes` is the sum of eligible candidates under it.
 - Built from the walk's folder totals. Per-folder tracking is capped at 50,000 folders up to depth 7.
 - UI: a "Clean up | Space map" segmented toggle in the meta line. The map is a squarified treemap, drawn with absolutely
-  positioned buttons in plain DOM, with a breadcrumb, hatching for the cleanable part, and a focus/hover detail row with
+  positioned buttons in plain DOM (solid category colour, white labels that hide by the block's rendered size through
+  container queries), with a breadcrumb, hatching for the cleanable part, and a focus/hover detail row with
   Show in Finder (the existing `storage_reveal` for candidates; a folder reveal is new, see below) and Open.
   The keyboard works as mocked.
 - A folder reveal needs a path the scan found: `POST /api/storage-scans/{id}/reveals` also accepts `{nodePath}` only when
@@ -99,7 +103,7 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 
 - Primary label: "Free N GB" (delete only), "Clean up N GB" (mixed), or "Move N GB to Trash" (your files only).
 - One confirmation dialog whenever something is deleted. It replaces the tool-cache dialog.
-- Done state: "N freed", the old → new free space, per-group outcomes ("Deleted · 4 files in use were kept"), and
+- Done state: "N freed", the old → new free space, per-group outcomes ("Deleted · 1 file in use and 2 changed today were kept"), and
   Empty Trash… only when something went to the Trash.
 - While checking: once `safeReady`, the safe groups are actionable and the headline shows the safe total with
   "Still checking…".
@@ -134,8 +138,10 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 ## 3 · Startup items tool (R8, AC10)
 
 - Engine `officekit/engines/engine_startup_items.py`, routes:
-  `GET /api/startup-items` → `{items:[{id, label, name, publisher, scope: user|all, enabled, loaded, broken}]}`;
-  `POST /api/startup-item-changes {itemId, enabled}` (native grant) → the updated item.
+  `GET /api/startup-items` and `POST /api/startup-item-changes {itemId, enabled}` (native grant) → the updated item.
+  Response shapes are in `API-CONTRACT.md`. A change is a POST to a change resource rather than
+  `PATCH /api/startup-items/{itemId}` because the release manifest accepts only GET, POST and DELETE
+  (`engine_release_profile.py`); kept on purpose (review round 1, ARCH-1).
 - Lists `*.plist` in `~/Library/LaunchAgents` (scope user) and `/Library/LaunchAgents` (scope all). Labels
   `com.apple.*` and LaunchDaemons are never listed. `id` is a hash of the plist path.
   The label must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$`, or the item is shown but can't be switched.
@@ -158,8 +164,11 @@ This is a local desktop feature. It has no database, tenant or network. The mult
   `Info.plist` version and bundle date (outdated after 30 days), and `/Library/Preferences/com.apple.SoftwareUpdate.plist`
   `CriticalUpdateInstall` and `ConfigDataInstall` (missing means on). Each command has a 5 s timeout and a pure
   parser; unparseable output is `unknown`.
-- Native `security_settings_open({pane})`, where pane is one of `firewall`, `filevault`, `privacy-security` or
-  `software-update`, opens a fixed `x-apple.systempreferences:` URL. It is an agent action.
+- Native `security_settings_open({pane})`, where pane is one of `firewall`, `filevault`, `privacy-security`,
+  `software-update` or `login-items` (the Startup items page's Login Items link), opens a fixed
+  `x-apple.systempreferences:` URL. It is a main-window native command, not an agent action: agents reach API routes
+  only, and `GET /api/security-status` is the agent action (review round 1, ARCH-3). Response shapes are in
+  `API-CONTRACT.md`.
 
 ## 5 · Cross-cutting
 

@@ -292,7 +292,18 @@ test('Startup items loads on open, groups by scope and has no counted buttons', 
   assert.match(ui.document.getElementById(`startup-row-${hex('c', 32)}`).textContent, /Its program is missing · Broken/);
   assert.equal(ui.document.getElementById('startup-system-status').textContent, 'Switch changes apply at once.');
   assert.equal(countedButtons(page).length, 0, 'Startup items: 0 counted buttons (mock frame 6)');
-  assert.equal(page.querySelectorAll('button').length, 0, 'no Load or Refresh button');
+  assert.deepEqual([...page.querySelectorAll('button')].map(button => button.id), ['startup-open-login-items'], 'no Load or Refresh button; only the in-text Login Items link');
+});
+
+test('Startup items links to the Login Items pane in the app (approved frame 6), as an uncounted text link', async () => {
+  const ui = load(['startup'], { api: { 'GET /api/startup-items': () => [200, startupList()] }, native: { security_settings_open: () => null } });
+  await ui.context.officekitStartupOpen();
+  const page = ui.document.getElementById('startup-system');
+  const link = ui.document.getElementById('startup-open-login-items');
+  assert.equal(link.textContent, 'Open Login Items in System Settings');
+  assert.equal(countedButtons(page).length, 0, 'the link is not a counted button');
+  await link.onclick();
+  assert.deepEqual(ui.invokes.at(-1), { command: 'security_settings_open', args: { pane: 'login-items' } });
 });
 
 test('a startup switch moves at once, keeps the answer on success and goes back on failure', async () => {
@@ -405,4 +416,14 @@ test('the pages ship: script tags, build list, catalogue ids and destinations', 
     assert.match(slice, new RegExp(`${id}: \\{ tab: 'workspace', sliceView: '${id}' \\}`), `${id} destination (the Restore from Trash pattern)`);
   }
   for (const source of [shared, sources.applications, sources.startup, sources.security]) assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|window\.confirm|window\.alert|console\.log/);
+});
+
+test('UX-9: leftovers of removed apps are named like apps, not bundle-id fragments', () => {
+  const ui = load(['applications'], {});
+  const name = ui.context.officekitAppsOrphanName;
+  assert.equal(name('com.bohemiancoding.sketch3'), 'Sketch');
+  assert.equal(name('com.docker.docker'), 'Docker');
+  assert.equal(name('us.zoom.xos'), 'Xos');
+  assert.equal(name('com.example.app-2'), 'App');
+  assert.equal(name('org.example.42'), '42', 'an all-digit name is kept');
 });

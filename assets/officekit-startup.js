@@ -73,6 +73,11 @@ async function officekitStartupSet(itemId, enabled) {
   }
 }
 
+async function officekitStartupOpenLoginItems() {
+  try{await officekitSysNative('security_settings_open',{pane:'login-items'});}
+  catch(error){officekitSysStatus(document.getElementById('startup-system-status'),officekitSysMessage(error,'System Settings could not be opened.'),true);}
+}
+
 /* ---- Rendering ---- */
 function officekitStartupRender() {
   const page=document.getElementById(officekitStartupPageId);if(!page)return;
@@ -89,8 +94,11 @@ function officekitStartupRender() {
     nodes.push(officekitSysNode('div',label,'ok-storage-sec'),rows);
   }
   if(!officekitStartup.items.length)nodes.push(officekitSysNode('p','No startup items were found. Nothing starts in the background when you log in, apart from macOS itself.','ok-storage-hint'));
-  // No native pane for Login Items is available yet, so the place is named instead of linked.
-  nodes.push(officekitSysNode('p','Apps that add themselves to Login Items are managed by macOS in System Settings › General › Login Items.','ok-storage-hint'));
+  // Approved frame 6: an in-text link (not counted) to the Login Items pane, from the native fixed pane list.
+  const hint=officekitSysNode('p','Apps that add themselves to Login Items are managed by macOS. ','ok-storage-hint');hint.id='startup-login-items';
+  if(officekitSysHasNative())hint.append(officekitSysLink('Open Login Items in System Settings',()=>officekitStartupOpenLoginItems(),'startup-open-login-items'));
+  else hint.append('They are in System Settings › General › Login Items.');
+  nodes.push(hint);
   body.replaceChildren(...nodes);
   if(!status.classList.contains('is-error'))officekitSysStatus(status,'Switch changes apply at once.');
 }

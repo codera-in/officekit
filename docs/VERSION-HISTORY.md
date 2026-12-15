@@ -1,5 +1,12 @@
 # Version history
 
+| 2026-12-15 | DESIGN_SYSTEM.md | 1.9.56 → 1.9.57 | Review round 1: AI assistant caches deleted like caches; Space map solid blocks and size-based labels; split kept wording; Login Items link. |
+| 2026-12-15 | docs/PRD.md | 1.0.60 → 1.0.61 | Review round 1: SCP-2 status-change freshness and split kept counts; SCP-3 AI assistant caches; SCP-6 timing recorded. |
+| 2026-12-15 | docs/lld/storage-cleaner-parity.md | 1.0.2 → 1.0.3 | Review round 1: parallel Spotlight batches; fixes listed in the round-1 section. |
+| 2026-12-15 | docs/TESTING.md | 1.12.449 → 1.12.450 | Review round 1: storage guard tests proven by mutation; timing fixture recorded. |
+| 2026-12-15 | docs/FIRST-MAC-RELEASE.md | 1.0.225 → 1.0.226 | Storage analyser row: the installed-Mac checks permanent cache deletion needs before beta. |
+| 2026-12-15 | API-CONTRACT.md | 1.122.1 → 1.122.2 | Review round 1: Applications error codes match the storage routes (409 running, 404 gone, 500 file-system fault); AI assistant caches deleted as cache folders. |
+| 2026-12-15 | docs/hld/storage-cleaner-parity.md | 1.0.3 → 1.0.4 | Review round 1: freshness counts the status-change time; startup change stays a POST (release manifest); `security_settings_open` gains `login-items` and is not an agent action; AI assistant caches are units; Space map look and split kept wording. |
 | 2026-12-14 | docs/lld/storage-cleaner-parity.md | 1.0.1 → 1.0.2 | Simplify pass: the engine drops cleaned items from their check; fast pass ready before Downloads; one Spotlight parser; shared grant check. |
 | 2026-12-14 | DESIGN_SYSTEM.md | 1.9.55 → 1.9.56 | Storage analyser: cache folders freed in place, one delete confirmation, early cleanup during a check, the Space map; the three new system pages. |
 | 2026-12-14 | docs/PRD.md | 1.0.59 → 1.0.60 | Storage cleaner parity acceptance criteria SCP-1 to SCP-11. |

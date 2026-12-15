@@ -205,6 +205,14 @@ class ApplicationPath(BaseModel):
     path: str
 
 
+class CheckRunningError(ValueError):
+    """The applications check has not finished: 409, as for the storage routes."""
+
+
+class ItemUnavailableError(ValueError):
+    """The app, leftover or item is not (or no longer) in this check: 404."""
+
+
 def _item_id(kind, value):
     return hashlib.sha256(f'{kind}\0{value}'.encode('utf-8', 'surrogateescape')).hexdigest()[:24]
 
@@ -324,7 +332,7 @@ class ApplicationsEngine:
     def _ready(self, key):
         job = self._job(key)
         if job['state'] != 'ready':
-            raise ValueError('A completed applications check is required')
+            raise CheckRunningError('A completed applications check is required')
         return job
 
     def wait(self, key):
@@ -573,11 +581,13 @@ class ApplicationsEngine:
             groups, public_apps = [], []
             for key in request.appIds:
                 app = job['apps'].get(key)
-                if app is None or not app['removable']:
+                if app is None:
+                    raise ItemUnavailableError('Application is not in this check')
+                if not app['removable']:
                     raise ValueError('Application is unavailable for removal')
                 expected = self._snapshot(app['path'])
                 if expected is None:
-                    raise ValueError('Application is unavailable for removal')
+                    raise ItemUnavailableError('Application is no longer there')
                 entries = [(app['id'], app['path'], expected, app['appBytes'])]
                 for item in app['leftovers']:
                     snapshot = self._snapshot(item['path'])
@@ -588,16 +598,13 @@ class ApplicationsEngine:
             for key in request.orphanIds:
                 orphan = job['orphans'].get(key)
                 if orphan is None:
-                    raise ValueError('Leftover is unavailable for removal')
+                    raise ItemUnavailableError('Leftover is not in this check')
                 entries = []
                 for item in orphan['items']:
                     snapshot = self._snapshot(item['path'])
                     if snapshot is not None:
                         entries.append((item['id'], item['path'], snapshot, item['sizeBytes']))
                 groups.append({'app': None, 'entries': entries})
-            seen = set()
-            for group in groups:
-                group['entries'] = [entry for entry in group['entries'] if not (entry[1] in seen or seen.add(entry[1]))]
             now = self.clock()
             self.plans = {key: plan for key, plan in self.plans.items() if plan['expiresAt'] > now}
             if len(self.plans) >= MAX_PLANS:
@@ -662,14 +669,16 @@ class ApplicationsEngine:
         with self.lock:
             path = self._ready(scan_id)['items'].get(item_id)
         if path is None:
-            raise ValueError('Item is not part of this check')
+            raise ItemUnavailableError('Item is not part of this check')
         return {'path': path}
 
     def uninstaller(self, scan_id, app_id, credential):
         self.authorize(credential)
         with self.lock:
             app = self._ready(scan_id)['apps'].get(app_id)
-        if app is None or not app['uninstallerPath']:
+        if app is None:
+            raise ItemUnavailableError('Application is not in this check')
+        if not app['uninstallerPath']:
             raise ValueError('This app has no uninstaller')
         return {'path': app['uninstallerPath']}
 

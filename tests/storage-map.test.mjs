@@ -61,6 +61,16 @@ test('the trail follows the open path, stops at a leaf and joins several roots u
   assert.equal(context.officekitStorageMapName(tree[0],true),'Macintosh HD');
   assert.equal(context.officekitStorageMapName(tree[0],false),'/');
 });
+test('the label says why a folder can be freed: the safe groups of what is inside it (mock frame 4)',()=>{
+  const item=(group,path,extra={})=>({id:path,group,path,eligible:true,safe:true,...extra});
+  Object.assign(state(),{report:{tree,candidates:[item('logs','/Users/demo/Library/Logs'),item('xcode','/Users/demo/Library/Developer/Xcode/DerivedData/A'),
+    item('app-caches','/Users/demo/Library/Caches/com.example'),item('assistant','/Users/demo/Library/Caches/claude-cli-nodejs'),
+    item('downloads','/Users/demo/Library/x.zip',{safe:false}),item('browser','/Users/demo/Library/Caches/Safari',{eligible:false}),item('logs','/Users/demo/Librarian/Logs')]}});
+  assert.equal(context.officekitStorageMapLabel(tree[0].children[0]),'150 B · 40 B can be freed (Xcode, app caches, logs, AI assistants)');
+  assert.equal(context.officekitStorageMapLabel(tree[0].children[1]),'100 B','nothing to free, no reason');
+  assert.equal(context.officekitStorageMapLabel({...tree[0].children[3],cleanableBytes:5}),'0 B · 5 B can be freed','a folded block has no path to look inside');
+  state().report=null;
+});
 test('the map draws one block per folder, hatches what can be freed and shows the focused row',()=>{
   Object.assign(state(),{report:{tree},mapPath:[],mapFocus:null,scan:'scan-1'});
   const nodes=context.officekitStorageMapView();

@@ -1,7 +1,7 @@
 /* Applications, Startup items and Security check (approved mock storage-cleaner-parity.html, frames 5–7).
    Rows, sections, tags, the headline and the done card reuse the Storage page's classes (.ok-storage-*); this file adds
    only the meta line, app icons, switches and status pills. */
-.ok-systool-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: -8px; color: var(--ok-muted); font-size: 12px; }
+.ok-systool-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 0; color: var(--ok-muted); font-size: 12px; }
 .ok-systool-meta .ok-systool-seg { margin-left: auto; }
 .ok-app .ok-systool-seg .ok-segment { min-height: 26px; height: 26px; min-width: 0; padding: 0 12px; font-size: 12px; }
 .ok-systool-body { display: grid; gap: 10px; }

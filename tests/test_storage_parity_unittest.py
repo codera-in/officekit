@@ -20,13 +20,16 @@ from officekit.engines.engine_trash_ledger import TrashLedger
 
 OLD = 1_600_000_000
 DAY = 86400
+# Writing a file sets its status-change time to now, and freshness counts that time, so these tests run three
+# days ahead: a fixture file is old unless it is written at LATER.
+LATER = time.time() + 3 * DAY
 
 
 def write(path, content=b'x' * 5000, when=OLD):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
-    if when is not None:
-        os.utime(path, (when, when))
+    when = LATER if when is None else when
+    os.utime(path, (when, when))
     return path
 
 
@@ -38,6 +41,7 @@ def home(tmp_path):
 
 
 def service_for(home, **options):
+    options.setdefault('clock', lambda: LATER)
     service = StorageCleaner(native_token='secret', roots=[str(home)], home=str(home), platform='darwin', **options)
     service._tools = lambda: []
     service._open_snapshot = lambda: OpenFiles(())
@@ -87,7 +91,8 @@ def test_unit_specs_cover_xcode_browsers_logs_packages_and_skip_sync_state(home)
     assert specs['Homebrew'][1] == specs['npm'][1] == 'package-caches'
     assert specs['Logs'] == ('Library/Logs', 'logs')
     every = [path for path, group, label in units.unit_specs(str(home), 'darwin')]
-    for kept in ('com.apple.bird', 'CloudKit', 'com.apple.nsurlsessiond', 'claude-cli-nodejs', 'History'):
+    assert specs['Claude'] == ('Library/Caches/claude-cli-nodejs', 'assistant')
+    for kept in ('com.apple.bird', 'CloudKit', 'com.apple.nsurlsessiond', 'History'):
         assert not any(os.path.basename(path) == kept for path in every)
     # Chrome's Default profile and its shader cache are units too; History (personal) is never one.
     assert sum(1 for path in every if '/Google/Chrome/' in path) == 3
@@ -111,7 +116,7 @@ def test_measure_unit_counts_old_single_link_files_and_reports_fresh_ones(home):
     write(folder / 'fresh.bin', when=None)
     os.link(old, folder / 'linked.bin')
     (folder / 'link').symlink_to(old)
-    now = time.time()
+    now = LATER
     result = units.measure_unit(str(folder), now)
     assert result['fileCount'] == 0  # the old file has two names now, so deleting one frees nothing
     assert result['freshCount'] == 1
@@ -138,18 +143,18 @@ def test_purge_unit_deletes_old_files_and_keeps_fresh_open_and_linked_targets(ho
     outside = write(tmp_path / 'outside.txt', b'keep me')
     (folder / 'pointer').symlink_to(outside)
     expected = (folder.stat().st_dev, folder.stat().st_ino)
-    tally = units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles([str(held)]))
+    tally = units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles([str(held)]))
     assert tally['removed'] == 2 and tally['keptFresh'] == 1 and tally['keptOpen'] == 1 and tally['failed'] == 0
     assert tally['freed'] >= 5000
     assert not old.exists() and not (folder / 'deep').exists()
     assert (folder / 'fresh.bin').exists() and held.exists() and folder.is_dir()
     assert outside.read_bytes() == b'keep me'  # a link is removed as a name; its target is never touched
     with pytest.raises(FileExistsError):
-        units.purge_unit(str(folder), (0, 0), now=time.time(), open_files=OpenFiles(()))
+        units.purge_unit(str(folder), (0, 0), now=LATER, open_files=OpenFiles(()))
     with pytest.raises(FileExistsError):
-        units.purge_unit(str(home / 'missing'), expected, now=time.time(), open_files=OpenFiles(()))
+        units.purge_unit(str(home / 'missing'), expected, now=LATER, open_files=OpenFiles(()))
     with pytest.raises(FileExistsError):
-        units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()), uid=os.getuid() + 1)
+        units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()), uid=os.getuid() + 1)
 
 
 def test_purge_unit_never_follows_a_folder_swapped_for_a_link(home, tmp_path, monkeypatch):
@@ -167,7 +172,86 @@ def test_purge_unit_never_follows_a_folder_swapped_for_a_link(home, tmp_path, mo
             os.symlink(victim.parent, folder / 'sub')
         return value
     monkeypatch.setattr(units.os, 'stat', swap)
-    tally = units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()))
+    tally = units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()))
+    assert victim.read_bytes() == b'precious'
+    assert tally['failed'] >= 1
+
+
+PERSONAL_BROWSER_FILES = ('Cookies', 'Login Data', 'Bookmarks', 'History', 'Web Data', 'Preferences',
+                          'Local Storage/leveldb/000003.log', 'IndexedDB/https_example.org_0/x', 'Extensions/abc/1.0/x',
+                          'Sessions/Session_1', 'Favicons', 'Network/Cookies')
+
+
+def test_browser_cookies_saved_logins_bookmarks_and_history_are_never_inside_a_unit(home):
+    # PM-9: only the named cache folders of a browser profile are units, so a cleanup can never reach a login.
+    library = home / 'Library'
+    personal = []
+    for relative, _ in units.CHROMIUM_USER_DATA:
+        user_data = library / 'Application Support' / relative
+        for profile in ('Default', 'Profile 2', 'Guest Profile'):
+            write(user_data / profile / 'Cache/Cache_Data/x')
+            write(user_data / profile / 'Service Worker/CacheStorage/x')
+            personal += [write(user_data / profile / name) for name in PERSONAL_BROWSER_FILES]
+            personal.append(write(user_data / profile / 'Service Worker/Database/x'))
+        write(user_data / 'GrShaderCache/x')
+        personal.append(write(user_data / 'Local State'))
+    personal += [write(library / 'Safari' / name) for name in ('Bookmarks.plist', 'History.db', 'LocalStorage/x')]
+    personal += [write(library / 'Cookies/Cookies.binarycookies')]
+    personal += [write(library / 'Application Support/Firefox/Profiles/a.default' / name)
+                 for name in ('cookies.sqlite', 'logins.json', 'key4.db', 'places.sqlite')]
+    write(library / 'Caches/com.apple.Safari/x')
+    write(library / 'Caches/Firefox/Profiles/a.default/cache2/x')
+    specs = units.unit_specs(str(home), 'darwin')
+    browser = [path for path, group, _ in specs if group == 'browser']
+    assert len(browser) == len(units.CHROMIUM_USER_DATA) * 7 + 2  # 3 profiles × 2 caches + 1 shader cache, + Safari, Firefox
+    cache_names = set(units.CHROMIUM_PROFILE_CACHES) | set(units.CHROMIUM_USER_DATA_CACHES)
+    for path in browser:
+        relative = os.path.relpath(path, home)
+        assert relative.startswith('Library/Caches/') or any(relative.endswith('/' + name) for name in cache_names)
+    for kept in personal:
+        assert not any(str(kept) == path or str(kept).startswith(path + os.sep) for path, _, _ in specs), kept
+
+
+def test_purge_unit_refuses_a_unit_path_that_is_a_link_to_the_real_folder(home, tmp_path, monkeypatch):
+    # QA-4: the unit itself is opened without following a link, even when the link leads to the very folder checked.
+    # The path check also refuses links; it is stepped over here so the no-follow open is proven on its own.
+    monkeypatch.setattr(units, 'checked_path', lambda path: path)
+    real = tmp_path / 'real-cache'
+    kept = write(real / 'old.bin')
+    link = home / 'Library/Caches/com.example.link'
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(real)
+    expected = (real.stat().st_dev, real.stat().st_ino)
+    with pytest.raises(FileExistsError):
+        units.purge_unit(str(link), expected, now=LATER, open_files=OpenFiles(()))
+    assert kept.exists()
+
+
+def test_purge_unit_does_not_follow_a_swapped_subfolder_even_if_the_identity_check_were_fooled(home, tmp_path, monkeypatch):
+    # QA-4: O_NOFOLLOW on each subfolder stops the swap on its own; fstat here lies that the link's target is the
+    # subfolder that was listed, so only the no-follow open stands between the purge and the victim.
+    folder = home / 'Library/Caches/com.example.app'
+    write(folder / 'sub/old.bin')
+    victim = write(tmp_path / 'victim/precious.txt', b'precious')
+    victim_id = (victim.parent.stat().st_dev, victim.parent.stat().st_ino)
+    expected = (folder.stat().st_dev, folder.stat().st_ino)
+    listed = {}
+    original_stat, original_fstat = os.stat, os.fstat
+
+    def swap(name, *args, **kwargs):
+        value = original_stat(name, *args, **kwargs)
+        if name == 'sub' and kwargs.get('dir_fd') is not None and not (folder / 'sub').is_symlink():
+            listed['sub'] = value
+            os.rename(folder / 'sub', folder / 'moved')
+            os.symlink(victim.parent, folder / 'sub')
+        return value
+
+    def lying_fstat(descriptor):
+        value = original_fstat(descriptor)
+        return listed['sub'] if 'sub' in listed and (value.st_dev, value.st_ino) == victim_id else value
+    monkeypatch.setattr(units.os, 'stat', swap)
+    monkeypatch.setattr(units.os, 'fstat', lying_fstat)
+    tally = units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()))
     assert victim.read_bytes() == b'precious'
     assert tally['failed'] >= 1
 
@@ -177,11 +261,11 @@ def test_purge_unit_counts_failures_it_cannot_resolve(home, monkeypatch):
     write(folder / 'a.bin')
     expected = (folder.stat().st_dev, folder.stat().st_ino)
     monkeypatch.setattr(units, 'PURGE_DEPTH_LIMIT', -1)
-    assert units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()))['failed'] == 1
+    assert units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()))['failed'] == 1
     monkeypatch.setattr(units, 'PURGE_DEPTH_LIMIT', 256)
     original = os.unlink
     monkeypatch.setattr(units.os, 'unlink', lambda *args, **kwargs: (_ for _ in ()).throw(PermissionError()))
-    assert units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()))['failed'] == 1
+    assert units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()))['failed'] == 1
     monkeypatch.setattr(units.os, 'unlink', original)
 
 
@@ -260,11 +344,49 @@ def test_generated_project_folders_become_build_units(home):
     assert unit['path'] == str(project / 'node_modules')
 
 
-def test_assistant_caches_stay_file_by_file_trash_candidates(home):
+def test_assistant_caches_are_deleted_as_folders_and_their_settings_are_never_offered(home):
+    # Owner decision 2026-12-15: AI assistant caches and history are deleted like other caches.
     write(home / 'Library/Caches/claude-cli-nodejs/session.json')
+    write(home / '.claude/projects/repo/chat.jsonl')
+    write(home / '.codex/sessions/2026/rollout.jsonl')
+    write(home / '.cursor/cache/blob')
+    for kept in ('.claude/settings.json', '.claude/.credentials.json', '.codex/auth.json', '.cursor/mcp.json'):
+        write(home / kept)
     status = scan(service_for(home))
-    item = next(item for item in status['report']['candidates'] if item['name'] == 'session.json')
-    assert item['group'] == 'assistant' and item['method'] == 'trash'
+    found = {item['path'][len(str(home)) + 1:]: item for item in status['report']['candidates'] if item['group'] == 'assistant'}
+    assert set(found) == {'Library/Caches/claude-cli-nodejs', '.claude/projects', '.codex/sessions', '.cursor/cache'}
+    assert all(item['method'] == 'delete' and item['safe'] for item in found.values())
+    assert found['.claude/projects']['unit'] == 'Claude' and found['.codex/sessions']['unit'] == 'Codex'
+    assert 'cannot be resumed' in found['.claude/projects']['impact']
+    for kept in ('.claude/settings.json', '.claude/.credentials.json', '.codex/auth.json', '.cursor/mcp.json'):
+        assert not any(str(home / kept).startswith(item['path'] + os.sep) or item['path'] == str(home / kept)
+                       for item in status['report']['candidates'])
+
+
+# A literal list, not the engine's constant: dropping a name from the constant must fail this test (QA-1).
+@pytest.mark.parametrize('folder', ['com.apple.bird', 'CloudKit', 'com.apple.cloudd', 'com.apple.nsurlsessiond',
+                                    'com.apple.akd', 'FamilyCircle'])
+def test_no_sync_state_folder_is_ever_offered(home, folder):
+    # AC4: iCloud, CloudKit and Family Sharing state rebuilds slowly or not at all; nothing under it is a candidate.
+    write(home / 'Library/Caches' / folder / 'state.db')
+    write(home / 'Library/Caches' / folder / 'nested/blob.bin')
+    write(home / 'Library/Caches' / folder / 'nested/blob copy.bin')  # same content: a duplicate pair
+    status = scan(service_for(home), olderThanDays=30)
+    under = str(home / 'Library/Caches' / folder)
+    assert not [item for item in status['report']['candidates'] if item['path'] == under or item['path'].startswith(under + os.sep)]
+
+
+def test_a_file_extracted_today_with_an_old_modified_time_is_kept(home):
+    # Package tools keep an archive's modified time; the status-change time (set now by writing) says it is new.
+    folder = home / 'Library/Caches/Homebrew'
+    write(folder / 'downloads/bottle.tar.gz', when=OLD)
+    service = service_for(home, clock=time.time)
+    unit = by_unit(scan(service), 'Homebrew')
+    assert unit['freshCount'] == 1 and unit['fileCount'] == 0
+    expected = (folder.stat().st_dev, folder.stat().st_ino)
+    tally = units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()))
+    assert tally['keptFresh'] == 1 and tally['removed'] == 0
+    assert (folder / 'downloads/bottle.tar.gz').exists()
 
 
 # ---- old downloads ----------------------------------------------------------------------------------------------
@@ -289,6 +411,22 @@ def test_downloads_are_judged_as_top_level_items(home):
                    for item in status['report']['candidates'])
 
 
+def test_a_downloads_folder_with_one_recently_opened_file_is_kept(home):
+    # AC5: opening a file sets only its access time; the folder is still in use.
+    downloads = home / 'Downloads'
+    opened = write(downloads / 'project/notes.txt')
+    os.utime(opened, (LATER, OLD))
+    os.utime(downloads / 'project', (OLD, OLD))
+    status = scan(service_for(home), olderThanDays=30)
+    assert not any(item['group'] == 'downloads' for item in status['report']['candidates'])
+
+
+def test_a_download_added_recently_is_kept_even_with_an_old_modified_time():
+    # A file copied into Downloads keeps its old modified time; its added (birth) time is new.
+    value = SimpleNamespace(st_mtime=OLD, st_atime=OLD, st_birthtime=LATER)
+    assert engine.touched_at(value) == LATER
+
+
 def test_a_download_opened_recently_in_spotlight_is_kept(home, monkeypatch):
     write(home / 'Downloads/opened.pdf')
     monkeypatch.setattr(engine, 'spotlight_last_used', lambda paths: {path: time.time() for path in paths})
@@ -309,6 +447,24 @@ def test_an_old_downloads_folder_moves_to_the_trash_whole(home):
     moved = [path for path in (home / '.Trash').iterdir() if path.name.endswith('old-folder')]
     assert len(moved) == 1 and (moved[0] / 'a.txt').exists()
     assert service.ledger.page(0, 10)['total'] == 1
+
+
+@pytest.mark.parametrize('answer', ['open inside', 'no answer'])
+def test_a_downloads_folder_with_an_open_file_inside_is_kept(home, answer):
+    # CR-3: lsof on the folder itself misses files open inside it; the user's snapshot covers the whole folder.
+    inner = write(home / 'Downloads/old-folder/deep/a.txt')
+    os.utime(home / 'Downloads/old-folder/deep', (OLD, OLD))
+    os.utime(home / 'Downloads/old-folder', (OLD, OLD))
+    service = service_for(home)
+    status = scan(service, olderThanDays=30)
+    folder = next(item for item in status['report']['candidates'] if item['name'] == 'old-folder')
+
+    def no_answer():
+        raise ValueError('In-use detection was inconclusive')
+    service._open_snapshot = (lambda: OpenFiles([os.path.realpath(inner)])) if answer == 'open inside' else no_answer
+    result = service.execute(service.plan(PlanRequest(scanId=status['id'], candidateIds=[folder['id']]))['id'], 'secret')
+    assert result['items'][0]['status'] == 'skipped'
+    assert inner.exists() and service.ledger.page(0, 10)['total'] == 0
 
 
 def test_folder_recently_used_bounds(tmp_path):
@@ -340,6 +496,28 @@ def test_spotlight_dates_parse_and_fail_soft():
     assert spotlight_last_used(['/a'], runner=slow) == {}
 
 
+def test_spotlight_batches_run_side_by_side_and_keep_each_path_with_its_own_date():
+    # QA-6: batches overlap (a gate holds every worker until four have started), and a failed batch loses only itself.
+    paths = [f'/d/{index}' for index in range(engine.SPOTLIGHT_BATCH * 5 + 3)]
+    started = threading.Barrier(engine.SPOTLIGHT_WORKERS, timeout=5)
+
+    def runner(argv, **kwargs):
+        batch = argv[5:]
+        if batch[0] == paths[0] or batch[0] == paths[engine.SPOTLIGHT_BATCH * 3]:
+            started.wait()
+        if batch[0] == paths[engine.SPOTLIGHT_BATCH]:
+            started.wait()
+            return SimpleNamespace(returncode=1, stdout=b'')
+        if batch[0] == paths[engine.SPOTLIGHT_BATCH * 2]:
+            started.wait()
+        stamps = [f'2024-01-02 03:04:{int(path.rsplit("/", 1)[1]) % 60:02d} +0000' for path in batch]
+        return SimpleNamespace(returncode=0, stdout='\x00'.join(stamps).encode())
+    found = spotlight_last_used(paths, runner=runner)
+    failed = set(paths[engine.SPOTLIGHT_BATCH:engine.SPOTLIGHT_BATCH * 2])
+    assert set(found) == set(paths) - failed
+    assert all(found[path] == 1704164640.0 + int(path.rsplit('/', 1)[1]) % 60 for path in found)
+
+
 # ---- plan and execute ---------------------------------------------------------------------------------------------
 
 def test_deleting_a_cache_unit_frees_space_and_keeps_in_use_files(home):
@@ -356,7 +534,7 @@ def test_deleting_a_cache_unit_frees_space_and_keeps_in_use_files(home):
     result = service.execute(plan['id'], 'secret')
     item = result['items'][0]
     assert item['status'] == 'deleted' and item['sizeBytes'] >= 9000
-    assert item['message'] == 'Deleted · 2 files in use kept.'
+    assert item['message'] == 'Deleted · 1 file in use kept · 1 changed today kept.'
     assert result['reclaimedBytes'] == item['sizeBytes'] and result['trashOccupancyIncreaseBytes'] == 0
     assert not (folder / 'old.bin').exists() and held.exists() and (folder / 'fresh.bin').exists()
     assert not list((home / '.Trash').iterdir())
@@ -466,17 +644,31 @@ def test_a_cache_folder_cleaned_while_the_check_runs_is_not_in_its_finished_repo
     report = service.status(job['id'])['report']
     names = {item['name'] for item in report['candidates']}
     assert 'com.example.app' not in names and 'com.other.app' in names
+    # The Space map no longer counts the freed folder as "can be freed" (CR-4).
+
+    def find(nodes, path):
+        for node in nodes:
+            if node['path'] == path:
+                return node
+            found = find(node['children'], path)
+            if found:
+                return found
+    caches = find(report['tree'], str(home / 'Library/Caches'))
+    # Before the cleanup both folders were freeable, which capped "can be freed" at the whole Caches folder.
+    assert 0 < caches['cleanableBytes'] < caches['sizeBytes']
+    assert find(report['tree'], str(home / 'Library/Caches/com.other.app'))['cleanableBytes'] > 0
+    assert find(report['tree'], str(home / 'Library/Caches/com.example.app'))['cleanableBytes'] == 0
     with pytest.raises(ValueError, match='unavailable'):
         service.plan(PlanRequest(scanId=job['id'], candidateIds=[cleaned['id']]))
 
 
 def test_a_cache_unit_and_a_file_inside_it_cannot_share_a_plan(home):
-    write(home / 'Library/Caches/claude-cli-nodejs/a.json')
+    write(home / 'Downloads/a.json')
     service = service_for(home)
-    status = scan(service)
+    status = scan(service, olderThanDays=30)
     job = service.jobs[status['id']]
     file_item = next(item for item, signature in job['candidates'].values() if item['name'] == 'a.json')
-    unit = dict(file_item, id='unit', method='delete', path=str(home / 'Library/Caches/claude-cli-nodejs'))
+    unit = dict(file_item, id='unit', method='delete', path=str(home / 'Downloads'))
     job['candidates']['unit'] = (unit, (0, 0, 0, 0, 0, 0))
     with pytest.raises(ValueError, match='complete cache'):
         service.plan(PlanRequest(scanId=status['id'], candidateIds=['unit', file_item['id']]))
@@ -541,6 +733,20 @@ def test_lsof_snapshot_fails_closed(tmp_path):
         lsof_snapshot(str(fake), timeout)
     with pytest.raises(ValueError):
         lsof_snapshot(str(tmp_path / 'missing'), runner)
+
+
+def test_move_to_trash_refuses_a_link_even_when_its_own_identity_matches(home, tmp_path, monkeypatch):
+    # QA-5: the link check stands on its own; the path check is stepped over and the expected identity is the link's.
+    monkeypatch.setattr(trash, 'checked_path', lambda path: path)
+    target = write(tmp_path / 'outside/precious.txt', b'precious')
+    link = home / 'Downloads/link.txt'
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+    ledger = TrashLedger(str(home / 'ledger.json'))
+    with pytest.raises(FileExistsError):
+        move_to_trash(str(link), trash.identity(os.lstat(link)), home=str(home), ledger=ledger,
+                      open_files=OpenFiles(()), size=1)
+    assert link.is_symlink() and target.read_bytes() == b'precious'
 
 
 def test_move_to_trash_refuses_open_changed_and_special_items(home):
@@ -666,7 +872,7 @@ def test_purge_folder_failure_branches(home, monkeypatch):
     os.mkfifo(folder / 'pipe')
     (folder / 'dangling').symlink_to(home / 'nowhere')
     expected = (folder.stat().st_dev, folder.stat().st_ino)
-    now = time.time()
+    now = LATER
     real_listdir, real_stat, real_open, real_unlink, real_rmdir = os.listdir, os.stat, os.open, os.unlink, os.rmdir
 
     def run(**patches):
@@ -740,7 +946,7 @@ def test_purge_keeps_files_owned_by_someone_else(home, monkeypatch):
                                    st_mtime=value.st_mtime, st_nlink=1, st_size=value.st_size)
         return value
     monkeypatch.setattr(units.os, 'stat', foreign)
-    tally = units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()))
+    tally = units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()))
     assert tally['failed'] == 1 and (folder / 'a.bin').exists()
 
 
@@ -761,12 +967,12 @@ def test_measure_skips_entries_it_cannot_read(home, monkeypatch):
         def __exit__(self, *args):
             return False
     monkeypatch.setattr(units.os, 'scandir', lambda path: Listing())
-    assert units.measure_unit(str(folder), time.time())['totalBytes'] == 0
+    assert units.measure_unit(str(folder), LATER)['totalBytes'] == 0
 
     def refused(path):
         raise PermissionError()
     monkeypatch.setattr(units.os, 'scandir', refused)
-    assert units.measure_unit(str(folder), time.time())['totalBytes'] == 0
+    assert units.measure_unit(str(folder), LATER)['totalBytes'] == 0
 
 
 def test_purge_skips_a_subfolder_replaced_between_stat_and_open(home, monkeypatch):
@@ -783,7 +989,7 @@ def test_purge_skips_a_subfolder_replaced_between_stat_and_open(home, monkeypatc
             return SimpleNamespace(st_dev=value.st_dev, st_ino=-1, st_uid=value.st_uid)
         return value
     monkeypatch.setattr(units.os, 'fstat', swapped)
-    tally = units.purge_unit(str(folder), expected, now=time.time(), open_files=OpenFiles(()))
+    tally = units.purge_unit(str(folder), expected, now=LATER, open_files=OpenFiles(()))
     assert tally['failed'] == 1 and (folder / 'sub/a.bin').exists()
 
 

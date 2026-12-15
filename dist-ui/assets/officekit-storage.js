@@ -11,8 +11,8 @@ const officekitStorage = { busy:false, scan:null, status:null, report:null, sele
 const officekitStorageCategories = Object.freeze({ applications:'Applications', documents:'Documents', media:'Photos & media', developer:'Developer data', caches:'Caches', system:'System', other:'Other', unclassified:'Unclassified', available:'Available' });
 const officekitStorageGroupIds = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build','downloads','duplicates','similar']);
 const officekitStorageSafeGroups = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build']);
-/* Safe groups made of cache folders that are deleted for good (assistant history stays file by file in the Trash). */
-const officekitStorageDeleteGroups = Object.freeze(['xcode','browser','app-caches','package-caches','logs','build']);
+/* Safe groups made of cache folders that are deleted for good. */
+const officekitStorageDeleteGroups = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build']);
 const officekitStorageYourGroups = Object.freeze(['downloads','duplicates','similar']);
 const officekitStorageGroupCopy = Object.freeze({
   xcode:{label:'Xcode',color:'developer'}, browser:{label:'Browser caches',color:'caches'}, 'app-caches':{label:'App caches',color:'caches'},
@@ -194,7 +194,7 @@ function officekitStorageGroupSub(id,units,items) {
   }
   if(id==='browser')return `${officekitStorageNames(units)} · logins, history and cookies stay`;
   if(id==='logs')return 'App and diagnostic logs in your Library · nothing needs them to run';
-  if(id==='assistant')return `${officekitStorageNames(units)} · history and logs only`;
+  if(id==='assistant')return `${officekitStorageNames(units)} · past sessions can’t be resumed`;
   if(id==='build')return `node_modules, target and caches in ${officekitStorageCount(units.length,'project')}`;
   if(id==='downloads')return `Not opened or changed in ${officekitStorage.olderThanDays}+ days · ${officekitStorageCount(items.length,'item')} (folders count as one)`;
   if(id==='duplicates')return `Exact copies · ${officekitStorageCount(units.length,'set')} · one copy of each is always kept`;
@@ -383,7 +383,7 @@ async function officekitStoragePoll(id) {
       officekitStorage.status=scan;
       if(ask&&scan.safeReady)officekitStorage.asked=true;
       if(ask&&scan.safeCandidates.length)officekitStorageStartEarly(scan);
-      officekitStorage.activity?.update({phase:'Checking',progress:scan.entriesScanned,total:null,percent:scan.progress||null,insights:[{label:'Can be freed safely',value:officekitStorageBytes(officekitStorageFoundSafe(scan))}]});
+      officekitStorage.activity?.update({phase:'Checking',progress:scan.entriesScanned,total:null,percent:scan.progress||null,insights:[{label:'Can be freed safely',value:officekitStorageBytes(officekitStorageCheckingSafe(scan))}]});
       if(['ready','cancelled','failed'].includes(scan.state)){
         officekitStorage.busy=false;
         if(scan.state!=='ready')officekitStorageEndEarly();
@@ -415,6 +415,10 @@ function officekitStorageEndEarly() {
 }
 function officekitStorageFoundSafe(scan) {
   return (scan?.groups||[]).filter(group=>officekitStorageSafeGroups.includes(group.id)).reduce((sum,group)=>sum+group.sizeBytes,0);
+}
+/* While the early view is up, the strip says what its headline says (what is left after an early cleanup). */
+function officekitStorageCheckingSafe(scan) {
+  return officekitStorage.early&&officekitStorage.report?.early?officekitStorageTotals(officekitStorage.report).safe:officekitStorageFoundSafe(scan);
 }
 async function officekitStorageStop() {
   if(!officekitStorage.scan)return;
@@ -715,7 +719,7 @@ function officekitStorageList(names) { return names.length>1?`${names.slice(0,-1
 function officekitStorageConfirmCopy(items) {
   const permanent=items.filter(officekitStorageIsPermanent);if(!permanent.length)return null;
   const deleted=officekitStorageSum(permanent),trash=officekitStorageSum(items)-deleted;
-  const names=[...new Set(permanent.filter(item=>item.method==='delete').map(item=>item.group))].map(id=>id==='xcode'?'Xcode data':officekitStorageGroupCopy[id].label.toLowerCase());
+  const names=[...new Set(permanent.filter(item=>item.method==='delete').map(item=>item.group))].map(id=>id==='xcode'?'Xcode data':id==='assistant'?'AI assistant caches':officekitStorageGroupCopy[id].label.toLowerCase());
   const lines=[];
   const subject=officekitStorageList(names);
   if(names.length)lines.push(`${subject[0].toUpperCase()}${subject.slice(1)} ${names.length===1&&!/s$/.test(names[0])?'is':'are'} deleted now, so the space comes back at once. Apps rebuild what they need; the first launch or build may be slower.`);
@@ -744,8 +748,10 @@ function officekitStoragePrimary() {
 function officekitStorageChunks(ids,size=officekitStoragePlanLimit) {
   const chunks=[];for(let index=0;index<ids.length;index+=size)chunks.push(ids.slice(index,index+size));return chunks;
 }
-/* "Deleted · 4 files in use kept" → 4. */
-function officekitStorageInUseKept(message) { const match=/([\d,]+) files? in use kept/.exec(message||'');return match?Number(match[1].replace(/,/g,''))||0:0; }
+/* "Deleted · 4 files in use kept · 2 changed today kept" → in use 4, changed today 2. */
+function officekitStorageKeptCount(message,pattern) { const match=pattern.exec(message||'');return match?Number(match[1].replace(/,/g,''))||0:0; }
+function officekitStorageInUseKept(message) { return officekitStorageKeptCount(message,/([\d,]+) files? in use kept/); }
+function officekitStorageFreshKept(message) { return officekitStorageKeptCount(message,/([\d,]+) changed today kept/); }
 async function officekitStorageMove() {
   if(officekitStorage.moving)return;
   const items=officekitStorageSelectedItems();if(!officekitStorageCanClean(items))return;
@@ -780,8 +786,8 @@ async function officekitStorageMove() {
   const groups=new Map();
   for(const outcome of [...deleted,...moved,...cleaned]){
     const item=byId.get(outcome.id);if(!item)continue;
-    const entry=groups.get(item.group)||{bytes:0,deleted:false,moved:false,tool:false,inUse:0};
-    entry.bytes+=outcome.sizeBytes;entry.inUse+=officekitStorageInUseKept(outcome.message);
+    const entry=groups.get(item.group)||{bytes:0,deleted:false,moved:false,tool:false,inUse:0,fresh:0};
+    entry.bytes+=outcome.sizeBytes;entry.inUse+=officekitStorageInUseKept(outcome.message);entry.fresh+=officekitStorageFreshKept(outcome.message);
     entry[outcome.status==='deleted'?'deleted':outcome.status==='moved'?'moved':'tool']=true;groups.set(item.group,entry);
   }
   officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:(early?.freedBytes||0)+freedBytes,moved:moved.length,count:gone.size,groups,skipped:skipped.length,
@@ -790,7 +796,10 @@ async function officekitStorageMove() {
 }
 function officekitStorageDoneRowText(entry) {
   if(entry.tool&&!entry.deleted&&!entry.moved)return 'Cleared by its own tool; this can’t be put back';
-  if(entry.deleted)return entry.inUse?`Deleted · ${officekitStorageCount(entry.inUse,'file')} in use ${entry.inUse===1?'was':'were'} kept`:'Deleted';
+  if(entry.deleted){
+    const kept=[entry.inUse?`${officekitStorageCount(entry.inUse,'file')} in use`:'',entry.fresh?`${entry.fresh.toLocaleString()} changed today`:''].filter(Boolean);
+    return kept.length?`Deleted · ${kept.join(' and ')} ${(entry.inUse||0)+(entry.fresh||0)===1?'was':'were'} kept`:'Deleted';
+  }
   return 'Moved to the Trash';
 }
 function officekitStorageDone() {

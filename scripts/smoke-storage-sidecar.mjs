@@ -32,13 +32,19 @@ try{
     ['/api/storage-scans/missing',{method:'DELETE'},404],
     ['/api/storage-cleanup-plans',{method:'POST',body:'{"scanId":"missing","candidateIds":["missing"]}'},404],
     ['/api/storage-cleanup-plans/missing/execution',{method:'POST',body:'{}'},403],
+    ['/api/application-scans',{method:'POST',body:'{}'},403],
+    ['/api/application-scans/missing',{},404],
+    ['/api/application-removal-plans',{method:'POST',body:'{"scanId":"missing","appIds":["missing"]}'},404],
+    ['/api/application-removal-plans/missing/execution',{method:'POST',body:'{}'},403],
+    ['/api/startup-item-changes',{method:'POST',body:JSON.stringify({itemId:'a'.repeat(32),enabled:false})},403],
+    ['/api/startup-item-changes',{method:'POST',body:'{"itemId":"../x","enabled":false}'},422],
   ];
   for(const [route,options,expected]of checks){const result=await request(route,options);if(result.status!==expected)throw Error(`Storage boundary ${route} returned ${result.status}, expected ${expected}`);}
   const spec=await(await request('/openapi.json')).json();
-  for(const [model,field]of [['StorageReport','largestFiles'],['StorageReport','largestFolders'],['StorageReport','tree'],['StorageStatus','safeReady'],['StorageStatus','phase'],['StorageStatus','safeCandidates'],['StorageCandidate','fileCount'],['StorageTool','usage'],['StorageExecution','items']]){
+  for(const [model,field]of [['StorageReport','largestFiles'],['StorageReport','largestFolders'],['StorageReport','tree'],['StorageStatus','safeReady'],['StorageStatus','phase'],['StorageStatus','safeCandidates'],['StorageCandidate','fileCount'],['StorageTool','usage'],['StorageExecution','items'],['ApplicationScanStatus','report'],['ApplicationRemovalExecution','items'],['StartupItemList','items'],['StartupItem','enabled'],['SecurityStatus','items']]){
     if(!spec.components.schemas[model]?.properties[field])throw Error(`Packaged schema lacks ${model}.${field}`);
   }
-  console.log('Packaged storage API: 7 boundary checks and final typed schemas passed. No real scan or cleanup ran.');
+  console.log(`Packaged storage and system tools API: ${checks.length} boundary checks and final typed schemas passed. No real scan, removal or change ran.`);
 }finally{
   child.kill('SIGTERM');
   if(child.exitCode===null)await new Promise(resolve=>{child.once('exit',resolve);setTimeout(()=>{child.kill('SIGKILL');resolve();},3000).unref();});

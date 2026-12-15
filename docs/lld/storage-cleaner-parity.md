@@ -1,6 +1,6 @@
 # Storage cleaner parity — LLD
 
-Version: 1.0.2 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
+**Version:** 1.0.3 · Review round 1 fixes, 2026-12-15. Earlier: 1.0.2 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
 
 ## File map
 
@@ -79,6 +79,22 @@ Simplify pass: the engine owns what was cleaned. A plan records its `scanId`; af
 moved, deleted and cleaned ids from that check's candidates, tallies, report and saved copy (so the menu-bar
 summary and agents see the disk as it is, and a plan cannot name them again), and a check still running leaves
 them out of its report when it ends. The UI no longer keeps its own cleaned-id map. `safeReady` is set before the
-Downloads pass, and Spotlight is asked only about items the file dates already call old. One Spotlight date
+Downloads pass, and Spotlight is asked only about items the file dates already call old, in 50-path `mdls` batches run four at a time (`SPOTLIGHT_WORKERS`). One Spotlight date
 parser (`parse_mdls` in `engine_app_trash.py`) serves Storage and Applications; the new engines check the grant
 with `is_native_grant_valid`.
+
+## Review round 1 fixes (2026-12-15)
+
+- Freshness: `changed_at(value) = max(st_mtime, st_ctime)` in `engine_storage_units.py` decides "changed today" for the
+  measure and the purge (CR-1). Tests run on a clock three days ahead (`LATER`), because a test cannot set ctime.
+- AI assistant caches (owner decision): `ASSISTANT_CACHE_FOLDERS`, `ASSISTANT_FOLDERS` and `ASSISTANT_HOME_PATHS`
+  live in `engine_storage_units.py` and become units of group `assistant`; per-file assistant candidates are gone.
+- A check that finishes after a cleanup leaves the cleaned candidates out and lowers `cleanableBytes` on the tree
+  nodes that held them (`StorageCleaner._without`, CR-4). `phase` changes under the lock (CR-7).
+- A Downloads folder is moved only with an lsof snapshot that shows nothing open inside it (CR-3).
+- Purge outcomes split "N files in use kept" and "M changed today kept" (QA-7).
+- Applications: a check still running is `CheckRunningError` (409), an id not in the check is
+  `ItemUnavailableError` (404), other OS errors 500 (ARCH-2); the unreachable plan-path dedupe was removed (QA-5).
+- Rust: Applications and Startup items commands map the API status to their own fixed messages
+  (`system_tool_error`, DEVOPS-3); `security_settings_open` accepts `login-items`.
+

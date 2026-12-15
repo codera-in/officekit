@@ -748,6 +748,7 @@ pub fn register_file_intake(
         api_token,
         "file-selections",
         json!({"paths":paths,"access":"read"}),
+        selection_error,
     )
 }
 
@@ -1124,7 +1125,51 @@ fn register(
     route: &str,
     body: Value,
 ) -> Result<Value, String> {
-    register_with(None, address, token, api_token, route, body)
+    register_with(
+        None,
+        address,
+        token,
+        api_token,
+        route,
+        body,
+        selection_error,
+    )
+}
+
+fn selection_error(_: &ureq::Error) -> String {
+    "The selected files could not be authorized".to_string()
+}
+
+/// Applications and Startup items commands: the API's status says what went wrong, never a
+/// file-selection message (review round 1, DEVOPS-3). Messages are fixed and carry no path.
+fn system_tool_error(error: &ureq::Error) -> String {
+    match error {
+        ureq::Error::StatusCode(403) => "The change was cancelled or not allowed.",
+        ureq::Error::StatusCode(404) => "This check is no longer available. Check again.",
+        ureq::Error::StatusCode(409) => "Wait for the current check to finish, then try again.",
+        ureq::Error::StatusCode(422) => "This item cannot be changed here. Check again.",
+        ureq::Error::StatusCode(_) => "This could not be completed. Check again.",
+        _ => "OfficeKit's local service did not answer. Try again.",
+    }
+    .to_string()
+}
+
+fn register_system_tool(
+    address: std::net::SocketAddr,
+    token: &str,
+    api_token: &str,
+    route: &str,
+    body: Value,
+) -> Result<Value, String> {
+    register_with(
+        None,
+        address,
+        token,
+        api_token,
+        route,
+        body,
+        system_tool_error,
+    )
 }
 
 fn register_with(
@@ -1134,6 +1179,7 @@ fn register_with(
     api_token: &str,
     route: &str,
     body: Value,
+    failure: fn(&ureq::Error) -> String,
 ) -> Result<Value, String> {
     let agent = ureq::Agent::new_with_config(
         ureq::config::Config::builder()
@@ -1146,7 +1192,7 @@ fn register_with(
         .header("Authorization", &format!("Bearer {api_token}"))
         .header("X-OfficeKit-Native-Grant", token)
         .send_json(body)
-        .map_err(|_| "The selected files could not be authorized".to_string())?;
+        .map_err(|error| failure(&error))?;
     response
         .into_body()
         .with_config()
@@ -1940,6 +1986,7 @@ fn security_pane_url(pane: &str) -> Result<&'static str, String> {
         "software-update" => {
             Ok("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
         }
+        "login-items" => Ok("x-apple.systempreferences:com.apple.LoginItems-Settings.extension"),
         _ => Err("Unknown settings pane".into()),
     }
 }
@@ -1955,7 +2002,7 @@ pub async fn application_scan_start(
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
     tauri::async_runtime::spawn_blocking(move || {
-        register(
+        register_system_tool(
             address,
             &credential,
             &api_credential,
@@ -1980,7 +2027,7 @@ pub async fn application_removal_apply(
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
     tauri::async_runtime::spawn_blocking(move || {
-        register(address, &credential, &api_credential, &route, json!({}))
+        register_system_tool(address, &credential, &api_credential, &route, json!({}))
     })
     .await
     .map_err(|_| "Application removal is unavailable".to_string())?
@@ -2000,7 +2047,7 @@ pub async fn application_reveal(
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
     tauri::async_runtime::spawn_blocking(move || {
-        let result = register(
+        let result = register_system_tool(
             address,
             &credential,
             &api_credential,
@@ -2027,7 +2074,7 @@ pub async fn application_uninstaller_open(
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
     tauri::async_runtime::spawn_blocking(move || {
-        let result = register(
+        let result = register_system_tool(
             address,
             &credential,
             &api_credential,
@@ -2075,7 +2122,7 @@ pub async fn startup_item_set(
     let api_credential = api_token.0.clone();
     let address = backend_address.0;
     tauri::async_runtime::spawn_blocking(move || {
-        register(
+        register_system_tool(
             address,
             &credential,
             &api_credential,
@@ -3687,6 +3734,10 @@ mod tests {
             security_pane_url("software-update").unwrap(),
             "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
         );
+        assert_eq!(
+            security_pane_url("login-items").unwrap(),
+            "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+        );
         for invalid in [
             "",
             "Firewall",
@@ -3699,6 +3750,27 @@ mod tests {
         ] {
             assert!(security_pane_url(invalid).is_err());
         }
+    }
+    #[test]
+    fn system_tool_errors_name_what_happened_not_file_selection() {
+        let cases = [
+            (403, "The change was cancelled or not allowed."),
+            (404, "This check is no longer available. Check again."),
+            (409, "Wait for the current check to finish, then try again."),
+            (422, "This item cannot be changed here. Check again."),
+            (500, "This could not be completed. Check again."),
+        ];
+        for (status, message) in cases {
+            assert_eq!(system_tool_error(&ureq::Error::StatusCode(status)), message);
+        }
+        assert_eq!(
+            system_tool_error(&ureq::Error::ConnectionFailed),
+            "OfficeKit's local service did not answer. Try again."
+        );
+        assert_eq!(
+            selection_error(&ureq::Error::StatusCode(403)),
+            "The selected files could not be authorized"
+        );
     }
     #[test]
     fn uninstaller_path_must_be_an_absolute_app_bundle() {

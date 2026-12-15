@@ -580,14 +580,12 @@ def test_codex_claude_roots_and_downloads_node_modules_filter(tmp_path):
 
     # Installer should be candidate
     assert str(installer) in candidate_paths
-    # Claude and Codex cache files should be candidates with appropriate reasons
-    assert str(claude_file) in candidate_paths
-    claude_cand = next(c for c in candidates if c['path'] == str(claude_file))
-    assert 'Claude' in claude_cand['reason']
-
-    assert str(codex_file) in candidate_paths
-    codex_cand = next(c for c in candidates if c['path'] == str(codex_file))
-    assert 'Codex' in codex_cand['reason']
+    # Claude and Codex cache folders are offered whole, as AI assistant caches deleted for good
+    claude_cand = next(c for c in candidates if c['path'] == str(claude_cache))
+    assert claude_cand['group'] == 'assistant' and claude_cand['unit'] == 'Claude' and claude_cand['method'] == 'delete'
+    codex_cand = next(c for c in candidates if c['path'] == str(codex_tmp))
+    assert codex_cand['group'] == 'assistant' and codex_cand['unit'] == 'Codex' and codex_cand['method'] == 'delete'
+    assert str(claude_file) not in candidate_paths and str(codex_file) not in candidate_paths
 
     # Files inside Downloads/actions-runner/node_modules must NOT be candidates
     assert str(runner_modules / 'index.js') not in candidate_paths
@@ -627,13 +625,16 @@ def test_antigravity_gemini_cursor_windsurf_history_is_reviewed_and_work_is_neve
         target.write_text('x')
         os.utime(str(target), (1000000000, 1000000000))
     service = StorageCleaner(native_token='secret', home=str(home), roots=[str(home)], platform='darwin', clock=lambda: 2000000000)
-    candidates = {c['path']: c for c in completed(service)['report']['candidates']}
+    candidates = completed(service)['report']['candidates']
+
+    def holder(path):
+        return next((c for c in candidates if path.startswith(c['path'] + os.sep)), None)
     for relative, tool in offered.items():
-        found = candidates.get(str(home / relative))
+        found = holder(str(home / relative))
         assert found is not None, relative
-        assert tool in found['reason'], (relative, found['reason'])
+        assert found['group'] == 'assistant' and found['unit'] == tool and found['method'] == 'delete', (relative, found)
     for relative in never:
-        assert str(home / relative) not in candidates, relative
+        assert holder(str(home / relative)) is None and all(c['path'] != str(home / relative) for c in candidates), relative
 
 
 def test_open_paths_batches_one_call_and_fails_closed(tmp_path, monkeypatch):

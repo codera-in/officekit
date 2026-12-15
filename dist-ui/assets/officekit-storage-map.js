@@ -45,8 +45,14 @@ function officekitStorageMapOpen(index) {
   officekitStorage.mapPath=[...officekitStorage.mapPath.slice(0,trail.length-1),index];
   officekitStorage.mapFocus=null;officekitStorageRender();document.querySelector('#storage-map .ok-storage-block')?.focus?.();
 }
+function officekitStorageMapWhy(node) {
+  if(!node.path)return [];const inside=node.path==='/'?'/':`${node.path}/`;
+  const ids=new Set((officekitStorage.report?.candidates||[]).filter(item=>item.eligible&&item.safe&&(item.path===node.path||item.path.startsWith(inside))).map(item=>item.group));
+  return officekitStorageSafeGroups.filter(id=>ids.has(id)).map(id=>id==='xcode'?'Xcode':id==='assistant'?'AI assistants':officekitStorageGroupCopy[id].label.toLowerCase());
+}
 function officekitStorageMapLabel(node) {
-  return `${officekitStorageBytes(node.sizeBytes)}${node.cleanableBytes?` · ${officekitStorageBytes(node.cleanableBytes)} can be freed`:''}`;
+  const why=node.cleanableBytes?officekitStorageMapWhy(node):[];
+  return `${officekitStorageBytes(node.sizeBytes)}${node.cleanableBytes?` · ${officekitStorageBytes(node.cleanableBytes)} can be freed${why.length?` (${why.join(', ')})`:''}`:''}`;
 }
 /* The row under the map: the focused or hovered block, else the open folder. */
 function officekitStorageMapDetail(node,index=null) {
@@ -80,7 +86,7 @@ function officekitStorageMapView() {
     const rect=rects[position],block=officekitStorageNode('button','','ok-storage-block');block.type='button';block.dataset.inlineAction='true';
     block.style.left=`${(rect.x/16*100).toFixed(3)}%`;block.style.top=`${(rect.y/9*100).toFixed(3)}%`;block.style.width=`${(rect.w/16*100).toFixed(3)}%`;block.style.height=`${(rect.h/9*100).toFixed(3)}%`;
     block.style.setProperty?.('--c',`var(--ok-storage-${node.category})`);
-    if(node.cleanableBytes)block.classList.add('is-clean');if(!node.path)block.classList.add('is-more');if(rect.w*rect.h<3)block.classList.add('is-small');
+    if(node.cleanableBytes)block.classList.add('is-clean');if(!node.path)block.classList.add('is-more');
     block.setAttribute('aria-label',`${node.name}, ${officekitStorageMapLabel(node)}${node.children.length?', press Enter to open':''}`);
     block.append(officekitStorageNode('b',node.name),officekitStorageNode('span',officekitStorageBytes(node.sizeBytes)));
     if(node.cleanableBytes)block.append(officekitStorageNode('span',`−${officekitStorageBytes(node.cleanableBytes)}`,'ok-storage-badge'));

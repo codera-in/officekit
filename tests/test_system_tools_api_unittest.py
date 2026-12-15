@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as api
+from officekit.engines.engine_applications import CheckRunningError, ItemUnavailableError
 from officekit.engines.engine_security_check import SecurityCheck
 from officekit.engines.engine_storage_cleaner import ScanStillRunningError
 
@@ -56,7 +57,8 @@ def test_application_removal_plan_and_execution(client):
 
 
 @pytest.mark.parametrize('failure,status', [(PermissionError, 403), (FileNotFoundError, 404), (RuntimeError, 409),
-                                            (ValueError, 422)])
+                                            (ValueError, 422), (ItemUnavailableError, 404), (CheckRunningError, 409),
+                                            (OSError, 500)])
 def test_application_and_startup_errors_never_carry_paths(client, failure, status):
     test_client, apps, startup = client
     for owner in (apps.submit, apps.status, apps.plan, apps.execute, apps.reveal, apps.uninstaller, startup.set):

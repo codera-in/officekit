@@ -144,7 +144,7 @@ const unit=(id,group,extra={})=>item(id,group,{method:'delete',category:'caches'
 test('cache folders validate only in delete groups and carry their file counts',()=>{
   const value=clone(report);value.candidates=[unit('b1','browser',{freshCount:1}),unit('l1','logs'),unit('x1','xcode')];
   assert.equal(context.officekitStorageValidateReport(value),value);
-  for(const bad of [unit('a1','assistant'),unit('o1','downloads',{category:'downloads',safe:false}),{...candidate,fileCount:2},{...unit('b2','browser'),fileCount:-1}]){
+  for(const bad of [unit('o1','downloads',{category:'downloads',safe:false}),{...candidate,fileCount:2},{...unit('b2','browser'),fileCount:-1}]){
     const broken=clone(report);broken.candidates=[bad];assert.throws(()=>context.officekitStorageValidateReport(broken),/inconsistent/);
   }
   const outcome={id:'plan-1',items:[{id:'b1',status:'deleted',sizeBytes:20,message:'Deleted · 4 files in use kept · 0 could not be deleted.'}],movedBytes:20,measuredFreeSpaceChangeBytes:20,trashOccupancyIncreaseBytes:0,reclaimedBytes:20};
@@ -208,6 +208,10 @@ test('done-state copy: freed, in the Trash, and in-use files kept',()=>{
   assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:4}),'Deleted · 4 files in use were kept');
   assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:1}),'Deleted · 1 file in use was kept');
   assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:0}),'Deleted');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:1,fresh:2}),'Deleted · 1 file in use and 2 changed today were kept');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:0,fresh:1}),'Deleted · 1 changed today was kept');
+  assert.equal(context.officekitStorageFreshKept('Deleted · 1 file in use kept · 2 changed today kept.'),2);
+  assert.equal(context.officekitStorageInUseKept('Deleted · 1 file in use kept · 2 changed today kept.'),1);
   assert.equal(context.officekitStorageDoneRowText({moved:true}),'Moved to the Trash');
   assert.match(context.officekitStorageDoneRowText({tool:true}),/its own tool/);
 });
@@ -220,4 +224,16 @@ test('group lines name what each new group holds',()=>{
   const now=Date.now()/1000;
   assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{eligible:false})],newest:now},false,now),'In use — kept');
   assert.match(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{freshCount:2})],newest:now},true,now),/^4 files · 2 files changed today, kept · last changed today$/);
+});
+
+test('UX-8: while the early view is up, the activity strip shows the headline figure, less what was freed early',()=>{
+  const groups=[{id:'xcode',count:2,sizeBytes:500},{id:'downloads',count:1,sizeBytes:900}];
+  const previous={early:state().early,report:state().report};
+  try{
+    state().early=null;state().report=null;
+    assert.equal(context.officekitStorageCheckingSafe(scan({state:'running',groups})),500,'before the early view: every safe group found so far');
+    state().early={scanId:'scan-1',previous:null,freedBytes:300};
+    state().report={early:true,candidates:[item('x1','xcode',{method:'delete',sizeBytes:200})]};
+    assert.equal(context.officekitStorageCheckingSafe(scan({state:'running',groups})),200,'the headline figure: 300 B already freed is not counted again');
+  }finally{Object.assign(state(),previous);}
 });

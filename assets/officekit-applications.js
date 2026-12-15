@@ -117,7 +117,11 @@ function officekitAppsToggle(app, checked, state=officekitApps) {
   if(!officekitAppsSelectable(app))return false;
   if(checked)state.selected.add(app.id);else state.selected.delete(app.id);return true;
 }
-function officekitAppsOrphanName(bundleId) { return bundleId.split('.').filter(Boolean).pop()||bundleId; }
+// A readable name from a bundle id (mock frame 5): its last part, a trailing version dropped, first letter capital.
+function officekitAppsOrphanName(bundleId) {
+  const last=bundleId.split('.').filter(Boolean).pop()||bundleId,name=last.replace(/[-_ ]?\d+$/,'')||last;
+  return name[0].toUpperCase()+name.slice(1);
+}
 function officekitAppsKinds(items) { return [...new Set(items.map(item=>item.kind))].join(', '); }
 function officekitAppsHome(path) { return path.replace(/^\/Users\/[^/]+/,'~'); }
 function officekitAppsInitials(name) { const letters=name.replace(/[^\p{L}\p{N}]/gu,'');return letters?`${letters[0].toUpperCase()}${(letters[1]||'').toLowerCase()}`:'?'; }
@@ -196,7 +200,9 @@ function officekitAppsMeta(meta) {
     const button=officekitSysNode('button',label,'ok-segment');button.type='button';button.id=`apps-sort-${id}`;button.dataset.inlineAction='true';
     button.setAttribute('aria-pressed',String(officekitApps.sort===id));button.onclick=()=>{officekitApps.sort=id;officekitAppsRender();};seg.append(button);
   }
-  meta.append(officekitSysNode('span',text),seg);
+  meta.append(officekitSysNode('span',text));
+  if(officekitSysHasNative())meta.append(officekitSysLink('Check again',()=>officekitAppsCheck(),'apps-check-again'));
+  meta.append(seg);
 }
 function officekitAppsResults() {
   const report=officekitApps.report;

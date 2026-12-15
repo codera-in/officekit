@@ -34,7 +34,7 @@ from officekit.engines.engine_file_selections import checked_path, identity, ope
 from officekit.engines.engine_trash_ledger import TrashLedger
 from officekit.engines import engine_app_trash
 from officekit.engines.engine_app_trash import OpenFiles, lsof_snapshot, move_to_trash, parse_mdls
-from officekit.engines.engine_storage_units import FRESH_SECONDS, measure_unit, purge_unit, unit_specs
+from officekit.engines.engine_storage_units import ASSISTANT_FOLDERS, FRESH_SECONDS, measure_unit, purge_unit, unit_specs
 
 
 LOCAL_DISK_FILESYSTEMS = {'apfs', 'hfs', 'msdos', 'exfat', 'ntfs', 'ufsd', 'udf'}
@@ -63,6 +63,8 @@ DOWNLOAD_FOLDER_ENTRY_LIMIT = 200_000
 DOWNLOAD_IGNORED_NAMES = frozenset({'.ds_store', '.localized', 'desktop.ini', 'thumbs.db'})
 SPOTLIGHT_BATCH = 50
 SPOTLIGHT_TIMEOUT_SECONDS = 10
+# mdls batches run side by side so a full Downloads folder does not slow the check (review round 1, QA-6).
+SPOTLIGHT_WORKERS = 4
 # Space map: folder sizes are kept to this depth below each scanned root, for at most this many folders.
 TREE_DEPTH = 6
 TREE_FOLDER_LIMIT = 50_000
@@ -100,8 +102,6 @@ def candidate_group(path, home, reason, method, category):
     if category in {'downloads', 'duplicates', 'similar'}:
         return category, os.path.basename(path)
     relative = path[len(home) + 1:] if path.startswith(home + os.sep) else path.lstrip(os.sep)
-    if reason.endswith(('cache/history file', 'cache/session file')):
-        return 'assistant', reason.split(' ', 1)[0]
     if reason == 'Generated project file':
         parts = Path(relative).parts
         for index, part in enumerate(parts[:-1]):
@@ -234,13 +234,15 @@ def find_similar_sets(files, root, threshold=8):
 
 
 UNIT_REASONS = {'xcode': 'Xcode data', 'browser': 'Browser cache', 'app-caches': 'App cache',
-                'package-caches': 'Package cache', 'logs': 'Logs', 'build': 'Generated project folder'}
+                'package-caches': 'Package cache', 'logs': 'Logs', 'assistant': 'AI assistant cache',
+                'build': 'Generated project folder'}
 UNIT_IMPACTS = {
     'xcode': 'Deleted for good. Xcode rebuilds it; the next build or device connection takes longer.',
     'browser': 'Deleted for good. Logins, history, cookies and bookmarks stay; pages load a little slower at first.',
     'app-caches': 'Deleted for good. The app rebuilds it; quit the app first to free the most space.',
     'package-caches': 'Deleted for good. Packages download again on the next install.',
     'logs': 'Deleted for good. Diagnostic logs only; nothing needs them to run.',
+    'assistant': 'Deleted for good. Cached files and past sessions; the assistant keeps working, but old sessions cannot be resumed.',
     'build': 'Deleted for good. The project rebuilds it on the next install or build.'}
 
 
@@ -277,21 +279,34 @@ def folder_recently_used(path, cutoff, device, limit=DOWNLOAD_FOLDER_ENTRY_LIMIT
 
 def spotlight_last_used(paths, runner=subprocess.run):
     """Spotlight's last-opened date per path. Best effort: a failed batch adds nothing (stat times still count)."""
+    batches = [paths[start:start + SPOTLIGHT_BATCH] for start in range(0, len(paths), SPOTLIGHT_BATCH)]
+    if not batches:
+        return {}
     result = {}
-    for start in range(0, len(paths), SPOTLIGHT_BATCH):
-        batch = paths[start:start + SPOTLIGHT_BATCH]
-        try:
-            process = runner(['/usr/bin/mdls', '-raw', '-name', 'kMDItemLastUsedDate', '--', *batch],
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=False, check=False,
-                             timeout=SPOTLIGHT_TIMEOUT_SECONDS, env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if process.returncode != 0:
-            continue
-        for path, when in zip(batch, parse_mdls(process.stdout.decode('utf-8', 'replace'), len(batch))):
-            if when is not None:
-                result[path] = when
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(SPOTLIGHT_WORKERS, len(batches))) as pool:
+        for found in pool.map(lambda batch: _spotlight_batch(batch, runner), batches):
+            result.update(found)
     return result
+
+
+def _spotlight_batch(batch, runner):
+    try:
+        process = runner(['/usr/bin/mdls', '-raw', '-name', 'kMDItemLastUsedDate', '--', *batch],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=False, check=False,
+                         timeout=SPOTLIGHT_TIMEOUT_SECONDS, env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if process.returncode != 0:
+        return {}
+    return {path: when for path, when in zip(batch, parse_mdls(process.stdout.decode('utf-8', 'replace'), len(batch)))
+            if when is not None}
+
+
+def _is_folder(path):
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def _set_thread_qos(background):
@@ -609,19 +624,6 @@ DOCUMENTS = {'.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', 
 PROJECT_MARKERS = {'package.json', 'pyproject.toml', 'Cargo.toml', 'pom.xml', 'build.gradle', 'go.mod'}
 
 
-# AI assistant folders reviewed as cache or history. Credentials, settings, skills, knowledge and git
-# worktrees sit next to these folders and are deliberately not listed: only what is named here is offered.
-_VSCODE_CACHE_FOLDERS = ('Cache', 'CachedData', 'Code Cache', 'GPUCache', 'logs')
-ASSISTANT_FOLDERS = {
-    'Antigravity': ['.gemini/antigravity/' + name for name in ('brain', 'conversations', 'cache', 'crashes', 'log', 'scratch')]
-                   + ['Library/Application Support/Antigravity/' + name for name in _VSCODE_CACHE_FOLDERS],
-    'Gemini': ['.gemini/tmp', '.gemini/logs'],
-    'Cursor': ['.cursor/projects', '.cursor/cache']
-              + ['Library/Application Support/Cursor/' + name for name in _VSCODE_CACHE_FOLDERS],
-    'Windsurf': ['.windsurf/cache']
-                + ['Library/Application Support/Windsurf/' + name for name in _VSCODE_CACHE_FOLDERS],
-}
-
 
 class StorageCleaner:
     def __init__(self, native_token=None, roots=None, home=None, platform=None, clock=time.time,
@@ -920,14 +922,6 @@ class StorageCleaner:
             relative += ['AppData/Local/Temp', 'AppData/Local/pip/Cache', 'AppData/Local/npm-cache']
         return [os.path.join(self.home, part) for part in relative]
 
-    def _assistant_label(self, path):
-        """The AI assistant that owns this file, or None. Matches only the folders in ASSISTANT_FOLDERS."""
-        path = self._display_path(path)
-        for label, folders in ASSISTANT_FOLDERS.items():
-            if any(path.startswith(os.path.join(self.home, folder) + os.sep) for folder in folders):
-                return label
-        return None
-
     def _classification(self, path, developer=False):
         path = self._display_path(path)
         if any(path.startswith(root + os.sep) for root in self._cache_roots()):
@@ -958,7 +952,7 @@ class StorageCleaner:
             with self.lock:
                 gone = job.get('cleaned')
                 if gone:
-                    report = {**report, 'candidates': [item for item in report['candidates'] if item['id'] not in gone]}
+                    report = self._without(report, gone)
                 job['report'] = report
                 job['state'] = 'cancelled' if job['cancel'].is_set() else 'ready'
                 job['progress'] = 100
@@ -1014,7 +1008,8 @@ class StorageCleaner:
             walk = self._walk(job, request, roots, scope_root, skipped, units, downloads, candidates, pool, started, seen)
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
-        job['phase'] = 'extras'
+        with self.lock:
+            job['phase'] = 'extras'
         deadline = started + self.max_seconds
         if not job['cancel'].is_set():
             self._extras(job, candidates, walk['duplicatePool'], walk['photoPool'], scope_root, deadline)
@@ -1120,7 +1115,7 @@ class StorageCleaner:
         folder_scope = request.folder is not None
         volumes, coverage = [], []
         counts = {name: 0 for name in CATEGORIES}
-        entries, truncated, file_candidates = 0, False, 0
+        entries, truncated = 0, False
         largest_files, tree, tree_roots = [], {}, []
         extras = scope_root is not None
         walk_seconds = self.max_seconds * (TRAVERSAL_SHARE if extras else 1)
@@ -1220,18 +1215,14 @@ class StorageCleaner:
                             if len(largest_files) > 100:
                                 heapq.heappop(largest_files)
                             self._tree_add(tree, display, root_display, value.st_size, category)
-                            reason = self._assistant_reason(child.path) if category == 'caches' else None
                             in_download = display in download_items or display.startswith(download_prefixes)
-                            if reason is None and extras and value.st_nlink == 1 and not in_download:
+                            if extras and value.st_nlink == 1 and not in_download:
                                 if (value.st_size >= DUPLICATE_MIN_BYTES and len(duplicate_pool) < DUPLICATE_POOL_LIMIT
                                         and personal_file(display, scope_root, skip_library=not folder_scope)):
                                     duplicate_pool.append((child.path, value))
                                 if (Path(child.name).suffix.lower() in IMAGE_EXTENSIONS and len(photo_pool) < DUPLICATE_POOL_LIMIT
                                         and any(personal_file(display, photo_root, skip_library=False) for photo_root in photo_roots)):
                                     photo_pool.append((child.path, value))
-                            if reason is not None and file_candidates < MAX_FILE_CANDIDATES:
-                                file_candidates += 1
-                                self._add_candidate(job, candidates, self._candidate(child.path, value, category, reason), identity(value))
                         except OSError:
                             inaccessible += 1
             for future in inflight:
@@ -1260,17 +1251,6 @@ class StorageCleaner:
         return {'volumes': volumes, 'coverage': coverage, 'counts': counts, 'entries': entries, 'truncated': truncated,
                 'largestFiles': largest_files, 'tree': tree, 'treeRoots': tree_roots,
                 'duplicatePool': duplicate_pool, 'photoPool': photo_pool}
-
-    def _assistant_reason(self, path):
-        """Why an AI assistant's file is offered (it stays a file-by-file Trash candidate), or None."""
-        parts = Path(path).parts
-        if any(part in {'.claude', 'claude-cli-nodejs', 'com.anthropic.claudefordesktop', 'com.anthropic.claudefordesktop.ShipIt'}
-               or part.startswith('.claude') for part in parts):
-            return 'Claude cache/history file'
-        if any(part in {'.codex', 'com.openai.codex', 'Codex'} or part.startswith('.codex') for part in parts):
-            return 'Codex cache/session file'
-        label = self._assistant_label(path)
-        return label + ' cache/history file' if label else None
 
     @staticmethod
     def _tree_add(tree, path, root, size, category, folder=False):
@@ -1302,6 +1282,22 @@ class StorageCleaner:
             entry.update(sizeBytes=node['size'], fileCount=node['files'])
             entries.append(entry)
         return entries
+
+    @staticmethod
+    def _without(report, gone):
+        """The report less the cleaned candidates: they leave the list, and their size leaves "can be freed" on every
+        Space map folder that holds them (a folded "N more" block has no path and keeps its figure)."""
+        cleaned = [item for item in report['candidates'] if item['id'] in gone]
+
+        def lighten(nodes):
+            result = []
+            for node in nodes:
+                freed = sum(item['sizeBytes'] for item in cleaned
+                            if node['path'] and (item['path'] == node['path'] or item['path'].startswith(node['path'] + os.sep)))
+                result.append({**node, 'cleanableBytes': max(0, node['cleanableBytes'] - freed), 'children': lighten(node['children'])})
+            return result
+        return {**report, 'candidates': [item for item in report['candidates'] if item['id'] not in gone],
+                'tree': lighten(report.get('tree') or [])}
 
     @staticmethod
     def _tree(tree, roots, candidates):
@@ -1433,7 +1429,6 @@ class StorageCleaner:
         impact = ('Personal download; review before moving.' if category == 'downloads'
                   else 'Exact copy of another file; one copy of each set is always kept.' if category == 'duplicates'
                   else 'Looks like another photo; check the set before moving it.' if category == 'similar'
-                  else 'May remove cached project snapshots or conversation history; close the application before cleaning.' if reason.endswith(('cache/history file', 'cache/session file'))
                   else 'May require a rebuild or cache download; close the owning application first.')
         group, unit = candidate_group(path, self.home, reason, 'trash', category)
         return {'id': str(uuid.uuid4()), 'name': os.path.basename(path), 'path': path, 'category': category,
@@ -1651,16 +1646,18 @@ class StorageCleaner:
             self.executions[key] = progress
         before = shutil.disk_usage(self.home).free
         outcomes = []
-        trash_items = [item['path'] for item, expected in plan['selected'] if item['method'] == 'trash']
+        folders = {item['id'] for item, expected in plan['selected'] if item['method'] == 'trash' and _is_folder(item['path'])}
+        trash_items = [item['path'] for item, expected in plan['selected'] if item['method'] == 'trash' and item['id'] not in folders]
         # One lsof call for every file replaces one per file (up to 5 s each).
         # If it is unavailable or inconclusive, each file is checked on its own.
         try:
             open_paths = self._open_paths(trash_items) if trash_items else set()
         except (OSError, ValueError, subprocess.TimeoutExpired):
             open_paths = None
-        # Cache folders need every open file under them: one snapshot of this user's processes. No answer, no deletion.
+        # Cache folders and Downloads folders need every open file under them: one snapshot of this user's processes.
+        # No answer, nothing in them is deleted or moved.
         open_files = None
-        if any(item['method'] == 'delete' for item, expected in plan['selected']):
+        if folders or any(item['method'] == 'delete' for item, expected in plan['selected']):
             try:
                 open_files = self._open_snapshot()
             except ValueError:
@@ -1686,8 +1683,14 @@ class StorageCleaner:
                     self._command(current['command'])
                     outcomes.append({'id': item['id'], 'status': 'cleaned', 'sizeBytes': 0,
                                      'message': 'Tool completed permanent cache cleanup; bytes were not measured.'})
+                elif item['id'] in folders:
+                    if open_files is None:
+                        raise ValueError('In-use detection was inconclusive')
+                    recorded = move_to_trash(item['path'], expected, home=self.home, ledger=self.ledger, open_files=open_files,
+                                             size=item['sizeBytes'], rename=self._trash_move, remember=self._remember)
                 else:
                     recorded = self._trash(item['path'], expected, item['sizeBytes'], open_paths)
+                if item['method'] == 'trash':
                     outcomes.append({'id': item['id'], 'status': 'moved', 'sizeBytes': item['sizeBytes'],
                                      'message': 'Moved to Trash.' if recorded else UNRECORDED_TRASH_MESSAGE})
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
@@ -1727,8 +1730,7 @@ class StorageCleaner:
                     job['groups'][candidate['group']] = (count - 1, max(0, size - candidate['sizeBytes']))
             ready = job['state'] == 'ready' and job['report'] is not None
             if ready:
-                job['report'] = {**job['report'], 'candidates': [item for item in job['report']['candidates']
-                                                                 if item['id'] not in gone]}
+                job['report'] = self._without(job['report'], gone)
         if ready:
             self._persist(job)
 
@@ -1746,8 +1748,10 @@ class StorageCleaner:
             message = 'Kept: everything in it is in use or changed today.' if kept else 'Nothing was left to delete.'
             return {'id': item['id'], 'status': 'skipped', 'sizeBytes': 0, 'message': message}
         details = []
-        if kept:
-            details.append(f"{kept:,} {'file' if kept == 1 else 'files'} in use kept")
+        if tally['keptOpen']:
+            details.append(f"{tally['keptOpen']:,} {'file' if tally['keptOpen'] == 1 else 'files'} in use kept")
+        if tally['keptFresh']:
+            details.append(f"{tally['keptFresh']:,} changed today kept")
         if tally['failed']:
             details.append(f"{tally['failed']:,} could not be deleted")
         return {'id': item['id'], 'status': 'deleted', 'sizeBytes': tally['freed'],

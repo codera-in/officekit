@@ -102,7 +102,7 @@ from officekit.engines.engine_storage_cleaner import (
 from officekit.engines.engine_applications import (
     applications_engine, ApplicationScanRequest, ApplicationScanStatus, ApplicationRemovalPlanRequest,
     ApplicationRemovalPlan, ApplicationRemovalExecution, ApplicationRevealRequest, ApplicationUninstallerRequest,
-    ApplicationPath,
+    ApplicationPath, CheckRunningError, ItemUnavailableError,
 )
 from officekit.engines.engine_startup_items import startup_items, StartupItem, StartupItemList, StartupItemChangeRequest
 from officekit.engines.engine_security_check import security_check, SecurityStatus
@@ -3112,7 +3112,7 @@ class FileRevealResponse(BaseModel):
 @app.post('/api/file-jobs/{job_id}/reveals', response_model=FileRevealResponse)
 def resolve_file_reveal(job_id: str, body: FileRevealRequest, request: Request):
     try:
-        file_selection_store.authorize(request.headers.get('X-OfficeKit-Native-Grant', ''))
+        file_selection_store.authorize(request.headers.get(NATIVE_GRANT_HEADER, ''))
         return {'path': file_job_store.reveal_path(job_id, body.itemId)}
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
@@ -3133,7 +3133,7 @@ def direct_file_error(error):
 @app.post('/api/storage-scans', status_code=201, response_model=StorageStatus)
 def create_storage_scan(body: ScanRequest, request: Request):
     try:
-        result = storage_cleaner.submit(body, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        result = storage_cleaner.submit(body, request.headers.get(NATIVE_GRANT_HEADER, ''))
         return JSONResponse(StorageStatus.model_validate(result).model_dump(), status_code=201,
                             headers={'Location': f"/api/storage-scans/{result['id']}"})
     except (OSError, ValueError, RuntimeError) as error:
@@ -3171,7 +3171,7 @@ def get_storage_scan_summary(scan_id: str):
 def reveal_storage_candidate(scan_id: str, body: RevealRequest, request: Request):
     """Native shell only: the location of an item or Space map folder this scan found, for Show in Finder."""
     try:
-        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get('X-OfficeKit-Native-Grant', ''),
+        return storage_cleaner.reveal(scan_id, body.candidateId, request.headers.get(NATIVE_GRANT_HEADER, ''),
                                       body.nodePath)
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
@@ -3214,7 +3214,7 @@ def create_storage_cleanup_plan(body: PlanRequest):
 @app.post('/api/storage-cleanup-plans/{plan_id}/execution', response_model=StorageExecution)
 def execute_storage_cleanup(plan_id: str, body: EmptyRequest, request: Request):
     try:
-        return storage_cleaner.execute(plan_id, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return storage_cleaner.execute(plan_id, request.headers.get(NATIVE_GRANT_HEADER, ''))
     except (OSError, ValueError, RuntimeError) as error:
         raise direct_file_error(error) from None
 
@@ -3236,13 +3236,20 @@ def stop_storage_cleanup(plan_id: str):
 
 
 def _system_tool_error(error, busy='Another check is already running. Wait for it to finish.'):
-    """Fixed, path-free messages for the Applications and Startup items routes."""
+    """Fixed, path-free messages for the Applications and Startup items routes, with the storage routes' codes:
+    a check still running is 409, an item no longer in the check is 404, and a file-system fault is 500."""
     if isinstance(error, PermissionError):
         return HTTPException(status_code=403, detail='The change was cancelled or not allowed.')
     if isinstance(error, FileNotFoundError):
         return HTTPException(status_code=404, detail='This check or plan is no longer available. Check again.')
+    if isinstance(error, ItemUnavailableError):
+        return HTTPException(status_code=404, detail='This item is no longer in the check. Check again.')
+    if isinstance(error, CheckRunningError):
+        return HTTPException(status_code=409, detail='Wait for the check to finish, then try again.')
     if isinstance(error, RuntimeError):
         return HTTPException(status_code=409, detail=busy)
+    if isinstance(error, OSError):
+        return HTTPException(status_code=500, detail='This could not be completed. Check again.')
     return HTTPException(status_code=422, detail='This item cannot be changed here. Check again.')
 
 
@@ -3250,7 +3257,7 @@ def _system_tool_error(error, busy='Another check is already running. Wait for i
 def create_application_scan(body: ApplicationScanRequest, request: Request):
     """Native shell only: list installed apps, their sizes and leftovers, in the background."""
     try:
-        result = applications_engine.submit(body, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        result = applications_engine.submit(body, request.headers.get(NATIVE_GRANT_HEADER, ''))
         return JSONResponse(ApplicationScanStatus.model_validate(result).model_dump(), status_code=201,
                             headers={'Location': f"/api/application-scans/{result['id']}"})
     except (OSError, ValueError, RuntimeError) as error:
@@ -3269,7 +3276,7 @@ def get_application_scan(scan_id: str):
 def reveal_application_item(scan_id: str, body: ApplicationRevealRequest, request: Request):
     """Native shell only: the location of an app or leftover this check found, for Show in Finder."""
     try:
-        return applications_engine.reveal(scan_id, body.itemId, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return applications_engine.reveal(scan_id, body.itemId, request.headers.get(NATIVE_GRANT_HEADER, ''))
     except (OSError, ValueError, RuntimeError) as error:
         raise _system_tool_error(error) from None
 
@@ -3278,7 +3285,7 @@ def reveal_application_item(scan_id: str, body: ApplicationRevealRequest, reques
 def find_application_uninstaller(scan_id: str, body: ApplicationUninstallerRequest, request: Request):
     """Native shell only: the app's own uninstaller this check found, for the shell to open."""
     try:
-        return applications_engine.uninstaller(scan_id, body.appId, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return applications_engine.uninstaller(scan_id, body.appId, request.headers.get(NATIVE_GRANT_HEADER, ''))
     except (OSError, ValueError, RuntimeError) as error:
         raise _system_tool_error(error) from None
 
@@ -3297,7 +3304,7 @@ def create_application_removal_plan(body: ApplicationRemovalPlanRequest):
 def execute_application_removal(plan_id: str, body: EmptyRequest, request: Request):
     """Native shell only: move the reviewed apps and leftovers to the Trash."""
     try:
-        return applications_engine.execute(plan_id, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return applications_engine.execute(plan_id, request.headers.get(NATIVE_GRANT_HEADER, ''))
     except (OSError, ValueError, RuntimeError) as error:
         raise _system_tool_error(error) from None
 
@@ -3312,7 +3319,7 @@ def list_startup_items():
 def change_startup_item(body: StartupItemChangeRequest, request: Request):
     """Native shell only: turn one startup item on or off."""
     try:
-        return startup_items.set(body.itemId, body.enabled, request.headers.get('X-OfficeKit-Native-Grant', ''))
+        return startup_items.set(body.itemId, body.enabled, request.headers.get(NATIVE_GRANT_HEADER, ''))
     except (OSError, ValueError, RuntimeError) as error:
         raise _system_tool_error(error, busy='macOS did not allow this change.') from None
 

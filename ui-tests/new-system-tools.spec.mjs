@@ -115,7 +115,7 @@ test('Applications checks on open and lists apps with size, last use and leftove
   await expect(page.locator(`#apps-select-${hex('d')}`)).toBeDisabled();
   await expect(page.locator(`#apps-row-${hex('d')}`)).toContainText('Use its uninstaller');
   await expect(page.locator(`#apps-uninstaller-${hex('d')}`)).toHaveText('Open uninstaller');
-  await expect(page.locator('#apps-row-orphans')).toContainText('sketch3, docker · app no longer installed');
+  await expect(page.locator('#apps-row-orphans')).toContainText('Sketch, Docker · app no longer installed');
   await expect(page.locator('#apps-primary')).toBeDisabled();
   expect(await countedButtons(page)).toEqual(['Move to Trash']);
   await page.locator('#apps-sort-name').click();
@@ -164,7 +164,9 @@ test('Startup items loads on open by scope and a switch applies at once; no coun
   await expect(page.locator(`#startup-row-${hex('c', 32)}`)).toContainText('Its program is missing');
   await expect(page.locator('#startup-system-status')).toHaveText('Switch changes apply at once.');
   expect(await countedButtons(page)).toEqual([]);
-  await expect(page.locator('#startup-system button')).toHaveCount(0);
+  // The only button is the in-text "Open Login Items in System Settings" link (UX-3), which the limit does not count.
+  await expect(page.locator('#startup-system button')).toHaveCount(1);
+  await expect(page.locator('#startup-system button')).toHaveId('startup-open-login-items');
   // The row is redrawn on change, so click (uncheck() would re-check the replaced element).
   await page.locator(`#startup-switch-${hex('a', 32)}`).click();
   await expect.poll(() => page.evaluate(() => window.systemCalls.find(call => call.command === 'startup_item_set')?.args)).toEqual({ itemId: hex('a', 32), enabled: false });

@@ -505,6 +505,38 @@ def test_execute_moves_the_bundle_and_its_leftovers_and_records_them(tree, no_op
                                                                       'com.example.notes.plist']
 
 
+def test_two_copies_of_one_app_share_no_leftovers_and_removing_one_keeps_the_other(tree, no_open_files):
+    # The settings belong to whichever copy is still installed: neither copy may take them to the Trash.
+    bundle, support, preferences = notes_tree(tree)
+    (tree.apps / 'Old').mkdir()
+    copy = make_app(tree.apps / 'Old', 'Notes', 'com.example.notes')
+    engine = engine_for(tree)
+    scan_id, report = scan(engine)
+    copies = [app for app in report['apps'] if app['bundleId'] == 'com.example.notes']
+    assert len(copies) == 2 and all(app['leftovers'] == [] for app in copies)
+    target = next(app for app in copies if app['path'] == str(copy))
+    plan = engine.plan(ApplicationRemovalPlanRequest(scanId=scan_id, appIds=[target['id']]))
+    result = engine.execute(plan['id'], TOKEN)
+    assert [item['path'] for item in result['items']] == [str(copy)]
+    assert not copy.exists() and bundle.exists() and support.exists() and preferences.exists()
+
+
+def test_an_app_owned_by_another_user_needs_an_administrator(tree, monkeypatch):
+    make_app(tree.apps, 'Shared', 'com.example.shared')
+    real = module._lstat
+
+    def other_owner(path):
+        value = real(path)
+        if value is None or not str(path).endswith('Shared.app'):
+            return value
+        return SimpleNamespace(st_mode=value.st_mode, st_dev=value.st_dev, st_ino=value.st_ino, st_size=value.st_size,
+                               st_mtime=value.st_mtime, st_uid=os.getuid() + 1)
+    monkeypatch.setattr(module, '_lstat', other_owner)
+    ignored, report = scan(engine_for(tree))
+    shared = by_name(report, 'Shared')
+    assert not shared['removable'] and shared['reason'] == 'Needs an administrator; drag it to the Trash in Finder'
+
+
 def test_execute_moves_orphan_items(tree, no_open_files):
     orphan = tree.library / 'Caches' / 'com.gone.app'
     orphan.mkdir()

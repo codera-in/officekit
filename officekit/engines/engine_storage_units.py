@@ -12,6 +12,12 @@ import stat
 from officekit.engines.engine_file_selections import checked_path, open_parent
 
 FRESH_SECONDS = 24 * 3600
+
+
+def changed_at(value):
+    """When a file last changed: the newer of its modified and status-change times. Package tools keep an archive's
+    old modified time when they extract or download a file, so only the status-change time shows it is new."""
+    return max(value.st_mtime, value.st_ctime)
 UNIT_ENTRY_LIMIT = 500_000
 PURGE_DEPTH_LIMIT = 256
 
@@ -39,9 +45,25 @@ PACKAGE_CACHE_PATHS = (('.npm/_cacache', 'npm'), ('.cache/pip', 'pip'), ('.cache
                        ('.yarn/cache', 'Yarn'), ('.local/share/pnpm/store', 'pnpm'), ('Library/pnpm/store', 'pnpm'),
                        ('.gradle/caches', 'Gradle'), ('.m2/repository', 'Maven'), ('.cargo/registry/cache', 'Cargo'),
                        ('.cargo/registry/src', 'Cargo'), ('.cargo/git/db', 'Cargo'))
-# ~/Library/Caches folders that belong to AI assistants. They stay file-by-file Trash candidates (history, not cache).
-ASSISTANT_CACHE_FOLDERS = frozenset({'com.openai.codex', 'claude-cli-nodejs', 'com.anthropic.claudefordesktop',
-                                     'com.anthropic.claudefordesktop.ShipIt', 'Codex'})
+# AI assistant caches and history, deleted as folders like other caches (owner decision, 2026-12-15). Only the
+# folders named here: credentials, settings, skills and worktrees beside them are never offered.
+ASSISTANT_CACHE_FOLDERS = {'com.openai.codex': 'Codex', 'Codex': 'Codex', 'claude-cli-nodejs': 'Claude',
+                           'com.anthropic.claudefordesktop': 'Claude', 'com.anthropic.claudefordesktop.ShipIt': 'Claude'}
+ASSISTANT_HOME_PATHS = (('.claude/cache', 'Claude'), ('.claude/file-history', 'Claude'), ('.claude/paste-cache', 'Claude'),
+                        ('.claude/projects', 'Claude'), ('.claude/jobs', 'Claude'), ('.codex/cache', 'Codex'),
+                        ('.codex/.tmp', 'Codex'), ('.codex/sessions', 'Codex'))
+# AI assistant folders reviewed as cache or history. Credentials, settings, skills, knowledge and git
+# worktrees sit next to these folders and are deliberately not listed: only what is named here is offered.
+_VSCODE_CACHE_FOLDERS = ('Cache', 'CachedData', 'Code Cache', 'GPUCache', 'logs')
+ASSISTANT_FOLDERS = {
+    'Antigravity': ['.gemini/antigravity/' + name for name in ('brain', 'conversations', 'cache', 'crashes', 'log', 'scratch')]
+                   + ['Library/Application Support/Antigravity/' + name for name in _VSCODE_CACHE_FOLDERS],
+    'Gemini': ['.gemini/tmp', '.gemini/logs'],
+    'Cursor': ['.cursor/projects', '.cursor/cache']
+              + ['Library/Application Support/Cursor/' + name for name in _VSCODE_CACHE_FOLDERS],
+    'Windsurf': ['.windsurf/cache']
+                + ['Library/Application Support/Windsurf/' + name for name in _VSCODE_CACHE_FOLDERS],
+}
 DEVICE_SUPPORT_PLATFORMS = ('iOS', 'watchOS', 'tvOS', 'visionOS')
 
 
@@ -97,9 +119,11 @@ def unit_specs(home, platform):
                         specs.append((path, 'browser', label))
         for path in _subfolders(os.path.join(library, 'Caches')):
             name = os.path.basename(path)
-            if name in SYNC_STATE_CACHES or name in ASSISTANT_CACHE_FOLDERS:
+            if name in SYNC_STATE_CACHES:
                 continue
-            if name in BROWSER_CACHE_FOLDERS:
+            if name in ASSISTANT_CACHE_FOLDERS:
+                specs.append((path, 'assistant', ASSISTANT_CACHE_FOLDERS[name]))
+            elif name in BROWSER_CACHE_FOLDERS:
                 specs.append((path, 'browser', BROWSER_CACHE_FOLDERS[name]))
             elif name in PACKAGE_CACHE_FOLDERS:
                 specs.append((path, 'package-caches', PACKAGE_CACHE_FOLDERS[name]))
@@ -108,6 +132,13 @@ def unit_specs(home, platform):
         logs = os.path.join(library, 'Logs')
         if _real_folder(logs):
             specs.append((logs, 'logs', 'Logs'))
+        for label, folders in ASSISTANT_FOLDERS.items():
+            specs.extend((os.path.join(home, folder), 'assistant', label) for folder in folders
+                         if _real_folder(os.path.join(home, folder)))
+    for relative, label in ASSISTANT_HOME_PATHS:
+        path = os.path.join(home, relative)
+        if _real_folder(path):
+            specs.append((path, 'assistant', label))
     for relative, label in PACKAGE_CACHE_PATHS:
         path = os.path.join(home, relative)
         if _real_folder(path):
@@ -178,8 +209,8 @@ def measure_unit(path, now, fresh_seconds=FRESH_SECONDS, limit=UNIT_ENTRY_LIMIT,
                     allocated = getattr(value, 'st_blocks', (value.st_size + 511) // 512) * 512
                     result['totalBytes'] += allocated
                     result['logicalBytes'] += value.st_size
-                    result['newestAt'] = max(result['newestAt'] or 0, value.st_mtime)
-                    if value.st_mtime >= cutoff:
+                    result['newestAt'] = max(result['newestAt'] or 0, changed_at(value))
+                    if changed_at(value) >= cutoff:
                         result['freshCount'] += 1
                     elif value.st_nlink == 1:
                         result['sizeBytes'] += allocated
@@ -266,7 +297,7 @@ def _purge_folder(descriptor, display, device, cutoff, open_files, uid, tally, d
         if value.st_uid != uid:
             tally['failed'] += 1
             continue
-        if value.st_mtime >= cutoff:
+        if changed_at(value) >= cutoff:
             tally['keptFresh'] += 1
             continue
         if open_files.holds(child):

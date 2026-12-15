@@ -13,6 +13,8 @@ from officekit.engines.engine_storage_cleaner import (
 )
 
 OLD = 1_600_000_000
+# Cache freshness counts the status-change time, which writing a file sets to now: run three days ahead.
+LATER = time.time() + 3 * 86400
 FOREVER = 3650
 MB = 1024 * 1024
 
@@ -38,6 +40,7 @@ def home(tmp_path):
 
 
 def service_for(home, **options):
+    options.setdefault('clock', lambda: LATER)
     service = StorageCleaner(native_token='secret', roots=[str(home)], home=str(home), platform='darwin', **options)
     service._tools = lambda: []
     return service
@@ -50,7 +53,6 @@ def test_candidates_are_grouped_into_safe_groups_and_your_files():
         ('/Users/demo/Library/Caches/com.google.Chrome/data', 'Cache file', 'caches'): ('app-caches', 'com.google.Chrome'),
         ('/Users/demo/Library/Caches/Homebrew/downloads/x.tar', 'Cache file', 'caches'): ('package-caches', 'Homebrew'),
         ('/Users/demo/.npm/_cacache/content/x', 'Cache file', 'caches'): ('package-caches', 'npm'),
-        ('/Users/demo/.cursor/cache/x', 'Cursor cache/history file', 'caches'): ('assistant', 'Cursor'),
         ('/Users/demo/code/site/node_modules/react/index.js', 'Generated project file', 'developer'): ('build', 'site'),
         ('/Users/demo/Downloads/setup.dmg', 'Old download', 'downloads'): ('downloads', 'setup.dmg'),
     }

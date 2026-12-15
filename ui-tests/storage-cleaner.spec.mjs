@@ -20,7 +20,7 @@ const candidates = [
   cache('p1', 'package-caches', 'Homebrew', 2.6 * GB), cache('p2', 'package-caches', 'pip', 1.5 * GB),
   { ...safe('p3', 'package-caches', 'docker', 0), name: 'docker tool-managed cache', method: 'tool', path: '/Users/demo/Library/Containers/com.docker.docker', reason: 'Size not measured.', impact: 'Docker prunes its build cache; this cannot be put back.' },
   cache('l1', 'logs', 'Logs', 1.7 * GB, { category: 'system' }),
-  safe('c1', 'assistant', 'Cursor', 2.1 * GB), safe('c2', 'assistant', 'Gemini', 1.4 * GB),
+  cache('c1', 'assistant', 'Cursor', 2.1 * GB), cache('c2', 'assistant', 'Gemini', 1.4 * GB),
   personal('o1', 'downloads', '/Users/demo/Downloads/Xcode_15.xip', 7.4 * GB), personal('o2', 'downloads', '/Users/demo/Downloads/holiday-raw.zip', 4.0 * GB),
   personal('d1', 'duplicates', '/Users/demo/Movies/Trip.mov', 2.1 * GB, { setId: 'aa11', keep: true, createdAt: now - 400 * day, unit: 'Trip.mov' }),
   personal('d2', 'duplicates', '/Users/demo/Desktop/Trip.mov', 2.1 * GB, { setId: 'aa11', createdAt: now - 300 * day, unit: 'Trip.mov' }),
@@ -44,7 +44,7 @@ const groups = ids => ids.map(id => ({ id, count: candidates.filter(item => item
 const ready = { id: 'scan-1', state: 'ready', progress: 100, entriesScanned: 812345, candidateCount: candidates.length, candidateBytes: 0, report, error: null, startedAt: now - 7300, checkedAt: now - 7200, groups: groups(['xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'assistant', 'downloads', 'duplicates', 'similar']), safeReady: true, phase: 'done', safeCandidates: [] };
 const running = { ...ready, id: 'scan-2', state: 'running', progress: 0, entriesScanned: 120000, report: null, startedAt: now - 83, checkedAt: null, groups: groups(['xcode', 'app-caches']), safeReady: false, phase: 'caches' };
 // After the fast pass: the cache folders, offered only to a status request that asks for them.
-const early = { ...running, safeReady: true, phase: 'disk', groups: groups(['xcode', 'browser', 'app-caches', 'package-caches', 'logs']) };
+const early = { ...running, safeReady: true, phase: 'disk', groups: groups(['xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'assistant']) };
 const earlyFolders = candidates.filter(item => item.method === 'delete');
 const colours = ['#7cc0ef', '#f472b6', '#a78bfa'];
 const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${colours[index % 3]}"/><circle cx="${60 + index * 12}" cy="60" r="30" fill="#fff8"/></svg>`;
@@ -145,12 +145,12 @@ test('opens on the last result with the disk bar, the headline and safe groups p
   await expect(page.locator('#storage-groups-yours')).toContainText('(folders count as one)');
   await expect(page.locator('#storage-groups-yours')).toContainText('Duplicate files');
   await expect(page.locator('#storage-groups-yours')).toContainText('one copy of each is always kept');
-  await expect(page.locator('#storage-primary')).toHaveText('Clean up 37.9 GB');
-  await expect(page.locator('#storage-status')).toHaveText('34.4 GB freed now · 3.5 GB to the Trash');
+  await expect(page.locator('#storage-primary')).toHaveText('Free 37.9 GB');
+  await expect(page.locator('#storage-groups-safe')).toContainText('Cursor, Gemini · past sessions can’t be resumed');
   // The Clean up | Space map toggle is a segmented control, not a counted button.
   await expect(page.locator('#storage-mode-clean')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#storage-mode-map')).toHaveAttribute('aria-pressed', 'false');
-  expect(await countedButtons(page)).toEqual(['Clean up 37.9 GB']);
+  expect(await countedButtons(page)).toEqual(['Free 37.9 GB']);
   await expect(page.locator('#storage-choose-folder')).toHaveText('Choose a folder…');
   await expect(page.locator('#storage-choose-folder')).not.toHaveClass(/\bbtn\b(?!-)/);
   const calls = await page.evaluate(() => window.storageCalls.map(call => call.command));
@@ -227,22 +227,25 @@ test('duplicates keep one copy of every set and similar photos are never pre-sel
 test('a mixed cleanup asks once, frees the caches, and Empty Trash asks first', async ({ page }) => {
   const state = await setup(page);
   await openStorage(page);
+  await page.locator('#storage-select-downloads').check();
+  await expect(page.locator('#storage-primary')).toHaveText('Clean up 49.3 GB');
+  await expect(page.locator('#storage-status')).toHaveText('37.9 GB freed now · 11.4 GB to the Trash');
   await page.locator('#storage-primary').click();
-  const confirm = page.getByRole('dialog', { name: 'Delete 34.4 GB of caches?' });
-  await expect(confirm).toContainText('Xcode data, browser caches, app caches, package caches and logs are deleted now');
-  await expect(confirm).toContainText('3.5 GB of your files move to the Trash, where you can put them back.');
+  const confirm = page.getByRole('dialog', { name: 'Delete 37.9 GB of caches?' });
+  await expect(confirm).toContainText('Xcode data, browser caches, app caches, package caches, logs and AI assistant caches are deleted now');
+  await expect(confirm).toContainText('11.4 GB of your files move to the Trash, where you can put them back.');
   await expect(confirm).toContainText('Deleted caches can’t be put back.');
   await expect(confirm.locator('button.btn')).toHaveText(['Cancel', 'Delete and clean up']);
   expect(await countedButtons(page)).toHaveLength(3);
   await shot(page, 'storage-confirm');
   await confirm.getByRole('button', { name: 'Delete and clean up' }).click();
-  await expect(page.locator('#storage-done')).toContainText('34.4 GB freed');
+  await expect(page.locator('#storage-done')).toContainText('37.9 GB freed');
   expect(state.planBodies).toHaveLength(1);
-  expect(state.planBodies[0].candidateIds.sort()).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'c1', 'c2', 'l1', 'p1', 'p2', 'x1', 'x2']);
-  await expect(page.locator('#storage-done')).toContainText('Free space 43 GB → 77.4 GB. 3.5 GB of your files are in the Trash.');
+  expect(state.planBodies[0].candidateIds.sort()).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'c1', 'c2', 'l1', 'o1', 'o2', 'p1', 'p2', 'x1', 'x2']);
+  await expect(page.locator('#storage-done')).toContainText('Free space 43 GB → 80.9 GB. 11.4 GB of your files are in the Trash.');
   await expect(page.locator('#storage-body')).toContainText('Deleted · 4 files in use were kept');
   await expect(page.locator('#storage-body')).toContainText('Moved to the Trash');
-  await expect(page.locator('#storage-status')).toHaveText('✓ 34.4 GB freed · 3.5 GB in Trash');
+  await expect(page.locator('#storage-status')).toHaveText('✓ 37.9 GB freed · 11.4 GB in Trash');
   await expect(page.locator('#storage-restore')).toHaveText('Put items back (Restore from Trash)');
   await expect(page.locator('#storage-primary')).toHaveText('Empty Trash…');
   expect(await countedButtons(page)).toEqual(['Empty Trash…']);
@@ -261,13 +264,12 @@ test('a mixed cleanup asks once, frees the caches, and Empty Trash asks first', 
 test('caches only: Free N, a Delete confirmation, and no Empty Trash after', async ({ page }) => {
   await setup(page);
   await openStorage(page);
-  await page.locator('#storage-select-assistant').uncheck();
-  await expect(page.locator('#storage-primary')).toHaveText('Free 34.4 GB');
+  await expect(page.locator('#storage-primary')).toHaveText('Free 37.9 GB');
   await page.locator('#storage-primary').click();
-  const confirm = page.getByRole('dialog', { name: 'Delete 34.4 GB of caches?' });
+  const confirm = page.getByRole('dialog', { name: 'Delete 37.9 GB of caches?' });
   await expect(confirm).not.toContainText('move to the Trash');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.locator('#storage-done')).toContainText('34.4 GB freed');
+  await expect(page.locator('#storage-done')).toContainText('37.9 GB freed');
   await expect(page.locator('#storage-primary')).toBeHidden();
   await expect(page.locator('#storage-restore')).toHaveCount(0);
   expect(await countedButtons(page)).toEqual([]);
@@ -315,24 +317,25 @@ test('after the fast pass the caches can be freed while the rest of the disk is 
   const state = await setup(page, { latest: 'none', fastPass: true });
   await openStorage(page);
   await expect(page.locator('#storage-meta')).toContainText('Checking the rest of the disk… ·');
-  await expect(page.locator('#storage-early')).toContainText('34.4 GB');
+  await expect(page.locator('#storage-early')).toContainText('37.9 GB');
   await expect(page.locator('#storage-early')).toContainText('of caches can be freed right now. Still checking your files, duplicates and the space map');
   await expect(page.locator('#storage-body')).toContainText('Appear when the check finishes');
   await expect(page.locator('#storage-groups-yours')).toHaveCount(0);
-  await expect(page.locator('#storage-primary')).toHaveText('Free 34.4 GB');
+  await expect(page.locator('#storage-primary')).toHaveText('Free 37.9 GB');
   await expect(page.locator('#storage-primary')).toBeEnabled();
-  expect(await countedButtons(page)).toEqual(['Free 34.4 GB']);
+  expect(await countedButtons(page)).toEqual(['Free 37.9 GB']);
   await shot(page, 'storage-fast-pass');
   await page.locator('#storage-primary').click();
-  await page.getByRole('dialog', { name: 'Delete 34.4 GB of caches?' }).getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.locator('#storage-body')).toContainText('✓ 34.4 GB freed so far.');
+  await page.getByRole('dialog', { name: 'Delete 37.9 GB of caches?' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('#storage-body')).toContainText('✓ 37.9 GB freed so far.');
   expect(state.planBodies[0].scanId).toBe('scan-2');
   await expect(page.locator('#storage-check-now')).toHaveText('Stop');
   // The finished result leaves out the folders already freed.
   await page.evaluate(() => window.__storageFinish());
   await expect(page.locator('#storage-headline')).toContainText('can be freed', { timeout: 10000 });
   await expect(page.locator('#storage-groups-safe')).not.toContainText('Figma');
-  await expect(page.locator('#storage-groups-safe')).toContainText('AI assistant caches');
+  await expect(page.locator('#storage-groups-safe')).not.toContainText('AI assistant caches');
+  await expect(page.locator('#storage-groups-safe')).toContainText('Package caches');
 });
 
 test('the Space map opens folders, goes back by the path or Backspace, and reveals a folder', async ({ page }) => {
@@ -353,7 +356,7 @@ test('the Space map opens folders, goes back by the path or Backspace, and revea
   await expect(map.locator('.ok-storage-block', { hasText: 'Movies' })).not.toHaveClass(/is-clean/);
   await map.locator('.ok-storage-block', { hasText: 'Library' }).focus();
   await expect(page.locator('#storage-map-detail')).toContainText('98 GB · 29 GB can be freed');
-  expect(await countedButtons(page)).toEqual(['Clean up 37.9 GB']);
+  expect(await countedButtons(page)).toEqual(['Free 37.9 GB']);
   await shot(page, 'storage-space-map');
   await page.locator('#storage-map-open').click();
   await expect(crumbs).toContainText('› Library · 98 GB');
