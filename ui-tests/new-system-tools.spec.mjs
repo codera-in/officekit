@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
-// Applications, Startup items and Security check (approved mock design/mocks/storage-cleaner-parity.html, frames 5–7).
+// Applications, Startup items and Security check (approved mock storage-cleaner-parity, frames 5–7; decisions in DESIGN_SYSTEM.md).
 // Native commands and the three tools' routes are stubbed; everything else is the real API. Each screen's counted
 // buttons match the mock: Applications 1, Startup items 0, Security check 0.
 const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;

@@ -1,5 +1,5 @@
 /* Shared shell for three direct pages in the Files workspace: Applications, Startup items and Security check
-   (approved mock design/mocks/storage-cleaner-parity.html, frames 5–7). Each page is a meta line, a body of rows and
+   (approved mock storage-cleaner-parity, frames 5–7; decisions in DESIGN_SYSTEM.md). Each page is a meta line, a body of rows and
    one bottom bar. Nodes are built with textContent only, never from markup strings. Responses are validated
    against their exact keys before anything is drawn (the storage module's rule). */
 function officekitSysNode(tag, text='', className='') {

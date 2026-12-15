@@ -1,4 +1,4 @@
-// Applications, Startup items and Security check (approved mock design/mocks/storage-cleaner-parity.html, frames 5–7):
+// Applications, Startup items and Security check (approved mock storage-cleaner-parity, frames 5–7; decisions in DESIGN_SYSTEM.md):
 // response validation, the selection and plan rules, the startup switch, the security summary, routing and each
 // screen's counted buttons (mock: 1, 0, 0).
 import assert from 'node:assert/strict';
