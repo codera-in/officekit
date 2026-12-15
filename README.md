@@ -1,5 +1,9 @@
 # OfficeKit (`officekit.app`) 🚀
 
+[![OfficeKit tests](https://github.com/codera-in/officekit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codera-in/officekit/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/codera-in/officekit)](https://github.com/codera-in/officekit/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/github/license/codera-in/officekit)](LICENSE)
+
 ## Product and design planning
 
 The next product direction is documented in the [complete product plan](docs/PRODUCT-PLAN.md), [design system](DESIGN_SYSTEM.md), [component structure](design/COMPONENT_STRUCTURE.md), and [testing guidelines](docs/TESTING.md). Start with the [design walkthrough](design/README.md) and [interactive flow mock](design/mocks/officekit-final-flow.html). These are review artifacts, not implemented features; the specific brand and screens await approval.
@@ -75,24 +79,27 @@ Full multi-core audit results are documented in [**`PERFORMANCE_REPORT.md`**](PE
 
 ## 🧪 Testing & Verification
 
-The codebase follows strict Test-Driven Development (TDD) with 100% test pass rate across unit and end-to-end integration tests:
+The codebase follows Test-Driven Development. Every change runs these suites:
+
+| Type | Where | Files | Tests | Last full run | Command |
+|---|---|---|---|---|---|
+| Node unit and contract tests | `tests/*.test.mjs` | 189 | ~1,876 | 4,374 passed, 5 skipped (with the Python suite) | `npm test` |
+| Python (pytest and unittest) | `tests/test_*.py`, `tests/*_unittest.py` | 204 | ~3,548 | included above | `npm test` |
+| Rust (native app and bridge) | `src-tauri/src` | in the crate | ~1,055 | 1,034 passed in CI | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Browser UI (Playwright) | `ui-tests/*.spec.mjs` | 96 | ~671 | run in CI, 5 shards, desktop and compact widths | `npm run test:ui` |
+| macOS native checks | `scripts/run-macos-*-tests.mjs` | 9 | not counted | run in CI | `npm test` |
+| Packaged-app smoke tests | `scripts/smoke-*.mjs` | 6 | not counted | run in the signed build | `npm run test:sidecar`, `npm run test:macos-dmg` |
+
+Counts are approximate: the file and test totals come from the source, and the run totals come from the last full run. The browser UI suite runs only in CI, so the same test can run once per width.
 
 ```bash
-source .venv/bin/activate
-PYTHONPATH=. pytest tests/ -v
+npm ci
+npm test                 # Node, Python and macOS native checks
+cargo test --manifest-path src-tauri/Cargo.toml
+npm run test:ui          # browser UI, needs the Playwright browsers
 ```
 
 Run the optional local performance suite with `python scripts/benchmark_suite.py`.
-
-**Results:**
-- `tests/test_module1_bank_statement.py`: 5 passed
-- `tests/test_module2_dictate.py`: 2 passed
-- `tests/test_module3_pdf_security.py`: 3 passed
-- `tests/test_module4_image_converter.py`: 2 passed
-- `tests/test_module5_data_converter.py`: 3 passed
-- `tests/test_module6_calculators.py`: 7 passed
-- `tests/test_e2e_api.py`: 7 passed
-- **Total: 29 / 29 PASSED (100%)**
 
 ---
 
