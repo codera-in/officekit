@@ -21,8 +21,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether a pull request changes anything besides docs. Docs-only pull requests skip the test jobs,
+  # and a skipped job counts as passing for required checks, so they can still merge. Pushes to main, the daily
+  # schedule and manual runs always run everything.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether code changed
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Docs-only: Markdown files, the docs/ and design/ folders, and the licence file.
+          changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -v -E '(^docs/|^design/|\.md$|^LICENSE$)' || true)
+          if [ -n "$changed" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "Code changed, running the test jobs:"
+            echo "$changed" | head -n 20
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Docs only, skipping the test jobs."
+          fi
+
   verify:
     name: Verify on GitHub-hosted macOS
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -84,6 +125,8 @@ jobs:
         run: swift test --package-path src-tauri/vendor/fluidaudio-rs
 
   ui-suite:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # The whole Playwright suite. Before this job only locked-app ran in CI, so the other specs went stale
     # unnoticed (257 of 1006 failing on main in November 2026). One run takes about 97 minutes, so it is
     # split into 5 shards that run in parallel (the free plan's macOS concurrency).
