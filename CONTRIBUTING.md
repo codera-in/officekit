@@ -15,6 +15,16 @@ OfficeKit is licensed under GPL-3.0-only. By submitting a pull request you agree
 under the same terms. We ask you to sign off each commit (`git commit -s`) to confirm you have the right to submit it,
 following the [Developer Certificate of Origin](https://developercertificate.org/).
 
+## Free license for merged contributions
+
+Anyone whose pull request is merged gets a free OfficeKit license for one Mac. The licence covers code, tests, docs,
+translations or a confirmed bug fix. Typo-only and formatting-only changes do not count. One licence per person.
+
+Maintainers decide whether a change counts when they merge it.
+
+To claim your licence, email support@officekit.app with the link to your merged pull request and the Mac you want it
+for.
+
 ## Making a change
 
 1. Fork, branch from `main`, and keep the change focused.
