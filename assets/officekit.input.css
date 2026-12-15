@@ -552,6 +552,11 @@
 .ok-storage-tag { font-size: 10px; font-weight: 700; letter-spacing: .02em; border-radius: 4px; padding: 1px 6px; text-transform: uppercase; }
 .ok-storage-tag.is-safe { background: color-mix(in srgb, var(--ok-storage-good) 14%, transparent); color: var(--ok-storage-good); }
 .ok-storage-tag.is-review { background: color-mix(in srgb, var(--ok-warning) 14%, transparent); color: var(--ok-warning); }
+.ok-storage-tag.is-dev { background: color-mix(in srgb, var(--ok-storage-developer, #a78bfa) 18%, transparent); color: var(--ok-storage-developer, #a78bfa); }
+.ok-storage-tag.is-info { background: color-mix(in srgb, var(--ok-storage-system, #94a3b8) 18%, transparent); color: var(--ok-muted); }
+/* A ticked group's cost, under its row (Claude session history, an iOS runtime). */
+.ok-storage-warn { margin: 0; padding: 8px 12px 9px 44px; border-top: 1px solid var(--ok-line); background: color-mix(in srgb, var(--ok-warning) 10%, var(--ok-surface)); color: var(--ok-warning); font-size: 12px; }
+.ok-storage-spacer { width: 16px; flex: none; }
 .ok-storage-rows { border: 1px solid var(--ok-line); border-radius: 10px; overflow: hidden; }
 .ok-storage-rows.is-dim { opacity: .6; }
 .ok-storage-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--ok-line); font-size: 12.5px; background: var(--ok-surface-raised); }

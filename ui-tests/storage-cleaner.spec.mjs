@@ -39,7 +39,28 @@ const tree = [folder('/', '/', 451, 38, 'system', [
     folder('Movies', '/Users/demo/Movies', 71, 0, 'media'), folder('Downloads', '/Users/demo/Downloads', 22, 6.7, 'documents'),
     { name: '12 more', path: null, sizeBytes: 3 * GB, cleanableBytes: 0, category: 'other', children: [] }])]),
   folder('Applications', '/Applications', 108, 0, 'applications'), folder('System', '/System', 40, 0, 'system')])];
-const report = { scope: 'system', volumes: [volume], categories: used, logicalBytes: 451 * GB, candidates, coverage: [{ path: '/', state: 'complete', reason: '', inaccessibleCount: null }], complete: true, entriesScanned: 812345, tools: [], mutationSupported: true, limitations: [], largestFiles: [], largestFolders: [], tree };
+const report = { scope: 'system', volumes: [volume], categories: used, logicalBytes: 451 * GB, candidates, coverage: [{ path: '/', state: 'complete', reason: '', inaccessibleCount: null }], complete: true, entriesScanned: 812345, tools: [], mutationSupported: true, limitations: [], largestFiles: [], largestFolders: [], tree, systemData: [] };
+// storage-system-data (approved mock design/mocks/storage-system-data.html): developer devices, Claude session history,
+// an old installer and the read-only System Data list. Served only by setup(page, { devices: true }).
+const device = (id, group, unit, sizeBytes, extra = {}) => personal(id, group, `/Users/demo/.android/avd/${unit}`, sizeBytes, { category: 'developer', unit, modifiedAt: now - 90 * day, ...extra });
+const deviceCandidates = [
+  device('e1', 'android-emulators', 'mitm_probe', 6.1 * GB), device('e2', 'android-emulators', 'Medium_Phone', 5.4 * GB, { modifiedAt: now - 3600 }),
+  device('i1', 'android-images', 'android-30 · google_apis · arm64-v8a', 3.1 * GB, { reason: 'Used by no emulator' }),
+  device('r1', 'ios-runtimes', 'iOS 18.5 (22F77)', 8.2 * GB, { method: 'tool', path: '/Library/Developer/CoreSimulator/Images/iOS_22F77.dmg', reason: 'iOS simulator runtime', impact: 'Removed by Xcode for good.' }),
+  device('h1', 'claude-history', 'Work/officekit', 4.1 * GB, { path: '/Users/demo/.claude/projects/-Users-demo-Work-officekit' }),
+  device('h2', 'claude-history', 'Work/site', 2.3 * GB, { path: '/Users/demo/.claude/projects/-Users-demo-Work-site' }),
+];
+for (const item of deviceCandidates) item.sizeBytes = Math.round(item.sizeBytes);
+const allCandidates = [...candidates, ...deviceCandidates];
+const systemData = [
+  { id: 'swap', label: 'Swap', sizeBytes: Math.round(23.6 * GB), note: 'Memory macOS moved to disk · a restart frees it', partial: false },
+  { id: 'app-data', label: 'App data', sizeBytes: Math.round(26.1 * GB), note: 'Application Support · belongs to your apps', partial: false },
+  { id: 'macos', label: 'Managed by macOS', sizeBytes: Math.round(15.2 * GB), note: 'Downloaded assets · needs admin · could not be measured in full', partial: true },
+  { id: 'snapshots', label: 'Time Machine local snapshots', sizeBytes: null, note: '2 snapshots · macOS removes them when space is needed', partial: false },
+];
+// Built before `ready` below is defined, so it is spelled out here rather than spread from it.
+const readyDevices = { ...readyBase(), report: { ...report, candidates: allCandidates, systemData } };
+function readyBase() { return{ id: 'scan-1', state: 'ready', progress: 100, entriesScanned: 812345, candidateCount: allCandidates.length, candidateBytes: 0, report, error: null, startedAt: now - 7300, checkedAt: now - 7200, groups: [], safeReady: true, phase: 'done', safeCandidates: [] }; }
 const groups = ids => ids.map(id => ({ id, count: candidates.filter(item => item.group === id).length, sizeBytes: candidates.filter(item => item.group === id && !item.keep).reduce((sum, item) => sum + item.sizeBytes, 0) }));
 const ready = { id: 'scan-1', state: 'ready', progress: 100, entriesScanned: 812345, candidateCount: candidates.length, candidateBytes: 0, report, error: null, startedAt: now - 7300, checkedAt: now - 7200, groups: groups(['xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'assistant', 'downloads', 'duplicates', 'similar']), safeReady: true, phase: 'done', safeCandidates: [] };
 const running = { ...ready, id: 'scan-2', state: 'running', progress: 0, entriesScanned: 120000, report: null, startedAt: now - 83, checkedAt: null, groups: groups(['xcode', 'app-caches']), safeReady: false, phase: 'caches' };
@@ -49,13 +70,13 @@ const earlyFolders = candidates.filter(item => item.method === 'delete');
 const colours = ['#7cc0ef', '#f472b6', '#a78bfa'];
 const svg = index => `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="${colours[index % 3]}"/><circle cx="${60 + index * 12}" cy="60" r="30" fill="#fff8"/></svg>`;
 
-async function setup(page, { latest = 'ready', fastPass = false } = {}) {
+async function setup(page, { latest = 'ready', fastPass = false, devices = false } = {}) {
   const state = { latest, fastPass, polls: 0, plans: new Map(), planBodies: [], cleaned: new Set() };
   await page.context().route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.pathname === '/api/storage-scans/latest') {
       if (state.latest === 'none') return route.fulfill({ status: 404, json: { detail: 'No storage check yet.' } });
-      return route.fulfill({ json: ready });
+      return route.fulfill({ json: devices ? readyDevices : ready });
     }
     if (url.pathname === '/api/storage-scans/scan-2') {
       if (request.method() === 'DELETE') { state.cancelled = true; return route.fulfill({ status: 204, body: '' }); }
@@ -71,7 +92,7 @@ async function setup(page, { latest = 'ready', fastPass = false } = {}) {
       const body = request.postDataJSON();
       expect(Object.keys(body).sort()).toEqual(['candidateIds', 'scanId']);
       state.planBodies.push(body);
-      const items = candidates.filter(item => body.candidateIds.includes(item.id));
+      const items = allCandidates.filter(item => body.candidateIds.includes(item.id));
       const id = `plan-${state.planBodies.length}`; state.plans.set(id, items);
       return route.fulfill({ json: { id, expiresAt: Date.now() / 1000 + 300, items, estimatedBytes: items.reduce((sum, item) => sum + item.sizeBytes, 0), impact: 'Moves to Trash.' } });
     }
@@ -337,6 +358,35 @@ test('after the fast pass the caches can be freed while the rest of the disk is 
   await expect(page.locator('#storage-groups-safe')).not.toContainText('Figma');
   await expect(page.locator('#storage-groups-safe')).not.toContainText('AI assistant caches');
   await expect(page.locator('#storage-groups-safe')).toContainText('Package caches');
+});
+
+test('developer devices and Claude session history are listed unticked, warn when ticked, and System Data is read-only', async ({ page }) => {
+  await setup(page, { devices: true });
+  await openStorage(page);
+  await expect(page.locator('#storage-groups-devices')).toContainText('Android emulators');
+  await expect(page.locator('#storage-groups-devices')).toContainText('iOS simulator runtimes');
+  await expect(page.locator('#storage-groups-yours')).toContainText('Claude session history');
+  // Nothing new is ticked for you, and the headline counts none of it.
+  for (const id of ['android-emulators', 'android-images', 'ios-runtimes', 'claude-history']) await expect(page.locator(`#storage-select-${id}`)).not.toBeChecked();
+  await expect(page.locator('#storage-headline')).toContainText('37.9 GB');
+  // Ticking Claude history shows its warning at once; unticking removes it.
+  await expect(page.locator('#storage-warning-claude-history')).toHaveCount(0);
+  await page.locator('#storage-select-claude-history').check();
+  await expect(page.locator('#storage-warning-claude-history')).toContainText('Memory notes stay');
+  await page.locator('#storage-select-claude-history').uncheck();
+  await expect(page.locator('#storage-warning-claude-history')).toHaveCount(0);
+  await page.locator('#storage-select-ios-runtimes').check();
+  await expect(page.locator('#storage-warning-ios-runtimes')).toContainText('iOS 18.5 (22F77) is a multi-GB download to get back');
+  // System Data: collapsed, read-only, Show and Hide are row actions.
+  const system = page.locator('#storage-system-data');
+  await expect(system.locator('input')).toHaveCount(0);
+  await expect(page.locator('#storage-system-swap')).toHaveCount(0);
+  await page.locator('#storage-system-toggle').click();
+  await expect(page.locator('#storage-system-swap')).toContainText('23.6 GB');
+  await expect(page.locator('#storage-system-macos')).toContainText('≥ 15.2 GB');
+  await expect(page.locator('#storage-system-snapshots')).toContainText('Could not be measured');
+  expect(await countedButtons(page)).toHaveLength(1);
+  await shot(page, 'storage-system-data');
 });
 
 test('the Space map opens folders, goes back by the path or Backspace, and reveals a folder', async ({ page }) => {

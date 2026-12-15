@@ -9,16 +9,30 @@ const officekitStorage = { busy:false, scan:null, status:null, report:null, sele
   focusGroup:null, pollToken:0, activity:null, olderThanDays:90, folderName:'', moving:false,
   mode:'clean', mapPath:[], mapFocus:null, early:null, confirmed:null, cleanupRevision:0, freed:null };
 const officekitStorageCategories = Object.freeze({ applications:'Applications', documents:'Documents', media:'Photos & media', developer:'Developer data', caches:'Caches', system:'System', other:'Other', unclassified:'Unclassified', available:'Available' });
-const officekitStorageGroupIds = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build','downloads','duplicates','similar']);
+const officekitStorageGroupIds = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build','downloads','duplicates','similar',
+  'claude-history','android-emulators','android-images','ios-runtimes','ios-unavailable','leftovers']);
 const officekitStorageSafeGroups = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build']);
 /* Safe groups made of cache folders that are deleted for good. */
 const officekitStorageDeleteGroups = Object.freeze(['xcode','browser','app-caches','package-caches','logs','assistant','build']);
-const officekitStorageYourGroups = Object.freeze(['downloads','duplicates','similar']);
+/* Your files, Claude session history first (storage-system-data mock frame 2). Never pre-selected. */
+const officekitStorageYourGroups = Object.freeze(['claude-history','downloads','duplicates','similar']);
+/* The headline's "more in your files" figure counts what the engine summary counts (Claude history is left out). */
+const officekitStorageHeadlineYourGroups = Object.freeze(['downloads','duplicates','similar']);
+/* Developer devices: emulators, system images and simulators. Slow to get back, so never pre-selected or counted as safe. */
+const officekitStorageDeviceGroups = Object.freeze(['android-emulators','android-images','ios-runtimes','ios-unavailable']);
+/* Removed by Xcode's own tool (method tool), with a measured size. */
+const officekitStorageSimulatorGroups = Object.freeze(['ios-runtimes','ios-unavailable']);
+const officekitStorageLeftoverGroups = Object.freeze(['leftovers']);
 const officekitStorageGroupCopy = Object.freeze({
   xcode:{label:'Xcode',color:'developer'}, browser:{label:'Browser caches',color:'caches'}, 'app-caches':{label:'App caches',color:'caches'},
   'package-caches':{label:'Package caches',color:'developer'}, logs:{label:'Logs',color:'system'}, assistant:{label:'AI assistant caches',color:'developer'},
   build:{label:'Project build files',color:'developer'}, downloads:{label:'Old downloads',color:'documents'},
-  duplicates:{label:'Duplicate files',color:'documents'}, similar:{label:'Similar photos',color:'media'} });
+  duplicates:{label:'Duplicate files',color:'documents'}, similar:{label:'Similar photos',color:'media'},
+  'claude-history':{label:'Claude session history',color:'developer'}, 'android-emulators':{label:'Android emulators',color:'developer'},
+  'android-images':{label:'Android system images',color:'developer'}, 'ios-runtimes':{label:'iOS simulator runtimes',color:'developer'},
+  'ios-unavailable':{label:'Unavailable simulators',color:'developer'}, leftovers:{label:'Old macOS installers',color:'applications'} });
+/* The read-only System Data list (report.systemData). */
+const officekitStorageSystemIds = Object.freeze(['swap','app-data','system-temp','toolchains','macos','snapshots','updates']);
 /* Engine bounds (engine_storage_cleaner.py): report candidates, early cache candidates, and the Space map tree. */
 const officekitStorageMaxCandidates = 9000;
 const officekitStorageMaxUnitCandidates = 3000;
@@ -103,9 +117,15 @@ function officekitStorageValidateTool(tool) {
   if(!officekitStorageExact(tool,['id','available','cleanupSupported','reason','cachePath','impact','usage'])||!['docker','npm','yarn','pnpm','pip','uv'].includes(tool.id)||typeof tool.available!=='boolean'||typeof tool.cleanupSupported!=='boolean'||!officekitStorageText(tool.reason)||!(tool.cachePath===null||officekitStorageText(tool.cachePath))||!(tool.impact===null||officekitStorageText(tool.impact))||!Array.isArray(tool.usage)||tool.usage.length>16||tool.id!=='docker'&&tool.usage.length)officekitStorageInvalid();
   for(const item of tool.usage)if(!officekitStorageExact(item,['id','label','totalCount','activeCount','sizeBytes','reclaimableBytes'])||!['images','containers','volumes','build-cache','other'].includes(item.id)||!officekitStorageText(item.label,128)||!['totalCount','activeCount','sizeBytes','reclaimableBytes'].every(key=>item[key]===null||officekitStorageNumber(item[key])))officekitStorageInvalid();return tool;
 }
+/* What else is System Data: read-only rows; a size the check could not reach is null, never a guess. */
+function officekitStorageValidateSystemData(items) {
+  if(!Array.isArray(items)||items.length>8||new Set(items.map(item=>item?.id)).size!==items.length)officekitStorageInvalid();
+  for(const item of items)if(!officekitStorageExact(item,['id','label','sizeBytes','note','partial'])||!officekitStorageSystemIds.includes(item.id)||!officekitStorageText(item.label,128)||!(item.sizeBytes===null||officekitStorageNumber(item.sizeBytes))||!officekitStorageText(item.note,256)||typeof item.partial!=='boolean')officekitStorageInvalid();
+  return items;
+}
 function officekitStorageValidateReport(report) {
-  if(!officekitStorageExact(report,['scope','volumes','categories','logicalBytes','candidates','coverage','complete','entriesScanned','tools','mutationSupported','limitations','largestFiles','largestFolders','tree'])||!['system','home','folder'].includes(report.scope)||!officekitStorageNumber(report.logicalBytes)||!officekitStorageNumber(report.entriesScanned)||typeof report.complete!=='boolean'||typeof report.mutationSupported!=='boolean'||!Array.isArray(report.volumes)||report.volumes.length>256||!Array.isArray(report.candidates)||report.candidates.length>officekitStorageMaxCandidates||!Array.isArray(report.coverage)||report.coverage.length>256||!Array.isArray(report.tools)||report.tools.length>6||!Array.isArray(report.limitations)||report.limitations.some(item=>!officekitStorageText(item)))officekitStorageInvalid();
-  officekitStorageValidateLargest(report.largestFiles,true);officekitStorageValidateLargest(report.largestFolders,false);officekitStorageValidateTree(report.tree);
+  if(!officekitStorageExact(report,['scope','volumes','categories','logicalBytes','candidates','coverage','complete','entriesScanned','tools','mutationSupported','limitations','largestFiles','largestFolders','tree','systemData'])||!['system','home','folder'].includes(report.scope)||!officekitStorageNumber(report.logicalBytes)||!officekitStorageNumber(report.entriesScanned)||typeof report.complete!=='boolean'||typeof report.mutationSupported!=='boolean'||!Array.isArray(report.volumes)||report.volumes.length>256||!Array.isArray(report.candidates)||report.candidates.length>officekitStorageMaxCandidates||!Array.isArray(report.coverage)||report.coverage.length>256||!Array.isArray(report.tools)||report.tools.length>6||!Array.isArray(report.limitations)||report.limitations.some(item=>!officekitStorageText(item)))officekitStorageInvalid();
+  officekitStorageValidateLargest(report.largestFiles,true);officekitStorageValidateLargest(report.largestFolders,false);officekitStorageValidateTree(report.tree);officekitStorageValidateSystemData(report.systemData);
   officekitStorageValidateCategories(report.categories);
   if(report.categories.length>7||report.categories.reduce((sum,item)=>sum+item.sizeBytes,0)!==report.logicalBytes)officekitStorageInvalid();
   for(const volume of report.volumes){if(!officekitStorageExact(volume,['path','capacityBytes','usedBytes','availableBytes','logicalBytes','categories','logicalCategories','unclassifiedUsedBytes','categoryBasis'])||!officekitStorageText(volume.path)||!['capacityBytes','usedBytes','availableBytes','logicalBytes','unclassifiedUsedBytes'].every(key=>officekitStorageNumber(volume[key]))||volume.usedBytes+volume.availableBytes!==volume.capacityBytes||volume.unclassifiedUsedBytes>volume.usedBytes||volume.categoryBasis!=='allocated-estimate')officekitStorageInvalid();officekitStorageValidateCategories(volume.categories);officekitStorageValidateCategories(volume.logicalCategories);if(volume.categories.reduce((sum,item)=>sum+item.sizeBytes,0)!==volume.capacityBytes)officekitStorageInvalid();}
@@ -179,13 +199,17 @@ function officekitStorageNames(units,limit=3) {
 /* The groups shown in the results, in display order, with their freeable size (keepers never count). */
 function officekitStorageGroups(report) {
   const result=[];
-  for(const id of [...officekitStorageSafeGroups,...officekitStorageYourGroups]){
+  for(const id of [...officekitStorageSafeGroups,...officekitStorageDeviceGroups,...officekitStorageYourGroups,...officekitStorageLeftoverGroups]){
     const items=(report?.candidates||[]).filter(item=>item.group===id);if(!items.length)continue;
     const eligible=items.filter(item=>item.eligible),freeable=eligible.filter(item=>!(item.setId&&item.keep));
     const units=officekitStorageUnits(items);
-    result.push({id,section:officekitStorageSafeGroups.includes(id)?'safe':'yours',label:officekitStorageGroupCopy[id].label,color:officekitStorageGroupCopy[id].color,items,eligible,size:officekitStorageSum(freeable),units,sub:officekitStorageGroupSub(id,units,items)});
+    result.push({id,section:officekitStorageSection2(id),label:officekitStorageGroupCopy[id].label,color:officekitStorageGroupCopy[id].color,items,eligible,size:officekitStorageSum(freeable),units,sub:officekitStorageGroupSub(id,units,items)});
   }
   return result;
+}
+/* The results section a group is listed in: safe, devices, yours or leftovers. */
+function officekitStorageSection2(id) {
+  return officekitStorageSafeGroups.includes(id)?'safe':officekitStorageDeviceGroups.includes(id)?'devices':officekitStorageLeftoverGroups.includes(id)?'leftovers':'yours';
 }
 function officekitStorageGroupSub(id,units,items) {
   const now=Date.now()/1000;
@@ -200,12 +224,28 @@ function officekitStorageGroupSub(id,units,items) {
   if(id==='downloads')return `Not opened or changed in ${officekitStorage.olderThanDays}+ days · ${officekitStorageCount(items.length,'item')} (folders count as one)`;
   if(id==='duplicates')return `Exact copies · ${officekitStorageCount(units.length,'set')} · one copy of each is always kept`;
   if(id==='similar')return `Bursts and near-copies · ${officekitStorageCount(units.length,'set')} in Pictures, Desktop, Downloads`;
+  if(id==='claude-history')return `Transcripts in ${officekitStorageCount(units.length,'project')} · memory notes are kept`;
+  if(id==='android-emulators')return `${officekitStorageCount(units.length,'emulator')} · moved to the Trash`;
+  if(id==='android-images')return `${officekitStorageNames(units)} · moved to the Trash`;
+  if(id==='ios-runtimes')return `${officekitStorageNames(units)} · removed by Xcode, deleted for good`;
+  if(id==='ios-unavailable')return 'Simulators whose runtime is gone · removed by Xcode';
+  if(id==='leftovers')return 'Installers left in Applications · moved to the Trash';
   return officekitStorageNames(units);
 }
 function officekitStorageTotals(report,groups=officekitStorageGroups(report)) {
   return {safe:groups.filter(group=>group.section==='safe').reduce((sum,group)=>sum+officekitStorageSum(group.eligible.filter(item=>item.method!=='tool')),0),
-    yours:groups.filter(group=>group.section==='yours').reduce((sum,group)=>sum+group.size,0)};
+    yours:groups.filter(group=>officekitStorageHeadlineYourGroups.includes(group.id)).reduce((sum,group)=>sum+group.size,0)};
 }
+/* Ticked groups that need a warning under their row before anything is confirmed (mock frame 2). */
+function officekitStorageWarnings(items) {
+  const warnings=[];
+  if(items.some(item=>item.group==='claude-history'))warnings.push({group:'claude-history',text:'Past Claude sessions can’t be resumed or searched after this. Memory notes stay. The session running now is kept.'});
+  const runtimes=[...new Set(items.filter(item=>item.group==='ios-runtimes').map(item=>item.unit))];
+  if(runtimes.length)warnings.push({group:'ios-runtimes',text:`${officekitStorageList(runtimes)} ${runtimes.length===1?'is a multi-GB download':'are multi-GB downloads'} to get back (Xcode › Settings › Components).`});
+  return warnings;
+}
+/* Xcode's own removal: a simulator runtime or the unavailable simulators, measured, deleted for good. */
+function officekitStorageIsSimulator(item) { return item.method==='tool'&&officekitStorageSimulatorGroups.includes(item.group); }
 function officekitStorageSelectedItems() {
   return (officekitStorage.report?.candidates||[]).filter(item=>officekitStorage.selected.has(item.id));
 }
@@ -546,14 +586,13 @@ function officekitStorageResults() {
   else text.append(officekitStorageNode('span','.'));
   text.append(officekitStorageNode('small',deletes?'Safe caches are deleted, so the space comes back at once; apps rebuild them. Your files go to the Trash.':totals.safe?'Hatched in the bar above. Nothing is removed until you confirm.':'Nothing is removed until you confirm.'));
   big.append(officekitStorageNode('span',officekitStorageBytes(totals.safe),'ok-storage-big-n'),text);nodes.push(big);
-  const sections=[['safe','SAFE',deletes?'Deleted now · rebuilt automatically when needed':'Rebuilt automatically when needed'],['yours','YOUR FILES','Moved to the Trash · not selected']];
-  for(const [section,tag,hint]of sections){
-    const list=groups.filter(group=>group.section===section);if(!list.length)continue;
-    const heading=officekitStorageSection(section==='safe'?'safe':'review',tag,hint);
-    const rows=officekitStorageNode('div','','ok-storage-rows');rows.id=`storage-groups-${section}`;
-    for(const group of list)rows.append(...officekitStorageGroupRows(group));
-    nodes.push(heading,rows);
-  }
+  const sections=[['safe','safe','SAFE',deletes?'Deleted now · rebuilt automatically when needed':'Rebuilt automatically when needed'],
+    ['devices','dev','DEVELOPER DEVICES','Not selected · a device or runtime is slow to get back'],
+    ['yours','review','YOUR FILES','Moved to the Trash · not selected']];
+  const leftovers=['leftovers','review','LEFTOVERS','Shown only when found · not selected'];
+  for(const [section,kind,tag,hint]of sections)nodes.push(...officekitStorageSectionNodes(groups,section,kind,tag,hint));
+  nodes.push(...officekitStorageSystemData(report.systemData||[]));
+  nodes.push(...officekitStorageSectionNodes(groups,...leftovers));
   if(!groups.length)nodes.push(officekitStorageNode('p','Nothing to clean up was found. Your caches, downloads and files look tidy.','ok-storage-hint'));
   if(officekitStorageHasNative()){
     const choose=officekitStorageNode('p','Want to check one folder only, such as an external drive? ','ok-storage-hint');
@@ -565,6 +604,32 @@ function officekitStorageResults() {
     access.append(officekitStorageLink('Review access…',()=>officekitStorageNative()('storage_permissions_open').catch(()=>{}),'storage-access'));nodes.push(access);
   }
   return nodes;
+}
+function officekitStorageSectionNodes(groups,section,kind,tag,hint) {
+  const list=groups.filter(group=>group.section===section);if(!list.length)return [];
+  const rows=officekitStorageNode('div','','ok-storage-rows');rows.id=`storage-groups-${section}`;
+  for(const group of list)rows.append(...officekitStorageGroupRows(group));
+  return [officekitStorageSection(kind,tag,hint),rows];
+}
+/* What else is System Data: read-only, collapsed until Show (a list-row action, not counted). */
+function officekitStorageSystemLabel(item) {
+  if(item.sizeBytes===null)return 'Could not be measured';
+  return `${item.partial?'≥ ':''}${officekitStorageBytes(item.sizeBytes)}`;
+}
+function officekitStorageSystemData(items) {
+  if(!items.length)return [];
+  const open=officekitStorage.expanded.has('system-data'),total=items.reduce((sum,item)=>sum+(item.sizeBytes||0),0);
+  const heading=officekitStorageSection('info','WHAT ELSE IS SYSTEM DATA',`About ${officekitStorageBytes(total)} · nothing here is selected`);
+  const rows=officekitStorageNode('div','','ok-storage-rows');rows.id='storage-system-data';
+  const toggle=()=>{if(open)officekitStorage.expanded.delete('system-data');else officekitStorage.expanded.add('system-data');officekitStorageRender();};
+  if(open)for(const item of items){
+    const row=officekitStorageNode('div','','ok-storage-row');row.id=`storage-system-${item.id}`;
+    row.append(officekitStorageDot('system'),officekitStorageText2(item.label,item.note),officekitStorageNode('span',officekitStorageSystemLabel(item),'ok-storage-size'));rows.append(row);
+  }
+  const last=officekitStorageNode('div','','ok-storage-row');
+  last.append(officekitStorageNode('span','','ok-storage-spacer'),officekitStorageText2(open?officekitStorageCount(items.length,'item'):officekitStorageList(items.map(item=>item.label.toLowerCase())).replace(/^./,letter=>letter.toUpperCase()),''),officekitStorageRowAction(open?'Hide':'Show',toggle,'storage-system-toggle'));
+  rows.append(last);
+  return [heading,rows];
 }
 function officekitStorageCheckbox(id,state,label,onchange) {
   const input=officekitStorageNode('input','','ok-storage-check');input.type='checkbox';input.id=id;input.checked=state.checked;input.indeterminate=state.mixed;input.disabled=state.disabled||officekitStorage.moving;input.setAttribute('aria-label',label);input.onchange=()=>onchange(input.checked);return input;
@@ -581,17 +646,20 @@ function officekitStorageGroupRows(group) {
   row.append(officekitStorageCheckbox(`storage-select-${group.id}`,officekitStorageCheckState(group.items),group.label,checked=>{officekitStorageSetSelection(group.items,checked);if(checked&&group.id==='similar')for(const set of officekitStorageSets(officekitStorage.report,'similar').keys())officekitStorage.seenSets.add(set);officekitStorageRender();}),
     officekitStorageDot(group.color),officekitStorageText2(group.label,sub),officekitStorageNode('span',officekitStorageBytes(group.size),'ok-storage-size'),
     officekitStorageRowAction(open?'Hide':'Review',()=>{if(open)officekitStorage.expanded.delete(group.id);else officekitStorage.expanded.add(group.id);officekitStorageRender();},`storage-review-${group.id}`));
-  if(!open)return [row];
-  if(group.id==='duplicates')return [row,...officekitStorageDuplicateRows(group)];
-  if(group.id==='similar')return [row,...officekitStorageSimilarRows(group)];
-  return [row,...officekitStorageUnitRows(group)];
+  // Ticked Claude history or an iOS runtime: what it costs, shown under the row at once (mock frame 2).
+  const head=[row,...officekitStorageWarnings(chosen).map(warning=>{const line=officekitStorageNode('p',warning.text,'ok-storage-warn');line.id=`storage-warning-${warning.group}`;line.setAttribute('role','note');return line;})];
+  if(!open)return head;
+  if(group.id==='duplicates')return [...head,...officekitStorageDuplicateRows(group)];
+  if(group.id==='similar')return [...head,...officekitStorageSimilarRows(group)];
+  return [...head,...officekitStorageUnitRows(group)];
 }
 function officekitStorageUnitRows(group) {
   const rows=[],all=officekitStorage.showAll.has(group.id),shown=all?group.units:group.units.slice(0,3),now=Date.now()/1000;
   const tool=group.items.some(item=>item.method==='tool');
   for(const unit of shown){
     const row=officekitStorageNode('div','','ok-storage-row is-sub');const eligible=unit.items.some(item=>item.eligible);
-    const toolUnit=unit.items.every(item=>item.method==='tool');
+    // Simulator items are tool items with a measured size; only Docker's prune is an unmeasured tool cache.
+    const toolUnit=unit.items.every(item=>item.method==='tool'&&!officekitStorageIsSimulator(item));
     const detail=toolUnit?`${officekitStorageToolName(unit.label)} clears its own cache; this can’t be put back`:officekitStorageUnitDetail(group,unit,eligible,now);
     row.append(officekitStorageCheckbox(`storage-unit-${group.id}-${rows.length}`,officekitStorageCheckState(unit.items),unit.label,checked=>{officekitStorageSetSelection(unit.items,checked);officekitStorageRender();}),
       officekitStorageText2(toolUnit?`${officekitStorageToolName(unit.label)} cache`:unit.label,detail),officekitStorageNode('span',toolUnit?'Not measured':officekitStorageBytes(unit.size),'ok-storage-size'));
@@ -607,11 +675,26 @@ function officekitStorageUnitRows(group) {
     rows.push(row);
   }
   const folders=group.items.some(item=>item.method==='delete');
-  const hint=officekitStorageNode('p',folders?'Each folder is emptied for good. Files an app has open or changed in the last 24 hours are kept.':tool?'Things used in the last 7 days are unticked, because they’d only be rebuilt straight away. Package tool caches are cleared for good, so they are never ticked for you.':'Things used in the last 7 days are unticked, because they’d only be rebuilt straight away.','ok-storage-hint is-sub');
+  const own=officekitStorageGroupHint(group.id);
+  const hint=officekitStorageNode('p',own?own:folders?'Each folder is emptied for good. Files an app has open or changed in the last 24 hours are kept.':tool?'Things used in the last 7 days are unticked, because they’d only be rebuilt straight away. Package tool caches are cleared for good, so they are never ticked for you.':'Things used in the last 7 days are unticked, because they’d only be rebuilt straight away.','ok-storage-hint is-sub');
   rows.push(hint);return rows;
+}
+/* The note under an opened developer-device, Claude or leftover group. */
+function officekitStorageGroupHint(id) {
+  return {'claude-history':'Only session transcripts move to the Trash, one by one, so you can put them back. Memory notes and sessions used in the last 24 hours stay.',
+    'android-emulators':'Each emulator moves to the Trash with its settings file. A running emulator is kept. Android Studio can create it again.',
+    'android-images':'Each image moves to the Trash. Android Studio downloads it again when an emulator needs it.',
+    'ios-runtimes':'Xcode removes the runtime for good. Get it back in Xcode › Settings › Components.',
+    'ios-unavailable':'Xcode removes simulators whose runtime is no longer installed, for good.',
+    leftovers:'Installers move to the Trash. An installer owned by the system is listed but can’t be moved from here.'}[id]||'';
 }
 /* One review row's second line: a cache folder's files and what is kept, else when it was last used. */
 function officekitStorageUnitDetail(group,unit,eligible,now) {
+  if(officekitStorageSimulatorGroups.includes(group.id))return eligible?`Removed by Xcode, deleted for good · last used ${officekitStorageAge(now-unit.newest)}`:'Xcode can’t remove this one';
+  if(group.id==='android-images')return `${unit.items[0].reason}${eligible?'':' · can’t be moved from here'}`;
+  if(group.id==='android-emulators')return eligible?`Last used ${officekitStorageAge(now-unit.newest)}`:'Can’t be moved from here';
+  if(group.id==='claude-history')return eligible?`Sessions last changed ${officekitStorageAge(now-unit.newest)}`:'In use or changed today — kept';
+  if(group.id==='leftovers')return eligible?`Moved to the Trash · added ${officekitStorageAge(now-unit.newest)}`:'Owned by the system · can’t be moved from here';
   const folders=unit.items.filter(item=>item.method==='delete');
   if(folders.length){
     if(!eligible)return 'In use — kept';
@@ -734,9 +817,13 @@ function officekitStorageConfirmCopy(items) {
   const lines=[];
   const subject=officekitStorageList(names);
   if(names.length)lines.push(`${subject[0].toUpperCase()}${subject.slice(1)} ${names.length===1&&!/s$/.test(names[0])?'is':'are'} deleted now, so the space comes back at once. Apps rebuild what they need; the first launch or build may be slower.`);
-  if(permanent.some(item=>item.method==='tool'))lines.push(`${officekitStorageList([...new Set(permanent.filter(item=>item.method==='tool').map(item=>officekitStorageToolName(item.unit)))])} clears its own cache.`);
+  const tools=permanent.filter(item=>item.method==='tool'&&!officekitStorageIsSimulator(item)),simulators=permanent.filter(officekitStorageIsSimulator);
+  if(tools.length)lines.push(`${officekitStorageList([...new Set(tools.map(item=>officekitStorageToolName(item.unit)))])} clears its own cache.`);
+  if(simulators.length)lines.push(`Xcode removes ${officekitStorageList([...new Set(simulators.map(item=>item.group==='ios-unavailable'?'the unavailable simulators':item.unit))])} for good.`);
   if(trash)lines.push(`${officekitStorageBytes(trash)} of your files move to the Trash, where you can put them back.`);
-  return {title:deleted?`Delete ${officekitStorageBytes(deleted)} of caches?`:'Delete caches?',lines,confirm:trash?'Delete and clean up':'Delete'};
+  const caches=permanent.length>simulators.length;
+  return {title:deleted?`Delete ${officekitStorageBytes(deleted)}${caches?' of caches':''}?`:'Delete caches?',lines,confirm:trash?'Delete and clean up':'Delete',
+    warning:simulators.length?caches?'Deleted caches and simulator runtimes can’t be put back.':'Simulator runtimes can’t be put back.':'Deleted caches can’t be put back.'};
 }
 function officekitStoragePrimary() {
   if(officekitStorage.view==='done'){
@@ -753,7 +840,7 @@ function officekitStoragePrimary() {
     officekitStorage.confirmed={scanId:officekitStorage.scan,ids:items.map(item=>item.id)};
     document.getElementById('storage-confirm-title').textContent=copy.title;
     document.getElementById('storage-confirm-apply').textContent=copy.confirm;
-    document.getElementById('storage-confirm-text').replaceChildren(...copy.lines.map(line=>officekitStorageNode('p',line)),officekitStorageNode('p','Deleted caches can’t be put back.','ok-storage-warning'));
+    document.getElementById('storage-confirm-text').replaceChildren(...copy.lines.map(line=>officekitStorageNode('p',line)),officekitStorageNode('p',copy.warning,'ok-storage-warning'));
     document.getElementById('storage-confirm').showModal();return;
   }
   void officekitStorageMove();
@@ -823,7 +910,8 @@ async function officekitStorageMove(confirmed=null) {
     kept:skipped.filter(item=>/no other copy/.test(item.message)).length,freeBefore:volume?volume.availableBytes+officekitStorage.freed.bytes-shownFreed:null,error:error?.message||null,emptied:false};
   officekitStorage.view='done';officekitStorageRender();
 }
-function officekitStorageDoneRowText(entry) {
+function officekitStorageDoneRowText(entry,group='') {
+  if(entry.tool&&!entry.deleted&&!entry.moved&&officekitStorageSimulatorGroups.includes(group))return 'Removed by Xcode; this can’t be put back';
   if(entry.tool&&!entry.deleted&&!entry.moved)return 'Cleared by its own tool; this can’t be put back';
   if(entry.deleted){
     const kept=[entry.inUse?`${officekitStorageCount(entry.inUse,'file')} in use`:'',entry.fresh?`${entry.fresh.toLocaleString()} changed today`:''].filter(Boolean);
@@ -847,7 +935,7 @@ function officekitStorageDone() {
   nodes.push(card);
   const rows=officekitStorageNode('div','','ok-storage-rows');
   for(const [group,entry]of done.groups){
-    const row=officekitStorageNode('div','','ok-storage-row');row.append(officekitStorageNode('span','✓','ok-storage-ok'),officekitStorageText2(officekitStorageGroupCopy[group].label,officekitStorageDoneRowText(entry)),officekitStorageNode('span',entry.tool&&!entry.bytes?'Cleared':officekitStorageBytes(entry.bytes),'ok-storage-size'));rows.append(row);
+    const row=officekitStorageNode('div','','ok-storage-row');row.append(officekitStorageNode('span','✓','ok-storage-ok'),officekitStorageText2(officekitStorageGroupCopy[group].label,officekitStorageDoneRowText(entry,group)),officekitStorageNode('span',entry.tool&&!entry.bytes?'Cleared':officekitStorageBytes(entry.bytes),'ok-storage-size'));rows.append(row);
   }
   if(rows.children.length)nodes.push(rows);
   if(done.skipped)nodes.push(officekitStorageNode('p',`${officekitStorageCount(done.skipped,'item was','items were')} left where they were${done.kept?` (${done.kept} kept because no other copy was left)`:''}: they changed, were in use or could not be removed.`,'ok-storage-warning'));
