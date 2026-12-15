@@ -17,7 +17,10 @@ CLAUDE_PROJECT_LIMIT = 1000
 EMULATOR_LIMIT = 200
 IMAGE_LIMIT = 200
 RUNTIME_LIMIT = 64
+INSTALLER_LIMIT = 16
 INSTALLER_PREFIX = 'Install macOS'
+# A simulator runtime identifier as simctl prints it; checked when listed and again when a saved check is restored.
+RUNTIME_ID = re.compile(r'[0-9A-F-]{36}')
 INI_MAX_BYTES = 64 * 1024
 
 
@@ -184,7 +187,7 @@ def parse_runtimes(text):
         return []
     runtimes = []
     for key, entry in list(data.items())[:RUNTIME_LIMIT]:
-        if not isinstance(entry, dict) or entry.get('identifier') != key or not re.fullmatch(r'[0-9A-F-]{36}', key):
+        if not isinstance(entry, dict) or entry.get('identifier') != key or not RUNTIME_ID.fullmatch(key):
             continue
         size = entry.get('sizeBytes')
         version, build = str(entry.get('version') or ''), str(entry.get('build') or '')
@@ -217,7 +220,7 @@ def parse_unavailable(text):
 def installer_apps(applications):
     """Old macOS installers left in the Applications folder."""
     return [full for name, full, value in _entries(applications)
-            if name.startswith(INSTALLER_PREFIX) and name.endswith('.app') and stat.S_ISDIR(value.st_mode)]
+            if name.startswith(INSTALLER_PREFIX) and name.endswith('.app') and stat.S_ISDIR(value.st_mode)][:INSTALLER_LIMIT]
 
 
 def swap_bytes(folder):

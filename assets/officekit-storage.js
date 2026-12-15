@@ -198,14 +198,20 @@ function officekitStorageNames(units,limit=3) {
 }
 /* The groups shown in the results, in display order, with their freeable size (keepers never count). */
 function officekitStorageGroups(report) {
-  const result=[];
+  const result=[],byGroup=new Map();
+  for(const item of report?.candidates||[]){if(!byGroup.has(item.group))byGroup.set(item.group,[]);byGroup.get(item.group).push(item);}
   for(const id of [...officekitStorageSafeGroups,...officekitStorageDeviceGroups,...officekitStorageYourGroups,...officekitStorageLeftoverGroups]){
-    const items=(report?.candidates||[]).filter(item=>item.group===id);if(!items.length)continue;
+    const items=byGroup.get(id)||[];if(!items.length)continue;
     const eligible=items.filter(item=>item.eligible),freeable=eligible.filter(item=>!(item.setId&&item.keep));
     const units=officekitStorageUnits(items);
     result.push({id,section:officekitStorageSection2(id),label:officekitStorageGroupCopy[id].label,color:officekitStorageGroupCopy[id].color,items,eligible,size:officekitStorageSum(freeable),units,sub:officekitStorageGroupSub(id,units,items)});
   }
   return result;
+}
+/* Open or close one expandable row (a group's review list, or the System Data list), then render. */
+function officekitStorageToggleExpanded(id) {
+  if(officekitStorage.expanded.has(id))officekitStorage.expanded.delete(id);else officekitStorage.expanded.add(id);
+  officekitStorageRender();
 }
 /* The results section a group is listed in: safe, devices, yours or leftovers. */
 function officekitStorageSection2(id) {
@@ -621,7 +627,7 @@ function officekitStorageSystemData(items) {
   const open=officekitStorage.expanded.has('system-data'),total=items.reduce((sum,item)=>sum+(item.sizeBytes||0),0);
   const heading=officekitStorageSection('info','WHAT ELSE IS SYSTEM DATA',`About ${officekitStorageBytes(total)} · nothing here is selected`);
   const rows=officekitStorageNode('div','','ok-storage-rows');rows.id='storage-system-data';
-  const toggle=()=>{if(open)officekitStorage.expanded.delete('system-data');else officekitStorage.expanded.add('system-data');officekitStorageRender();};
+  const toggle=()=>officekitStorageToggleExpanded('system-data');
   if(open)for(const item of items){
     const row=officekitStorageNode('div','','ok-storage-row');row.id=`storage-system-${item.id}`;
     row.append(officekitStorageDot('system'),officekitStorageText2(item.label,item.note),officekitStorageNode('span',officekitStorageSystemLabel(item),'ok-storage-size'));rows.append(row);
@@ -645,7 +651,7 @@ function officekitStorageGroupRows(group) {
   const sub=open&&group.section==='safe'&&chosen.length?`${officekitStorageCount(new Set(chosen.map(item=>item.unit)).size,'item')} of ${group.units.length} selected`:group.sub;
   row.append(officekitStorageCheckbox(`storage-select-${group.id}`,officekitStorageCheckState(group.items),group.label,checked=>{officekitStorageSetSelection(group.items,checked);if(checked&&group.id==='similar')for(const set of officekitStorageSets(officekitStorage.report,'similar').keys())officekitStorage.seenSets.add(set);officekitStorageRender();}),
     officekitStorageDot(group.color),officekitStorageText2(group.label,sub),officekitStorageNode('span',officekitStorageBytes(group.size),'ok-storage-size'),
-    officekitStorageRowAction(open?'Hide':'Review',()=>{if(open)officekitStorage.expanded.delete(group.id);else officekitStorage.expanded.add(group.id);officekitStorageRender();},`storage-review-${group.id}`));
+    officekitStorageRowAction(open?'Hide':'Review',()=>officekitStorageToggleExpanded(group.id),`storage-review-${group.id}`));
   // Ticked Claude history or an iOS runtime: what it costs, shown under the row at once (mock frame 2).
   const head=[row,...officekitStorageWarnings(chosen).map(warning=>{const line=officekitStorageNode('p',warning.text,'ok-storage-warn');line.id=`storage-warning-${warning.group}`;line.setAttribute('role','note');return line;})];
   if(!open)return head;

@@ -259,7 +259,7 @@ def test_claude_cleanup_moves_old_sessions_and_never_a_memory_note(home):
     for kept in ('memory/MEMORY.md', 'memory/feedback.md', 'CLAUDE.md', 'notes-0f8fad5b.jsonl', f'{SESSION_TWO}.jsonl'):
         assert (folder / kept).exists(), kept
     assert service.ledger.page(0, 10)['total'] == 2
-    assert '1 changed today kept' in result['items'][0]['message']
+    assert '1 session changed today kept' in result['items'][0]['message']
 
 
 @native_trash

@@ -22,7 +22,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 from types import SimpleNamespace
 from decimal import Decimal
 
@@ -58,13 +58,15 @@ MAX_UNIT_CANDIDATES = 3000
 MAX_DOWNLOAD_CANDIDATES = 500
 # Developer devices, Claude projects and installers (engine_storage_devices limits, plus one unavailable-simulator row).
 MAX_DEVICE_CANDIDATES = (devices.CLAUDE_PROJECT_LIMIT + devices.EMULATOR_LIMIT + devices.IMAGE_LIMIT + devices.RUNTIME_LIMIT
-                         + 1 + 16)
+                         + 1 + devices.INSTALLER_LIMIT)
 MAX_CANDIDATES = (MAX_FILE_CANDIDATES + DUPLICATE_SET_LIMIT * DUPLICATE_SET_MEMBERS + 500
                   + MAX_UNIT_CANDIDATES + MAX_DOWNLOAD_CANDIDATES + MAX_DEVICE_CANDIDATES)
 XCRUN = '/usr/bin/xcrun'
 TMUTIL = '/usr/bin/tmutil'
-# simctl removes a runtime through CoreSimulator; give it longer than a package tool's 30 s.
+# simctl removes a runtime through CoreSimulator; give it longer than a package tool's 30 s. A listing that takes
+# longer than 15 s (CoreSimulator starting cold) is treated as no answer, so it never holds a check up for minutes.
 SIMCTL_TIMEOUT_SECONDS = 120
+SIMCTL_LIST_TIMEOUT_SECONDS = 15
 TOOLCHAIN_PATHS = ('/opt/homebrew', '/usr/local')
 TOOLCHAIN_HOME_PATHS = ('.rustup', '.nvm', '.fnm', '.pyenv', '.sdkman', 'Library/Android/sdk/ndk',
                         'Library/Android/sdk/build-tools', 'Library/Android/sdk/platforms')
@@ -438,13 +440,15 @@ class LastCopyError(ValueError):
 StorageGroup = Literal['xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'assistant', 'build',
                        'downloads', 'duplicates', 'similar', 'claude-history',
                        'android-emulators', 'android-images', 'ios-runtimes', 'ios-unavailable', 'leftovers']
-STORAGE_GROUP_COUNT = 16
+STORAGE_GROUP_COUNT = len(get_args(StorageGroup))
 # Safe groups rebuild themselves and are pre-selected; the rest are the person's own files.
 SAFE_GROUPS = frozenset({'xcode', 'browser', 'app-caches', 'package-caches', 'logs', 'assistant', 'build'})
 # The person's own files the weekly check counts in its notification. Claude session history is shown with your files
 # but, like the developer devices and installers, never counted there (HLD storage-system-data, R6).
 YOUR_FILES_GROUPS = frozenset({'downloads', 'duplicates', 'similar'})
 DEVICE_GROUPS = frozenset({'android-emulators', 'android-images', 'ios-runtimes', 'ios-unavailable'})
+# Removed by `xcrun simctl`: their signature is {'simctl': kind, 'identifier'?}, listed again before anything runs.
+SIMCTL_GROUPS = frozenset({'ios-runtimes', 'ios-unavailable'})
 # Trash candidates that are folders whose contents change while they sit there: a saved check matches the folder only.
 FOLDER_GROUPS = frozenset({'android-emulators', 'android-images', 'claude-history', 'leftovers'})
 DEVICE_IMPACTS = {
@@ -869,7 +873,7 @@ class StorageCleaner:
     @staticmethod
     def _private_marker(candidate, signature):
         """What a saved check keeps to re-check an item: a simulator's kind and id, a tool's id, else the identity."""
-        if isinstance(signature, dict) and 'simctl' in signature:
+        if candidate['group'] in SIMCTL_GROUPS:
             return {'simctl': {key: signature[key] for key in ('simctl', 'identifier') if key in signature}}
         if candidate['method'] == 'tool':
             return {'tool': signature.get('id') or signature.get('restoredTool')}
@@ -884,7 +888,7 @@ class StorageCleaner:
             return {'simctl': 'unavailable'}
         identifier = marker.get('identifier')
         if (marker.get('simctl') == 'runtime' and set(marker) == {'simctl', 'identifier'} and isinstance(identifier, str)
-                and re.fullmatch(r'[0-9A-F-]{36}', identifier)):
+                and devices.RUNTIME_ID.fullmatch(identifier)):
             return {'simctl': 'runtime', 'identifier': identifier}
         return None
 
@@ -935,7 +939,7 @@ class StorageCleaner:
             if 'simctl' in marker:
                 # Listed again by simctl just before anything runs; nothing on disk to compare here.
                 simctl = self._simctl_marker(marker['simctl'])
-                if simctl is not None and candidate['group'] in {'ios-runtimes', 'ios-unavailable'}:
+                if simctl is not None and candidate['group'] in SIMCTL_GROUPS:
                     candidates.append(candidate)
                     mapping[candidate['id']] = (candidate, simctl)
                 continue
@@ -1198,6 +1202,8 @@ class StorageCleaner:
         if not self.system_facts:
             return
         for path in devices.installer_apps(self.applications_root):
+            if self._overlaps_skipped(path, skipped):
+                continue  # checked before measuring: a skipped installer is never walked
             try:
                 value = os.lstat(path)
             except OSError:
@@ -1207,32 +1213,39 @@ class StorageCleaner:
                 'Old macOS installer', mine(value))
         if self.platform != 'darwin':
             return
-        try:
-            runtimes = devices.parse_runtimes(self._xcrun([XCRUN, 'simctl', 'runtime', 'list', '-j']))
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            runtimes = []
-        for item in runtimes:
+        for item in self._simctl_runtimes():
             unit = f"{item['name']} ({item['build']})" if item['build'] else item['name']
             path = item['path'] or f"/Library/Developer/CoreSimulator/Images/{item['identifier']}"
             add(path, None, 'ios-runtimes', item['name'], unit, item['sizeBytes'], item['lastUsedAt'],
                 'iOS simulator runtime', item['deletable'], 'tool', {'simctl': 'runtime', 'identifier': item['identifier']})
-        try:
-            unavailable = devices.parse_unavailable(self._xcrun([XCRUN, 'simctl', 'list', 'devices', 'unavailable', '-j']))
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            unavailable = []
+        folder = os.path.join(self.home, 'Library', 'Developer', 'CoreSimulator', 'Devices')
+        unavailable = [] if self._overlaps_skipped(folder, skipped) else self._simctl_unavailable()
         if unavailable:
             size = sum(measure_unit(item['dataPath'], now, 0)['totalBytes'] for item in unavailable
                        if item['dataPath'] and self._in_home(item['dataPath']))
             label = devices.count_label(len(unavailable), 'unavailable simulator')
-            add(os.path.join(self.home, 'Library', 'Developer', 'CoreSimulator', 'Devices'), None, 'ios-unavailable',
-                label, 'Unavailable simulators', size, now, 'Simulators whose runtime is gone', True, 'tool',
-                {'simctl': 'unavailable'})
+            add(folder, None, 'ios-unavailable', label, 'Unavailable simulators', size, now,
+                'Simulators whose runtime is gone', True, 'tool', {'simctl': 'unavailable'})
+
+    def _simctl_runtimes(self):
+        """The simulator runtimes simctl lists now; [] when it gives no answer."""
+        try:
+            return devices.parse_runtimes(self._xcrun([XCRUN, 'simctl', 'runtime', 'list', '-j']))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return []
+
+    def _simctl_unavailable(self):
+        """The simulators simctl lists as unavailable now; [] when it gives no answer."""
+        try:
+            return devices.parse_unavailable(self._xcrun([XCRUN, 'simctl', 'list', 'devices', 'unavailable', '-j']))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return []
 
     def _xcrun(self, argv):
-        """Run Xcode's command-line tool (no shell). A seam: tests answer for simctl."""
+        """Run Xcode's command-line tool (no shell). A seam: tests answer for simctl. Only a delete gets the long wait."""
         if not os.path.isfile(XCRUN):
             raise ValueError('Xcode command-line tools are unavailable')
-        return self._command(argv, timeout=SIMCTL_TIMEOUT_SECONDS)
+        return self._command(argv, timeout=SIMCTL_TIMEOUT_SECONDS if 'delete' in argv else SIMCTL_LIST_TIMEOUT_SECONDS)
 
     def _snapshot_listing(self):
         """`tmutil listlocalsnapshots /` output, or '' when Time Machine cannot say."""
@@ -1253,9 +1266,10 @@ class StorageCleaner:
             found = [tree[path]['size'] for path in paths if path in tree]
             return sum(found) if found else None
 
-        def row(key, label, measured, note, partial=False):
+        def row(key, label, measured, note, partial=False, sized=True):
+            # sized=False: a row that never has a size (snapshots) keeps its note instead of "Could not be measured".
             return {'id': key, 'label': label, 'sizeBytes': measured,
-                    'note': note if measured is not None or key == 'snapshots' else 'Could not be measured',
+                    'note': note if measured is not None or not sized else 'Could not be measured',
                     'partial': bool(partial or (truncated and measured is not None))}
         home = self.home
         rows = [
@@ -1271,7 +1285,7 @@ class StorageCleaner:
         snapshots = devices.snapshot_count(self._snapshot_listing())
         if snapshots:
             rows.append(row('snapshots', f"Time Machine local snapshots · {devices.count_label(snapshots, 'snapshot')}", None,
-                            'macOS removes them on its own when space is needed'))
+                            'macOS removes them on its own when space is needed', sized=False))
         updates = size(['/Library/Updates', '/macOS Install Data'])
         if updates:
             rows.append(row('updates', 'Staged macOS updates', updates, 'macOS manages them'))
@@ -1910,9 +1924,8 @@ class StorageCleaner:
             key = str(uuid.uuid4())
             deleted = any(item['method'] == 'delete' for item, signature in selected)
             moved = any(item['method'] == 'trash' for item, signature in selected)
-            simulators = any(isinstance(signature, dict) and 'simctl' in signature for item, signature in selected)
-            pruned = any(item['method'] == 'tool' and not (isinstance(signature, dict) and 'simctl' in signature)
-                         for item, signature in selected)
+            simulators = any(item.get('group') in SIMCTL_GROUPS for item, signature in selected)
+            pruned = any(item['method'] == 'tool' and item.get('group') not in SIMCTL_GROUPS for item, signature in selected)
             impact = ' '.join(part for part in (
                 'Cache folders are deleted for good; apps rebuild them.' if deleted else '',
                 'Docker build cache older than 7 days is pruned for good on this local daemon; volumes and images are '
@@ -1981,13 +1994,14 @@ class StorageCleaner:
                                  'message': 'Kept: no other copy of this file is left.'})
                 progress['done'] += 1
                 continue
+            recorded = None  # set only by the two branches below that move one item to the Trash
             try:
                 if item['method'] == 'delete':
                     outcome = self._purge_outcome(item, expected, open_files(), progress['stop'].is_set)
                     if outcome.pop('retry', False):
                         retry[item['id']] = outcome['sizeBytes']
                     outcomes.append(outcome)
-                elif item['method'] == 'tool' and isinstance(expected, dict) and 'simctl' in expected:
+                elif item['method'] == 'tool' and item.get('group') in SIMCTL_GROUPS:
                     outcomes.append(self._simctl_outcome(item, expected))
                 elif item.get('group') == 'claude-history':
                     outcomes.append(self._claude_outcome(item, expected, open_files()))
@@ -2013,7 +2027,7 @@ class StorageCleaner:
                         self._move_companion(ini, current)
                 else:
                     recorded = self._trash(item['path'], expected, item['sizeBytes'], open_paths)
-                if item['method'] == 'trash' and item.get('group') != 'claude-history':
+                if recorded is not None and item['method'] == 'trash':
                     outcomes.append({'id': item['id'], 'status': 'moved', 'sizeBytes': item['sizeBytes'],
                                      'message': 'Moved to Trash.' if recorded else UNRECORDED_TRASH_MESSAGE})
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
@@ -2155,7 +2169,7 @@ class StorageCleaner:
             value = os.lstat(path)
         except OSError:
             return skipped('The project folder is gone.')
-        if not stat.S_ISDIR(value.st_mode) or (value.st_dev, value.st_ino) != tuple(expected[:2]):
+        if not stat.S_ISDIR(value.st_mode) or not engine_app_trash.same_item(value, expected):
             return skipped('The project folder changed since the check. Check again.')
         found = devices.session_items(path, self.clock(), FRESH_SECONDS)
         moved = count = in_use = failed = 0
@@ -2172,7 +2186,7 @@ class StorageCleaner:
             count += 1
             moved += size
         details = [devices.count_label(in_use, 'session') + ' in use kept' if in_use else '',
-                   f"{found['freshCount']:,} changed today kept" if found['freshCount'] else '',
+                   devices.count_label(found['freshCount'], 'session') + ' changed today kept' if found['freshCount'] else '',
                    f'{failed:,} could not be moved' if failed else '', 'memory notes kept']
         text = ' · '.join(part for part in details if part)
         if not count:
@@ -2184,16 +2198,16 @@ class StorageCleaner:
         """Ask simctl again, then remove the runtime (or the unavailable simulators) only if it is still there."""
         def result(status, size, message):
             return {'id': item['id'], 'status': status, 'sizeBytes': size, 'message': message}
+        # A listing with no answer reads as empty, so nothing is deleted.
         try:
             if expected['simctl'] == 'runtime':
-                listed = {entry['identifier']: entry for entry in
-                          devices.parse_runtimes(self._xcrun([XCRUN, 'simctl', 'runtime', 'list', '-j']))}
-                current = listed.get(expected['identifier'])
+                current = next((entry for entry in self._simctl_runtimes()
+                                if entry['identifier'] == expected['identifier']), None)
                 if current is None or not current['deletable']:
                     return result('skipped', 0, 'Changed since the check; Xcode removed nothing. Check again.')
                 self._xcrun([XCRUN, 'simctl', 'runtime', 'delete', expected['identifier']])
             else:
-                if not devices.parse_unavailable(self._xcrun([XCRUN, 'simctl', 'list', 'devices', 'unavailable', '-j'])):
+                if not self._simctl_unavailable():
                     return result('skipped', 0, 'No unavailable simulators are left.')
                 self._xcrun([XCRUN, 'simctl', 'delete', 'unavailable'])
         except (OSError, ValueError, subprocess.TimeoutExpired):
