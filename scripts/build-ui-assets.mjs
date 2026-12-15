@@ -78,6 +78,8 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-media-preview.js'), path.join(stage, 'officekit-media-preview.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-media.js'), path.join(stage, 'officekit-media.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-storage.js'), path.join(stage, 'officekit-storage.js')),
+      copyFile(path.join(resolvedRoot, 'assets', 'officekit-storage-map.js'), path.join(stage, 'officekit-storage-map.js')),
+      ...['officekit-system-tools.js', 'officekit-system-tools.css', 'officekit-applications.js', 'officekit-startup.js', 'officekit-security.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-storage-settings.js'), path.join(stage, 'officekit-storage-settings.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-screenshot.js'), path.join(stage, 'officekit-screenshot.js')),
       copyFile(path.join(resolvedRoot, 'assets', 'officekit-screenshot-remove-bg.js'), path.join(stage, 'officekit-screenshot-remove-bg.js')),

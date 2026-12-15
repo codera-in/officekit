@@ -1,10 +1,21 @@
-/* The Files workspace shell. Storage analyser and Restore from Trash live here; the six file tools (File inspector, Find files,
+/* The Files workspace shell. Storage analyser and Restore from Trash live here, and it opens the Applications, Startup
+   items and Security check pages (officekit-applications.js, officekit-startup.js, officekit-security.js); the six file tools (File inspector, Find files,
    Compare, ZIP & archives, Rename files, Split & join) are in officekit-file-tools.js. Desktop filesystem tools reference
    native-authorized originals, never cloned inputs. */
 // Only the Storage page asks whether a file operation is running (the tray refuses to quit during one).
 let officekitDirectFilesState = { action: 'storage', busy: false };
 // Catalogue actions this shell still owns. The old duplicate and similar-photo entries open the Storage results (UI/UX item 9).
-const officekitFilesShellActions = new Set(['storage', 'trash_restore', 'duplicates', 'similar_images']);
+const officekitFilesShellActions = new Set(['storage', 'trash_restore', 'duplicates', 'similar_images', 'applications', 'startup_items', 'security_check']);
+// Applications, Startup items and Security check are direct pages here too, like Restore from Trash (approved mock
+// storage-cleanup.html, frames 5–7). Each page shows its own root and hides the others: [show, open] function names.
+const officekitSystemToolPages = Object.freeze({
+  applications: ['officekitApplicationsShow', 'officekitApplicationsOpen'],
+  startup_items: ['officekitStartupShow', 'officekitStartupOpen'],
+  security_check: ['officekitSecurityShow', 'officekitSecurityOpen'],
+});
+function officekitSystemToolPagesShow(action) {
+  for (const [id, [show]] of Object.entries(officekitSystemToolPages)) if (typeof globalThis[show] === 'function') globalThis[show](id === action);
+}
 function officekitDirectNode(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; if (tag === 'button') node.classList.add('btn', className?.includes('primary') ? 'btn-primary' : 'btn-outline'); if (tag === 'select') node.classList.add('select'); if (tag === 'input') node.classList.add('input'); return node; }
 // A button element drawn as an in-text link, exempt from the three-button count (AGENTS.md Button Limit).
 function officekitAsTextLink(node) { node.className = 'ok-text-link'; return node; }
@@ -37,17 +48,26 @@ function officekitBindDirectFiles() {
   window.officekitDirectFilesReady = true;
 }
 function officekitOpenDirectFileTool(action) {
-  // The six file tools (and every old name for them) open from officekit-file-tools.js.
-  if (officekitFileTools.viewFor(action)) return officekitFileTools.openView(action);
-  if (Object.hasOwn(officekitFileTools.aliases, action)) return officekitFileTools.open(action);
+  // The six file tools (and every old name for them) open from officekit-file-tools.js; an open one hides the
+  // Applications, Startup items and Security check pages as it hides Storage and Restore from Trash.
+  const fileTool = officekitFileTools.viewFor(action) ? officekitFileTools.openView(action)
+    : Object.hasOwn(officekitFileTools.aliases, action) ? officekitFileTools.open(action) : null;
+  if (fileTool !== null) { if (fileTool) officekitSystemToolPagesShow(null); return fileTool; }
   if (!officekitFilesShellActions.has(action)) return false;
   if (officekitDirectFilesState.busy) { officekitFileTools.notice('Wait for this operation or cancel it before switching file tools.'); return false; }
   officekitFileTools.show(false);
   // The Fast Duplicate Finder and Find Similar Images pages are gone (UI/UX item 9): their catalogue entries and old
   // links open the storage results on the matching "Your files" group.
   const storageGroup = { duplicates: 'duplicates', similar_images: 'similar' }[action] || null;
+  officekitSystemToolPagesShow(action);
   if (action === 'trash_restore') { officekitTrashRestoreOpen(); return true; }
   officekitTrashRestoreShow(false);
+  if (Object.hasOwn(officekitSystemToolPages, action)) {
+    const storage = document.getElementById('storage-system'); if (storage) storage.hidden = true;
+    const open = globalThis[officekitSystemToolPages[action][1]];
+    if (typeof open === 'function') void open();
+    return true;
+  }
   action = officekitDirectFilesState.action = 'storage';
   if (typeof officekitStorageOpen === 'function') officekitStorageOpen(action, storageGroup);
   return true;

@@ -397,7 +397,7 @@ test('the Restore screen shows the disclosure copy, and What is kept expands in 
 });
 
 // UI/UX item 9: there is no review dialog for a Trash move any more; the done card carries the S06 disclosure and the Restore link.
-const storageItem = (id, extra = {}) => ({ id, name: `${id}.zip`, path: `/Users/demo/Downloads/${id}.zip`, category: 'downloads', sizeBytes: 20, modifiedAt: 100, createdAt: null, method: 'trash', eligible: true, reason: 'Old download', impact: 'Review personal file.', group: 'downloads', safe: false, unit: `${id}.zip`, setId: null, keep: false, best: false, ...extra });
+const storageItem = (id, extra = {}) => ({ id, name: `${id}.zip`, path: `/Users/demo/Downloads/${id}.zip`, category: 'downloads', sizeBytes: 20, modifiedAt: 100, createdAt: null, method: 'trash', eligible: true, reason: 'Old download', impact: 'Review personal file.', group: 'downloads', safe: false, unit: `${id}.zip`, setId: null, keep: false, best: false, fileCount: 0, freshCount: 0, ...extra });
 async function moveSelection(items, outcome) {
   const plans = new Map();
   const ui = loadUi({ handlers: { storage_cleanup_apply: ({ planId }) => ({ id: planId, items: plans.get(planId).map(item => ({ id: item.id, status: outcome(item), sizeBytes: outcome(item) === 'skipped' ? 0 : item.sizeBytes, message: '' })), movedBytes: 0, measuredFreeSpaceChangeBytes: 0, trashOccupancyIncreaseBytes: 0, reclaimedBytes: 0 }) } });

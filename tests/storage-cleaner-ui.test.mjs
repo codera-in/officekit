@@ -6,16 +6,16 @@ import vm from 'node:vm';
 const source=fs.readFileSync('assets/officekit-storage.js','utf8');
 const context=vm.createContext({Intl,Date,Set,Map,console});
 vm.runInContext(source,context);
-const base={sizeBytes:20,modifiedAt:100,createdAt:null,method:'trash',eligible:true,reason:'Old download',impact:'Review personal file.',setId:null,keep:false,best:false};
+const base={sizeBytes:20,modifiedAt:100,createdAt:null,method:'trash',eligible:true,reason:'Old download',impact:'Review personal file.',setId:null,keep:false,best:false,fileCount:0,freshCount:0};
 const candidate={...base,id:'candidate-1',name:'old.zip',path:'/Users/demo/Downloads/old.zip',category:'downloads',group:'downloads',safe:false,unit:'old.zip'};
 const volume={path:'/',capacityBytes:1000,usedBytes:800,availableBytes:200,logicalBytes:20,categories:[{id:'documents',sizeBytes:20},{id:'unclassified',sizeBytes:780},{id:'available',sizeBytes:200}],logicalCategories:[{id:'documents',sizeBytes:20}],unclassifiedUsedBytes:780,categoryBasis:'allocated-estimate'};
 const largestFile={path:candidate.path,name:candidate.name,sizeBytes:20,fileCount:1,modifiedAt:100,createdAt:null,partial:false};
-const report={scope:'system',volumes:[volume],categories:[{id:'documents',sizeBytes:20}],logicalBytes:20,candidates:[candidate],coverage:[{path:'/',state:'partial',reason:'Permission denied.',inaccessibleCount:1}],complete:false,entriesScanned:2,tools:[{id:'docker',available:true,cleanupSupported:false,reason:'Remote context excluded.',cachePath:null,impact:null,usage:[]}],mutationSupported:true,limitations:['Category estimates.'],largestFiles:[largestFile],largestFolders:[{...largestFile,path:'/Users/demo/Downloads',name:'Downloads',partial:true}]};
-const scan=(extra={})=>({id:'scan-1',state:'ready',progress:100,entriesScanned:2,candidateCount:1,candidateBytes:20,report,error:null,startedAt:1,checkedAt:2,groups:[{id:'downloads',count:1,sizeBytes:20}],...extra});
+const report={scope:'system',volumes:[volume],categories:[{id:'documents',sizeBytes:20}],logicalBytes:20,candidates:[candidate],coverage:[{path:'/',state:'partial',reason:'Permission denied.',inaccessibleCount:1}],complete:false,entriesScanned:2,tools:[{id:'docker',available:true,cleanupSupported:false,reason:'Remote context excluded.',cachePath:null,impact:null,usage:[]}],mutationSupported:true,limitations:['Category estimates.'],largestFiles:[largestFile],largestFolders:[{...largestFile,path:'/Users/demo/Downloads',name:'Downloads',partial:true}],tree:[{name:'/',path:'/',sizeBytes:20,cleanableBytes:20,category:'documents',children:[{name:'Downloads',path:'/Users/demo/Downloads',sizeBytes:20,cleanableBytes:20,category:'documents',children:[]}]}]};
+const scan=(extra={})=>({id:'scan-1',state:'ready',progress:100,entriesScanned:2,candidateCount:1,candidateBytes:20,report,error:null,startedAt:1,checkedAt:2,groups:[{id:'downloads',count:1,sizeBytes:20}],safeReady:true,phase:'done',safeCandidates:[],...extra});
 const clone=value=>structuredClone(value);
 const plain=value=>JSON.parse(JSON.stringify(value));
 const state=()=>vm.runInContext('officekitStorage',context);
-const item=(id,group,extra={})=>({...base,id,name:`${id}.bin`,path:`/Users/demo/${id}.bin`,category:'caches',group,safe:['xcode','app-caches','package-caches','assistant','build'].includes(group),unit:group,...extra});
+const item=(id,group,extra={})=>({...base,id,name:`${id}.bin`,path:`/Users/demo/${id}.bin`,category:'caches',group,safe:['xcode','browser','app-caches','package-caches','logs','assistant','build'].includes(group),unit:group,...extra});
 
 test('storage DTO accepts the grouped report, partial coverage and capacity-reconciling estimates',()=>{
   assert.equal(context.officekitStorageValidateReport(report),report);
@@ -45,8 +45,9 @@ test('safe groups are pre-selected; your files, recent items and permanent tool 
     item('r1','build',{eligible:false,reason:'Used in the last 7 days'}),item('o1','downloads',{category:'downloads'}),
     item('d1','duplicates',{category:'duplicates',setId:'aa',keep:true}),item('d2','duplicates',{category:'duplicates',setId:'aa'}),
     item('s1','similar',{category:'similar',setId:'bb',keep:true,best:true}),item('s2','similar',{category:'similar',setId:'bb'})];
+  items.push(item('b1','browser',{method:'delete',fileCount:3}),item('l1','logs',{method:'delete',fileCount:1}));
   const chosen=plain([...context.officekitStoragePreselect({candidates:items})].sort());
-  assert.deepEqual(chosen,['a1','n2','x1']);
+  assert.deepEqual(chosen,['a1','b1','l1','n2','x1']);
   assert.equal(context.officekitStorageIsSafe(items[0]),true);
   assert.equal(context.officekitStorageIsSafe(items[4]),false);
   assert.equal(context.officekitStorageIsSafe(items[5]),false);
@@ -55,7 +56,7 @@ test('groups are listed SAFE first, then YOUR FILES, and kept copies never count
   const items=[item('o1','downloads',{category:'downloads',sizeBytes:50}),item('x1','xcode',{sizeBytes:30}),
     item('d1','duplicates',{category:'duplicates',setId:'aa',keep:true,sizeBytes:100}),item('d2','duplicates',{category:'duplicates',setId:'aa',sizeBytes:100})];
   const groups=context.officekitStorageGroups({candidates:items});
-  assert.deepEqual(plain(groups.map(group=>[group.id,group.section,group.size])),[['xcode','safe',30],['duplicates','yours',100],['downloads','yours',50]]);
+  assert.deepEqual(plain(groups.map(group=>[group.id,group.section,group.size])),[['xcode','safe',30],['downloads','yours',50],['duplicates','yours',100]]);
   assert.deepEqual({...context.officekitStorageTotals({candidates:items})},{safe:30,yours:150});
 });
 test('the Keep rule picks the oldest, the newest, or the copy in a chosen folder',()=>{
@@ -132,6 +133,211 @@ test('the page ships with the settings module, opens on the last result and send
   assert.match(fs.readFileSync('assets/officekit-files.js','utf8'),/officekitStorageOpen\(action, storageGroup\)/);
   assert.match(source,/\/api\/storage-scans\/latest/);
   assert.match(source,/storage_cleanup_apply',\{planId:plan\.id\}/);
-  assert.match(source,/body:JSON\.stringify\(\{scanId:officekitStorage\.scan,candidateIds:chunk\}\)/);
+  assert.match(source,/body:JSON\.stringify\(\{scanId,candidateIds:chunk\}\)/);
+  assert.match(source,/storage_reveal',\{scanId:officekitStorage\.scan,nodePath:path\}/);
+  assert.match(html,/assets\/officekit-storage\.js"><\/script>\n<script src="\.\/assets\/officekit-storage-map\.js/);
+  assert.match(fs.readFileSync('scripts/build-ui-assets.mjs','utf8'),/officekit-storage-map\.js/);
   assert.doesNotMatch(source,/innerHTML|window\.confirm|window\.alert|console\.log/);
+});
+
+const unit=(id,group,extra={})=>item(id,group,{method:'delete',category:'caches',fileCount:4,...extra});
+test('cache folders validate only in delete groups and carry their file counts',()=>{
+  const value=clone(report);value.candidates=[unit('b1','browser',{freshCount:1}),unit('l1','logs'),unit('x1','xcode')];
+  assert.equal(context.officekitStorageValidateReport(value),value);
+  for(const bad of [unit('o1','downloads',{category:'downloads',safe:false}),{...candidate,fileCount:2},{...unit('b2','browser'),fileCount:-1}]){
+    const broken=clone(report);broken.candidates=[bad];assert.throws(()=>context.officekitStorageValidateReport(broken),/inconsistent/);
+  }
+  const outcome={id:'plan-1',items:[{id:'b1',status:'deleted',sizeBytes:20,message:'Deleted · 4 files in use kept · 0 could not be deleted.'}],movedBytes:20,measuredFreeSpaceChangeBytes:20,trashOccupancyIncreaseBytes:0,reclaimedBytes:20};
+  assert.equal(context.officekitStorageValidateOutcome(outcome,{id:'plan-1',items:[{id:'b1'}]}),outcome);
+  assert.equal(context.officekitStorageInUseKept(outcome.items[0].message),4);
+  assert.equal(context.officekitStorageInUseKept('Deleted.'),0);
+});
+test('the scan carries the fast pass and early cache folders only while it runs',()=>{
+  const running=scan({state:'running',report:null,checkedAt:null,safeReady:true,phase:'disk',safeCandidates:[unit('b1','browser')]});
+  assert.equal(context.officekitStorageValidateScan(running),running);
+  assert.throws(()=>context.officekitStorageValidateScan({...running,safeReady:false}),/inconsistent/,'no early folders before the fast pass');
+  assert.throws(()=>context.officekitStorageValidateScan({...running,safeCandidates:[{...candidate}]}),/inconsistent/,'only delete units are early');
+  assert.throws(()=>context.officekitStorageValidateScan(scan({safeCandidates:[unit('b1','browser')]})),/inconsistent/,'a finished scan lists none');
+  assert.throws(()=>context.officekitStorageValidateScan(scan({phase:'walking'})),/inconsistent/);
+  assert.equal(context.officekitStorageValidateScan(scan({groups:'xcode browser app-caches package-caches logs assistant build downloads duplicates similar'.split(' ').map(id=>({id,count:1,sizeBytes:1}))})).groups.length,10);
+});
+test('the Space map tree is bounded and the cleanable part never exceeds the size',()=>{
+  const tree=clone(report.tree);assert.equal(context.officekitStorageValidateTree(tree),tree);
+  const node=(extra={})=>({name:'x',path:'/x',sizeBytes:10,cleanableBytes:0,category:'other',children:[],...extra});
+  for(const bad of [[node({cleanableBytes:11})],[node({category:'unclassified'})],[node({path:'relative'})],[node({path:null,children:[node()]})],[{...node(),extra:1}],[node({children:Array.from({length:14},()=>node())})]])
+    assert.throws(()=>context.officekitStorageValidateTree(bad),/inconsistent/);
+  let deep=node();for(let depth=0;depth<9;depth++)deep=node({children:[deep]});
+  assert.throws(()=>context.officekitStorageValidateTree([deep]),/inconsistent/,'deeper than the engine builds');
+  assert.throws(()=>context.officekitStorageValidateTree([node({children:Array.from({length:13},()=>node({children:Array.from({length:13},()=>node({children:Array.from({length:13},()=>node())}))}))})]),/inconsistent/,'more than 2,000 nodes');
+});
+test('the button names what happens: Free, Clean up, or Move to Trash',()=>{
+  const cache=unit('b1','browser',{sizeBytes:2000000000}),file={...candidate,sizeBytes:300000000};
+  assert.equal(context.officekitStorageActionLabel([]),'Clean up');
+  assert.equal(context.officekitStorageActionLabel([cache]),'Free 2 GB');
+  assert.equal(context.officekitStorageActionLabel([file]),'Move 300 MB to Trash');
+  assert.equal(context.officekitStorageActionLabel([cache,file]),'Clean up 2.3 GB');
+});
+test('one confirmation whenever something is deleted, none for your files only',()=>{
+  const cache=unit('b1','browser',{sizeBytes:2000000000}),logs=unit('l1','logs',{sizeBytes:1000000000}),file={...candidate,sizeBytes:300000000};
+  assert.equal(context.officekitStorageConfirmCopy([file]),null);
+  const mixed=context.officekitStorageConfirmCopy([cache,logs,file]);
+  assert.equal(mixed.title,'Delete 3 GB of caches?');assert.equal(mixed.confirm,'Delete and clean up');
+  assert.match(mixed.lines[0],/^Browser caches and logs are deleted now/);assert.match(mixed.lines.at(-1),/300 MB of your files move to the Trash/);
+  const only=context.officekitStorageConfirmCopy([unit('x1','xcode',{sizeBytes:1000})]);
+  assert.equal(only.confirm,'Delete');assert.match(only.lines[0],/^Xcode data is deleted now/);
+  const docker=context.officekitStorageConfirmCopy([item('t1','package-caches',{method:'tool',unit:'Docker',sizeBytes:0})]);
+  assert.equal(docker.title,'Delete caches?');assert.match(docker.lines[0],/Docker clears its own cache/);
+});
+test('while the check runs only cache folders can be cleaned, and only after the fast pass',()=>{
+  const cache=unit('b1','browser'),running={state:'running',safeReady:true};
+  vm.runInContext('officekitStorage.early=null;',context);
+  assert.equal(context.officekitStorageCanClean([cache],running),false,'no early view yet');
+  vm.runInContext('officekitStorage.early={scanId:"scan-1",previous:null,freedBytes:0};',context);
+  assert.equal(context.officekitStorageCanClean([cache],running),true);
+  assert.equal(context.officekitStorageCanClean([cache,candidate],running),false,'your files wait for the finished check');
+  assert.equal(context.officekitStorageCanClean([cache],{state:'running',safeReady:false}),false);
+  assert.equal(context.officekitStorageCanClean([],{state:'ready'}),false);
+  assert.equal(context.officekitStorageCanClean([candidate],{state:'ready'}),true);
+  context.officekitStorageEndEarly();assert.equal(state().early,null);
+});
+test('done-state copy: freed, in the Trash, and in-use files kept',()=>{
+  assert.equal(context.officekitStorageDoneStatus({freedBytes:31400000000,trashBytes:2300000000}),'✓ 31.4 GB freed · 2.3 GB in Trash');
+  assert.equal(context.officekitStorageDoneStatus({freedBytes:5000,trashBytes:0}),'✓ 5 KB freed');
+  assert.equal(context.officekitStorageDoneStatus({freedBytes:0,trashBytes:0}),'✓ Cleaned up');
+  assert.equal(context.officekitStorageDoneStatus({emptied:true,trashBytes:2000}),'✓ Trash emptied · 2 KB free again');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:4}),'Deleted · 4 files in use were kept');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:1}),'Deleted · 1 file in use was kept');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:0}),'Deleted');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:1,fresh:2}),'Deleted · 1 file in use and 2 changed today were kept');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:0,fresh:1}),'Deleted · 1 changed today was kept');
+  assert.equal(context.officekitStorageFreshKept('Deleted · 1 file in use kept · 2 changed today kept.'),2);
+  assert.equal(context.officekitStorageInUseKept('Deleted · 1 file in use kept · 2 changed today kept.'),1);
+  assert.equal(context.officekitStorageDoneRowText({moved:true}),'Moved to the Trash');
+  assert.match(context.officekitStorageDoneRowText({tool:true}),/its own tool/);
+});
+test('group lines name what each new group holds',()=>{
+  const units=[{label:'DerivedData · App',newest:0},{label:'DerivedData · Kit',newest:0},{label:'iOS device support · 17.4',newest:0},{label:'Simulator caches',newest:0}];
+  assert.match(context.officekitStorageGroupSub('xcode',units,[]),/^DerivedData \(2 projects, oldest .+\), device support \(1 version\), simulator caches$/);
+  assert.equal(context.officekitStorageGroupSub('browser',[{label:'Chrome'},{label:'Safari'}],[]),'Chrome, Safari · logins, history and cookies stay');
+  assert.match(context.officekitStorageGroupSub('logs',[],[]),/nothing needs them to run/);
+  assert.match(context.officekitStorageGroupSub('downloads',[],[candidate]),/^Not opened or changed in \d+\+ days · 1 item \(folders count as one\)$/);
+  const now=Date.now()/1000;
+  assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{eligible:false})],newest:now},false,now),'In use — kept');
+  assert.match(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{freshCount:2})],newest:now},true,now),/^4 files · 2 files changed today, kept · last changed today$/);
+});
+
+test('UX-8: while the early view is up, the activity strip shows the headline figure, less what was freed early',()=>{
+  const groups=[{id:'xcode',count:2,sizeBytes:500},{id:'downloads',count:1,sizeBytes:900}];
+  const previous={early:state().early,report:state().report};
+  try{
+    state().early=null;state().report=null;
+    assert.equal(context.officekitStorageCheckingSafe(scan({state:'running',groups})),500,'before the early view: every safe group found so far');
+    state().early={scanId:'scan-1',previous:null,freedBytes:300};
+    state().report={early:true,candidates:[item('x1','xcode',{method:'delete',sizeBytes:200})]};
+    assert.equal(context.officekitStorageCheckingSafe(scan({state:'running',groups})),200,'the headline figure: 300 B already freed is not counted again');
+  }finally{Object.assign(state(),previous);}
+});
+
+/* A page with the API and the native bridge stubbed and no DOM: rendering is a no-op and status lines are recorded.
+   `apply` answers storage_cleanup_apply with each item's message; `scanAnswers` answers status polls in order. */
+function cleanupPage(candidates,{messages={},apply=null,scanAnswers=[]}={}) {
+  const statuses=[],planned=[],scanRequests=[],stub=()=>({textContent:'',replaceChildren(){},showModal(){}});
+  const page=vm.createContext({Intl,Date,Set,Map,console,officekitApiUrl:path=>path,setTimeout:resolve=>resolve(),
+    document:{getElementById:id=>id.startsWith('storage-confirm')?stub():null,createElement:()=>({})}});
+  vm.runInContext(source,page);
+  page.window={__TAURI__:{core:{invoke(){}}}};
+  const plans=new Map(),outcome=plan=>({id:plan.id,items:plan.items.map(item=>({id:item.id,status:'deleted',sizeBytes:item.sizeBytes,message:messages[item.id]||'Deleted.'})),movedBytes:0,measuredFreeSpaceChangeBytes:0,trashOccupancyIncreaseBytes:0,reclaimedBytes:0});
+  page.tauriInvoke=()=>async(command,args)=>{const plan=plans.get(args.planId);return apply?apply(()=>outcome(plan)):outcome(plan);};
+  page.fetch=async(path,options)=>{
+    if(path==='/api/storage-cleanup-plans'){
+      const ids=JSON.parse(options.body).candidateIds;planned.push(ids);
+      const plan={id:`plan-${planned.length}`,expiresAt:Date.now()/1000+300,items:candidates.filter(item=>ids.includes(item.id)),estimatedBytes:0,impact:'Delete.'};
+      plan.estimatedBytes=officekitTestSum(plan.items);plans.set(plan.id,plan);return {ok:true,json:async()=>plan};
+    }
+    scanRequests.push(path);const answer=scanAnswers.shift();if(!answer)throw Error('The check could not finish.');
+    return {ok:true,json:async()=>await answer()};
+  };
+  page.officekitStorageSetStatus=(text,error=false)=>statuses.push([text,!!error]);
+  return {page,statuses,planned,scanRequests,state:vm.runInContext('officekitStorage',page)};
+}
+const officekitTestSum=items=>items.reduce((sum,entry)=>sum+entry.sizeBytes,0);
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+/* The early view: the fast pass is done, the rest of the disk is still being checked. */
+function earlyView(state,candidates,selected,previous=null) {
+  Object.assign(state,{scan:'scan-1',status:{id:'scan-1',state:'running',safeReady:true,startedAt:1},early:{scanId:'scan-1',previous,freedBytes:0},
+    report:{early:true,candidates},selected:new Set(selected),view:'checking'});
+}
+const readyReport=candidates=>({...clone(report),candidates});
+
+test('CR 4924437441: the Delete dialog runs exactly what it named, even when the finished check changes the selection',async()=>{
+  const b1=unit('b1','browser'),x1=unit('x1','xcode');
+  const {page,state,planned,statuses}=cleanupPage([b1,x1]);
+  earlyView(state,[b1,x1],['b1']);
+  page.officekitStoragePrimary();
+  assert.deepEqual(plain(state.confirmed),{scanId:'scan-1',ids:['b1']},'the dialog keeps the list it showed');
+  // The check finishes while the dialog is open and ticks every safe group.
+  Object.assign(state,{early:null,status:{id:'scan-1',state:'ready'},report:readyReport([b1,x1]),selected:new Set(['b1','x1']),view:'results'});
+  await page.officekitStorageMove(state.confirmed);
+  assert.deepEqual(plain(planned),[['b1']],'Xcode data was not named, so it is not deleted');
+  assert.equal(state.confirmed,null);
+  // What the dialog named is gone by the time it is confirmed: nothing runs.
+  Object.assign(state,{view:'results',done:null,report:readyReport([x1]),selected:new Set(['x1'])});
+  page.officekitStoragePrimary();state.report=readyReport([]);
+  await page.officekitStorageMove(state.confirmed);
+  assert.equal(planned.length,1);
+  assert.deepEqual(statuses.at(-1),['Something changed since you confirmed. Nothing was deleted.',true]);
+  assert.match(source,/'Delete and clean up',\(\)=>officekitStorageMove\(officekitStorage\.confirmed\)\)/,'the dialog button passes its own list');
+});
+test('CR review: files a cache cleanup could not delete are shown during the check and on the done screen',async()=>{
+  const b1=unit('b1','browser'),x1=unit('x1','xcode');
+  const {page,state,statuses}=cleanupPage([b1,x1],{messages:{b1:'Deleted · 2 could not be deleted.',x1:'Deleted · 1 file in use kept · 3 could not be deleted.'}});
+  earlyView(state,[b1,x1],['b1']);
+  await page.officekitStorageMove();
+  assert.deepEqual(statuses.at(-1),['2 files could not be deleted.',true]);
+  Object.assign(state,{early:null,status:{id:'scan-1',state:'ready'},report:readyReport([x1]),selected:new Set(['x1']),view:'results'});
+  await page.officekitStorageMove();
+  const entry=state.done.groups.get('xcode');
+  assert.equal(entry.failed,3);
+  assert.equal(page.officekitStorageDoneRowText(entry),'Deleted · 1 file in use was kept · 3 files could not be deleted');
+  assert.equal(context.officekitStorageDoneRowText({deleted:true,failed:1}),'Deleted · 1 file could not be deleted');
+  assert.equal(context.officekitStorageFailedKept('Deleted · 0 could not be deleted.'),0);
+});
+test('CR review: free space counts what was already freed on this check, whose disk figures predate it',async()=>{
+  const b1=unit('b1','browser',{sizeBytes:10}),x1=unit('x1','xcode',{sizeBytes:5});
+  const {page,state}=cleanupPage([b1,x1]);
+  earlyView(state,[b1,x1],['b1']);
+  await page.officekitStorageMove();
+  assert.equal(state.view,'checking','freed early: the check carries on');
+  // The finished check reports the disk as it was measured, before the early cleanup (200 B free).
+  Object.assign(state,{early:null,status:{id:'scan-1',state:'ready'},report:readyReport([x1]),selected:new Set(['x1']),view:'results'});
+  await page.officekitStorageMove();
+  assert.equal(state.done.freedBytes,5);
+  assert.equal(state.done.freeBefore,210,'200 B measured + 10 B freed early');
+});
+test('CR review: a cleanup that finishes after the check failed still shows its result',async()=>{
+  const b1=unit('b1','browser',{sizeBytes:10});let release=null;
+  const {page,state}=cleanupPage([b1],{apply:finish=>new Promise(resolve=>{release=()=>resolve(finish());})});
+  earlyView(state,[b1],['b1']);
+  const moving=page.officekitStorageMove();
+  while(!release)await tick();
+  await page.officekitStoragePoll('scan-1');
+  assert.equal(state.report,null,'the failed check left no earlier result');
+  release();await moving;
+  assert.equal(state.view,'done');
+  assert.equal(state.done.freedBytes,10);
+  assert.equal(state.done.freeBefore,null,'no disk figures from a check that failed');
+  assert.match(page.officekitStorageDone.toString(),/done\.freeBefore===null\?/);
+});
+test('CR review: a status read before a cleanup finished never brings back what it deleted',async()=>{
+  const b1=unit('b1','browser'),l1=unit('l1','logs');let release=null;
+  const stale=()=>new Promise(resolve=>{release=()=>resolve(scan({report:readyReport([b1,l1])}));});
+  const {page,state,scanRequests}=cleanupPage([b1,l1],{scanAnswers:[stale,()=>scan({report:readyReport([l1])})]});
+  earlyView(state,[b1,l1],['b1']);
+  const polling=page.officekitStoragePoll('scan-1');
+  while(!release)await tick();
+  await page.officekitStorageMove();
+  release();await polling;
+  assert.equal(scanRequests.length,2,'the stale answer is dropped and the status is read again');
+  assert.deepEqual(plain(state.report.candidates.map(entry=>entry.id)),['l1']);
+  assert.equal(state.view,'results');
 });

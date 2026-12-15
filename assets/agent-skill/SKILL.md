@@ -25,7 +25,7 @@ Options that are JSON objects (for example `options` of `pdf watermark`) go insi
 - `pdf`: text, tables, tables-export, inspect, page-counts, password-check, merge, split, split-groups, delete-pages, reorder-pages, rotate-pages, resize-pages, images-to-pdf, document-to-pdf, watermark, page-numbers, headers-footers, bates, grayscale, flatten, n-up, booklet, content-boxes, margin-crop, blank-pages, interleave, compare, compare-report, compress, strip-metadata, protect, unlock, to-images, extract-statement, statement-csv, statement-xlsx, statement-xls
 - `image`: convert, resize, resize-batch, rendition, rendition-batch, screenshot-edit, collage, contact-sheet, icon-pack, compare, palette, read-text, metadata-report, strip-metadata
 - `privacy`: pii-scan, pii-redact
-- `system`: info, resources, metrics, network-health, network-ping, network-dns, network-interfaces
+- `system`: info, resources, metrics, network-health, network-ping, network-dns, network-interfaces, startup-items, security-status
 
 ## Rules
 
