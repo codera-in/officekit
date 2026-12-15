@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/codera-in/officekit/security/advisories/new
+    about: Report security problems privately. Do not open a public issue.
+  - name: Help and licence questions
+    url: mailto:support@officekit.app
+    about: Using OfficeKit or a licence problem.
