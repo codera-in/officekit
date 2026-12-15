@@ -1,6 +1,6 @@
 # Storage: developer devices, Claude session history and System Data — LLD
 
-**Version:** 1.0.0 · First version, 2026-12-15.
+**Version:** 1.0.1 · Review round 1: file map names what was built (`_xcrun` seam, simulator gate, `system_facts`), 2026-12-15. Earlier: 1.0.0 · First version, 2026-12-15.
 
 HLD: `docs/hld/storage-system-data.md`. Contract: `API-CONTRACT.md` → "System-wide storage analysis and reviewed
 cleanup" (v1.123.0).
@@ -10,7 +10,7 @@ cleanup" (v1.123.0).
 | Path | Change | Ref |
 |---|---|---|
 | `officekit/engines/engine_storage_devices.py` (new) | Pure finders: `android_emulators(home)`, `android_images(home, emulators)`, `parse_runtimes(text)`, `parse_unavailable(text)`, `claude_projects(home, now)`, `session_items(folder)`, `is_session_name(name)`, `installer_apps(applications)`, `swap_bytes(folder)`, `snapshot_count(text)` | HLD Groups, System Data |
-| `officekit/engines/engine_storage_cleaner.py` | New group ids, `DEVICE_GROUPS`, `LEFTOVER_GROUPS`, `NOTIFY_YOUR_FILES`; `StorageSystemItem`; `StorageReport.systemData`; `_devices(job, candidates, skipped, deadline)`; `_system_data(walk, complete)`; `_simctl(argv)`; execute routing (`_claude_outcome`, `_emulator_ini`, simctl runner); `_persist`/`_restore` simctl marker; plan impact line; `summary()` uses `NOTIFY_YOUR_FILES` | HLD Contract, Flows |
+| `officekit/engines/engine_storage_cleaner.py` | New group ids, `DEVICE_GROUPS`, `SIMCTL_GROUPS`, `FOLDER_GROUPS`, `DEVICE_IMPACTS` (`YOUR_FILES_GROUPS` unchanged, so `summary()` is unchanged); `StorageSystemItem`; `StorageReport.systemData`; `_devices(job, candidates, skipped)`; `_system_data(walk)`; `_xcrun(argv)` seam with `_has_simulators()`, `_simctl_runtimes()`, `_simctl_unavailable()`; `system_facts`, `applications_root`, `vm_folder`, `simulator_folders`; execute routing (`_claude_outcome`, `_simctl_outcome`, `_move_companion` for the emulator `.ini`); `_private_marker`/`_simctl_marker` for saved checks; plan impact line | HLD Contract, Flows |
 | `assets/officekit-storage.js` | Group ids/copy/sections, `systemData` validation, DEVELOPER DEVICES and LEFTOVERS sections, System Data section, warning lines, confirm copy for simulator items | HLD UI, mock frames 2–4 |
 | `assets/officekit.input.css` | `.ok-storage-tag.is-dev`, `.is-info`, `.ok-storage-warn` | mock |
 | `tests/test_storage_devices_unittest.py` (new) | Finders, Claude matcher, execute wiring with fake runner and fake lsof | AC1–AC10, AC12 |

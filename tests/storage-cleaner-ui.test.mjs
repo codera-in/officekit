@@ -384,6 +384,21 @@ test('System Data rows are exact, bounded and unique; a missing list is rejected
   assert.equal(context.officekitStorageSystemLabel(systemItem('swap',{sizeBytes:null})),'Could not be measured');
   assert.equal(context.officekitStorageSystemLabel(systemItem('macos',{sizeBytes:15200000000,partial:true})),'≥ 15.2 GB');
   assert.equal(context.officekitStorageSystemLabel(systemItem('swap',{sizeBytes:23600000000})),'23.6 GB');
+  // The collapsed line keeps each label's own case and lists at most four.
+  const labels=['Swap and sleep image','App data','System temp and logs','Managed by macOS','Time Machine local snapshots · 2 snapshots'];
+  assert.equal(context.officekitStorageSystemSummary(labels.slice(0,3).map(label=>({label}))),'Swap and sleep image, App data and System temp and logs');
+  assert.equal(context.officekitStorageSystemSummary(labels.map(label=>({label}))),'Swap and sleep image, App data, System temp and logs, Managed by macOS and 1 more');
+});
+test('the unavailable-simulators line names the count the engine sent; the page accepts as many candidates as the engine sends',()=>{
+  assert.equal(context.officekitStorageGroupSub('ios-unavailable',[],[{name:'3 unavailable simulators'}]),'3 unavailable simulators whose runtime is gone · removed by Xcode');
+});
+test('the DEVELOPER DEVICES and System Data tags use the theme text ink, never the category swatch, for their text',()=>{
+  // UX review round 1: #508db9 as 10 px text was 2.7:1 on its chip. The swatch is only the tint.
+  const css=fs.readFileSync('assets/officekit.input.css','utf8');
+  for(const tag of ['is-dev','is-info']){
+    const rule=css.match(new RegExp(`\\.ok-storage-tag\\.${tag} \\{([^}]*)\\}`))?.[1]||'';
+    assert.match(rule,/(^|;)\s*color: var\(--ok-text\);/,tag);assert.doesNotMatch(rule,/#[0-9a-f]{3,6}/i,tag);
+  }
 });
 test('new groups are never pre-selected, sit in their own sections, and stay out of the headline figures',()=>{
   const items=[unit('b1','browser',{sizeBytes:30}),device('e1','android-emulators',{sizeBytes:500}),runtime('r1',{sizeBytes:700}),device('h1','claude-history',{sizeBytes:900}),
@@ -399,16 +414,22 @@ test('ticking Claude history or an iOS runtime warns at once; other groups never
   const warnings=plain(context.officekitStorageWarnings([device('h1','claude-history'),device('h2','claude-history'),runtime('r1')]));
   assert.deepEqual(warnings.map(warning=>warning.group),['claude-history','ios-runtimes']);
   assert.equal(warnings[0].text,'Past Claude sessions can’t be resumed or searched after this. Memory notes stay. The session running now is kept.');
-  assert.equal(warnings[1].text,'iOS 18.5 (22F77) is a multi-GB download to get back (Xcode › Settings › Components).');
-  assert.match(context.officekitStorageWarnings([runtime('r1'),runtime('r2',{unit:'iOS 17.5 (21F79)'})])[0].text,/^iOS 18\.5 \(22F77\) and iOS 17\.5 \(21F79\) are multi-GB downloads/);
+  assert.equal(warnings[1].text,'iOS 18.5 (22F77) is 8.2 GB to download again to get back (Xcode › Settings › Components).');
+  assert.match(context.officekitStorageWarnings([runtime('r1'),runtime('r2',{unit:'iOS 17.5 (21F79)'})])[0].text,/^iOS 18\.5 \(22F77\) and iOS 17\.5 \(21F79\) are 16\.4 GB to download again/);
 });
 test('removing a simulator runtime is confirmed, named, and said to be for good; Docker’s copy is unchanged',()=>{
   const copy=context.officekitStorageConfirmCopy([runtime('r1')]);
   assert.equal(copy.title,'Delete 8.2 GB?');assert.equal(copy.confirm,'Delete');
-  assert.deepEqual(plain(copy.lines),['Xcode removes iOS 18.5 (22F77) for good.']);assert.equal(copy.warning,'Simulator runtimes can’t be put back.');
-  const mixed=context.officekitStorageConfirmCopy([unit('b1','browser',{sizeBytes:1000000000}),device('u1','ios-unavailable',{method:'tool',unit:'Unavailable simulators',sizeBytes:1000}),device('h1','claude-history',{sizeBytes:2000})]);
-  assert.equal(mixed.title,'Delete 1 GB of caches?');assert.equal(mixed.confirm,'Delete and clean up');
-  assert.ok(mixed.lines.includes('Xcode removes the unavailable simulators for good.'));assert.equal(mixed.warning,'Deleted caches and simulator runtimes can’t be put back.');
+  assert.deepEqual(plain(copy.lines),['Xcode removes iOS 18.5 (22F77) for good.']);assert.equal(copy.warning,'What Xcode removes can’t be put back.');
+  // Mock frame 4: a mix with a simulator and Trash items is "Clean up N?", names what goes to the Trash, and says it can be restored.
+  const mixed=context.officekitStorageConfirmCopy([unit('b1','browser',{sizeBytes:1000000000}),device('u1','ios-unavailable',{method:'tool',unit:'Unavailable simulators',sizeBytes:1000000000}),device('e1','android-emulators',{sizeBytes:2000000000}),device('h1','claude-history',{sizeBytes:1000000000})]);
+  assert.equal(mixed.title,'Clean up 5 GB?');assert.equal(mixed.confirm,'Delete and clean up');
+  assert.ok(mixed.lines.includes('Xcode removes the unavailable simulators for good.'));
+  assert.ok(mixed.lines.includes('Moved to the Trash: Android emulators and Claude session history. You can put them back.'),mixed.lines.join('|'));
+  assert.equal(mixed.warning,'Deleted caches and what Xcode removes can’t be put back. Trash items can be restored.');
+  // Caches with old downloads only: the approved storage-cleanup wording stays.
+  const caches=context.officekitStorageConfirmCopy([unit('b1','browser',{sizeBytes:1000000000}),item('d1','downloads',{sizeBytes:2000000000})]);
+  assert.equal(caches.title,'Delete 1 GB of caches?');assert.ok(caches.lines.includes('2 GB of your files move to the Trash, where you can put them back.'));
   const docker=context.officekitStorageConfirmCopy([item('t1','package-caches',{method:'tool',unit:'Docker',sizeBytes:0})]);
   assert.equal(docker.warning,'Deleted caches can’t be put back.');
   assert.equal(context.officekitStorageActionLabel([runtime('r1')]),'Free 8.2 GB');
@@ -420,7 +441,7 @@ test('review lines for the new groups say what each row holds',()=>{
   assert.equal(context.officekitStorageUnitDetail(group('android-images'),row([device('i1','android-images',{reason:'Used by mitm_probe'})]),true,now),'Used by mitm_probe');
   assert.equal(context.officekitStorageUnitDetail(group('android-emulators'),row([device('e1','android-emulators')]),true,now),'Last used 2 months ago');
   assert.match(context.officekitStorageUnitDetail(group('ios-runtimes'),row([runtime('r1')]),true,now),/^Removed by Xcode, deleted for good · last used/);
-  assert.equal(context.officekitStorageUnitDetail(group('claude-history'),row([device('h1','claude-history',{eligible:false})]),false,now),'In use or changed today — kept');
+  assert.equal(context.officekitStorageUnitDetail(group('claude-history'),row([device('h1','claude-history',{eligible:false})]),false,now),'Can’t be moved from here');
   assert.equal(context.officekitStorageUnitDetail(group('leftovers'),row([device('m1','leftovers',{eligible:false})]),false,now),'Owned by the system · can’t be moved from here');
   assert.match(context.officekitStorageGroupHint('claude-history'),/Memory notes and sessions used in the last 24 hours stay/);
 });

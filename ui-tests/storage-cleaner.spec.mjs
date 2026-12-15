@@ -376,7 +376,7 @@ test('developer devices and Claude session history are listed unticked, warn whe
   await page.locator('#storage-select-claude-history').uncheck();
   await expect(page.locator('#storage-warning-claude-history')).toHaveCount(0);
   await page.locator('#storage-select-ios-runtimes').check();
-  await expect(page.locator('#storage-warning-ios-runtimes')).toContainText('iOS 18.5 (22F77) is a multi-GB download to get back');
+  await expect(page.locator('#storage-warning-ios-runtimes')).toContainText('iOS 18.5 (22F77) is 8.2 GB to download again to get back');
   // System Data: collapsed, read-only, Show and Hide are row actions.
   const system = page.locator('#storage-system-data');
   await expect(system.locator('input')).toHaveCount(0);

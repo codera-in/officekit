@@ -1,6 +1,6 @@
 # Storage: developer devices, Claude session history and System Data — HLD
 
-**Version:** 1.0.0 · First version, 2026-12-15.
+**Version:** 1.0.1 · Review round 1: devices run before the duplicate pass with simctl timeouts, xcrun only when a CoreSimulator folder exists, System Data for whole-computer checks only, 2026-12-15. Earlier: 1.0.0 · First version, 2026-12-15.
 
 Mock: `design/mocks/storage-system-data.html` (owner: "1" = "Approve, build it", 2026-12-15).
 Requirements and acceptance criteria: `review/storage-system-data/requirements.md`. Builds on
@@ -92,8 +92,13 @@ label follows the existing rule (Free / Move to Trash / Clean up). No new button
 
 ## Flows
 
-1. Check: fast pass (unchanged) → Downloads → walk → extras → tools → **devices** (Android, simctl, Claude, installer)
-   → tree → **systemData** from the walk's tree. Devices stop at the scan deadline like tools.
+1. Check: fast pass (unchanged) → Downloads → walk → **devices** (Android, Claude, installer, simctl) → extras →
+   tools → tree → **systemData** from the walk's tree (a whole-computer check only; a home or folder check returns
+   `[]`). Devices run before the duplicate pass so a long walk never leaves them out; they have no deadline of their
+   own, but each simctl listing gives up after 15 s and a delete after 120 s (measured on the developer's Mac: 0.4 s
+   for the whole pass). `xcrun` runs only when a CoreSimulator folder exists (`/Library/Developer/CoreSimulator` or
+   `~/Library/Developer/CoreSimulator`): on a Mac without Xcode, `/usr/bin/xcrun` is a stub that offers to install
+   the developer tools.
 2. Clean: plan (unchanged rules; tool items cannot run early) → execute routes by group: `claude-history` to the
    session mover, `android-emulators` to the folder move plus `.ini`, other folder trash items to the folder move
    (the Downloads recheck runs for `downloads` only), simctl tools to the simctl runner.

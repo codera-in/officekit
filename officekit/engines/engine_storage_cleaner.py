@@ -701,6 +701,8 @@ class StorageCleaner:
         # Where old macOS installers and the swap files live; tests point these at a fixture.
         self.applications_root = '/Applications'
         self.vm_folder = '/System/Volumes/VM'
+        self.simulator_folders = ('/Library/Developer/CoreSimulator',
+                                  os.path.join(self.home, 'Library', 'Developer', 'CoreSimulator'))
 
     def authorize(self, credential):
         if not self.native_token or not isinstance(credential, str) or not hmac.compare_digest(self.native_token, credential):
@@ -959,7 +961,10 @@ class StorageCleaner:
             compared = 2 if candidate['method'] == 'delete' or candidate['group'] in FOLDER_GROUPS else len(current)
             if list(current)[:compared] != saved[:compared]:
                 continue
-            if candidate['eligible'] and not candidate['path'].startswith(self.home + os.sep):
+            # Eligible rows are in home; the one exception is an old macOS installer directly in /Applications.
+            installer = (candidate['group'] == 'leftovers'
+                         and os.path.dirname(candidate['path']) == os.path.abspath(self.applications_root))
+            if candidate['eligible'] and not (candidate['path'].startswith(self.home + os.sep) or installer):
                 continue
             signature = current
             candidates.append(candidate)
@@ -1148,7 +1153,8 @@ class StorageCleaner:
                 'largestFiles': sorted((entry[3] for entry in walk['largestFiles']), key=lambda entry: (-entry['sizeBytes'], entry['path'])),
                 'largestFolders': self._largest_folders(walk['tree']),
                 'tree': tree,
-                'systemData': [] if folder_scope else self._system_data(walk),
+                # Only a whole-computer check reads the folders System Data is made of.
+                'systemData': self._system_data(walk) if request.scope == 'system' and not folder_scope else [],
                 'limitations': ['Logical file sizes are estimates, not physical category usage.',
                                 'Protected credentials, virtual environments, Trash and other mounted volumes are not traversed.',
                                 'Cache folders are emptied for good; files changed in the last 24 hours or open in an app are kept.',
@@ -1215,7 +1221,7 @@ class StorageCleaner:
             return
         for item in self._simctl_runtimes():
             unit = f"{item['name']} ({item['build']})" if item['build'] else item['name']
-            path = item['path'] or f"/Library/Developer/CoreSimulator/Images/{item['identifier']}"
+            path = item['path'] or '/Library/Developer/CoreSimulator'  # Xcode gave no file: show the folder it uses
             add(path, None, 'ios-runtimes', item['name'], unit, item['sizeBytes'], item['lastUsedAt'],
                 'iOS simulator runtime', item['deletable'], 'tool', {'simctl': 'runtime', 'identifier': item['identifier']})
         folder = os.path.join(self.home, 'Library', 'Developer', 'CoreSimulator', 'Devices')
@@ -1227,15 +1233,24 @@ class StorageCleaner:
             add(folder, None, 'ios-unavailable', label, 'Unavailable simulators', size, now,
                 'Simulators whose runtime is gone', True, 'tool', {'simctl': 'unavailable'})
 
+    def _has_simulators(self):
+        """True when a CoreSimulator folder exists. Without one, xcrun is never run: on a Mac without Xcode or the
+        Command Line Tools, /usr/bin/xcrun is a stub that asks the person to install them."""
+        return any(os.path.isdir(folder) for folder in self.simulator_folders)
+
     def _simctl_runtimes(self):
-        """The simulator runtimes simctl lists now; [] when it gives no answer."""
+        """The simulator runtimes simctl lists now; [] when it gives no answer or there are no simulators."""
+        if not self._has_simulators():
+            return []
         try:
             return devices.parse_runtimes(self._xcrun([XCRUN, 'simctl', 'runtime', 'list', '-j']))
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return []
 
     def _simctl_unavailable(self):
-        """The simulators simctl lists as unavailable now; [] when it gives no answer."""
+        """The simulators simctl lists as unavailable now; [] when it gives no answer or there are no simulators."""
+        if not self._has_simulators():
+            return []
         try:
             return devices.parse_unavailable(self._xcrun([XCRUN, 'simctl', 'list', 'devices', 'unavailable', '-j']))
         except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -2019,12 +2034,17 @@ class StorageCleaner:
                     current = open_files()
                     if current is None:
                         raise ValueError('In-use detection was inconclusive')
-                    # The emulator's settings file is read before the folder moves: its path= must name this folder.
-                    ini = devices.emulator_ini(item['path']) if item.get('group') == 'android-emulators' else None
-                    recorded = move_to_trash(item['path'], expected, home=self.home, ledger=self.ledger, open_files=current,
-                                             size=item['sizeBytes'], rename=self._trash_move, remember=self._remember)
-                    if ini is not None:
-                        self._move_companion(ini, current)
+                    if item.get('group') in FOLDER_GROUPS and current.holds(os.path.realpath(item['path'])):
+                        # A running emulator (or an open file anywhere inside): said plainly, nothing moves.
+                        outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0, 'message': 'In use — kept.'})
+                    else:
+                        # The emulator's settings file is read before the folder moves: its path= must name this folder.
+                        ini = devices.emulator_ini(item['path']) if item.get('group') == 'android-emulators' else None
+                        recorded = move_to_trash(item['path'], expected, home=self.home, ledger=self.ledger,
+                                                 open_files=current, size=item['sizeBytes'], rename=self._trash_move,
+                                                 remember=self._remember)
+                        if ini is not None:
+                            self._move_companion(ini, current)
                 else:
                     recorded = self._trash(item['path'], expected, item['sizeBytes'], open_paths)
                 if recorded is not None and item['method'] == 'trash':

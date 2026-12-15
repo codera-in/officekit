@@ -2,6 +2,8 @@
 (docs/hld/storage-system-data.md). Everything runs on a disposable fixture home with fake simctl and lsof answers."""
 import json
 import os
+import pathlib
+import re
 import sys
 import time
 
@@ -75,6 +77,7 @@ def service_for(home, xcrun=None, applications=None, **options):
     service._open_snapshot = lambda: OpenFiles(())
     service._open_paths = lambda paths, chunk=100: set()
     service.system_facts = True  # a fixture home, with fake simctl, Time Machine, Applications and VM answers
+    service.simulator_folders = (str(home),)  # a CoreSimulator folder "exists", so the fake xcrun is asked
     service._xcrun = xcrun or FakeXcrun()
     service._snapshot_listing = lambda: ''
     service.applications_root = str(applications or (home / 'Applications'))
@@ -253,7 +256,7 @@ def test_claude_cleanup_moves_old_sessions_and_never_a_memory_note(home):
     service = service_for(home)
     status = scan(service)
     result = clean(service, status, in_group(status, 'claude-history'))
-    assert result['items'][0]['status'] == 'moved'
+    assert len(result['items']) == 1 and result['items'][0]['status'] == 'moved'  # one outcome per row (QA-1)
     assert not (folder / f'{SESSION}.jsonl').exists() and not (folder / SESSION).exists()
     # P-007: every file that is not a session item stays, and so does the project folder and today's session.
     for kept in ('memory/MEMORY.md', 'memory/feedback.md', 'CLAUDE.md', 'notes-0f8fad5b.jsonl', f'{SESSION_TWO}.jsonl'):
@@ -281,7 +284,9 @@ def test_claude_cleanup_moves_nothing_without_an_in_use_answer(home):
     status = scan(service)
     service._open_snapshot = lambda: (_ for _ in ()).throw(ValueError('no answer'))
     result = clean(service, status, in_group(status, 'claude-history'))
-    assert result['items'][0]['status'] == 'skipped' and (folder / f'{SESSION}.jsonl').exists()
+    # Exactly one row, skipped with nothing counted: never a second "moved" row (QA-1).
+    assert [(item['status'], item['sizeBytes']) for item in result['items']] == [('skipped', 0)]
+    assert (folder / f'{SESSION}.jsonl').exists()
 
 
 @native_trash
@@ -315,7 +320,9 @@ def test_a_running_emulator_is_kept(home):
     status = scan(service)
     service._open_snapshot = lambda: OpenFiles([os.path.realpath(folder / 'userdata-qemu.img')])
     result = clean(service, status, in_group(status, 'android-emulators'))
-    assert result['items'][0]['status'] == 'skipped' and folder.exists() and (home / '.android/avd/Pixel_7.ini').exists()
+    assert result['items'] == [{'id': in_group(status, 'android-emulators')[0]['id'], 'status': 'skipped', 'sizeBytes': 0,
+                                'message': 'In use — kept.'}]  # AC3
+    assert folder.exists() and (home / '.android/avd/Pixel_7.ini').exists()
 
 
 @native_trash
@@ -443,3 +450,246 @@ def test_system_data_is_empty_off_macos(home):
     service = service_for(home)
     service.platform = 'linux'
     assert scan(service)['report']['systemData'] == []
+
+
+def test_system_data_is_only_for_a_whole_computer_check(home):
+    # ARCH-1: a home-folder check does not read what System Data is made of.
+    assert scan(service_for(home), scope='home')['report']['systemData'] == []
+
+
+# ---- review round 1 ------------------------------------------------------------------------------------------------
+
+class Recorder:
+    def __init__(self, answer=''):
+        self.calls, self.answer = [], answer
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        return self.answer
+
+
+def test_a_check_with_its_own_roots_never_reads_this_macs_simulators_snapshots_or_applications(home):
+    # QA-3: the seam every other storage test relies on, tested without service_for.
+    write(home / 'Applications/Install macOS Tahoe.app/Contents/x')
+    service = StorageCleaner(native_token='secret', roots=[str(home)], home=str(home), platform='darwin',
+                             clock=lambda: LATER)
+    assert service.system_facts is False
+    service._tools = lambda: []
+    service._open_snapshot = lambda: OpenFiles(())
+    service._open_paths = lambda paths, chunk=100: set()
+    service._xcrun, service._snapshot_listing = Recorder(json.dumps(runtime())), Recorder()
+    service.applications_root = str(home / 'Applications')
+    service.simulator_folders = (str(home),)
+    status = scan(service)
+    assert service._xcrun.calls == [] and service._snapshot_listing.calls == []
+    assert not [item for item in status['report']['candidates'] if item['group'] in {'leftovers', 'ios-runtimes', 'ios-unavailable'}]
+    assert status['report']['systemData'] == []
+
+
+def test_xcrun_is_never_run_without_a_core_simulator_folder(home):
+    # DEVOPS-1: /usr/bin/xcrun is a stub that offers to install the developer tools on a Mac without them.
+    xcrun = FakeXcrun(runtime(), unavailable=[{'udid': 'U', 'name': 'x', 'dataPath': None}])
+    service = service_for(home, xcrun)
+    service.simulator_folders = (str(home / 'no-CoreSimulator'), str(home / 'neither'))
+    status = scan(service)
+    assert xcrun.calls == [] and in_group(status, 'ios-runtimes') == [] and in_group(status, 'ios-unavailable') == []
+
+
+def test_xcrun_waits_long_only_for_a_delete_and_refuses_without_the_tool(home, monkeypatch):
+    service = service_for(home)
+    del service._xcrun  # the real method, with _command recorded
+    seen = []
+    service._command = lambda argv, pass_fds=(), timeout=None: seen.append((argv[2], timeout)) or ''
+    monkeypatch.setattr(engine.os.path, 'isfile', lambda path: True)
+    service._xcrun([engine.XCRUN, 'simctl', 'runtime', 'list', '-j'])
+    service._xcrun([engine.XCRUN, 'simctl', 'runtime', 'delete', RUNTIME])
+    assert seen == [('runtime', engine.SIMCTL_LIST_TIMEOUT_SECONDS), ('runtime', engine.SIMCTL_TIMEOUT_SECONDS)]
+    monkeypatch.setattr(engine.os.path, 'isfile', lambda path: False)
+    with pytest.raises(ValueError):
+        service._xcrun([engine.XCRUN, 'simctl', 'runtime', 'list', '-j'])
+
+
+def test_only_real_macos_installers_are_leftovers(home):
+    # QA-2: literal neighbours the filter must refuse.
+    apps = home / 'Applications'
+    write(apps / 'Install macOS Tahoe.app/Contents/x')
+    write(apps / 'Xcode.app/Contents/x')
+    write(apps / 'Installer Notes.app/Contents/x')
+    write(apps / 'Install macOS Sonoma.app')  # a plain file, not an app bundle
+    os.symlink(apps / 'Xcode.app', apps / 'Install macOS Linked.app')
+    assert devices.installer_apps(str(apps)) == [str(apps / 'Install macOS Tahoe.app')]
+    assert [item['name'] for item in in_group(scan(service_for(home)), 'leftovers')] == ['Install macOS Tahoe']
+
+
+def test_no_installer_means_no_leftovers_row(home):
+    write(home / 'Applications/Safari.app/Contents/x')
+    assert in_group(scan(service_for(home)), 'leftovers') == []  # AC10
+
+
+@native_trash
+def test_claude_cleanup_skips_a_project_folder_replaced_since_the_check(home):
+    # QA-4 (a): the project folder is a new folder with the old name; its session must stay.
+    folder = claude_project(home)
+    service = service_for(home)
+    status = scan(service)
+    os.rename(folder, home / 'moved-away')
+    write(folder / f'{SESSION}.jsonl', b'new')
+    result = clean(service, status, in_group(status, 'claude-history'))
+    assert result['items'][0]['status'] == 'skipped' and 'changed since the check' in result['items'][0]['message']
+    assert (folder / f'{SESSION}.jsonl').read_bytes() == b'new'
+
+
+def test_claude_cleanup_refuses_a_project_outside_home(home, tmp_path):
+    # QA-4 (b): straight to the outcome, so the in-home check is proven alone.
+    outside = tmp_path / 'elsewhere'
+    write(outside / f'{SESSION}.jsonl')
+    service = service_for(home)
+    value = os.lstat(outside)
+    item = {'id': 'x', 'path': str(outside), 'group': 'claude-history'}
+    result = service._claude_outcome(item, engine.identity(value), OpenFiles(()))
+    assert result['status'] == 'skipped' and (outside / f'{SESSION}.jsonl').exists()
+
+
+def test_a_session_folder_too_big_to_measure_counts_as_changed_today(home, monkeypatch):
+    # CR-2: a truncated measurement may have missed a fresh file.
+    folder = claude_project(home)
+    real = devices.measure_unit
+    monkeypatch.setattr(devices, 'measure_unit', lambda *args, **kwargs: {**real(*args, **kwargs), 'truncated': True})
+    found = devices.session_items(str(folder), LATER, engine.FRESH_SECONDS)
+    assert [os.path.basename(path) for path, value, size in found['old']] == [f'{SESSION}.jsonl']
+    assert found['freshCount'] == 1
+
+
+def test_runtime_ids_must_be_uuids(home):
+    # CR-6
+    assert devices.RUNTIME_ID.fullmatch(RUNTIME)
+    for bad in ('-' * 36, '0' * 36, RUNTIME.lower(), '--all' + RUNTIME[5:]):
+        assert not devices.RUNTIME_ID.fullmatch(bad), bad
+
+
+@pytest.mark.parametrize('tamper', ['identifier', 'group'])
+def test_a_tampered_saved_simulator_marker_is_dropped(home, tmp_path, tamper):
+    # QA-5: the saved state is untrusted.
+    xcrun = FakeXcrun(runtime())
+    state = tmp_path / 'state.json'
+    write(home / 'Downloads/old.zip')
+    scan(service_for(home, xcrun, state_path=str(state)), olderThanDays=30)
+    payload = json.loads(state.read_text())
+    rows = {row['group']: row['id'] for row in payload['report']['candidates']}
+    if tamper == 'identifier':
+        payload['private'][rows['ios-runtimes']] = {'simctl': {'simctl': 'runtime', 'identifier': '--all'}}
+    else:
+        payload['private'][rows['downloads']] = {'simctl': {'simctl': 'unavailable'}}
+    state.write_text(json.dumps(payload))
+    restored = service_for(home, xcrun, state_path=str(state)).latest()
+    dropped = 'ios-runtimes' if tamper == 'identifier' else 'downloads'
+    assert in_group(restored, dropped) == []
+
+
+def test_unavailable_simulators_gone_since_the_check_are_not_deleted(home):
+    # QA-6
+    write(home / 'Library/Developer/CoreSimulator/Devices/U1/data/x')
+    xcrun = FakeXcrun(unavailable=[{'udid': 'U1', 'name': 'iPhone 8', 'dataPath': None}])
+    service = service_for(home, xcrun)
+    status = scan(service)
+    xcrun.unavailable = []
+    result = clean(service, status, in_group(status, 'ios-unavailable'))
+    assert result['items'][0]['status'] == 'skipped' and result['items'][0]['message'] == 'No unavailable simulators are left.'
+    assert xcrun.deletes == []
+
+
+@native_trash
+def test_a_saved_check_keeps_an_emulator_whose_contents_changed(home, tmp_path):
+    # QA-7: days later an emulator's files have changed; the folder is still the same folder.
+    folder = emulator(home)
+    state = tmp_path / 'state.json'
+    scan(service_for(home, state_path=str(state)))
+    write(folder / 'snapshots/default/ram.bin', b'r' * 100)
+    second = service_for(home, state_path=str(state))
+    restored = second.latest()
+    assert len(in_group(restored, 'android-emulators')) == 1
+    assert clean(second, restored, in_group(restored, 'android-emulators'))['items'][0]['status'] == 'moved'
+
+
+def test_a_saved_check_keeps_an_installer_in_applications(home, tmp_path):
+    # CR-3: the one eligible row that is not in home.
+    applications = tmp_path / 'Applications'  # outside home, like /Applications
+    write(applications / 'Install macOS Tahoe.app/Contents/x')
+    state = tmp_path / 'state.json'
+    assert len(in_group(scan(service_for(home, applications=applications, state_path=str(state))), 'leftovers')) == 1
+    restored = service_for(home, applications=applications, state_path=str(state)).latest()
+    assert [item['name'] for item in in_group(restored, 'leftovers')] == ['Install macOS Tahoe']
+
+
+def test_a_root_owned_emulator_is_listed_but_not_eligible(home, monkeypatch):
+    # QA-9
+    emulator(home)
+    service = service_for(home)
+    real = os.getuid
+    monkeypatch.setattr(engine.os, 'getuid', lambda: real() + 1)
+    item = in_group(scan(service), 'android-emulators')[0]
+    assert item['eligible'] is False and item['method'] == 'unsupported'
+
+
+def test_unavailable_simulator_data_outside_home_is_not_counted(home, tmp_path):
+    # QA-9: only data folders in home are measured.
+    outside = write(tmp_path / 'other/data/x', b'o' * 50000).parent
+    inside = write(home / 'Library/Developer/CoreSimulator/Devices/U1/data/x', b'i' * 4096).parent
+    xcrun = FakeXcrun(unavailable=[{'udid': 'U1', 'name': 'a', 'dataPath': str(inside)},
+                                   {'udid': 'U2', 'name': 'b', 'dataPath': str(outside)}])
+    item = in_group(scan(service_for(home, xcrun)), 'ios-unavailable')[0]
+    assert 0 < item['sizeBytes'] < 50000 and item['name'] == '2 unavailable simulators'
+
+
+@native_trash
+@pytest.mark.parametrize('kind', ['folder', 'link'])
+def test_an_emulator_ini_that_is_not_a_plain_file_stays(home, kind):
+    # QA-9: the companion moves only when it is a regular file.
+    folder = emulator(home)
+    ini = home / '.android/avd/Pixel_7.ini'
+    content = ini.read_bytes()
+    service = service_for(home)
+    status = scan(service)
+    ini.unlink()
+    if kind == 'folder':
+        ini.mkdir()
+    else:
+        target = write(home / 'Documents/real.ini', content)
+        os.symlink(target, ini)
+    assert clean(service, status, in_group(status, 'android-emulators'))['items'][0]['status'] == 'moved'
+    assert not folder.exists() and os.path.lexists(ini)
+
+
+@native_trash
+def test_the_companion_move_takes_only_a_plain_file(home):
+    # QA-9, proven alone (P-005): emulator_ini already refuses a folder, so the companion's own check is called directly.
+    folder = (home / '.android/avd/Pixel_7.ini')
+    folder.mkdir(parents=True)
+    service = service_for(home)
+    service._move_companion(str(folder), OpenFiles(()))
+    assert folder.is_dir() and service.ledger.page(0, 10)['total'] == 0
+
+
+@native_trash
+def test_restore_puts_back_the_emulator_and_its_ini(home):
+    # AC2: both ledger records restore to their places.
+    from officekit.engines.engine_file_selections import FileSelectionStore
+    from officekit.engines.engine_trash_restore import TrashRestoreGrantRequest, TrashRestoreRequest, TrashRestorer
+    folder = emulator(home)
+    service = service_for(home)
+    status = scan(service)
+    clean(service, status, in_group(status, 'android-emulators'))
+    restorer = TrashRestorer(service.ledger, str(home / '.Trash'), FileSelectionStore(native_token='secret'),
+                             native_token='secret', clock=lambda: LATER)
+    ids = [record['id'] for record in restorer.page(0, 10)['records']]
+    grant = restorer.mint(TrashRestoreGrantRequest.model_validate({'recordIds': ids, 'destinationGrantId': None}), 'secret')
+    result = restorer.restore(TrashRestoreRequest.model_validate({'recordIds': ids, 'restoreGrantId': grant['id']}), 'secret')
+    assert [item['state'] for item in result['items']] == ['restored', 'restored']
+    assert (folder / 'userdata-qemu.img').exists() and (home / '.android/avd/Pixel_7.ini').exists()
+
+
+def test_the_page_accepts_as_many_candidates_as_the_engine_sends():
+    # CR-1: the page's limit is the engine's MAX_CANDIDATES.
+    source = (pathlib.Path(__file__).parent.parent / 'assets/officekit-storage.js').read_text()
+    limit = re.search(r'const officekitStorageMaxCandidates = (\d+);', source)
+    assert limit and int(limit.group(1)) == engine.MAX_CANDIDATES

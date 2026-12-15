@@ -34,7 +34,8 @@ const officekitStorageGroupCopy = Object.freeze({
 /* The read-only System Data list (report.systemData). */
 const officekitStorageSystemIds = Object.freeze(['swap','app-data','system-temp','toolchains','macos','snapshots','updates']);
 /* Engine bounds (engine_storage_cleaner.py): report candidates, early cache candidates, and the Space map tree. */
-const officekitStorageMaxCandidates = 9000;
+// Matches MAX_CANDIDATES in engine_storage_cleaner.py (a Python test reads this line and compares).
+const officekitStorageMaxCandidates = 10481;
 const officekitStorageMaxUnitCandidates = 3000;
 const officekitStorageTreeChildren = 12;
 const officekitStorageTreeNodes = 2000;
@@ -204,9 +205,14 @@ function officekitStorageGroups(report) {
     const items=byGroup.get(id)||[];if(!items.length)continue;
     const eligible=items.filter(item=>item.eligible),freeable=eligible.filter(item=>!(item.setId&&item.keep));
     const units=officekitStorageUnits(items);
-    result.push({id,section:officekitStorageSection2(id),label:officekitStorageGroupCopy[id].label,color:officekitStorageGroupCopy[id].color,items,eligible,size:officekitStorageSum(freeable),units,sub:officekitStorageGroupSub(id,units,items)});
+    result.push({id,section:officekitStorageGroupSection(id),label:officekitStorageGroupCopy[id].label,color:officekitStorageGroupCopy[id].color,items,eligible,size:officekitStorageSum(freeable),units,sub:officekitStorageGroupSub(id,units,items)});
   }
   return result;
+}
+/* The collapsed System Data line: the first four labels in their own case (macOS, Time Machine), then "N more". */
+function officekitStorageSystemSummary(items) {
+  const labels=items.slice(0,4).map(item=>item.label);
+  return items.length>4?`${labels.join(', ')} and ${items.length-4} more`:officekitStorageList(labels);
 }
 /* Open or close one expandable row (a group's review list, or the System Data list), then render. */
 function officekitStorageToggleExpanded(id) {
@@ -214,7 +220,7 @@ function officekitStorageToggleExpanded(id) {
   officekitStorageRender();
 }
 /* The results section a group is listed in: safe, devices, yours or leftovers. */
-function officekitStorageSection2(id) {
+function officekitStorageGroupSection(id) {
   return officekitStorageSafeGroups.includes(id)?'safe':officekitStorageDeviceGroups.includes(id)?'devices':officekitStorageLeftoverGroups.includes(id)?'leftovers':'yours';
 }
 function officekitStorageGroupSub(id,units,items) {
@@ -234,7 +240,7 @@ function officekitStorageGroupSub(id,units,items) {
   if(id==='android-emulators')return `${officekitStorageCount(units.length,'emulator')} · moved to the Trash`;
   if(id==='android-images')return `${officekitStorageNames(units)} · moved to the Trash`;
   if(id==='ios-runtimes')return `${officekitStorageNames(units)} · removed by Xcode, deleted for good`;
-  if(id==='ios-unavailable')return 'Simulators whose runtime is gone · removed by Xcode';
+  if(id==='ios-unavailable')return `${items[0]?.name||'Simulators'} whose runtime is gone · removed by Xcode`;
   if(id==='leftovers')return 'Installers left in Applications · moved to the Trash';
   return officekitStorageNames(units);
 }
@@ -246,8 +252,9 @@ function officekitStorageTotals(report,groups=officekitStorageGroups(report)) {
 function officekitStorageWarnings(items) {
   const warnings=[];
   if(items.some(item=>item.group==='claude-history'))warnings.push({group:'claude-history',text:'Past Claude sessions can’t be resumed or searched after this. Memory notes stay. The session running now is kept.'});
-  const runtimes=[...new Set(items.filter(item=>item.group==='ios-runtimes').map(item=>item.unit))];
-  if(runtimes.length)warnings.push({group:'ios-runtimes',text:`${officekitStorageList(runtimes)} ${runtimes.length===1?'is a multi-GB download':'are multi-GB downloads'} to get back (Xcode › Settings › Components).`});
+  const ticked=items.filter(item=>item.group==='ios-runtimes'),runtimes=[...new Set(ticked.map(item=>item.unit))];
+  const size=officekitStorageBytes(officekitStorageSum(ticked));
+  if(runtimes.length)warnings.push({group:'ios-runtimes',text:`${officekitStorageList(runtimes)} ${runtimes.length===1?'is':'are'} ${size} to download again to get back (Xcode › Settings › Components).`});
   return warnings;
 }
 /* Xcode's own removal: a simulator runtime or the unavailable simulators, measured, deleted for good. */
@@ -633,7 +640,7 @@ function officekitStorageSystemData(items) {
     row.append(officekitStorageDot('system'),officekitStorageText2(item.label,item.note),officekitStorageNode('span',officekitStorageSystemLabel(item),'ok-storage-size'));rows.append(row);
   }
   const last=officekitStorageNode('div','','ok-storage-row');
-  last.append(officekitStorageNode('span','','ok-storage-spacer'),officekitStorageText2(open?officekitStorageCount(items.length,'item'):officekitStorageList(items.map(item=>item.label.toLowerCase())).replace(/^./,letter=>letter.toUpperCase()),''),officekitStorageRowAction(open?'Hide':'Show',toggle,'storage-system-toggle'));
+  last.append(officekitStorageNode('span','','ok-storage-spacer'),officekitStorageText2(open?officekitStorageCount(items.length,'item'):officekitStorageSystemSummary(items),''),officekitStorageRowAction(open?'Hide':'Show',toggle,'storage-system-toggle'));
   rows.append(last);
   return [heading,rows];
 }
@@ -699,7 +706,7 @@ function officekitStorageUnitDetail(group,unit,eligible,now) {
   if(officekitStorageSimulatorGroups.includes(group.id))return eligible?`Removed by Xcode, deleted for good · last used ${officekitStorageAge(now-unit.newest)}`:'Xcode can’t remove this one';
   if(group.id==='android-images')return `${unit.items[0].reason}${eligible?'':' · can’t be moved from here'}`;
   if(group.id==='android-emulators')return eligible?`Last used ${officekitStorageAge(now-unit.newest)}`:'Can’t be moved from here';
-  if(group.id==='claude-history')return eligible?`Sessions last changed ${officekitStorageAge(now-unit.newest)}`:'In use or changed today — kept';
+  if(group.id==='claude-history')return eligible?`Sessions last changed ${officekitStorageAge(now-unit.newest)}`:'Can’t be moved from here';
   if(group.id==='leftovers')return eligible?`Moved to the Trash · added ${officekitStorageAge(now-unit.newest)}`:'Owned by the system · can’t be moved from here';
   const folders=unit.items.filter(item=>item.method==='delete');
   if(folders.length){
@@ -826,10 +833,16 @@ function officekitStorageConfirmCopy(items) {
   const tools=permanent.filter(item=>item.method==='tool'&&!officekitStorageIsSimulator(item)),simulators=permanent.filter(officekitStorageIsSimulator);
   if(tools.length)lines.push(`${officekitStorageList([...new Set(tools.map(item=>officekitStorageToolName(item.unit)))])} clears its own cache.`);
   if(simulators.length)lines.push(`Xcode removes ${officekitStorageList([...new Set(simulators.map(item=>item.group==='ios-unavailable'?'the unavailable simulators':item.unit))])} for good.`);
-  if(trash)lines.push(`${officekitStorageBytes(trash)} of your files move to the Trash, where you can put them back.`);
+  // What goes to the Trash is named by group when it is more than your own files (emulators, Claude history…).
+  const trashGroups=[...new Set(items.filter(item=>!officekitStorageIsPermanent(item)).map(item=>item.group))];
+  const yoursOnly=trashGroups.every(id=>officekitStorageHeadlineYourGroups.includes(id));
+  if(trash)lines.push(yoursOnly?`${officekitStorageBytes(trash)} of your files move to the Trash, where you can put them back.`
+    :`Moved to the Trash: ${officekitStorageList(trashGroups.map(id=>officekitStorageGroupCopy[id].label))}. You can put them back.`);
   const caches=permanent.length>simulators.length;
-  return {title:deleted?`Delete ${officekitStorageBytes(deleted)}${caches?' of caches':''}?`:'Delete caches?',lines,confirm:trash?'Delete and clean up':'Delete',
-    warning:simulators.length?caches?'Deleted caches and simulator runtimes can’t be put back.':'Simulator runtimes can’t be put back.':'Deleted caches can’t be put back.'};
+  if(simulators.length)return {title:trash?`Clean up ${officekitStorageBytes(deleted+trash)}?`:`Delete ${officekitStorageBytes(deleted)}?`,lines,confirm:trash?'Delete and clean up':'Delete',
+    warning:`${caches?'Deleted caches and what Xcode removes':'What Xcode removes'} can’t be put back.${trash?' Trash items can be restored.':''}`};
+  return {title:deleted?`Delete ${officekitStorageBytes(deleted)} of caches?`:'Delete caches?',lines,confirm:trash?'Delete and clean up':'Delete',
+    warning:'Deleted caches can’t be put back.'};
 }
 function officekitStoragePrimary() {
   if(officekitStorage.view==='done'){

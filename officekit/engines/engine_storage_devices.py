@@ -20,7 +20,7 @@ RUNTIME_LIMIT = 64
 INSTALLER_LIMIT = 16
 INSTALLER_PREFIX = 'Install macOS'
 # A simulator runtime identifier as simctl prints it; checked when listed and again when a saved check is restored.
-RUNTIME_ID = re.compile(r'[0-9A-F-]{36}')
+RUNTIME_ID = re.compile(r'[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
 INI_MAX_BYTES = 64 * 1024
 
 
@@ -69,7 +69,8 @@ def session_items(folder, now, fresh_seconds):
             allocated = getattr(value, 'st_blocks', (value.st_size + 511) // 512) * 512
         elif stat.S_ISDIR(value.st_mode) and not name.endswith('.jsonl'):
             measured = measure_unit(path, now, fresh_seconds)
-            newest = max(changed_at(value), measured['newestAt'] or 0)
+            # A folder too big to measure in full may hold a file changed today: treat it as fresh, never as old.
+            newest = now if measured['truncated'] else max(changed_at(value), measured['newestAt'] or 0)
             allocated = measured['totalBytes']
         else:
             continue
