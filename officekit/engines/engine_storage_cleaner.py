@@ -962,8 +962,10 @@ class StorageCleaner:
             if list(current)[:compared] != saved[:compared]:
                 continue
             # Eligible rows are in home; the one exception is an old macOS installer directly in /Applications.
+            name = os.path.basename(candidate['path'])
             installer = (candidate['group'] == 'leftovers'
-                         and os.path.dirname(candidate['path']) == os.path.abspath(self.applications_root))
+                         and os.path.dirname(candidate['path']) == os.path.abspath(self.applications_root)
+                         and name.startswith(devices.INSTALLER_PREFIX) and name.endswith('.app'))
             if candidate['eligible'] and not (candidate['path'].startswith(self.home + os.sep) or installer):
                 continue
             signature = current

@@ -584,6 +584,8 @@ def test_a_tampered_saved_simulator_marker_is_dropped(home, tmp_path, tamper):
     restored = service_for(home, xcrun, state_path=str(state)).latest()
     dropped = 'ios-runtimes' if tamper == 'identifier' else 'downloads'
     assert in_group(restored, dropped) == []
+    if tamper == 'group':  # QA-11: only the tampered row goes; the untampered runtime row stays
+        assert len(in_group(restored, 'ios-runtimes')) == 1
 
 
 def test_unavailable_simulators_gone_since_the_check_are_not_deleted(home):
@@ -619,6 +621,14 @@ def test_a_saved_check_keeps_an_installer_in_applications(home, tmp_path):
     assert len(in_group(scan(service_for(home, applications=applications, state_path=str(state))), 'leftovers')) == 1
     restored = service_for(home, applications=applications, state_path=str(state)).latest()
     assert [item['name'] for item in in_group(restored, 'leftovers')] == ['Install macOS Tahoe']
+    # ARCH-6: a tampered saved row pointing at another app in Applications is dropped.
+    write(applications / 'Xcode.app/Contents/x')
+    payload = json.loads(state.read_text())
+    row = next(item for item in payload['report']['candidates'] if item['group'] == 'leftovers')
+    row['path'] = str(applications / 'Xcode.app')
+    payload['private'][row['id']] = {'identity': list(engine.identity(os.lstat(applications / 'Xcode.app')))}
+    state.write_text(json.dumps(payload))
+    assert in_group(service_for(home, applications=applications, state_path=str(state)).latest(), 'leftovers') == []
 
 
 def test_a_root_owned_emulator_is_listed_but_not_eligible(home, monkeypatch):
