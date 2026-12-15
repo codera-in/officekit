@@ -72,8 +72,9 @@ function officekitStorageValidateCandidate(item) {
   if(!officekitStorageExact(item,officekitStorageCandidateKeys)||!officekitStorageId(item.id)||!officekitStorageText(item.name,1024)||!officekitStorageText(item.path)||!['downloads','duplicates','similar',...Object.keys(officekitStorageCategories)].includes(item.category)||!officekitStorageNumber(item.sizeBytes)||!Number.isFinite(item.modifiedAt)||!(item.createdAt===null||Number.isFinite(item.createdAt))||!['trash','unsupported','delete','tool'].includes(item.method)||typeof item.eligible!=='boolean'||!officekitStorageText(item.reason)||!officekitStorageText(item.impact)||item.eligible&&item.method==='unsupported'
     ||!officekitStorageGroupIds.includes(item.group)||typeof item.safe!=='boolean'||item.safe!==officekitStorageSafeGroups.includes(item.group)||!officekitStorageText(item.unit,256)||!(item.setId===null||/^[a-f0-9]{1,64}$/.test(item.setId))||typeof item.keep!=='boolean'||typeof item.best!=='boolean'
     ||(item.setId===null)!==!['duplicates','similar'].includes(item.group)||item.best&&!item.keep
-    // Only cache folders are deleted, and only they count the files inside them.
-    ||item.method==='delete'&&!officekitStorageDeleteGroups.includes(item.group)||!officekitStorageNumber(item.fileCount)||!officekitStorageNumber(item.freshCount)||item.method!=='delete'&&(item.fileCount||item.freshCount))officekitStorageInvalid();
+    // Only cache folders are deleted, and only they count the files inside them. A cache folder whose files were all
+    // used today is shown but not offered (method unsupported); it still reports those fresh files.
+    ||item.method==='delete'&&!officekitStorageDeleteGroups.includes(item.group)||!officekitStorageNumber(item.fileCount)||!officekitStorageNumber(item.freshCount)||(item.fileCount||item.freshCount)&&!(['delete','unsupported'].includes(item.method)&&officekitStorageDeleteGroups.includes(item.group)))officekitStorageInvalid();
   return item;
 }
 /* The Space map tree: bounded depth, children and node count; the cleanable part never exceeds the size. */
@@ -385,7 +386,9 @@ async function officekitStoragePoll(id) {
       officekitStorage.status=scan;
       if(ask&&scan.safeReady)officekitStorage.asked=true;
       if(ask&&scan.safeCandidates.length)officekitStorageStartEarly(scan);
-      officekitStorage.activity?.update({phase:'Checking',progress:scan.entriesScanned,total:null,percent:scan.progress||null,insights:[{label:'Can be freed safely',value:officekitStorageBytes(officekitStorageCheckingSafe(scan))}]});
+      // The engine's own progress stays 0 until the end, so the strip shows the page bar's estimate: an empty
+      // percent would draw an indeterminate bar that restarts on every poll.
+      officekitStorage.activity?.update({phase:'Checking',progress:scan.entriesScanned,total:null,percent:scan.progress||officekitStorageEstimate(scan),insights:[{label:'Can be freed safely',value:officekitStorageBytes(officekitStorageCheckingSafe(scan))}]});
       if(['ready','cancelled','failed'].includes(scan.state)){
         officekitStorage.busy=false;
         if(scan.state!=='ready')officekitStorageEndEarly();
@@ -452,7 +455,8 @@ function officekitStorageRender() {
   if(view==='loading'){body.replaceChildren(officekitStorageNode('p','Opening the last check…','ok-storage-hint'));footer.hidden=true;return;}
   if(view==='message'){body.replaceChildren(officekitStorageNode('p',officekitStorage.message||'','ok-storage-hint'));footer.hidden=true;return;}
   if(early){body.replaceChildren(...officekitStorageEarly());footer.hidden=false;officekitStorageFooter();return;}
-  if(view==='checking'){body.replaceChildren(...officekitStorageChecking());footer.hidden=false;primary.hidden=true;officekitStorageSetStatus('Checking…');return;}
+  // The header (Checking… · Stop) and the activity strip already say a check runs: no footer with nothing to do.
+  if(view==='checking'){body.replaceChildren(...officekitStorageChecking());footer.hidden=true;primary.hidden=true;officekitStorageSetStatus('');return;}
   if(view==='done'){body.replaceChildren(...officekitStorageDone());footer.hidden=false;officekitStorageFooter();return;}
   if(officekitStorage.mode==='map'&&typeof officekitStorageMapView==='function'){body.replaceChildren(...officekitStorageMapView());footer.hidden=false;officekitStorageFooter();return;}
   body.replaceChildren(...officekitStorageResults());footer.hidden=false;officekitStorageFooter();
@@ -485,12 +489,17 @@ function officekitStorageEarlyTick() {
 function officekitStorageSection(kind,tag,hint) {
   const heading=officekitStorageNode('div','','ok-storage-sec');heading.append(officekitStorageNode('span',tag,`ok-storage-tag is-${kind}`),officekitStorageNode('span',hint));return heading;
 }
+/* A check's progress estimated from its elapsed time against the two-minute bound: 4–95%, never done before it is. */
+function officekitStorageEstimate(scan) {
+  const elapsed=scan?Date.now()/1000-scan.startedAt:0;
+  return Math.min(95,Math.max(4,Math.round(elapsed/officekitStorageTypicalSeconds*100)));
+}
 function officekitStorageChecking() {
   const scan=officekitStorage.status,elapsed=scan?Date.now()/1000-scan.startedAt:0;
   const card=officekitStorageNode('div','','ok-storage-card');
   const top=officekitStorageNode('div','','ok-storage-disk-top');top.append(officekitStorageNode('b','Checking this Mac'),officekitStorageNode('span',`${officekitStorageElapsed(elapsed)} so far · usually about ${Math.round(officekitStorageTypicalSeconds/60)} min`));
   const progress=officekitStorageNode('div','','ok-storage-progress');progress.setAttribute('role','progressbar');progress.setAttribute('aria-label','Checking storage');
-  const fill=officekitStorageNode('i');const percent=Math.min(95,Math.max(4,Math.round(elapsed/officekitStorageTypicalSeconds*100)));fill.style.width=`${percent}%`;progress.setAttribute('aria-valuenow',String(percent));progress.append(fill);
+  const fill=officekitStorageNode('i');const percent=officekitStorageEstimate(scan);fill.style.width=`${percent}%`;progress.setAttribute('aria-valuenow',String(percent));progress.append(fill);
   card.append(top,progress,officekitStorageNode('p',`Found so far: ${officekitStorageBytes(officekitStorageFoundSafe(scan))} that can be freed safely. You can leave this page; OfficeKit keeps checking and shows the result here.`,'ok-storage-hint'));
   const rows=officekitStorageNode('div','','ok-storage-rows is-dim');
   for(const group of (scan?.groups||[]).slice().sort((a,b)=>b.sizeBytes-a.sizeBytes)){

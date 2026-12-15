@@ -147,6 +147,11 @@ test('cache folders validate only in delete groups and carry their file counts',
   for(const bad of [unit('o1','downloads',{category:'downloads',safe:false}),{...candidate,fileCount:2},{...unit('b2','browser'),fileCount:-1}]){
     const broken=clone(report);broken.candidates=[bad];assert.throws(()=>context.officekitStorageValidateReport(broken),/inconsistent/);
   }
+  // Regression: a cache folder whose files were all used today is shown, not offered, and still reports them.
+  const busy=clone(report);busy.candidates=[unit('a1','app-caches',{method:'unsupported',eligible:false,sizeBytes:0,fileCount:0,freshCount:4})];
+  assert.equal(context.officekitStorageValidateReport(busy),busy,'an unsupported cache folder keeps its fresh-file count');
+  const fileWithCounts=clone(report);fileWithCounts.candidates=[{...candidate,method:'unsupported',eligible:false,freshCount:1}];
+  assert.throws(()=>context.officekitStorageValidateReport(fileWithCounts),/inconsistent/,'a single file never carries folder counts');
   const outcome={id:'plan-1',items:[{id:'b1',status:'deleted',sizeBytes:20,message:'Deleted · 4 files in use kept · 0 could not be deleted.'}],movedBytes:20,measuredFreeSpaceChangeBytes:20,trashOccupancyIncreaseBytes:0,reclaimedBytes:20};
   assert.equal(context.officekitStorageValidateOutcome(outcome,{id:'plan-1',items:[{id:'b1'}]}),outcome);
   assert.equal(context.officekitStorageInUseKept(outcome.items[0].message),4);
@@ -224,6 +229,17 @@ test('group lines name what each new group holds',()=>{
   const now=Date.now()/1000;
   assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{eligible:false})],newest:now},false,now),'In use — kept');
   assert.match(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{freshCount:2})],newest:now},true,now),/^4 files · 2 files changed today, kept · last changed today$/);
+});
+
+test('a running check always gives the activity strip a percent, so its bar never restarts on each poll',()=>{
+  const now=Date.now()/1000;
+  assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now})),4,'just started: a visible sliver');
+  assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now-60})),50,'one minute of two');
+  assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now-600})),95,'past the bound: never shown as done');
+  // The engine reports progress 0 until it finishes; a null percent draws an indeterminate bar that restarts per poll.
+  assert.match(source,/percent:scan\.progress\|\|officekitStorageEstimate\(scan\)/);
+  // Nothing to do in the footer while checking: the header and the activity strip say it runs.
+  assert.match(source,/if\(view==='checking'\)\{body\.replaceChildren\(\.\.\.officekitStorageChecking\(\)\);footer\.hidden=true;/);
 });
 
 test('UX-8: while the early view is up, the activity strip shows the headline figure, less what was freed early',()=>{

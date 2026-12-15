@@ -301,6 +301,7 @@ test('with no earlier result the check starts on open, streams results, and Stop
   await expect(page.locator('#storage-body')).toContainText('so far · usually about 2 min');
   await expect(page.locator('#storage-body')).toContainText('Xcode');
   await expect(page.locator('#storage-primary')).toBeHidden();
+  await expect(page.locator('#storage-footer')).toBeHidden();
   expect(await countedButtons(page)).toEqual([]);
   await shot(page, 'storage-checking');
   // Leaving the page does not stop the check; the result is shown when it is done.
