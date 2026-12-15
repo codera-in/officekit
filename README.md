@@ -8,7 +8,7 @@
 
 The next product direction is documented in the [complete product plan](docs/PRODUCT-PLAN.md), [design system](DESIGN_SYSTEM.md), [component structure](design/COMPONENT_STRUCTURE.md), and [testing guidelines](docs/TESTING.md). Start with the [design walkthrough](design/README.md) and [interactive flow mock](design/mocks/officekit-final-flow.html). These are review artifacts, not implemented features; the specific brand and screens await approval.
 
-> **The Privacy-First, All-in-One Office, Document & Financial Toolkit for Mac, Windows, and Linux.**
+> **The Privacy-First, All-in-One Office, Document & Financial Toolkit for Apple Silicon Macs (M1 or newer, macOS 14 or later).** Windows and Linux are in progress.
 > Built for solopreneurs, accountants, freelancers, and businesses. Pay once, own it forever. 100% offline processing with zero subscription fees.
 
 ---
@@ -22,7 +22,7 @@ Development builds include **Meeting Countdown**: opt into selected calendars fr
 The requested public feature-directory categories and tool labels are listed in [docs/FEATURE-LIST.md](docs/FEATURE-LIST.md). That directory is a navigation list; current implementation and availability are tracked separately in [docs/TOOL-GUIDE.md](docs/TOOL-GUIDE.md).
 
 > **💡 Zero Heavy Bloat / Models Downloaded On-Demand:**
-> The installer stays ultra-lightweight (< 85 MB). Heavy AI models (such as local Whisper STT weights or specialized OCR language packs) are never bundled into the initial installer download. The app runs immediately out of the box using built-in system speech APIs and local parsing algorithms, with optional local model downloads available on-demand inside the app settings.
+> The Apple Silicon installer is about 250 MB (the v1.0.174 DMG is 250.6 MB). Heavy AI models (such as local Whisper STT weights or specialized OCR language packs) are never bundled into the initial installer download. The app runs immediately out of the box using built-in system speech APIs and local parsing algorithms, with optional local model downloads available on-demand inside the app settings.
 
 1. **Bank Statement to Excel / CSV / QBO Engine**
    - High-precision PDF & image table extraction (`pdfplumber`, OCR).
@@ -53,8 +53,11 @@ The requested public feature-directory categories and tool labels are listed in 
 6. **Apple-Style Diagnostic Crash Reporter**
    - If an unexpected error occurs during parsing or conversion, an Apple-styled problem dialog appears with full Python & client stack traces, thread backtrace, and 1-click developer reporting to ensure rapid bug turnaround.
 
-7. **AppSumo Cryptographic Offline Licensing**
-   - HMAC-SHA256 offline license key validator for seamless LTD activation without needing remote DRM servers.
+7. **Licensing: checkout, one online activation, then offline use**
+   - Buy through the Dodo Payments checkout. The license key is emailed right after payment.
+   - Activation needs the internet once. The app contacts the licence service and binds the key to that Mac.
+   - The app checks the licence about once a week. Between checks, the tools keep working offline for a limited window.
+   - Licence checks send only licence and device-key data. No files leave the Mac.
 
 ---
 
