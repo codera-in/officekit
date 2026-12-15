@@ -1,6 +1,6 @@
 # Storage: developer devices, Claude session history and System Data — HLD
 
-**Version:** 1.0.1 · Review round 1: devices run before the duplicate pass with simctl timeouts, xcrun only when a CoreSimulator folder exists, System Data for whole-computer checks only, 2026-12-15. Earlier: 1.0.0 · First version, 2026-12-15.
+**Version:** 1.0.2 · PR review: unavailable simulators deleted by udid, only those the check listed, 2026-12-15. Earlier: 1.0.1 · Review round 1: devices run before the duplicate pass with simctl timeouts, xcrun only when a CoreSimulator folder exists, System Data for whole-computer checks only, 2026-12-15. Earlier: 1.0.0 · First version, 2026-12-15.
 
 Mock: `design/mocks/storage-system-data.html` (owner: "1" = "Approve, build it", 2026-12-15).
 Requirements and acceptance criteria: `review/storage-system-data/requirements.md`. Builds on
@@ -24,7 +24,7 @@ and the NDK, other assistants' history, Windows and Linux mutation.
 | `android-emulators` | DEVELOPER DEVICES | `~/.android/avd/<name>.avd` folder | `trash` | `move_to_trash` of the folder, then its `<name>.ini` if that file's `path=` names this folder | darwin, owned, in home |
 | `android-images` | DEVELOPER DEVICES | `~/Library/Android/sdk/system-images/<api>/<tag>/<abi>` | `trash` | `move_to_trash` of the folder | darwin, owned, in home |
 | `ios-runtimes` | DEVELOPER DEVICES | runtime in `xcrun simctl runtime list -j` | `tool` | `/usr/bin/xcrun simctl runtime delete <identifier>` | darwin, `deletable: true` |
-| `ios-unavailable` | DEVELOPER DEVICES | one, when `simctl list devices unavailable -j` lists any | `tool` | `/usr/bin/xcrun simctl delete unavailable` | darwin, count > 0 |
+| `ios-unavailable` | DEVELOPER DEVICES | one, when `simctl list devices unavailable -j` lists any | `tool` | `/usr/bin/xcrun simctl delete <udid>…`: only the simulators this check listed that are still unavailable | darwin, count > 0 |
 | `claude-history` | YOUR FILES | `~/.claude/projects/<project>` that holds session items | `trash` | each session item moved on its own (see below) | darwin, owned, in home, old session bytes > 0 |
 | `leftovers` | LEFTOVERS | `/Applications/Install macOS*.app` | `trash` | `move_to_trash` | darwin, owned by the user (a root-owned installer is listed, not eligible) |
 

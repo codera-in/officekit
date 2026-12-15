@@ -708,10 +708,11 @@ function officekitStorageUnitDetail(group,unit,eligible,now) {
   if(group.id==='android-emulators')return eligible?`Last used ${officekitStorageAge(now-unit.newest)}`:'Can’t be moved from here';
   if(group.id==='claude-history')return eligible?`Sessions last changed ${officekitStorageAge(now-unit.newest)}`:'Can’t be moved from here';
   if(group.id==='leftovers')return eligible?`Moved to the Trash · added ${officekitStorageAge(now-unit.newest)}`:'Owned by the system · can’t be moved from here';
-  const folders=unit.items.filter(item=>item.method==='delete');
+  // A cache folder whose files were all used today is not offered (method unsupported) but still names them.
+  const folders=unit.items.filter(item=>item.method==='delete'||item.method==='unsupported'&&item.freshCount>0);
   if(folders.length){
-    if(!eligible)return 'In use — kept';
     const files=folders.reduce((sum,item)=>sum+item.fileCount,0),fresh=folders.reduce((sum,item)=>sum+item.freshCount,0);
+    if(!eligible)return fresh&&!files?`${officekitStorageCount(fresh,'file')} changed today, kept`:'In use — kept';
     return `${officekitStorageCount(files,'file')}${fresh?` · ${officekitStorageCount(fresh,'file')} changed today, kept`:''} · last changed ${officekitStorageAge(now-unit.newest)}`;
   }
   if(!eligible)return 'Used in the last 7 days · kept, it would only be rebuilt';

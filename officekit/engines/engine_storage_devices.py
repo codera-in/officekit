@@ -18,6 +18,7 @@ EMULATOR_LIMIT = 200
 IMAGE_LIMIT = 200
 RUNTIME_LIMIT = 64
 INSTALLER_LIMIT = 16
+UNAVAILABLE_LIMIT = 256  # unavailable simulators one row names (and the only ones it ever deletes)
 INSTALLER_PREFIX = 'Install macOS'
 # A simulator runtime identifier as simctl prints it; checked when listed and again when a saved check is restored.
 RUNTIME_ID = re.compile(r'[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
@@ -69,8 +70,10 @@ def session_items(folder, now, fresh_seconds):
             allocated = getattr(value, 'st_blocks', (value.st_size + 511) // 512) * 512
         elif stat.S_ISDIR(value.st_mode) and not name.endswith('.jsonl'):
             measured = measure_unit(path, now, fresh_seconds)
-            # A folder too big to measure in full may hold a file changed today: treat it as fresh, never as old.
-            newest = now if measured['truncated'] else max(changed_at(value), measured['newestAt'] or 0)
+            # A folder too big to measure in full, or with a part it could not read, may hold a file changed today:
+            # treat it as fresh, never as old.
+            incomplete = measured['truncated'] or measured['unreadable']
+            newest = now if incomplete else max(changed_at(value), measured['newestAt'] or 0)
             allocated = measured['totalBytes']
         else:
             continue
@@ -201,7 +204,8 @@ def parse_runtimes(text):
 
 
 def parse_unavailable(text):
-    """`xcrun simctl list devices unavailable -j`: every listed device, with its data folder."""
+    """`xcrun simctl list devices unavailable -j`: every listed device, with its data folder. A udid not in Apple's
+    UUID form is left out: udids go on simctl's command line."""
     try:
         data = json.loads(text)
     except ValueError:
@@ -212,7 +216,7 @@ def parse_unavailable(text):
     found = []
     for listed in devices.values():
         for device in listed if isinstance(listed, list) else []:
-            if isinstance(device, dict) and isinstance(device.get('udid'), str):
+            if isinstance(device, dict) and isinstance(device.get('udid'), str) and RUNTIME_ID.fullmatch(device['udid']):
                 found.append({'udid': device['udid'], 'name': str(device.get('name') or '')[:128],
                               'dataPath': device.get('dataPath') if isinstance(device.get('dataPath'), str) else None})
     return found
@@ -226,7 +230,9 @@ def installer_apps(applications):
 
 def swap_bytes(folder):
     """Bytes of the swap and sleep files macOS keeps on its VM volume; None when the folder cannot be listed."""
-    if not os.path.isdir(folder):
+    try:
+        os.listdir(folder)  # a folder that cannot be listed is not measured, never a measured zero
+    except OSError:
         return None
     return sum(value.st_size for name, full, value in _entries(folder) if stat.S_ISREG(value.st_mode))
 

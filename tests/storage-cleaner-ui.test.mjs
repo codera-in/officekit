@@ -232,6 +232,9 @@ test('group lines name what each new group holds',()=>{
   const now=Date.now()/1000;
   assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{eligible:false})],newest:now},false,now),'In use — kept');
   assert.match(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{freshCount:2})],newest:now},true,now),/^4 files · 2 files changed today, kept · last changed today$/);
+  // A cache folder whose files were all used today is not offered, and still says how many it kept.
+  const allFresh=unit('b2','browser',{eligible:false,method:'unsupported',fileCount:0,freshCount:4});
+  assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[allFresh],newest:now},false,now),'4 files changed today, kept');
 });
 
 test('a running check always gives the activity strip a percent, so its bar never restarts on each poll',()=>{

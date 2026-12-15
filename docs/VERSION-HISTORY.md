@@ -8,6 +8,8 @@
 | 2026-12-15 | DESIGN_SYSTEM.md | 1.9.58 → 1.9.59 | storage-system-data: DEVELOPER DEVICES, Claude warning on tick, read-only System Data list (approved mock recorded here; mock file removed). |
 | 2026-12-15 | docs/TESTING.md | 1.12.451 → 1.12.452 | storage-system-data: fake-xcrun suite, system facts off for fixture roots, mutation-proven guards. |
 | 2026-12-15 | docs/TEST-PLAN.md | 1.0.32 → 1.0.33 | storage-system-data row. |
+| 2026-12-15 | API-CONTRACT.md | 1.123.1 → 1.123.2 | storage-system-data PR review: unavailable simulators deleted by udid, only those the check listed; System Data schema pipes escaped. |
+| 2026-12-15 | docs/hld/storage-system-data.md | 1.0.1 → 1.0.2 | PR review: `simctl delete <udid>…` for the listed simulators only, never `delete unavailable`. |
 | 2026-12-15 | API-CONTRACT.md | 1.123.0 → 1.123.1 | storage-system-data review round 1: `report.systemData` stated apart from candidate fields; empty for home or folder checks. |
 | 2026-12-15 | docs/hld/storage-system-data.md | 1.0.0 → 1.0.1 | Review round 1: device pass order and timeouts, CoreSimulator gate for xcrun, System Data whole-computer only. |
 | 2026-12-15 | docs/lld/storage-system-data.md | 1.0.0 → 1.0.1 | Review round 1: file map names what was built. |

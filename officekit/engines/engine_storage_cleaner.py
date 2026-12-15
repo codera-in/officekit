@@ -86,6 +86,7 @@ TREE_DEPTH = 6
 TREE_FOLDER_LIMIT = 50_000
 TREE_CHILDREN = 12
 TREE_NODE_LIMIT = 2000
+UNREADABLE_LIMIT = 4096  # folders the walk could not read, kept to mark System Data totals as partial
 STATE_VERSION = 2
 STATE_MAX_BYTES = 64 * 1024 * 1024
 IMAGE_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.tif', '.tiff', '.bmp', '.gif'})
@@ -876,18 +877,21 @@ class StorageCleaner:
     def _private_marker(candidate, signature):
         """What a saved check keeps to re-check an item: a simulator's kind and id, a tool's id, else the identity."""
         if candidate['group'] in SIMCTL_GROUPS:
-            return {'simctl': {key: signature[key] for key in ('simctl', 'identifier') if key in signature}}
+            return {'simctl': {key: signature[key] for key in ('simctl', 'identifier', 'udids') if key in signature}}
         if candidate['method'] == 'tool':
             return {'tool': signature.get('id') or signature.get('restoredTool')}
         return {'identity': list(signature)}
 
     @staticmethod
     def _simctl_marker(marker):
-        """A saved simulator marker, re-validated: a known kind, and a runtime id in Apple's UUID form."""
+        """A saved simulator marker, re-validated: a known kind, and every id in Apple's UUID form."""
         if not isinstance(marker, dict):
             return None
-        if marker.get('simctl') == 'unavailable' and set(marker) == {'simctl'}:
-            return {'simctl': 'unavailable'}
+        udids = marker.get('udids')
+        if (marker.get('simctl') == 'unavailable' and set(marker) == {'simctl', 'udids'} and isinstance(udids, list)
+                and 0 < len(udids) <= devices.UNAVAILABLE_LIMIT
+                and all(isinstance(udid, str) and devices.RUNTIME_ID.fullmatch(udid) for udid in udids)):
+            return {'simctl': 'unavailable', 'udids': list(udids)}
         identifier = marker.get('identifier')
         if (marker.get('simctl') == 'runtime' and set(marker) == {'simctl', 'identifier'} and isinstance(identifier, str)
                 and devices.RUNTIME_ID.fullmatch(identifier)):
@@ -941,7 +945,8 @@ class StorageCleaner:
             if 'simctl' in marker:
                 # Listed again by simctl just before anything runs; nothing on disk to compare here.
                 simctl = self._simctl_marker(marker['simctl'])
-                if simctl is not None and candidate['group'] in SIMCTL_GROUPS:
+                kind = {'ios-runtimes': 'runtime', 'ios-unavailable': 'unavailable'}.get(candidate['group'])
+                if simctl is not None and simctl['simctl'] == kind:  # a marker of the other kind would run the wrong delete
                     candidates.append(candidate)
                     mapping[candidate['id']] = (candidate, simctl)
                 continue
@@ -1129,7 +1134,7 @@ class StorageCleaner:
         deadline = started + self.max_seconds
         # Developer devices, Claude history and installers are a few folders and two simctl answers: listed before the
         # duplicate pass, so a long walk never leaves them out.
-        if not folder_scope and not job['cancel'].is_set():
+        if not folder_scope and self.platform == 'darwin' and not job['cancel'].is_set():
             try:
                 self._devices(job, candidates, skipped)
             except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -1219,8 +1224,6 @@ class StorageCleaner:
             name = os.path.basename(path)[:-len('.app')]
             add(path, value, 'leftovers', name, name, measure_unit(path, now, 0)['totalBytes'], value.st_mtime,
                 'Old macOS installer', mine(value))
-        if self.platform != 'darwin':
-            return
         for item in self._simctl_runtimes():
             unit = f"{item['name']} ({item['build']})" if item['build'] else item['name']
             path = item['path'] or '/Library/Developer/CoreSimulator'  # Xcode gave no file: show the folder it uses
@@ -1228,12 +1231,17 @@ class StorageCleaner:
                 'iOS simulator runtime', item['deletable'], 'tool', {'simctl': 'runtime', 'identifier': item['identifier']})
         folder = os.path.join(self.home, 'Library', 'Developer', 'CoreSimulator', 'Devices')
         unavailable = [] if self._overlaps_skipped(folder, skipped) else self._simctl_unavailable()
+        unavailable = unavailable[:devices.UNAVAILABLE_LIMIT]
         if unavailable:
-            size = sum(measure_unit(item['dataPath'], now, 0)['totalBytes'] for item in unavailable
-                       if item['dataPath'] and self._in_home(item['dataPath']))
             label = devices.count_label(len(unavailable), 'unavailable simulator')
-            add(folder, None, 'ios-unavailable', label, 'Unavailable simulators', size, now,
-                'Simulators whose runtime is gone', True, 'tool', {'simctl': 'unavailable'})
+            # The row names exactly these simulators; only they are ever deleted (never `simctl delete unavailable`).
+            add(folder, None, 'ios-unavailable', label, 'Unavailable simulators', self._simulators_size(unavailable, now),
+                now, 'Simulators whose runtime is gone', True, 'tool',
+                {'simctl': 'unavailable', 'udids': [item['udid'] for item in unavailable]})
+
+    def _simulators_size(self, simulators, now):
+        return sum(measure_unit(item['dataPath'], now, 0)['totalBytes'] for item in simulators
+                   if item['dataPath'] and self._in_home(item['dataPath']))
 
     def _has_simulators(self):
         """True when a CoreSimulator folder exists. Without one, xcrun is never run: on a Mac without Xcode or the
@@ -1277,35 +1285,44 @@ class StorageCleaner:
         """What else is in System Data, from the walk's folder sizes. A folder the walk did not reach is not measured."""
         if self.platform != 'darwin' or not self.system_facts:
             return []
-        tree, truncated = walk['tree'], walk['truncated']
+        tree, truncated, unreadable = walk['tree'], walk['truncated'], walk.get('unreadable', [])
 
         def size(paths):
             found = [tree[path]['size'] for path in paths if path in tree]
             return sum(found) if found else None
+
+        def missed(paths):
+            # Something under one of these folders could not be read: its total is a lower bound.
+            return any(folder == path or folder.startswith(path.rstrip(os.sep) + os.sep)
+                       for folder in unreadable for path in paths)
 
         def row(key, label, measured, note, partial=False, sized=True):
             # sized=False: a row that never has a size (snapshots) keeps its note instead of "Could not be measured".
             return {'id': key, 'label': label, 'sizeBytes': measured,
                     'note': note if measured is not None or not sized else 'Could not be measured',
                     'partial': bool(partial or (truncated and measured is not None))}
+
+        def walked(key, label, paths, note, partial=False):
+            measured = size(paths)
+            return row(key, label, measured, note, partial or (measured is not None and missed(paths)))
         home = self.home
         rows = [
             row('swap', 'Swap and sleep image', devices.swap_bytes(self.vm_folder), 'Memory macOS moved to disk · a restart frees it'),
-            row('app-data', 'App data', size([os.path.join(home, 'Library', 'Application Support')]),
-                'Application Support · belongs to your apps'),
-            row('system-temp', 'System temp and logs', size(['/private/var']), '/private/var · a restart clears part of it'),
-            row('toolchains', 'Developer toolchains',
-                size(list(TOOLCHAIN_PATHS) + [os.path.join(home, part) for part in TOOLCHAIN_HOME_PATHS]),
-                'Homebrew, Rust, Node versions, Android NDK and SDK platforms · in use'),
-            row('macos', 'Managed by macOS', size(['/System/Library/AssetsV2']),
-                'Downloaded assets, Preboot and diagnostics · needs admin, measured in part', partial=True)]
+            walked('app-data', 'App data', [os.path.join(home, 'Library', 'Application Support')],
+                   'Application Support · belongs to your apps'),
+            walked('system-temp', 'System temp and logs', ['/private/var'], '/private/var · a restart clears part of it'),
+            walked('toolchains', 'Developer toolchains',
+                   list(TOOLCHAIN_PATHS) + [os.path.join(home, part) for part in TOOLCHAIN_HOME_PATHS],
+                   'Homebrew, Rust, Node versions, Android NDK and SDK platforms · in use'),
+            walked('macos', 'Managed by macOS', ['/System/Library/AssetsV2'],
+                   'Downloaded assets, Preboot and diagnostics · needs admin, measured in part', partial=True)]
         snapshots = devices.snapshot_count(self._snapshot_listing())
         if snapshots:
             rows.append(row('snapshots', f"Time Machine local snapshots · {devices.count_label(snapshots, 'snapshot')}", None,
                             'macOS removes them on its own when space is needed', sized=False))
-        updates = size(['/Library/Updates', '/macOS Install Data'])
-        if updates:
-            rows.append(row('updates', 'Staged macOS updates', updates, 'macOS manages them'))
+        updates = walked('updates', 'Staged macOS updates', ['/Library/Updates', '/macOS Install Data'], 'macOS manages them')
+        if updates['sizeBytes']:
+            rows.append(updates)
         return [StorageSystemItem.model_validate(item).model_dump() for item in rows]
 
     def _fast_pass(self, job, candidates, pool, skipped, seen):
@@ -1404,6 +1421,7 @@ class StorageCleaner:
         counts = {name: 0 for name in CATEGORIES}
         entries, truncated = 0, False
         largest_files, tree, tree_roots = [], {}, []
+        unreadable = []  # folders the walk could not list in full (bounded): a System Data total under one is partial
         extras = scope_root is not None
         walk_seconds = self.max_seconds * (TRAVERSAL_SHARE if extras else 1)
         duplicate_pool, photo_pool = [], []
@@ -1443,6 +1461,8 @@ class StorageCleaner:
                         children = future.result()
                     except OSError:
                         inaccessible += 1
+                        if len(unreadable) < UNREADABLE_LIMIT:
+                            unreadable.append(self._display_path(folder))
                         continue
                     if len(children) >= self.max_entries - entries:
                         truncated = True
@@ -1519,6 +1539,8 @@ class StorageCleaner:
                                     photo_pool.append((child.path, value))
                         except OSError:
                             inaccessible += 1
+                            if len(unreadable) < UNREADABLE_LIMIT:
+                                unreadable.append(self._display_path(folder))
             for future in inflight:
                 future.cancel()
             scanned = sum(local.values())
@@ -1543,6 +1565,7 @@ class StorageCleaner:
                              'reason': 'Scan limit, skipped protected locations or inaccessible files; logical category estimates only.',
                              'inaccessibleCount': inaccessible})
         return {'volumes': volumes, 'coverage': coverage, 'counts': counts, 'entries': entries, 'truncated': truncated,
+                'unreadable': unreadable[:UNREADABLE_LIMIT],
                 'largestFiles': largest_files, 'tree': tree, 'treeRoots': tree_roots,
                 'duplicatePool': duplicate_pool, 'photoPool': photo_pool}
 
@@ -2045,8 +2068,8 @@ class StorageCleaner:
                         recorded = move_to_trash(item['path'], expected, home=self.home, ledger=self.ledger,
                                                  open_files=current, size=item['sizeBytes'], rename=self._trash_move,
                                                  remember=self._remember)
-                        if ini is not None:
-                            self._move_companion(ini, current)
+                        if ini is not None and self._move_companion(ini, current) is False:
+                            recorded = False  # the .ini moved without a restore record: say so on the row
                 else:
                     recorded = self._trash(item['path'], expected, item['sizeBytes'], open_paths)
                 if recorded is not None and item['method'] == 'trash':
@@ -2168,14 +2191,16 @@ class StorageCleaner:
 
     def _move_companion(self, path, open_files):
         """Best effort: a small file that belongs with a folder just moved (an emulator's .ini) follows it to the Trash.
-        If it changed, is open or cannot move, it stays; the folder's move stands."""
+        If it changed, is open or cannot move, it stays; the folder's move stands. Returns move_to_trash's answer (False:
+        moved without a restore record), or None when it did not move."""
         try:
             value = os.lstat(path)
             if stat.S_ISREG(value.st_mode):
-                move_to_trash(path, identity(value), home=self.home, ledger=self.ledger, open_files=open_files,
-                              size=value.st_size, rename=self._trash_move, remember=self._remember)
+                return move_to_trash(path, identity(value), home=self.home, ledger=self.ledger, open_files=open_files,
+                                     size=value.st_size, rename=self._trash_move, remember=self._remember)
         except (OSError, ValueError):
             pass
+        return None
 
     def _claude_outcome(self, item, expected, open_files):
         """Move a Claude project's old session items to the Trash, one by one. Only UUID-named transcripts and session
@@ -2194,27 +2219,31 @@ class StorageCleaner:
         if not stat.S_ISDIR(value.st_mode) or not engine_app_trash.same_item(value, expected):
             return skipped('The project folder changed since the check. Check again.')
         found = devices.session_items(path, self.clock(), FRESH_SECONDS)
-        moved = count = in_use = failed = 0
+        moved = count = in_use = failed = unrecorded = 0
         for session, session_value, size in found['old']:
             if open_files.holds(os.path.realpath(session)):
                 in_use += 1
                 continue
             try:
-                move_to_trash(session, identity(session_value), home=self.home, ledger=self.ledger,
-                              open_files=open_files, size=size, rename=self._trash_move, remember=self._remember)
+                recorded = move_to_trash(session, identity(session_value), home=self.home, ledger=self.ledger,
+                                         open_files=open_files, size=size, rename=self._trash_move,
+                                         remember=self._remember)
             except (OSError, ValueError):
                 failed += 1
                 continue
             count += 1
             moved += size
+            unrecorded += recorded is False
         details = [devices.count_label(in_use, 'session') + ' in use kept' if in_use else '',
                    devices.count_label(found['freshCount'], 'session') + ' changed today kept' if found['freshCount'] else '',
                    f'{failed:,} could not be moved' if failed else '', 'memory notes kept']
         text = ' · '.join(part for part in details if part)
         if not count:
             return skipped(f'Nothing was moved · {text}.')
+        note = (f" OfficeKit could not keep a restore record for {unrecorded:,} of them, so "
+                f"{'it' if unrecorded == 1 else 'they'} cannot be put back from Restore from Trash." if unrecorded else '')
         return {'id': item['id'], 'status': 'moved', 'sizeBytes': moved,
-                'message': f"Moved {devices.count_label(count, 'session item')} to the Trash · {text}."}
+                'message': f"Moved {devices.count_label(count, 'session item')} to the Trash · {text}.{note}"}
 
     def _simctl_outcome(self, item, expected):
         """Ask simctl again, then remove the runtime (or the unavailable simulators) only if it is still there."""
@@ -2229,9 +2258,15 @@ class StorageCleaner:
                     return result('skipped', 0, 'Changed since the check; Xcode removed nothing. Check again.')
                 self._xcrun([XCRUN, 'simctl', 'runtime', 'delete', expected['identifier']])
             else:
-                if not self._simctl_unavailable():
+                # Only the simulators this check listed, and only those still unavailable now: one that became
+                # unavailable since (say, a runtime removed in this same cleanup) was never reviewed and stays.
+                reviewed = set(expected['udids'])
+                still = [entry for entry in self._simctl_unavailable() if entry['udid'] in reviewed]
+                if not still:
                     return result('skipped', 0, 'No unavailable simulators are left.')
-                self._xcrun([XCRUN, 'simctl', 'delete', 'unavailable'])
+                size = self._simulators_size(still, self.clock())
+                self._xcrun([XCRUN, 'simctl', 'delete', *sorted(entry['udid'] for entry in still)])
+                return result('cleaned', size, 'Removed by Xcode; this can’t be put back.')
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return result('failed', 0, 'Xcode could not remove it. Try again from Xcode › Settings › Components.')
         return result('cleaned', item['sizeBytes'], 'Removed by Xcode; this can’t be put back.')

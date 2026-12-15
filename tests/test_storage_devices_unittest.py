@@ -22,6 +22,8 @@ LATER = time.time() + 3 * DAY
 SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e'
 SESSION_TWO = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 RUNTIME = '4B871967-8945-4EF6-8684-26593BFCD657'
+UDID = 'A1B2C3D4-0000-4000-8000-000000000001'
+UDID_TWO = 'A1B2C3D4-0000-4000-8000-000000000002'
 native_trash = pytest.mark.skipif(sys.platform != 'darwin', reason='The native Trash move needs macOS')
 
 
@@ -54,7 +56,7 @@ class FakeXcrun:
             return json.dumps(self.runtimes)
         if argv[1:5] == ['simctl', 'list', 'devices', 'unavailable']:
             return json.dumps({'devices': {'com.apple.CoreSimulator.SimRuntime.iOS-17-0': self.unavailable}})
-        if argv[1:4] in (['simctl', 'runtime', 'delete'], ['simctl', 'delete', 'unavailable']):
+        if argv[1:4] == ['simctl', 'runtime', 'delete'] or argv[1:3] == ['simctl', 'delete']:
             return ''
         raise ValueError('unexpected command')
 
@@ -161,8 +163,8 @@ def test_runtime_and_unavailable_parsers_accept_only_the_expected_shapes():
     assert parsed[0]['lastUsedAt'] > 1_700_000_000
     assert devices.parse_runtimes('not json') == [] and devices.parse_runtimes('[]') == []
     assert devices.parse_runtimes(json.dumps({'abc': {'identifier': 'abc'}})) == []
-    assert devices.parse_unavailable(json.dumps({'devices': {'r': [{'udid': 'U', 'name': 'iPhone', 'dataPath': '/d'}]}})) == [
-        {'udid': 'U', 'name': 'iPhone', 'dataPath': '/d'}]
+    assert devices.parse_unavailable(json.dumps({'devices': {'r': [{'udid': UDID, 'name': 'iPhone', 'dataPath': '/d'}]}})) == [
+        {'udid': UDID, 'name': 'iPhone', 'dataPath': '/d'}]
     assert devices.parse_unavailable('{"devices": []}') == [] and devices.parse_unavailable('x') == []
 
 
@@ -184,7 +186,7 @@ def test_devices_claude_and_installers_are_listed_never_safe_never_counted_by_th
     claude_project(home)
     write(home / 'Applications/Install macOS Tahoe.app/Contents/x', b'p' * 8000)
     write(home / 'Downloads/old.zip', b'd' * 7000)
-    xcrun = FakeXcrun(runtime(), unavailable=[{'udid': 'U1', 'name': 'iPhone 8', 'dataPath': str(home / 'Library/Developer/CoreSimulator/Devices/U1/data')}])
+    xcrun = FakeXcrun(runtime(), unavailable=[{'udid': UDID, 'name': 'iPhone 8', 'dataPath': str(home / 'Library/Developer/CoreSimulator/Devices/U1/data')}])
     write(home / 'Library/Developer/CoreSimulator/Devices/U1/data/x', b'v' * 6000)
     service = service_for(home, xcrun)
     status = scan(service, olderThanDays=30)
@@ -361,13 +363,13 @@ def test_a_runtime_that_is_not_deletable_is_listed_but_not_eligible(home):
 
 
 def test_unavailable_simulators_are_deleted_by_simctl_only_while_some_remain(home):
-    device = {'udid': 'U1', 'name': 'iPhone 8', 'dataPath': str(home / 'Library/Developer/CoreSimulator/Devices/U1/data')}
+    device = {'udid': UDID, 'name': 'iPhone 8', 'dataPath': str(home / 'Library/Developer/CoreSimulator/Devices/U1/data')}
     write(home / 'Library/Developer/CoreSimulator/Devices/U1/data/x')
     xcrun = FakeXcrun(unavailable=[device])
     service = service_for(home, xcrun)
     status = scan(service)
     assert clean(service, status, in_group(status, 'ios-unavailable'))['items'][0]['status'] == 'cleaned'
-    assert xcrun.deletes == [['/usr/bin/xcrun', 'simctl', 'delete', 'unavailable']]
+    assert xcrun.deletes == [['/usr/bin/xcrun', 'simctl', 'delete', UDID]]  # never `delete unavailable`
     xcrun.unavailable, xcrun.calls = [], []
     status = scan(service)
     assert in_group(status, 'ios-unavailable') == []
@@ -488,7 +490,7 @@ def test_a_check_with_its_own_roots_never_reads_this_macs_simulators_snapshots_o
 
 def test_xcrun_is_never_run_without_a_core_simulator_folder(home):
     # DEVOPS-1: /usr/bin/xcrun is a stub that offers to install the developer tools on a Mac without them.
-    xcrun = FakeXcrun(runtime(), unavailable=[{'udid': 'U', 'name': 'x', 'dataPath': None}])
+    xcrun = FakeXcrun(runtime(), unavailable=[{'udid': UDID, 'name': 'x', 'dataPath': None}])
     service = service_for(home, xcrun)
     service.simulator_folders = (str(home / 'no-CoreSimulator'), str(home / 'neither'))
     status = scan(service)
@@ -579,7 +581,7 @@ def test_a_tampered_saved_simulator_marker_is_dropped(home, tmp_path, tamper):
     if tamper == 'identifier':
         payload['private'][rows['ios-runtimes']] = {'simctl': {'simctl': 'runtime', 'identifier': '--all'}}
     else:
-        payload['private'][rows['downloads']] = {'simctl': {'simctl': 'unavailable'}}
+        payload['private'][rows['downloads']] = {'simctl': {'simctl': 'unavailable', 'udids': [UDID]}}
     state.write_text(json.dumps(payload))
     restored = service_for(home, xcrun, state_path=str(state)).latest()
     dropped = 'ios-runtimes' if tamper == 'identifier' else 'downloads'
@@ -591,7 +593,7 @@ def test_a_tampered_saved_simulator_marker_is_dropped(home, tmp_path, tamper):
 def test_unavailable_simulators_gone_since_the_check_are_not_deleted(home):
     # QA-6
     write(home / 'Library/Developer/CoreSimulator/Devices/U1/data/x')
-    xcrun = FakeXcrun(unavailable=[{'udid': 'U1', 'name': 'iPhone 8', 'dataPath': None}])
+    xcrun = FakeXcrun(unavailable=[{'udid': UDID, 'name': 'iPhone 8', 'dataPath': None}])
     service = service_for(home, xcrun)
     status = scan(service)
     xcrun.unavailable = []
@@ -645,8 +647,8 @@ def test_unavailable_simulator_data_outside_home_is_not_counted(home, tmp_path):
     # QA-9: only data folders in home are measured.
     outside = write(tmp_path / 'other/data/x', b'o' * 50000).parent
     inside = write(home / 'Library/Developer/CoreSimulator/Devices/U1/data/x', b'i' * 4096).parent
-    xcrun = FakeXcrun(unavailable=[{'udid': 'U1', 'name': 'a', 'dataPath': str(inside)},
-                                   {'udid': 'U2', 'name': 'b', 'dataPath': str(outside)}])
+    xcrun = FakeXcrun(unavailable=[{'udid': UDID, 'name': 'a', 'dataPath': str(inside)},
+                                   {'udid': UDID_TWO, 'name': 'b', 'dataPath': str(outside)}])
     item = in_group(scan(service_for(home, xcrun)), 'ios-unavailable')[0]
     assert 0 < item['sizeBytes'] < 50000 and item['name'] == '2 unavailable simulators'
 
@@ -703,3 +705,114 @@ def test_the_page_accepts_as_many_candidates_as_the_engine_sends():
     source = (pathlib.Path(__file__).parent.parent / 'assets/officekit-storage.js').read_text()
     limit = re.search(r'const officekitStorageMaxCandidates = (\d+);', source)
     assert limit and int(limit.group(1)) == engine.MAX_CANDIDATES
+
+
+# ---- PR review ------------------------------------------------------------------------------------------------------
+
+unreadable_ok = pytest.mark.skipif(not hasattr(os, 'geteuid') or os.geteuid() == 0,
+                                   reason='needs a folder this user cannot read')
+NEW_GROUPS = {'android-emulators', 'android-images', 'claude-history', 'leftovers', 'ios-runtimes', 'ios-unavailable'}
+
+
+@pytest.mark.parametrize('group, marker', [
+    ('ios-runtimes', {'simctl': 'unavailable', 'udids': [UDID]}),
+    ('ios-unavailable', {'simctl': 'runtime', 'identifier': RUNTIME}),
+])
+def test_a_saved_simulator_marker_of_the_other_kind_is_dropped(home, tmp_path, group, marker):
+    # A runtime row must never run the delete for simulators, and the reverse.
+    xcrun = FakeXcrun(runtime(), unavailable=[{'udid': UDID, 'name': 'iPhone 8', 'dataPath': None}])
+    state = tmp_path / 'state.json'
+    scan(service_for(home, xcrun, state_path=str(state)))
+    payload = json.loads(state.read_text())
+    row = next(item['id'] for item in payload['report']['candidates'] if item['group'] == group)
+    payload['private'][row] = {'simctl': marker}
+    state.write_text(json.dumps(payload))
+    restored = service_for(home, xcrun, state_path=str(state)).latest()
+    other = 'ios-unavailable' if group == 'ios-runtimes' else 'ios-runtimes'
+    assert in_group(restored, group) == [] and len(in_group(restored, other)) == 1
+
+
+def test_only_the_reviewed_unavailable_simulators_are_deleted(home):
+    # One that became unavailable after the check (say, its runtime was removed) was never reviewed: it stays.
+    xcrun = FakeXcrun(unavailable=[{'udid': UDID, 'name': 'iPhone 8', 'dataPath': None}])
+    service = service_for(home, xcrun)
+    status = scan(service)
+    xcrun.unavailable.append({'udid': UDID_TWO, 'name': 'iPhone 15', 'dataPath': None})
+    result = clean(service, status, in_group(status, 'ios-unavailable'))
+    assert result['items'][0]['status'] == 'cleaned'
+    assert xcrun.deletes == [['/usr/bin/xcrun', 'simctl', 'delete', UDID]]
+
+
+def test_a_udid_not_in_uuid_form_is_never_listed():
+    text = json.dumps({'devices': {'r': [{'udid': '--all', 'name': 'x'}, {'udid': 'all', 'name': 'y'}]}})
+    assert devices.parse_unavailable(text) == []
+
+
+def test_devices_and_claude_history_are_not_listed_off_macos(home):
+    emulator(home)
+    claude_project(home)
+    write(home / 'Library/Android/sdk/system-images/android-35/google_apis/arm64-v8a/system.img')
+    xcrun = FakeXcrun(runtime())
+    service = service_for(home, xcrun)
+    service.platform = 'linux'
+    status = scan(service)
+    assert [item for item in status['report']['candidates'] if item['group'] in NEW_GROUPS] == []
+    assert xcrun.calls == []
+
+
+@unreadable_ok
+def test_a_session_folder_with_a_part_it_cannot_read_counts_as_changed_today(home):
+    folder = claude_project(home)
+    locked = folder / SESSION / 'subagents'
+    locked.chmod(0)
+    try:
+        found = devices.session_items(str(folder), LATER, engine.FRESH_SECONDS)
+    finally:
+        locked.chmod(0o700)
+    assert [os.path.basename(path) for path, value, size in found['old']] == [f'{SESSION}.jsonl']
+    assert found['freshCount'] == 1
+
+
+@unreadable_ok
+def test_swap_is_not_measured_when_its_folder_cannot_be_listed(home):
+    folder = write(home / 'vm/swapfile0', b's' * 4096).parent
+    folder.chmod(0)
+    try:
+        assert devices.swap_bytes(str(folder)) is None
+    finally:
+        folder.chmod(0o700)
+    (home / 'empty-vm').mkdir()
+    assert devices.swap_bytes(str(home / 'empty-vm')) == 0
+
+
+@unreadable_ok
+def test_a_system_data_total_with_a_folder_it_could_not_read_is_partial(home):
+    write(home / 'Library/Application Support/Notion/blob', b'n' * 40000)
+    locked = write(home / 'Library/Application Support/Locked/secret', b'x' * 100).parent
+    write(home / '.rustup/toolchains/stable/lib.a', b'r' * 30000)
+    locked.chmod(0)
+    try:
+        items = {item['id']: item for item in scan(service_for(home))['report']['systemData']}
+    finally:
+        locked.chmod(0o700)
+    assert items['app-data']['sizeBytes'] == 40000 and items['app-data']['partial'] is True
+    assert items['toolchains']['partial'] is False  # read in full: not marked
+
+
+def test_claude_sessions_moved_without_a_restore_record_say_so(home, monkeypatch):
+    claude_project(home)
+    service = service_for(home)
+    status = scan(service)
+    monkeypatch.setattr(engine, 'move_to_trash', lambda *args, **kwargs: False)  # moved; the record was not kept
+    item = clean(service, status, in_group(status, 'claude-history'))['items'][0]
+    assert item['status'] == 'moved'
+    assert 'could not keep a restore record for 2 of them, so they cannot be put back' in item['message']
+
+
+def test_an_emulator_whose_ini_moved_without_a_restore_record_says_so(home, monkeypatch):
+    emulator(home)
+    service = service_for(home)
+    status = scan(service)
+    monkeypatch.setattr(engine, 'move_to_trash', lambda path, *args, **kwargs: not str(path).endswith('.ini'))
+    item = clean(service, status, in_group(status, 'android-emulators'))['items'][0]
+    assert item['status'] == 'moved' and item['message'] == engine.UNRECORDED_TRASH_MESSAGE
