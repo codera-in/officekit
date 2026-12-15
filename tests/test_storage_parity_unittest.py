@@ -344,21 +344,36 @@ def test_generated_project_folders_become_build_units(home):
     assert unit['path'] == str(project / 'node_modules')
 
 
+@pytest.mark.parametrize('kept', ['.claude/projects/-Users-demo-repo/memory/MEMORY.md',
+                                  '.claude/projects/-Users-demo-repo/session.jsonl',
+                                  '.cursor/projects/repo/notes.md'])
+def test_an_assistant_project_memory_is_never_inside_a_unit(home, kept):
+    # CR-8: a project's memory sits beside its transcripts, so the projects folders are never units at all.
+    write(home / '.claude/cache/x')
+    write(home / '.cursor/cache/x')
+    note = write(home / kept)
+    specs = units.unit_specs(str(home), 'darwin')
+    assert any(label == 'Claude' for _, _, label in specs)
+    assert not any(str(note).startswith(path + os.sep) for path, _, _ in specs)
+
+
 def test_assistant_caches_are_deleted_as_folders_and_their_settings_are_never_offered(home):
     # Owner decision 2026-12-15: AI assistant caches and history are deleted like other caches.
     write(home / 'Library/Caches/claude-cli-nodejs/session.json')
-    write(home / '.claude/projects/repo/chat.jsonl')
+    write(home / '.claude/file-history/repo/edit.json')
+    write(home / '.claude/projects/repo/memory/MEMORY.md')
     write(home / '.codex/sessions/2026/rollout.jsonl')
     write(home / '.cursor/cache/blob')
     for kept in ('.claude/settings.json', '.claude/.credentials.json', '.codex/auth.json', '.cursor/mcp.json'):
         write(home / kept)
     status = scan(service_for(home))
     found = {item['path'][len(str(home)) + 1:]: item for item in status['report']['candidates'] if item['group'] == 'assistant'}
-    assert set(found) == {'Library/Caches/claude-cli-nodejs', '.claude/projects', '.codex/sessions', '.cursor/cache'}
+    assert set(found) == {'Library/Caches/claude-cli-nodejs', '.claude/file-history', '.codex/sessions', '.cursor/cache'}
     assert all(item['method'] == 'delete' and item['safe'] for item in found.values())
-    assert found['.claude/projects']['unit'] == 'Claude' and found['.codex/sessions']['unit'] == 'Codex'
-    assert 'cannot be resumed' in found['.claude/projects']['impact']
-    for kept in ('.claude/settings.json', '.claude/.credentials.json', '.codex/auth.json', '.cursor/mcp.json'):
+    assert found['.claude/file-history']['unit'] == 'Claude' and found['.codex/sessions']['unit'] == 'Codex'
+    assert 'cannot be resumed' in found['.codex/sessions']['impact']
+    for kept in ('.claude/settings.json', '.claude/.credentials.json', '.codex/auth.json', '.cursor/mcp.json',
+                 '.claude/projects/repo/memory/MEMORY.md'):
         assert not any(str(home / kept).startswith(item['path'] + os.sep) or item['path'] == str(home / kept)
                        for item in status['report']['candidates'])
 

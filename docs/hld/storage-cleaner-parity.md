@@ -1,6 +1,6 @@
 # Storage cleaner parity — HLD
 
-**Version:** 1.0.4 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
+**Version:** 1.0.5 · Review round 2: `~/.claude/projects` and `~/.cursor/projects` are never units (project memory), 2026-12-15. Earlier: 1.0.4 · Owner choices 2026-12-14 (ADR "Storage cleaner parity" in `docs/ARCHITECTURE.md`); approved mock
 `design/mocks/storage-cleaner-parity.html` ("Approved, build it"). Requirements: `review/storage-cleaner-parity/requirements.md`.
 
 ## Problem and scope
@@ -24,7 +24,8 @@ This is a local desktop feature. It has no database, tenant or network. The mult
 - A safe candidate becomes one **cache folder**: `~/Library/Caches/<app>`, a browser profile's cache folder, a
   `DerivedData/<project>`, a `DeviceSupport/<version>`, `CoreSimulator/Caches`, `~/Library/Logs/<entry>`, a package cache
   root, an AI assistant cache folder (group `assistant`, owner decision 2026-12-15 "Delete like caches"; settings and
-  config are never units), or a project's generated folder (`node_modules`, `target`, …).
+  config are never units, nor are `~/.claude/projects` and `~/.cursor/projects`, which hold each project's memory
+  beside its transcripts), or a project's generated folder (`node_modules`, `target`, …).
 - `method: "delete"` (new). `sizeBytes` counts the regular files in it that weren't changed in the last 24 hours
   (changed = the newer of the modified and status-change times: package tools keep an archive's old modified time when
   they extract or download a file, review round 1 CR-1)

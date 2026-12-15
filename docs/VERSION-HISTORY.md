@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-15 | docs/hld/storage-cleaner-parity.md | 1.0.4 → 1.0.5 | Review round 2: project memory folders (`~/.claude/projects`, `~/.cursor/projects`) are never units. |
+| 2026-12-15 | docs/lld/storage-cleaner-parity.md | 1.0.3 → 1.0.4 | Review round 2: CR-8 project memory folders removed from the assistant units and cache roots. |
+| 2026-12-15 | docs/PRD.md | 1.0.61 → 1.0.62 | Review round 2: SCP-3 never includes a project's memory. |
 | 2026-12-15 | DESIGN_SYSTEM.md | 1.9.56 → 1.9.57 | Review round 1: AI assistant caches deleted like caches; Space map solid blocks and size-based labels; split kept wording; Login Items link. |
 | 2026-12-15 | docs/PRD.md | 1.0.60 → 1.0.61 | Review round 1: SCP-2 status-change freshness and split kept counts; SCP-3 AI assistant caches; SCP-6 timing recorded. |
 | 2026-12-15 | docs/lld/storage-cleaner-parity.md | 1.0.2 → 1.0.3 | Review round 1: parallel Spotlight batches; fixes listed in the round-1 section. |

@@ -908,7 +908,7 @@ class StorageCleaner:
                     '.gradle/caches', '.m2/repository', '.cargo/registry/cache',
                     '.cargo/registry/src', '.cargo/git/db',
                     '.claude/cache', '.claude/file-history', '.claude/paste-cache',
-                    '.claude/projects', '.claude/jobs',
+                    '.claude/jobs',
                     '.codex/cache', '.codex/.tmp', '.codex/sessions']
         if self.platform == 'darwin':
             relative += ['Library/Developer/Xcode/DerivedData',

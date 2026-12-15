@@ -1,6 +1,6 @@
 # Storage cleaner parity — LLD
 
-**Version:** 1.0.3 · Review round 1 fixes, 2026-12-15. Earlier: 1.0.2 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
+**Version:** 1.0.4 · Review round 2: project memory folders are never units, 2026-12-15. Earlier: 1.0.3 · Review round 1 fixes, 2026-12-15. Earlier: 1.0.2 · HLD: `docs/hld/storage-cleaner-parity.md` (owner agreed 2026-12-14). Section refs (§) point to the HLD.
 
 ## File map
 
@@ -97,4 +97,5 @@ with `is_native_grant_valid`.
   `ItemUnavailableError` (404), other OS errors 500 (ARCH-2); the unreachable plan-path dedupe was removed (QA-5).
 - Rust: Applications and Startup items commands map the API status to their own fixed messages
   (`system_tool_error`, DEVOPS-3); `security_settings_open` accepts `login-items`.
-
+- Round 2 (CR-8): `.claude/projects` left `ASSISTANT_HOME_PATHS` and `_cache_roots`, and `.cursor/projects` left
+  `ASSISTANT_FOLDERS`: both hold a project's memory or notes beside its transcripts.

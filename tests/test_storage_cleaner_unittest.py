@@ -601,7 +601,6 @@ def test_antigravity_gemini_cursor_windsurf_history_is_reviewed_and_work_is_neve
         '.gemini/antigravity/log/agent.log': 'Antigravity',
         '.gemini/antigravity/scratch/note.txt': 'Antigravity',
         '.gemini/tmp/abc123/shell.log': 'Gemini',
-        '.cursor/projects/p/history.json': 'Cursor',
         '.windsurf/cache/blob': 'Windsurf',
         'Library/Application Support/Antigravity/Cache/Cache_Data/f_1': 'Antigravity',
         'Library/Application Support/Antigravity/CachedData/abc/js': 'Antigravity',
@@ -617,6 +616,7 @@ def test_antigravity_gemini_cursor_windsurf_history_is_reviewed_and_work_is_neve
         '.gemini/antigravity/skills/s/SKILL.md',
         '.gemini/antigravity/installation_id',
         '.cursor/mcp.json',
+        '.cursor/projects/p/rules.md',
         'Library/Application Support/Antigravity/User/settings.json',
     ]
     for relative in list(offered) + never:

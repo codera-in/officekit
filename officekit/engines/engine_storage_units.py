@@ -49,9 +49,11 @@ PACKAGE_CACHE_PATHS = (('.npm/_cacache', 'npm'), ('.cache/pip', 'pip'), ('.cache
 # folders named here: credentials, settings, skills and worktrees beside them are never offered.
 ASSISTANT_CACHE_FOLDERS = {'com.openai.codex': 'Codex', 'Codex': 'Codex', 'claude-cli-nodejs': 'Claude',
                            'com.anthropic.claudefordesktop': 'Claude', 'com.anthropic.claudefordesktop.ShipIt': 'Claude'}
+# ~/.claude/projects and ~/.cursor/projects are never units: they hold each project's memory and notes the user
+# wrote, next to the transcripts (review round 2, CR-8).
 ASSISTANT_HOME_PATHS = (('.claude/cache', 'Claude'), ('.claude/file-history', 'Claude'), ('.claude/paste-cache', 'Claude'),
-                        ('.claude/projects', 'Claude'), ('.claude/jobs', 'Claude'), ('.codex/cache', 'Codex'),
-                        ('.codex/.tmp', 'Codex'), ('.codex/sessions', 'Codex'))
+                        ('.claude/jobs', 'Claude'), ('.codex/cache', 'Codex'), ('.codex/.tmp', 'Codex'),
+                        ('.codex/sessions', 'Codex'))
 # AI assistant folders reviewed as cache or history. Credentials, settings, skills, knowledge and git
 # worktrees sit next to these folders and are deliberately not listed: only what is named here is offered.
 _VSCODE_CACHE_FOLDERS = ('Cache', 'CachedData', 'Code Cache', 'GPUCache', 'logs')
@@ -59,7 +61,7 @@ ASSISTANT_FOLDERS = {
     'Antigravity': ['.gemini/antigravity/' + name for name in ('brain', 'conversations', 'cache', 'crashes', 'log', 'scratch')]
                    + ['Library/Application Support/Antigravity/' + name for name in _VSCODE_CACHE_FOLDERS],
     'Gemini': ['.gemini/tmp', '.gemini/logs'],
-    'Cursor': ['.cursor/projects', '.cursor/cache']
+    'Cursor': ['.cursor/cache']
               + ['Library/Application Support/Cursor/' + name for name in _VSCODE_CACHE_FOLDERS],
     'Windsurf': ['.windsurf/cache']
                 + ['Library/Application Support/Windsurf/' + name for name in _VSCODE_CACHE_FOLDERS],
