@@ -4,18 +4,12 @@
 [![Latest release](https://img.shields.io/github/v/release/codera-in/officekit)](https://github.com/codera-in/officekit/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/codera-in/officekit)](LICENSE)
 
-## Product and design planning
-
-The next product direction is documented in the [complete product plan](docs/PRODUCT-PLAN.md), [design system](DESIGN_SYSTEM.md), [component structure](design/COMPONENT_STRUCTURE.md), and [testing guidelines](docs/TESTING.md). Start with the [design walkthrough](design/README.md) and [interactive flow mock](design/mocks/officekit-final-flow.html). These are review artifacts, not implemented features; the specific brand and screens await approval.
-
 > **The Privacy-First, All-in-One Office, Document & Financial Toolkit for Apple Silicon Macs (M1 or newer, macOS 14 or later).** Windows and Linux are in progress.
 > Built for solopreneurs, accountants, freelancers, and businesses. Pay once, own it forever. 100% offline processing with zero subscription fees.
 
 ---
 
 ## 🌟 Highlights & Capabilities
-
-Development builds include **Meeting Countdown**: opt into selected calendars from macOS Calendar to show the animated companion and a countdown during the 30 minutes before a meeting. Calendar data stays on the Mac. See the [tool guide](docs/TOOL-GUIDE.md) for setup and [testing notes](docs/TESTING.md) for native acceptance limits; the feature is excluded from private beta.
 
 **System Stats** shows local CPU, GPU, memory, disk and network activity, per-core load, and available sensor readings. The title bar shows live network rates, traffic history and an optional router-versus-internet check for Wi-Fi or wired links, with a shortcut to Cloudflare Speed Test. Laptops also show battery charge and, when macOS exposes them, battery health and cycle count. Recent graphs stay in memory; matching CPU, GPU, memory, disk, network and battery details are available from the menu bar.
 
@@ -51,7 +45,8 @@ The requested public feature-directory categories and tool labels are listed in 
    - Break-Even Analysis, Depreciation (Straight-Line & Declining), Margin vs. Markup.
 
 6. **Apple-Style Diagnostic Crash Reporter**
-   - If an unexpected error occurs during parsing or conversion, an Apple-styled problem dialog appears with full Python & client stack traces, thread backtrace, and 1-click developer reporting to ensure rapid bug turnaround.
+   - If an unexpected error occurs during parsing or conversion, an Apple-styled problem dialog shows the error with its stack trace and thread backtrace.
+   - Nothing is sent automatically. A report is sent only when you click Report.
 
 7. **Licensing: checkout, one online activation, then offline use**
    - Buy through the Dodo Payments checkout. The license key is emailed right after payment.
@@ -60,6 +55,11 @@ The requested public feature-directory categories and tool labels are listed in 
    - Licence checks send only licence and device-key data. No files leave the Mac.
 
 ---
+
+## 📥 How to get it
+
+- **Buy the signed, notarized app:** download the Apple Silicon installer from [officekit.app](https://officekit.app) or [GitHub Releases](https://github.com/codera-in/officekit/releases/latest). It needs an Apple Silicon Mac (M1 or newer) on macOS 14 or later. Activation needs the internet once.
+- **Build from source:** follow [BUILDING.md](BUILDING.md). A source build opens the free tools without a licence. Paid tools need `OFFICEKIT_DEV_UNLOCK=1` for development.
 
 ## 🛠️ Architecture
 
@@ -70,13 +70,7 @@ The requested public feature-directory categories and tool labels are listed in 
 
 ## ⚡ Performance & Benchmarks
 
-Full multi-core audit results are documented in [**`PERFORMANCE_REPORT.md`**](PERFORMANCE_REPORT.md):
-- **Batch Worker Pool:** **131,379 items/sec** with CPU & RAM dynamic concurrency allocation.
-- **PDF Merging:** **24,709 pages/sec** (pikepdf / C++ QPDF native core).
-- **PDF Stream Compression:** **32.2% of original size** (67.8% file size reduction).
-- **Fast Duplicate Scanner:** **34,420 files/sec** (two-phase 4KB chunk hashing).
-- **Safe AST Math Evaluator:** **124,475 evaluations/sec** with zero code-injection risk.
-- **Lightweight Footprint:** Peak memory usage capped at **~120 MB RAM** under heavy load.
+Benchmark results, the machine they ran on, and how they were measured are in [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md).
 
 ---
 
@@ -115,7 +109,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 OFFICEKIT_DEV_NOAUTH=1 OFFICEKIT_DEV_UNLOCK=1 uvicorn app:app --host 127.0.0.1 --port 8000
 ```
-The two variables are for local development only: the first turns off the API token, the second skips the licence gate (see [BUILDING.md](BUILDING.md)).
+The two variables are for local development only: the first turns off the API token, the second skips the licence gate (see [BUILDING.md](BUILDING.md)). The API listens on `127.0.0.1` only. The packaged app always sets its own token, and the API refuses `/api/` requests without one.
+
+A source build made without release keys is a development build. It has no licence keys, so it cannot activate a paid licence. Without a licence only the free tools (Calculators, Converters, Developer) open. Set `OFFICEKIT_DEV_UNLOCK=1` to open the rest for development.
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your web browser.
 
 ### 2. Run Desktop Window:
@@ -147,6 +143,10 @@ Official signed and notarized releases are built by the maintainers in a private
 - [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
 - [TRADEMARKS.md](TRADEMARKS.md): the OfficeKit name and logo are not covered by the GPL.
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): the open-source packages OfficeKit is built from.
+
+## 📚 Design and product docs
+
+The product direction is in the [complete product plan](docs/PRODUCT-PLAN.md), [design system](DESIGN_SYSTEM.md), [component structure](design/COMPONENT_STRUCTURE.md) and [testing guidelines](docs/TESTING.md). The [design walkthrough](design/README.md) and [interactive flow mock](design/mocks/officekit-final-flow.html) are review artifacts, not implemented features.
 
 ## 📄 License
 The OfficeKit source code is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). © 2026 OfficeKit.
