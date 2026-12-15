@@ -17,7 +17,7 @@ def storage_client(monkeypatch):
 
 def test_storage_scan_passes_only_validated_age_and_native_credential(storage_client):
     client, service = storage_client
-    service.submit.return_value = {'id': 'scan', 'state': 'queued', 'progress': 0, 'entriesScanned': 0, 'candidateCount': 0, 'candidateBytes': 0, 'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': None, 'groups': []}
+    service.submit.return_value = {'id': 'scan', 'state': 'queued', 'progress': 0, 'entriesScanned': 0, 'candidateCount': 0, 'candidateBytes': 0, 'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': None, 'groups': [], 'safeReady': False, 'phase': 'caches', 'safeCandidates': []}
     response = client.post('/api/storage-scans', json={'olderThanDays': 90},
                            headers={'X-OfficeKit-Native-Grant': 'test-native'})
     assert response.status_code == 201
@@ -31,7 +31,7 @@ def test_storage_scan_passes_only_validated_age_and_native_credential(storage_cl
 
 def test_storage_scan_accepts_native_settings_and_one_folder(storage_client):
     client, service = storage_client
-    service.submit.return_value = {'id': 'scan', 'state': 'queued', 'progress': 0, 'entriesScanned': 0, 'candidateCount': 0, 'candidateBytes': 0, 'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': None, 'groups': []}
+    service.submit.return_value = {'id': 'scan', 'state': 'queued', 'progress': 0, 'entriesScanned': 0, 'candidateCount': 0, 'candidateBytes': 0, 'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': None, 'groups': [], 'safeReady': False, 'phase': 'caches', 'safeCandidates': []}
     body = {'olderThanDays': 30, 'scope': 'home', 'skipFolders': ['/Users/demo/Projects'], 'folder': '/Volumes/Backup', 'background': True}
     assert client.post('/api/storage-scans', json=body, headers={'X-OfficeKit-Native-Grant': 'n'}).status_code == 201
     assert service.submit.call_args.args[0].model_dump() == body
@@ -80,7 +80,7 @@ def test_storage_plan_rejects_unbounded_or_untyped_selection(storage_client, bod
 
 
 @pytest.mark.parametrize('method,url,owner,body,args', [
-    ('get', '/api/storage-scans/scan', 'status', None, ('scan',)),
+    ('get', '/api/storage-scans/scan', 'status', None, ('scan', False)),
     ('delete', '/api/storage-scans/scan', 'cancel', None, ('scan',)),
     ('post', '/api/storage-scans', 'submit', {'olderThanDays': 90}, None),
     ('post', '/api/storage-cleanup-plans', 'plan', {'scanId': 'scan', 'candidateIds': ['id']}, None),
@@ -106,7 +106,7 @@ def test_storage_failures_are_sanitized_and_do_not_repeat_mutations(storage_clie
 @pytest.mark.parametrize('method,url,owner,body,args', [
     ('get', '/api/storage-scans/latest', 'latest', None, ()),
     ('get', '/api/storage-scans/scan/summary', 'summary', None, ('scan',)),
-    ('post', '/api/storage-scans/scan/reveals', 'reveal', {'candidateId': 'c'}, ('scan', 'c', '')),
+    ('post', '/api/storage-scans/scan/reveals', 'reveal', {'candidateId': 'c'}, ('scan', 'c', '', None)),
     ('get', '/api/storage-scans/scan/thumbnails/c', 'thumbnail', None, ('scan', 'c')),
 ])
 @pytest.mark.parametrize('failure,status', [(FileNotFoundError, 404), (PermissionError, 403), (ValueError, 422)])
@@ -122,7 +122,8 @@ def test_new_storage_routes_sanitize_failures(storage_client, method, url, owner
 def test_latest_summary_reveal_and_thumbnail_shapes(storage_client):
     client, service = storage_client
     status = {'id': 'scan', 'state': 'ready', 'progress': 100, 'entriesScanned': 1, 'candidateCount': 0, 'candidateBytes': 0,
-              'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': 2.0, 'groups': [{'id': 'xcode', 'count': 1, 'sizeBytes': 5}]}
+              'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': 2.0, 'groups': [{'id': 'xcode', 'count': 1, 'sizeBytes': 5}],
+              'safeReady': True, 'phase': 'done', 'safeCandidates': []}
     service.latest.return_value = status
     assert client.get('/api/storage-scans/latest').json() == status
     service.status.assert_not_called()
@@ -149,9 +150,12 @@ def test_plan_refusing_the_last_copy_is_a_clear_conflict(storage_client):
 
 def test_storage_status_and_cancellation_are_explicit(storage_client):
     client, service = storage_client
-    service.status.return_value = {'id': 'scan', 'state': 'running', 'progress': 20, 'entriesScanned': 125, 'candidateCount': 4, 'candidateBytes': 4096, 'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': None, 'groups': [{'id': 'app-caches', 'count': 4, 'sizeBytes': 4096}]}
+    service.status.return_value = {'id': 'scan', 'state': 'running', 'progress': 20, 'entriesScanned': 125, 'candidateCount': 4, 'candidateBytes': 4096, 'report': None, 'error': None, 'startedAt': 1.0, 'checkedAt': None, 'groups': [{'id': 'app-caches', 'count': 4, 'sizeBytes': 4096}], 'safeReady': True, 'phase': 'disk', 'safeCandidates': []}
     assert client.get('/api/storage-scans/scan').json() == service.status.return_value
-    service.status.assert_called_once_with('scan')
+    service.status.assert_called_once_with('scan', False)
+    assert client.get('/api/storage-scans/scan?candidates=safe').status_code == 200
+    service.status.assert_called_with('scan', True)
+    assert client.get('/api/storage-scans/scan?candidates=all').status_code == 422
     service.cancel.return_value = {'id': 'scan', 'cancellationRequested': True}
     response = client.delete('/api/storage-scans/scan')
     assert response.status_code == 200
