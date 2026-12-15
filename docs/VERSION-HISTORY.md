@@ -1,5 +1,20 @@
 # Version history
 
+| 2026-12-15 | API-CONTRACT.md | 1.122.3 → 1.123.0 | /se-plan storage-system-data: developer-device, Claude session history and leftover groups; `report.systemData`; simulator and Claude cleanup rules. |
+| 2026-12-15 | docs/ARCHITECTURE.md | 1.2.16 → 1.2.17 | /se-plan storage-system-data: ADR for developer devices, Claude session history and the System Data list. |
+| 2026-12-15 | docs/hld/storage-system-data.md | new → 1.0.0 | /se-plan storage-system-data: HLD. |
+| 2026-12-15 | docs/lld/storage-system-data.md | new → 1.0.0 | /se-plan storage-system-data: LLD. |
+| 2026-12-15 | docs/PRD.md | 1.0.63 → 1.0.64 | storage-system-data: criteria SSD-1 … SSD-12. |
+| 2026-12-15 | DESIGN_SYSTEM.md | 1.9.58 → 1.9.59 | storage-system-data: DEVELOPER DEVICES, Claude warning on tick, read-only System Data list (approved mock recorded here; mock file removed). |
+| 2026-12-15 | docs/TESTING.md | 1.12.451 → 1.12.452 | storage-system-data: fake-xcrun suite, system facts off for fixture roots, mutation-proven guards. |
+| 2026-12-15 | docs/TEST-PLAN.md | 1.0.32 → 1.0.33 | storage-system-data row. |
+| 2026-12-15 | API-CONTRACT.md | 1.123.1 → 1.123.2 | storage-system-data PR review: unavailable simulators deleted by udid, only those the check listed; System Data schema pipes escaped. |
+| 2026-12-15 | docs/hld/storage-system-data.md | 1.0.1 → 1.0.2 | PR review: `simctl delete <udid>…` for the listed simulators only, never `delete unavailable`. |
+| 2026-12-15 | API-CONTRACT.md | 1.123.0 → 1.123.1 | storage-system-data review round 1: `report.systemData` stated apart from candidate fields; empty for home or folder checks. |
+| 2026-12-15 | docs/hld/storage-system-data.md | 1.0.0 → 1.0.1 | Review round 1: device pass order and timeouts, CoreSimulator gate for xcrun, System Data whole-computer only. |
+| 2026-12-15 | docs/lld/storage-system-data.md | 1.0.0 → 1.0.1 | Review round 1: file map names what was built. |
+| 2026-12-15 | docs/TESTING.md | 1.12.452 → 1.12.453 | storage-system-data review round 1: mutations named, 18 more guards proven. |
+| 2026-12-15 | DESIGN_SYSTEM.md | 1.9.59 → 1.9.60 | storage-system-data review round 1: confirm copy per mock frame 4, runtime warning size, tag inks. |
 | 2026-12-15 | API-CONTRACT.md | 1.122.2 → 1.122.3 | PR 71 review: storage plan before the cache folders are measured is 409; measured folders count every file; Applications rejects replaced items (404) and keeps shared leftovers when another copy is installed; duplicate startup labels are not switchable; feature renamed to storage cleanup. |
 | 2026-12-15 | DESIGN_SYSTEM.md | 1.9.57 → 1.9.58 | Feature renamed to storage cleanup (no comparison with another product). |
 | 2026-12-15 | docs/PRD.md | 1.0.62 → 1.0.63 | Feature renamed to storage cleanup; criteria SCP-n renumbered SCU-n; no comparison with another product. |

@@ -176,12 +176,13 @@ def measure_unit(path, now, fresh_seconds=FRESH_SECONDS, limit=UNIT_ENTRY_LIMIT,
     """What emptying a unit would free. Bytes are allocated sizes (st_blocks), so they match what a clean frees.
 
     Returns sizeBytes and fileCount (regular single-link files not changed for fresh_seconds), totalBytes, logicalBytes
-    and totalCount (every regular file), freshCount, newestAt, truncated, and identity: the (device, inode) of the folder
+    and totalCount (every regular file), freshCount, newestAt, truncated, unreadable (something inside could not be
+    listed or read, so the totals are a lower bound), and identity: the (device, inode) of the folder
     that was measured, so a caller can tell when the path no longer names it. Protected folders inside (.git, …) are
     not counted. linked is the caller's set of (device, inode) already counted: a hard-linked file seen elsewhere is not
     counted twice."""
     result = {'sizeBytes': 0, 'fileCount': 0, 'totalBytes': 0, 'logicalBytes': 0, 'totalCount': 0, 'freshCount': 0,
-              'newestAt': None, 'truncated': False, 'identity': None}
+              'newestAt': None, 'truncated': False, 'unreadable': False, 'identity': None}
     try:
         root = os.lstat(path)
     except OSError:
@@ -205,6 +206,7 @@ def measure_unit(path, now, fresh_seconds=FRESH_SECONDS, limit=UNIT_ENTRY_LIMIT,
                     try:
                         value = entry.stat(follow_symlinks=False)
                     except OSError:
+                        result['unreadable'] = True
                         continue
                     if stat.S_ISDIR(value.st_mode):
                         if value.st_dev == root.st_dev and entry.name not in PROTECTED_FOLDERS:
@@ -227,6 +229,7 @@ def measure_unit(path, now, fresh_seconds=FRESH_SECONDS, limit=UNIT_ENTRY_LIMIT,
                         result['sizeBytes'] += allocated
                         result['fileCount'] += 1
         except OSError:
+            result['unreadable'] = True  # a folder inside could not be listed: the totals are a lower bound
             continue
     return result
 

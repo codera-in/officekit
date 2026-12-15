@@ -10,7 +10,7 @@ const base={sizeBytes:20,modifiedAt:100,createdAt:null,method:'trash',eligible:t
 const candidate={...base,id:'candidate-1',name:'old.zip',path:'/Users/demo/Downloads/old.zip',category:'downloads',group:'downloads',safe:false,unit:'old.zip'};
 const volume={path:'/',capacityBytes:1000,usedBytes:800,availableBytes:200,logicalBytes:20,categories:[{id:'documents',sizeBytes:20},{id:'unclassified',sizeBytes:780},{id:'available',sizeBytes:200}],logicalCategories:[{id:'documents',sizeBytes:20}],unclassifiedUsedBytes:780,categoryBasis:'allocated-estimate'};
 const largestFile={path:candidate.path,name:candidate.name,sizeBytes:20,fileCount:1,modifiedAt:100,createdAt:null,partial:false};
-const report={scope:'system',volumes:[volume],categories:[{id:'documents',sizeBytes:20}],logicalBytes:20,candidates:[candidate],coverage:[{path:'/',state:'partial',reason:'Permission denied.',inaccessibleCount:1}],complete:false,entriesScanned:2,tools:[{id:'docker',available:true,cleanupSupported:false,reason:'Remote context excluded.',cachePath:null,impact:null,usage:[]}],mutationSupported:true,limitations:['Category estimates.'],largestFiles:[largestFile],largestFolders:[{...largestFile,path:'/Users/demo/Downloads',name:'Downloads',partial:true}],tree:[{name:'/',path:'/',sizeBytes:20,cleanableBytes:20,category:'documents',children:[{name:'Downloads',path:'/Users/demo/Downloads',sizeBytes:20,cleanableBytes:20,category:'documents',children:[]}]}]};
+const report={scope:'system',volumes:[volume],categories:[{id:'documents',sizeBytes:20}],logicalBytes:20,candidates:[candidate],coverage:[{path:'/',state:'partial',reason:'Permission denied.',inaccessibleCount:1}],complete:false,entriesScanned:2,tools:[{id:'docker',available:true,cleanupSupported:false,reason:'Remote context excluded.',cachePath:null,impact:null,usage:[]}],mutationSupported:true,limitations:['Category estimates.'],largestFiles:[largestFile],largestFolders:[{...largestFile,path:'/Users/demo/Downloads',name:'Downloads',partial:true}],tree:[{name:'/',path:'/',sizeBytes:20,cleanableBytes:20,category:'documents',children:[{name:'Downloads',path:'/Users/demo/Downloads',sizeBytes:20,cleanableBytes:20,category:'documents',children:[]}]}],systemData:[]};
 const scan=(extra={})=>({id:'scan-1',state:'ready',progress:100,entriesScanned:2,candidateCount:1,candidateBytes:20,report,error:null,startedAt:1,checkedAt:2,groups:[{id:'downloads',count:1,sizeBytes:20}],safeReady:true,phase:'done',safeCandidates:[],...extra});
 const clone=value=>structuredClone(value);
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -147,6 +147,11 @@ test('cache folders validate only in delete groups and carry their file counts',
   for(const bad of [unit('o1','downloads',{category:'downloads',safe:false}),{...candidate,fileCount:2},{...unit('b2','browser'),fileCount:-1}]){
     const broken=clone(report);broken.candidates=[bad];assert.throws(()=>context.officekitStorageValidateReport(broken),/inconsistent/);
   }
+  // Regression: a cache folder whose files were all used today is shown, not offered, and still reports them.
+  const busy=clone(report);busy.candidates=[unit('a1','app-caches',{method:'unsupported',eligible:false,sizeBytes:0,fileCount:0,freshCount:4})];
+  assert.equal(context.officekitStorageValidateReport(busy),busy,'an unsupported cache folder keeps its fresh-file count');
+  const fileWithCounts=clone(report);fileWithCounts.candidates=[{...candidate,method:'unsupported',eligible:false,freshCount:1}];
+  assert.throws(()=>context.officekitStorageValidateReport(fileWithCounts),/inconsistent/,'a single file never carries folder counts');
   const outcome={id:'plan-1',items:[{id:'b1',status:'deleted',sizeBytes:20,message:'Deleted · 4 files in use kept · 0 could not be deleted.'}],movedBytes:20,measuredFreeSpaceChangeBytes:20,trashOccupancyIncreaseBytes:0,reclaimedBytes:20};
   assert.equal(context.officekitStorageValidateOutcome(outcome,{id:'plan-1',items:[{id:'b1'}]}),outcome);
   assert.equal(context.officekitStorageInUseKept(outcome.items[0].message),4);
@@ -160,6 +165,9 @@ test('the scan carries the fast pass and early cache folders only while it runs'
   assert.throws(()=>context.officekitStorageValidateScan(scan({safeCandidates:[unit('b1','browser')]})),/inconsistent/,'a finished scan lists none');
   assert.throws(()=>context.officekitStorageValidateScan(scan({phase:'walking'})),/inconsistent/);
   assert.equal(context.officekitStorageValidateScan(scan({groups:'xcode browser app-caches package-caches logs assistant build downloads duplicates similar'.split(' ').map(id=>({id,count:1,sizeBytes:1}))})).groups.length,10);
+  // Every group the engine can stream, the six storage-system-data groups included (a literal list, not the page's constant).
+  const all='xcode browser app-caches package-caches logs assistant build downloads duplicates similar claude-history android-emulators android-images ios-runtimes ios-unavailable leftovers'.split(' ');
+  assert.equal(context.officekitStorageValidateScan(scan({groups:all.map(id=>({id,count:1,sizeBytes:1}))})).groups.length,16);
 });
 test('the Space map tree is bounded and the cleanable part never exceeds the size',()=>{
   const tree=clone(report.tree);assert.equal(context.officekitStorageValidateTree(tree),tree);
@@ -224,6 +232,20 @@ test('group lines name what each new group holds',()=>{
   const now=Date.now()/1000;
   assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{eligible:false})],newest:now},false,now),'In use — kept');
   assert.match(context.officekitStorageUnitDetail({id:'browser'},{items:[unit('b1','browser',{freshCount:2})],newest:now},true,now),/^4 files · 2 files changed today, kept · last changed today$/);
+  // A cache folder whose files were all used today is not offered, and still says how many it kept.
+  const allFresh=unit('b2','browser',{eligible:false,method:'unsupported',fileCount:0,freshCount:4});
+  assert.equal(context.officekitStorageUnitDetail({id:'browser'},{items:[allFresh],newest:now},false,now),'4 files changed today, kept');
+});
+
+test('a running check always gives the activity strip a percent, so its bar never restarts on each poll',()=>{
+  const now=Date.now()/1000;
+  assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now})),4,'just started: a visible sliver');
+  assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now-60})),50,'one minute of two');
+  assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now-600})),95,'past the bound: never shown as done');
+  // The engine reports progress 0 until it finishes; a null percent draws an indeterminate bar that restarts per poll.
+  assert.match(source,/percent:scan\.progress\|\|officekitStorageEstimate\(scan\)/);
+  // Nothing to do in the footer while checking: the header and the activity strip say it runs.
+  assert.match(source,/if\(view==='checking'\)\{body\.replaceChildren\(\.\.\.officekitStorageChecking\(\)\);footer\.hidden=true;/);
 });
 
 test('UX-8: while the early view is up, the activity strip shows the headline figure, less what was freed early',()=>{
@@ -340,4 +362,89 @@ test('CR review: a status read before a cleanup finished never brings back what 
   assert.equal(scanRequests.length,2,'the stale answer is dropped and the status is read again');
   assert.deepEqual(plain(state.report.candidates.map(entry=>entry.id)),['l1']);
   assert.equal(state.view,'results');
+});
+
+/* storage-system-data (approved mock design/mocks/storage-system-data.html). Group ids are literals here, never the page's constants (P-005). */
+const device=(id,group,extra={})=>item(id,group,{category:'developer',safe:false,...extra});
+const runtime=(id,extra={})=>device(id,'ios-runtimes',{method:'tool',unit:'iOS 18.5 (22F77)',sizeBytes:8200000000,...extra});
+const systemItem=(id,extra={})=>({id,label:id,sizeBytes:1000,note:'A restart frees it',partial:false,...extra});
+test('developer devices, Claude session history, leftovers and System Data validate; nothing new is safe',()=>{
+  const value=clone(report);
+  value.candidates=[device('e1','android-emulators'),device('i1','android-images',{reason:'Used by no emulator'}),runtime('r1'),device('u1','ios-unavailable',{method:'tool',unit:'Unavailable simulators'}),
+    device('h1','claude-history'),device('h2','claude-history',{method:'unsupported',eligible:false}),device('m1','leftovers',{category:'applications'})];
+  value.systemData=['swap','app-data','system-temp','toolchains','macos','snapshots','updates'].map(id=>systemItem(id));value.systemData[5].sizeBytes=null;value.systemData[4].partial=true;
+  assert.equal(context.officekitStorageValidateReport(value),value);
+  for(const group of ['claude-history','android-emulators','android-images','ios-runtimes','ios-unavailable','leftovers']){
+    const broken=clone(report);broken.candidates=[device('z1',group,{safe:true})];assert.throws(()=>context.officekitStorageValidateReport(broken),/inconsistent/,`${group} is never safe`);
+  }
+});
+test('System Data rows are exact, bounded and unique; a missing list is rejected',()=>{
+  const bad=[[systemItem('pagefile')],[systemItem('swap'),systemItem('swap')],[systemItem('swap',{sizeBytes:-1})],[{...systemItem('swap'),extra:1}],
+    [(({note,...rest})=>rest)(systemItem('swap'))],[systemItem('swap',{partial:'no'})],[systemItem('swap',{label:'x'.repeat(129)})],
+    Array.from({length:9},(_,index)=>systemItem(['swap','app-data','system-temp','toolchains','macos','snapshots','updates','swap','app-data'][index]))];
+  for(const items of bad){const value=clone(report);value.systemData=items;assert.throws(()=>context.officekitStorageValidateReport(value),/inconsistent/);}
+  const missing=clone(report);delete missing.systemData;assert.throws(()=>context.officekitStorageValidateReport(missing),/inconsistent/);
+  assert.equal(context.officekitStorageSystemLabel(systemItem('swap',{sizeBytes:null})),'Could not be measured');
+  assert.equal(context.officekitStorageSystemLabel(systemItem('macos',{sizeBytes:15200000000,partial:true})),'≥ 15.2 GB');
+  assert.equal(context.officekitStorageSystemLabel(systemItem('swap',{sizeBytes:23600000000})),'23.6 GB');
+  // The collapsed line keeps each label's own case and lists at most four.
+  const labels=['Swap and sleep image','App data','System temp and logs','Managed by macOS','Time Machine local snapshots · 2 snapshots'];
+  assert.equal(context.officekitStorageSystemSummary(labels.slice(0,3).map(label=>({label}))),'Swap and sleep image, App data and System temp and logs');
+  assert.equal(context.officekitStorageSystemSummary(labels.map(label=>({label}))),'Swap and sleep image, App data, System temp and logs, Managed by macOS and 1 more');
+});
+test('the unavailable-simulators line names the count the engine sent; the page accepts as many candidates as the engine sends',()=>{
+  assert.equal(context.officekitStorageGroupSub('ios-unavailable',[],[{name:'3 unavailable simulators'}]),'3 unavailable simulators whose runtime is gone · removed by Xcode');
+});
+test('the DEVELOPER DEVICES and System Data tags use the theme text ink, never the category swatch, for their text',()=>{
+  // UX review round 1: #508db9 as 10 px text was 2.7:1 on its chip. The swatch is only the tint.
+  const css=fs.readFileSync('assets/officekit.input.css','utf8');
+  for(const tag of ['is-dev','is-info']){
+    const rule=css.match(new RegExp(`\\.ok-storage-tag\\.${tag} \\{([^}]*)\\}`))?.[1]||'';
+    assert.match(rule,/(^|;)\s*color: var\(--ok-text\);/,tag);assert.doesNotMatch(rule,/#[0-9a-f]{3,6}/i,tag);
+  }
+});
+test('new groups are never pre-selected, sit in their own sections, and stay out of the headline figures',()=>{
+  const items=[unit('b1','browser',{sizeBytes:30}),device('e1','android-emulators',{sizeBytes:500}),runtime('r1',{sizeBytes:700}),device('h1','claude-history',{sizeBytes:900}),
+    device('m1','leftovers',{category:'applications',sizeBytes:400}),item('o1','downloads',{category:'downloads',sizeBytes:50})];
+  assert.deepEqual(plain([...context.officekitStoragePreselect({candidates:items})]),['b1']);
+  const groups=context.officekitStorageGroups({candidates:items});
+  assert.deepEqual(plain(groups.map(group=>[group.id,group.section])),[['browser','safe'],['android-emulators','devices'],['ios-runtimes','devices'],['claude-history','yours'],['downloads','yours'],['leftovers','leftovers']]);
+  assert.deepEqual({...context.officekitStorageTotals({candidates:items})},{safe:30,yours:50},'Claude history, devices and leftovers count in neither figure');
+  assert.equal(groups.find(group=>group.id==='claude-history').sub,'Transcripts in 1 project · memory notes are kept');
+});
+test('ticking Claude history or an iOS runtime warns at once; other groups never do',()=>{
+  assert.deepEqual(plain(context.officekitStorageWarnings([unit('b1','browser'),device('e1','android-emulators')])),[]);
+  const warnings=plain(context.officekitStorageWarnings([device('h1','claude-history'),device('h2','claude-history'),runtime('r1')]));
+  assert.deepEqual(warnings.map(warning=>warning.group),['claude-history','ios-runtimes']);
+  assert.equal(warnings[0].text,'Past Claude sessions can’t be resumed or searched after this. Memory notes stay. The session running now is kept.');
+  assert.equal(warnings[1].text,'iOS 18.5 (22F77) is 8.2 GB to download again to get back (Xcode › Settings › Components).');
+  assert.match(context.officekitStorageWarnings([runtime('r1'),runtime('r2',{unit:'iOS 17.5 (21F79)'})])[0].text,/^iOS 18\.5 \(22F77\) and iOS 17\.5 \(21F79\) are 16\.4 GB to download again/);
+});
+test('removing a simulator runtime is confirmed, named, and said to be for good; Docker’s copy is unchanged',()=>{
+  const copy=context.officekitStorageConfirmCopy([runtime('r1')]);
+  assert.equal(copy.title,'Delete 8.2 GB?');assert.equal(copy.confirm,'Delete');
+  assert.deepEqual(plain(copy.lines),['Xcode removes iOS 18.5 (22F77) for good.']);assert.equal(copy.warning,'What Xcode removes can’t be put back.');
+  // Mock frame 4: a mix with a simulator and Trash items is "Clean up N?", names what goes to the Trash, and says it can be restored.
+  const mixed=context.officekitStorageConfirmCopy([unit('b1','browser',{sizeBytes:1000000000}),device('u1','ios-unavailable',{method:'tool',unit:'Unavailable simulators',sizeBytes:1000000000}),device('e1','android-emulators',{sizeBytes:2000000000}),device('h1','claude-history',{sizeBytes:1000000000})]);
+  assert.equal(mixed.title,'Clean up 5 GB?');assert.equal(mixed.confirm,'Delete and clean up');
+  assert.ok(mixed.lines.includes('Xcode removes the unavailable simulators for good.'));
+  assert.ok(mixed.lines.includes('Moved to the Trash: Android emulators and Claude session history. You can put them back.'),mixed.lines.join('|'));
+  assert.equal(mixed.warning,'Deleted caches and what Xcode removes can’t be put back. Trash items can be restored.');
+  // Caches with old downloads only: the approved storage-cleanup wording stays.
+  const caches=context.officekitStorageConfirmCopy([unit('b1','browser',{sizeBytes:1000000000}),item('d1','downloads',{sizeBytes:2000000000})]);
+  assert.equal(caches.title,'Delete 1 GB of caches?');assert.ok(caches.lines.includes('2 GB of your files move to the Trash, where you can put them back.'));
+  const docker=context.officekitStorageConfirmCopy([item('t1','package-caches',{method:'tool',unit:'Docker',sizeBytes:0})]);
+  assert.equal(docker.warning,'Deleted caches can’t be put back.');
+  assert.equal(context.officekitStorageActionLabel([runtime('r1')]),'Free 8.2 GB');
+  assert.equal(context.officekitStorageDoneRowText({tool:true,deleted:false,moved:false},'ios-runtimes'),'Removed by Xcode; this can’t be put back');
+  assert.equal(context.officekitStorageDoneRowText({tool:true,deleted:false,moved:false},'package-caches'),'Cleared by its own tool; this can’t be put back');
+});
+test('review lines for the new groups say what each row holds',()=>{
+  const now=Date.now()/1000,group=id=>({id}),row=items=>({items,newest:now-90*86400});
+  assert.equal(context.officekitStorageUnitDetail(group('android-images'),row([device('i1','android-images',{reason:'Used by mitm_probe'})]),true,now),'Used by mitm_probe');
+  assert.equal(context.officekitStorageUnitDetail(group('android-emulators'),row([device('e1','android-emulators')]),true,now),'Last used 2 months ago');
+  assert.match(context.officekitStorageUnitDetail(group('ios-runtimes'),row([runtime('r1')]),true,now),/^Removed by Xcode, deleted for good · last used/);
+  assert.equal(context.officekitStorageUnitDetail(group('claude-history'),row([device('h1','claude-history',{eligible:false})]),false,now),'Can’t be moved from here');
+  assert.equal(context.officekitStorageUnitDetail(group('leftovers'),row([device('m1','leftovers',{eligible:false})]),false,now),'Owned by the system · can’t be moved from here');
+  assert.match(context.officekitStorageGroupHint('claude-history'),/Memory notes and sessions used in the last 24 hours stay/);
 });
