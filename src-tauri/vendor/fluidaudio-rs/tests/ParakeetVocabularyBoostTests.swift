@@ -9,7 +9,9 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
             "  kubectl ", "Kubectl", "pull\t request", "PR", "", "   ",
             String(repeating: "x", count: 65), "machan", "SQL",
         ])
-        XCTAssertEqual(terms, ["kubectl", "pull request", "machan", "SQL"])
+        // Words under five letters ("SQL", "mock") sound like too many ordinary words to listen for.
+        XCTAssertEqual(terms, ["kubectl", "pull request", "machan"])
+        XCTAssertEqual(ParakeetVocabularyBoostSettings.normalizedTerms(["mock", "mocks"]), ["mocks"])
 
         let many = (0..<300).map { "term\($0)" }
         XCTAssertEqual(ParakeetVocabularyBoostSettings.normalizedTerms(many).count, 256)
@@ -20,6 +22,25 @@ final class ParakeetVocabularyBoostTests: XCTestCase {
     func testSimilarityThresholdIsTheMeasuredValueNotTheLibraryDefault() {
         // 0.55 (FluidAudio's default) made dozens of false replacements in MacParakeet's tests.
         XCTAssertEqual(ParakeetVocabularyBoostSettings.minSimilarity, 0.65)
+    }
+
+    func testARunawayCorrectionIsDroppedWhole() {
+        let settings = ParakeetVocabularyBoostSettings.self
+        // The report: one listed word turned up all over a sentence the speaker never said it in.
+        let heard = "What more do we want to add. Some part of a plan that happened on that day."
+        let runaway = "Mocks more mocks want to add. Some mocks of a plan that happened on that day."
+        XCTAssertFalse(settings.acceptsCorrection(original: heard, corrected: runaway, terms: ["mocks"]))
+        // A real fix or two is kept, and terms already in the text do not count.
+        XCTAssertTrue(settings.acceptsCorrection(
+            original: "Ask the cube cuttle team.", corrected: "Ask the kubectl team.", terms: ["kubectl"]))
+        XCTAssertTrue(settings.acceptsCorrection(
+            original: "kubectl and kubectl and cube cuttle", corrected: "kubectl and kubectl and kubectl", terms: ["kubectl"]))
+        XCTAssertTrue(settings.acceptsCorrection(
+            original: "machine and pull quest", corrected: "machan and pull request", terms: ["machan", "pull request"]))
+        XCTAssertFalse(settings.acceptsCorrection(
+            original: "a b c", corrected: "machan machan pull request", terms: ["machan", "pull request"]))
+        XCTAssertEqual(settings.occurrences(of: "pull request", in: "Pull request, then pull-request."), 2)
+        XCTAssertEqual(settings.occurrences(of: "mock", in: "mocking a mock"), 1)
     }
 
     func testOnlyShortNonEmptyAudioIsCorrected() {

@@ -865,6 +865,20 @@ function officekitStoragePrimary() {
   }
   void officekitStorageMove();
 }
+/* While a batch runs, its count comes from the engine item by item: a batch of large cache folders can take minutes,
+   and the line must not sit at "0 of N" meanwhile. A failed poll is ignored; the batch's own result still arrives. */
+const officekitStorageProgressMs=700;
+function officekitStorageWatchCleanup(planId,report) {
+  let stopped=false,timer=null;
+  const poll=async()=>{
+    if(stopped)return;
+    try{const progress=await officekitStorageRequest(`/api/storage-cleanup-plans/${encodeURIComponent(planId)}/execution`);
+      if(!stopped&&Number.isInteger(progress?.done)&&progress.done>=0)report(progress.done);}catch{/* not started yet, or already finished */}
+    if(!stopped)timer=setTimeout(poll,officekitStorageProgressMs);
+  };
+  timer=setTimeout(poll,officekitStorageProgressMs);
+  return()=>{stopped=true;clearTimeout(timer);};
+}
 function officekitStorageChunks(ids,size=officekitStoragePlanLimit) {
   const chunks=[];for(let index=0;index<ids.length;index+=size)chunks.push(ids.slice(index,index+size));return chunks;
 }
@@ -894,7 +908,10 @@ async function officekitStorageMove(confirmed=null) {
       officekitStorageSetStatus(`${permanentOnly?'Deleting caches…':'Cleaning up…'} ${outcomes.length.toLocaleString()} of ${items.length.toLocaleString()}`);
       const ids=new Set(chunk);
       const plan=officekitStorageValidatePlan(await officekitStorageRequest('/api/storage-cleanup-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scanId,candidateIds:chunk})}),ids);
-      const result=officekitStorageValidateOutcome(await officekitStorageNative()('storage_cleanup_apply',{planId:plan.id}),plan);
+      const label=done=>`${permanentOnly?'Deleting caches…':'Cleaning up…'} ${(outcomes.length+Math.min(done,chunk.length)).toLocaleString()} of ${items.length.toLocaleString()}`;
+      const stopWatching=officekitStorageWatchCleanup(plan.id,done=>officekitStorageSetStatus(label(done)));
+      let applied;try{applied=await officekitStorageNative()('storage_cleanup_apply',{planId:plan.id});}finally{stopWatching();}
+      const result=officekitStorageValidateOutcome(applied,plan);
       outcomes.push(...result.items);officekitStorage.cleanupRevision+=1;
     }
   }catch(caught){error=caught;}

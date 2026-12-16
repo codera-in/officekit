@@ -9,8 +9,12 @@ enum ParakeetVocabularyBoostSettings {
     /// dozens of false replacements on ordinary English; 0.65 kept term recall high while the
     /// LibriSpeech error rate moved by about 0.1 point.
     static let minSimilarity: Float = 0.65
-    /// Shorter terms ("PR", "UI") match too many ordinary words.
-    static let minTermLength = 3
+    /// Shorter terms match too many ordinary words: with "mock" listed, "what", "that" and "much" all came back
+    /// as "mock" (reported 2026-12-16). A short word is still fixed by an explicit "Often misheard as" entry.
+    static let minTermLength = 5
+    /// One clip may gain a listed term this many times from correction; more means the rescorer is guessing,
+    /// so the transcript is kept as Parakeet heard it.
+    static let maxAddedTermsPerClip = 2
     static let termWeight: Float = 10.0
     /// Matches the dictionary's own bounds (dictation_quality::MAX_VOCABULARY_TERMS / _CHARACTERS).
     static let maxTerms = 256
@@ -35,6 +39,23 @@ enum ParakeetVocabularyBoostSettings {
 
     static func audioFits(sampleCount: Int) -> Bool {
         sampleCount > 0 && Double(sampleCount) <= maxAudioSeconds * sampleRate
+    }
+
+    /// How often `term` appears in `text` as whole words, ignoring case.
+    static func occurrences(of term: String, in text: String) -> Int {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+        let wanted = term.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+        guard !wanted.isEmpty, words.count >= wanted.count else { return 0 }
+        return (0...(words.count - wanted.count)).filter { Array(words[$0..<($0 + wanted.count)]) == wanted }.count
+    }
+
+    /// Whether a corrected transcript may replace the original: listed terms together gain at most
+    /// `maxAddedTermsPerClip` occurrences. A runaway correction is dropped whole, never half kept.
+    static func acceptsCorrection(original: String, corrected: String, terms: [String]) -> Bool {
+        let added = terms.reduce(0) { sum, term in
+            sum + max(0, occurrences(of: term, in: corrected) - occurrences(of: term, in: original))
+        }
+        return added <= maxAddedTermsPerClip
     }
 }
 
@@ -230,7 +251,11 @@ final class ParakeetVocabularyBooster: @unchecked Sendable {
                 marginSeconds: ContextBiasingConstants.defaultMarginSeconds,
                 minSimilarity: ParakeetVocabularyBoostSettings.minSimilarity
             )
-            return output.wasModified ? output.text : transcript
+            guard output.wasModified,
+                  ParakeetVocabularyBoostSettings.acceptsCorrection(
+                      original: transcript, corrected: output.text, terms: current.terms)
+            else { return transcript }
+            return output.text
         } catch {
             return transcript
         }

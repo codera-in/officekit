@@ -13,15 +13,23 @@
     <section class="card card-border ergonomics-bubble" aria-labelledby="companion-title">
       <!-- Drag anywhere: the grab bar moves the card, and where it is left is remembered (approved 2026-12-05). -->
       <span class="ergonomics-grip" data-tauri-drag-region title="Drag to move" aria-hidden="true"></span>
+      <!-- Header row (approved mock meeting-reminder-layout, option A, 2026-12-16): mascot, title and a short line,
+           and a meeting's countdown at the right. The question, the routine and the actions run full width below. -->
       <div class="ergonomics-card">
         <canvas id="companion-character" class="ergonomics-mascot" width="400" height="400" role="img" aria-label="Friendly reminder companion"></canvas>
-        <div class="ergonomics-text">
+        <div class="ergonomics-head">
           <h1 id="companion-title">A little moment for you</h1>
           <p id="companion-copy"></p>
+        </div>
+        <div class="ergonomics-clock" id="companion-clock">
+          <p id="companion-countdown" aria-live="off"></p>
+          <span id="companion-clock-note"></span>
+        </div>
+        <div class="ergonomics-text">
+          <p id="companion-detail" hidden></p>
           <p id="companion-cue" class="ergonomics-cue" hidden></p>
           <p id="companion-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
           <div id="companion-dots" class="ergonomics-dots" aria-hidden="true" hidden></div>
-          <p id="companion-countdown" aria-live="off"></p>
           <div class="ergonomics-actions">
             <button type="button" class="btn btn-primary" id="companion-primary">Done</button>
             <button type="button" class="btn" id="companion-coach" hidden>Coach me</button>

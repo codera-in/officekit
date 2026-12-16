@@ -338,6 +338,7 @@ mod license_gate;
 mod license_guard_tests;
 mod licensing;
 mod meeting_calendar;
+mod meeting_result;
 mod menu_stats;
 mod native_glass;
 mod panic_log;
@@ -3412,7 +3413,9 @@ fn run_speech_coach_analyzer(app: tauri::AppHandle) {
         let meeting_coached = speech_coach::meeting_coach_active(&coach);
         if meeting_coached && !current.meeting_recording {
             // The recording ended without Stop (a failure): close the meeting's coaching note.
-            speech_coach::set_meeting_coach(&coach, false);
+            drop(current);
+            finish_meeting_coaching(&app);
+            continue;
         }
         // A meeting nobody is coaching has nothing to analyse, and any Listen In session pauses.
         if speech_coach::analyzer_steps_aside(
@@ -3780,13 +3783,14 @@ fn dictation_meeting_record_stop(
     current.meeting_recording = false;
     current.set_capture_active(false);
     drop(current);
+    // However it was stopped, the main window shows the saved-meeting card at once (approved mock
+    // meeting-saved-popup, 2026-12-16); "dictation-meeting-stopped" follows once the last seconds are transcribed.
+    let _ = _app.emit("dictation-meeting-stopping", ());
 
     thread::sleep(Duration::from_millis(350));
     unsafe { officekit_dictation_stop_capture() };
-    if let Some(coach) = _app.try_state::<speech_coach::CoachRuntime>() {
-        // Saves the one coaching note for this meeting.
-        speech_coach::set_meeting_coach(&coach, false);
-    }
+    // Saves the one coaching note for this meeting, with its corrections.
+    finish_meeting_coaching(&_app);
 
     Ok(DictationMeetingStatus {
         is_recording: false,
@@ -3808,10 +3812,35 @@ fn attach_coach_to_meeting(app: &tauri::AppHandle) {
                 .is_some_and(|coach| speech_coach::set_meeting_coach(&coach, true))
         },
         || {
-            let _ = coach_workspace::open_window(app);
+            if coach_workspace::open_window(app).is_ok() {
+                if let Some(workspace) = app.try_state::<coach_workspace::CoachWorkspaceRuntime>() {
+                    workspace.set_meeting(true);
+                }
+            }
         },
         speech_coach::release_attached_coach,
     );
+}
+
+/// Ends coaching of a meeting recording: its note keeps the Live Workspace's corrections, and the
+/// main window learns the note's id so the saved meeting can show them in its Coaching tab.
+#[cfg(target_os = "macos")]
+fn finish_meeting_coaching(app: &tauri::AppHandle) {
+    let Some(coach) = app.try_state::<speech_coach::CoachRuntime>() else {
+        return;
+    };
+    let corrections = app
+        .try_state::<coach_workspace::CoachWorkspaceRuntime>()
+        .map(|workspace| workspace.meeting_corrections())
+        .unwrap_or_default();
+    speech_coach::set_meeting_corrections(&coach, corrections);
+    speech_coach::set_meeting_coach(&coach, false);
+    if let Some(session_id) = speech_coach::take_saved_meeting_session(&coach) {
+        let _ = app.emit(
+            "speech-coach-meeting-saved",
+            serde_json::json!({ "sessionId": session_id }),
+        );
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -3854,7 +3883,20 @@ fn dictation_request_screen_recording_permission() -> DictationScreenRecordingSt
 /// The Record button on a meeting or call reminder: the same local recorder as Meeting Recorder.
 #[cfg(target_os = "macos")]
 pub(crate) fn start_meeting_recording_from_reminder(app: &tauri::AppHandle) -> Result<(), String> {
-    dictation_meeting_record_start(app.clone(), app.state(), Some("microphone".into())).map(|_| ())
+    start_meeting_recording_natively(app)
+}
+
+/// A meeting recording started outside the page (the reminder's Record, Quick Controls, the launcher). The page is
+/// told it is a meeting, so it is saved as one and its notes are made; before this the page guessed from the audio
+/// tool last shown and saved it as a Voice recording without notes (reported 2026-12-16).
+#[cfg(target_os = "macos")]
+fn start_meeting_recording_natively(app: &tauri::AppHandle) -> Result<(), String> {
+    dictation_meeting_record_start(app.clone(), app.state(), Some("microphone".into()))?;
+    let _ = app.emit(
+        "dictation-meeting-started",
+        serde_json::json!({ "owner": "meeting", "source": "microphone" }),
+    );
+    Ok(())
 }
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn start_meeting_recording_from_reminder(_app: &tauri::AppHandle) -> Result<(), String> {
@@ -4380,7 +4422,7 @@ pub(crate) fn toggle_meeting_recording(app: &tauri::AppHandle) -> Result<bool, S
         dictation_meeting_record_stop(app.clone(), app.state())?;
         Ok(false)
     } else {
-        dictation_meeting_record_start(app.clone(), app.state(), Some("microphone".into()))?;
+        start_meeting_recording_natively(app)?;
         Ok(true)
     }
 }
@@ -4460,11 +4502,7 @@ async fn quick_controls_set_tool(
         "meetingRecorder" => {
             #[cfg(target_os = "macos")]
             if enabled {
-                dictation_meeting_record_start(
-                    app.clone(),
-                    app.state(),
-                    Some("microphone".into()),
-                )?;
+                start_meeting_recording_natively(&app)?;
             } else {
                 dictation_meeting_record_stop(app.clone(), app.state())?;
             }
@@ -4663,13 +4701,64 @@ fn update_install_and_restart(
         std::env::current_exe().map_err(|_| "OfficeKit could not find itself.".to_string())?;
     let current_app = update_install::bundle_from_exe(&exe)
         .ok_or_else(|| "OfficeKit is not running from an app bundle.".to_string())?;
+    // Checked here, before anything starts, so the dialog can offer the installer instead.
+    if !update_install::can_replace_in_place(&current_app) {
+        return Err(update_install::InstallError::NotWritable
+            .message()
+            .to_string());
+    }
+    let note_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "OfficeKit could not prepare the update.".to_string())?;
     let work_dir = std::env::temp_dir().join(format!("officekit-install-{}", std::process::id()));
     std::fs::create_dir_all(&work_dir)
         .map_err(|_| "OfficeKit could not prepare the update.".to_string())?;
-    update_install::prepare_and_start(&image, &current_app, &work_dir, std::process::id())
-        .map_err(|error| error.message().to_string())?;
-    app.exit(0);
+    let (image, version) = state
+        .begin_install()
+        .ok_or_else(|| "There is no verified update to install.".to_string())?;
+    // The steps run on their own thread and report through the download status the dialog polls
+    // (approved mock `update-install-progress`, 2026-12-16). OfficeKit quits only once the new copy is ready.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let state = handle.state::<update_download::UpdateDownloadState>();
+        let note = update_install::InstallNote {
+            from: env!("CARGO_PKG_VERSION").to_string(),
+            to: version.clone(),
+        };
+        let result = update_install::prepare_and_start(
+            &image,
+            &current_app,
+            &work_dir,
+            std::process::id(),
+            |step, copied, total| {
+                if step == update_download::InstallStep::Reopening {
+                    // Written before the helper starts, so the reopened app can say how it went.
+                    let _ = update_install::write_note(&note_dir, &note);
+                }
+                state.install_progress(&version, step, copied, total)
+            },
+        );
+        match result {
+            Ok(()) => {
+                // Long enough for the dialog to show "Reopening OfficeKit…" before the window goes.
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                handle.exit(0);
+            }
+            Err((step, error)) => {
+                update_install::remove_note(&note_dir);
+                state.install_failed(&version, step, error.note(), error.message());
+            }
+        }
+    });
     Ok(())
+}
+
+/// After a restart: whether the last Install and restart put this version in place. Read once.
+#[tauri::command]
+fn update_install_outcome(app: tauri::AppHandle) -> Option<update_install::InstallOutcome> {
+    let dir = app.path().app_data_dir().ok()?;
+    update_install::take_outcome(&dir, env!("CARGO_PKG_VERSION"))
 }
 
 /// Opens the main window's What's new list from the Quick controls update row.
@@ -6811,6 +6900,7 @@ pub fn run() {
         }
         app.manage(WindowSnapState::default());
         app.manage(update_download::UpdateDownloadState::new());
+        app.manage(meeting_result::MeetingResultState::default());
         app.manage(global_desktop::GlobalDesktopRuntime::default());
         app.manage(menu_stats::MenuStatsRuntime::default());
         menu_stats::restore(app.handle());
@@ -7185,7 +7275,12 @@ pub fn run() {
                 release_feed_fetch,
                 app_version,
                 quick_controls_open_whats_new,
-                update_install_and_restart
+                update_install_and_restart,
+                update_install_outcome,
+                meeting_result::meeting_result_show,
+                meeting_result::meeting_result_close,
+                meeting_result::meeting_result_get,
+                meeting_result::meeting_result_action
             ],
         )))
     } else {
@@ -7308,7 +7403,12 @@ pub fn run() {
                 release_feed_fetch,
                 app_version,
                 quick_controls_open_whats_new,
-                update_install_and_restart
+                update_install_and_restart,
+                update_install_outcome,
+                meeting_result::meeting_result_show,
+                meeting_result::meeting_result_close,
+                meeting_result::meeting_result_get,
+                meeting_result::meeting_result_action
             ],
         )))
     };

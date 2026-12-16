@@ -163,18 +163,32 @@
     root.hidden = !prompt;
     el('close').hidden = !prompt;
     root.dataset.corner = next.settings.corner;
+    root.dataset.kind = prompt?.kind || '';
     if (!prompt || !definitions[prompt.kind]) { root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); return; }
     const definition = definitions[prompt.kind];
     const meeting = prompt.kind === 'meeting';
     const call = prompt.kind === 'call';
     const event = next.calendar?.selectedEvent;
     el('title').textContent = meeting ? event?.title || 'Your next meeting' : call ? prompt.callApp ? `${prompt.callApp} call` : 'Call in progress' : prompt.phase === 'complete' ? 'A little refreshed?' : definition.title;
+    // Option A (approved mock meeting-reminder-layout, 2026-12-16): the header line is short (when and which
+    // calendar, or which app holds the microphone); the record question sits full width under the header.
     const recordAsk = 'Record a transcript, or just coach your speaking? Nothing is recorded unless you choose Record.';
-    el('copy').textContent = call ? `${prompt.callApp ? `Your microphone is in use by ${prompt.callApp}.` : 'Your microphone is in use by a browser.'} ${recordAsk}` : meeting ? `${prompt.phase === 'starting' ? 'Starting now' : `Starts at ${new Date(event.start*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`} · ${event?.calendarTitle || 'Calendar'}${prompt.recordOffer ? ` · ${recordAsk}` : ''}` : definition.copy;
+    const startsAt = event?.start ? new Date(event.start*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : '';
+    const calendarName = event?.calendarTitle || 'Calendar';
+    el('copy').textContent = call ? (prompt.callApp ? `Your microphone is in use by ${prompt.callApp}.` : 'Your microphone is in use by a browser.') : meeting ? (prompt.recordOffer || !startsAt ? `Starting now · ${calendarName}` : `${startsAt} · ${calendarName}`) : definition.copy;
+    const asks = call || (meeting && prompt.recordOffer);
+    el('detail').textContent = asks ? recordAsk : '';
+    el('detail').hidden = !asks;
     if (routineActive()) startRoutine(); else stopRoutine();
     const teaser = prompt.phase === 'teaser';
-    el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : `${Math.floor(prompt.remainingSeconds/60)}:${String(prompt.remainingSeconds%60).padStart(2,'0')}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
+    const starting = meeting && prompt.phase === 'starting';
+    el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : starting ? 'Now' : `${Math.floor(prompt.remainingSeconds/60)}:${String(prompt.remainingSeconds%60).padStart(2,'0')}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
     el('countdown').classList.toggle('ergonomics-meeting-countdown',meeting);
+    // A meeting's clock sits at the right of the header with a small note; any other countdown runs full width.
+    el('clock').classList.toggle('is-meeting',meeting);
+    el('clock').classList.toggle('is-now',starting);
+    el('clock').hidden = !el('countdown').textContent;
+    el('clock-note').textContent = meeting && el('countdown').textContent ? (starting ? 'starting' : 'to start') : '';
     const starts = prompt.phase === 'ready' && ['break','eyes'].includes(prompt.kind);
     // Join (approved 2026-12-05): once a meeting with an approved video link is starting, Join is the main button.
     const join = joinAvailable(meeting && !prompt.recordOffer && !prompt.preview && prompt.phase === 'starting' ? event : null);

@@ -47,10 +47,57 @@ pub struct Snapshot {
     pub fixes: Vec<Fix>,
     pub pace_wpm: Option<u32>,
     pub apple_status: &'static str,
+    /// A meeting is being coached: the panel opens on the Corrections list (approved mock meeting-coaching, 2026-12-16).
+    pub meeting: bool,
+    /// Every correction of this meeting, newest first. Unlike `fixes`, it outlives the transcript's word limit.
+    pub corrections: Vec<CorrectionView>,
+    pub fillers: Option<Fillers>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectionView {
+    pub id: u32,
+    pub said: String,
+    pub better: String,
+    pub why: String,
+    pub category: &'static str,
+    pub times: u16,
+    pub age_seconds: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fillers {
+    pub count: u32,
+    /// The filler words heard, lower case, first heard first (at most three).
+    pub words: Vec<String>,
+    pub per_hundred_words: u32,
+}
+
+struct Correction {
+    id: u32,
+    said: String,
+    better: String,
+    why: String,
+    category: &'static str,
+    pattern_id: String,
+    times: u16,
+    last_at: std::time::Instant,
+}
+
+#[derive(Default)]
+struct MeetingLog {
+    corrections: Vec<Correction>,
+    fillers: u32,
+    words: u32,
+    filler_words: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct Workspace {
+    meeting: bool,
+    log: MeetingLog,
     open: bool,
     transcript: String,
     checked_upto: usize,
@@ -111,6 +158,92 @@ impl Workspace {
         self.checking = false;
         self.pace = None;
         self.cut = self.last_session_len;
+        self.log = MeetingLog::default();
+    }
+
+    /// The panel is coaching a meeting recording: it keeps the meeting's corrections and filler count.
+    pub fn set_meeting(&mut self, meeting: bool) {
+        if self.open {
+            self.meeting = meeting;
+        }
+    }
+
+    /// The meeting's corrections in the order they were first said, for its saved coaching note.
+    pub fn meeting_corrections(&self) -> Vec<crate::speech_coach::CoachCorrection> {
+        if !self.meeting {
+            return Vec::new();
+        }
+        let mut list: Vec<&Correction> = self.log.corrections.iter().collect();
+        list.sort_by_key(|correction| correction.id);
+        list.into_iter()
+            .map(|correction| crate::speech_coach::CoachCorrection {
+                said: correction.said.clone(),
+                better: correction.better.clone(),
+                why: correction.why.clone(),
+                times: correction.times,
+            })
+            .collect()
+    }
+
+    fn log_correction(
+        &mut self,
+        new: &NewFix,
+        category: &'static str,
+        rule: Option<&crate::coach_rules::Rule>,
+    ) {
+        use crate::speech_coach::{MAX_CORRECTIONS, MAX_CORRECTION_TEXT, MAX_CORRECTION_WHY};
+        let said = clip(new.quote.trim(), MAX_CORRECTION_TEXT);
+        let better = clip(new.suggestion.trim(), MAX_CORRECTION_TEXT);
+        if said.is_empty() || better.is_empty() || said.eq_ignore_ascii_case(&better) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if let Some(seen) = self.log.corrections.iter_mut().find(|correction| {
+            correction.said.eq_ignore_ascii_case(&said)
+                && correction.better.eq_ignore_ascii_case(&better)
+        }) {
+            seen.times = seen.times.saturating_add(1).min(999);
+            seen.last_at = now;
+            return;
+        }
+        if self.log.corrections.len() >= MAX_CORRECTIONS {
+            return;
+        }
+        let why = rule
+            .map(|rule| rule.title)
+            .filter(|title| !title.is_empty())
+            .unwrap_or(if new.hint.trim().is_empty() {
+                category
+            } else {
+                new.hint.trim()
+            });
+        self.next_id += 1;
+        self.log.corrections.push(Correction {
+            id: self.next_id,
+            said,
+            better,
+            why: clip(why, MAX_CORRECTION_WHY),
+            category,
+            pattern_id: new.pattern_id.clone(),
+            times: 1,
+            last_at: now,
+        });
+    }
+
+    fn count_fillers(&mut self, text: &str) {
+        for word in text.split_whitespace() {
+            self.log.words = self.log.words.saturating_add(1);
+            if !crate::speech_coach::is_filler_word(word) {
+                continue;
+            }
+            self.log.fillers = self.log.fillers.saturating_add(1);
+            let word = word
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase();
+            if self.log.filler_words.len() < 3 && !self.log.filler_words.contains(&word) {
+                self.log.filler_words.push(word);
+            }
+        }
     }
 
     /// 0 available, 1 Apple Intelligence off, 2 still preparing, anything else unsupported.
@@ -130,6 +263,9 @@ impl Workspace {
         let text = text.trim();
         if !self.open || text.is_empty() {
             return;
+        }
+        if self.meeting {
+            self.count_fillers(text);
         }
         if !self.transcript.is_empty() {
             self.transcript.push(' ');
@@ -184,15 +320,9 @@ impl Workspace {
     }
 
     pub fn add_fix(&mut self, new: NewFix) -> bool {
-        if !self.open
-            || new.quote.is_empty()
-            || self.fixes.len() >= MAX_FIXES
-            || !self.transcript.contains(&new.quote)
-            || self.fixes.iter().any(|fix| fix.quote == new.quote)
-        {
+        if !self.open || new.quote.is_empty() || !self.transcript.contains(&new.quote) {
             return false;
         }
-        self.next_id += 1;
         let category = if new.pattern_id.starts_with("vocabulary.") {
             "Word choice"
         } else {
@@ -200,6 +330,14 @@ impl Workspace {
         };
         let rule =
             crate::coach_rules::rule_for(&new.pattern_id, &new.hint, &new.quote, &new.suggestion);
+        // A meeting's list counts a mistake made again, even when the pad already marks those words.
+        if self.meeting {
+            self.log_correction(&new, category, rule);
+        }
+        if self.fixes.len() >= MAX_FIXES || self.fixes.iter().any(|fix| fix.quote == new.quote) {
+            return false;
+        }
+        self.next_id += 1;
         self.fixes.push(Fix {
             id: self.next_id,
             quote: new.quote,
@@ -212,10 +350,33 @@ impl Workspace {
         true
     }
 
-    /// Removes a fix the speaker says is not a mistake and returns its pattern id.
+    /// Removes a fix or a meeting correction the speaker says is not a mistake, with its twin in the
+    /// other list (the same words and suggestion), and returns its pattern id.
     pub fn dismiss(&mut self, id: u32) -> Option<String> {
-        let index = self.fixes.iter().position(|fix| fix.id == id)?;
-        Some(self.fixes.remove(index).pattern_id)
+        let (said, better, pattern) =
+            if let Some(index) = self.fixes.iter().position(|fix| fix.id == id) {
+                let fix = self.fixes.remove(index);
+                (fix.quote, fix.suggestion, fix.pattern_id)
+            } else {
+                let index = self
+                    .log
+                    .corrections
+                    .iter()
+                    .position(|correction| correction.id == id)?;
+                let correction = self.log.corrections.remove(index);
+                (correction.said, correction.better, correction.pattern_id)
+            };
+        self.fixes.retain(|fix| {
+            !(fix.quote.eq_ignore_ascii_case(&said) && fix.suggestion.eq_ignore_ascii_case(&better))
+        });
+        self.log.corrections.retain(|correction| {
+            !(correction.said.eq_ignore_ascii_case(
+                clip(&said, crate::speech_coach::MAX_CORRECTION_TEXT).as_str(),
+            ) && correction.better.eq_ignore_ascii_case(
+                clip(&better, crate::speech_coach::MAX_CORRECTION_TEXT).as_str(),
+            ))
+        });
+        Some(pattern)
     }
 
     pub fn set_checking(&mut self, checking: bool) {
@@ -298,8 +459,43 @@ impl Workspace {
                 2 => "preparing",
                 _ => "unsupported",
             },
+            meeting: self.meeting,
+            corrections: self.correction_views(),
+            fillers: (self.meeting && self.log.fillers > 0).then(|| Fillers {
+                count: self.log.fillers,
+                words: self.log.filler_words.clone(),
+                per_hundred_words: (u64::from(self.log.fillers) * 100
+                    / u64::from(self.log.words.max(1)))
+                .min(100) as u32,
+            }),
         }
     }
+
+    /// Newest (most recently said) first.
+    fn correction_views(&self) -> Vec<CorrectionView> {
+        let mut list: Vec<&Correction> = self.log.corrections.iter().collect();
+        list.sort_by(|a, b| b.last_at.cmp(&a.last_at).then(b.id.cmp(&a.id)));
+        list.into_iter()
+            .map(|correction| CorrectionView {
+                id: correction.id,
+                said: correction.said.clone(),
+                better: correction.better.clone(),
+                why: correction.why.clone(),
+                category: correction.category,
+                times: correction.times,
+                age_seconds: correction.last_at.elapsed().as_secs(),
+            })
+            .collect()
+    }
+}
+
+/// At most `max` bytes, cut on a character boundary.
+fn clip(text: &str, max: usize) -> String {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].trim_end().to_string()
 }
 
 pub const WINDOW_LABEL: &str = "coach-workspace";
@@ -368,6 +564,15 @@ impl CoachWorkspaceRuntime {
     pub fn add_fix(&self, new: NewFix) -> bool {
         self.with(|workspace| workspace.add_fix(new))
             .unwrap_or(false)
+    }
+
+    pub fn set_meeting(&self, meeting: bool) {
+        self.with(|workspace| workspace.set_meeting(meeting));
+    }
+
+    pub fn meeting_corrections(&self) -> Vec<crate::speech_coach::CoachCorrection> {
+        self.with(|workspace| workspace.meeting_corrections())
+            .unwrap_or_default()
     }
 }
 
@@ -642,6 +847,124 @@ mod tests {
         workspace.open();
         workspace.append(text);
         workspace
+    }
+
+    fn meeting() -> Workspace {
+        let mut workspace = Workspace::default();
+        workspace.open();
+        workspace.set_meeting(true);
+        workspace
+    }
+
+    #[test]
+    fn outside_a_meeting_there_is_no_corrections_list() {
+        let mut workspace = open_with("Yesterday I goed to the shop, um, early.");
+        assert!(workspace.add_fix(fix("goed", "went")));
+        let snapshot = workspace.snapshot();
+        assert!(!snapshot.meeting);
+        assert!(snapshot.corrections.is_empty());
+        assert!(snapshot.fillers.is_none());
+        assert!(workspace.meeting_corrections().is_empty());
+    }
+
+    #[test]
+    fn a_meeting_counts_a_mistake_made_again_on_one_row() {
+        let mut workspace = meeting();
+        workspace.append("Yesterday I goed to the shop.");
+        assert!(workspace.add_fix(fix("goed", "went")));
+        workspace.append("Then I goed home.");
+        // The pad already marks "goed", so no second fix, but the list counts it.
+        assert!(!workspace.add_fix(fix("goed", "went")));
+        workspace.append("The numbers was better.");
+        assert!(workspace.add_fix(fix("The numbers was", "The numbers were")));
+        let snapshot = workspace.snapshot();
+        assert!(snapshot.meeting);
+        let rows: Vec<(&str, u16)> = snapshot
+            .corrections
+            .iter()
+            .map(|row| (row.said.as_str(), row.times))
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.contains(&("goed", 2)));
+        assert!(rows.contains(&("The numbers was", 1)));
+        // Saved in the order first said.
+        let saved = workspace.meeting_corrections();
+        assert_eq!(saved[0].said, "goed");
+        assert_eq!(saved[0].times, 2);
+        // The written rule's title names it; without one, the hint does.
+        assert_eq!(saved[0].why, "Verb tense");
+        assert_eq!(saved[1].better, "The numbers were");
+    }
+
+    #[test]
+    fn a_meetings_corrections_outlive_the_transcript_word_limit() {
+        let mut workspace = meeting();
+        workspace.append("Yesterday I goed to the shop.");
+        assert!(workspace.add_fix(fix("goed", "went")));
+        workspace.append(&"word ".repeat(MAX_WORDS));
+        let snapshot = workspace.snapshot();
+        assert!(snapshot.fixes.is_empty(), "the pad lost the words");
+        assert_eq!(
+            snapshot.corrections.len(),
+            1,
+            "the list keeps the correction"
+        );
+    }
+
+    #[test]
+    fn a_meeting_keeps_at_most_fifty_corrections() {
+        let mut workspace = meeting();
+        let words: Vec<String> = (0..60).map(|n| format!("w{n}")).collect();
+        workspace.append(&words.join(" "));
+        for word in &words {
+            workspace.add_fix(fix(word, "better"));
+        }
+        assert_eq!(
+            workspace.snapshot().corrections.len(),
+            crate::speech_coach::MAX_CORRECTIONS
+        );
+    }
+
+    #[test]
+    fn not_a_mistake_on_a_row_removes_it_and_its_mark() {
+        let mut workspace = meeting();
+        workspace.append("Yesterday I goed to the shop.");
+        assert!(workspace.add_fix(fix("goed", "went")));
+        let row = workspace.snapshot().corrections[0].id;
+        assert_eq!(workspace.dismiss(row), Some("grammar.tense".into()));
+        let snapshot = workspace.snapshot();
+        assert!(snapshot.corrections.is_empty());
+        assert!(snapshot.fixes.is_empty());
+        // And from the mark on the pad.
+        assert!(workspace.add_fix(fix("goed", "went")));
+        let mark = workspace.snapshot().fixes[0].id;
+        assert!(workspace.dismiss(mark).is_some());
+        assert!(workspace.snapshot().corrections.is_empty());
+        assert_eq!(workspace.dismiss(9_999), None);
+    }
+
+    #[test]
+    fn a_meeting_counts_filler_words_and_clear_forgets_them() {
+        let mut workspace = meeting();
+        workspace.append("Um, so we, uh, think the um plan works.");
+        let fillers = workspace.snapshot().fillers.expect("fillers counted");
+        assert_eq!(fillers.count, 3);
+        assert_eq!(fillers.words, vec!["um", "uh"]);
+        assert_eq!(fillers.per_hundred_words, 33);
+        workspace.clear();
+        assert!(workspace.snapshot().fillers.is_none());
+        assert!(workspace.snapshot().corrections.is_empty());
+    }
+
+    #[test]
+    fn a_meeting_flag_needs_an_open_panel_and_closing_drops_it() {
+        let mut workspace = Workspace::default();
+        workspace.set_meeting(true);
+        assert!(!workspace.snapshot().meeting);
+        workspace.open();
+        workspace.set_meeting(true);
+        workspace.close();
+        assert!(!workspace.snapshot().meeting);
     }
 
     #[test]

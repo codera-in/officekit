@@ -17,6 +17,7 @@ class FakeNode {
     this.style = {};
     this.text = '';
     this.id = '';
+    this.dataset = {};
     this.focused = false;
     this.classList = {
       contains: name => this.classes.has(name),
@@ -28,7 +29,7 @@ class FakeNode {
   set className(value) { this.classes = new Set(String(value).split(/\s+/).filter(Boolean)); }
   get className() { return [...this.classes].join(' '); }
   set textContent(value) { this.text = String(value); }
-  get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
+  get textContent() { return this.text + this.children.map(child => (typeof child === 'string' ? child : child.textContent)).join(''); }
   get lastElementChild() { return this.children.at(-1) ?? null; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren() { this.children = []; this.text = ''; }
@@ -37,6 +38,7 @@ class FakeNode {
   focus() { this.focused = true; }
   all(predicate, found = []) {
     for (const child of this.children) {
+      if (typeof child === 'string') continue;
       if (predicate(child)) found.push(child);
       child.all(predicate, found);
     }
@@ -44,13 +46,25 @@ class FakeNode {
   }
 }
 
-function load({ unlocked = true, invoke, fetchResult } = {}) {
+// The release-feed module as the page loads it (window === globalThis there).
+function feedApi() {
+  const context = { window: {} };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(new URL('../assets/officekit-release-feed.js', import.meta.url), 'utf8'), context);
+  return context.window.OfficeKitReleaseFeed;
+}
+
+function load({ unlocked = true, invoke, fetchResult, feed = false } = {}) {
   const dialog = new FakeNode();
   dialog.className = 'hidden fixed inset-0';
   const body = new FakeNode();
   const dot = new FakeNode('span');
   dot.className = 'hidden';
   const byId = { 'update-dialog': dialog, 'update-dialog-body': body, 'update-badge-dot': dot };
+  for (const id of ['update-banner', 'update-banner-open', 'update-banner-title', 'update-banner-detail', 'update-banner-whatsnew', 'update-banner-dismiss']) {
+    byId[id] = new FakeNode(id === 'update-banner' ? 'div' : 'button');
+    byId[id].hidden = id === 'update-banner';
+  }
   const calls = [];
   const timers = [];
   const context = {
@@ -67,11 +81,12 @@ function load({ unlocked = true, invoke, fetchResult } = {}) {
     officekitLicenseUnlocked: () => unlocked,
     officekitApiUrl: path => path,
   };
+  if (feed) context.OfficeKitReleaseFeed = feedApi();
   vm.createContext(context);
   vm.runInContext(source, context);
   const buttons = () => body.all(node => node.tag === 'button' && !node.classes.has('ok-text-link'));
   return {
-    context, dialog, body, dot, calls, timers,
+    context, dialog, body, dot, calls, timers, byId,
     visible: () => !dialog.classes.has('hidden'),
     labels: () => buttons().map(node => node.text),
     link: () => body.all(node => node.classes.has('ok-text-link'))[0],
@@ -282,4 +297,172 @@ test('the markup, the delegated actions and the Escape key are wired', () => {
   for (const action of [...source.matchAll(/action: '([A-Za-z]+)\(/g)].map(match => match[1])) {
     assert.ok(allowlist.includes(`'${action}'`), `${action} used by the dialog is allowed`);
   }
+});
+
+// Release notes in the update dialog (approved mock update-dialog-release-notes, 2026-12-16).
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const MARKDOWN = { ...AVAILABLE, release_notes: '### New\n- Clean up lists System Data.\n\n### Fixed\n- Copy text keeps line order.' };
+const FEED = JSON.stringify({
+  schema: 1,
+  versions: [
+    { version: '1.0.125', date: '2026-12-17', new: ['Not offered yet'], improved: [], fixed: [] },
+    { version: '1.0.124', date: '2026-12-16', new: ['Clean up lists System Data.'], improved: [], fixed: [] },
+    { version: '1.0.122', date: '2026-12-14', new: [], improved: ['Open-source files'], fixed: [] },
+    { version: '1.0.121', date: '2026-12-13', new: ['Already installed'], improved: [], fixed: [] },
+  ],
+});
+const notesBox = app => app.body.all(node => node.classes.has('ok-update-notes'))[0];
+const versionsShown = app => notesBox(app).all(node => node.classes.has('ok-whatsnew__version')).map(node => node.children[0].text);
+
+test('the manifest notes show as grouped bullets, never as raw Markdown', async () => {
+  const app = load({ feed: true, fetchResult: answer(MARKDOWN) });
+  await app.context.checkAppUpdates(true);
+  await settle();
+  const box = notesBox(app);
+  assert.equal(box.getAttribute('aria-label'), 'Release notes');
+  assert.doesNotMatch(box.textContent, /###|^- /m);
+  assert.deepEqual(box.all(node => node.tag === 'li').map(node => node.text), ['Clean up lists System Data.', 'Copy text keeps line order.']);
+  assert.deepEqual(box.all(node => node.classes.has('ok-whatsnew__group')).map(node => node.dataset.kind), ['new', 'fixed']);
+  assert.deepEqual(versionsShown(app), ['1.0.124']);
+  assert.match(app.body.textContent, /What's new since 1\.0\.121/);
+  assert.doesNotMatch(app.body.textContent, /releases/, 'one release needs no count');
+  assert.deepEqual(app.labels(), ['Not now', 'Download update']);
+});
+
+test('the feed fills in every version since the installed one, once per offered version', async () => {
+  let feedCalls = 0;
+  const app = load({
+    feed: true,
+    invoke: command => { if (command === 'release_feed_fetch') { feedCalls += 1; return FEED; } return { state: 'idle' }; },
+    fetchResult: answer(MARKDOWN),
+  });
+  await app.context.checkAppUpdates(true);
+  await settle();
+  assert.deepEqual(versionsShown(app), ['1.0.124', '1.0.122'], 'the installed version and a newer unoffered one are left out');
+  assert.match(app.body.textContent, /What's new since 1\.0\.121/);
+  assert.match(app.body.textContent, /2 releases/);
+  assert.match(app.body.textContent, /14 Dec 2026/);
+  assert.deepEqual(app.labels(), ['Not now', 'Download update']);
+  app.context.officekitUpdateShowAvailable(app.info());
+  await settle();
+  assert.equal(feedCalls, 1, 'showing the view again uses the loaded feed');
+  assert.deepEqual(versionsShown(app), ['1.0.124', '1.0.122']);
+});
+
+test('a feed that fails, is unreadable or has nothing for this range leaves the manifest notes', async () => {
+  for (const reply of [() => { throw 'offline'; }, () => 'not json', () => JSON.stringify({ schema: 1, versions: [] })]) {
+    const app = load({ feed: true, invoke: command => (command === 'release_feed_fetch' ? reply() : { state: 'idle' }), fetchResult: answer(MARKDOWN) });
+    await app.context.checkAppUpdates(true);
+    await settle();
+    assert.deepEqual(versionsShown(app), ['1.0.124']);
+    assert.match(app.body.textContent, /Copy text keeps line order\./);
+  }
+});
+
+test('a feed that arrives after the dialog moved on does not redraw it', async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const app = load({ feed: true, invoke: command => (command === 'release_feed_fetch' ? pending : { state: 'idle' }), fetchResult: answer(MARKDOWN) });
+  await app.context.checkAppUpdates(true);
+  app.context.officekitUpdateShowStatus({ state: 'downloading', version: '1.0.124', received: 1, total: 2 });
+  release(FEED);
+  await settle();
+  assert.equal(app.title(), 'Downloading OfficeKit 1.0.124');
+});
+
+// Install progress (approved mock update-install-progress, 2026-12-16).
+const steps = app => app.body.all(node => node.tag === 'li' && node.dataset.state).map(node => [node.text, node.dataset.state]);
+const installing = (step, copied = 0, total = 0) => ({ state: 'installing', version: '1.0.124', step, copied, total });
+
+test('Install and restart returns at once and then shows each step as the shell reports it', async () => {
+  let status = { state: 'idle' };
+  const app = load({ invoke: command => (command === 'update_download_status' ? status : command === 'dictation_hotkey_status' ? { state: 'idle' } : null), fetchResult: answer(AVAILABLE) });
+  await app.context.checkAppUpdates(true);
+  status = installing('opening');
+  await app.context.installUpdateAndRestart(false);
+  assert.ok(app.calls.some(([command, args]) => command === 'update_install_and_restart' && args.fallback === false));
+  assert.equal(app.title(), 'Installing OfficeKit 1.0.124');
+  assert.equal(app.timers.length, 1, 'it polls while installing');
+  assert.deepEqual(app.labels(), [], 'no button while installing');
+
+  status = installing('copying', 150 * 1024 * 1024, 600 * 1024 * 1024);
+  await app.context.officekitUpdateRefresh();
+  assert.deepEqual(steps(app), [
+    ['Opening the update', 'done'], ['Checking it is signed by OfficeKit', 'done'],
+    ['Copying the new version', 'now'], ['Closing and reopening OfficeKit', 'todo'],
+  ]);
+  const bar = app.body.all(node => node.getAttribute('role') === 'progressbar')[0];
+  assert.equal(bar.getAttribute('aria-label'), 'Copy progress');
+  const list = app.body.all(node => node.tag === 'ol')[0];
+  assert.equal(list.children.findIndex(node => node.classes.has('ok-update-steps__progress')), 3, 'the bar sits under the copy step');
+  assert.equal(bar.getAttribute('aria-valuenow'), '25');
+
+  status = installing('reopening');
+  await app.context.officekitUpdateRefresh();
+  assert.equal(app.title(), 'Reopening OfficeKit…');
+  assert.match(app.body.textContent, /opens again on 1\.0\.124/);
+  assert.equal(app.body.all(node => node.getAttribute('role') === 'progressbar').length, 0);
+});
+
+test('a failed install names the step and its reason, keeps the old version and offers Try again', async () => {
+  const failed = { state: 'install_failed', version: '1.0.124', step: 'copying', note: 'not enough space', message: 'There is not enough free space to install. Nothing was installed.' };
+  const app = load({ invoke: () => failed, fetchResult: answer(AVAILABLE) });
+  await app.context.checkAppUpdates(true);
+  assert.equal(app.title(), "The update didn't install");
+  assert.deepEqual(steps(app), [
+    ['Opening the update', 'done'], ['Checking it is signed by OfficeKit', 'done'], ['Copying the new version', 'failed'],
+  ]);
+  assert.match(app.body.textContent, /not enough space/);
+  assert.match(app.body.textContent, /Nothing was installed\./);
+  assert.deepEqual(app.labels(), ['Close', 'Try again']);
+  const retry = app.body.all(node => node.tag === 'button' && node.text === 'Try again')[0];
+  assert.equal(retry.getAttribute('data-officekit-click'), 'installUpdateAndRestart(false)');
+  assert.equal(app.timers.length, 0, 'a failed install is not polled');
+});
+
+test('the open-installer fallback quits instead of showing install steps', async () => {
+  const app = load({ invoke: () => null, fetchResult: answer(AVAILABLE) });
+  await app.context.checkAppUpdates(true);
+  await app.context.installUpdateAndRestart(true);
+  assert.equal(app.timers.length, 0);
+  assert.notEqual(app.title(), 'Installing OfficeKit 1.0.124');
+});
+
+test('after an install the reopened app says once that it updated, with What\'s new and no Update button', async () => {
+  const app = load({ invoke: command => (command === 'update_install_outcome' ? { from: '1.0.121', to: '1.0.124', installed: true } : null) });
+  await app.context.officekitShowInstallOutcome();
+  const banner = id => app.byId[`update-banner${id}`];
+  assert.equal(banner('').hidden, false);
+  assert.equal(banner('-title').text, 'Updated to OfficeKit 1.0.124.');
+  assert.equal(banner('-detail').text, 'Your data and settings stayed.');
+  assert.equal(banner('-open').hidden, true);
+  assert.equal(banner('-whatsnew').hidden, false);
+  app.context.officekitRenderUpdateBanner();
+  assert.equal(banner('').hidden, false, 'the update check does not take the slot back');
+  app.context.dismissUpdateBanner();
+  assert.equal(banner('').hidden, true);
+  assert.equal(banner('-open').hidden, false, 'the slot is the update banner again');
+});
+
+test('when the swap failed and the old version reopened, the banner says nothing was changed', async () => {
+  const app = load({ invoke: command => (command === 'update_install_outcome' ? { from: '1.0.121', to: '1.0.124', installed: false } : null) });
+  await app.context.officekitShowInstallOutcome();
+  assert.equal(app.byId['update-banner-title'].text, "The update didn't install.");
+  assert.equal(app.byId['update-banner-detail'].text, 'Nothing was changed. OfficeKit 1.0.121 is still installed.');
+  assert.equal(app.byId['update-banner-whatsnew'].hidden, true);
+});
+
+test('no outcome, or no desktop shell, leaves the banner alone', async () => {
+  for (const app of [load({ invoke: () => null }), load()]) {
+    await app.context.officekitShowInstallOutcome();
+    assert.equal(app.byId['update-banner'].hidden, true);
+  }
+});
+
+test('plain-prose notes show as wrapped text', async () => {
+  const app = load({ feed: true, fetchResult: answer(AVAILABLE) });
+  await app.context.checkAppUpdates(true);
+  const box = notesBox(app);
+  assert.ok(box.classes.has('ok-update-notes--text'));
+  assert.equal(box.text, 'Notarized build.');
 });

@@ -45,8 +45,11 @@ test('the install action is delegated, and the command is registered, gated, and
   assert.match(lib, /fn update_install_and_restart\(/);
   assert.match(lib, /let image = state\s*\.ready_path\(\)/);
   assert.match(gate, /\("update_install_and_restart", Paid\)/);
-  const registrations = lib.match(/update_install_and_restart\n/g) || [];
+  const registrations = lib.match(/update_install_and_restart,?\n/g) || [];
   assert.ok(registrations.length >= 2, 'registered in both command lists');
+  // The reopened app reads how the install went once (approved mock update-install-progress, 2026-12-16).
+  assert.ok((lib.match(/update_install_outcome,?\n/g) || []).length >= 2, 'the outcome command is registered in both lists');
+  assert.match(gate, /\("update_install_outcome", Exempt\)/);
 });
 
 test('the native module never runs a path through a shell and refuses unsafe names', () => {

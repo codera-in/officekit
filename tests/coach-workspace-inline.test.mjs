@@ -126,7 +126,7 @@ async function load(snapshot) {
       calls.push(JSON.parse(JSON.stringify({ command, args })));
       if (command === 'coach_workspace_snapshot') return state.snapshot;
       if (command === 'coach_workspace_dismiss') {
-        state.snapshot = { ...state.snapshot, fixes: state.snapshot.fixes.filter(entry => entry.id !== args.fixId), parts: state.snapshot.parts.map(part => (part.fixId === args.fixId ? plain(part.text) : part)) };
+        state.snapshot = { ...state.snapshot, corrections: (state.snapshot.corrections || []).filter(entry => entry.id !== args.fixId), fixes: state.snapshot.fixes.filter(entry => entry.id !== args.fixId), parts: state.snapshot.parts.map(part => (part.fixId === args.fixId ? plain(part.text) : part)) };
         return state.snapshot;
       }
       if (command === 'coach_workspace_corrected_text') return 'corrected';
@@ -419,9 +419,9 @@ test('transcript and model text only ever reach the page as text, never as marku
   assert.match(doc.getElementById('ws-key').textContent, /<script>x<\/script>/);
 });
 
-test('the page keeps two counted buttons: the inline fixes and the popover action are not counted', () => {
+test('the page keeps two counted buttons: the inline fixes, the popover action and the meeting tabs are not counted', () => {
   const counted = [...html.matchAll(/<button\b([^>]*)>/g)].map(([, attributes]) => attributes)
-    .filter(attributes => !/\bclass="[^"]*\b(row-act|dismiss)\b/.test(attributes) && !/role="menuitem"/.test(attributes));
+    .filter(attributes => !/\bclass="[^"]*\b(row-act|dismiss)\b/.test(attributes) && !/role="(menuitem|tab)"/.test(attributes));
   assert.equal(counted.length, 2);
   assert.match(html, /id="ws-done"/);
   assert.match(html, /id="ws-copy"[^>]*>Copy corrected</);
@@ -453,4 +453,102 @@ test('a fixed-height column: the pad takes the room the key leaves, the key keep
   assert.match(css, /\.key\.more-above \{[^}]*mask-image/);
   assert.match(css, /\.key\.more-below \{[^}]*mask-image/);
   assert.doesNotMatch(css, /\.jump|\.list \{|\.row \.rule/);
+});
+
+// A coached meeting (approved mock meeting-coaching, 2026-12-16): the panel opens on a Corrections list, newest first,
+// with the transcript one tab away; it is never auto-cleared, and Not a mistake works on a row.
+const correction = (id, said, better, extra = {}) => ({ id, said, better, why: extra.why || 'Word choice', category: extra.category || 'Word choice', times: extra.times || 1, ageSeconds: extra.ageSeconds ?? 120 });
+const meetingSnapshot = {
+  ...withFixes,
+  meeting: true,
+  corrections: [
+    correction(11, 'discuss about', 'discuss', { why: 'Extra word', category: 'Grammar', ageSeconds: 2 }),
+    correction(10, 'closer to my native', 'closer to my hometown', { times: 2, ageSeconds: 200 })
+  ],
+  fillers: { count: 9, words: ['um', 'uh'], perHundredWords: 6 }
+};
+
+test('correctionRows lists corrections newest first, marks only a just-said first row new, and ends with one filler row', async () => {
+  const { correctionRows } = await pureApi();
+  const rows = correctionRows(meetingSnapshot);
+  assert.deepEqual(rows.map(row => [row.said, row.better, row.times, row.when, row.fresh, row.filler]), [
+    ['discuss about', 'discuss', 0, 'just now', true, false],
+    ['closer to my native', 'closer to my hometown', 2, '3 min ago', false, false],
+    ['um, uh', 'pause instead', 9, 'this meeting', false, true]
+  ]);
+  assert.equal(rows[2].why, 'Filler words · 6 per 100 words');
+  assert.equal(rows[2].id, null, 'the filler row has no Not a mistake');
+  assert.deepEqual(correctionRows({ corrections: [], fillers: null }), []);
+  assert.deepEqual(correctionRows({}), []);
+});
+
+test('ageText reads like the mock', async () => {
+  const { ageText } = await pureApi();
+  assert.deepEqual([0, 44, 45, 90, 3599, 3600, 7300, -5, undefined].map(ageText), ['just now', 'just now', '1 min ago', '2 min ago', '1 h ago', '1 h ago', '2 h ago', 'just now', 'just now']);
+});
+
+test('outside a meeting the panel is as before: no tabs, no list, the transcript pad shows', async () => {
+  const { doc } = await load(withFixes);
+  assert.equal(doc.getElementById('ws-tabs').hidden, true);
+  assert.equal(doc.getElementById('ws-fixes').hidden, true);
+  assert.equal(doc.getElementById('ws-pad').hidden, false);
+  assert.equal(doc.getElementById('ws-key').hidden, false);
+  assert.equal(doc.getElementById('ws-summary').textContent, '3 improvements');
+});
+
+test('a meeting opens on Corrections; the Transcript tab brings back the pad and its key', async () => {
+  const { doc } = await load(meetingSnapshot);
+  const list = doc.getElementById('ws-fixes');
+  assert.equal(doc.getElementById('ws-tabs').hidden, false);
+  assert.equal(list.hidden, false);
+  assert.equal(doc.getElementById('ws-pad').hidden, true);
+  assert.equal(doc.getElementById('ws-key').hidden, true);
+  assert.equal(doc.getElementById('ws-tab-count').textContent, '2');
+  assert.equal(doc.getElementById('ws-summary').textContent, '2 corrections');
+  assert.equal(doc.getElementById('ws-state').textContent, 'Coaching this meeting');
+  assert.match(doc.getElementById('ws-note').textContent, /Hidden from screen sharing/);
+  assert.equal(list.children.length, 3);
+  assert.equal(list.children[0].className, 'cr k2 new');
+  assert.ok(list.children[0].textContent.startsWith('discuss about→discuss'));
+  assert.match(list.children[1].textContent, /closer to my native×2→closer to my hometown/);
+  assert.equal(list.children[2].className, 'cr k4 filler');
+  assert.equal(doc.markupWrites.length, 0, 'spoken words never go through markup');
+  doc.getElementById('ws-tab-transcript').dispatch('click');
+  assert.equal(list.hidden, true);
+  assert.equal(doc.getElementById('ws-pad').hidden, false);
+  assert.equal(doc.getElementById('ws-key').hidden, false);
+  assert.equal(doc.getElementById('ws-tab-transcript').getAttribute('aria-selected'), 'true');
+  doc.getElementById('ws-tabs').dispatch('keydown', { key: 'ArrowLeft' });
+  assert.equal(list.hidden, false);
+  assert.equal(doc.getElementById('ws-tab-corrections').getAttribute('aria-selected'), 'true');
+});
+
+test('a meeting with nothing to correct yet says so', async () => {
+  const { doc } = await load({ ...empty, meeting: true, corrections: [], fillers: null });
+  const list = doc.getElementById('ws-fixes');
+  assert.equal(list.children.length, 1);
+  assert.match(list.textContent, /Corrections show up here as you speak/);
+  assert.equal(doc.getElementById('ws-tab-count').hidden, true);
+});
+
+test('the list is rebuilt only when a row changes, and Not a mistake on a row dismisses that correction', async () => {
+  const { doc, tick, calls } = await load(meetingSnapshot);
+  const list = doc.getElementById('ws-fixes');
+  const first = list.children[0];
+  await tick({ ...meetingSnapshot });
+  assert.equal(list.children[0], first, 'an unchanged poll keeps the rows');
+  const link = [...list.children[1].walk()].find(element => element.classList.contains('dismiss'));
+  assert.equal(link.getAttribute('aria-label'), 'Not a mistake: closer to my native');
+  link.dispatch('click');
+  await flush();
+  assert.deepEqual(calls.at(-1), { command: 'coach_workspace_dismiss', args: { fixId: 10 } });
+  assert.equal(list.children.length, 2);
+  assert.equal([...list.children[1].walk()].some(element => element.classList.contains('dismiss')), false, 'the filler row cannot be dismissed');
+});
+
+test('the Corrections list keeps the footer at two buttons and is styled as one fixed-height column', () => {
+  const css = fs.readFileSync('assets/coach-workspace.css', 'utf8');
+  assert.match(css, /\.ws > \.fixes \{[^}]*flex:1 1 0[^}]*overflow-y:auto/);
+  assert.equal((html.match(/class="btn[ "]/g) || []).length, 2);
+  assert.equal((html.match(/role="tab"/g) || []).length, 2);
 });

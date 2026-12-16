@@ -1,5 +1,7 @@
 # Version history
 
+| 2026-12-16 | DESIGN_SYSTEM.md | 1.9.61 → 1.9.62 | update-install-progress: install steps with a copy bar, failure at its step with Try again, one-time "Updated to" banner (approved mock recorded here; mock file removed). The reminder card header row (mock `meeting-reminder-layout`, option A) is recorded in design/README.md. |
+| 2026-12-16 | DESIGN_SYSTEM.md | 1.9.60 → 1.9.61 | update-dialog-release-notes: every version since the installed one, grouped like What's new, 300 px notes box (approved mock recorded here; mock file removed). |
 | 2026-12-15 | API-CONTRACT.md | 1.122.3 → 1.123.0 | /se-plan storage-system-data: developer-device, Claude session history and leftover groups; `report.systemData`; simulator and Claude cleanup rules. |
 | 2026-12-15 | docs/ARCHITECTURE.md | 1.2.16 → 1.2.17 | /se-plan storage-system-data: ADR for developer devices, Claude session history and the System Data list. |
 | 2026-12-15 | docs/hld/storage-system-data.md | new → 1.0.0 | /se-plan storage-system-data: HLD. |

@@ -67,7 +67,39 @@
     return text.charAt(0).toUpperCase() + text.slice(1);
   }
 
-  // Builds the list as DOM nodes. Every feed string goes in through textContent.
+  // The versions between the installed one and the one on offer (both ends checked), newest first. The update
+  // dialog lists these so nothing in between is skipped. An unknown installed version gives just the offered one.
+  function between(feed, installed, latest) {
+    if (!VERSION.test(String(latest))) return [];
+    const offered = (feed?.versions || []).filter(entry => compareVersions(entry.version, latest) <= 0);
+    if (!VERSION.test(String(installed))) return offered.filter(entry => entry.version === latest);
+    return offered.filter(entry => compareVersions(entry.version, installed) > 0);
+  }
+
+  // The update manifest's notes are the release body the publisher writes (scripts/release-notes.mjs releaseBody):
+  // "### New" / "### Improved" / "### Fixed" headings over "- " lines. Gives { new, improved, fixed } with the same
+  // limits as the feed, or null when the text has none of those groups (plain prose is then shown as it is).
+  function parseReleaseBody(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 16 * 1024) return null;
+    const notes = { new: [], improved: [], fixed: [] };
+    let kind = null;
+    for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
+      const heading = /^\s*#{1,6}\s+(.+?)\s*$/.exec(raw);
+      if (heading) {
+        const match = GROUPS.find(([, title]) => title.toLowerCase() === heading[1].toLowerCase());
+        kind = match ? match[0] : null;
+        continue;
+      }
+      const item = /^\s*[-*]\s+(.+)$/.exec(raw);
+      if (!kind || !item) continue;
+      const line = item[1].replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_LINE_LENGTH);
+      if (line && notes[kind].length < MAX_LINES) notes[kind].push(line);
+    }
+    return notes.new.length + notes.improved.length + notes.fixed.length ? notes : null;
+  }
+
+  // Builds the list as DOM nodes. Every feed string goes in through textContent. An entry with no date
+  // (notes read from the update manifest) shows the version alone.
   function renderEntries(container, entries, documentRef = global.document) {
     container.replaceChildren();
     for (const entry of entries) {
@@ -75,10 +107,12 @@
       block.className = 'ok-whatsnew__version';
       const heading = documentRef.createElement('h3');
       heading.textContent = entry.version;
-      const date = documentRef.createElement('span');
-      date.className = 'ok-whatsnew__date';
-      date.textContent = formatDate(entry.date);
-      heading.append(' ', date);
+      if (entry.date) {
+        const date = documentRef.createElement('span');
+        date.className = 'ok-whatsnew__date';
+        date.textContent = formatDate(entry.date);
+        heading.append(' ', date);
+      }
       block.append(heading);
       for (const [key, title] of GROUPS) {
         if (!entry[key].length) continue;
@@ -100,6 +134,6 @@
   }
 
   global.OfficeKitReleaseFeed = Object.freeze({
-    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, formatDate, displayLine, renderEntries,
+    SCHEMA, MAX_VERSIONS, MAX_LINES, MAX_LINE_LENGTH, compareVersions, isValidFeed, parseFeed, newerThan, between, parseReleaseBody, formatDate, displayLine, renderEntries,
   });
 })(typeof window !== 'undefined' ? window : globalThis);

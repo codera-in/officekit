@@ -170,7 +170,11 @@ test('meeting mascot loops watch, pointing and wave stages with a readable count
   await mount(page,{companion:true,prompt,calendar});
   await expect(page.locator('#companion-title')).toHaveText('Design <review>');
   await expect(page.locator('#companion-countdown')).toHaveText('20:00');
-  expect(await page.locator('#companion-countdown').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(28);
+  // Option A (mock meeting-reminder-layout, 2026-12-16): the countdown sits in the header row, beside the title.
+  await expect(page.locator('#companion-clock-note')).toHaveText('to start');
+  expect(await page.locator('#companion-countdown').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(22);
+  const rows=await page.evaluate(()=>({clock:document.getElementById('companion-countdown').getBoundingClientRect().top,title:document.getElementById('companion-title').getBoundingClientRect().bottom}));
+  expect(rows.clock).toBeLessThan(rows.title);
   const frame=()=>page.locator('#companion-character').getAttribute('data-frame');
   await expect.poll(async()=>Number(await frame())).toBeGreaterThan(0);
   await page.screenshot({path:testInfo.outputPath('meeting-companion.png')});
@@ -181,7 +185,9 @@ test('meeting mascot loops watch, pointing and wave stages with a readable count
   expect(Number(await frame())).toBeLessThan(12);
   await page.evaluate(()=>{window.testState.prompt.phase='starting';window.testState.prompt.remainingSeconds=0;});
   await expect.poll(async()=>Number(await frame())).toBeGreaterThanOrEqual(12);
-  await expect(page.locator('#companion-copy')).toContainText('Starting now');
+  await expect(page.locator('#companion-countdown')).toHaveText('Now');
+  await expect(page.locator('#companion-clock-note')).toHaveText('starting');
+  await expect(page.locator('#companion-copy')).toContainText('Work');
   await expect(page.locator('#companion-snooze')).toBeHidden();
   await page.getByRole('button',{name:'Hide this meeting',exact:true}).click();
   expect(await page.evaluate(()=>window.calls.find(c=>c.command==='ergonomics_reminder_action'))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'meeting-1',action:'done'}});
@@ -197,6 +203,7 @@ test('a meeting reminder opens the Calendar app and keeps Hide as a quiet link',
   await expect(page.locator('#companion-primary')).toHaveText('Open Calendar');
   await expect(page.locator('#companion-later')).toHaveText('Hide this meeting');
   await expect(visibleButtons(page)).toHaveCount(3);
+  await expectActionsFit(page);
   await page.locator('#companion-primary').click();
   expect(await lastAction(page)).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'meeting-1',action:'open-calendar'}});
 });
@@ -205,8 +212,11 @@ test('a meeting that has started offers Record, and Not now only hides the remin
   const start=Math.floor(Date.now()/1000);
   await mount(page,{companion:true,prompt:{id:'meeting-1',kind:'meeting',phase:'starting',remainingSeconds:0,preview:false,recordOffer:true,callApp:null},calendar:meetingCalendar(start)});
   await expect(page.locator('#companion-primary')).toHaveText('Record this meeting');
-  await expect(page.locator('#companion-copy')).toContainText('Record a transcript, or just coach your speaking?');
+  await expect(page.locator('#companion-copy')).toContainText('Starting now');
+  await expect(page.locator('#companion-detail')).toContainText('Record a transcript, or just coach your speaking?');
   await expect(page.locator('#companion-countdown')).toHaveText('');
+  await expect(page.locator('#companion-clock')).toBeHidden();
+  await expectActionsFit(page);
   await expect(page.locator('#companion-later')).toHaveText('Not now');
   await page.locator('#companion-primary').click();
   expect(await lastAction(page)).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'meeting-1',action:'record'}});
@@ -231,23 +241,24 @@ test('an ad-hoc call names the app, offers Record, and close only dismisses it',
 // The three actions of the approved prompt are Record, Coach me and Not now; Not now is a quiet link,
 // so the card has two buttons. A third `.btn` or a hidden action must fail here.
 const visibleActions=page=>page.locator('body .btn:not([hidden])').allInnerTexts();
-// The card is 300 x 460 on screen: every action must be visible without scrolling the reminder.
+// The reminder window is 380 x 240 pt (src-tauri/src/ergonomics.rs): every action must be visible without scrolling
+// the card. Reported 2026-12-16: a meeting card scrolled and cut Open Calendar in half at this size.
 async function expectActionsFit(page){
-  await page.setViewportSize({width:300,height:460});
+  await page.setViewportSize({width:380,height:240});
   const fit=await page.evaluate(()=>{
     const bubble=document.querySelector('.ergonomics-bubble');
-    const box=id=>document.getElementById(id).getBoundingClientRect();
-    return {scrolls:bubble.scrollHeight>bubble.clientHeight+1,later:box('companion-later').bottom,coach:box('companion-coach').bottom,primary:box('companion-primary').bottom,height:window.innerHeight};
+    const bottoms=[...document.querySelectorAll('.ergonomics-actions > :not([hidden])')].map(node=>node.getBoundingClientRect().bottom);
+    return {scrolls:bubble.scrollHeight>bubble.clientHeight+1,bottom:Math.max(...bottoms),height:window.innerHeight};
   });
   expect(fit.scrolls,'the reminder card scrolls').toBe(false);
-  expect(Math.max(fit.later,fit.coach,fit.primary)).toBeLessThanOrEqual(fit.height);
+  expect(fit.bottom).toBeLessThanOrEqual(fit.height);
 }
 
 test('a call offers Record, Coach me and Not now, all in view, with two buttons',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'call-1',kind:'call',phase:'ready',remainingSeconds:null,preview:false,recordOffer:true,callApp:'Zoom'}});
   expect(await visibleActions(page)).toEqual(['Record this call','Coach me']);
   await expect(page.locator('#companion-later')).toHaveText('Not now');
-  await expect(page.locator('#companion-copy')).toContainText('Nothing is recorded unless you choose Record');
+  await expect(page.locator('#companion-detail')).toContainText('Nothing is recorded unless you choose Record');
   await expectActionsFit(page);
   await page.locator('#companion-coach').click();
   expect(await lastAction(page)).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'call-1',action:'coach'}});

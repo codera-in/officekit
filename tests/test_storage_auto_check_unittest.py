@@ -1,7 +1,9 @@
 """Storage results grouping, the saved last check, duplicate files and similar photos (UI/UX item 9)."""
 import json
 import os
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
 
@@ -193,6 +195,50 @@ def test_similar_photos_are_a_set_with_the_sharpest_marked_best(home):
     if other is not None:
         with pytest.raises(FileNotFoundError):
             service.thumbnail(status['id'], other['id'])
+
+
+def _fake_heic_decoder(monkeypatch, calls):
+    """Stands in for the macOS codec: Pillow cannot read HEIC, so the file holds a marker and the decoder draws a photo."""
+    from officekit.engines.engine_similar_images import SimilarImageEngine
+
+    def decode(path, pixel_budget=None):
+        calls.append(path)
+        if not open(path, 'rb').read().startswith(b'HEIC'):
+            raise ValueError('Image could not be decoded')
+        folder = tempfile.TemporaryDirectory(prefix='officekit-heic-test-')
+        output = Path(folder.name) / 'decoded.jpg'
+        _photo(output, 0)
+        return folder, str(output)
+    monkeypatch.setattr(SimilarImageEngine, '_macos_heic_copy', classmethod(lambda cls, path, budget=None: decode(path, budget)))
+
+
+def test_iphone_heic_photos_get_a_preview_and_a_sharpness_score(home, monkeypatch):
+    # Similar photos found HEIC sets but showed empty previews and picked "Sharpest" at random: Pillow cannot open HEIC.
+    calls = []
+    _fake_heic_decoder(monkeypatch, calls)
+    _photo(home / 'Pictures' / 'beach-1.jpg', 0)
+    _photo(home / 'Pictures' / 'beach-2.jpg', 0, blur=True)
+    heic = home / 'Pictures' / 'IMG_7463.HEIC'
+    heic.write_bytes(b'HEIC not readable by Pillow')
+    assert image_sharpness(str(heic)) > 0
+    service = service_for(home)
+    status = scan(service, olderThanDays=FOREVER)
+    similar = next(item for item in status['report']['candidates'] if item['group'] == 'similar')
+    with service.lock:
+        candidates = service._job(status['id'])['candidates']
+        entry, _signature = candidates[similar['id']]
+        candidates[similar['id']] = ({**entry, 'path': str(heic)}, engine.identity(os.stat(heic, follow_symlinks=False)))
+    thumbnail = service.thumbnail(status['id'], similar['id'])
+    assert thumbnail[:2] == b'\xff\xd8'
+    assert str(heic) in calls
+    leftover = [name for name in os.listdir(tempfile.gettempdir()) if name.startswith('officekit-heic-test-')]
+    assert leftover == [], 'the decoded copy is removed'
+    heic.write_bytes(b'broken')
+    with service.lock:
+        candidates[similar['id']] = (candidates[similar['id']][0], engine.identity(os.stat(heic, follow_symlinks=False)))
+    with pytest.raises(ValueError):
+        service.thumbnail(status['id'], similar['id'])
+    assert image_sharpness(str(heic)) == 0.0
 
 
 def test_last_check_is_saved_and_the_page_can_open_on_it(home):

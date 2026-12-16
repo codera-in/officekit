@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OfficeKit meeting</title>
+  <link rel="stylesheet" href="officekit.css">
+  <link rel="stylesheet" href="ergonomics.css">
+  <script defer src="meeting-result.js"></script>
+</head>
+<!-- The saved-meeting card (approved mock meeting-saved-popup, 2026-12-16): the reminder's corner and size, one
+     step list from "Recording saved" to the saved notes, and at most two buttons. -->
+<body class="ergonomics-overlay">
+  <main id="meeting-result" class="meeting-result" hidden>
+    <section class="card card-border ergonomics-bubble meeting-result__card" aria-labelledby="meeting-result-title">
+      <span class="ergonomics-grip" data-tauri-drag-region title="Drag to move" aria-hidden="true"></span>
+      <div class="meeting-result__head">
+        <span id="meeting-result-icon" class="meeting-result__icon" aria-hidden="true"></span>
+        <div class="meeting-result__heading">
+          <h1 id="meeting-result-title"></h1>
+          <p id="meeting-result-meta"></p>
+        </div>
+      </div>
+      <ol id="meeting-result-steps" class="ok-update-steps meeting-result__steps" hidden></ol>
+      <p id="meeting-result-summary" class="meeting-result__summary" hidden></p>
+      <p id="meeting-result-note" class="meeting-result__note" hidden></p>
+      <p id="meeting-result-status" class="sr-only" role="status" aria-live="polite"></p>
+      <div id="meeting-result-actions" class="ergonomics-actions meeting-result__actions" hidden>
+        <button type="button" class="btn btn-primary" id="meeting-result-primary" hidden></button>
+        <button type="button" class="btn" id="meeting-result-secondary" hidden></button>
+        <button type="button" class="ergonomics-link" id="meeting-result-dismiss">Close</button>
+      </div>
+    </section>
+  </main>
+  <button type="button" class="ergonomics-close" id="meeting-result-close" aria-label="Close" title="Close (Esc)">✕</button>
+</body>
+</html>

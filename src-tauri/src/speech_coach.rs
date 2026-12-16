@@ -159,6 +159,46 @@ pub struct CoachSession {
     pub useful_patterns: Vec<String>,
     #[serde(default)]
     pub examples: Vec<String>,
+    /// The session coached a meeting recording (approved mock meeting-coaching, 2026-12-16).
+    #[serde(default)]
+    pub meeting: bool,
+    /// What the speaker said and the better wording, kept only on this Mac in the coach history.
+    #[serde(default)]
+    pub corrections: Vec<CoachCorrection>,
+}
+
+/// The most corrections one session keeps; later new ones are dropped, repeats still count.
+pub const MAX_CORRECTIONS: usize = 50;
+pub const MAX_CORRECTION_TEXT: usize = 200;
+pub const MAX_CORRECTION_WHY: usize = 80;
+
+/// One "you said → better" from a coached meeting, with how many times it came up.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CoachCorrection {
+    pub said: String,
+    pub better: String,
+    pub why: String,
+    pub times: u16,
+}
+
+impl CoachCorrection {
+    fn validate(&self) -> bool {
+        !self.said.trim().is_empty()
+            && !self.better.trim().is_empty()
+            && self.said.len() <= MAX_CORRECTION_TEXT
+            && self.better.len() <= MAX_CORRECTION_TEXT
+            && self.why.len() <= MAX_CORRECTION_WHY
+            && (1..=999).contains(&self.times)
+    }
+}
+
+/// Whether a spoken word is a filler word ("um", "uh", "erm"), ignoring case and punctuation.
+pub fn is_filler_word(word: &str) -> bool {
+    let normalized = word
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    matches!(normalized.as_str(), "um" | "uh" | "erm")
 }
 
 impl CoachSession {
@@ -188,6 +228,8 @@ impl CoachSession {
                 .any(|v| v.is_empty() || v.len() > 64)
             || self.examples.len() > 20
             || self.examples.iter().any(|v| v.len() > 512)
+            || self.corrections.len() > MAX_CORRECTIONS
+            || !self.corrections.iter().all(CoachCorrection::validate)
             || self
                 .language_patterns
                 .iter()
@@ -272,6 +314,10 @@ struct CoachRuntimeState {
     active_session: Option<CoachActiveSession>,
     recent_language_sentences: VecDeque<String>,
     language_suggestions_by_capture: BTreeMap<u64, Vec<String>>,
+    /// The Live Workspace's corrections for the meeting being coached, saved with its note.
+    meeting_corrections: Vec<CoachCorrection>,
+    /// The id of the last meeting note saved, until the main window has been told.
+    saved_meeting_session: Option<String>,
 }
 
 struct CoachActiveSession {
@@ -315,6 +361,8 @@ impl CoachRuntime {
             active_session: None,
             recent_language_sentences: VecDeque::new(),
             language_suggestions_by_capture: BTreeMap::new(),
+            meeting_corrections: Vec::new(),
+            saved_meeting_session: None,
         }))
     }
 }
@@ -613,12 +661,17 @@ fn advance_capture_epoch(state: &mut CoachRuntimeState) {
 fn finish_standalone_session(state: &mut CoachRuntimeState) -> Result<(), String> {
     // The session leaves the runtime whether or not it can be saved: a failed save loses that one
     // note, but must never leave it open for the next meeting or Listen In run to append to.
+    let meeting = state.meeting_coach;
+    let mut corrections = std::mem::take(&mut state.meeting_corrections);
     let Some(active) = state.active_session.take() else {
         return Ok(());
     };
     if active.recognized_words == 0 {
         return Ok(());
     }
+    // Only a meeting keeps its corrections; anything out of bounds is dropped rather than failing the note.
+    corrections.retain(CoachCorrection::validate);
+    corrections.truncate(if meeting { MAX_CORRECTIONS } else { 0 });
     let speech_seconds = active
         .speech_seconds
         .round()
@@ -653,12 +706,33 @@ fn finish_standalone_session(state: &mut CoachRuntimeState) -> Result<(), String
         dismissed_patterns: Vec::new(),
         useful_patterns: Vec::new(),
         examples: Vec::new(),
+        meeting,
+        corrections,
     };
+    let id = session.id.clone();
     let mut updated = state.store.clone();
     updated.insert(session).map_err(str::to_string)?;
     save_store(&state.directory, &updated)?;
     state.store = updated;
+    if meeting {
+        state.saved_meeting_session = Some(id);
+    }
     Ok(())
+}
+
+/// Hands over the Live Workspace's corrections for the meeting being coached; the note saved when
+/// the meeting ends keeps them. Ignored when no meeting is being coached.
+pub fn set_meeting_corrections(runtime: &CoachRuntime, corrections: Vec<CoachCorrection>) {
+    if let Ok(mut state) = runtime.0.lock() {
+        if state.meeting_coach {
+            state.meeting_corrections = corrections;
+        }
+    }
+}
+
+/// The id of the meeting note just saved, once, so the main window can link it to the meeting.
+pub fn take_saved_meeting_session(runtime: &CoachRuntime) -> Option<String> {
+    runtime.0.lock().ok()?.saved_meeting_session.take()
 }
 
 fn median_u16(values: impl Iterator<Item = u16>) -> Option<u16> {
@@ -1389,6 +1463,8 @@ pub fn speech_coach_record_session(
         dismissed_patterns: Vec::new(),
         useful_patterns: Vec::new(),
         examples: Vec::new(),
+        meeting: false,
+        corrections: Vec::new(),
     };
     if session.validate().is_err() {
         return Err("Speech Coach session is outside supported limits".into());
@@ -1551,12 +1627,7 @@ pub fn metrics_for_finalized_text(text: &str, speech_seconds: u32) -> SessionMet
     let word_count = words.len().min(u32::MAX as usize) as u32;
     let fillers = words
         .iter()
-        .filter(|word| {
-            let normalized = word
-                .trim_matches(|c: char| !c.is_alphanumeric())
-                .to_lowercase();
-            matches!(normalized.as_str(), "um" | "uh" | "erm")
-        })
+        .filter(|word| is_filler_word(word))
         .count()
         .min(u32::MAX as usize) as u32;
     let pace = (word_count >= MIN_PACE_WORDS && speech_seconds >= MIN_PACE_SPEECH_SECONDS)
@@ -1754,6 +1825,8 @@ mod tests {
             dismissed_patterns: vec![],
             useful_patterns: vec![],
             examples: vec![],
+            meeting: false,
+            corrections: vec![],
         }
     }
 
@@ -1778,6 +1851,8 @@ mod tests {
             active_session: None,
             recent_language_sentences: VecDeque::new(),
             language_suggestions_by_capture: BTreeMap::new(),
+            meeting_corrections: Vec::new(),
+            saved_meeting_session: None,
         }))
     }
 
@@ -2146,6 +2221,88 @@ mod tests {
         let note = &state.store.sessions[0];
         assert_eq!(note.recognized_words, 14);
         assert!(note.speech_seconds > 0);
+    }
+
+    fn correction(said: &str, better: &str, times: u16) -> CoachCorrection {
+        CoachCorrection {
+            said: said.into(),
+            better: better.into(),
+            why: "Word choice".into(),
+            times,
+        }
+    }
+
+    #[test]
+    fn the_meeting_note_keeps_its_corrections_and_says_which_note_it_is() {
+        let runtime = runtime_for_cues(
+            CoachSettings {
+                enabled: true,
+                ..CoachSettings::default()
+            },
+            true,
+        );
+        runtime.0.lock().unwrap().listen_in = false;
+        // Before a meeting is coached, corrections have nowhere to go.
+        set_meeting_corrections(&runtime, vec![correction("a", "b", 1)]);
+        assert!(runtime.0.lock().unwrap().meeting_corrections.is_empty());
+        assert!(set_meeting_coach(&runtime, true));
+        let epoch = standalone_analysis_epoch(&runtime).unwrap();
+        assert!(record_standalone_segment(
+            &runtime, SENTENCE, 12.0, None, epoch
+        ));
+        set_meeting_corrections(
+            &runtime,
+            vec![
+                correction("closer to my native", "closer to my hometown", 2),
+                // Out of bounds: dropped, and the note is still saved.
+                correction("", "nothing said", 1),
+                correction("x", "y", 0),
+                correction(&"long ".repeat(60), "short", 1),
+            ],
+        );
+        set_meeting_coach(&runtime, false);
+        let id = take_saved_meeting_session(&runtime).expect("the main window is told the id");
+        assert_eq!(take_saved_meeting_session(&runtime), None, "told once");
+        let state = runtime.0.lock().unwrap();
+        let note = &state.store.sessions[0];
+        assert_eq!(note.id, id);
+        assert!(note.meeting);
+        assert_eq!(
+            note.corrections,
+            vec![correction(
+                "closer to my native",
+                "closer to my hometown",
+                2
+            )]
+        );
+        assert!(
+            state.meeting_corrections.is_empty(),
+            "nothing is left for the next meeting"
+        );
+    }
+
+    #[test]
+    fn a_session_with_too_many_or_bad_corrections_is_rejected() {
+        let mut note = session("s1");
+        note.corrections = vec![correction("was", "were", 1); MAX_CORRECTIONS];
+        assert!(note.validate().is_ok());
+        note.corrections.push(correction("was", "were", 1));
+        assert!(note.validate().is_err());
+        note.corrections = vec![correction("was", "were", 1000)];
+        assert!(note.validate().is_err());
+        note.corrections = vec![correction("was", &"w".repeat(MAX_CORRECTION_TEXT + 1), 1)];
+        assert!(note.validate().is_err());
+    }
+
+    #[test]
+    fn an_older_history_file_without_corrections_still_loads() {
+        let mut value = serde_json::to_value(session("old")).unwrap();
+        let object = value.as_object_mut().unwrap();
+        object.remove("meeting");
+        object.remove("corrections");
+        let note: CoachSession = serde_json::from_value(value).unwrap();
+        assert!(!note.meeting);
+        assert!(note.corrections.is_empty());
     }
 
     fn unwritable_directory() -> std::path::PathBuf {

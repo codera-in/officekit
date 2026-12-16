@@ -155,7 +155,7 @@ test('Quick Access and the Speech Coach workspace load the glass script and mark
 
 test('glass does not add a counted button to either window (AGENTS.md button limit)', () => {
   const coach = read('assets/coach-workspace.html');
-  const counted = [...coach.matchAll(/<button\b([^>]*)>/g)].filter(([, attributes]) => !/role="menuitem"|class="row-act"/.test(attributes));
+  const counted = [...coach.matchAll(/<button\b([^>]*)>/g)].filter(([, attributes]) => !/role="(menuitem|tab)"|class="row-act"/.test(attributes));
   assert.equal(counted.length, 2, 'Done and Copy corrected');
   assert.equal([...read('quick-controls.html').matchAll(/<button\b/g)].length, 1, 'only the What\'s new link-button');
 });

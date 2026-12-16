@@ -309,6 +309,32 @@ pub enum UpdateStatus {
         version: String,
         message: String,
     },
+    /// Install and restart is running (approved mock `update-install-progress`, 2026-12-16). `copied` and
+    /// `total` are bytes of the new app, set during the copying step.
+    Installing {
+        version: String,
+        step: InstallStep,
+        copied: u64,
+        total: u64,
+    },
+    /// An install step failed before anything was replaced. The verified installer is kept, so Try again works.
+    InstallFailed {
+        version: String,
+        step: InstallStep,
+        /// A few words beside the failed step ("not enough space").
+        note: String,
+        message: String,
+    },
+}
+
+/// The steps of Install and restart, in order, as the dialog lists them.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallStep {
+    Opening,
+    Checking,
+    Copying,
+    Reopening,
 }
 
 /// Download state shared between the worker thread and the commands. The installer path stays on the
@@ -342,7 +368,10 @@ impl UpdateDownloadState {
     /// Reserve the single download slot. A finished or failed download may be replaced; a running one may not.
     pub fn begin(&self, request: &UpdateRequest) -> Result<(), UpdateError> {
         let mut status = self.status.lock().map_err(|_| UpdateError::Busy)?;
-        if matches!(*status, UpdateStatus::Downloading { .. }) {
+        if matches!(
+            *status,
+            UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. }
+        ) {
             return Err(UpdateError::Busy);
         }
         self.cancelled.store(false, Ordering::SeqCst);
@@ -400,12 +429,57 @@ impl UpdateDownloadState {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
-    /// The finished installer, only while the state says it is ready.
+    /// The finished installer, only while the state says it is ready (or a failed install left it in place).
     pub fn ready_path(&self) -> Option<PathBuf> {
-        if !matches!(self.status(), UpdateStatus::Ready { .. }) {
+        if !matches!(
+            self.status(),
+            UpdateStatus::Ready { .. } | UpdateStatus::InstallFailed { .. }
+        ) {
             return None;
         }
         self.path.lock().ok().and_then(|path| path.clone())
+    }
+
+    /// Claims the verified installer for one install: from ready (or a failed install) to installing, in one
+    /// step so a second click cannot start a second install. Gives the installer and its version.
+    pub fn begin_install(&self) -> Option<(PathBuf, String)> {
+        let mut status = self.status.lock().ok()?;
+        let version = match &*status {
+            UpdateStatus::Ready { version, .. } | UpdateStatus::InstallFailed { version, .. } => {
+                version.clone()
+            }
+            _ => return None,
+        };
+        let path = self.path.lock().ok()?.clone()?;
+        *status = UpdateStatus::Installing {
+            version: version.clone(),
+            step: InstallStep::Opening,
+            copied: 0,
+            total: 0,
+        };
+        Some((path, version))
+    }
+
+    pub fn install_progress(&self, version: &str, step: InstallStep, copied: u64, total: u64) {
+        if let Ok(mut status) = self.status.lock() {
+            *status = UpdateStatus::Installing {
+                version: version.to_string(),
+                step,
+                copied,
+                total,
+            };
+        }
+    }
+
+    pub fn install_failed(&self, version: &str, step: InstallStep, note: &str, message: &str) {
+        if let Ok(mut status) = self.status.lock() {
+            *status = UpdateStatus::InstallFailed {
+                version: version.to_string(),
+                step,
+                note: note.to_string(),
+                message: message.to_string(),
+            };
+        }
     }
 }
 
@@ -673,6 +747,51 @@ mod tests {
         // A finished download can be replaced by a new one.
         state.begin(&request).unwrap();
         assert!(state.ready_path().is_none());
+    }
+
+    #[test]
+    fn an_install_claims_the_installer_once_reports_steps_and_can_be_tried_again() {
+        let state = UpdateDownloadState::new();
+        assert!(state.begin_install().is_none(), "nothing downloaded");
+        let request = validate_request("1.0.124", GOOD_URL, GOOD_SHA, 100).unwrap();
+        state.begin(&request).unwrap();
+        assert!(state.begin_install().is_none(), "still downloading");
+        state.finish("1.0.124", Ok(PathBuf::from("/tmp/OfficeKit_1.0.124.dmg")));
+        let (path, version) = state.begin_install().unwrap();
+        assert_eq!(
+            (path, version.as_str()),
+            (PathBuf::from("/tmp/OfficeKit_1.0.124.dmg"), "1.0.124")
+        );
+        assert!(
+            state.begin_install().is_none(),
+            "a second click starts nothing"
+        );
+        assert_eq!(
+            state.begin(&request),
+            Err(UpdateError::Busy),
+            "no download during an install"
+        );
+        state.install_progress("1.0.124", InstallStep::Copying, 30, 120);
+        let json = serde_json::to_string(&state.status()).unwrap();
+        assert_eq!(
+            json,
+            r#"{"state":"installing","version":"1.0.124","step":"copying","copied":30,"total":120}"#
+        );
+        state.install_failed(
+            "1.0.124",
+            InstallStep::Copying,
+            "not enough space",
+            "No space.",
+        );
+        assert_eq!(
+            serde_json::to_string(&state.status()).unwrap(),
+            r#"{"state":"install_failed","version":"1.0.124","step":"copying","note":"not enough space","message":"No space."}"#
+        );
+        assert!(
+            state.ready_path().is_some(),
+            "the installer is kept for Try again"
+        );
+        assert!(state.begin_install().is_some());
     }
 
     #[test]

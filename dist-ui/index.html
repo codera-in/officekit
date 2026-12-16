@@ -1062,7 +1062,7 @@
       <main id="app-main" class="flex-1 min-w-0 mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div id="update-banner" class="ok-update-banner" role="status" aria-live="polite" hidden>
           <span class="ok-update-banner__icon" aria-hidden="true"><i class="fa-solid fa-arrow-up"></i></span>
-          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" class="ok-text-link" data-officekit-click="openWhatsNew()">What's new</button></p>
+          <p class="ok-update-banner__message"><b id="update-banner-title"></b> <span id="update-banner-detail"></span> <button type="button" id="update-banner-whatsnew" class="ok-text-link" data-officekit-click="openWhatsNew()">What's new</button></p>
           <button type="button" id="update-banner-open" class="btn btn-primary btn-sm" data-officekit-click="openUpdateFromBanner()">Update…</button>
           <button type="button" id="update-banner-dismiss" class="ok-update-banner__close" aria-label="Hide until the next version" title="Hide until the next version" data-officekit-click="dismissUpdateBanner()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
@@ -3160,6 +3160,22 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         <button type="button" role="tab" data-audio-result-tab="notes">Notes</button>
                         <button type="button" role="tab" data-audio-result-tab="transcript">Transcript</button>
                         <button type="button" role="tab" data-audio-result-tab="translation">English translation</button>
+                        <button type="button" role="tab" data-audio-result-tab="coaching" hidden>Coaching</button>
+                    </div>
+                    <div data-audio-result-pane="coaching" hidden>
+                        <div id="meeting-coaching" class="ok-coach-pane" aria-label="Coaching for this meeting">
+                            <div class="ok-audio-tiles">
+                                <div class="ok-audio-tile"><span>Pace</span><b><span id="meeting-coaching-pace">—</span> <span class="ok-audio-unit">words/min</span></b></div>
+                                <div class="ok-audio-tile"><span>Filler words</span><b id="meeting-coaching-fillers">0</b><span id="meeting-coaching-filler-rate">filler words</span></div>
+                                <div class="ok-audio-tile"><span>Corrections</span><b id="meeting-coaching-count">0</b><span id="meeting-coaching-repeats">this meeting</span></div>
+                            </div>
+                            <table id="meeting-coaching-table" class="ok-coach-table" aria-label="Language corrections">
+                                <thead><tr><th scope="col">You said</th><th scope="col">Better</th><th scope="col">Why</th></tr></thead>
+                                <tbody id="meeting-coaching-rows"></tbody>
+                            </table>
+                            <p id="meeting-coaching-empty" class="ok-audio-hint" hidden>Nothing to correct in this meeting.</p>
+                            <p class="ok-audio-hint">Private to you. Not part of the notes, Copy notes or the notes' download. <a href="#" id="meeting-coaching-all" class="ok-text-link">See all coaching</a></p>
+                        </div>
                     </div>
                     <div data-audio-result-pane="transcript">
                         <label for="dictate-transcript" class="sr-only">Transcript text</label>
@@ -3203,7 +3219,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     <h2 id="speech-coach-notes-heading" class="sr-only">Speech Coach sessions</h2>
                     <ul id="speech-coach-sessions" class="ok-audio-list" aria-label="Speech Coach sessions"></ul>
                     <p id="speech-coach-sessions-empty" class="ok-audio-hint">No sessions yet. Turn on Speech Coach in Settings, then speak in any app or start a practice session.</p>
-                    <p class="ok-audio-foot">Only the numbers are kept, never the audio · <button id="speech-coach-clear" type="button" class="ok-text-link ok-audio-danger">Clear coach history</button></p>
+                    <p class="ok-audio-foot">Kept on this Mac: the numbers and a coached meeting's corrections, never the audio ·<button id="speech-coach-clear" type="button" class="ok-text-link ok-audio-danger">Clear coach history</button></p>
                 </section>
 
                 <p id="dictation-transcript-status" class="ok-audio-status" role="status" aria-live="polite"></p>
@@ -10431,6 +10447,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                         ? (document.querySelector('input[name="meeting-audio-source"]:checked')?.value === 'microphone' ? 'microphone' : 'dual')
                         : 'microphone';
                     await tauriInvoke()('dictation_meeting_record_start', { source });
+                    officekitMeetingCard()?.reset();
                     meetingRecordingActive = true;
                     meetingRecordingOwner = owner;
                     meetingTranscriptDraft = '';
@@ -10516,7 +10533,86 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         function handleNativeMeetingProgress(event) {
             const payload = event?.payload;
-            if (payload && Number.isFinite(payload.duration_seconds)) window.OfficeKitAudio?.progress(payload.duration_seconds);
+            if (payload && Number.isFinite(payload.duration_seconds)) {
+                window.OfficeKitAudio?.progress(payload.duration_seconds);
+                officekitMeetingCard()?.progress(payload.duration_seconds);
+            }
+        }
+
+        // The saved-meeting card (approved mock meeting-saved-popup, 2026-12-16): a meeting recording that stops shows
+        // a card in the reminder corner through finishing, writing the notes and the saved notes. Not shown while the
+        // Meeting recorder is in front, where the result is already on screen.
+        let officekitMeetingCardInstance = null;
+        function officekitMeetingCard() {
+            if (officekitMeetingCardInstance) return officekitMeetingCardInstance;
+            const api = window.OfficeKitMeetingCard;
+            const invoke = window.__TAURI__?.core?.invoke;
+            if (!api || typeof invoke !== 'function') return null;
+            officekitMeetingCardInstance = api.create({
+                invoke,
+                onScreen: officekitMeetingRecorderOnScreen,
+                handlers: {
+                    'open-notes': () => officekitOpenMeetingResult('notes'),
+                    'open-transcript': () => officekitOpenMeetingResult('transcript'),
+                    'open-coaching': () => officekitOpenMeetingResult('coaching'),
+                    'open-recorder': () => officekitOpenMeetingResult(null),
+                    copy: () => {
+                        const text = document.getElementById('notes-markdown-output')?.value || '';
+                        if (!text.trim()) return undefined;
+                        // Through the desktop shell: the main window is not focused while the card is pressed.
+                        return Promise.resolve(invoke('result_copy_text', { text })).catch(() => {});
+                    },
+                    retry: () => { void processMeetingNotes(); },
+                },
+            });
+            return officekitMeetingCardInstance;
+        }
+
+        function officekitMeetingRecorderOnScreen() {
+            return document.hasFocus() && !document.hidden
+                && !document.getElementById('tab-dictate')?.classList.contains('hidden')
+                && window.officekitAudioToolView === 'meeting';
+        }
+
+        function officekitOpenMeetingResult(tab) {
+            if (switchTab('dictate') === false) return;
+            setAudioToolView('meeting');
+            if (tab) window.OfficeKitAudio?.setResultTab?.(tab);
+        }
+
+        // A meeting recording started outside the page (the reminder's Record, Quick Controls, the launcher) is a
+        // meeting: saved as one, with notes. Before, the page guessed from the tool last shown (reported 2026-12-16).
+        function handleNativeMeetingStarted(event) {
+            officekitMeetingCard()?.reset();
+            if (meetingRecordingActive) return;
+            const source = event?.payload?.source === 'dual' ? 'dual' : 'microphone';
+            meetingRecordingActive = true;
+            meetingRecordingOwner = 'meeting';
+            meetingTranscriptDraft = '';
+            meetingTranslationDraft = '';
+            resetAudioResultText();
+            setDictationLiveTranscript('', 'Recording; recognized words will appear here as each segment is transcribed.');
+            window.OfficeKitAudio?.recordingChanged('meeting', source);
+            setDictationStatus('Meeting recording in progress… Live speech is being transcribed.');
+        }
+
+        // A coached meeting's note was saved as it stopped (approved mock meeting-coaching, 2026-12-16): the meeting's
+        // result gets a Coaching tab, and the saved-meeting card links to it with the number of tips.
+        async function handleCoachMeetingSaved(event) {
+            const sessionId = event?.payload?.sessionId;
+            if (typeof sessionId !== 'string' || !sessionId) return;
+            window.OfficeKitAudio?.coachSaved?.(sessionId);
+            try {
+                const sessions = await tauriInvoke()('speech_coach_notes');
+                const session = Array.isArray(sessions) ? sessions.find(item => item?.id === sessionId) : null;
+                const tips = session ? window.OfficeKitAudio?.coachingSummary?.(session)?.tips : 0;
+                if (tips > 0) await officekitMeetingCard()?.coachingTips(tips);
+            } catch (_) { /* The card still shows the saved notes. */ }
+        }
+
+        function handleNativeMeetingStopping() {
+            const owner = meetingRecordingOwner || (window.officekitAudioToolView === 'meeting' ? 'meeting' : 'voice');
+            if (owner === 'meeting') void officekitMeetingCard()?.stopping(window.OfficeKitAudio?.calendarTitle?.() || '');
         }
 
         function handleNativeMeetingStopped(event) {
@@ -10533,6 +10629,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     ? 'The transcript and its English translation are ready and saved on this Mac.'
                     : owner === 'meeting' ? 'The meeting transcript is saved on this Mac. Making the notes…' : 'The transcript is ready and saved on this Mac.' });
             } else setDictationLiveTranscript('', 'Recording stopped. No speech has been recognized yet.');
+            if (owner === 'meeting') {
+                void officekitMeetingCard()?.transcriptSaved({
+                    text: completedTranscript,
+                    seconds: event?.payload?.duration_seconds,
+                    calendarTitle: window.OfficeKitAudio?.calendarTitle?.() || '',
+                });
+            }
             meetingTranscriptDraft = '';
             meetingTranslationDraft = '';
             meetingRecordingActive = false;
@@ -10552,6 +10655,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 ['dictation-error', handleNativeDictationError],
                 ['dictation-attempt-failed', handleNativeDictationAttemptFailed],
                 ['dictation-hotkey-state', refreshDictationHotkeyStatus],
+                ['dictation-meeting-started', handleNativeMeetingStarted],
+                ['dictation-meeting-stopping', handleNativeMeetingStopping],
+                ['speech-coach-meeting-saved', handleCoachMeetingSaved],
                 ['dictation-meeting-chunk', handleNativeMeetingChunk],
                 ['dictation-meeting-progress', handleNativeMeetingProgress],
                 ['dictation-meeting-stopped', handleNativeMeetingStopped],
@@ -10770,7 +10876,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const createdAt = new Date().toISOString();
             const title = typeof options.title === 'string' && options.title.trim() ? options.title.trim().slice(0, 120) : `Meeting notes · ${new Date(createdAt).toLocaleDateString()}`;
             const saved = officekitRecordStore.saveResultSnapshot({
-                kind: 'meeting-notes', toolId: 'dictate_stt', title, createdAt, inputs: {}, result: { markdown },
+                // A coached meeting keeps the id of its coach note, so the saved meeting opens with its Coaching tab.
+                kind: 'meeting-notes', toolId: 'dictate_stt', title, createdAt,
+                inputs: typeof options.coachSessionId === 'string' && options.coachSessionId ? { coachSessionId: options.coachSessionId.slice(0, 64) } : {},
+                result: { markdown },
             });
             if (!saved.ok) {
                 showRecordStoreError(saved.code);
@@ -10828,6 +10937,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 meetingNotesInFlight = false;
                 syncMeetingNotesActionState();
                 if (!res.ok) {
+                    void officekitMeetingCard()?.notesFailed('could not finish');
                     showAppleCrashReport(data.diagnostic, data.detail || "Error processing notes");
                     return;
                 }
@@ -10838,10 +10948,12 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 document.getElementById('notes-markdown-output').value = data.markdown;
                 officekitOutcome.show(document.getElementById('dictation-transcript-status'), { state: 'info', text: 'Meeting notes are ready. Review or edit them before sharing.' });
                 window.OfficeKitAudio?.notesReady();
+                void officekitMeetingCard()?.notesSaved(data.markdown);
             } catch (e) {
                 if (requestSequence !== meetingNotesRequestSequence) return;
                 meetingNotesInFlight = false;
                 syncMeetingNotesActionState();
+                void officekitMeetingCard()?.notesFailed('could not finish');
                 showAppleCrashReport({
                     error_type: "DictationClientException",
                     message: e.message,
@@ -16286,6 +16398,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             try { info = officekitUpdateInfo; } catch { return; }
             officekitRenderHelpUpdate(info);
             if (!banner) return;
+            // The one-time "Updated to …" banner keeps the slot until × hides it.
+            let outcomeShown = false;
+            try { outcomeShown = officekitInstallOutcomeShown; } catch { /* startup, before it is declared */ }
+            if (outcomeShown) return;
             const show = Boolean(info?.update_available && info.latest_version)
                 && officekitLicenseUnlocked()
                 && officekitUpdateBannerDismissedVersion() !== info.latest_version;
@@ -16295,6 +16411,36 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             document.getElementById('update-banner-detail').textContent = `You have ${info.current_version}. Your data and settings stay.`;
         }
 
+        // After an install the reopened app says once how it went, in the update banner's slot (approved mock
+        // update-install-progress, 2026-12-16): "Updated to OfficeKit X." with What's new, or, when the swap failed and
+        // the old version reopened, that nothing was changed. No Update… button; × only hides it.
+        let officekitInstallOutcomeShown = false;
+        async function officekitShowInstallOutcome() {
+            let outcome = null;
+            try { outcome = await officekitUpdateInvoke('update_install_outcome'); } catch (error) { return; }
+            if (!outcome || typeof outcome.to !== 'string' || !outcome.to) return;
+            const banner = document.getElementById('update-banner');
+            if (!banner) return;
+            officekitInstallOutcomeShown = true;
+            banner.dataset.mode = 'installed';
+            document.getElementById('update-banner-open').hidden = true;
+            document.getElementById('update-banner-title').textContent = outcome.installed
+                ? `Updated to OfficeKit ${outcome.to}.`
+                : "The update didn't install.";
+            document.getElementById('update-banner-detail').textContent = outcome.installed
+                ? 'Your data and settings stayed.'
+                : `Nothing was changed. OfficeKit ${outcome.from} is still installed.`;
+            document.getElementById('update-banner-whatsnew').hidden = !outcome.installed;
+            const dismiss = document.getElementById('update-banner-dismiss');
+            dismiss.setAttribute('aria-label', 'Hide');
+            dismiss.title = 'Hide';
+            banner.hidden = false;
+        }
+
+        // A download or install that is running, finished or failed is shown as it is; the running ones keep polling.
+        const OFFICEKIT_UPDATE_SHOWN_AS_IS = new Set(['downloading', 'ready', 'installing', 'install_failed']);
+        const OFFICEKIT_UPDATE_RUNNING = new Set(['downloading', 'installing']);
+
         // Update… and What's new both open the update dialog with the release notes.
         // A download that is running or finished is shown as it is (with progress); otherwise the release that is available.
         async function openUpdateFromBanner() {
@@ -16302,9 +16448,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!info) return;
             try {
                 const status = await officekitUpdateInvoke('update_download_status');
-                if (status.state === 'downloading' || status.state === 'ready') {
+                if (OFFICEKIT_UPDATE_SHOWN_AS_IS.has(status.state)) {
                     officekitUpdateShowStatus(status);
-                    if (status.state === 'downloading') officekitUpdateStartPolling();
+                    if (OFFICEKIT_UPDATE_RUNNING.has(status.state)) officekitUpdateStartPolling();
                     return;
                 }
             } catch (error) { /* not in the desktop shell: show the available release */ }
@@ -16313,6 +16459,20 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // × hides the banner for this version only; a newer version shows it again.
         function dismissUpdateBanner() {
+            if (officekitInstallOutcomeShown) {
+                // Hiding the after-install note gives the slot back to the update banner as it was.
+                officekitInstallOutcomeShown = false;
+                const banner = document.getElementById('update-banner');
+                delete banner.dataset.mode;
+                document.getElementById('update-banner-open').hidden = false;
+                document.getElementById('update-banner-whatsnew').hidden = false;
+                const dismiss = document.getElementById('update-banner-dismiss');
+                dismiss.setAttribute('aria-label', 'Hide until the next version');
+                dismiss.title = 'Hide until the next version';
+                banner.hidden = true;
+                officekitRenderUpdateBanner();
+                return;
+            }
             const version = officekitUpdateInfo?.latest_version;
             if (version) {
                 try { localStorage.setItem(OFFICEKIT_UPDATE_BANNER_DISMISSED_KEY, version); } catch {}
@@ -16333,6 +16493,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         let officekitUpdateInfo = null;
         let officekitUpdatePoll = null;
         let officekitUpdateReturnFocus = null;
+        let officekitUpdateShownTitle = '';
+        // The release feed's versions for the update on offer: { latest, entries }. Loaded once per offered version.
+        let officekitUpdateFeed = null;
 
         function officekitUpdateInvoke(command, args) {
             const core = window.__TAURI__ && window.__TAURI__.core;
@@ -16366,13 +16529,31 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             title.id = 'update-dialog-title';
             body.append(title);
             if (view.subtitle) body.append(officekitUpdateElement('p', 'text-sm text-slate-600', view.subtitle));
-            if (view.notes) body.append(officekitUpdateElement('div', 'max-h-28 overflow-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600', view.notes));
+            officekitUpdateShownTitle = view.title;
+            if (view.notes) body.append(...officekitUpdateNotes(view.notes));
+            // A step list carries its progress bar under the step now running (the copy).
+            let progressSlot = body;
+            if (view.steps) {
+                const list = officekitUpdateElement('ol', 'ok-update-steps');
+                for (const step of view.steps) {
+                    const item = officekitUpdateElement('li', '', step.label);
+                    item.dataset.state = step.state;
+                    if (step.state === 'now') item.setAttribute('aria-current', 'step');
+                    if (step.note) item.append(officekitUpdateElement('span', 'ok-update-steps__note', step.note));
+                    list.append(item);
+                    if (step.state === 'now' && view.progress) {
+                        progressSlot = officekitUpdateElement('li', 'ok-update-steps__progress');
+                        list.append(progressSlot);
+                    }
+                }
+                body.append(list);
+            }
             if (view.progress) {
                 const total = Math.max(1, Number(view.progress.total) || 1);
                 const percent = Math.min(100, Math.floor((Number(view.progress.received) / total) * 100));
                 const track = officekitUpdateElement('div', 'h-2 overflow-hidden rounded-full border border-slate-200 bg-slate-100');
                 track.setAttribute('role', 'progressbar');
-                track.setAttribute('aria-label', 'Download progress');
+                track.setAttribute('aria-label', view.progress.label || 'Download progress');
                 track.setAttribute('aria-valuemin', '0');
                 track.setAttribute('aria-valuemax', '100');
                 track.setAttribute('aria-valuenow', String(percent));
@@ -16384,7 +16565,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     officekitUpdateElement('span', '', `${officekitUpdateMegabytes(view.progress.received)} of ${officekitUpdateMegabytes(view.progress.total)}`),
                     officekitUpdateElement('span', '', `${percent}%`)
                 );
-                body.append(track, meter);
+                progressSlot.append(track, meter);
             }
             if (view.hint || view.link) {
                 const hint = officekitUpdateElement('p', 'text-xs text-slate-500', view.hint ? `${view.hint} ` : '');
@@ -16435,13 +16616,61 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             });
         }
 
+        // Release notes in the update dialog (approved 2026-12-16, mock update-dialog-release-notes): every version
+        // since the installed one, laid out as What's new lays it out. notes is { installed, entries }, or a string
+        // of prose with no New/Improved/Fixed groups, shown as text. Everything goes in through textContent.
+        function officekitUpdateNotes(notes) {
+            const box = officekitUpdateElement('div', 'ok-whatsnew ok-update-notes');
+            box.tabIndex = 0;
+            box.setAttribute('aria-label', 'Release notes');
+            if (typeof notes === 'string') {
+                box.classList.add('ok-update-notes--text');
+                box.textContent = notes;
+                return [box];
+            }
+            const head = officekitUpdateElement('p', 'ok-update-notes__head');
+            head.append(officekitUpdateElement('strong', '', notes.installed ? `What's new since ${notes.installed}` : "What's new"));
+            if (notes.entries.length > 1) head.append(officekitUpdateElement('span', '', `${notes.entries.length} releases`));
+            globalThis.OfficeKitReleaseFeed.renderEntries(box, notes.entries, document);
+            return [head, box];
+        }
+
+        // The feed's versions when they have loaded; otherwise the manifest's notes, read into the same groups.
+        function officekitUpdateNotesFor(info) {
+            const fromFeed = officekitUpdateFeed?.latest === info.latest_version ? officekitUpdateFeed.entries : [];
+            if (fromFeed.length) return { installed: info.current_version, entries: fromFeed };
+            const parsed = globalThis.OfficeKitReleaseFeed?.parseReleaseBody(info.release_notes);
+            if (parsed) return { installed: info.current_version, entries: [{ version: info.latest_version, date: '', ...parsed }] };
+            return info.release_notes;
+        }
+
+        // Loads the feed once per offered version and redraws the update-found view if it is still showing.
+        // A feed that cannot be loaded or read leaves the manifest's notes in place.
+        async function officekitUpdateLoadFeed(info) {
+            const api = globalThis.OfficeKitReleaseFeed;
+            if (!api || officekitUpdateFeed?.latest === info.latest_version) return;
+            let entries;
+            try {
+                const feed = api.parseFeed(await officekitUpdateInvoke('release_feed_fetch'));
+                if (!feed) return;
+                entries = api.between(feed, info.current_version, info.latest_version);
+            } catch (error) {
+                return;
+            }
+            officekitUpdateFeed = { latest: info.latest_version, entries };
+            const dialog = document.getElementById('update-dialog');
+            const showing = dialog && !dialog.classList.contains('hidden') && officekitUpdateShownTitle === `OfficeKit ${info.latest_version} is available`;
+            if (entries.length && showing) officekitUpdateShowAvailable(info);
+        }
+
         function officekitUpdateShowAvailable(info) {
+            void officekitUpdateLoadFeed(info);
             const canDownload = Boolean(info.download_sha256 && info.download_size);
             const size = canDownload ? ` Download size: ${officekitUpdateMegabytes(info.download_size)}.` : '';
             officekitUpdateRender({
                 title: `OfficeKit ${info.latest_version} is available`,
                 subtitle: `You have ${info.current_version}.${size}`,
-                notes: info.release_notes,
+                notes: officekitUpdateNotesFor(info),
                 hint: canDownload
                     ? 'The download happens here and is checked before you install it. Your data and settings stay.'
                     : 'This release is not set up for in-app download yet. Get it from officekit.app.',
@@ -16451,8 +16680,46 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             });
         }
 
+        // Install and restart, step by step (approved mock update-install-progress, 2026-12-16). The native side reports
+        // the step it is on; a failed step ends the list there with its short reason.
+        const OFFICEKIT_INSTALL_STEPS = [
+            ['opening', 'Opening the update'],
+            ['checking', 'Checking it is signed by OfficeKit'],
+            ['copying', 'Copying the new version'],
+            ['reopening', 'Closing and reopening OfficeKit']
+        ];
+
+        function officekitInstallSteps(current, note, failed) {
+            const at = Math.max(0, OFFICEKIT_INSTALL_STEPS.findIndex(([key]) => key === current));
+            const steps = OFFICEKIT_INSTALL_STEPS.map(([, label], index) => ({
+                label,
+                state: index < at ? 'done' : index === at ? (failed ? 'failed' : 'now') : 'todo',
+                note: index === at ? note : ''
+            }));
+            return failed ? steps.slice(0, at + 1) : steps;
+        }
+
         function officekitUpdateShowStatus(status) {
-            if (status.state === 'downloading') {
+            if (status.state === 'installing') {
+                const reopening = status.step === 'reopening';
+                officekitUpdateRender({
+                    title: reopening ? 'Reopening OfficeKit…' : status.version ? `Installing OfficeKit ${status.version}` : 'Installing the update',
+                    steps: officekitInstallSteps(status.step, reopening ? 'a few seconds' : '', false),
+                    progress: status.step === 'copying' && status.total > 0 ? { received: status.copied, total: status.total, label: 'Copy progress' } : null,
+                    hint: reopening
+                        ? `OfficeKit closes now and opens again${status.version ? ` on ${status.version}` : ''}.`
+                        : 'Keep working; nothing you have open changes until OfficeKit closes. It reopens by itself.',
+                    actions: []
+                });
+            } else if (status.state === 'install_failed') {
+                officekitUpdateRender({
+                    tone: 'error',
+                    title: "The update didn't install",
+                    steps: officekitInstallSteps(status.step, status.note, true),
+                    subtitle: status.message || 'Nothing was installed.',
+                    actions: [OFFICEKIT_UPDATE_CLOSE, { label: 'Try again', action: 'installUpdateAndRestart(false)', primary: true }]
+                });
+            } else if (status.state === 'downloading') {
                 officekitUpdateRender({
                     title: `Downloading OfficeKit ${status.version}`,
                     progress: { received: status.received, total: status.total },
@@ -16493,7 +16760,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitUpdateStopPolling();
                 return;
             }
-            if (status.state === 'downloading') { officekitUpdateShowStatus(status); return; }
+            if (status.state === 'downloading' || status.state === 'installing') { officekitUpdateShowStatus(status); return; }
             officekitUpdateStopPolling();
             if (status.state === 'idle') {
                 if (officekitUpdateInfo) officekitUpdateShowAvailable(officekitUpdateInfo); else closeUpdateDialog();
@@ -16536,6 +16803,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // The Quick controls update row opens this list in the main window.
         window.__TAURI__?.event?.listen?.('release-feed-open', () => { void openWhatsNew(); });
+        // A press on the saved-meeting card (approved mock meeting-saved-popup, 2026-12-16).
+        window.__TAURI__?.event?.listen?.('meeting-result-action', event => { void officekitMeetingCard()?.act(event?.payload); });
 
         function closeWhatsNew(event) {
             // A click on the dark backdrop closes it; a click inside the dialog does not.
@@ -16592,6 +16861,11 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             }
             try {
                 await officekitUpdateInvoke('update_install_and_restart', { fallback: fallback === true });
+                // The install runs in the background and reports each step (mock update-install-progress).
+                if (!fallback) {
+                    officekitUpdateShowStatus({ state: 'installing', version: officekitUpdateInfo?.latest_version || '', step: 'opening', copied: 0, total: 0 });
+                    officekitUpdateStartPolling();
+                }
             } catch (error) {
                 const message = typeof error === 'string' && error ? error : 'The update could not be installed. Nothing was changed.';
                 if (message.startsWith(OFFICEKIT_NOT_WRITABLE)) {
@@ -16617,9 +16891,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 // A download that is running or finished is shown as it is, without a new check.
                 try {
                     const status = await officekitUpdateInvoke('update_download_status');
-                    if (status.state === 'downloading' || status.state === 'ready') {
+                    if (OFFICEKIT_UPDATE_SHOWN_AS_IS.has(status.state)) {
                         officekitUpdateShowStatus(status);
-                        if (status.state === 'downloading') officekitUpdateStartPolling();
+                        if (OFFICEKIT_UPDATE_RUNNING.has(status.state)) officekitUpdateStartPolling();
                         return;
                     }
                 } catch (error) { /* not in the desktop shell: just check */ }
@@ -17344,6 +17618,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (!officekitIsPrivateBeta()) {
                 void officekitInitLicenseLock();
                 officekitStartUpdateChecks();
+                void officekitShowInstallOutcome();
             }
             if (typeof OfficeKitTour !== 'undefined' && typeof OfficeKitTour.checkAutoStart === 'function') {
                 OfficeKitTour.checkAutoStart();
@@ -17368,7 +17643,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
     </div>
 
     <div id="update-dialog" data-officekit-click="closeUpdateDialog(event)" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
-        <div id="update-dialog-body" aria-live="polite" class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-3"></div>
+        <div id="update-dialog-body" aria-live="polite" class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-3"></div>
     </div>
 
     <div id="crash-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-md flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="crash-title">
@@ -17834,6 +18109,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <script src="./assets/officekit-general-settings.js"></script>
 <link rel="stylesheet" href="./assets/officekit-audio.css">
 <script src="./assets/officekit-audio-tools.js"></script>
+<script src="./assets/officekit-meeting-card.js"></script>
 <script src="./assets/officekit-tour.js"></script>
 <script src="./assets/officekit-agents.js"></script>
 <script src="./assets/officekit-section-nav.js"></script>

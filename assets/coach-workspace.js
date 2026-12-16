@@ -170,8 +170,10 @@
     togglePopover(fixId);
   });
 
+  let keyRules = 0;
   const renderKey = entries => {
     const key = el('ws-key');
+    keyRules = entries.length;
     key.hidden = !entries.length;
     key.replaceChildren(...entries.map(entry => {
       const row = node('li', 'key-row');
@@ -243,7 +245,106 @@
     if (following) toBottom();
   };
 
-  window.OfficeKitCoachWorkspace = Object.freeze({ layoutInlineFixes, ruleKey });
+  // A coached meeting (approved mock meeting-coaching, 2026-12-16) opens on a Corrections list: each "you said →
+  // better", newest first, a repeat counted on its row, and filler words as one row with a running count.
+  const NEW_FOR_SECONDS = 8;
+  const ageText = seconds => {
+    const value = Math.max(0, Number(seconds) || 0);
+    if (value < 45) return 'just now';
+    const minutes = Math.round(value / 60);
+    return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+  };
+  const colourFor = category => (category === 'Word choice' ? 'k1' : 'k2');
+  const correctionRows = snapshot => {
+    const corrections = Array.isArray(snapshot?.corrections) ? snapshot.corrections : [];
+    const rows = corrections.map((entry, index) => ({
+      id: entry.id,
+      said: entry.said,
+      better: entry.better,
+      times: entry.times > 1 ? entry.times : 0,
+      why: entry.why,
+      when: ageText(entry.ageSeconds),
+      colour: colourFor(entry.category),
+      fresh: index === 0 && Number(entry.ageSeconds) < NEW_FOR_SECONDS,
+      filler: false
+    }));
+    const fillers = snapshot?.fillers;
+    if (fillers && fillers.count > 0) {
+      rows.push({
+        id: null,
+        said: (fillers.words || []).join(', ') || 'um',
+        better: 'pause instead',
+        times: fillers.count,
+        why: `Filler words · ${fillers.perHundredWords} per 100 words`,
+        when: 'this meeting',
+        colour: 'k4',
+        fresh: false,
+        filler: true
+      });
+    }
+    return rows;
+  };
+
+  let view = 'corrections';
+  let correctionsSignature = null;
+  const correctionRow = row => {
+    const item = node('li', `cr ${row.colour}${row.fresh ? ' new' : ''}${row.filler ? ' filler' : ''}`);
+    const words = node('div');
+    words.append(node('span', 'said', row.said));
+    if (row.times) words.append(node('span', 'times', `×${row.times}`));
+    words.append(node('span', 'arrow', '→'), node('span', 'better', row.better));
+    const meta = node('div', 'meta');
+    meta.append(node('span', '', row.why));
+    if (row.id != null) {
+      const dismiss = node('a', 'dismiss', 'Not a mistake');
+      dismiss.href = '#';
+      dismiss.dataset.correctionId = String(row.id);
+      dismiss.setAttribute('aria-label', `Not a mistake: ${row.said}`);
+      meta.append(dismiss);
+    }
+    meta.append(node('span', 'when', row.when));
+    item.setAttribute('aria-label', `${row.said}, better: ${row.better}${row.times ? `, ${row.times} times` : ''}`);
+    item.append(words, meta);
+    return item;
+  };
+
+  const renderCorrections = snapshot => {
+    const rows = correctionRows(snapshot);
+    const count = rows.filter(row => !row.filler).length;
+    const badge = el('ws-tab-count');
+    badge.hidden = count === 0;
+    badge.textContent = count ? String(count) : '';
+    const signature = rows.map(row => [row.id, row.said, row.better, row.times, row.why, row.when, row.fresh].join(SEP)).join(`${SEP}${SEP}`);
+    if (signature === correctionsSignature) return;
+    correctionsSignature = signature;
+    const list = el('ws-fixes');
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset?.correctionId : undefined;
+    list.replaceChildren(...(rows.length ? rows.map(correctionRow) : [node('li', 'empty', 'Corrections show up here as you speak. Only you can see them.')]));
+    if (focused !== undefined) [...list.querySelectorAll?.('[data-correction-id]') || []].find(link => link.dataset.correctionId === focused)?.focus({ preventScroll: true });
+  };
+
+  const setView = next => {
+    view = next === 'transcript' ? 'transcript' : 'corrections';
+    if (currentSnapshot) render(currentSnapshot);
+  };
+
+  const renderView = snapshot => {
+    const meeting = !!snapshot.meeting;
+    const showList = meeting && view === 'corrections';
+    el('ws-tabs').hidden = !meeting;
+    el('ws-fixes').hidden = !showList;
+    el('ws-pad').hidden = showList;
+    el('ws-key').hidden = showList || keyRules === 0;
+    for (const [id, name] of [['ws-tab-corrections', 'corrections'], ['ws-tab-transcript', 'transcript']]) {
+      const tab = el(id);
+      const selected = view === name;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    if (meeting) renderCorrections(snapshot);
+  };
+
+  window.OfficeKitCoachWorkspace = Object.freeze({ layoutInlineFixes, ruleKey, correctionRows, ageText });
 
   const render = snapshot => {
     const now = Date.now();
@@ -251,20 +352,26 @@
     if (transcript !== lastTranscript) lastGrowth = now;
     lastTranscript = transcript;
     currentSnapshot = snapshot;
-    el('ws-state').textContent = stateText[snapshot.state] || stateText.listening;
+    el('ws-state').textContent = snapshot.meeting && snapshot.state !== 'checking'
+      ? (snapshot.state === 'unavailable' ? 'Coaching this meeting · pace and pitch only' : 'Coaching this meeting')
+      : stateText[snapshot.state] || stateText.listening;
     const note = appleNotes[snapshot.appleStatus];
     el('ws-warning').hidden = !note || !snapshot.checksAvailable;
     el('ws-warning-text').textContent = note || '';
     el('ws-apple-link').hidden = snapshot.appleStatus !== 'off';
     el('ws-clear').hidden = snapshot.wordCount === 0;
-    el('ws-note').textContent = el('ws-auto-clear').value === '0'
-      ? 'Stays on this Mac · cleared when you press Clear or close'
-      : 'Stays on this Mac · cleared by Clear, selected timer or close';
+    // A meeting is never auto-cleared: its corrections are saved with the meeting's coaching when it ends.
+    el('ws-note').textContent = snapshot.meeting
+      ? 'Hidden from screen sharing · saved privately with this meeting'
+      : el('ws-auto-clear').value === '0'
+        ? 'Stays on this Mac · cleared when you press Clear or close'
+        : 'Stays on this Mac · cleared by Clear, selected timer or close';
     const pace = el('ws-pace');
     pace.hidden = snapshot.paceWpm == null;
     pace.textContent = snapshot.paceWpm == null ? '' : `Pace ${snapshot.paceWpm} WPM`;
     el('ws-bars').classList.toggle('speaking', now - lastGrowth < SPEAKING_MS && snapshot.wordCount > 0);
     renderTranscript(snapshot, transcript);
+    renderView(snapshot);
     const copy = el('ws-copy');
     // The copied text is the corrected text; the label stays short.
     copy.textContent = 'Copy';
@@ -272,8 +379,9 @@
     copy.disabled = snapshot.wordCount === 0;
     if (!copyTimer) {
       // Never claim "0 mistakes" when nothing was checked: no count unless checks ran and found something.
-      const count = snapshot.fixes.length;
-      el('ws-summary').textContent = snapshot.checksAvailable && count ? `${count} ${count === 1 ? 'improvement' : 'improvements'}` : '';
+      const count = snapshot.meeting ? (snapshot.corrections || []).length : snapshot.fixes.length;
+      const noun = snapshot.meeting ? ['correction', 'corrections'] : ['improvement', 'improvements'];
+      el('ws-summary').textContent = snapshot.checksAvailable && count ? `${count} ${count === 1 ? noun[0] : noun[1]}` : '';
     }
     syncAutoClear(snapshot);
   };
@@ -304,7 +412,7 @@
 
   function syncAutoClear(snapshot) {
     const duration = Number(el('ws-auto-clear').value) * 60_000;
-    if (!duration || !snapshot.wordCount) { cancelAutoClear(); return; }
+    if (!duration || !snapshot.wordCount || snapshot.meeting) { cancelAutoClear(); return; }
     const deadline = lastGrowth + duration;
     if (deadline === autoClearDeadline) return;
     cancelAutoClear();
@@ -368,6 +476,23 @@
     if (openFixId != null) placePopover();
   });
   el('ws-key').addEventListener('scroll', syncKeyFade);
+  el('ws-tab-corrections').addEventListener('click', () => setView('corrections'));
+  el('ws-tab-transcript').addEventListener('click', () => setView('transcript'));
+  el('ws-tabs').addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    setView(view === 'corrections' ? 'transcript' : 'corrections');
+    el(view === 'corrections' ? 'ws-tab-corrections' : 'ws-tab-transcript').focus();
+  });
+  // "Not a mistake" on a row drops it here, from the saved list and from the pad, and shows that pattern less.
+  el('ws-fixes').addEventListener('click', event => {
+    const link = event.target.closest('.dismiss');
+    if (!link) return;
+    event.preventDefault();
+    const id = Number(link.dataset.correctionId);
+    el('ws-fixes').focus();
+    if (Number.isFinite(id)) void dismissFix(id);
+  });
   el('ws-pop-dismiss').addEventListener('click', event => {
     event.preventDefault();
     const fixId = openFixId;

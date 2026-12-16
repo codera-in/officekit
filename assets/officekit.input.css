@@ -1381,6 +1381,33 @@
 .ok-whatsnew__version li { margin: 4px 0; font-size: 14px; line-height: 1.45; }
 .ok-whatsnew__version li::marker { color: var(--ok-muted); }
 
+/* Update dialog release notes (approved mock update-dialog-release-notes, 2026-12-16): the What's new list for every
+   version since the installed one, in a 300px box that scrolls. Prose with no groups shows as wrapped text. */
+.ok-update-notes__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; font-size: 12px; color: var(--ok-muted); }
+.ok-update-notes__head strong { color: var(--ok-text); font-size: 13px; }
+.ok-update-notes { max-height: 300px; overflow: auto; padding: 14px 14px 14px 16px; border: 1px solid var(--ok-line); border-radius: 12px; background: var(--ok-surface-raised); color: var(--ok-text); }
+.ok-update-notes:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 2px; }
+.ok-update-notes .ok-whatsnew__version h3 { font-size: 14px; }
+.ok-update-notes .ok-whatsnew__version li { font-size: 13.5px; }
+.ok-update-notes--text { white-space: pre-wrap; font-size: 13px; color: var(--ok-muted); }
+/* Install steps (approved mock update-install-progress, 2026-12-16): done ticks, a spinner on the step now running,
+   a red dot on the step that failed with its short reason at the right. */
+.ok-update-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.ok-update-steps li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; color: var(--ok-muted); }
+.ok-update-steps li::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ok-line); box-sizing: border-box; }
+.ok-update-steps li[data-state="done"] { color: var(--ok-text); }
+.ok-update-steps li[data-state="done"]::before { border: 0; background: var(--ok-success, #16a34a) no-repeat center / 10px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.ok-update-steps li[data-state="now"] { color: var(--ok-text); font-weight: 600; }
+.ok-update-steps li[data-state="now"]::before { border-color: var(--ok-accent); border-top-color: transparent; animation: ok-update-step-spin 0.9s linear infinite; }
+.ok-update-steps li[data-state="failed"] { color: var(--ok-text); font-weight: 600; }
+.ok-update-steps li[data-state="failed"]::before { border: 0; background: var(--ok-error, #dc2626); }
+.ok-update-steps__note { font-size: 12px; font-weight: 400; color: var(--ok-muted); }
+.ok-update-steps li.ok-update-steps__progress { grid-template-columns: minmax(0, 1fr); gap: 4px; margin: -2px 0 2px 24px; }
+.ok-update-steps li.ok-update-steps__progress::before { content: none; }
+.ok-update-steps + p { margin-top: 4px; }
+@keyframes ok-update-step-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ok-update-steps li[data-state="now"]::before { animation: none; border-top-color: var(--ok-accent); border-style: dotted; } }
+
 /* ===== One slim top bar (item 16) and the one Tools page (item 15), 2026-12-04 ===== */
 .ok-app > header.ok-topbar {
   position: relative;

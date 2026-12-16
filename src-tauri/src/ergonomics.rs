@@ -1033,7 +1033,63 @@ pub async fn ergonomics_companion_hit_areas<R: TauriRuntime>(
         .map_err(|_| "Reminder scheduler unavailable")? = Some(rects);
     Ok(())
 }
+/// The saved-meeting card (approved mock meeting-saved-popup, 2026-12-16) uses the reminder's size and corner,
+/// on the screen the card's window is on. A spot the reminder was dragged to is not reused.
+pub(crate) fn place_in_reminder_corner<R: TauriRuntime>(
+    app: &AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
+) -> Result<(), String> {
+    let corner = app
+        .try_state::<Runtime>()
+        .and_then(|state| {
+            state
+                .core
+                .lock()
+                .ok()
+                .map(|core| core.settings.corner.clone())
+        })
+        .unwrap_or_else(|| "bottom-right".into());
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or(window.primary_monitor().ok().flatten())
+        .ok_or("Cannot locate a display for the meeting card")?;
+    let area = monitor.work_area();
+    let (x, y) = corner_position(
+        &corner,
+        area.position.x,
+        area.position.y,
+        area.size.width,
+        area.size.height,
+        monitor.scale_factor(),
+    );
+    window
+        .set_position(tauri::PhysicalPosition::new(x, y))
+        .map_err(|_| "Cannot position the meeting card".to_string())
+}
+pub(crate) const CARD_WIDTH: f64 = COMPANION_WIDTH;
+pub(crate) const CARD_HEIGHT: f64 = COMPANION_HEIGHT;
+/// Shows a card window like a reminder: in front, without taking focus from the app in use.
+pub(crate) fn show_card<R: TauriRuntime>(
+    app: &AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
+) -> Result<(), String> {
+    show_without_activation(app, window)
+}
 fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String> {
+    if s.prompt.is_some()
+        && app
+            .get_webview_window(crate::meeting_result::LABEL)
+            .is_some()
+    {
+        // The saved-meeting card holds the reminder corner; a reminder waits until it is closed, then shows on
+        // the next tick (approved mock meeting-saved-popup, 2026-12-16).
+        if let Some(w) = app.get_webview_window("ergonomics") {
+            let _ = w.hide();
+        }
+        return Ok(());
+    }
     if s.prompt.is_none() {
         if let Some(w) = app.get_webview_window("ergonomics") {
             if let Ok(mut hidden) = LAST_COMPANION_HIDE.lock() {
