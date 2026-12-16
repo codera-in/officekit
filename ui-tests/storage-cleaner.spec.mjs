@@ -232,9 +232,12 @@ test('duplicates keep one copy of every set and similar photos are never pre-sel
   await shot(page, 'storage-duplicates');
 
   await expect(page.locator('#storage-select-similar')).not.toBeChecked();
+  await expect(page.locator('#storage-sec-yours')).toContainText(/1 of \d+ selected/);
   await page.locator('#storage-review-similar').click();
   const set = page.locator('#storage-similar-set');
   await expect(set.locator('.ok-storage-photo')).toHaveCount(3);
+  // Opening an unseen set ticks its copies while the rows render; the heading counts them in the same render.
+  await expect(page.locator('#storage-sec-yours')).toContainText(/2 of \d+ selected/);
   await expect(set.locator('.ok-storage-photo.is-best')).toContainText('BEST');
   await expect(set.locator('.ok-storage-photo.is-best')).toHaveAttribute('aria-pressed', 'false');
   await expect(set.locator('.ok-storage-photo.is-selected')).toHaveCount(2);
