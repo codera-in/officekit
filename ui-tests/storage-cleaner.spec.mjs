@@ -248,9 +248,13 @@ test('duplicates keep one copy of every set and similar photos are never pre-sel
 test('a mixed cleanup asks once, frees the caches, and Empty Trash asks first', async ({ page }) => {
   const state = await setup(page);
   await openStorage(page);
+  await expect(page.locator('#storage-sec-yours')).toContainText('Off by default · go to the Trash, so you can put them back');
   await page.locator('#storage-select-downloads').check();
+  // The heading follows the tick: no stale "not selected" once a row is chosen.
+  await expect(page.locator('#storage-sec-yours')).toContainText('selected · 11.4 GB · goes to the Trash, so you can put it back');
+  await expect(page.locator('#storage-sec-yours')).not.toContainText('Off by default');
   await expect(page.locator('#storage-primary')).toHaveText('Clean up 49.3 GB');
-  await expect(page.locator('#storage-status')).toHaveText('37.9 GB freed now · 11.4 GB to the Trash');
+  await expect(page.locator('#storage-status')).toHaveText('37.9 GB deleted at once · 11.4 GB goes to the Trash');
   await page.locator('#storage-primary').click();
   const confirm = page.getByRole('dialog', { name: 'Delete 37.9 GB of caches?' });
   await expect(confirm).toContainText('Xcode data, browser caches, app caches, package caches, logs and AI assistant caches are deleted now');
