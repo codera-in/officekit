@@ -5,6 +5,7 @@ separate OS measurement. Safe caches are cache folders emptied for good (engine_
 the person's own files are moved to the Trash with a restore record.
 """
 import concurrent.futures
+import contextlib
 import ctypes
 import datetime
 import hmac
@@ -216,11 +217,28 @@ def keep_oldest(members):
     return min(members, key=lambda item: (getattr(item[1], 'st_birthtime', None) or item[1].st_mtime, item[1].st_mtime, item[0]))
 
 
+@contextlib.contextmanager
+def open_photo(path):
+    """A Pillow image of one photo. Pillow cannot read HEIC or HEIF (iPhone photos), so those go through the macOS
+    codec first, as the similar-photo scan does; the decoded copy is removed afterwards."""
+    from PIL import Image
+    from officekit.engines.engine_similar_images import SimilarImageEngine
+    temporary = None
+    if os.path.splitext(path)[1].lower() in SimilarImageEngine.MACOS_HEIC_EXTENSIONS:
+        temporary, path = SimilarImageEngine._macos_heic_copy(path)
+    try:
+        with Image.open(path) as source:
+            yield source
+    finally:
+        if temporary is not None:
+            temporary.cleanup()
+
+
 def image_sharpness(path):
     """Edge variance of a small greyscale copy: higher is sharper. 0 when the image cannot be read."""
     try:
-        from PIL import Image, ImageFilter, ImageOps, ImageStat
-        with Image.open(path) as source:
+        from PIL import ImageFilter, ImageOps, ImageStat
+        with open_photo(path) as source:
             if source.width * source.height > 80_000_000:
                 return 0.0
             source.draft('L', (512, 512))
@@ -845,7 +863,7 @@ class StorageCleaner:
         from io import BytesIO
         from PIL import Image, ImageOps
         try:
-            with Image.open(path) as source:
+            with open_photo(path) as source:
                 if source.width * source.height > 80_000_000:
                     raise ValueError('Photo is too large to preview')
                 source.draft('RGB', (360, 360))

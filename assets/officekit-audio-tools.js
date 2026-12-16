@@ -52,7 +52,13 @@
     poll: null,
     copiedTimer: null,
     reading: false,
+    // The coach note of the meeting being shown, and one just saved by a meeting that stopped.
+    coaching: null,
+    coachingLoading: null,
+    pendingCoach: null,
   };
+  // A stop's coach note belongs to the result shown for that stop: older than this, it is someone else's.
+  const PENDING_COACH_MS = 10 * 60 * 1000;
 
   const doc = () => global.document;
   const byId = id => doc().getElementById(id);
@@ -184,7 +190,47 @@
     const meta = [when, durationText(session?.durationSeconds || session?.speechSeconds || 0),
       Number.isFinite(session?.paceWpm) ? `${session.paceWpm} wpm` : '',
       rate === null ? '' : `${rate.toFixed(1)} fillers per 100 words`].filter(Boolean).join(' · ');
+    if (session?.meeting) return { kind: 'MEETING', title: 'Meeting', meta };
     return { kind: context === 'practice' ? 'PRACTICE' : context === 'dictation' ? 'DICTATION' : context.toUpperCase(), title: COACH_CONTEXTS[context], meta };
+  }
+
+  // A coached meeting's corrections (approved mock meeting-coaching, 2026-12-16): "you said → better" in the order
+  // said, then filler words as one row. Private to this Mac; never part of the notes or their Copy and Download.
+  function coachingRows(session) {
+    const corrections = Array.isArray(session?.corrections) ? session.corrections : [];
+    const rows = corrections
+      .filter(item => typeof item?.said === 'string' && typeof item?.better === 'string')
+      .map(item => ({ said: item.said, better: item.better, why: String(item.why || ''), times: Number(item.times) > 1 ? Number(item.times) : 0, filler: false }));
+    const fillers = Number(session?.fillerWords) || 0;
+    if (fillers > 0) rows.push({ said: 'um, uh, erm', better: 'pause instead', why: 'Filler words', times: fillers, filler: true });
+    return rows;
+  }
+
+  function coachingSummary(session) {
+    const rows = coachingRows(session);
+    const corrections = rows.filter(row => !row.filler);
+    const words = Number(session?.recognizedWords) || 0;
+    const fillers = Number(session?.fillerWords) || 0;
+    return {
+      pace: Number.isFinite(session?.paceWpm) ? session.paceWpm : null,
+      fillers,
+      fillerRate: words > 0 ? Math.round(fillers * 100 / words) : null,
+      corrections: corrections.length,
+      repeats: corrections.reduce((sum, row) => sum + Math.max(0, row.times - 1), 0),
+      tips: rows.length,
+    };
+  }
+
+  /** The Coaching tab as plain text, for its Copy and Download. */
+  function coachingText(session, title) {
+    const rows = coachingRows(session);
+    const summary = coachingSummary(session);
+    const lines = [`Coaching · ${title || 'Meeting'}`, ''];
+    if (summary.pace !== null) lines.push(`Pace: ${summary.pace} words/min`);
+    lines.push(`Filler words: ${summary.fillers}${summary.fillerRate === null ? '' : ` (${summary.fillerRate} per 100 words)`}`);
+    lines.push(`Corrections: ${summary.corrections}`, '');
+    for (const row of rows) lines.push(`${row.said}${row.times ? ` ×${row.times}` : ''} → ${row.better}${row.why ? ` (${row.why})` : ''}`);
+    return lines.join('\n').trimEnd();
   }
 
   // ---------- DOM ----------
@@ -355,10 +401,14 @@
     show(byId('audio-result'), !!result);
     if (!result) return;
     const translationReady = !byId('dictation-translation-result')?.classList.contains('hidden');
+    const coaching = coachingSession();
     const tabs = view === 'meeting'
-      ? [['notes', 'Notes'], ...(result.transcript === false ? [] : [['transcript', 'Transcript']])]
+      ? [['notes', 'Notes'], ...(result.transcript === false ? [] : [['transcript', 'Transcript']]), ...(coaching ? [['coaching', 'Coaching']] : [])]
       : [['transcript', 'Transcript'], ...(translationReady ? [['translation', 'English translation']] : [])];
-    if (!tabs.some(([id]) => id === state.resultTab)) state.resultTab = tabs[0][0];
+    renderCoaching(coaching);
+    // The card's "coaching tips" asks for the Coaching tab before the coach note has loaded: keep the ask until it has.
+    const coachingLoading = state.resultTab === 'coaching' && result.coachSessionId && state.coaching?.id !== result.coachSessionId;
+    if (!tabs.some(([id]) => id === state.resultTab) && !coachingLoading) state.resultTab = tabs[0][0];
     const strip = byId('audio-result-tabs');
     for (const button of strip.querySelectorAll('[data-audio-result-tab]')) {
       const tab = tabs.find(([id]) => id === button.dataset.audioResultTab);
@@ -372,13 +422,13 @@
     if (stale) stale.hidden = !(state.resultTab === 'notes' && notesPending);
     show(byId('audio-result-length'), result.seconds > 0);
     if (result.seconds > 0) byId('audio-result-length').textContent = durationText(result.seconds);
-    show(byId('dictation-word-count'), state.resultTab !== 'notes');
+    show(byId('dictation-word-count'), !['notes', 'coaching'].includes(state.resultTab));
     const saved = byId('audio-result-saved');
     if (saved) saved.textContent = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
     const again = byId('audio-result-new');
     if (again) again.textContent = view === 'meeting' ? 'Record another' : result.from === 'file' ? 'Transcribe another file' : 'Start a new recording';
     const edit = byId('audio-result-edit');
-    if (edit) edit.textContent = state.resultTab === 'notes' ? 'Edit notes' : 'Edit';
+    if (edit) { edit.textContent = state.resultTab === 'notes' ? 'Edit notes' : 'Edit'; edit.hidden = state.resultTab === 'coaching'; }
     const download = byId('audio-result-download');
     if (download) download.textContent = state.resultTab === 'notes' ? 'Download .md' : 'Download .txt';
     const copy = byId('audio-result-copy');
@@ -387,7 +437,60 @@
     if (download) download.disabled = !value.trim();
   }
 
+  /** The coached session of the meeting shown, once loaded. */
+  function coachingSession() {
+    const id = state.result?.view === 'meeting' ? state.result.coachSessionId : null;
+    if (!id) return null;
+    if (state.coaching?.id === id) return state.coaching.session;
+    void loadCoaching(id);
+    return null;
+  }
+
+  async function loadCoaching(id) {
+    const call = invoke();
+    if (!call || state.coachingLoading === id) return;
+    state.coachingLoading = id;
+    try {
+      const sessions = await call('speech_coach_notes');
+      const session = Array.isArray(sessions) ? sessions.find(item => item?.id === id) : null;
+      // A note that was cleared or aged out of the coach history leaves no Coaching tab.
+      state.coaching = { id, session: session || null };
+    } catch (_) {
+      state.coaching = { id, session: null };
+    } finally {
+      state.coachingLoading = null;
+    }
+    if (state.result?.coachSessionId === id) render();
+  }
+
+  function renderCoaching(session) {
+    const pane = byId('meeting-coaching');
+    if (!pane || !session) return;
+    const summary = coachingSummary(session);
+    const set = (id, text) => { const node = byId(id); if (node) node.textContent = text; };
+    set('meeting-coaching-pace', summary.pace === null ? '—' : String(summary.pace));
+    set('meeting-coaching-fillers', String(summary.fillers));
+    set('meeting-coaching-filler-rate', summary.fillerRate === null ? 'filler words' : `${summary.fillerRate} per 100 words`);
+    set('meeting-coaching-count', String(summary.corrections));
+    set('meeting-coaching-repeats', summary.repeats ? `${summary.repeats} said again` : 'this meeting');
+    const rows = coachingRows(session);
+    const body = byId('meeting-coaching-rows');
+    if (body) {
+      body.replaceChildren(...rows.map(row => {
+        const tr = make('tr');
+        tr.append(make('td', 'ok-coach-said', `${row.said}${row.times ? ` ×${row.times}` : ''}`), make('td', 'ok-coach-better', row.better), make('td', 'ok-coach-why', row.why));
+        return tr;
+      }));
+    }
+    show(byId('meeting-coaching-table'), rows.length > 0);
+    show(byId('meeting-coaching-empty'), rows.length === 0);
+  }
+
   function activeText() {
+    if (state.resultTab === 'coaching') {
+      const session = coachingSession();
+      return session ? coachingText(session, state.result?.title) : '';
+    }
     const id = { transcript: 'dictate-transcript', translation: 'dictation-translation-text', notes: 'notes-markdown-output' }[state.resultTab];
     if (state.resultTab === 'notes' && byId('notes-result')?.classList.contains('hidden')) return '';
     return byId(id)?.value || '';
@@ -541,7 +644,13 @@
   function showResult(result) {
     const view = viewFor(result?.view);
     state.view = view;
-    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from: result.from || 'record', transcript: result.transcript !== false };
+    const from = result.from || 'record';
+    let coachSessionId = typeof result.coachSessionId === 'string' ? result.coachSessionId : null;
+    if (!coachSessionId && view === 'meeting' && from === 'record' && state.pendingCoach && Date.now() - state.pendingCoach.at < PENDING_COACH_MS) {
+      coachSessionId = state.pendingCoach.id;
+    }
+    if (view === 'meeting' && from === 'record') state.pendingCoach = null;
+    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId };
     state.resultTab = view === 'meeting' ? 'notes' : 'transcript';
     global.officekitAudioToolView = view;
     render();
@@ -590,10 +699,25 @@
   function notesReady() {
     if (!state.result || state.result.view !== 'meeting') { render(); return; }
     if (typeof global.saveMeetingNotes === 'function') {
-      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, title: state.result.title || meetingTitle(), quiet: true });
+      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
       if (id) { state.result.snapshotId = id; state.result.title = state.result.title || meetingTitle(); }
     }
     render();
+  }
+
+  /** A coached meeting's note was saved as it stopped: it belongs to the result that stop shows. */
+  function coachSaved(sessionId) {
+    const id = typeof sessionId === 'string' && sessionId.length <= 64 ? sessionId : null;
+    if (!id) return;
+    const result = state.result;
+    if (result?.view === 'meeting' && result.from === 'record' && !result.coachSessionId) {
+      // The note came after the result was shown: link it now, and to the saved meeting.
+      result.coachSessionId = id;
+      if (result.snapshotId) notesReady();
+      else render();
+      return;
+    }
+    state.pendingCoach = { id, at: Date.now() };
   }
 
   function openSavedMeeting(item) {
@@ -602,7 +726,8 @@
     if (notes) notes.value = markdown;
     byId('notes-result')?.classList.remove('hidden');
     if (typeof global.syncMeetingNotesActions === 'function') global.syncMeetingNotesActions();
-    showResult({ view: 'meeting', snapshotId: item.id, from: 'saved', transcript: false });
+    const coachSessionId = typeof item?.inputs?.coachSessionId === 'string' ? item.inputs.coachSessionId : null;
+    showResult({ view: 'meeting', snapshotId: item.id, from: 'saved', transcript: false, coachSessionId });
     state.result.title = item.title;
     render();
   }
@@ -632,13 +757,15 @@
     if (state.resultTab === 'translation') { global.downloadDictationTranslation?.(); return; }
     const text = activeText();
     if (!text.trim()) return;
-    const name = `transcript-${new Date().toISOString().slice(0, 10)}.txt`;
+    const what = state.resultTab === 'coaching' ? 'coaching' : 'transcript';
+    const name = `${what}-${new Date().toISOString().slice(0, 10)}.txt`;
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const status = byId('dictation-transcript-status');
+    const label = what === 'coaching' ? 'Coaching' : 'Transcript';
     try {
       if (typeof global.officekitDownloadResultBlob === 'function') {
         const outcome = await global.officekitDownloadResultBlob(blob, name);
-        if (outcome?.state !== 'cancelled') global.officekitOutcome?.show(status, { state: 'success', text: outcome?.state === 'saved' ? 'Transcript saved.' : 'Transcript downloaded as a text file.' });
+        if (outcome?.state !== 'cancelled') global.officekitOutcome?.show(status, { state: 'success', text: outcome?.state === 'saved' ? `${label} saved.` : `${label} downloaded as a text file.` });
         return;
       }
       const url = URL.createObjectURL(blob);
@@ -646,7 +773,7 @@
       anchor.href = url; anchor.download = name;
       doc().body.append(anchor); anchor.click(); anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      global.officekitOutcome?.show(status, { state: 'success', text: 'Transcript downloaded as a text file.' });
+      global.officekitOutcome?.show(status, { state: 'success', text: `${label} downloaded as a text file.` });
     } catch (error) {
       global.officekitOutcome?.show(status, { state: 'error', text: error?.message || 'The transcript could not be downloaded.' });
     }
@@ -732,6 +859,20 @@
         badge.dataset.kind = row.kind;
         const text = make('div', 'ok-audio-t');
         text.append(make('b', '', row.title), make('span', '', row.meta));
+        // A coached meeting keeps its corrections: the same list as its Coaching tab, folded away.
+        const corrections = coachingRows(session).filter(entry => !entry.filler);
+        if (corrections.length) {
+          const details = make('details', 'ok-coach-details');
+          details.append(make('summary', '', `${corrections.length} ${corrections.length === 1 ? 'correction' : 'corrections'}`));
+          const lines = make('ul');
+          for (const entry of corrections) {
+            const line = make('li');
+            line.append(make('span', 'ok-coach-said', `${entry.said}${entry.times ? ` ×${entry.times}` : ''}`), doc().createTextNode(' → '), make('span', 'ok-coach-better', entry.better));
+            lines.append(line);
+          }
+          details.append(lines);
+          text.append(details);
+        }
         item.append(badge, text);
         return item;
       }));
@@ -744,6 +885,13 @@
   }
 
   function bind() {
+    byId('meeting-coaching-all')?.addEventListener('click', event => {
+      event.preventDefault();
+      // Speech Coach's sessions keep the same list per meeting; the page's own switch keeps the sidebar in step.
+      if (typeof global.setAudioToolView === 'function') global.setAudioToolView('coach');
+      else setView('coach');
+      setPanel('sessions');
+    });
     byId('audio-ready-link')?.addEventListener('click', event => {
       event.preventDefault();
       openSettings(event.currentTarget.dataset.selector);
@@ -791,10 +939,15 @@
 
   global.OfficeKitAudio = Object.freeze({
     VIEWS, setView, setPanel, showResult, clearResult, recordingChanged, recordingFinished, progress, fileTranscribed,
+    // The saved-meeting card's Open notes / Open transcript pick the tab; its title is the calendar event's.
+    setResultTab: tab => { state.resultTab = String(tab || ''); render(); },
+    calendarTitle: () => state.calendar?.title || '',
+    coachSaved,
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.
     setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, fillerChange, paceNote, sessionRow, viewFor, panelFor,
+    coachingRows, coachingSummary, coachingText,
   });
   if (!global.document) return;
   if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', bind);

@@ -262,9 +262,9 @@ test('UX-8: while the early view is up, the activity strip shows the headline fi
 
 /* A page with the API and the native bridge stubbed and no DOM: rendering is a no-op and status lines are recorded.
    `apply` answers storage_cleanup_apply with each item's message; `scanAnswers` answers status polls in order. */
-function cleanupPage(candidates,{messages={},apply=null,scanAnswers=[]}={}) {
-  const statuses=[],planned=[],scanRequests=[],stub=()=>({textContent:'',replaceChildren(){},showModal(){}});
-  const page=vm.createContext({Intl,Date,Set,Map,console,officekitApiUrl:path=>path,setTimeout:resolve=>resolve(),
+function cleanupPage(candidates,{messages={},apply=null,scanAnswers=[],progress=null}={}) {
+  const statuses=[],planned=[],scanRequests=[],progressRequests=[],stub=()=>({textContent:'',replaceChildren(){},showModal(){}});
+  const page=vm.createContext({Intl,Date,Set,Map,console,officekitApiUrl:path=>path,setTimeout:callback=>setImmediate(callback),clearTimeout:()=>{},
     document:{getElementById:id=>id.startsWith('storage-confirm')?stub():null,createElement:()=>({})}});
   vm.runInContext(source,page);
   page.window={__TAURI__:{core:{invoke(){}}}};
@@ -276,11 +276,16 @@ function cleanupPage(candidates,{messages={},apply=null,scanAnswers=[]}={}) {
       const plan={id:`plan-${planned.length}`,expiresAt:Date.now()/1000+300,items:candidates.filter(item=>ids.includes(item.id)),estimatedBytes:0,impact:'Delete.'};
       plan.estimatedBytes=officekitTestSum(plan.items);plans.set(plan.id,plan);return {ok:true,json:async()=>plan};
     }
+    if(path.endsWith('/execution')){
+      // Progress polls while a batch runs: answered by `progress`, else "not started yet" (404).
+      progressRequests.push(path);const answer=progress?.(path);
+      return answer?{ok:true,json:async()=>answer}:{ok:false,status:404,json:async()=>({detail:'Not found'})};
+    }
     scanRequests.push(path);const answer=scanAnswers.shift();if(!answer)throw Error('The check could not finish.');
     return {ok:true,json:async()=>await answer()};
   };
   page.officekitStorageSetStatus=(text,error=false)=>statuses.push([text,!!error]);
-  return {page,statuses,planned,scanRequests,state:vm.runInContext('officekitStorage',page)};
+  return {page,statuses,planned,scanRequests,progressRequests,state:vm.runInContext('officekitStorage',page)};
 }
 const officekitTestSum=items=>items.reduce((sum,entry)=>sum+entry.sizeBytes,0);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -291,6 +296,26 @@ function earlyView(state,candidates,selected,previous=null) {
 }
 const readyReport=candidates=>({...clone(report),candidates});
 
+test('a long cleanup counts item by item instead of sitting at "0 of N" until the batch ends',async()=>{
+  // Reported 2026-12-16: "Cleaning up… 0 of 297" for minutes while a 200-item batch of large caches ran.
+  const b1=unit('b1','browser'),b2=unit('b2','browser'),x1=unit('x1','xcode');
+  let polls=0;
+  const answers=[2,999];
+  const {page,state,statuses,progressRequests}=cleanupPage([b1,b2,x1],{
+    apply:async outcome=>{while(polls<answers.length)await tick();return outcome();},
+    progress:path=>{const done=answers[polls];polls+=1;return done===undefined?null:{id:path.split('/')[3],state:'running',done,total:3,movedBytes:0,stopRequested:false};},
+  });
+  Object.assign(state,{scan:'scan-1',status:{id:'scan-1',state:'ready'},early:null,report:readyReport([b1,b2,x1]),selected:new Set(['b1','b2','x1']),view:'results'});
+  await page.officekitStorageMove();
+  const lines=statuses.map(([text])=>text);
+  assert.ok(lines.includes('Deleting caches… 0 of 3'),'the batch starts at 0');
+  assert.ok(lines.includes('Deleting caches… 2 of 3'),lines.join(' | '));
+  assert.ok(lines.includes('Deleting caches… 3 of 3'),'a count past the batch is held to its size');
+  assert.ok(!lines.some(line=>/999/.test(line)));
+  assert.equal(progressRequests[0],'/api/storage-cleanup-plans/plan-1/execution');
+  const seen=progressRequests.length;await tick();await tick();
+  assert.equal(progressRequests.length,seen,'polling stops once the batch has answered');
+});
 test('CR 4924437441: the Delete dialog runs exactly what it named, even when the finished check changes the selection',async()=>{
   const b1=unit('b1','browser'),x1=unit('x1','xcode');
   const {page,state,planned,statuses}=cleanupPage([b1,x1]);

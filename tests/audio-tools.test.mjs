@@ -117,6 +117,49 @@ test('time, trend and session helpers stay honest about missing data', () => {
   assert.equal(audio.sessionRow({ context: 'unknown' }).title, 'Conversation');
 });
 
+// A coached meeting's Coaching tab (approved mock meeting-coaching, 2026-12-16).
+const coachedMeeting = {
+  id: 'c1', meeting: true, context: 'work', startedAt: '2026-12-16T10:00:00Z', durationSeconds: 2040, paceWpm: 142, recognizedWords: 150, fillerWords: 9,
+  corrections: [
+    { said: 'closer to my native', better: 'closer to my hometown', why: 'Word choice', times: 2 },
+    { said: 'The numbers was', better: 'The numbers were', why: 'Agreement', times: 1 },
+  ],
+};
+
+test('the Coaching tab lists corrections in the order said, then fillers as one row, and counts tips honestly', () => {
+  const audio = loadAudio();
+  deepEqual(audio.coachingRows(coachedMeeting), [
+    { said: 'closer to my native', better: 'closer to my hometown', why: 'Word choice', times: 2, filler: false },
+    { said: 'The numbers was', better: 'The numbers were', why: 'Agreement', times: 0, filler: false },
+    { said: 'um, uh, erm', better: 'pause instead', why: 'Filler words', times: 9, filler: true },
+  ]);
+  deepEqual({ ...audio.coachingSummary(coachedMeeting) }, { pace: 142, fillers: 9, fillerRate: 6, corrections: 2, repeats: 1, tips: 3 });
+  // A session with nothing to say has no tips, and bad entries are skipped, not shown.
+  deepEqual({ ...audio.coachingSummary({ recognizedWords: 0 }) }, { pace: null, fillers: 0, fillerRate: null, corrections: 0, repeats: 0, tips: 0 });
+  assert.equal(audio.coachingRows({ corrections: [{ said: 1 }, null], fillerWords: 0 }).length, 0);
+  const text = audio.coachingText(coachedMeeting, 'Team sync');
+  assert.equal(text.split('\n')[0], 'Coaching · Team sync');
+  assert.match(text, /Pace: 142 words\/min\nFiller words: 9 \(6 per 100 words\)\nCorrections: 2/);
+  assert.match(text, /closer to my native ×2 → closer to my hometown \(Word choice\)/);
+  const row = audio.sessionRow(coachedMeeting);
+  assert.equal(row.kind, 'MEETING');
+  assert.equal(row.title, 'Meeting');
+});
+
+test('the Coaching tab is a fourth result tab, kept out of the notes, with the button count unchanged', () => {
+  assert.match(screen, /<button type="button" role="tab" data-audio-result-tab="coaching" hidden>Coaching<\/button>/);
+  assert.match(screen, /<div data-audio-result-pane="coaching" hidden>[\s\S]*?<table id="meeting-coaching-table"[\s\S]*?<th scope="col">You said<\/th><th scope="col">Better<\/th><th scope="col">Why<\/th>/);
+  assert.match(screen, /Not part of the notes, Copy notes or the notes' download/);
+  assert.match(screen, /Kept on this Mac: the numbers and a coached meeting's corrections, never the audio/);
+  assert.doesNotMatch(screen, /Only the numbers are kept/, 'the history no longer claims only numbers are kept');
+  // A stop's coach note links to that stop's result, and the saved meeting keeps its id.
+  assert.match(moduleSource, /coachSessionId: state\.result\.coachSessionId/);
+  assert.match(moduleSource, /item\?\.inputs\?\.coachSessionId/);
+  assert.match(html, /inputs: typeof options\.coachSessionId === 'string'/);
+  // Notes Copy and Download never include coaching: the Coaching tab has its own text.
+  assert.match(moduleSource, /if \(state\.resultTab === 'coaching'\) \{\s*const session = coachingSession\(\);/);
+});
+
 test('views and panels fall back to the first tab of a known tool', () => {
   const audio = loadAudio();
   assert.equal(audio.viewFor('meeting_notes'), 'meeting');

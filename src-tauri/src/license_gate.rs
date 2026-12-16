@@ -936,6 +936,13 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("app_version", Exempt),
     ("quick_controls_open_whats_new", Paid),
     ("update_install_and_restart", Paid),
+    ("update_install_outcome", Exempt),
+    // The saved-meeting card only reports a recording that was already allowed to run; closing or reading it
+    // must keep working if the licence changes in between (approved mock meeting-saved-popup, 2026-12-16).
+    ("meeting_result_show", Exempt),
+    ("meeting_result_close", Exempt),
+    ("meeting_result_get", Exempt),
+    ("meeting_result_action", Exempt),
     ("speech_coach_status", Paid),
     ("speech_coach_configure", Paid),
     ("speech_coach_set_enabled", Paid),

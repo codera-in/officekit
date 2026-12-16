@@ -49,6 +49,29 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 .key.more-above { -webkit-mask-image:linear-gradient(to bottom, transparent, #000 16px); mask-image:linear-gradient(to bottom, transparent, #000 16px); }
 .key.more-below { -webkit-mask-image:linear-gradient(to top, transparent, #000 16px); mask-image:linear-gradient(to top, transparent, #000 16px); }
 .key.more-above.more-below { -webkit-mask-image:linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent); mask-image:linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+/* A coached meeting (approved mock meeting-coaching, 2026-12-16): Corrections | Transcript tabs, and the
+   corrections as a list, newest first, one row per mistake with how often it came up. */
+.tabs { display:flex; gap:4px; margin:8px 12px 0; padding:3px; background:var(--ok-surface-raised); border-radius:10px; }
+.tabs [role="tab"] { flex:1; height:28px; border:0; border-radius:8px; background:transparent; color:var(--ok-muted); font:600 12.5px -apple-system,system-ui,sans-serif; cursor:pointer; }
+.tabs [role="tab"][aria-selected="true"] { background:var(--ok-surface); color:var(--ok-text); box-shadow:0 1px 2px rgba(0,0,0,.3); }
+.tabs [role="tab"]:focus-visible { outline:2px solid var(--ok-focus); outline-offset:1px; }
+.tabs .badge { font-size:10.5px; padding:0 6px; border-radius:99px; background:var(--ok-error-wash); color:var(--ok-error); margin-left:5px; }
+.ws > .fixes { flex:1 1 0; min-height:0; list-style:none; margin:8px 12px 0; padding:0; display:grid; align-content:start; gap:6px; overflow-y:auto; }
+.fixes:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; border-radius:12px; }
+.fixes .empty { padding:10px 4px; }
+.cr { background:var(--ok-surface-raised); border:1px solid var(--ok-line); border-left:3px solid var(--k); border-radius:12px; padding:8px 10px 8px 12px; overflow-wrap:anywhere; }
+.cr.new { box-shadow:0 0 0 1px var(--k), 0 0 18px -6px var(--k); }
+.cr .said { color:var(--ok-error); text-decoration:line-through; text-decoration-thickness:1.5px; }
+.cr.filler .said { color:var(--ok-text); text-decoration:none; font-weight:600; }
+.cr .arrow { color:var(--ok-muted); margin:0 4px; }
+.cr .better { color:var(--ok-success); font-weight:650; }
+.cr .times { font-size:10.5px; font-weight:700; color:var(--ok-muted); background:var(--ok-line); border-radius:99px; padding:0 6px; margin-left:4px; }
+.cr .meta { display:flex; flex-wrap:wrap; gap:4px 8px; font-size:11px; color:var(--ok-muted); margin-top:2px; }
+.cr .when { margin-left:auto; }
+.cr .dismiss { font:inherit; color:var(--ok-accent); text-decoration:none; opacity:0; }
+.cr:hover .dismiss, .cr .dismiss:focus-visible { opacity:1; }
+.cr .dismiss:focus-visible { outline:2px solid var(--ok-focus); outline-offset:1px; border-radius:4px; }
+@media (prefers-reduced-motion: no-preference) { .cr.new { transition:box-shadow .6s ease; } }
 .note { padding:8px 14px 0; margin:0; font-size:11px; color:var(--ok-muted); }
 .bar { position:relative; display:flex; align-items:center; gap:8px; padding:12px 14px 14px; border-top:1px solid var(--ok-line); margin-top:10px; }
 .bar .sp { flex:1; font-size:11px; color:var(--ok-muted); }
@@ -97,3 +120,7 @@ html[data-native-glass]:not([data-native-glass="none"]) .priv { box-shadow:inset
 html[data-native-glass]:not([data-native-glass="none"]) .btn { border:0; border-radius:999px; background:var(--ws-btn); box-shadow:inset 0 1px 0 var(--ws-btn-edge), inset 0 0 0 1px var(--ok-line); }
 html[data-native-glass]:not([data-native-glass="none"]) .btn.primary { background:var(--ws-primary); color:var(--ws-on-primary); box-shadow:inset 0 1px 0 rgba(255,255,255,.45), 0 4px 12px rgba(22,116,154,.3); }
 html[data-native-glass]:not([data-native-glass="none"]) .row-act { border-radius:999px; }
+html[data-native-glass]:not([data-native-glass="none"]) .cr,
+html[data-native-glass]:not([data-native-glass="none"]) .tabs { background:var(--ws-sheet); border-color:transparent; box-shadow:inset 0 0 0 1px var(--ws-sheet-edge); }
+html[data-native-glass]:not([data-native-glass="none"]) .cr { border-left:3px solid var(--k); }
+html[data-native-glass]:not([data-native-glass="none"]) .tabs [role="tab"][aria-selected="true"] { background:var(--ws-btn); }

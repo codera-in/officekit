@@ -12,6 +12,14 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
     if command.starts_with("coach_workspace_") {
         return window == "coach-workspace";
     }
+    // The saved-meeting card (approved mock meeting-saved-popup, 2026-12-16) reaches only its own two commands;
+    // the main window alone shows, moves and closes it.
+    if window == crate::meeting_result::LABEL {
+        return matches!(command, "meeting_result_get" | "meeting_result_action");
+    }
+    if command.starts_with("meeting_result_") {
+        return window == "main";
+    }
     // Native glass behind a web card: only the two floating windows that draw one (approved 2026-12-11).
     if command == "glass_place" {
         return crate::native_glass::GLASS_WINDOWS.contains(&window);
@@ -62,6 +70,35 @@ pub fn command_allowed(window: &str, command: &str, profile: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::command_allowed;
+
+    #[test]
+    fn the_meeting_card_reaches_only_its_own_commands_and_only_main_drives_it() {
+        for command in ["meeting_result_get", "meeting_result_action"] {
+            assert!(command_allowed("meeting-result", command, "production"));
+        }
+        for command in [
+            "meeting_result_show",
+            "meeting_result_close",
+            "result_copy_text",
+            "dictation_meeting_record_start",
+            "ergonomics_get_state",
+            "license_status",
+        ] {
+            assert!(
+                !command_allowed("meeting-result", command, "production"),
+                "{command}"
+            );
+        }
+        for command in ["meeting_result_show", "meeting_result_close"] {
+            assert!(command_allowed("main", command, "production"));
+            for window in ["quick-controls", "ergonomics", "coach-workspace"] {
+                assert!(
+                    !command_allowed(window, command, "production"),
+                    "{window} {command}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn menu_stats_commands_belong_to_the_main_window_only() {

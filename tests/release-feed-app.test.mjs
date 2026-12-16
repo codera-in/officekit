@@ -138,3 +138,50 @@ test('the native commands are registered and gated, and the feed host is the app
   assert.match(gate, /\("quick_controls_open_whats_new", Paid\)/);
   assert.match(build, /officekit-release-feed\.js/);
 });
+
+// Update dialog release notes (approved mock update-dialog-release-notes, 2026-12-16).
+test('the update dialog lists every version since the installed one, up to the one on offer', () => {
+  const sample = {
+    schema: 1,
+    versions: ['1.0.188', '1.0.187', '1.0.185', '1.0.182', '1.0.181'].map(version => ({ version, date: '2026-12-16', new: ['a'], improved: [], fixed: [] })),
+  };
+  const versions = (installed, latest) => toPlain(feed.between(sample, installed, latest)).map(entry => entry.version);
+  assert.deepEqual(versions('1.0.182', '1.0.187'), ['1.0.187', '1.0.185'], 'the installed one and anything past the offer are left out');
+  assert.deepEqual(versions('1.0.187', '1.0.187'), []);
+  assert.deepEqual(versions('', '1.0.187'), ['1.0.187'], 'with no installed version, only the offered one');
+  assert.deepEqual(versions('1.0.182', 'latest'), [], 'an offer that is not a version gives nothing');
+  assert.deepEqual(toPlain(feed.between(null, '1.0.182', '1.0.187')), []);
+});
+
+test('the manifest notes are read into New, Improved and Fixed, never shown as Markdown', () => {
+  const body = '### New\n- Clean up lists **Android** emulators.\n- Clean up lists System Data.\n\n### Fixed\r\n* Copy text keeps `line` order.\n\n### Other\n- Not a group';
+  assert.deepEqual(toPlain(feed.parseReleaseBody(body)), {
+    new: ['Clean up lists Android emulators.', 'Clean up lists System Data.'],
+    improved: [],
+    fixed: ['Copy text keeps line order.'],
+  });
+  assert.equal(feed.parseReleaseBody('Notarized build.'), null, 'prose with no groups is left as it is');
+  assert.equal(feed.parseReleaseBody('- a line with no heading'), null);
+  assert.equal(feed.parseReleaseBody(''), null);
+  assert.equal(feed.parseReleaseBody(null), null);
+  assert.equal(feed.parseReleaseBody(`### New\n- ${'x'.repeat(16 * 1024)}`), null, 'oversized notes are refused');
+  const long = feed.parseReleaseBody(`### New\n- ${'y'.repeat(300)}\n${Array.from({ length: 30 }, (_, index) => `- line ${index}`).join('\n')}`);
+  assert.equal(long.new[0].length, feed.MAX_LINE_LENGTH);
+  assert.equal(long.new.length, feed.MAX_LINES);
+  assert.deepEqual(toPlain(feed.parseReleaseBody('### New\n- a\u0007b')).new, ['a b'], 'control characters are removed');
+});
+
+test('an entry with no date shows the version alone', () => {
+  const container = fakeDocument().createElement('div');
+  feed.renderEntries(container, [{ version: '1.0.187', date: '', new: ['One'], improved: [], fixed: [] }], fakeDocument());
+  const heading = container.children[0].children[0];
+  assert.equal(heading.textContent, '1.0.187');
+  assert.deepEqual(heading.children, []);
+});
+
+test('the update dialog notes box is styled and scrolls', () => {
+  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
+  assert.match(css, /\.ok-update-notes \{[^}]*max-height: 300px; overflow: auto/);
+  assert.match(css, /\.ok-update-notes--text \{[^}]*white-space: pre-wrap/);
+  assert.match(index, /id="update-dialog-body" aria-live="polite" class="[^"]*max-w-lg/);
+});
