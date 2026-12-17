@@ -5,13 +5,15 @@ import path from 'node:path';
 import test from 'node:test';
 import { createServer, resolveFile } from '../scripts/ui-test-static-server.mjs';
 
+// The fixture owns a unique parent holding both the served folder and the file outside it.
 function site() {
-  const root = mkdtempSync(path.join(tmpdir(), 'ui-static-'));
-  mkdirSync(path.join(root, 'assets'));
+  const parent = mkdtempSync(path.join(tmpdir(), 'ui-static-'));
+  const root = path.join(parent, 'site');
+  mkdirSync(path.join(root, 'assets'), { recursive: true });
   writeFileSync(path.join(root, 'index.html'), '<!doctype html><title>t</title>');
   for (let index = 0; index < 120; index += 1) writeFileSync(path.join(root, 'assets', `s${index}.js`), `window.s${index}=1;`);
   writeFileSync(path.join(root, 'assets', 'a.css'), 'body{}');
-  writeFileSync(path.join(path.dirname(root), 'outside-secret.txt'), 'no');
+  writeFileSync(path.join(parent, 'outside-secret.txt'), 'no', { flag: 'wx' });
   return root;
 }
 
@@ -30,6 +32,9 @@ test('the root and a folder serve index.html; a missing file, a traversal and a 
   assert.equal(resolveFile(root, '/nope.js'), null);
   assert.equal(resolveFile(root, '/../outside-secret.txt'), null);
   assert.equal(resolveFile(root, '/%2e%2e/outside-secret.txt'), null);
+  // URL parsing folds the two above into /outside-secret.txt; an encoded slash survives it and reaches the root check.
+  assert.equal(resolveFile(root, '/..%2foutside-secret.txt'), null);
+  assert.equal(resolveFile(root, '/assets/..%2f..%2foutside-secret.txt'), null);
   assert.equal(resolveFile(root, '/%E0%A4%A'), null);
 });
 
