@@ -1,6 +1,5 @@
 import { defineConfig } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { getPythonCandidates } from './scripts/run-python-tests.mjs';
 
 // Inherited by workers; never use the developer's desktop token or port.
 process.env.OFFICEKIT_UI_TEST_TOKEN ||= randomBytes(32).toString('hex');
@@ -9,10 +8,6 @@ const token = process.env.OFFICEKIT_UI_TEST_TOKEN;
 const nativeGrantToken = process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN;
 const apiPort = process.env.OFFICEKIT_UI_TEST_API_PORT || '19873';
 const uiPort = process.env.OFFICEKIT_UI_TEST_UI_PORT || '19874';
-const python = getPythonCandidates()[0];
-const quotedPython = process.platform === 'win32'
-  ? `"${python.replaceAll('"', '""')}"`
-  : `'${python.replaceAll("'", "'\\''")}'`;
 
 export default defineConfig({
   testDir: './ui-tests',
@@ -55,9 +50,10 @@ export default defineConfig({
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     },
     {
-      command: `${quotedPython} -m http.server ${uiPort} --bind 127.0.0.1 --directory dist-ui`,
+      // Node, not `python -m http.server`: Python's 5-connection queue reset parallel loads, so random tests
+      // failed, and a cold runner could take over 60 s to start it (see scripts/ui-test-static-server.mjs).
+      command: `node scripts/ui-test-static-server.mjs dist-ui ${uiPort}`,
       url: `http://127.0.0.1:${uiPort}`,
-      // A cold CI runner can take longer than 15 s to start its first Python process.
       timeout: 60_000,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
