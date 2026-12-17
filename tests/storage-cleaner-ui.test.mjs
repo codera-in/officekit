@@ -418,7 +418,7 @@ test('System Data rows are exact, bounded and unique; a missing list is rejected
   assert.equal(context.officekitStorageSystemSummary(labels.map(label=>({label}))),'Swap and sleep image, App data, System temp and logs, Managed by macOS and 1 more');
 });
 test('the unavailable-simulators line names the count the engine sent; the page accepts as many candidates as the engine sends',()=>{
-  assert.equal(context.officekitStorageGroupSub('ios-unavailable',[],[{name:'3 unavailable simulators'}]),'3 unavailable simulators whose runtime is gone · removed by Xcode');
+  assert.equal(context.officekitStorageGroupSub('ios-unavailable',[],[{name:'3 unavailable simulators'}]),'3 unavailable simulators whose runtime is gone · Xcode deletes them');
 });
 test('the DEVELOPER DEVICES and System Data tags use the theme text ink, never the category swatch, for their text',()=>{
   // UX review round 1: #508db9 as 10 px text was 2.7:1 on its chip. The swatch is only the tint.
@@ -436,6 +436,29 @@ test('new groups are never pre-selected, sit in their own sections, and stay out
   assert.deepEqual(plain(groups.map(group=>[group.id,group.section])),[['browser','safe'],['android-emulators','devices'],['ios-runtimes','devices'],['claude-history','yours'],['downloads','yours'],['leftovers','leftovers']]);
   assert.deepEqual({...context.officekitStorageTotals({candidates:items})},{safe:30,yours:50},'Claude history, devices and leftovers count in neither figure');
   assert.equal(groups.find(group=>group.id==='claude-history').sub,'Transcripts in 1 project · memory notes are kept');
+});
+test('section headings say what cleaning does and follow the ticks, never a stale "not selected"',()=>{
+  const items=[unit('b1','browser',{sizeBytes:30}),device('e1','android-emulators',{sizeBytes:500}),runtime('r1',{sizeBytes:700}),device('h1','claude-history',{sizeBytes:900}),
+    item('o1','downloads',{category:'downloads',sizeBytes:50}),device('m1','leftovers',{category:'applications',sizeBytes:400})];
+  const groups=context.officekitStorageGroups({candidates:items}),bytes=context.officekitStorageBytes;
+  state().report={candidates:items};
+  const hint=(section,deletes=true)=>context.officekitStorageSectionHint(section,groups,deletes);
+  state().selected=new Set();
+  assert.equal(hint('safe'),'Deleted now · rebuilt automatically when needed');
+  assert.equal(hint('safe',false),'Rebuilt automatically when needed');
+  assert.equal(hint('devices'),'Off by default · slow to get back if you need them again');
+  assert.equal(hint('yours'),'Off by default · go to the Trash, so you can put them back');
+  assert.equal(hint('leftovers'),'Off by default · go to the Trash');
+  for(const section of ['safe','devices','yours','leftovers'])assert.doesNotMatch(hint(section),/not selected|moved to/i,section);
+  state().selected=new Set(['h1']);
+  assert.equal(hint('yours'),`1 of 2 selected · ${bytes(900)} · goes to the Trash, so you can put it back`);
+  assert.equal(hint('devices'),'Off by default · slow to get back if you need them again','a tick elsewhere leaves this heading alone');
+  state().selected=new Set(['h1','o1','e1','m1','b1']);
+  assert.equal(hint('yours'),`All 2 selected · ${bytes(950)} · go to the Trash, so you can put them back`);
+  assert.equal(hint('devices'),`1 of 2 selected · ${bytes(500)} · slow to get back if you need it again`);
+  assert.equal(hint('leftovers'),`Selected · ${bytes(400)} · goes to the Trash`,'a one-row section says Selected, not All 1');
+  assert.equal(hint('safe'),`Selected · ${bytes(30)} · deleted now, rebuilt automatically when needed`);
+  state().selected=new Set();
 });
 test('ticking Claude history or an iOS runtime warns at once; other groups never do',()=>{
   assert.deepEqual(plain(context.officekitStorageWarnings([unit('b1','browser'),device('e1','android-emulators')])),[]);
@@ -468,7 +491,7 @@ test('review lines for the new groups say what each row holds',()=>{
   const now=Date.now()/1000,group=id=>({id}),row=items=>({items,newest:now-90*86400});
   assert.equal(context.officekitStorageUnitDetail(group('android-images'),row([device('i1','android-images',{reason:'Used by mitm_probe'})]),true,now),'Used by mitm_probe');
   assert.equal(context.officekitStorageUnitDetail(group('android-emulators'),row([device('e1','android-emulators')]),true,now),'Last used 2 months ago');
-  assert.match(context.officekitStorageUnitDetail(group('ios-runtimes'),row([runtime('r1')]),true,now),/^Removed by Xcode, deleted for good · last used/);
+  assert.match(context.officekitStorageUnitDetail(group('ios-runtimes'),row([runtime('r1')]),true,now),/^Xcode deletes it for good · last used/);
   assert.equal(context.officekitStorageUnitDetail(group('claude-history'),row([device('h1','claude-history',{eligible:false})]),false,now),'Can’t be moved from here');
   assert.equal(context.officekitStorageUnitDetail(group('leftovers'),row([device('m1','leftovers',{eligible:false})]),false,now),'Owned by the system · can’t be moved from here');
   assert.match(context.officekitStorageGroupHint('claude-history'),/Memory notes and sessions used in the last 24 hours stay/);
