@@ -9,8 +9,9 @@ const css = read('assets/officekit.input.css');
 test('the preview canvas token is defined for light and dark, so the dark theme no longer falls back to light', () => {
   const light = tokens.slice(tokens.indexOf(':root {'), tokens.indexOf(':root[data-theme="dark"]'));
   const dark = tokens.slice(tokens.indexOf(':root[data-theme="dark"]'));
-  assert.match(light, /--ok-canvas: #eef3f6;/);
-  assert.match(dark, /--ok-canvas: #0e1721;/);
+  // Redesign palette (2026-12-19): a neutral grey a step below the content, so a white screenshot still shows its edge.
+  assert.match(light, /--ok-canvas: oklch\(94% \.004 270\);/);
+  assert.match(dark, /--ok-canvas: oklch\(14% \.006 270\);/);
   assert.match(read('index.html'), /id="screenshot-canvas-stage"[^>]*bg-\[var\(--ok-canvas,#EEF3F6\)\]/);
 });
 

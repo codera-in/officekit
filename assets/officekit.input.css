@@ -7,8 +7,8 @@
 @source "./**/*.js";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Instrument Sans Variable", -apple-system, system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono Variable", ui-monospace, monospace;
   --color-brand-50: #eef2ff;
   --color-brand-100: #e0e7ff;
   --color-brand-500: #6366f1;
@@ -24,22 +24,22 @@
   name: "light";
   default: true;
   color-scheme: light;
-  --color-primary: #16749a;
+  --color-primary: oklch(51% .22 277);
   --color-primary-content: #ffffff;
-  --color-secondary: #e2f0f7;
-  --color-secondary-content: #20303c;
-  --color-accent: #16749a;
+  --color-secondary: oklch(51% .22 277 / .12);
+  --color-secondary-content: oklch(21% .01 270);
+  --color-accent: oklch(51% .22 277);
   --color-accent-content: #ffffff;
-  --color-neutral: #20303c;
-  --color-neutral-content: #eef4f8;
+  --color-neutral: oklch(21% .01 270);
+  --color-neutral-content: oklch(98.8% .002 270);
   --color-base-100: #ffffff;
-  --color-base-200: #eef3f6;
-  --color-base-300: #d8e2e8;
-  --color-base-content: #20303c;
-  --color-info: #16749a;
-  --color-success: #216742;
-  --color-warning: #81520d;
-  --color-error: #a02f39;
+  --color-base-200: oklch(98.8% .002 270);
+  --color-base-300: oklch(93.4% .004 270);
+  --color-base-content: oklch(21% .01 270);
+  --color-info: oklch(51% .22 277);
+  --color-success: oklch(55% .13 150);
+  --color-warning: oklch(62% .14 70);
+  --color-error: oklch(55% .19 27);
   --radius-box: 1rem;
   --radius-field: 0.75rem;
   --radius-selector: 0.5rem;
@@ -50,22 +50,22 @@
 @plugin "daisyui/theme" {
   name: "dark";
   color-scheme: dark;
-  --color-primary: #86c8eb;
-  --color-primary-content: #173246;
-  --color-secondary: #234154;
-  --color-secondary-content: #eef4f8;
-  --color-accent: #86c8eb;
-  --color-accent-content: #173246;
-  --color-neutral: #1c2a39;
-  --color-neutral-content: #eef4f8;
-  --color-base-100: #131f29;
-  --color-base-200: #1c2a39;
-  --color-base-300: #233344;
-  --color-base-content: #eef4f8;
-  --color-info: #86c8eb;
-  --color-success: #91d5ad;
-  --color-warning: #f1c777;
-  --color-error: #ffacb4;
+  --color-primary: oklch(64% .19 277);
+  --color-primary-content: #ffffff;
+  --color-secondary: oklch(64% .19 277 / .2);
+  --color-secondary-content: oklch(95% .004 270);
+  --color-accent: oklch(64% .19 277);
+  --color-accent-content: #ffffff;
+  --color-neutral: oklch(23% .006 270);
+  --color-neutral-content: oklch(95% .004 270);
+  --color-base-100: oklch(23% .006 270);
+  --color-base-200: oklch(19.5% .006 270);
+  --color-base-300: oklch(12% .006 270);
+  --color-base-content: oklch(95% .004 270);
+  --color-info: oklch(64% .19 277);
+  --color-success: oklch(72% .14 150);
+  --color-warning: oklch(78% .13 75);
+  --color-error: oklch(70% .16 27);
   --radius-box: 1rem;
   --radius-field: 0.75rem;
   --radius-selector: 0.5rem;
@@ -885,6 +885,30 @@
   src: url('./fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
 }
 
+@font-face {
+  font-family: 'Instrument Sans Variable';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/instrument-sans-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Variable';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('./fonts/bricolage-grotesque-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Spline Sans Mono Variable';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./fonts/spline-sans-mono-latin-wght-normal.woff2') format('woff2');
+}
+
 .ok-saved-result {
   margin-top: var(--ok-space-5);
   color: var(--ok-text);
@@ -1656,10 +1680,13 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
   --ok-surface-raised: var(--ok-surface-opaque);
   /* Inputs, drop zones and read-only outputs use this; on glass they must not let the wallpaper through. */
   --ok-surface-glass: var(--ok-surface-opaque);
-  --ok-muted: #4a5d6c;
-  --ok-accent: #0f5d7e;
-  --ok-focus: #0f5d7e;
-  --ok-warning: #6b4409;
+  /* Inks a step deeper than on solid surfaces: the clear glass over a bright wallpaper is the worst case. */
+  --ok-muted: oklch(42% .02 270);
+  --ok-accent: oklch(42% .2 277);
+  --ok-focus: oklch(42% .2 277);
+  --ok-success: oklch(38% .1 150);
+  --ok-warning: oklch(40% .09 65);
+  --ok-error: oklch(42% .17 27);
 }
 :root[data-window-glass="tinted"] { --ok-window: rgb(240 245 248 / 80%); --ok-pane: rgb(255 255 255 / 80%); }
 :root[data-theme="dark"]:is([data-window-glass="clear"], [data-window-glass="tinted"]) {
@@ -1667,10 +1694,12 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
   --ok-pane: rgb(22 33 44 / 62%);
   --ok-pane-rim: rgb(255 255 255 / 14%);
   --ok-pane-sheen: rgb(255 255 255 / 22%);
-  --ok-muted: #afbdc9;
-  --ok-accent: #86c8eb;
-  --ok-focus: #86c8eb;
-  --ok-warning: #f1c777;
+  --ok-muted: oklch(80% .01 270);
+  --ok-accent: oklch(78% .12 277);
+  --ok-focus: oklch(78% .12 277);
+  --ok-success: oklch(80% .13 150);
+  --ok-warning: oklch(84% .12 75);
+  --ok-error: oklch(78% .13 27);
 }
 :root[data-theme="dark"][data-window-glass="tinted"] { --ok-window: rgb(17 27 37 / 82%); --ok-pane: rgb(22 33 44 / 80%); }
 /* Dialogs, popovers and menus sit over the page, not the glass: everything inside them stays fully solid. */

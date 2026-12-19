@@ -27,6 +27,9 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
   const fontAwesome = path.join(nodeModules, '@fortawesome', 'fontawesome-free');
   const jakartaFont = path.join(nodeModules, '@fontsource-variable', 'plus-jakarta-sans');
   const jetbrainsFont = path.join(nodeModules, '@fontsource-variable', 'jetbrains-mono');
+  const instrumentFont = path.join(nodeModules, '@fontsource-variable', 'instrument-sans');
+  const bricolageFont = path.join(nodeModules, '@fontsource-variable', 'bricolage-grotesque');
+  const splineFont = path.join(nodeModules, '@fontsource-variable', 'spline-sans-mono');
   const tailwindCli = path.join(nodeModules, '@tailwindcss', 'cli', 'dist', 'index.mjs');
   const inputs = [
     [path.join(resolvedRoot, 'assets', 'officekit.input.css'), 'Tailwind input stylesheet'],
@@ -38,6 +41,9 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
     [path.join(fontAwesome, 'webfonts', 'fa-solid-900.woff2'), 'Font Awesome solid icon font'],
     [path.join(jakartaFont, 'files', 'plus-jakarta-sans-latin-wght-normal.woff2'), 'Plus Jakarta Sans font'],
     [path.join(jetbrainsFont, 'files', 'jetbrains-mono-latin-wght-normal.woff2'), 'JetBrains Mono font'],
+    [path.join(instrumentFont, 'files', 'instrument-sans-latin-wght-normal.woff2'), 'Instrument Sans font'],
+    [path.join(bricolageFont, 'files', 'bricolage-grotesque-latin-wght-normal.woff2'), 'Bricolage Grotesque font'],
+    [path.join(splineFont, 'files', 'spline-sans-mono-latin-wght-normal.woff2'), 'Spline Sans Mono font'],
   ];
 
   for (const [filePath, description] of inputs) await ensureExists(filePath, description);
@@ -108,6 +114,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(inputs[6][0], path.join(stage, 'fontawesome', 'webfonts', 'fa-solid-900.woff2')),
       copyFile(inputs[7][0], path.join(stage, 'fonts', 'plus-jakarta-sans-latin-wght-normal.woff2')),
       copyFile(inputs[8][0], path.join(stage, 'fonts', 'jetbrains-mono-latin-wght-normal.woff2')),
+      ...[9, 10, 11].map(i => copyFile(inputs[i][0], path.join(stage, 'fonts', path.basename(inputs[i][0])))),
       copyFile(path.join(fontAwesome, 'css', 'fontawesome.min.css'), path.join(stage, 'fontawesome', 'css', 'fontawesome.min.css')),
       copyFile(path.join(fontAwesome, 'css', 'solid.min.css'), path.join(stage, 'fontawesome', 'css', 'solid.min.css')),
       copyFile(path.join(fontAwesome, 'LICENSE.txt'), path.join(stage, 'licenses', 'fontawesome.txt')),
@@ -115,6 +122,9 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(nodeModules, 'daisyui', 'LICENSE'), path.join(stage, 'licenses', 'daisyui.txt')),
       copyFile(path.join(jakartaFont, 'LICENSE'), path.join(stage, 'licenses', 'plus-jakarta-sans.txt')),
       copyFile(path.join(jetbrainsFont, 'LICENSE'), path.join(stage, 'licenses', 'jetbrains-mono.txt')),
+      copyFile(path.join(instrumentFont, 'LICENSE'), path.join(stage, 'licenses', 'instrument-sans.txt')),
+      copyFile(path.join(bricolageFont, 'LICENSE'), path.join(stage, 'licenses', 'bricolage-grotesque.txt')),
+      copyFile(path.join(splineFont, 'LICENSE'), path.join(stage, 'licenses', 'spline-sans-mono.txt')),
     ]);
 
     let hadPrevious = false;

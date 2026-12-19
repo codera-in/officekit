@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { oklchRgb } from './helpers/oklch.mjs';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -109,7 +110,14 @@ const BACKDROP = { light: backdrop('officeKitGlassLightBackdrop'), dark: backdro
 
 const tokens = read('design/officekit-tokens.css');
 const tokenBlock = theme => tokens.slice(theme === 'dark' ? tokens.indexOf(':root[data-theme="dark"]') : 0);
-const token = (theme, name) => value(tokenBlock(theme), name);
+// A dark token not set in the dark block inherits the light one; aliases (`var(--ok-ink)`) resolve in the same theme.
+const token = (theme, name) => {
+  const own = tokenBlock(theme);
+  const raw = theme === 'dark' && !new RegExp(`${name}:`).test(own.slice(0, own.indexOf('\n}'))) ? value(tokenBlock('light'), name) : value(own, name);
+  const alias = /^var\((--[\w-]+)\)$/.exec(raw);
+  return alias ? token(theme, alias[1]) : raw;
+};
+const inkRgb = color => (color.startsWith('#') ? hex(color) : oklchRgb(color));
 
 test('every ink on the window glass keeps 4.5:1 at both levels on the worst wallpaper', () => {
   const light = rule(':root[data-window-glass="clear"], :root[data-window-glass="tinted"]');
@@ -131,7 +139,7 @@ test('every ink on the window glass keeps 4.5:1 at both levels on the worst wall
       const surfaces = { window, pane: over(pane.rgb, pane.alpha, window) };
       for (const [where, surface] of Object.entries(surfaces)) {
         for (const name of ['--ok-text', '--ok-muted', '--ok-accent', '--ok-success', '--ok-warning', '--ok-error']) {
-          const ratio = contrast(hex(ink(name)), surface);
+          const ratio = contrast(inkRgb(ink(name)), surface);
           assert.ok(ratio >= 4.5, `${theme} ${level} ${name} ${ink(name)} is ${ratio.toFixed(2)}:1 on the ${where} glass`);
         }
       }

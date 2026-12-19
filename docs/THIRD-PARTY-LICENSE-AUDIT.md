@@ -18,6 +18,17 @@
 - **MPL-2.0** is file-level copyleft and may be combined with GPLv3. Keep each MPL-covered file's notice and offer its source (the upstream crate or wheel).
 - **Not Python dependencies:** PyMuPDF (AGPL) is not used. `pytesseract` is an Apache-2.0 wrapper; the Tesseract binary is the user's system install, not bundled.
 
+## Bundled fonts
+
+Copied from `@fontsource-variable` dev dependencies into `dist-ui/assets/fonts/` by `scripts/build-ui-assets.mjs`, each with its licence text in `dist-ui/assets/licenses/`. The SIL Open Font License 1.1 allows bundling with any software; the fonts may not be sold on their own.
+
+| Font | Package version | Licence | Use |
+|---|---|---|---|
+| Instrument Sans | 5.3.1 | OFL-1.1 | Interface text (redesign, 2026-12-19) |
+| Bricolage Grotesque | 5.3.2 | OFL-1.1 | Display headings (redesign, 2026-12-19) |
+| Spline Sans Mono | 5.3.1 | OFL-1.1 | Numbers, keys and code (redesign, 2026-12-19) |
+| Plus Jakarta Sans, JetBrains Mono | as locked | OFL-1.1 | Earlier interface fonts, kept until every screen is redesigned |
+
 ## Models
 
 | Model | Licence | Note |
