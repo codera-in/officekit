@@ -7,7 +7,7 @@ import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs'
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_compress', 'Compress PDF'], ['pdf_protect', 'Protect PDF'], ['pdf_unlock', 'Unlock PDF'],
   ['pdf_rotate_pages', 'Rotate pages'], ['pdf_text_extract', 'Extract PDF text'], ['pdf_metadata_view', 'Inspect PDF'], ['pdf_to_images', 'PDF to images'],
   ['pdf_table_extractor', 'Extract PDF tables'], ['pdf_compare', 'Compare PDFs'], ['pdf_delete_pages', 'Delete pages'], ['pdf_reorder_pages', 'Reorder pages'],
-  ['pdf_reverse_pages', 'Reverse pages'], ['pdf_delete_blank_pages', 'Delete blank pages']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
+  ['pdf_reverse_pages', 'Reverse pages'], ['pdf_delete_blank_pages', 'Delete blank pages'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 const PDF = { status: 200, headers: { 'content-type': 'application/pdf' }, body: '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF' };
 const ZIP = { status: 200, headers: { 'content-type': 'application/zip', 'x-officekit-page-count': '3' }, body: Buffer.from('PK\u0003\u0004rest-of-zip') };
 const pdfFile = (name, text = '%PDF-1.4 sample') => ({ name, mimeType: 'application/pdf', buffer: Buffer.from(text) });
@@ -139,6 +139,30 @@ test('Protect: the confirm checks block the run; the password goes in the form o
   for (const id of ['#f-password', '#f-confirm']) await expect(page.locator(id)).toHaveValue('');
   const visible = await page.evaluate(() => [document.querySelector('#status').textContent, document.querySelector('#toastt').textContent, JSON.stringify(window.OfficeKitPdfRuns.list()), document.querySelector('#v-tool').innerHTML]);
   for (const text of visible) expect(text).not.toContain(secret);
+  expect(problems).toEqual([]);
+});
+
+test('Restrict permissions opens on Restrict only; its tabs and Protection switch mode with Protect\'s fields, so Both can run', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'pdf_restrict_permissions', routes: { '/api/pdf/protect': PDF } });
+  await open(page, 'pdf_restrict_permissions');
+  await choose(page, [pdfFile('terms.pdf')]);
+  await expect(page.locator('#v-tool [data-ttab="Restrict only"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#f-password')).toHaveCount(0);
+  await page.locator('#v-tool [data-ttab="Both"]').click();
+  await expect(page.locator('#f-mode')).toHaveValue('Both');
+  await page.locator('#f-passwordBoth').fill('open-secret-1');
+  await page.locator('#f-confirmBoth').fill('open-secret-1');
+  await page.locator('#f-ownerBoth').fill('owner-secret-2');
+  await page.locator('#f-ownerConfirmBoth').fill('owner-secret-2');
+  await page.locator('#f-mode').selectOption('Password to open');
+  await expect(page.locator('#v-tool [data-ttab="Password to open"]')).toHaveAttribute('aria-selected', 'true');
+  await page.locator('#v-tool [data-ttab="Both"]').click();
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('terms_protected.pdf', { timeout: 10_000 });
+  expect(posts[0].body).toContain('name="mode"\r\n\r\nboth');
+  expect(posts[0].body).toContain('name="password"\r\n\r\nopen-secret-1');
+  expect(posts[0].body).toContain('name="owner_password"\r\n\r\nowner-secret-2');
+  for (const id of ['#f-passwordBoth', '#f-ownerBoth']) await expect(page.locator(id)).toHaveValue('');
   expect(problems).toEqual([]);
 });
 

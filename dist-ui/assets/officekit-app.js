@@ -29651,6 +29651,18 @@ if(OfficeKitData.source==='real'){
   const pagesTool=s=>!!s&&s.custom==='pdf-pages';
   const batch=id=>coreTask(id)==='merge'||(sliceKey(id)&&SL.acceptsBatch(sliceKey(id)));
 
+  // Restrict permissions is 1.0.190's Protect opened on Restrict only (preset protectMode 'restrict'): its tabs and its
+  // Protection choice switch the mode with Protect's fields. The prototype's own fields had no password to open, so
+  // "Password to open" and "Both" could never run.
+  const RESTRICT=SPECS.pdf_restrict_permissions;
+  if(RESTRICT&&SPECS.pdf_protect){
+    RESTRICT.fields=SPECS.pdf_protect.fields.map(f=>f.id==='mode'?{...f,default:'Restrict only'}:f); RESTRICT.openOn='Restrict only';
+    const tabs=m=>$$('#v-tool [data-ttab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.ttab===m));
+    document.addEventListener('click',e=>{ const b=st.spec===RESTRICT&&e.target.closest&&e.target.closest('#v-tool [data-ttab]'); if(!b) return;
+      const ts=tstate(RESTRICT); ts.values.mode=b.dataset.ttab; setTimeout(()=>{ if(here(RESTRICT)){ redrawFields(RESTRICT); tabs(ts.tab); } },0); },true);
+    document.addEventListener('input',e=>{ if(st.spec!==RESTRICT||!(e.target&&e.target.id==='f-mode')) return; const ts=tstate(RESTRICT); ts.tab=e.target.value; setTimeout(()=>tabs(ts.tab),0); },true);
+  }
+
   // Runs for Activity (Phase E): tool, output name, state and times only. Never a password, a path or file contents.
   const RUNS=[];
   window.OfficeKitPdfRuns=Object.freeze({list:()=>RUNS.map(r=>({...r}))});
@@ -29658,6 +29670,8 @@ if(OfficeKitData.source==='real'){
   // Passwords leave the page's state once a copy exists, on Do another and whenever another page opens.
   function clearSecrets(except){
     SECRET_TOOLS.forEach(id=>{ const s=SPECS[id]; if(!s||s===except||!TS[id]) return; SECRET.forEach(k=>{ if(k in TS[id].values) TS[id].values[k]=''; }); TS[id].unlockWrong=false; });
+    // The fields on screen too: a page that isn't redrawn after the run (Restrict on Both) kept them typed in.
+    if(!except) SECRET.forEach(k=>{ const i=document.getElementById('f-'+k); if(i) i.value=''; });
   }
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
 
