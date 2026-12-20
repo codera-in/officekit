@@ -17,7 +17,7 @@ public typealias DesktopsReportCallback = @convention(c) () -> Void
 /// Returns 0 while the licence is Active and 1 when it is not; Rust then stops the item.
 public typealias DesktopsLicensedCallback = @convention(c) () -> Int32
 
-private let desktopsDrawerWidth: CGFloat = 320
+private let desktopsDrawerWidth = CGFloat(OfficeKitPanelSpec.Desktops.drawerWidth)
 
 /// Decodes the model Rust pushes. Only `officekit_desktops_update` uses it, on the main thread.
 private let desktopsDecoder = JSONDecoder()
@@ -330,14 +330,15 @@ private final class DesktopRowAreaView: NSView {
     }
 }
 
-/// A colour circle for a swatch. The chosen one has a ring drawn inside it.
+/// A colour circle for a swatch (prototype `.mb-cols`: 16 pt). The chosen one has a ring 2 pt outside it.
 private func swatchImage(color: NSColor, chosen: Bool) -> NSImage {
-    NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+    let swatch = CGFloat(OfficeKitPanelSpec.Desktops.swatch)
+    return NSImage(size: NSSize(width: swatch + 6, height: swatch + 6), flipped: false) { rect in
         color.setFill()
-        NSBezierPath(ovalIn: rect.insetBy(dx: 2, dy: 2)).fill()
+        NSBezierPath(ovalIn: rect.insetBy(dx: 3, dy: 3)).fill()
         if chosen {
-            NSColor.labelColor.setStroke()
-            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
+            NSColor.secondaryLabelColor.setStroke()
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 0.75, dy: 0.75))
             ring.lineWidth = 1.5
             ring.stroke()
         }
@@ -435,15 +436,16 @@ private final class DesktopBannerController {
     }
 
     private func bannerContent(_ item: DesktopBannerItem) -> NSView {
-        let dot = DesktopDotView(size: 14)
+        let dot = DesktopDotView(size: CGFloat(OfficeKitPanelSpec.Desktops.bannerDot))
         dot.fill = item.isFullscreen ? nil : desktopsColor(item.color)
 
         let name = NSTextField(labelWithString: item.name)
-        name.font = .systemFont(ofSize: 26, weight: .bold)
+        // Prototype `#mb-banner`: 22 pt semibold, a 12 pt subtitle in the faint ink, 14 × 22 pt padding.
+        name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.bannerFont), weight: .semibold)
         name.lineBreakMode = .byTruncatingTail
         name.maximumNumberOfLines = 1
         let subtitle = NSTextField(labelWithString: item.subtitle)
-        subtitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
         let text = NSStackView(views: [name, subtitle])
         text.orientation = .vertical
@@ -453,8 +455,8 @@ private final class DesktopBannerController {
         let row = NSStackView(views: [dot, text])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 12
-        row.edgeInsets = NSEdgeInsets(top: 16, left: 24, bottom: 16, right: 24)
+        row.spacing = 10
+        row.edgeInsets = NSEdgeInsets(top: 14, left: 22, bottom: 14, right: 22)
         row.translatesAutoresizingMaskIntoConstraints = false
 
         let card = NSVisualEffectView()
@@ -462,7 +464,7 @@ private final class DesktopBannerController {
         card.blendingMode = .behindWindow
         card.state = .active
         card.wantsLayer = true
-        card.layer?.cornerRadius = 16
+        card.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Desktops.bannerRadius)
         card.layer?.masksToBounds = true
         card.addSubview(row)
         NSLayoutConstraint.activate([
@@ -802,8 +804,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             // The in-text "Report this" link: opens Help & feedback with the macOS version filled in.
             let report = ClosureButton(title: "Report this", handler: { [weak self] in self?.reportCallback?() })
             report.isBordered = false
-            report.font = .systemFont(ofSize: 11)
-            report.contentTintColor = .controlAccentColor
+            report.font = .systemFont(ofSize: 12)
+            report.contentTintColor = OfficeKitGlassInk.link
             report.setAccessibilityLabel("Report this to OfficeKit support")
             stack.addArrangedSubview(report)
         } else {
@@ -831,7 +833,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             stack.addArrangedSubview(separator())
             // Wraps instead of cutting off "rename it." at the drawer's width.
             let footer = wrapped("Names and colours stay on this Mac. Double-click a name to rename it.", color: .secondaryLabelColor)
-            footer.font = .systemFont(ofSize: 10)
+            footer.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.captionFont))
             stack.addArrangedSubview(footer)
         }
         return wrapDrawer(stack)
@@ -870,7 +872,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             let name = DesktopNameButton(title: space.name, handler: canGo ? { [weak self] in self?.goTo(number) } : nil)
             name.isBordered = false
             name.alignment = .left
-            name.font = .systemFont(ofSize: 12, weight: space.current ? .semibold : .regular)
+            name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.nameFont), weight: space.current ? .semibold : .regular)
             (name.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
             name.setContentHuggingPriority(.defaultLow, for: .horizontal)
             name.onRename = { [weak self] in self?.beginRename(space.uuid) }
@@ -889,7 +891,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             let name = DesktopNameButton(title: space.name, handler: canGoFull ? { [weak self] in self?.goToFullscreen(uuid) } : nil)
             name.isBordered = false
             name.alignment = .left
-            name.font = .systemFont(ofSize: 12, weight: space.current ? .semibold : .regular)
+            name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.nameFont), weight: space.current ? .semibold : .regular)
             (name.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
             name.setContentHuggingPriority(.defaultLow, for: .horizontal)
             name.setAccessibilityLabel("Full-screen app: \(space.name)")
@@ -902,19 +904,21 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         nameStack.spacing = 0
         let isNew = space.uuid == newDesktopUUID && space.kind == .user
         if space.kind == .fullscreen {
-            nameStack.addArrangedSubview(label("Full-screen app", size: 10, color: .secondaryLabelColor))
+            nameStack.addArrangedSubview(label("Full-screen app", size: CGFloat(OfficeKitPanelSpec.Desktops.captionFont), color: .secondaryLabelColor))
         } else if isNew && !space.current {
-            nameStack.addArrangedSubview(label("New · double-click to name it", size: 10, color: .secondaryLabelColor))
+            nameStack.addArrangedSubview(label("New · double-click to name it", size: CGFloat(OfficeKitPanelSpec.Desktops.captionFont), color: .secondaryLabelColor))
         } else if space.current {
-            nameStack.addArrangedSubview(label("Current desktop", size: 10, color: .secondaryLabelColor))
+            nameStack.addArrangedSubview(label("Current desktop", size: CGFloat(OfficeKitPanelSpec.Desktops.captionFont), color: .secondaryLabelColor))
         }
 
         var trailing: [NSView] = []
         if numbered {
-            trailing.append(clickForwarding(label("⌃\(number)", size: 11, color: .secondaryLabelColor), to: nameButton))
+            let shortcut = label("⌃\(number)", size: 11, color: .secondaryLabelColor)
+            shortcut.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            trailing.append(clickForwarding(shortcut, to: nameButton))
         }
         if space.current {
-            trailing.append(label("✓ Here", size: 11, weight: .semibold))
+            trailing.append(label("✓ Here", size: 11.5, weight: .semibold))
         } else if space.kind == .fullscreen {
             let uuid = space.uuid
             trailing.append(goToButton(name: space.name, enabled: model.accessibility) { [weak self] in self?.goToFullscreen(uuid) })
@@ -929,6 +933,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
+        // Prototype `.mb-desk`: rows at least 32 pt tall.
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(OfficeKitPanelSpec.Desktops.rowHeight)).isActive = true
         if isNew && !space.current {
             let outlined = DesktopNewOutlineView()
             pin(row, to: outlined)
@@ -937,8 +943,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         guard space.current else { return row }
         let tinted = NSView()
         tinted.wantsLayer = true
-        tinted.layer?.cornerRadius = 6
-        tinted.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
+        // Prototype `.mb-desk.cur`: the accent wash, 7 pt corners.
+        tinted.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Desktops.rowRadius)
+        tinted.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.accentSoft, in: tinted)
         pin(row, to: tinted)
         return tinted
     }
@@ -956,8 +963,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func goToButton(name: String, enabled: Bool, action: @escaping () -> Void) -> NSView {
         let button = ClosureButton(title: "Go to", handler: action)
         button.isBordered = false
-        button.font = .systemFont(ofSize: 11, weight: .medium)
-        button.contentTintColor = enabled ? .controlAccentColor : .tertiaryLabelColor
+        button.font = .systemFont(ofSize: 12, weight: .medium)
+        button.contentTintColor = enabled ? OfficeKitGlassInk.link : .tertiaryLabelColor
         button.isEnabled = enabled
         button.toolTip = enabled ? nil : "Needs Accessibility access"
         button.setAccessibilityLabel("Go to \(name)")
@@ -1001,11 +1008,11 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func newDesktopLink(enabled: Bool) -> NSView {
         let link = ClosureButton(title: addingDesktop ? "Adding a desktop…" : "New desktop", handler: { [weak self] in self?.addDesktop() })
         link.isBordered = false
-        link.font = .systemFont(ofSize: 12)
-        link.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+        link.font = .systemFont(ofSize: 12.5)
+        link.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         link.imagePosition = .imageLeading
         link.alignment = .left
-        link.contentTintColor = enabled ? .controlAccentColor : .tertiaryLabelColor
+        link.contentTintColor = enabled ? OfficeKitGlassInk.link : .tertiaryLabelColor
         link.isEnabled = enabled && !addingDesktop
         link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs Accessibility access"
         link.setAccessibilityLabel("New desktop")
@@ -1300,8 +1307,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
         stack.wantsLayer = true
-        stack.layer?.cornerRadius = 8
-        stack.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
+        // Prototype `.mb-dcard`: 10 pt corners.
+        stack.layer?.cornerRadius = 10
+        stack.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.accentSoft, in: stack)
         return stack
     }
 
@@ -1408,10 +1416,11 @@ private func desktopsPressAddDesktop(_ done: @escaping (Bool) -> Void) {
 /// Draws the dashed accent outline round the desktop New desktop just added.
 private final class DesktopNewOutlineView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        path.setLineDash([3, 2], count: 2, phase: 0)
+        // Prototype `.mb-desk.new`: a 1 pt accent outline, 7 pt corners.
+        let radius = CGFloat(OfficeKitPanelSpec.Desktops.rowRadius)
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         path.lineWidth = 1
-        NSColor.controlAccentColor.setStroke()
+        OfficeKitGlassInk.accentFill.setStroke()
         path.stroke()
     }
 }

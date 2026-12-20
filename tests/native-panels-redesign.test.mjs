@@ -37,3 +37,13 @@ test('dictation HUD: 44 pt warming pill, 8 pt live dot, 6 pt pace track, flat st
   assert.doesNotMatch(dictation, /systemPink/);
   assert.match(dictation, /cancel\.setAccessibilityLabel\("Cancel dictation"\)/, 'labels unchanged');
 });
+
+test('Desktops: 320 pt drawer, accent-wash current row with 7 pt corners, 22 pt semibold banner, no system accent', () => {
+  const desktops = read('src-tauri/macos-desktops.swift');
+  assert.match(desktops, /private let desktopsDrawerWidth = CGFloat\(OfficeKitPanelSpec\.Desktops\.drawerWidth\)/);
+  assert.match(desktops, /tinted\.layer\?\.backgroundColor = officeKitGlassCGColor\(OfficeKitGlassInk\.accentSoft, in: tinted\)/);
+  assert.match(desktops, /name\.font = \.systemFont\(ofSize: CGFloat\(OfficeKitPanelSpec\.Desktops\.bannerFont\), weight: \.semibold\)/);
+  assert.match(desktops, /card\.layer\?\.cornerRadius = CGFloat\(OfficeKitPanelSpec\.Desktops\.bannerRadius\)/);
+  assert.doesNotMatch(desktops, /controlAccentColor/, 'the prototype accent, not the system accent');
+  assert.match(desktops, /button\.setAccessibilityLabel\("Go to \\\(name\)"\)/, 'labels unchanged');
+});
