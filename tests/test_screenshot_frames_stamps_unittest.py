@@ -328,7 +328,7 @@ def test_every_copy_of_the_frame_choices_matches_the_engine():
     strip = (root / "assets" / "officekit-screenshot-frame.js").read_text(encoding="utf-8")
     assert re.findall(r"\[\s*'([a-z]+)',\s*'[A-Z][a-z]+',\s*'linear-gradient", strip) == engine_presets
 
-    page = (root / "index.html").read_text(encoding="utf-8")
+    page = (root / "legacy" / "index.html").read_text(encoding="utf-8")
     rule = re.search(r"if \(!\[([^\]]+)\]\.includes\(operation\.preset\) \|\| !\[([^\]]+)\]\.includes\(operation\.padding \?\? 'M'\) \|\| !\[([^\]]+)\]\.includes\(operation\.corners", page)
     assert rule, "the client validator's frame rule"
     presets, paddings, corners = (re.findall(r"'?([A-Za-z0-9]+)'?", group) for group in rule.groups())

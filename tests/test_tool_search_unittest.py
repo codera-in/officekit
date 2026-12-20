@@ -154,7 +154,7 @@ class ToolSearchTests(unittest.TestCase):
         for query in ("unit converter", "km to miles", "celsius fahrenheit", "bytes to megabytes"):
             with self.subTest(query=query):
                 self.assertIn("units_convert", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("math_eval: { tab: 'calculators', calculator: 'scientific' }", html)
         self.assertIn("units_convert: { tab: 'calculators', calculator: 'units' }", html)
 
@@ -162,7 +162,7 @@ class ToolSearchTests(unittest.TestCase):
         for query in ("url encode", "url decode", "percent encode", "URI component"):
             with self.subTest(query=query):
                 self.assertIn("url_codec", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' }", html)
 
     def test_financial_utility_queries_find_their_calculator_forms(self):
@@ -176,7 +176,7 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("margin_markup: { tab: 'calculators', calculator: 'margin' }", html)
         self.assertIn("break_even: { tab: 'calculators', calculator: 'break-even' }", html)
         self.assertIn("simple_interest: { tab: 'calculators', calculator: 'simple-interest' }", html)
@@ -274,7 +274,7 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         # JSON & YAML and the JWT inspector open their live views (item 11); hashes stay in the workbench.
         self.assertIn("devtools_format: { tab: 'converter', converterMode: 'json_formatter'", html)
         self.assertIn("jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector'", html)
@@ -288,7 +288,7 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("file_hash: { tab: 'workspace', fileTool: 'file_hash' }", html)
         self.assertIn("file_type: { tab: 'workspace', fileTool: 'file_type' }", html)
 
@@ -298,7 +298,7 @@ class ToolSearchTests(unittest.TestCase):
                 self.assertIn("image_resize", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("resize image")}['image_resize']
         self.assertIn("never upscaling", record["desc"])
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         # UI item 20: the old entry opens Resize, convert & compress with only its Resize step.
         self.assertIn("image_resize: { tab: 'image-batch', slice: 'image', sliceView: 'batch:resize' }", html)
         self.assertIn("image_batch", self.ids("resize image"))
@@ -309,7 +309,7 @@ class ToolSearchTests(unittest.TestCase):
                 self.assertIn("file_split_join", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("split large file")}['file_split_join']
         self.assertIn("SHA-256", record["desc"])
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("file_split_join: { tab: 'workspace', fileTool: 'split_join' }", html)
 
     def test_screenshot_editor_is_searchable_and_routes_to_local_editor(self):
@@ -318,14 +318,14 @@ class ToolSearchTests(unittest.TestCase):
             self.assertIn("screenshot_editor", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("paste screenshot")}['screenshot_editor']
         self.assertIn("metadata-free", record["desc"].casefold())
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text()
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text()
         self.assertIn("screenshot_editor: { tab: 'screenshot' }", html)
 
     def test_password_and_passphrase_queries_find_the_local_generator(self):
         for query in ("password", "random password", "passphrase", "diceware", "secure password"):
             with self.subTest(query=query):
                 self.assertIn("password_generator", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("password_generator: { tab: 'password' }", html)
         self.assertIn('id="tab-password"', html)
 
@@ -333,7 +333,7 @@ class ToolSearchTests(unittest.TestCase):
         for query in ("HEX to RGB", "RGB to HEX", "rgba to hex", "CSS color", "color alpha"):
             with self.subTest(query=query):
                 self.assertIn("color_converter", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("color_converter: { tab: 'color' }", html)
         self.assertIn('id="tab-color"', html)
 
@@ -347,7 +347,7 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         for tool_id in queries:
             with self.subTest(tool=tool_id):
                 self.assertIn(f"{tool_id}: {{ tab: 'network'", html)
@@ -362,7 +362,7 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("system_info: { tab: 'system' }", html)
         self.assertIn("system_resources: { tab: 'system' }", html)
 
@@ -370,7 +370,7 @@ class ToolSearchTests(unittest.TestCase):
         for query in ("similar images", "find similar photos", "burst photos", "camera burst", "near duplicate photos"):
             with self.subTest(query=query):
                 self.assertIn("similar_images", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         self.assertIn("similar_images: { tab: 'workspace', fileTool: 'similar_images' }", html)
         self.assertIn("/similar-image-reports", html)
 
@@ -381,7 +381,7 @@ class ToolSearchTests(unittest.TestCase):
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("compare folders")}['folder_compare']
         self.assertIn("folders", record["desc"])
         self.assertIn("structure", record["desc"])
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text()
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text()
         self.assertIn("folder_compare: { tab: 'workspace', fileTool: 'folder_compare' }", html)
 
     def test_qbo_search_does_not_advertise_the_disabled_export(self):
@@ -419,7 +419,7 @@ class ToolSearchTests(unittest.TestCase):
         self.assertLessEqual(set(TOOL_SEARCH_KEYWORDS), set(tool_ids))
         self.assertEqual({tool["id"] for tool in CommsEngine.search_tools("")}, set(tool_ids))
 
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "legacy" / "index.html").read_text(encoding="utf-8")
         destination_source = re.search(
             r"const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{([\s\S]*?)\n        \}\);",
             html,
