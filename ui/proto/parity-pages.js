@@ -118,7 +118,10 @@ function setup(step){
 }
 
 /* ── licence: states, notice strip, top-bar pill ── */
-const PG_KEEP='Calculators, converters and developer tools stay free. Support stays available.';
+// What a Mac that isn't activated keeps (ui/data/catalogue.js FREE_TOOL_*: Calculators, Unit Converters, Developer &
+// network except Clipboard, the launcher and Network diagnostics, plus QR code), and Start's readings.
+const PG_FREE='This Mac’s readings, the calculators, unit converters, QR code and most developer tools';
+const PG_KEEP=`${PG_FREE} stay free. Support stays available.`;
 const PG_LAST='25 Oct 2026', PG_PAUSE='24 Dec 2026';
 (()=>{ // Review states the redesign lacked: checking at launch, overdue in its last week, a store build without Buy.
   const s=$('#lic'); if(!s) return;
@@ -137,7 +140,7 @@ function setLic(v,quiet){
 function notice(){
   const el=$('#notice'), L=PG.lic; let n=null;
   if(st.lic==='checking') n=['','spin','Checking your license.',''];
-  else if(st.lic==='locked') n=['','lock','Activate OfficeKit to use your tools.',`Calculators, converters and developer tools are free. Activate to unlock the rest. ${L.noBuy?'Use the Activate button with the email you purchased with and the license key we sent you. Support stays available.':'No license yet? <a class="link acc" data-act="buy">Buy now ↗</a>, your key arrives by email. Have one? Use the Activate button with your purchase email and key.'}`];
+  else if(st.lic==='locked') n=['','lock','Activate OfficeKit to use your tools.',`${PG_FREE} are free (<a class="link acc" data-act="unlockpage">see what unlocks</a>). ${L.noBuy?'Activate with the email you purchased with and the license key we sent you. Support stays available.':'No license yet? <a class="link acc" data-act="buy">Buy now ↗</a>, your key arrives by email.'}`];
   else if(st.lic==='active'&&L.overdue) n=['warn','clock','Connect to the internet within 7 days.',`OfficeKit hasn’t been able to check your license since ${PG_LAST}. Pro tools pause on ${PG_PAUSE} until it can.`];
   else if(st.lic==='expired') n=['warn','lock','Connect to the internet to keep using OfficeKit.',`OfficeKit couldn’t check your license for 60 days. It checks again by itself as soon as this Mac is online, or use Check now. ${PG_KEEP}`];
   else if(st.lic==='revoked') n=['err','lock','This license is no longer active.',`It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out. ${PG_KEEP}`];

@@ -50,6 +50,19 @@ for (const [state, copy] of Object.entries(STATES)) {
   });
 }
 
+// Locked Start asks once (owner, 2026-12-20): the top-bar button and the notice, which says what is free and offers
+// Buy now. No line under the readings and no ask in the sidebar footer.
+test('locked Start asks for activation once and says what stays free', async ({ page }) => {
+  await openApp(page, 'locked');
+  await expect(pill(page)).toHaveText('Activate');
+  await expect(notice(page)).toContainText('This Mac’s readings, the calculators, unit converters, QR code and most developer tools are free');
+  await expect(notice(page).locator('[data-act="buy"]')).toHaveText('Buy now ↗');
+  await expect(page.locator('#v-start .freeline')).toHaveCount(0);
+  await expect(page.locator('#v-start :is([data-act="activate"], [data-act="buy"])')).toHaveCount(0);
+  await expect(footer(page)).toContainText('Free tools');
+  await expect(footer(page).locator('a, [data-act]')).toHaveCount(0);
+});
+
 test('an active app shows no notice and no pill, and counts the Macs the licence service reports', async ({ page }) => {
   await openApp(page, 'active');
   await expect(footer(page)).toContainText('Activated · 1 of 3 Macs');
@@ -61,7 +74,7 @@ test('checking at launch: the notice says so, and an action asked for meanwhile 
   await openApp(page, 'locked', { delayMs: 1500 });
   await expect(notice(page)).toContainText('Checking your license.');
   await expect(footer(page)).not.toContainText('Activated');
-  await page.locator('#v-start [data-act="activate"]').first().click();
+  await page.locator('#tray [data-act="choose"]').click();
   await expect(page.locator('#v-activate')).toBeHidden();
   // The check settles as locked: the action asked for goes ahead, to the Activate page.
   await expect(page.locator('#v-activate')).toBeVisible({ timeout: 4000 });
@@ -69,7 +82,7 @@ test('checking at launch: the notice says so, and an action asked for meanwhile 
 
 test('checking at launch, then active: no Activate page ever shows', async ({ page }) => {
   await openApp(page, 'active', { delayMs: 1200 });
-  await page.locator('#v-start [data-act="activate"]').first().click();
+  await page.locator('#tray [data-act="choose"]').click();
   await expect(footer(page)).toContainText('Activated', { timeout: 4000 });
   await page.waitForTimeout(300);
   await expect(page.locator('#v-activate')).toBeHidden();

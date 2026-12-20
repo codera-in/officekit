@@ -49,7 +49,8 @@ const STEPS = [
   ['closing ⌘K', p => p.keyboard.press('Escape')],
   ['the ? menu', p => p.locator('#helpbtn').dispatchEvent('click')],
   ['closing the ? menu', p => p.keyboard.press('Escape')],
-  ['Activate', p => p.locator('#v-start [data-act="activate"]').first().dispatchEvent('click')],
+  // Start no longer repeats the ask (owner, 2026-12-20): the top-bar Activate button is the one way in.
+  ['Activate', p => p.locator('#pg-pill').dispatchEvent('click')],
 ];
 
 async function motion(page) {

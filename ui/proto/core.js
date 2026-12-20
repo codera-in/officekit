@@ -215,7 +215,7 @@ const LIC={used:LIC_MACS.length,allowed:3};
 function sig(){
   const el=$('#sig');
   if(st.lic==='active') { el.innerHTML=`${ico('mac')}<div>Files stay on this Mac<span>Activated · ${LIC.used} of ${LIC.allowed} Macs</span></div>`; el.setAttribute('role','button'); el.tabIndex=0; el.dataset.act='licence'; el.title='See which Macs use this license'; }
-  else { el.removeAttribute('role'); el.removeAttribute('tabindex'); delete el.dataset.act; el.title=''; } if(st.lic==='none') el.innerHTML=`${ico('mac')}<div>Files stay on this Mac</div>`; else if(st.lic!=='active') el.innerHTML=`${ico('lock')}<div>Free tools<span>Calculators, converters and developer tools. <a class="link acc" data-act="unlockpage">See what unlocks</a></span></div>`;
+  else { el.removeAttribute('role'); el.removeAttribute('tabindex'); delete el.dataset.act; el.title=''; } if(st.lic==='none') el.innerHTML=`${ico('mac')}<div>Files stay on this Mac</div>`; else if(st.lic!=='active') el.innerHTML=`${ico('lock')}<div>Free tools<span>Files stay on this Mac</span></div>`; // the notice says what is free and asks to activate (owner, 2026-12-20)
 }
 const NOTICE={
   expired:['warn','Connect to the internet to keep using OfficeKit',"OfficeKit couldn’t check your license for 60 days. It checks again by itself as soon as this Mac is online.",'<a class="link acc" data-act="checknow">Check now</a>'],
@@ -281,7 +281,6 @@ function renderStart(){
       <button type="button" class="fact" data-fact="apps" aria-haspopup="dialog"><span class="fl">${ico('apps')}Using the most memory</span><b id="d-top"></b><span class="fs" id="d-tops"></span>${ico('chev','i fc')}</button>
     </div>
   </div>
-  ${free?`<div class="freeline">${ico('info')}<span>These readings are free. Freeing up space, quitting apps and the file tools come with the full version.</span><a class="link acc" data-act="activate">Activate</a><a class="link" data-act="buy">Buy now ↗</a></div>`:''}
   ${st.recent.length?`<div class="sechead"><h2>Recent</h2></div>
   <div class="tools">${st.recent.slice(0,6).map(id=>tile(BYID[id])).join('')}</div>`:''}`;
   paintDash();
