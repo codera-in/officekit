@@ -168,7 +168,7 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   await expect(page.locator('#toastt')).toHaveText('That tool is not available in this build.');
   await fire(page, 'launcher-open-setting', { settingId: 'windows.edge-drag' });
   await expect(page.locator('#v-settings h1')).toHaveText(/Windows/);
-  await fire(page, 'launcher-open-setting', { settingId: 'nowhere.x' });
+  await fire(page, 'launcher-open-setting', { settingId: 'constructor' });
   await expect(page.locator('#toastt')).toHaveText('That setting is not available in this build.');
   await fire(page, 'global-desktop-notice', { message: 'The snippet could not be pasted.' });
   await expect(page.locator('#toastt')).toHaveText('The snippet could not be pasted.');

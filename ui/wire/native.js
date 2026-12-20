@@ -80,16 +80,16 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     let text=null, failed='What’s new could not be loaded.';
     try{ text=await call('release_feed_fetch'); }catch(e){ if(typeof e==='string'&&e&&e!=='license_required') failed=e.slice(0,200); }
     const w=$('#ok-wn'); if(!w) return; // closed, or another sheet took its place
-    const feed=text==null?null:RF.parseFeed(text);
-    if(!feed){ w.className='amsg err'; w.textContent=text==null?failed:'What’s new could not be read.'; return; }
-    const entries=RF.newerThan(feed,OKV);
+    const parsed=text==null?null:RF.parseFeed(text);
+    if(!parsed){ w.className='amsg err'; w.textContent=text==null?failed:'What’s new could not be read.'; return; }
+    const entries=RF.newerThan(parsed,OKV);
     if(!entries.length){ w.textContent='You’re up to date.'; return; }
     w.outerHTML=`<div class="ok-relbox">${entries.map(e=>`<div class="ok-rel"><b>${esc(e.version)}</b><span class="faint"> · ${esc(RF.formatDate(e.date))}</span>${GROUPS.filter(([k])=>e[k].length).map(([k,l])=>`<div class="ok-relg">${l}</div><ul>${e[k].map(x=>`<li>${esc(RF.displayLine(x))}</li>`).join('')}</ul>`).join('')}</div>`).join('')}</div>`;
   };
 
   OfficeKitNative.bind(T.event,{
     view:k=>navTo(k), tool:toTool, settings:openSettings,
-    setting:id=>{ const sec=id.split('.')[0]; if(SET[sec]) openSettings(sec); else toast('That setting is not available in this build.'); },
+    setting:id=>{ const sec=id.split('.')[0]; if(Object.prototype.hasOwnProperty.call(SET,sec)) openSettings(sec); else toast('That setting is not available in this build.'); },
     capture:()=>{ if(gate('Screenshot','img',shoot)) shoot(); },
     transcribe:()=>{ if(gate('Speech to text','mic',transcribe)) transcribe(); },
     editImage, quit, recording:on=>{ window.officekitTrayRecording=on; },
