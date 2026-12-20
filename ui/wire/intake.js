@@ -10,15 +10,27 @@ if(OfficeKitData.source==='real'){
     let set;
     try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
     catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }
-    if(st.view==='intake'&&st.intake){
-      const cur=st.intake, more=set.files.length-1;
-      PG.confirmFn=()=>{ release(cur.selection); intakeShow(set); };
-      sheet(`<h2>Replace this file?</h2><p class="sub">You also opened ${esc(set.files[0].name)}${more?` and ${more} more`:''}.</p><p class="sub">Replace ${esc(cur.files[0].name)} with it, or finish this one first.</p><div class="acts"><button class="btn" data-act="close" data-ok-keep="${esc(sel.id)}">Keep current</button><button class="btn primary" data-pgdo>Replace</button></div>`);
-      return;
-    }
-    intakeShow(set);
+    present(set);
   }
-  document.addEventListener('click',e=>{ const k=e.target.closest&&e.target.closest('[data-ok-keep]'); if(k&&k.dataset.okKeep) release(k.dataset.okKeep); });
+  // A batch that arrives while another is being asked about waits its turn, so every batch is asked about once.
+  const waiting=[]; let asking=null;
+  const next=()=>{ const s=waiting.shift(); if(s) present(s); };
+  function present(set){
+    if(asking){ waiting.push(set); return; }
+    if(!(st.view==='intake'&&st.intake)){ intakeShow(set); return; }
+    const cur=st.intake, more=set.files.length-1;
+    asking={set,fn:()=>{ asking=null; release(cur.selection); intakeShow(set); next(); }};
+    PG.confirmFn=asking.fn;
+    sheet(`<h2>Replace this file?</h2><p class="sub">You also opened ${esc(set.files[0].name)}${more?` and ${more} more`:''}.</p><p class="sub">Replace ${esc(cur.files[0].name)} with it, or finish this one first.</p><div class="acts"><button class="btn" data-act="close" data-ok-keep>Keep current</button><button class="btn primary" data-pgdo>Replace</button></div>`);
+  }
+  // Replace clears PG.confirmFn and keeps this sheet before it runs; any other close (Keep current, Escape, another
+  // sheet taking its place) keeps the current files and releases the new ones.
+  const closeSheet_intake=closeSheet;
+  closeSheet=function(){
+    const r=closeSheet_intake.apply(this,arguments);
+    if(asking&&!(PG.confirmFn===null&&$('#sheet [data-ok-keep]'))){ const a=asking; asking=null; if(PG.confirmFn===a.fn) PG.confirmFn=null; release(a.set.selection); next(); }
+    return r;
+  };
   async function pick(){
     if(typeof invoke!=='function'){ toast('Choosing files needs the OfficeKit app.'); return; }
     let sel=null;

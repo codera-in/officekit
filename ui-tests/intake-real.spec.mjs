@@ -118,6 +118,22 @@ test('a batch dropped while another is being read still arrives', async ({ page 
   await expect(page.locator('#sheet')).toContainText('You also opened Interview.m4a.');
 });
 
+test('batches queued together ask in turn; Keep current and Escape release each new one', async ({ page }) => {
+  await native(page, { queue: [{ id: 'sel-finder', intakeSource: 'open_with' }, { id: 'sel-drop', intakeSource: 'drop' }, { id: 'sel-pick', intakeSource: 'launcher' }] });
+  await serveCatalogue(page);
+  const deleted = await serveSelections(page);
+  await openApp(page);
+  await expect(intakeNames(page)).toHaveText(['Lease.pdf']);
+  await expect(page.locator('#sheet')).toContainText('You also opened Interview.m4a.');
+  await page.locator('#sheet [data-ok-keep]').click();
+  await expect(page.locator('#sheet')).toContainText('You also opened Quarterly report.pdf and 1 more.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#sheet')).not.toHaveClass(/\bon\b/);
+  await expect(intakeNames(page)).toHaveText(['Lease.pdf']);
+  await expect.poll(() => [...deleted].sort()).toEqual(['sel-drop', 'sel-pick']);
+  expect((await calls(page, 'file_intake_ack')).map(c => c[1].selectionId)).toEqual(['sel-finder', 'sel-drop', 'sel-pick']);
+});
+
 test('more than 30 files: the batch limit message, nothing listed', async ({ page }) => {
   await native(page, { pick: 'sel-many' });
   await serveCatalogue(page);
