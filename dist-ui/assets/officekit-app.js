@@ -7195,18 +7195,22 @@ const I={
 const ico=(n,cls='i')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]||I.dot}</svg>`;
 const hydrate=root=>$$('[data-i]',root).forEach(e=>e.outerHTML=ico(e.dataset.i));
 
-const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic','File Utilities':'folder','Storage & Cleanup':'disk','Privacy & Security':'shield','Finance & Documents':'money','Calculators':'calc','Unit Converters':'ruler','Developer & network':'code','Ergonomics':'heart','System':'cpu','Video & audio':'video'};
-const CAT_ORDER=['PDF & Documents','Images','Audio & Dictation','Video & audio','File Utilities','Storage & Cleanup','Privacy & Security','Finance & Documents','System','Ergonomics','Calculators','Unit Converters','Developer & network'];
+const CAT_ICON={'PDF & Documents':'pdf','Images':'img','Audio & Dictation':'mic','File Utilities':'folder','Storage & Cleanup':'disk','Privacy & Security':'shield','Finance & Documents':'money','Calculators':'calc','Unit Converters':'ruler','Developer & network':'code','Ergonomics':'heart','System':'cpu','Video & audio':'video','Audio & video':'wave'};
+/* Display groups (owner, 2026-12-20): the sidebar and All tools show these registry categories as one group. Only the
+   shown grouping changes: tool ids, registry categories and the licence's free categories stay as they are. */
+const CAT_GROUP={'Audio & Dictation':'Audio & video','Video & audio':'Audio & video'};
+const grp=c=>CAT_GROUP[c]||c;
+const CAT_ORDER=['PDF & Documents','Images','Audio & video','File Utilities','Storage & Cleanup','Privacy & Security','Finance & Documents','System','Ergonomics','Calculators','Unit Converters','Developer & network'];
 const FA={'fa-file-invoice-dollar':'money','fa-scissors':'split','fa-file-zipper':'zip','fa-code-compare':'code','fa-clone':'dup','fa-circle-info':'info','fa-magnifying-glass':'search','fa-shield-halved':'shield','fa-table':'table','fa-file-lines':'text','fa-table-cells-large':'table','fa-code':'code','fa-link':'link','fa-table-cells':'table','fa-images':'img','fa-trash-can':'trash','fa-crop-simple':'crop','fa-gauge-high':'cpu','fa-percent':'percent','fa-chart-pie':'chart','fa-calculator':'calc','fa-pen-to-square':'rename','fa-fingerprint':'key','fa-compress':'zip','fa-key':'key','fa-palette':'palette','fa-ethernet':'net','fa-calendar-days':'cal','fa-clock':'clock','fa-chart-column':'chart','fa-hashtag':'hash','fa-ruler-combined':'ruler','fa-arrow-down-a-z':'text','fa-shuffle':'text','fa-lock-open':'lock','fa-user-secret':'shield','fa-file-signature':'sign','fa-image':'img','fa-photo-film':'video','fa-location-dot':'globe','fa-file-shield':'shield','fa-microphone-lines':'mic','fa-clipboard-list':'clip','fa-landmark':'money','fa-chart-line':'chart','fa-user-tie':'user','fa-coins':'money','fa-hard-drive':'disk','fa-satellite-dish':'globe','fa-power-off':'power','fa-clipboard-check':'clip','fa-qrcode':'qr','fa-file-pdf':'pdf','fa-microphone':'mic','fa-broom':'broom','fa-window-restore':'window','fa-keyboard':'keyboard','fa-eye':'eye','fa-rocket':'apps','fa-display':'mac','fa-memory':'mem','fa-network-wired':'net','fa-wifi':'wifi'};
 const toolIcon=t=>t.ic||FA[SEARCH.icon[t.id]]||CAT_ICON[t.c]||'dot';
 /* The groups the sidebar and All tools list: CAT_ORDER, then any other category the catalogue has (a new registry
    category, or one a tool reaches only through also_in), so every tool stays reachable. */
-function catGroups(){ const g=[...CAT_ORDER]; TOOLS.forEach(t=>[t.c,...(t.also||[])].forEach(c=>{ if(!g.includes(c)) g.push(c); })); return g.filter(c=>TOOLS.some(t=>inCat(t,c))); }
+function catGroups(){ const g=[...CAT_ORDER]; TOOLS.forEach(t=>[t.c,...(t.also||[])].map(grp).forEach(c=>{ if(!g.includes(c)) g.push(c); })); return g.filter(c=>TOOLS.some(t=>inCat(t,c))); }
 
 /* ── state ── */
 const BYID=Object.fromEntries(TOOLS.map(t=>[t.id,t]));
-/* A tool can also be listed in a second category (the catalogue's also_in). */
-const inCat=(t,c)=>t.c===c||(t.also||[]).includes(c);
+/* A tool is in a group through its category, or a second one (the catalogue's also_in). */
+const inCat=(t,g)=>grp(t.c)===g||(t.also||[]).some(c=>grp(c)===g);
 const st={lic:'locked',view:'start',tool:null,cat:null,recent:['loan_emi','pdf_merge','json_format'].filter(id=>BYID[id]),
   pinned:['pdf_merge','image_batch','voice_transcription','storage_analyzer'].filter(id=>BYID[id]),
   favs:['loan_emi','pdf_editor','screenshot_editor','voice_transcription','storage_analyzer','system_resources','clipboard_manager'].filter(id=>BYID[id]),pending:null,devices:1,setupDone:false};
@@ -7337,7 +7341,7 @@ function crumbs(parts){
 function show(view){
   st.view=view; $$('#scroll>.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+view));
   $$('.ni').forEach(n=>n.removeAttribute('aria-current'));
-  const cur=view==='tool'&&st.tool?$(`.ni[data-cat="${CSS.escape(st.tool.c)}"]`):view==='group'?$(`.ni[data-cat="${CSS.escape(st.cat)}"]`):$(`.ni[data-nav="${view}"]`);
+  const cur=view==='tool'&&st.tool?$(`.ni[data-cat="${CSS.escape(grp(st.tool.c))}"]`):view==='group'?$(`.ni[data-cat="${CSS.escape(st.cat)}"]`):$(`.ni[data-nav="${view}"]`);
   if(cur) cur.setAttribute('aria-current','page');
   $('#scroll').scrollTop=0; $('#scroll').classList.toggle('flush',view==='tool'&&st.spec&&st.spec.layout==='work');
   if(view!=='tool'){ bar(null); }
@@ -8026,7 +8030,7 @@ function openTool(id,rerender){
   const spec=SPECS[id]||fallbackSpec(t);
   st.tool=t; st.spec=spec; winAway(false); closePal();
   if(!rerender){ st.recent=[id,...st.recent.filter(x=>x!==id)].slice(0,8); }
-  const parts=[[t.c,'cat:'+t.c],[t.n]]; parts.tip=spec.lede||t.d; parts.set=TOOL_SET[t.id]||CAT_SET[t.c]; crumbs(parts);
+  const parts=[[grp(t.c),'cat:'+grp(t.c)],[t.n]]; parts.tip=spec.lede||t.d; parts.set=TOOL_SET[t.id]||CAT_SET[t.c]; crumbs(parts);
   $('#caplbl').textContent=t.n; $('#capdesc').textContent=(isFree(t)?'Free · ':'')+'From the code: '+(spec.src||'registry').slice(0,140);
   $$('#scenes button').forEach(b=>b.setAttribute('aria-pressed','false'));
   const v=$('#v-tool'); v.innerHTML='';
@@ -9432,7 +9436,7 @@ function tourPaint(){
   const [where,badge,title,desc]=TOUR[TR.i], tip=$('#tourtip'); $$('.tourhi').forEach(x=>x.classList.remove('tourhi'));
   let sel=where;
   if(where==='@windows'){ if(st.view!=='settings'||st.sset!=='windows'){ st.sset='windows'; navTo('settings'); } sel='#v-settings .scard'; }
-  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':`.ni[data-cat="${CSS.escape(BYID[where].c)}"]`; }
+  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':`.ni[data-cat="${CSS.escape(grp(BYID[where].c))}"]`; }
   setTimeout(()=>{ const el=$(sel)||$('#search'), r=el.getBoundingClientRect(), mr=$('#mac').getBoundingClientRect();
     tip.innerHTML=`<div class="ok-tt"><span class="faint">${esc(badge)}</span><a class="ok-tx" data-ok-tour="x" aria-label="Close tour">${ico('x')}</a></div><b class="ok-ttl">${esc(title)}</b><div>${esc(desc)}</div>
       <div class="ok-tdots" aria-hidden="true">${TOUR.map((_,i)=>`<i class="${i===TR.i?'on':''}"></i>`).join('')}</div>

@@ -9,7 +9,7 @@ const allTools = page => page.locator('#v-tools');
 test('All tools lists the catalogue the API sends, not the prototype\'s', async ({ page }) => {
   await serveCatalogue(page);
   const problems = await openApp(page);
-  await expect(page.locator('#nav .ni[data-cat]')).toHaveText(['PDF & Documents'.replace(' & Documents', ''), 'Images', 'Audio & Dictation', 'File Utilities', 'Storage & Cleanup', 'System', 'Calculators', 'Unit Converters', 'Developer & network']);
+  await expect(page.locator('#nav .ni[data-cat]')).toHaveText(['PDF & Documents'.replace(' & Documents', ''), 'Images', 'Audio & video', 'File Utilities', 'Storage & Cleanup', 'System', 'Calculators', 'Unit Converters', 'Developer & network']);
   await page.locator('.ni[data-nav="tools"]').click();
   const browsed = CATALOGUE.filter(t => !t.search_only).length;
   await expect(allTools(page).locator('.pagehead p')).toHaveText(`${browsed} tools · everything runs on this Mac`);
@@ -29,6 +29,26 @@ test('a tool listed in a second category shows in both', async ({ page }) => {
   await expect(page.locator('#v-group .tl[data-tool="network_diagnostics"]')).toBeVisible();
   await page.locator('#nav .ni[data-cat="File Utilities"]').click();
   await expect(page.locator('#v-group .tl[data-tool="folder_compare"]')).toBeVisible();
+});
+
+// Display grouping only (owner, 2026-12-20): two registry categories show as one sidebar and All tools group; tool
+// ids and registry categories are unchanged.
+test('Audio & Dictation and Video & audio are one group, Audio & video', async ({ page }) => {
+  await serveCatalogue(page, { tools: [...CATALOGUE, rec('media_toolkit', 'Media toolkit', 'Video & audio')] });
+  const problems = await openApp(page);
+  await expect(page.locator('#nav .ni[data-cat="Audio & video"]')).toHaveText('Audio & video');
+  await expect(page.locator('#nav .ni[data-cat="Audio & Dictation"], #nav .ni[data-cat="Video & audio"]')).toHaveCount(0);
+  await page.locator('#nav .ni[data-cat="Audio & video"]').click();
+  await expect(page.locator('#v-group h1')).toHaveText('Audio & video');
+  await expect(page.locator('#v-group .tl[data-tool]')).toHaveCount(2);
+  await page.locator('.ni[data-nav="tools"]').click();
+  await expect(allTools(page).locator('.ok-sec[data-ok-cat="Audio & video"] .tl[data-tool]')).toHaveCount(2);
+  // A tool page's category crumb and the current sidebar item are the group.
+  await allTools(page).locator('.tl[data-tool="media_toolkit"]').click();
+  await expect(page.locator('#nav .ni[data-cat="Audio & video"]')).toHaveAttribute('aria-current', 'page');
+  await page.locator('#crumbs a[data-crumb="cat:Audio & video"]').click();
+  await expect(page.locator('#v-group h1')).toHaveText('Audio & video');
+  expect(problems).toEqual([]);
 });
 
 test('a category the prototype never had still shows its tools, after the known groups', async ({ page }) => {

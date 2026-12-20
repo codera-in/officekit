@@ -189,7 +189,7 @@ function tourPaint(){
   const [where,badge,title,desc]=TOUR[TR.i], tip=$('#tourtip'); $$('.tourhi').forEach(x=>x.classList.remove('tourhi'));
   let sel=where;
   if(where==='@windows'){ if(st.view!=='settings'||st.sset!=='windows'){ st.sset='windows'; navTo('settings'); } sel='#v-settings .scard'; }
-  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':`.ni[data-cat="${CSS.escape(BYID[where].c)}"]`; }
+  else if(BYID[where]){ if(canRun(BYID[where])&&!(st.view==='tool'&&st.tool&&st.tool.id===where)) openToolNav(where); sel=canRun(BYID[where])?'#v-tool':`.ni[data-cat="${CSS.escape(grp(BYID[where].c))}"]`; }
   setTimeout(()=>{ const el=$(sel)||$('#search'), r=el.getBoundingClientRect(), mr=$('#mac').getBoundingClientRect();
     tip.innerHTML=`<div class="ok-tt"><span class="faint">${esc(badge)}</span><a class="ok-tx" data-ok-tour="x" aria-label="Close tour">${ico('x')}</a></div><b class="ok-ttl">${esc(title)}</b><div>${esc(desc)}</div>
       <div class="ok-tdots" aria-hidden="true">${TOUR.map((_,i)=>`<i class="${i===TR.i?'on':''}"></i>`).join('')}</div>

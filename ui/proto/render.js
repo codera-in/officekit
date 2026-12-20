@@ -17,7 +17,7 @@ function openTool(id,rerender){
   const spec=SPECS[id]||fallbackSpec(t);
   st.tool=t; st.spec=spec; winAway(false); closePal();
   if(!rerender){ st.recent=[id,...st.recent.filter(x=>x!==id)].slice(0,8); }
-  const parts=[[t.c,'cat:'+t.c],[t.n]]; parts.tip=spec.lede||t.d; parts.set=TOOL_SET[t.id]||CAT_SET[t.c]; crumbs(parts);
+  const parts=[[grp(t.c),'cat:'+grp(t.c)],[t.n]]; parts.tip=spec.lede||t.d; parts.set=TOOL_SET[t.id]||CAT_SET[t.c]; crumbs(parts);
   $('#caplbl').textContent=t.n; $('#capdesc').textContent=(isFree(t)?'Free · ':'')+'From the code: '+(spec.src||'registry').slice(0,140);
   $$('#scenes button').forEach(b=>b.setAttribute('aria-pressed','false'));
   const v=$('#v-tool'); v.innerHTML='';
