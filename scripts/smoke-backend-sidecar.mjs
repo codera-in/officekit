@@ -1291,7 +1291,7 @@ async function smokeRelatedPdfSearch(fetchImpl, headers) {
 // The packaged sidecar starts locked. Prove that, then push an entitlement the way the native shell does.
 // The locked probe must be a GATED route and the free probe a FREE one; tests/sidecar-smoke.test.mjs
 // parses engine_license_gate.py and fails if either drifts out of its table.
-export const LOCKED_PROBE_PATH = '/api/system/info';
+export const LOCKED_PROBE_PATH = '/api/system/resources';
 export const FREE_PROBE_PATH = '/api/units/catalog';
 
 async function smokeLockedGateAndInstallEntitlement(fetchImpl, headers, grantToken) {
