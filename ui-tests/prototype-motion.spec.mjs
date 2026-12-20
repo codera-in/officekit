@@ -15,13 +15,18 @@ async function prepare(page) {
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }));
 }
 
-// One key per running animation: what it animates, on which element, for how long. The prototype's review panel
-// (#scenes) is not part of the app.
+// One key per running animation: what it animates, on which element, for how long. Only the window and the screen
+// on show count; the prototype's review panel (#scenes) is not part of the app.
 function record() {
   window.__motion = new Set();
   const describe = a => {
     const t = a.effect && a.effect.target;
     if (!t || t.closest('#scenes')) return null;
+    // Only what the click starts: some screens redraw on a timer, which replays their entrance at any moment.
+    if (a.startTime != null && a.startTime < window.__since) return null;
+    // The screen being left still settles for a moment as it hides, at times that vary from run to run.
+    const view = t.closest('#scroll > .view');
+    if (view && !view.classList.contains('on')) return null;
     const el = `${t.tagName.toLowerCase()}${t.id ? '#' + t.id : ''}${t.classList[0] ? '.' + t.classList[0] : ''}`;
     const kind = a.animationName ? 'css ' + a.animationName : a.transitionProperty ? 'transition ' + a.transitionProperty : 'script';
     return `${kind} ${el} ${Math.round(a.effect.getTiming().duration || 0)}ms`;
@@ -30,30 +35,29 @@ function record() {
   frame();
 }
 
+// Clicks are sent to the element without moving the pointer: a moving pointer starts and ends hover fades on
+// whatever lies under it, at moments that vary from run to run. Hover rules are the prototype's own CSS, unchanged.
 const STEPS = [
-  ['All tools', p => p.locator('[data-nav="tools"]').click()],
-  ['a tool', p => p.locator('[data-tool="loan_emi"]:visible').first().click()],
-  ['Activity', p => p.locator('[data-nav="activity"]').click()],
-  ['Settings', p => p.locator('[data-nav="settings"]').click()],
-  ['Start', p => p.locator('[data-nav="start"]').click()],
-  ['a Start fact', p => p.locator('[data-fact="batt"]').click()],
+  ['All tools', p => p.locator('[data-nav="tools"]').dispatchEvent('click')],
+  ['a tool', p => p.locator('[data-tool="loan_emi"]:visible').first().dispatchEvent('click')],
+  ['Activity', p => p.locator('[data-nav="activity"]').dispatchEvent('click')],
+  ['Settings', p => p.locator('[data-nav="settings"]').dispatchEvent('click')],
+  ['Start', p => p.locator('[data-nav="start"]').dispatchEvent('click')],
+  ['a Start fact', p => p.locator('[data-fact="batt"]').dispatchEvent('click')],
   ['closing the fact', p => p.keyboard.press('Escape')],
   ['⌘K', async p => { await p.keyboard.press('Meta+k'); await p.waitForTimeout(300); await p.keyboard.type('pdf'); }],
   ['closing ⌘K', p => p.keyboard.press('Escape')],
-  ['the ? menu', p => p.locator('#helpbtn').click()],
+  ['the ? menu', p => p.locator('#helpbtn').dispatchEvent('click')],
   ['closing the ? menu', p => p.keyboard.press('Escape')],
-  ['Activate', p => p.locator('#v-start [data-act="activate"]').first().click()],
+  ['Activate', p => p.locator('#v-start [data-act="activate"]').first().dispatchEvent('click')],
 ];
 
 async function motion(page) {
   await page.evaluate(record);
   const seen = {};
   for (const [name, act] of STEPS) {
-    // The pointer parks in the window's corner, so hover effects don't depend on where the last click left it.
-    await page.mouse.move(1, 1);
-    await page.evaluate(() => window.__motion.clear());
+    await page.evaluate(() => { window.__motion.clear(); window.__since = document.timeline.currentTime; });
     await act(page);
-    await page.mouse.move(1, 1);
     await page.waitForTimeout(700);
     seen[name] = (await page.evaluate(() => [...window.__motion])).sort();
   }
