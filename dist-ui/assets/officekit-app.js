@@ -15762,6 +15762,654 @@ return Object.freeze({history:storage=>createOfficeKitDictationHistory(storage),
   wordCount:dictationWordCount,lostWords:dictationLostWords,levels:dictationLevels,lossLevel:dictationLossLevel,failureSummary:dictationFailureSummary,hotkeyLabel:dictationHotkeyLabel,
   audio:audio.OfficeKitAudio,card:card.OfficeKitMeetingCard});
 })();
+// The 1.0.190 push-to-talk code (Phase F), unchanged in a private scope. ui/wire/dictation.js drives the native
+// dictation with it at start, as 1.0.190's main window did; Settings › Dictation edits the same stores.
+const OfficeKitDictationCode=(()=>{
+const window={get localStorage(){ try{ return globalThis.localStorage; }catch(_){ return null; } }};
+let dictationSmartPreferencesStore=null;
+function createOfficeKitDictationDictionary(storage) {
+            const KEY = 'officekit.dictation.dictionary.v1';
+            const MAX_ENTRIES = 256;
+            const MAX_TERM_LENGTH = 64;
+            const MAX_IMPORT_CHARACTERS = 1024 * 1024;
+            const MAX_IMPORT_ROWS = 2000;
+            let cached = null;
+
+            function validate(entries) {
+                if (!Array.isArray(entries) || entries.length > MAX_ENTRIES) {
+                    throw new Error('Dictionary may contain at most 256 entries.');
+                }
+                const sources = new Set();
+                const plainWords = new Set();
+                return entries.map(entry => {
+                    if (!entry || typeof entry.source !== 'string' || typeof entry.replacement !== 'string') {
+                        throw new Error('Dictionary entries must contain text pairs.');
+                    }
+                    // An empty source is a plain word: listened for, never a fixed replacement.
+                    const source = entry.source.trim();
+                    const replacement = entry.replacement.trim();
+                    if (!replacement) throw new Error('A word or phrase is required.');
+                    if (Array.from(source).length > MAX_TERM_LENGTH || Array.from(replacement).length > MAX_TERM_LENGTH) {
+                        throw new Error('Dictionary terms cannot exceed 64 characters.');
+                    }
+                    if (/[\u0000-\u001f\u007f]/.test(source) || /[\u0000-\u001f\u007f]/.test(replacement)) {
+                        throw new Error('Dictionary terms cannot contain control characters.');
+                    }
+                    if (!source) {
+                        const word = replacement.toLocaleLowerCase('und');
+                        if (plainWords.has(word)) throw new Error('That word is already in your dictionary.');
+                        plainWords.add(word);
+                        return { source, replacement };
+                    }
+                    const normalized = source.toLocaleLowerCase('und');
+                    if (sources.has(normalized)) throw new Error('That source term already exists.');
+                    sources.add(normalized);
+                    return { source, replacement };
+                });
+            }
+
+            function list() {
+                if (cached) return cached.map(entry => ({ ...entry }));
+                let raw;
+                try { raw = storage.getItem(KEY); }
+                catch (_) { throw new Error('Personal dictionary storage could not be read.'); }
+                if (raw === null) cached = [];
+                else {
+                    try { cached = validate(JSON.parse(raw)); }
+                    catch (_) { throw new Error('Personal dictionary storage could not be read.'); }
+                }
+                return cached.map(entry => ({ ...entry }));
+            }
+
+            function write(entries) {
+                const validated = validate(entries);
+                try { storage.setItem(KEY, JSON.stringify(validated)); }
+                catch (_) { throw new Error('Personal dictionary could not be saved.'); }
+                cached = validated;
+                return list();
+            }
+
+            function add(source, replacement) {
+                return write([...list(), { source, replacement }]);
+            }
+
+            function remove(index) {
+                const entries = list();
+                if (!Number.isInteger(index) || index < 0 || index >= entries.length) {
+                    throw new Error('Dictionary entry was not found.');
+                }
+                entries.splice(index, 1);
+                return write(entries);
+            }
+
+            // Adds many entries at once. Existing terms are skipped and counted rather than failing the batch.
+            function merge(candidates) {
+                const current = list();
+                const sources = new Set(current.filter(entry => entry.source).map(entry => entry.source.toLocaleLowerCase('und')));
+                const plainWords = new Set(current.filter(entry => !entry.source).map(entry => entry.replacement.toLocaleLowerCase('und')));
+                const next = [...current];
+                const result = { added: 0, duplicates: 0, invalid: 0, overLimit: 0 };
+                for (const candidate of candidates) {
+                    let entry;
+                    try { [entry] = validate([candidate]); }
+                    catch (_) { result.invalid += 1; continue; }
+                    const known = entry.source ? sources : plainWords;
+                    const key = (entry.source || entry.replacement).toLocaleLowerCase('und');
+                    if (known.has(key)) { result.duplicates += 1; continue; }
+                    if (next.length >= MAX_ENTRIES) { result.overLimit += 1; continue; }
+                    known.add(key);
+                    next.push(entry);
+                    result.added += 1;
+                }
+                if (result.added) write(next);
+                return result;
+            }
+
+            // "open a i, open eye" becomes two sources for the same word; case-insensitive duplicates collapse.
+            function parseVariants(text) {
+                const seen = new Set();
+                const variants = [];
+                for (const part of String(text || '').split(',')) {
+                    const variant = part.trim();
+                    const key = variant.toLocaleLowerCase('und');
+                    if (variant && !seen.has(key)) { seen.add(key); variants.push(variant); }
+                }
+                return variants;
+            }
+
+            function addVariants(variants, replacement) {
+                return merge(variants.length ? variants.map(source => ({ source, replacement })) : [{ source: '', replacement }]);
+            }
+
+            function exportJson() {
+                return JSON.stringify({ format: 'officekit-dictation-dictionary', version: 1, entries: list() }, null, 2);
+            }
+
+            // One CSV or tab-separated record, honoring double quotes; a quote inside a field is doubled.
+            function splitRecord(line) {
+                const fields = [];
+                let field = '';
+                let quoted = false;
+                for (let index = 0; index < line.length; index += 1) {
+                    const character = line[index];
+                    if (quoted) {
+                        if (character === '"' && line[index + 1] === '"') { field += '"'; index += 1; }
+                        else if (character === '"') quoted = false;
+                        else field += character;
+                    } else if (character === '"') quoted = true;
+                    else if (character === ',' || character === '\t') { fields.push(field.trim()); field = ''; }
+                    else field += character;
+                }
+                fields.push(field.trim());
+                return fields;
+            }
+
+            // JSON ({entries: [...]} or a bare array) or CSV/TSV with "misheard,word" columns; a single column is a plain word.
+            function importText(text) {
+                if (typeof text !== 'string' || !text.trim()) throw new Error('The file is empty.');
+                if (text.length > MAX_IMPORT_CHARACTERS) throw new Error('The file is larger than 1 MB.');
+                const trimmed = text.replace(/^﻿/, '').trim();
+                let rows;
+                if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                    let data;
+                    try { data = JSON.parse(trimmed); }
+                    catch (_) { throw new Error('The file is not valid JSON.'); }
+                    const entries = Array.isArray(data) ? data : data && data.entries;
+                    if (!Array.isArray(entries)) throw new Error('The file has no dictionary entries.');
+                    rows = entries.map(entry => (typeof entry === 'string' ? { source: '', replacement: entry } : entry));
+                } else {
+                    const records = trimmed.split(/\r?\n/).filter(line => line.trim()).map(splitRecord);
+                    const first = records[0] || [];
+                    const header = ['misheard', 'source', 'often misheard as'].includes((first[0] || '').toLowerCase())
+                        && ['word', 'replacement', 'word or phrase'].includes((first[1] || '').toLowerCase());
+                    rows = records.slice(header ? 1 : 0).map(fields => (fields.length === 1
+                        ? { source: '', replacement: fields[0] }
+                        : fields.length === 2 ? { source: fields[0], replacement: fields[1] } : null));
+                }
+                const tooMany = Math.max(0, rows.length - MAX_IMPORT_ROWS);
+                const result = merge(rows.slice(0, MAX_IMPORT_ROWS));
+                result.overLimit += tooMany;
+                return result;
+            }
+
+            return Object.freeze({ list, add, remove, merge, parseVariants, addVariants, exportJson, importText });
+        }
+function createOfficeKitDictationSuggestions(storage) {
+            const SUGGESTIONS_KEY = 'officekit.dictation.suggestions.v1';
+            const DISMISSED_KEY = 'officekit.dictation.suggestions.dismissed.v1';
+            const PENDING_KEY = 'officekit.dictation.suggestions.pending.v1';
+            const MAX_SUGGESTIONS = 20;
+            const MAX_DISMISSED = 128;
+            const MAX_PENDING = 64;
+            const MAX_WORDS = 400;
+            const MAX_HUNK_WORDS = 3;
+            const MAX_TERM_LENGTH = 64;
+            const MAX_DISTANCE_RATIO = 0.5;
+            const SIGHTINGS_TO_SUGGEST = 2;
+            const CASE_ONLY_SIGHTINGS = 3;
+            const MIN_CASE_ONLY_LENGTH = 5;
+            const WORD = /[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu;
+
+            const fold = value => value.toLocaleLowerCase('und');
+            const keyOf = (source, replacement) => `${fold(source)}→${fold(replacement)}`;
+            const words = text => Array.from(String(text).matchAll(WORD), match => match[0]);
+
+            function readJson(key, fallback) {
+                try {
+                    const raw = storage.getItem(key);
+                    return raw === null ? fallback : JSON.parse(raw);
+                } catch (_) { return fallback; }
+            }
+
+            function writeJson(key, value) {
+                try { storage.setItem(key, JSON.stringify(value)); return true; }
+                catch (_) { return false; }
+            }
+
+            function validSuggestion(entry) {
+                return entry && typeof entry.source === 'string' && typeof entry.replacement === 'string'
+                    && entry.source.length > 0 && entry.replacement.length > 0
+                    && Array.from(entry.source).length <= MAX_TERM_LENGTH && Array.from(entry.replacement).length <= MAX_TERM_LENGTH
+                    && !/[\u0000-\u001f\u007f]/.test(entry.source + entry.replacement);
+            }
+
+            function list() {
+                const stored = readJson(SUGGESTIONS_KEY, []);
+                if (!Array.isArray(stored)) return [];
+                return stored.filter(validSuggestion).slice(0, MAX_SUGGESTIONS).map(entry => ({ source: entry.source, replacement: entry.replacement }));
+            }
+
+            function dismissedKeys() {
+                const stored = readJson(DISMISSED_KEY, []);
+                return Array.isArray(stored) ? stored.filter(value => typeof value === 'string') : [];
+            }
+
+            function pendingCounts() {
+                const stored = readJson(PENDING_KEY, {});
+                return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+            }
+
+            function distance(left, right) {
+                const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+                for (let row = 1; row <= left.length; row += 1) {
+                    let diagonal = previous[0];
+                    previous[0] = row;
+                    for (let column = 1; column <= right.length; column += 1) {
+                        const above = previous[column];
+                        previous[column] = Math.min(
+                            previous[column] + 1,
+                            previous[column - 1] + 1,
+                            diagonal + (left[row - 1] === right[column - 1] ? 0 : 1),
+                        );
+                        diagonal = above;
+                    }
+                }
+                return previous[right.length];
+            }
+
+            function hunks(before, after) {
+                const rows = before.length + 1;
+                const columns = after.length + 1;
+                const table = new Uint16Array(rows * columns);
+                for (let row = before.length - 1; row >= 0; row -= 1) {
+                    for (let column = after.length - 1; column >= 0; column -= 1) {
+                        table[row * columns + column] = fold(before[row]) === fold(after[column])
+                            ? table[(row + 1) * columns + column + 1] + 1
+                            : Math.max(table[(row + 1) * columns + column], table[row * columns + column + 1]);
+                    }
+                }
+                const result = [];
+                let removed = [];
+                let added = [];
+                const flush = () => {
+                    if (removed.length || added.length) result.push({ removed, added });
+                    removed = [];
+                    added = [];
+                };
+                let row = 0;
+                let column = 0;
+                while (row < before.length || column < after.length) {
+                    if (row < before.length && column < after.length && fold(before[row]) === fold(after[column])) {
+                        flush();
+                        if (before[row] !== after[column]) result.push({ removed: [before[row]], added: [after[column]], caseOnly: true });
+                        row += 1;
+                        column += 1;
+                    } else if (column < after.length && (row === before.length || table[row * columns + column + 1] >= table[(row + 1) * columns + column])) {
+                        added.push(after[column]);
+                        column += 1;
+                    } else {
+                        removed.push(before[row]);
+                        row += 1;
+                    }
+                }
+                flush();
+                return result;
+            }
+
+            function candidates(original, edited) {
+                const before = words(original);
+                const after = words(edited);
+                if (before.length > MAX_WORDS || after.length > MAX_WORDS) return [];
+                const found = [];
+                for (const hunk of hunks(before, after)) {
+                    const { removed, added } = hunk;
+                    if (!removed.length || !added.length || removed.length > MAX_HUNK_WORDS || added.length > MAX_HUNK_WORDS) continue;
+                    const source = removed.join(' ');
+                    const replacement = added.join(' ');
+                    if (source === replacement || Array.from(source).length > MAX_TERM_LENGTH || Array.from(replacement).length > MAX_TERM_LENGTH) continue;
+                    const left = fold(source).replace(/[\s'’-]/g, '');
+                    const right = fold(replacement).replace(/[\s'’-]/g, '');
+                    if (left.length < 3 && right.length < 3) continue;
+                    if (distance(left, right) / Math.max(left.length, right.length) > MAX_DISTANCE_RATIO) continue;
+                    const spellingChanged = fold(source) !== fold(replacement);
+                    // A capital-only fix ("the" → "The") is usually sentence position, not a
+                    // spelling the user wants everywhere, so it needs a longer word and more evidence.
+                    if (!spellingChanged && Array.from(fold(source)).length < MIN_CASE_ONLY_LENGTH) continue;
+                    found.push({
+                        source,
+                        replacement,
+                        immediate: spellingChanged && /[\p{Lu}\p{N}]/u.test(replacement),
+                        sightings: spellingChanged ? SIGHTINGS_TO_SUGGEST : CASE_ONLY_SIGHTINGS,
+                    });
+                }
+                return found;
+            }
+
+            function learn(original, edited, dictionaryEntries = []) {
+                if (typeof original !== 'string' || typeof edited !== 'string' || original === edited) return [];
+                const known = new Set(dictionaryEntries.map(entry => fold(entry.source)));
+                const dismissed = new Set(dismissedKeys());
+                const suggestions = list();
+                const pending = pendingCounts();
+                const added = [];
+                for (const candidate of candidates(original, edited)) {
+                    const key = keyOf(candidate.source, candidate.replacement);
+                    if (known.has(fold(candidate.source)) || dismissed.has(key) || suggestions.some(entry => keyOf(entry.source, entry.replacement) === key)) continue;
+                    let promote = candidate.immediate;
+                    if (!promote) {
+                        pending[key] = (Number.isInteger(pending[key]) ? pending[key] : 0) + 1;
+                        promote = pending[key] >= candidate.sightings;
+                    }
+                    if (promote) {
+                        delete pending[key];
+                        const entry = { source: candidate.source, replacement: candidate.replacement };
+                        suggestions.unshift(entry);
+                        added.push(entry);
+                    }
+                }
+                const pendingKeys = Object.keys(pending);
+                for (const key of pendingKeys.slice(0, Math.max(0, pendingKeys.length - MAX_PENDING))) delete pending[key];
+                const saved = writeJson(SUGGESTIONS_KEY, suggestions.slice(0, MAX_SUGGESTIONS)) && writeJson(PENDING_KEY, pending);
+                return saved ? added : [];
+            }
+
+            function remove(index) {
+                const suggestions = list();
+                if (!Number.isInteger(index) || index < 0 || index >= suggestions.length) return null;
+                const [entry] = suggestions.splice(index, 1);
+                return writeJson(SUGGESTIONS_KEY, suggestions) ? entry : null;
+            }
+
+            function dismiss(index) {
+                const entry = remove(index);
+                if (!entry) return false;
+                const dismissed = dismissedKeys();
+                dismissed.push(keyOf(entry.source, entry.replacement));
+                writeJson(DISMISSED_KEY, dismissed.slice(-MAX_DISMISSED));
+                return true;
+            }
+
+            return Object.freeze({ list, learn, remove, dismiss });
+        }
+function createOfficeKitDictationSmartPreferences(storage) {
+            const DEFAULTS = Object.freeze({ smartCleanup: true, appContext: true, fieldText: false, fasterResults: true, fixGrammar: false, rawAudio: false, readySound: false, keepMicReadySeconds: 2 });
+            const KEYS = Object.freeze({
+                rawAudio: 'officekit.dictation.raw-audio',
+                fixGrammar: 'officekit.dictation.fix-grammar',
+                smartCleanup: 'officekit.dictation.smart-cleanup',
+                appContext: 'officekit.dictation.app-context',
+                fieldText: 'officekit.dictation.field-text',
+                fasterResults: 'officekit.dictation.faster-results',
+                readySound: 'officekit.dictation.ready-sound',
+                keepMicReadySeconds: 'officekit.dictation.keep-mic-ready-seconds',
+            });
+            // Keep mic ready: seconds the microphone stays open after a dictation (0 = close at once).
+            const KEEP_MIC_READY_SECONDS = Object.freeze([0, 1, 2, 5, 30]);
+
+            function read(name) {
+                try {
+                    const raw = storage.getItem(KEYS[name]);
+                    if (name === 'keepMicReadySeconds') {
+                        const seconds = /^\d{1,2}$/.test(raw ?? '') ? Number(raw) : NaN;
+                        if (KEEP_MIC_READY_SECONDS.includes(seconds)) return seconds;
+                    } else {
+                        if (raw === '1') return true;
+                        if (raw === '0') return false;
+                    }
+                } catch (_) {}
+                return DEFAULTS[name];
+            }
+
+            function set(name, value) {
+                const valid = name === 'keepMicReadySeconds' ? KEEP_MIC_READY_SECONDS.includes(value) : typeof value === 'boolean';
+                if (!Object.hasOwn(KEYS, name) || !valid) throw new Error('Unknown smart dictation setting.');
+                try { storage.setItem(KEYS[name], name === 'keepMicReadySeconds' ? String(value) : value ? '1' : '0'); }
+                catch (_) { throw new Error('Smart dictation settings could not be saved.'); }
+                return value;
+            }
+
+            function all() {
+                return { smartCleanup: read('smartCleanup'), appContext: read('appContext'), fieldText: read('fieldText'), fasterResults: read('fasterResults'), fixGrammar: read('fixGrammar'), rawAudio: read('rawAudio'), readySound: read('readySound'), keepMicReadySeconds: read('keepMicReadySeconds') };
+            }
+
+            return Object.freeze({ all, set });
+        }
+function createOfficeKitDictationAppModes(storage) {
+            const KEY = 'officekit.dictation.app-modes.v1';
+            const MAX_APPS = 64;
+            const CHOICES = Object.freeze(['default', 'on', 'off']);
+            const BUNDLE_ID = /^[A-Za-z0-9._-]{1,128}$/;
+            let cached = null;
+
+            function clean(value) {
+                if (!Array.isArray(value)) return [];
+                const seen = new Set();
+                const apps = [];
+                for (const item of value) {
+                    if (!item || typeof item !== 'object') continue;
+                    const bundleId = item.bundleId;
+                    if (typeof bundleId !== 'string' || !BUNDLE_ID.test(bundleId)) continue;
+                    const key = bundleId.toLowerCase();
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    const name = typeof item.name === 'string' ? item.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 64) : '';
+                    apps.push({
+                        bundleId,
+                        name: name || bundleId,
+                        smart: CHOICES.includes(item.smart) ? item.smart : 'default',
+                        fixGrammar: CHOICES.includes(item.fixGrammar) ? item.fixGrammar : 'default',
+                    });
+                    if (apps.length >= MAX_APPS) break;
+                }
+                return apps;
+            }
+
+            function list() {
+                if (cached) return cached.map(app => ({ ...app }));
+                let raw = null;
+                try { raw = storage.getItem(KEY); } catch (_) {}
+                let parsed = [];
+                try { parsed = raw ? JSON.parse(raw) : []; } catch (_) {}
+                cached = clean(parsed);
+                return cached.map(app => ({ ...app }));
+            }
+
+            function write(apps) {
+                const next = clean(apps);
+                try { storage.setItem(KEY, JSON.stringify(next)); }
+                catch (_) { throw new Error('Per-app settings could not be saved.'); }
+                cached = next;
+            }
+
+            // Remember an app after a dictation into it. Choices already made are kept; the newest
+            // app moves to the top and the oldest falls off past 64.
+            function remember(bundleId, name) {
+                if (typeof bundleId !== 'string' || !BUNDLE_ID.test(bundleId)) return false;
+                const current = list();
+                const found = current.find(app => app.bundleId.toLowerCase() === bundleId.toLowerCase());
+                const rest = current.filter(app => app !== found && app.bundleId.toLowerCase() !== bundleId.toLowerCase());
+                const entry = found || { bundleId, name: bundleId, smart: 'default', fixGrammar: 'default' };
+                if (typeof name === 'string' && name.trim()) entry.name = name;
+                write([entry, ...rest]);
+                return true;
+            }
+
+            function setChoice(bundleId, field, choice) {
+                if (!['smart', 'fixGrammar'].includes(field) || !CHOICES.includes(choice)) throw new Error('Unknown per-app setting.');
+                const current = list();
+                const app = current.find(item => item.bundleId.toLowerCase() === String(bundleId).toLowerCase());
+                if (!app) throw new Error('That app is not in the list.');
+                app[field] = choice;
+                write(current);
+            }
+
+            // What the native cleanup command takes: only apps with at least one explicit choice.
+            function nativeModes() {
+                const toBoolean = choice => (choice === 'on' ? true : choice === 'off' ? false : null);
+                const modes = {};
+                for (const app of list()) {
+                    const smart = toBoolean(app.smart);
+                    const fixGrammar = toBoolean(app.fixGrammar);
+                    if (smart === null && fixGrammar === null) continue;
+                    modes[app.bundleId] = {};
+                    if (smart !== null) modes[app.bundleId].smart = smart;
+                    if (fixGrammar !== null) modes[app.bundleId].fixGrammar = fixGrammar;
+                }
+                return modes;
+            }
+
+            return Object.freeze({ list, remember, setChoice, nativeModes });
+        }
+function createDictationHotkeyPreference(storage) {
+            const key = 'officekit.dictation.hotkey-enabled';
+            return {
+                shouldEnable() {
+                    try { return storage.getItem(key) === 'true'; }
+                    catch (_) { return false; }
+                },
+                setEnabled(enabled) {
+                    try {
+                        if (enabled) storage.setItem(key, 'true');
+                        else storage.removeItem(key);
+                    } catch (_) {}
+                },
+            };
+        }
+function readStoredCustomHotkey() {
+            try {
+                const raw = window.localStorage.getItem('officekit.dictation.custom-hotkey');
+                if (!raw) return null;
+                const value = JSON.parse(raw);
+                const keys = Object.keys(value || {}).sort().join(',');
+                const safeStandalone = [105, 107, 113, 106, 64, 79, 80, 90].includes(value?.keyCode);
+                if (keys !== 'keyCode,label,modifierMask' || !Number.isInteger(value.keyCode) || value.keyCode < 0 || value.keyCode > 127 ||
+                    !Number.isInteger(value.modifierMask) || value.modifierMask < 0 || value.modifierMask > 15 ||
+                    typeof value.label !== 'string' || !value.label || value.label.length > 48 || /[\u0000-\u001f\u007f]/.test(value.label) ||
+                    (value.modifierMask === 0 && !safeStandalone)) return null;
+                return { keyCode: value.keyCode, modifierMask: value.modifierMask, label: value.label };
+            } catch (_) { return null; }
+        }
+const macDictationKeyCodes = Object.freeze({
+            KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7, KeyC: 8, KeyV: 9, KeyB: 11,
+            KeyQ: 12, KeyW: 13, KeyE: 14, KeyR: 15, KeyY: 16, KeyT: 17, Digit1: 18, Digit2: 19, Digit3: 20, Digit4: 21,
+            Digit6: 22, Digit5: 23, Equal: 24, Digit9: 25, Digit7: 26, Minus: 27, Digit8: 28, Digit0: 29, BracketRight: 30,
+            KeyO: 31, KeyU: 32, BracketLeft: 33, KeyI: 34, KeyP: 35, Enter: 36, KeyL: 37, KeyJ: 38, Quote: 39, KeyK: 40,
+            Semicolon: 41, Backslash: 42, Comma: 43, Slash: 44, KeyN: 45, KeyM: 46, Period: 47, Tab: 48, Space: 49,
+            Backquote: 50, Backspace: 51, Escape: 53, F17: 64, F18: 79, F19: 80, F20: 90, F5: 96, F6: 97, F7: 98,
+            F3: 99, F8: 100, F9: 101, F11: 103, F13: 105, F16: 106, F14: 107, F10: 109, F12: 111, F15: 113,
+            Home: 115, PageUp: 116, Delete: 117, F4: 118, End: 119, F2: 120, PageDown: 121, F1: 122,
+            ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126,
+        });
+const DICTATION_MODEL_DETAILS = Object.freeze({
+            parakeet_v3: {
+                languages: '25 European languages',
+                fit: 'Best for supported European languages. Does not cover Tamil or Hindi.',
+                footprint: 'About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+',
+                license: 'Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by language, accent, microphone and background noise.',
+            },
+            parakeet_v2: {
+                languages: 'English only',
+                fit: 'A compact choice when you dictate in English.',
+                footprint: 'About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+',
+                license: 'Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0). Quality varies by accent, microphone and background noise.',
+            },
+            qwen3_asr: {
+                languages: '30 languages + 22 Chinese dialects',
+                fit: 'Includes Hindi. Broader language coverage uses more disk space; Tamil is not in the published language list.',
+                footprint: 'About 4 GB on disk after setup · macOS 15+',
+                license: 'Model license: Apache 2.0. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_tiny: {
+                translateEnglish: false,
+                languages: '99+ languages · Tamil included',
+                fit: 'Fastest and smallest Whisper option. Best for short, clear clips on low storage; expect more mistakes than the larger models.',
+                footprint: '78 MB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_base: {
+                languages: '99+ languages · Tamil included',
+                fit: 'Smallest Whisper option. Best for short clips and lower storage use; quality varies by language.',
+                footprint: '148 MB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_small: {
+                languages: '99+ languages · Tamil included',
+                fit: 'Balanced multilingual accuracy and speed for everyday dictation.',
+                footprint: '488 MB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_medium: {
+                translateEnglish: true,
+                languages: '99+ languages · Tamil included',
+                fit: 'Higher multilingual accuracy; supports Whisper speech-to-English translation.',
+                footprint: '1.54 GB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_large_v3: {
+                translateEnglish: true,
+                languages: '99+ languages · Tamil included',
+                fit: 'Highest Whisper accuracy; supports speech-to-English translation and needs the most storage.',
+                footprint: '3.10 GB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_large_v3_turbo: {
+                translateEnglish: false,
+                languages: '99+ languages · Tamil included',
+                fit: 'Faster large-model transcription. Whisper Turbo does not support translation.',
+                footprint: '1.63 GB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+            whisper_large_v3_turbo_q5: {
+                translateEnglish: false,
+                languages: '99+ languages · Tamil included',
+                fit: 'Large Turbo quality in a smaller file: about a third of the size of the full Turbo model with slightly lower accuracy. Does not support translation.',
+                footprint: '574 MB model download · Apple Silicon',
+                license: 'whisper.cpp runtime: MIT. Whisper model weights: MIT. Quality varies by language, accent, microphone and background noise.',
+            },
+        });
+function dictationVocabularyTerms(entries) {
+            const seen = new Set();
+            const terms = [];
+            for (const entry of entries) {
+                const key = entry.replacement.toLocaleLowerCase('und');
+                if (seen.has(key)) continue;
+                seen.add(key);
+                terms.push(entry.replacement);
+            }
+            return terms.slice(0, 256);
+        }
+function dictationWordList(entries) {
+            return entries.filter(entry => !entry.source).map(entry => entry.replacement).slice(0, 256);
+        }
+function dictationStepsRecord(payload, result) {
+            const steps = result?.steps;
+            if (!steps || typeof payload?.text !== 'string') return undefined;
+            return {
+                ...dictationCaptureRecord(payload),
+                heard: payload.text,
+                afterSmart: steps.after_smart ?? null,
+                dictionaryChanges: Array.isArray(steps.dictionary_changes) ? steps.dictionary_changes : [],
+                rulesText: steps.rules_text,
+                ...(typeof steps.grammar_text === 'string' ? { grammarText: steps.grammar_text, grammarFixes: Array.isArray(steps.grammar_fixes) ? steps.grammar_fixes : [] } : {}),
+                polished: steps.polished === true,
+                delivery: result.delivery_status || '',
+            };
+        }
+function dictationCaptureRecord(payload) {
+            const preferences = dictationSmartPreferencesStore?.all() || {};
+            const capture = payload?.capture;
+            return {
+                capture: capture ? {
+                    recordedSeconds: capture.recorded_seconds, speechSeconds: capture.speech_seconds,
+                    hadSpeech: capture.had_speech, levelDb: capture.level_db ?? null,
+                    rawAudioExpiresAt: Number.isFinite(payload?.raw_audio_expires_at) ? payload.raw_audio_expires_at : undefined,
+                } : undefined,
+                model: typeof payload?.model === 'string' ? payload.model : undefined,
+                pieces: Array.isArray(payload?.pieces) ? payload.pieces : undefined,
+                translated: typeof payload?.translated_text === 'string' && payload.translated_text.trim() ? payload.translated_text : undefined,
+                settings: { smartCleanup: !!preferences.smartCleanup, fasterResults: !!preferences.fasterResults, appContext: !!preferences.appContext, fixGrammar: !!preferences.fixGrammar },
+            };
+        }
+function dictationFailureRecord(kind, message, payload) {
+            return {
+                ...dictationCaptureRecord(payload),
+                heard: typeof payload?.text === 'string' ? payload.text : '',
+                afterSmart: null, dictionaryChanges: [], rulesText: null, polished: false,
+                failure: { kind, message: String(message || '').slice(0, 400) },
+            };
+        }
+return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
+})();
 // The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
 // flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.
 const OfficeKitInvoiceCode=(()=>{
@@ -42629,6 +43277,9 @@ if(OfficeKitData.source==='real'){
   // For Activity (Phase E): the tool, state and times only; never a transcript or a file name.
   const RUNS=OfficeKitTasks.recorder();
   window.OfficeKitAudioRuns=Object.freeze({list:RUNS.list});
+  // Push-to-talk (ui/wire/dictation.js, Phase F) saves to the same History store and refreshes the Speech Coach notes.
+  window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,
+    coach:()=>{ A.coach.loaded=false; if(viewOf()==='coach') refreshCoach(st.spec&&BYID[st.spec.id]); }});
   async function transcribeFile(view){
     const f=native(), V=A[view]; if(V.fileBusy) return;
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
@@ -43054,6 +43705,172 @@ if(OfficeKitData.source==='real'){
     draw();
     if(paid){ if(!A.reading) readNative('coach',t); refreshCoach(t); }
   };
+}
+
+/* ── Push-to-talk (Phase F): 1.0.190's main window started hold-to-dictate (legacy/index.html initNativeDictation) and
+   finished every dictation (handleNativeDictationTranscript). The new shell does the same at start, without a page:
+   it configures the saved key, selects the saved speech model, translation mode and spoken language, applies the smart
+   dictation settings and the dictionary, listens to the native dictation events and turns the shortcut back on when it
+   was on. Each finished dictation is cleaned and pasted through dictation_cleanup_and_paste with 1.0.190's arguments,
+   saved to the transcript History and counted by Speech Coach. Every dictation command is paid: a locked Mac starts
+   nothing, a Mac still checking waits, and the start runs again when the licence turns active. Transcripts are never
+   logged. Settings › Dictation (ui/wire/settings.js) reads and changes the same state through OfficeKitDictation. ── */
+if(OfficeKitData.source==='real'){
+  const DC=OfficeKitDictationCode;
+  const SPOKEN=['auto','ta','en','hi','te','ml','kn','bn','mr','gu','ur','si','ar','zh','ja','ko','fr','de','es','pt','ru','id','ms','th'];
+  const KEY_LABELS={fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom shortcut'};
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const ls=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
+  const get=k=>{ try{ return ls().getItem(k); }catch(_){ return null; } };
+  const put=(k,v)=>{ try{ if(v===null) ls().removeItem(k); else ls().setItem(k,v); }catch(_){ /* the native side keeps working */ } };
+  const errText=(e,fallback)=>typeof e==='string'&&e?e:(e&&e.message)||fallback;
+  const make=fn=>{ try{ return fn(ls()); }catch(_){ return null; } };
+  const S={dict:make(DC.dictionary),sugg:make(DC.suggestions),smart:make(DC.smart),modes:make(DC.appModes)};
+  const DX={started:false,starting:false,ready:false,restoring:false,listening:false,down:'',seq:0,poll:0,
+    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
+  const listeners=new Set();
+  const changed=()=>listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
+  const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); };
+  const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
+  const prefs=()=>{ try{ return S.smart?S.smart.all():null; }catch(_){ return null; } };
+
+  // 1.0.190 dictationLanguageHint: the chosen spoken language, else English for the English-only Parakeet model.
+  const languageHint=()=>DX.lang&&DX.lang!=='auto'?DX.lang:get('officekit.dictation.model')==='parakeet_v2'?'en':undefined;
+  const nativeModes=()=>{ try{ return S.modes?S.modes.nativeModes():{}; }catch(_){ return {}; } };
+  function rememberApp(app){ const p=prefs(); if(!S.modes||!app||!p||!p.appContext) return; try{ S.modes.remember(app.bundle_id,app.name); }catch(_){ /* only a convenience */ } }
+  const syncVocabulary=()=>{ const f=native(); if(f) Promise.resolve(f('dictation_set_vocabulary',{terms:DC.vocabulary(entries())})).catch(()=>{}); };
+  const hist=()=>window.OfficeKitAudioHistory||null;
+  const save=(text,steps)=>{ const h=hist(); return h?h.save(text,'push-to-talk',steps):false; };
+
+  /* ══ The native options (1.0.190 applyDictation*Option): each returns whether the native side took it ══ */
+  async function apply(name){
+    const f=native(), p=prefs(); if(!f||!p) return true;
+    const call={context:['dictation_set_context_options',{appContext:p.appContext,fieldText:p.fieldText}],speed:['dictation_set_streaming_commit',{enabled:p.fasterResults}],
+      mic:['dictation_set_mic_ready',{readySound:p.readySound,keepSeconds:p.keepMicReadySeconds}],raw:['dictation_set_raw_audio',{enabled:p.rawAudio}]}[name];
+    try{ await f(call[0],call[1]); return true; }catch(_){ return false; }
+  }
+  const applyAll=async()=>{ for(const n of ['context','speed','mic','raw']) await apply(n); };
+
+  /* ══ The key (1.0.190 initNativeDictation, refreshDictationHotkeyStatus, restoreDictationHotkeyIfRequested) ══ */
+  async function configureSavedKey(f){
+    const stored=get('officekit.dictation.hotkey'), key=Object.hasOwn(KEY_LABELS,stored)?stored:'left_option';
+    try{
+      if(key==='custom'){ const b=DC.customHotkey();
+        if(b) await f('dictation_hotkey_configure_custom',b); else { put('officekit.dictation.hotkey',null); await f('dictation_hotkey_configure',{key:'left_option'}); } }
+      else await f('dictation_hotkey_configure',{key});
+    }catch(_){ /* 1.0.190 showed Left Option and went on */ }
+  }
+  async function refreshHotkey(){ const f=native(); if(!f) return null;
+    try{ DX.hotkey=await f('dictation_hotkey_status'); }catch(e){ DX.hotkey=null; say(errText(e,'Shortcut check failed.'),true); }
+    changed(); return DX.hotkey; }
+  async function refreshPermissions(){ const f=native(); if(!f) return;
+    const [mic,acc]=await Promise.all(['dictation_microphone_permission','dictation_accessibility_permission'].map(c=>Promise.resolve(f(c)).catch(()=>null)));
+    DX.mic=mic; DX.acc=acc; changed(); }
+  async function restoreHotkey(){
+    const f=native(); if(!f||!DX.ready||DX.restoring) return;
+    const pref=make(DC.hotkeyPref); if(!pref||!pref.shouldEnable()) return;
+    DX.restoring=true;
+    try{
+      const [model,mic,acc,cur]=await Promise.all(['dictation_model_status','dictation_microphone_permission','dictation_accessibility_permission','dictation_hotkey_status'].map(c=>f(c)));
+      if(cur.state!=='disabled'||!['installed','ready'].includes(model.state)||mic.permission!=='granted'||acc.permission!=='granted') return;
+      await f('dictation_hotkey_enable'); await refreshHotkey();
+    }catch(e){ say(errText(e,'The saved shortcut could not be restored.'),true); }
+    finally{ DX.restoring=false; }
+  }
+
+  /* ══ The model (1.0.190 refreshDictationModelStatus without its page) ══ */
+  async function refreshModel(){
+    const f=native(); if(!f) return null;
+    try{
+      let status=await f('dictation_model_status');
+      if(!DX.modelPref){ DX.modelPref=true; const want=get('officekit.dictation.model');
+        if(Object.hasOwn(DC.MODELS,want)&&want!==status.model_id) status=await f('dictation_model_select',{modelId:want}); }
+      if(!DX.modeInit){ DX.modeInit=true;
+        if(get('officekit.dictation.mode')==='translate_english'&&DC.MODELS[status.model_id]&&DC.MODELS[status.model_id].translateEnglish){
+          DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
+        if(String(status.model_id).startsWith('whisper_')){ const lang=get('officekit.dictation.language');
+          if(lang&&SPOKEN.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } } }
+      if(!String(status.model_id).startsWith('whisper_')) DX.lang='auto';
+      if(!(DC.MODELS[status.model_id]||{}).translateEnglish&&DX.mode==='translate_english') DX.mode='transcribe';
+      DX.model=status;
+      if(status.state==='preparing'&&!DX.poll) DX.poll=setInterval(()=>refreshModel().catch(()=>{}),1000);
+      else if(status.state!=='preparing'&&DX.poll){ clearInterval(DX.poll); DX.poll=0; }
+      if(status.state==='ready') restoreHotkey();
+      changed(); return status;
+    }catch(e){ DX.model={state:'error',message:errText(e,'The speech model could not be checked.')}; changed(); return null; }
+  }
+
+  /* ══ A finished dictation (1.0.190 handleNativeDictationTranscript) ══ */
+  async function onTranscript(p){
+    const f=native();
+    if(!f||!p||typeof p.text!=='string'||!Number.isFinite(p.audio_duration_seconds)) return;
+    const seq=++DX.seq, translated=typeof p.translated_text==='string'&&p.translated_text.trim();
+    say('Cleaning transcript locally…');
+    try{
+      const list=entries(), p2=prefs()||{};
+      const result=await f('dictation_cleanup_and_paste',{text:translated?p.translated_text:p.text,audioDurationSeconds:p.audio_duration_seconds,captureGeneration:p.capture_generation,
+        dictionary:Object.fromEntries(list.filter(e=>e.source).map(e=>[e.source,e.replacement])),mode:p2.smartCleanup?'smart':'rules',language:languageHint(),
+        words:DC.words(list),fixGrammar:p2.fixGrammar===true,appModes:nativeModes()});
+      if(seq!==DX.seq) return;
+      rememberApp(result.app);
+      save(result.text,DC.steps(p,result));
+      const d=result.delivery_status;
+      say(d==='target-changed-clipboard-retained'?'The target app changed. Your complete transcript is on the clipboard; paste it at the intended cursor.'
+        :d==='permission-required-transcript-retained'?'Paste permission is required. Your complete transcript is preserved here.'
+        :d==='paste-failed-transcript-retained'?'Paste failed. Your complete transcript is preserved here; use Copy text.'
+        :'Paste requested. The complete transcript remains on the clipboard if the target app needs more time.');
+    }catch(e){
+      if(seq!==DX.seq) return;
+      if(String(e&&e.message||e).includes('Dictation cancelled')){ save(p.text,DC.failure('cancelled','Dictation cancelled',p)); say(translated?'Translation paste cancelled; both results are preserved.':'Dictation cancelled.'); return; }
+      save(p.text,DC.failure('cleanup-failed',errText(e,''),p)); say(errText(e,'Local dictation failed. Try again.'),true);
+    }
+  }
+  // 1.0.190 handleSpeechCoachTranscript: a dictation counts as a Speech Coach session while the coach is on.
+  async function onCoachTranscript(p){
+    const f=native(), c=p&&p.capture; if(!f||!p||typeof p.text!=='string'||!c||!Number.isFinite(c.speech_seconds)) return;
+    try{
+      const cur=await f('speech_coach_status'); if(!cur||!cur.settings||!cur.settings.enabled||cur.settings.paused) return;
+      await f('speech_coach_record_session',{input:{text:p.text,durationSeconds:Math.max(0,Math.floor(c.recorded_seconds||0)),speechSeconds:Math.max(0,Math.floor(c.speech_seconds||0)),
+        captureGeneration:p.capture_generation,pitchMedianHz:p.speech_coach_metrics&&p.speech_coach_metrics.pitch_median_hz,pitchRangeHz:p.speech_coach_metrics&&p.speech_coach_metrics.pitch_range_hz}});
+      const h=hist(); if(h) h.coach();
+    }catch(_){ /* 1.0.190 ignored a coach failure */ }
+  }
+  const onAttemptFailed=p=>{ if(p&&typeof p.message==='string') save('',DC.failure(String(p.kind),p.message,p)); };
+  const onError=p=>{ const model=p&&p.speech_model===true&&typeof p.message==='string'; say(typeof p==='string'?p:model?p.message:'Local dictation failed. Try again.',true); };
+
+  // 1.0.190 createDictationEventListenerManager.connect: all or nothing, so a half-connected window never pastes twice.
+  async function connect(){
+    const listen=window.__TAURI__&&window.__TAURI__.event&&window.__TAURI__.event.listen;
+    if(typeof listen!=='function') return {ok:false,event:'Tauri event API'};
+    if(DX.listening) return {ok:true};
+    const done=[];
+    for(const [name,fn] of [['dictation-transcript',onTranscript],['dictation-transcript',onCoachTranscript],['dictation-error',onError],['dictation-attempt-failed',onAttemptFailed],['dictation-hotkey-state',()=>refreshHotkey()]]){
+      try{ const un=await listen(name,e=>fn(e&&e.payload)); if(typeof un!=='function') throw Error('Invalid event unsubscriber'); done.push(un); }
+      catch(_){ for(const un of done.reverse()){ try{ await un(); }catch(_){ /* already gone */ } } return {ok:false,event:name}; }
+    }
+    DX.listening=true; return {ok:true};
+  }
+
+  async function start(){
+    const f=native(); if(!f||DX.starting||!unlocked()) return;
+    DX.starting=true;
+    try{
+      if(!DX.started){ await configureSavedKey(f); }
+      await refreshModel();
+      await Promise.all([refreshPermissions(),refreshHotkey()]);
+      await applyAll(); syncVocabulary();
+      const c=await connect();
+      if(!c.ok){ DX.down=c.event; say('Dictation controls are not connected yet. You can retry without restarting OfficeKit.',true); return; }
+      DX.down=''; DX.started=true; DX.ready=true;
+      await restoreHotkey();
+    }finally{ DX.starting=false; changed(); }
+  }
+  // The licence: start once it is active (1.0.190 sent the paid commands again on officekit-license-active).
+  const setLic_dx=setLic; setLic=function(v){ const was=unlocked(), r=setLic_dx.apply(this,arguments); if(!was&&unlocked()) start(); return r; };
+  (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()) start(); })();
+
+  window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
+    entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }
 
 /* ── Invoices (Phase D6b): the 8 Invoices entries run 1.0.190's invoice workbench (assets/officekit-slice-invoices.js,

@@ -152,6 +152,9 @@ if(OfficeKitData.source==='real'){
   // For Activity (Phase E): the tool, state and times only; never a transcript or a file name.
   const RUNS=OfficeKitTasks.recorder();
   window.OfficeKitAudioRuns=Object.freeze({list:RUNS.list});
+  // Push-to-talk (ui/wire/dictation.js, Phase F) saves to the same History store and refreshes the Speech Coach notes.
+  window.OfficeKitAudioHistory=Object.freeze({save:(...a)=>{ const id=saveHistory(...a); paint(); return id; },list:histList,policy:histPolicy,store:()=>HS,repaint:paint,
+    coach:()=>{ A.coach.loaded=false; if(viewOf()==='coach') refreshCoach(st.spec&&BYID[st.spec.id]); }});
   async function transcribeFile(view){
     const f=native(), V=A[view]; if(V.fileBusy) return;
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }

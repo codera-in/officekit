@@ -410,6 +410,59 @@ export function invoiceCssSource(css) {
   return out;
 }
 
+// The 1.0.190 push-to-talk code (Phase F): the dictation stores (personal dictionary, suggestions, smart preferences,
+// per-app modes, the hotkey preference), the stored custom hotkey reader, the key codes, the model table, and the
+// vocabulary and "how it was made" records, cut from legacy/index.html. The cut is run and asked what 1.0.190 answered;
+// a change stops the build by name.
+const DICTATION_CUTS = [
+  [/function createOfficeKitDictationDictionary\(storage\) \{[\s\S]*?\n {8}\}/, 'function createOfficeKitDictationDictionary(storage) {'],
+  [/function createOfficeKitDictationSuggestions\(storage\) \{[\s\S]*?\n {8}\}/, 'function createOfficeKitDictationSuggestions(storage) {'],
+  [/function createOfficeKitDictationSmartPreferences\(storage\) \{[\s\S]*?\n {8}\}/, 'function createOfficeKitDictationSmartPreferences(storage) {'],
+  [/function createOfficeKitDictationAppModes\(storage\) \{[\s\S]*?\n {8}\}/, 'function createOfficeKitDictationAppModes(storage) {'],
+  [/function createDictationHotkeyPreference\(storage\) \{[\s\S]*?\n {8}\}/, 'function createDictationHotkeyPreference(storage) {'],
+  [/function readStoredCustomHotkey\(\) \{[\s\S]*?\n {8}\}/, 'function readStoredCustomHotkey() {'],
+  [/const macDictationKeyCodes = Object\.freeze\(\{[\s\S]*?\n {8}\}\);/, 'const macDictationKeyCodes = Object.freeze({'],
+  [/const DICTATION_MODEL_DETAILS = Object\.freeze\(\{[\s\S]*?\n {8}\}\);/, 'const DICTATION_MODEL_DETAILS = Object.freeze({'],
+  [/function dictationVocabularyTerms\(entries\) \{[\s\S]*?\n {8}\}/, 'function dictationVocabularyTerms(entries) {'],
+  [/function dictationWordList\(entries\) \{[\s\S]*?\n {8}\}/, 'function dictationWordList(entries) {'],
+  [/function dictationStepsRecord\(payload, result\) \{[\s\S]*?\n {8}\}/, 'function dictationStepsRecord(payload, result) {'],
+  [/function dictationCaptureRecord\(payload\) \{[\s\S]*?\n {8}\}/, 'function dictationCaptureRecord(payload) {'],
+  [/function dictationFailureRecord\(kind, message, payload\) \{[\s\S]*?\n {8}\}/, 'function dictationFailureRecord(kind, message, payload) {'],
+];
+export const DICTATION_API = '{dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord}';
+export function dictationCodeSource(html) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 dictation code in legacy/index.html could not be used (${why}). Update dictationCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const cuts = DICTATION_CUTS.map(([re, label]) => { const found = re.exec(html); if (!found) fail(`no "${label}"`); return found[0]; }).join('\n');
+  const memory = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
+  const storage = memory();
+  let api;
+  try { api = vm.runInNewContext(`const window={localStorage:store};let dictationSmartPreferencesStore=null;${cuts};(${DICTATION_API})`, { store: storage, Date, JSON, Object, Array, Number, Math, String, Error, Set, Map, RegExp }); }
+  catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    const d = api.dictionary(memory());
+    d.add('office kit', 'OfficeKit'); d.add('', 'Kubernetes');
+    const words = api.words(d.list()), vocab = api.vocabulary(d.list());
+    const smart = api.smart(memory()).all();
+    const modes = api.appModes(memory()); modes.remember('com.tinyspeck.slackmacgap', 'Slack'); modes.setChoice('com.tinyspeck.slackmacgap', 'smart', 'off');
+    const pref = api.hotkeyPref(memory()); pref.setEnabled(true);
+    storage.setItem('officekit.dictation.custom-hotkey', JSON.stringify({ keyCode: 2, modifierMask: 3, label: 'Control + Option + D' }));
+    const custom = api.customHotkey();
+    storage.setItem('officekit.dictation.custom-hotkey', JSON.stringify({ keyCode: 2, modifierMask: 0, label: 'D' }));
+    const steps = api.steps({ text: 'um hello', capture: { recorded_seconds: 2, speech_seconds: 1, had_speech: true, level_db: -20 } }, { steps: { after_smart: 'hello', dictionary_changes: [], rules_text: 'hello', polished: true }, delivery_status: 'paste-requested-clipboard-retained' });
+    const failed = api.failure('no-speech', 'Nothing heard', {});
+    ok = words.join() === 'Kubernetes' && vocab.join() === 'OfficeKit,Kubernetes'
+      && JSON.stringify(smart) === '{"smartCleanup":true,"appContext":true,"fieldText":false,"fasterResults":true,"fixGrammar":false,"rawAudio":false,"readySound":false,"keepMicReadySeconds":2}'
+      && JSON.stringify(modes.nativeModes()) === '{"com.tinyspeck.slackmacgap":{"smart":false}}' && pref.shouldEnable() === true
+      && custom && custom.keyCode === 2 && custom.modifierMask === 3 && api.customHotkey() === null
+      && api.KEYCODES.KeyD === 2 && api.KEYCODES.F13 === 105 && api.MODELS.whisper_medium.translateEnglish === true && api.MODELS.parakeet_v3.translateEnglish !== true
+      && steps.heard === 'um hello' && steps.afterSmart === 'hello' && steps.delivery === 'paste-requested-clipboard-retained' && steps.settings.smartCleanup === true
+      && failed.failure.kind === 'no-speech' && failed.heard === '';
+  } catch (_) { ok = false; }
+  if (!ok) fail('the cut no longer answers as 1.0.190 did');
+  return cuts;
+}
+
 // The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
 // legacy/index.html; the audio tools' model (assets/officekit-audio-tools.js) and the saved-meeting card's driver
 // (assets/officekit-meeting-card.js) run whole, their page halves inert (no document). Each is run and asked what 1.0.190
@@ -486,7 +539,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'invoices.js', 'activity.js', 'history.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'invoices.js', 'activity.js', 'history.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -683,6 +736,14 @@ ${audio.meetingCard}
 return Object.freeze({history:storage=>createOfficeKitDictationHistory(storage),when:dictationHistoryWhen,wordDiff:dictationWordDiff,DELIVERY:DICTATION_DELIVERY_LABELS,FAILURE:DICTATION_FAILURE_LABELS,
   wordCount:dictationWordCount,lostWords:dictationLostWords,levels:dictationLevels,lossLevel:dictationLossLevel,failureSummary:dictationFailureSummary,hotkeyLabel:dictationHotkeyLabel,
   audio:audio.OfficeKitAudio,card:card.OfficeKitMeetingCard});
+})();
+// The 1.0.190 push-to-talk code (Phase F), unchanged in a private scope. ui/wire/dictation.js drives the native
+// dictation with it at start, as 1.0.190's main window did; Settings › Dictation edits the same stores.
+const OfficeKitDictationCode=(()=>{
+const window={get localStorage(){ try{ return globalThis.localStorage; }catch(_){ return null; } }};
+let dictationSmartPreferencesStore=null;
+${dictationCodeSource(legacyHtml)}
+return Object.freeze(${DICTATION_API});
 })();
 // The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
 // flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.

@@ -4355,10 +4355,10 @@
    "kind": "shortcut",
    "name": "Hold Left ⌥ (or a custom key): Speech to text",
    "prod_source": "assets/officekit-setup.js:53",
-   "new_home": "scene:hud",
+   "new_home": "ui/wire/dictation.js:1",
    "phase": "F",
-   "status": "sample",
-   "note": "Corrected in Phase D6: the hotkey is native, but 1.0.190's main window drove push-to-talk (hotkey_configure, model and language at startup; on each dictation-transcript, dictation_cleanup_and_paste, the History save and the coach session). The new shell does not start that yet, so hold-to-dictate does not paste. Finished with Settings › Dictation in Phase F."
+   "status": "real",
+   "note": "Phase F: the new shell starts push-to-talk as 1.0.190's main window did (saved key, model, translation mode and language, smart settings, dictionary, the dictation events, the shortcut back on), and each dictation is cleaned and pasted through dictation_cleanup_and_paste, saved to History and counted by Speech Coach. The live preview line 1.0.190 showed on its Speech to text page is not drawn."
   },
   {
    "id": "shortcut.global.media-clipboard",
