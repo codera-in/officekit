@@ -52,6 +52,12 @@ GATE_EXEMPT_ROUTES = frozenset({
 # is never confused with "needed to operate or activate the app". A route shared with a paid tool
 # is NOT listed here (it stays in ROUTE_FEATURES).
 FREE_ROUTES = frozenset({
+    # Start's This Mac readings: looking is free, acting on them (Quit, scans, cleanup) is paid.
+    # Owner decision 2026-12-19.
+    ("GET", "/api/system/metrics"),
+    ("GET", "/api/system/info"),
+    ("GET", "/api/system/processes"),
+    ("GET", "/api/storage-scans/latest"),
     # Catalog listing: tool names and categories only, no file content. The gallery, search and
     # recents load every tool from it, so a locked app needs it to render the free tools and the
     # Locked chips on the rest.
@@ -300,8 +306,8 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/storage-scans"): None,
     ("DELETE", "/api/storage-scans/{scan_id}"): None,
     ("GET", "/api/storage-scans/{scan_id}"): None,
-    # The storage analyser opens on the last result, its summary, Show in Finder and photo thumbnails.
-    ("GET", "/api/storage-scans/latest"): None,
+    # The storage analyser opens on the last result (free, in FREE_ROUTES), its summary, Show in Finder
+    # and photo thumbnails.
     ("GET", "/api/storage-scans/{scan_id}/summary"): None,
     ("POST", "/api/storage-scans/{scan_id}/reveals"): None,
     ("GET", "/api/storage-scans/{scan_id}/thumbnails/{candidate_id}"): None,
@@ -316,9 +322,6 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/startup-item-changes"): None,
     ("GET", "/api/security-status"): None,
     ("GET", "/api/system/check-update"): None,
-    ("GET", "/api/system/info"): None,
-    ("GET", "/api/system/metrics"): None,
-    ("GET", "/api/system/processes"): None,
     ("POST", "/api/system/processes/terminate"): None,
     ("GET", "/api/system/resources"): None,
     ("POST", "/api/workspaces"): None,

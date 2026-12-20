@@ -916,8 +916,9 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("finder_open_in_set", Paid),
     ("menu_stats_status", Paid),
     ("menu_stats_adopt_legacy", Paid),
-    ("system_sensor_metrics", Paid),
-    ("system_hardware_metrics", Paid),
+    // Start's This Mac readings (temperatures, thermal state, fans): looking is free. Owner decision 2026-12-19.
+    ("system_sensor_metrics", Exempt),
+    ("system_hardware_metrics", Exempt),
     ("trash_restore_confirm", Paid),
     ("trash_restore_apply", Paid),
     ("trash_record_forget", Paid),
@@ -1090,6 +1091,13 @@ mod tests {
             assert!(!dev_unlock_enabled(Some(value)), "{value:?}");
         }
         assert_eq!(dev_unlock_enabled(Some("1")), cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn start_readings_from_this_mac_are_free() {
+        for command in ["system_sensor_metrics", "system_hardware_metrics"] {
+            assert_eq!(class_of(command), Some(Exempt), "{command}");
+        }
     }
 
     #[test]
