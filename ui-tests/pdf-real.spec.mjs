@@ -301,6 +301,23 @@ test('A locked Mac can look at a PDF tool but running it asks to activate and se
   expect(problems).toEqual([]);
 });
 
+test('A locked Mac sends a chosen PDF nowhere: Unlock skips its password check', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'pdf_unlock', lic: 'locked', routes: { '/api/pdf/password-checks': { json: { encrypted: true, password_required: true } } } });
+  await open(page, 'pdf_unlock');
+  await choose(page, [pdfFile('a.pdf')]);
+  await expect(page.locator('#tinput .frow')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(posts).toEqual([]);
+});
+
+test('A locked Mac sends a chosen PDF nowhere: the page tools ask to activate before reading pages', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'pdf_delete_pages', lic: 'locked', routes: { '/api/pdf/page-thumbnails': { json: {} } } });
+  await open(page, 'pdf_delete_pages');
+  await page.locator('#v-tool [data-pg="choose"]').click();
+  await expect(page.locator('#v-activate')).toBeVisible();
+  expect(posts).toEqual([]);
+});
+
 // Page management (Task D3-3): one PDF, its real page count and page images 24 at a time, then 1.0.190's delete and
 // reorder requests.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';

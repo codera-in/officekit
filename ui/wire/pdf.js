@@ -43,8 +43,11 @@ if(OfficeKitData.source==='real'){
   const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
 
   /* ── choosing files: 1.0.190's picker, drops on the page's own drop zone, and the intake selection ── */
+  // A locked Mac sends a chosen PDF nowhere (1.0.190 never opened a paid PDF tool while locked): the page tools, which
+  // read the pages at once, ask to activate first; the other tools skip their checks until Run asks.
+  const askPages=spec=>{ const t=BYID[spec.id]; return !pagesTool(spec)||!t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
   function accept(spec,incoming){
-    if(pagesTool(spec)) return pagesAccept(spec,incoming);
+    if(pagesTool(spec)) return askPages(spec)&&pagesAccept(spec,incoming);
     const ts=tstate(spec), id=spec.id, cur=filesOf(ts), k=sliceKey(id);
     const res=k?SL.acceptFiles(k,cur,incoming):PD.acceptCore(id,cur,incoming);
     if(res.error){ ts.pdfMsg=res.error; if(here(spec)) bar(spec); return false; }
@@ -73,6 +76,7 @@ if(OfficeKitData.source==='real'){
   // Page counts (1.0.190 loadFacts) for the previews that draw pages; one inspection per file, kept by the slice.
   function afterSelect(spec){
     const ts=tstate(spec), k=sliceKey(spec.id), files=filesOf(ts);
+    if(!canRun(BYID[spec.id])) return;
     if(spec.id==='pdf_unlock'&&files.length) unlockCheck(spec);
     if(k&&COUNTS.has(k)&&files.length) SL.loadPageCounts(files,apiFetch,apiUrl).then(()=>{
       files.forEach(f=>{ const r=ts.files.find(x=>x.file===f), n=(SL.batesRanges([f],{start:1})||[])[0]; if(r&&n) r.meta=`${n.pages} page${n.pages===1?'':'s'} · ${PD.size(f.size)}`; });
@@ -93,7 +97,7 @@ if(OfficeKitData.source==='real'){
   document.addEventListener('click',e=>{
     const spec=st.spec; if(!isPdf(spec)||st.view!=='tool') return;
     const q=s=>e.target.closest&&e.target.closest(s); let el;
-    if((el=q('#v-tool [data-tact="choose"],#v-tool [data-tact="choose2"],#v-tool [data-pg="choose"],#v-tool [data-pg="change"]'))){ e.preventDefault(); e.stopImmediatePropagation(); pick(spec); return; }
+    if((el=q('#v-tool [data-tact="choose"],#v-tool [data-tact="choose2"],#v-tool [data-pg="choose"],#v-tool [data-pg="change"]'))){ e.preventDefault(); e.stopImmediatePropagation(); if(askPages(spec)) pick(spec); return; }
     if(q('#v-tool [data-tact="reveal"]')){ e.preventDefault(); e.stopImmediatePropagation(); invoke('result_reveal').catch(()=>toast('Finder could not show the saved file.')); return; }
     if((el=q('#v-tool [data-pdf-mv]'))){ e.preventDefault(); e.stopImmediatePropagation(); move(spec,+el.dataset.pdfMv,+el.dataset.d); return; }
     if(q('#v-tool [data-pdf-raster]')){ e.preventDefault(); const ts=tstate(spec); ts.values.method='Rasterize pages'; ts.error=null; redrawFields(spec); paintResult(spec); return; }
