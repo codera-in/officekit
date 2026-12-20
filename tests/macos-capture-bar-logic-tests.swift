@@ -21,7 +21,7 @@ struct MacOSCaptureBarLogicTests {
         require(captureBarCopyResult(imageReadable: false) == .failed, "An unreadable image is a failed copy")
 
         let copied = CaptureBarCopyFeedback(result: .copied, at: 100)
-        require(captureBarCopyButton(feedback: nil, at: 100) == ("Copy", 0x4f8cff), "With no copy the button reads Copy")
+        require(captureBarCopyButton(feedback: nil, at: 100) == ("Copy", 0x4f49df), "With no copy the button reads Copy, in the accent")
         require(captureBarCopyButton(feedback: copied, at: 100.2) == ("Copied ✓", 0x2e9e5b), "Right after a copy the button reads Copied ✓ in green")
         require(captureBarCopyButton(feedback: copied, at: 101.49).title == "Copied ✓", "Feedback lasts about 1.5 seconds")
         require(captureBarCopyButton(feedback: copied, at: 101.5).title == "Copy", "After 1.5 seconds the button reads Copy again")

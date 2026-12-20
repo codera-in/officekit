@@ -17,3 +17,12 @@ test('launcher, Clipboard and Snippets: one 680 pt panel, 18 pt corners, 19 pt s
   assert.match(panel, /globalOutlineSymbol\(glyph\.symbol\)/, 'tool glyphs are outlines in a plain well');
   assert.doesNotMatch(panel, /squareIcon\(/, 'no coloured category squares left');
 });
+
+test('capture bar: glass resting card with the screenshot inset 6 pt, 14 pt corners, pill bottom left, accent Copy', () => {
+  const capture = read('src-tauri/macos-capture-bar.swift');
+  assert.match(capture, /private let captureBarShotInset = CGFloat\(OfficeKitPanelSpec\.Capture\.padding\)/);
+  assert.match(capture, /restingGlass\.frame = bounds[\s\S]*?let shot = bounds\.insetBy\(dx: captureBarShotInset, dy: captureBarShotInset\)/);
+  assert.match(capture, /pill\.frame = NSRect\(x: shot\.minX \+ 8, y: shot\.minY \+ 9/);
+  assert.match(capture, /captureBarButton\("Copy", fill: 0x4f49df/);
+  assert.match(read('src-tauri/macos-capture-bar-logic.swift'), /return \("Copy", 0x4f49df\)/);
+});

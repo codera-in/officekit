@@ -225,11 +225,11 @@ test('the web glass text colours keep the same contrast as the native ink (7:1 t
 
 test('the capture bar card, the dictation HUD and the warming pill draw on glass with the approved radii and glass ink', () => {
   const capture = read('src-tauri/macos-capture-bar.swift');
-  assert.match(capture, /private let captureBarDetailRadius: CGFloat = 18\b/);
+  assert.match(capture, /private let captureBarDetailRadius = CGFloat\(OfficeKitPanelSpec\.Capture\.radius\)/, "the prototype .pcc corner (14), asserted in macos-glass-logic-tests");
   assert.match(capture, /private let detailGlass = OfficeKitGlassBackground\(cornerRadius: captureBarDetailRadius\)/);
   assert.match(capture, /detail\.addSubview\(detailGlass\)/);
   for (const name of ['nameLabel', 'badgeLabel', 'sizeLabel', 'dimsLabel', 'privacyLabel']) {
-    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary)\\)`), `${name} uses a glass ink`);
+    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary|link)\\)`), `${name} uses a glass ink (the badge: the accent ink, prototype .pbadge)`);
   }
   const dictation = read('src-tauri/macos-dictation.swift');
   assert.match(dictation, /let dictationOverlayCornerRadius: CGFloat = 22\b/);
