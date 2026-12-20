@@ -105,7 +105,7 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       ...['officekit-date-picker.js', 'officekit-date-picker.css', 'officekit-select.js', 'officekit-select.css'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['calculators', 'developer', 'files', 'image', 'pdf-tools', 'invoices'].flatMap(slice => ['js', 'css'].map(extension => copyFile(path.join(resolvedRoot, 'assets', `officekit-slice-${slice}.${extension}`), path.join(stage, `officekit-slice-${slice}.${extension}`)))),
       ...['coach-workspace.html', 'coach-workspace.js', 'coach-workspace.css', 'officekit-native-glass.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
-      ...['officekit-ergonomics.js', 'ergonomics-companion.html', 'ergonomics-companion.js', 'ergonomics.css', 'meeting-result.html', 'meeting-result.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
+      ...['officekit-ergonomics.js', 'ergonomics-companion.html', 'ergonomics-companion.js', 'meeting-result.html', 'meeting-result.js'].map(name => copyFile(path.join(resolvedRoot, 'assets', name), path.join(stage, name))),
       ...['water', 'stretch', 'eyes', 'meeting'].map(name => copyFile(path.join(resolvedRoot, 'assets', 'ergonomics', `${name}.png`), path.join(stage, 'ergonomics', `${name}.png`))),
       copyFile(inputs[4][0], path.join(stage, 'fonts', 'plus-jakarta-sans-latin-wght-normal.woff2')),
       copyFile(inputs[5][0], path.join(stage, 'fonts', 'jetbrains-mono-latin-wght-normal.woff2')),

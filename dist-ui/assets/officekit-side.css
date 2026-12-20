@@ -139,3 +139,48 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .pmacts{display:flex;gap:6px;align-items:center;flex:none;margin-top:auto;padding:0 12px 12px}
 .pmacts .btn{height:28px;font-size:12.5px;flex:1;min-width:0;padding:0 8px}
 .pmacts .link{flex:none;padding:0 4px;font-size:12.5px}
+
+/* ── The reminder (scene pocomp): 1.0.190's animated mascot plays in the picture tile. The card sits at the bottom of
+   its 380 x 240 pt window (the top for a top corner); its fade is the window's, and Close stays outside the fade. ── */
+.companion{display:flex;flex-direction:column;justify-content:flex-end;width:100%;height:100%;padding:8px}
+.companion[data-corner^=top]{justify-content:flex-start}
+.pocompcard{max-height:100%;overflow:auto;padding:6px 12px 12px}
+.pcdrag{height:12px;display:grid;place-items:center;margin:0 40px;cursor:grab}
+.pcdrag:active{cursor:grabbing}
+.pcdrag i{width:32px;height:4px;border-radius:2px;background:var(--line-2)}
+.pchd{position:absolute;right:36px;top:8px;display:flex;gap:2px}
+.pcmain{display:flex;gap:12px;align-items:flex-start;padding:4px 30px 0 0}
+.pcpic{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;overflow:hidden;background:var(--accent-soft)}
+.pcpic canvas{display:block;width:52px;height:52px}
+.companion[data-kind=water] .pcpic{background:color-mix(in oklch,#2e9cdb 14%,transparent)}
+.companion:is([data-kind=break],[data-kind=posture]) .pcpic{background:color-mix(in oklch,#38c28f 15%,transparent)}
+.companion[data-kind=call] .pcpic{background:color-mix(in oklch,#ff453a 12%,transparent)}
+.pctx{flex:1;min-width:0}
+.pctt{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
+.pctt h1{flex:1;min-width:0;margin:0;font:600 15px/20px var(--display);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pctx p{margin:3px 0 0;color:var(--ink-2);font-size:12.5px;line-height:18px}
+.pctx p.pcask{color:var(--ink-3);font-size:12px}
+.companion:is([data-kind=meeting],[data-kind=call]) #companion-copy{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pccue{font-weight:600;color:var(--ink)}
+/* A wellness countdown runs on its own line under the title; a meeting's clock sits at the title's right, larger. */
+.pcclock{flex-basis:100%;order:1;font-variant-numeric:tabular-nums}
+.pcclock p{margin:0;font-size:12.5px;color:var(--ink-2)}
+.pcclock span{font-size:10.5px;color:var(--ink-3)}
+.pcclock span:empty{display:none}
+.pcclock.is-meeting{flex-basis:auto;order:0;display:grid;justify-items:end;line-height:1.05}
+.pcclock.is-meeting .ergonomics-meeting-countdown{font:600 24px/1.05 var(--display);color:var(--ink)}
+.pcclock.is-now .ergonomics-meeting-countdown{font-size:14px;color:var(--ok)}
+.pcdots{display:flex;gap:5px;margin-top:6px}
+.pcdots i{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+.pcdots i.on{background:var(--accent)}
+.pcacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 0 64px}
+.pcacts .btn{height:28px;font-size:12.5px;white-space:nowrap}
+.pcacts .link{white-space:nowrap;font-size:12.5px}
+.pcacts .link:disabled,.pcacts .btn:disabled{opacity:.5;cursor:default}
+.pcmenu{position:absolute;z-index:3;right:12px;top:32px;display:grid;min-width:180px;padding:5px;border-radius:10px;background:var(--popup);box-shadow:var(--shadow-pop),0 0 0 .5px var(--line-2)}
+.pcmenu button{height:28px;padding:0 10px;border-radius:6px;font-size:13px;text-align:left}
+.pcmenu button:hover,.pcmenu button:focus-visible{background:var(--hover);outline:none}
+.pcfb{margin:8px 0 0 64px;font-size:11.5px;color:var(--ink-3)}
+.pcfb:empty{display:none}
+.companion-close{position:fixed;z-index:2;top:16px;right:16px;opacity:1;color:var(--ink-2)}
+.companion-close:hover{color:var(--ink)}

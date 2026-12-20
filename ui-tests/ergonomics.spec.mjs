@@ -7,6 +7,8 @@ const companion = readFileSync(new URL('../assets/ergonomics-companion.js',impor
 const companionHtml = readFileSync(new URL('../assets/ergonomics-companion.html',import.meta.url),'utf8');
 const css = readFileSync(new URL('../assets/ergonomics.css',import.meta.url),'utf8');
 const officekitCss = readFileSync(new URL('../dist-ui/assets/officekit.css',import.meta.url),'utf8');
+// The reminder window wears the side-window stylesheet (Phase H); the Settings page keeps officekit.css and ergonomics.css.
+const sideCss = readFileSync(new URL('../dist-ui/assets/officekit-side.css',import.meta.url),'utf8');
 const actionDock = readFileSync(new URL('../assets/officekit-tool-actions.js',import.meta.url),'utf8');
 
 // AGENTS.md button limit: every button counts unless it is a text link, a segment or a row action.
@@ -27,8 +29,11 @@ async function mount(page,options={}) {
     await page.goto('http://ergonomics.test/fixture');
   } else if (options.withDock) await page.setContent('<div class="ok-app" style="height:100vh;display:flex"><div id="officekit-workspace-column"><main id="app-main"><section id="tab-ergonomics" style="min-height:1000px"></section></main><div id="officekit-tool-actions" role="group" aria-label="Current tool actions" hidden><span id="officekit-tool-action-summary"></span></div></div></div>');
   else await page.setContent('<section id="tab-ergonomics"></section>');
-  if (options.companion || options.withDock) await page.addStyleTag({content:officekitCss});
-  await page.addStyleTag({content:css});
+  if (options.companion) await page.addStyleTag({content:sideCss});
+  else {
+    if (options.withDock) await page.addStyleTag({content:officekitCss});
+    await page.addStyleTag({content:css});
+  }
   await page.evaluate(({desktop,prompt,companion,calendar})=>{
     window.calls = [];
     // Click-area reports are geometry, not reminder actions, so they are kept apart from window.calls.
