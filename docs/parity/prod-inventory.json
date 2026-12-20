@@ -3483,9 +3483,10 @@
    "kind": "screen",
    "name": "What's new (release feed)",
    "prod_source": "legacy/index.html:17649",
-   "new_home": "ui/proto/parity-fix-app.js:83",
+   "new_home": "ui/wire/native.js:78",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase N: real feed, newer than this version, text only; the help menu and the update notice use it too."
   },
   {
    "id": "screen.feedback-toast",
@@ -3501,11 +3502,10 @@
    "kind": "screen",
    "name": "Quit OfficeKit? (unsaved draft or a recording running)",
    "prod_source": "assets/officekit-workspace.js:90",
-   "new_home": "ui/proto/parity-fix-app.js:267",
+   "new_home": "ui/wire/native.js:17",
    "phase": "G",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "The new shell never emits officekit-quit-guard-ready, so ⌘Q and tray Quit exit at once without asking."
+   "status": "real",
+   "note": "Phase N: asks only when the menu-bar recording runs (the 1.0.190 officekitQuitWarning); the prototype's sheet."
   },
   {
    "id": "screen.screenshot-editor",
@@ -3716,8 +3716,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.cpu",
@@ -3736,8 +3735,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.gpu",
@@ -3756,8 +3754,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.temperature",
@@ -3776,8 +3773,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.ram",
@@ -3796,8 +3792,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.storage",
@@ -3816,8 +3811,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.network",
@@ -3836,8 +3830,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.battery",
@@ -3856,8 +3849,7 @@
    "new_home": "scene:drawer",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "note": "Gets real readings again (Phase N feed). Still the 1.0.190 Swift drawer until its Phase I redraw."
   },
   {
    "id": "setting.menubar.bluetooth",
@@ -4080,8 +4072,7 @@
    "new_home": "scene:pftray",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the native menu sends a quick-access event the 1.0.190 page handled; the new shell has no quick-access listener. Nothing happens."
+   "note": "Works again (Phase N): quick_access_transcribe, gated. The menu itself is the native NSMenu until its Phase I redraw."
   },
   {
    "id": "menu.tray.coach",
@@ -4100,8 +4091,7 @@
    "new_home": "scene:pftray",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the native menu sends a quick-access event the 1.0.190 page handled; the new shell has no quick-access listener. Nothing happens."
+   "note": "Works again (Phase N): takes the capture. The menu is native until Phase I; the image reaches the editor in Phase H."
   },
   {
    "id": "menu.tray.system-stats",
@@ -4111,8 +4101,7 @@
    "new_home": "scene:pftray",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the native menu sends a quick-access event the 1.0.190 page handled; the new shell has no quick-access listener. Native code still shows the window, but it no longer goes to the stats (Start)."
+   "note": "Works again (Phase N): opens Start. The menu is native until Phase I."
   },
   {
    "id": "menu.tray.open",
@@ -4132,8 +4121,7 @@
    "new_home": "scene:pftray",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the native menu sends a quick-access event the 1.0.190 page handled; the new shell has no quick-access listener. Nothing happens: there is no native fallback, so the menu-bar Quit does not quit."
+   "note": "Works again (Phase N): the quit guard. The menu is native until Phase I."
   },
   {
    "id": "menu.app.about",
@@ -4200,11 +4188,10 @@
    "kind": "menu-item",
    "name": "App menu: Quit OfficeKit (⌘Q, guarded)",
    "prod_source": "src-tauri/src/quit_guard.rs:35",
-   "new_home": "src-tauri/src/quit_guard.rs:35",
+   "new_home": "ui/wire/native.js:17",
    "phase": "G",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "Quits at once: the new shell never says it listens (officekit-quit-guard-ready), so an unsaved draft or a running recording is not protected."
+   "status": "real",
+   "note": "Phase N: the window says it answers Quit (officekit-quit-guard-ready), so ⌘Q and the app menu ask first when work would be lost."
   },
   {
    "id": "shortcut.app.search",
@@ -4292,11 +4279,10 @@
    "kind": "shortcut",
    "name": "⌘Q: Quit (asks when work would be lost)",
    "prod_source": "src-tauri/src/quit_guard.rs:35",
-   "new_home": "ui/proto/parity-fix-app.js:167",
+   "new_home": "ui/wire/native.js:17",
    "phase": "G",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "Native ⌘Q exits at once in the new shell (no quit guard)."
+   "status": "real",
+   "note": "Phase N: same guard as the app menu."
   },
   {
    "id": "shortcut.app.undo-intake",
@@ -4354,8 +4340,7 @@
    "new_home": "scene:capture",
    "phase": "H",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the shortcut emits screenshot-requested and the 1.0.190 page took the capture (officekitCaptureScreenshot); the new shell does not listen."
+   "note": "Works again (Phase N): the shortcut is configured at start and on activation, and the capture is taken (with the capture bar on, fully native). Without the bar the Screenshot editor opens empty: it loads the image in Phase H (kept in NB.image)."
   },
   {
    "id": "shortcut.global.dictation",
@@ -4375,8 +4360,7 @@
    "new_home": "ui/proto/parity-fix-overlays.js:90",
    "phase": "D4",
    "status": "sample",
-   "regressed_now": true,
-   "note": "The 1.0.190 page handled officekit-media-clipboard-hotkey; the new shell does not listen."
+   "note": "Phase N: opens the Media Toolkit; reading the clipboard image there is Phase D4."
   },
   {
    "id": "shortcut.global.desktops-goto",
@@ -4875,33 +4859,30 @@
    "kind": "action",
    "name": "Launcher › open a tool in the app",
    "prod_source": "src-tauri/src/global_clipboard.rs:2192",
-   "new_home": "scene:launcher",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits launcher-open-tool; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: opens the tool page from the real catalogue; unknown ids say so."
   },
   {
    "id": "action.launcher-open-setting",
    "kind": "action",
    "name": "Launcher › open a setting in the app",
    "prod_source": "src-tauri/src/global_clipboard.rs:2207",
-   "new_home": "scene:launcher",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits launcher-open-setting; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: opens the setting's Settings section (id prefix); highlighting the row comes with Phase F."
   },
   {
    "id": "action.global-desktop-notice",
    "kind": "action",
    "name": "Clipboard / launcher notices shown in the app",
    "prod_source": "src-tauri/src/global_clipboard.rs:1730",
-   "new_home": "scene:clipboard",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits global-desktop-notice; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: shown as a toast."
   },
   {
    "id": "action.capture-bar-edit",
@@ -4911,19 +4892,17 @@
    "new_home": "scene:pose",
    "phase": "H",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits capture-bar-edit; the 1.0.190 page handled it and the new shell does not listen."
+   "note": "Phase N: opens the Screenshot editor; the image (kept in NB.image) loads there in Phase H."
   },
   {
    "id": "action.capture-bar-settings",
    "kind": "action",
    "name": "Capture bar › Settings opens Settings › Screenshots",
    "prod_source": "src-tauri/src/capture_bar/runtime.rs:540",
-   "new_home": "settings:screenshots",
+   "new_home": "ui/wire/native.js:90",
    "phase": "F",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits capture-bar-settings; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: opens Settings › Screenshots."
   },
   {
    "id": "action.meeting-result-action",
@@ -4933,30 +4912,27 @@
    "new_home": "scene:pomeet",
    "phase": "H",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits meeting-result-action; the 1.0.190 page handled it and the new shell does not listen."
+   "note": "Phase N: Open notes/transcript/coaching/recorder open Meeting Notes. The card is driven by the window's meeting recorder, which arrives with Phase D6/H; until then no card is shown."
   },
   {
    "id": "action.release-feed-open",
    "kind": "action",
    "name": "Open What's new from the native side",
    "prod_source": "src-tauri/src/lib.rs:4774",
-   "new_home": "ui/proto/parity-fix-app.js:83",
+   "new_home": "ui/wire/native.js:78",
    "phase": "G",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits release-feed-open; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: What's new reads release_feed_fetch (assets/officekit-release-feed.js) into the prototype's sheet."
   },
   {
    "id": "action.menu-stats-changed",
    "kind": "action",
    "name": "Menu-bar meter switches apply live",
    "prod_source": "src-tauri/src/menu_stats.rs:149",
-   "new_home": "settings:menubar",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits menu-stats-changed; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: switches apply live."
   },
   {
    "id": "action.ergonomics-state",
@@ -4988,41 +4964,37 @@
    "new_home": "tool:media_toolkit",
    "phase": "D4",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits officekit-media-file-drop; the 1.0.190 page handled it and the new shell does not listen."
+   "note": "Phase N: opens the Media Toolkit (selection kept in NB.media for Phase D4). Only fires when the toolkit has set a drop target, which it does from D4; other drops reach the tool choice (Phase C)."
   },
   {
    "id": "action.quick-access.drawer-quit",
    "kind": "action",
    "name": "Menu-bar drawer › Quit an app (and cancel)",
    "prod_source": "assets/officekit-workspace.js:59",
-   "new_home": "scene:drawer",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits quick-access {action:drawer-quit}; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: POST /api/system/processes/terminate, feedback in the drawer."
   },
   {
    "id": "action.quick-access.drawer-open-storage",
    "kind": "action",
    "name": "Menu-bar Disk drawer › open Storage",
    "prod_source": "assets/officekit-workspace.js:59",
-   "new_home": "tool:storage_analyzer",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits quick-access {action:drawer-open-storage}; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: opens the Storage tool page."
   },
   {
    "id": "action.quick-access.network-check",
    "kind": "action",
    "name": "Menu-bar Network drawer › Check now",
    "prod_source": "assets/officekit-workspace.js:59",
-   "new_home": "scene:drawer",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits quick-access {action:network-check}; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: POST /api/network/health, result in the drawer."
   },
   {
    "id": "action.quick-access.report-desktops",
@@ -5032,30 +5004,27 @@
    "new_home": "ui/proto/parity-menubar.js:256",
    "phase": "I",
    "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits quick-access {action:report-desktops}; the 1.0.190 page handled it and the new shell does not listen."
+   "note": "Phase N: opens Help & feedback prefilled with the macOS version; sending is Phase G."
   },
   {
    "id": "action.quick-access.tray-settings",
    "kind": "action",
    "name": "Native › open Settings",
    "prod_source": "assets/officekit-workspace.js:59",
-   "new_home": "view:settings",
+   "new_home": "ui/wire/native.js:90",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits quick-access {action:settings}; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase N: opens Settings › General."
   },
   {
    "id": "action.menu-drawers-feed",
    "kind": "action",
    "name": "Sample system stats for the menu-bar meters (menu_drawers_update)",
    "prod_source": "assets/officekit-workspace.js:613",
-   "new_home": "scene:drawer",
+   "new_home": "ui/wire/native.js:56",
    "phase": "I",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: the 1.0.190 page sampled the numbers and pushed them with menu_drawers_update; the new shell does not, so the menu-bar meters and drawers get no data."
+   "status": "real",
+   "note": "Phase N: the 1.0.190 builder (bundled as OfficeKitMenuFeed) gets real readings at the old cadence: 10 s history only, 5 s with a meter on, 2 s while Start is open."
   },
   {
    "id": "action.licence-state",

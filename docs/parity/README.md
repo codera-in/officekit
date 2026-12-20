@@ -15,19 +15,19 @@ Status meanings:
 - **sample**: has a home, but still runs on prototype sample data, or is still the 1.0.190 native panel waiting for its Phase I redraw.
 - **missing**: has no home anywhere.
 
-## Counts (2026-12-20, after Phases A–C)
+## Counts (2026-12-20, after Phases A–C and N)
 
 | kind | real | sample | missing | total |
 |---|---|---|---|---|
 | tool | 0 | 170 | 0 | 170 |
 | setting | 0 | 119 | 0 | 119 |
-| screen | 13 | 36 | 0 | 49 |
+| screen | 15 | 34 | 0 | 49 |
 | side-window | 0 | 4 | 0 | 4 |
 | native-panel | 1 | 18 | 0 | 19 |
-| menu-item | 15 | 13 | 0 | 28 |
-| shortcut | 38 | 32 | 0 | 70 |
-| action | 4 | 32 | 0 | 36 |
-| **all** | **71** | **424** | **0** | **495** |
+| menu-item | 16 | 12 | 0 | 28 |
+| shortcut | 39 | 31 | 0 | 70 |
+| action | 15 | 21 | 0 | 36 |
+| **all** | **86** | **409** | **0** | **495** |
 
 The tools are all 170 registry tools, including the 80 search-only tools and the 36 tools merged into another (`search_only`, `merged_into`). They are listed, searched, starred and gated from the real catalogue, but every tool page still runs its prototype spec, so all 170 count as `sample` until D1–D6.
 
@@ -47,10 +47,10 @@ Entries that aren't real, by phase:
 | D5 | 29 |
 | D6 | 3 |
 | E | 7 |
-| F | 127 |
-| G | 30 |
+| F | 126 |
+| G | 25 |
 | H | 43 |
-| I | 43 |
+| I | 34 |
 
 ## Missing (no home in the new UI or the prototype)
 
@@ -60,27 +60,11 @@ None. `known_gaps` is empty. Every 1.0.190 feature found has a home in the new U
 
 ## Working in 1.0.190, broken in the new shell now
 
-These have a home, so they aren't `missing`, but they're marked `regressed_now`. In each case the 1.0.190 page listened for a native event, or pushed data to native code, and the new shell does neither yet:
+Phase N (the native bridge, `ui/data/native.js` and `ui/wire/native.js`) restored 32 of the 34 entries that were marked `regressed_now`: the screenshot shortcut, the menu-bar menu, the quit guard, the menu-bar meters and drawers, and the native windows that open something in the app. Some of them land on a page that still runs the prototype (Screenshot editor, Media Toolkit, Meeting Notes); those stay `sample` with a note saying which phase finishes them.
 
-- **Screenshot shortcut (⌘⇧6 / ⌃⇧S) does nothing.** Native code emits `screenshot-requested` and the page took the capture. Phase H.
-- **Menu-bar menu:**
-  - Transcribe, Capture screenshot and **Quit** do nothing. They only emit `quick-access`, and Quit has no native fallback.
-  - System stats opens the window but no longer goes to the stats.
-  - Phase I.
-- **Menu-bar meters and drawers get no data.** The page sampled the numbers and sent them with `menu_drawers_update`. This covers all 8 meters, plus drawer Quit an app, Check now, and Disk › open Storage. Phase I.
-- **⌘Q and the app menu's Quit exit at once.** The quit guard never hears `officekit-quit-guard-ready`, so nothing asks before an unsaved Markdown draft or a running recording is lost. Phase G.
-- **Native windows can't open anything in the main window:**
-  - Launcher › open a tool or a setting
-  - Capture bar › Edit and Settings
-  - Meeting card actions
-  - What's new (`release-feed-open`)
-  - Launcher and clipboard notices
-  - Ergonomics live state
-  - Window snap preview
-  - Media file drop and its clipboard hotkey
-  - Phases D4, F, G, H and I.
-
-Suggestion: one small "native bridge" task before Phase D would restore all of these. It needs the event listeners plus the drawer feed.
+Two are still marked `regressed_now`, both shown only in Settings (Phase F):
+- **Ergonomics live state** (`ergonomics:state`): the next reminder and paused state in Settings › Ergonomics.
+- **Window snap preview** (`window-snap-preview`): the "Pause to snap…" line in Settings › Windows & desktops. Edge snapping itself is switched on again at start by Phase N.
 
 ## Prototype-only (not 1.0.190 features, so not inventoried)
 
