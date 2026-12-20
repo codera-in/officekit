@@ -94,6 +94,24 @@ export function statementClientSource(html) {
   return source;
 }
 
+// The 1.0.190 PDF editor's pure helpers (page geometry, annotation moves, drag previews, text-edit defaults and the
+// replacement fonts) come from assets/officekit-pdf-editor.js, run whole in a private scope (its mount() is never
+// called). If the file stops exporting them or they stop answering as 1.0.190 did, the build stops by name.
+const PDF_EDITOR_HELPERS = ['pointInPage', 'displayPoint', 'annotationChange', 'previewDescriptor', 'textEditDefaults', 'REPLACEMENT_FONTS'];
+export function pdfEditorHelpersSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the PDF editor helpers could not be taken from assets/officekit-pdf-editor.js (${why}). Update pdfEditorHelpersSource in scripts/build-app-ui.mjs to its new shape.`); };
+  let api;
+  try { const window = {}; vm.runInNewContext(source, { window }); api = window.OfficeKitPdfEditor; } catch (error) { fail(`the file does not run: ${error.message}`); }
+  if (!api || PDF_EDITOR_HELPERS.some(name => !api[name])) fail(`it no longer exports ${PDF_EDITOR_HELPERS.filter(name => !api || !api[name]).join(', ')}`);
+  const g = { width: 400, height: 600, rotation: 0, crop_box: [0, 0, 400, 600] };
+  const p = api.displayPoint(10, 20, g), q = api.pointInPage(50, 150, { left: 0, top: 0, width: 400, height: 600 }, g);
+  const moved = api.annotationChange({ id: 'a', page: 1, x: 0, y: 0, width: 10, height: 10, points: [[0, 0]] }, [1, 0, 11, 10]);
+  if (p.x !== 10 || p.y !== 580 || q.x !== 50 || q.y !== 450 || moved.points[0][0] !== 1 || api.textEditDefaults({}).font !== 'Helvetica' || api.REPLACEMENT_FONTS.length !== 12) {
+    fail('the helpers no longer answer as 1.0.190 did');
+  }
+  return source;
+}
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -107,7 +125,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -159,6 +177,13 @@ const OfficeKitStatementCode=(()=>{
 ${statementClientSource(legacyHtml)}
 return Object.freeze({formData:officekitStatementFormData,mappingJson:officekitStatementMappingJson,correctionCsv:officekitBuildStatementCorrectionCsv,
   inputError:officekitStatementInputErrorMessage,mappingMatches:officekitStatementMappingMatchesResponse});
+})();
+// The 1.0.190 PDF editor (Phase D3b): only its pure helpers are used; mount() is never called.
+const OfficeKitPdfEditorCode=(()=>{
+const window={};
+${pdfEditorHelpersSource(await asset('officekit-pdf-editor.js'))}
+const E=window.OfficeKitPdfEditor;
+return Object.freeze({pointInPage:E.pointInPage,displayPoint:E.displayPoint,annotationChange:E.annotationChange,previewDescriptor:E.previewDescriptor,textEditDefaults:E.textEditDefaults,REPLACEMENT_FONTS:E.REPLACEMENT_FONTS});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };

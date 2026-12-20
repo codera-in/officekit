@@ -69,7 +69,7 @@ test('the bundle holds the 1.0.190 Markdown, PDF and data workbench code in a pr
   await writeAppBundle({ root: new URL('..', import.meta.url).pathname, outDir: out });
   const js = fs.readFileSync(path.join(out, 'officekit-app.js'), 'utf8');
   fs.rmSync(out, { recursive: true, force: true });
-  const scope = js.slice(js.indexOf('const OfficeKitDevCode=(()=>{'), js.indexOf('const TOOLS='));
+  const scope = js.slice(js.indexOf('const OfficeKitDevCode=(()=>{'), js.indexOf('\nconst TOOLS='));
   const fake = { createElement: tag => ({ tag, className: '', dataset: {}, children: [], append(...n) { this.children.push(...n); }, setAttribute(k, v) { this[k] = v; } }), createTextNode: t => ({ text: t }) };
   const g = { document: fake, OfficeKitApi: { url: p => p }, fetch: async () => ({}), URL, Blob, FormData, TextEncoder, TextDecoder, setTimeout, clearTimeout };
   const E = vm.runInNewContext(`${scope};OfficeKitEditorCode`, { globalThis: g, ...g, Object, JSON, Error, Number, Array, Set, Map, Promise, Math, String, RegExp, Symbol, Date, Intl, BigInt, Uint8Array, encodeURIComponent, decodeURIComponent, isNaN, parseInt, parseFloat, console });
