@@ -29,6 +29,42 @@ export function csvFormulaGuardSource(results) {
   return found[0];
 }
 
+// Copy table turns the exported CSV into tab-separated text with 1.0.190's csvToTsv (assets/officekit-results.js), cut
+// out like csvFormulaGuard; a changed shape stops the build by name.
+export function csvToTsvSource(results) {
+  const fail = why => { throw new Error(`build-app-ui: csvToTsv could not be cut out of assets/officekit-results.js (${why}). Update csvToTsvSource in scripts/build-app-ui.mjs to the function's new shape.`); };
+  const found = /function csvToTsv\(csv\) \{[\s\S]*?\n  \}/.exec(results);
+  if (!found) fail('no "function csvToTsv(csv) {" ending in a two-space "}"');
+  let convert;
+  try { convert = vm.runInNewContext(`${found[0]};csvToTsv`); } catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let out = '';
+  try { out = convert('a,"b,c"\n=1,2\n'); } catch (error) { fail(`the cut no longer converts: ${error.message}`); }
+  if (out !== "a\tb,c\n'=1\t2") fail('the cut no longer converts CSV to guarded TSV');
+  return found[0];
+}
+
+// The 1.0.190 PDF API client (merge, split, compress, images, metadata, unlock, protect, delete/reorder pages, text,
+// tables, page thumbnails and the password bound) is cut out of legacy/index.html between its START/END markers, with
+// officekitReadApiResponse, the error reader it calls. If either moves or stops running, the build stops by name.
+const PDF_CLIENT = ['officekitRunPdfTask', 'officekitExtractPdfText', 'officekitGetPdfTablePreview', 'officekitExportPdfTable',
+  'officekitGetPdfPageThumbnails', 'officekitPdfPasswordValidationMessage', 'parsePdfPageSelection', 'compactPdfPageNumbers'];
+export function pdfClientSource(html) {
+  const fail = why => { throw new Error(`build-app-ui: the PDF API client could not be cut out of legacy/index.html (${why}). Update pdfClientSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const start = html.indexOf('/* PDF API CLIENT START */'), end = html.indexOf('/* PDF API CLIENT END */');
+  if (start < 0 || end < start) fail('no "/* PDF API CLIENT START */ … /* PDF API CLIENT END */" block');
+  const reader = /async function officekitReadApiResponse\(response\) \{[\s\S]*?\n {8}\}/.exec(html);
+  if (!reader) fail('no "async function officekitReadApiResponse(response) {" ending in an eight-space "}"');
+  const source = `${reader[0]}\n${html.slice(start, end)}`;
+  let api;
+  try { api = vm.runInNewContext(`${source};({${PDF_CLIENT.join(',')}})`, { TextEncoder, Error, Array, Number, Set, Object, BigInt, String }); }
+  catch (error) { fail(`the cut does not run: ${error.message}`); }
+  if (PDF_CLIENT.some(name => typeof api[name] !== 'function')) fail(`the cut no longer defines ${PDF_CLIENT.filter(name => typeof api[name] !== 'function').join(', ')}`);
+  if (api.compactPdfPageNumbers([1, 2, 3, 5]) !== '1-3,5' || !api.officekitPdfPasswordValidationMessage('x'.repeat(128)) || api.officekitPdfPasswordValidationMessage('ok') !== '') {
+    fail('the cut no longer checks page lists and password bounds');
+  }
+  return source;
+}
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -43,7 +79,7 @@ export async function writeAppBundle({ root, outDir }) {
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js'].map(f => read('data', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
@@ -77,6 +113,16 @@ return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKit
 // The 1.0.190 editor code (Phase D2b), unchanged in a private scope: the Markdown view's requests, response check and
 // textContent-only block tree; the data workbench's pure core (its page half finds no document and stops); the PDF slice's
 // Documents to PDF request and response checks. Only element creation reaches the real document; nothing binds to it.
+// The 1.0.190 PDF API client (Phase D3), unchanged in a private scope: multipart requests to /api/pdf/*, their bounds,
+// messages and response checks. Its fetch is the window's (the authenticated one inside the app).
+const OfficeKitPdfCode=(()=>{
+const fetch=(...a)=>globalThis.fetch(...a);
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+${pdfClientSource(await readFile(path.join(root, 'legacy', 'index.html'), 'utf8'))}
+${csvToTsvSource(await asset('officekit-results.js'))}
+return Object.freeze({csvToTsv,runTask:officekitRunPdfTask,extractText:officekitExtractPdfText,tablePreview:officekitGetPdfTablePreview,exportTable:officekitExportPdfTable,
+  thumbnails:officekitGetPdfPageThumbnails,passwordMessage:officekitPdfPasswordValidationMessage,parsePages:parsePdfPageSelection,compactPages:compactPdfPageNumbers});
+})();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};

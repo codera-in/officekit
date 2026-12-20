@@ -1945,6 +1945,270 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   window.OfficeKitClipboard = Object.freeze({ BOARDS, historyPath, snippetsPath, snippetBody, hasTemplate, templateVars, renderBody, exportName, stats, relativeTime, paletteItems, list, call });
 })(window);
 
+// The PDF tools' pure half (Phase D3): which 1.0.190 task or slice operation a tool runs, the prototype's field values
+// as the 1.0.190 options, 1.0.190's selection rules and messages for the core tasks (legacy/index.html
+// acceptPdfSelection), output names (runPdfWorkbenchTask) and the done card's copy (pdfDoneSpec). No DOM, no network;
+// passwords pass through options and are never kept here.
+(function (window) {
+  'use strict';
+  const MiB = 1024 * 1024;
+  // Tool → slice operation (assets/officekit-slice-pdf-tools.js OPERATIONS) or core task (officekitRunPdfTask & co).
+  const SLICE = Object.freeze({
+    pdf_rotate_pages: 'rotate', pdf_from_images: 'images-to-pdf', pdf_metadata_view: 'metadata-view', pdf_inspect: 'metadata-view',
+    pdf_watermark: 'watermark', pdf_page_numbers: 'page-numbers', pdf_resize_pages: 'resize-pages', pdf_grayscale: 'grayscale',
+    pdf_flatten: 'flatten', pdf_n_up: 'n-up', pdf_booklet: 'booklet', pdf_crop_margins: 'crop-margins', pdf_interleave: 'interleave',
+    pdf_header_footer: 'header-footer', pdf_date_stamp: 'header-footer', pdf_bates: 'bates', pdf_compare: 'compare', pdf_from_documents: 'documents',
+  });
+  const CORE = Object.freeze({
+    pdf_merge: 'merge', pdf_split: 'split', pdf_odd_even_pages: 'split', pdf_even_pages: 'split', pdf_compress: 'compress',
+    pdf_to_images: 'images', pdf_metadata_strip: 'metadata', pdf_unlock: 'unlock', pdf_protect: 'protect', pdf_restrict_permissions: 'protect',
+    pdf_text_extract: 'text', pdf_table_extractor: 'tables', pdf_delete_pages: 'delete-pages', pdf_delete_blank_pages: 'delete-pages',
+    pdf_reorder_pages: 'reorder-pages', pdf_reverse_pages: 'reorder-pages',
+  });
+  const isTool = id => Object.hasOwn(SLICE, id) || Object.hasOwn(CORE, id);
+  const kindOf = id => (Object.hasOwn(SLICE, id) ? 'slice' : Object.hasOwn(CORE, id) ? 'core' : '');
+
+  // A label the slice does not know passes through unchanged, so the slice's own check refuses it with its message.
+  const pick = (map, label) => (Object.hasOwn(map, label) ? map[label] : label);
+  const num = v => (v === '' || v === null || v === undefined ? NaN : Number(v));
+  const str = v => (v === null || v === undefined ? '' : String(v));
+  const POSITION = { 'Bottom center': 'bottom-center', 'Bottom right': 'bottom-right', 'Bottom left': 'bottom-left', 'Top center': 'top-center', 'Top right': 'top-right', 'Top left': 'top-left' };
+  const WATERMARK_POSITION = { Center: 'center', Tile: 'tile', 'Top left': 'top-left', 'Top center': 'top-center', 'Top right': 'top-right', 'Bottom left': 'bottom-left', 'Bottom center': 'bottom-center', 'Bottom right': 'bottom-right' };
+  const BATES_POSITION = { 'Bottom right': 'bottom_right', 'Bottom centre': 'bottom_centre', 'Bottom left': 'bottom_left', 'Top right': 'top_right', 'Top centre': 'top_centre', 'Top left': 'top_left' };
+  const DATE_FORMAT = { '8 Dec 2026': 'd_mon_yyyy', '2026-12-08': 'iso', '08/12/2026': 'dd_mm_yyyy', '12/08/2026': 'mm_dd_yyyy' };
+
+  // The slice state for an operation from the prototype's field values (the slice validates and builds the request).
+  function sliceOptions(id, v) {
+    switch (SLICE[id]) {
+      case 'rotate': return { angle: pick({ '90° right': 90, '180°': 180, '90° left': 270 }, v.angle), pageRanges: str(v.pages) };
+      case 'images-to-pdf': return {
+        pageSize: pick({ A4: 'a4', Letter: 'letter', Legal: 'legal', 'Same as image': 'image' }, v.pageSize),
+        orientation: pick({ 'Match each image': 'auto', Portrait: 'portrait', Landscape: 'landscape' }, v.orientation),
+        fit: pick({ 'Fit inside margins': 'contain', 'Fill page (crop)': 'cover', 'Actual size (image DPI)': 'actual' }, v.fit),
+        marginMm: num(v.margin),
+      };
+      case 'metadata-view': return {};
+      case 'watermark': return {
+        kind: v.kind === 'Image' ? 'image' : 'text', text: str(v.text), position: pick(WATERMARK_POSITION, v.position),
+        opacity: num(v.opacity), fontSize: num(v.fontSize), angle: num(v.angle), color: str(v.color), pageRanges: str(v.pages),
+      };
+      case 'page-numbers': return {
+        format: pick({ '1, 2, 3': 'number', 'Page 1': 'page', 'Page 1 of N': 'page-of-total', 'i, ii, iii': 'roman-lower', 'I, II, III': 'roman-upper', 'Custom…': 'custom' }, v.format),
+        template: str(v.template), start: num(v.start), position: pick(POSITION, v.position), pageRanges: str(v.pages),
+        marginMm: num(v.margin), fontSize: num(v.fontSize), countSkipped: !!v.countSkipped,
+      };
+      case 'resize-pages': return {
+        preset: pick({ 'A4 (210 × 297 mm)': 'a4', A5: 'a5', Letter: 'letter', Legal: 'legal', Tabloid: 'tabloid', Custom: 'custom' }, v.preset),
+        orientation: pick({ 'Keep each page’s': 'keep', Portrait: 'portrait', Landscape: 'landscape' }, v.orientation),
+        mode: pick({ 'Scale to fit': 'scale', 'Change canvas only': 'canvas' }, v.mode), width: str(v.width).trim(), height: str(v.height).trim(),
+        unit: str(v.unit), anchor: str(v.anchor).replace(' ', '-'), pageRanges: str(v.pages),
+      };
+      case 'grayscale': return {
+        method: pick({ 'Keep text and vectors (recommended)': 'vector', 'Rasterize pages': 'raster' }, v.method), dpi: pick({ '150 DPI': 150, '300 DPI': 300 }, v.dpi),
+      };
+      case 'flatten': return { scope: pick({ 'Forms and annotations': 'all', 'Forms only': 'forms', 'Annotations only': 'annotations' }, v.scope) };
+      case 'n-up': return {
+        perSheet: num(v.perSheet), order: pick({ 'Across, then down': 'across', 'Down, then across': 'down' }, v.order),
+        sheet: pick({ A4: 'a4', Letter: 'letter', 'Same as the first page': 'source' }, v.sheet),
+        orientation: pick({ Automatic: 'auto', Portrait: 'portrait', Landscape: 'landscape' }, v.orientation),
+        gapMm: num(v.gap), borders: !!v.borders, pageRanges: str(v.pages),
+      };
+      case 'booklet': return {
+        binding: pick({ Left: 'left', Right: 'right' }, v.binding), sheet: pick({ 'A4 landscape': 'a4', 'Letter landscape': 'letter' }, v.sheet),
+        printing: pick({ 'Double-sided printer': 'duplex', 'Fronts, then backs (two PDFs in a ZIP)': 'fronts_then_backs' }, v.printing),
+      };
+      case 'crop-margins': return {
+        mode: pick({ 'Detect white space': 'detect', 'Fixed margins': 'fixed' }, v.mode), keepMarginMm: num(v.keep), uniform: !!v.uniform,
+        top: num(v.top), right: num(v.right), bottom: num(v.bottom), left: num(v.left), pageRanges: str(v.pages),
+      };
+      case 'interleave': return {
+        reverseB: v.orderB === 'Reversed (scanned back to front)', uneven: pick({ 'Add the rest at the end': 'append', 'Stop at the shorter file': 'stop' }, v.uneven),
+      };
+      case 'header-footer': return {
+        band: v.band === 'Header' ? 'header' : 'footer',
+        header: { left: str(v.hLeft), centre: str(v.hCentre), right: str(v.hRight) }, footer: { left: str(v.fLeft), centre: str(v.fCentre), right: str(v.fRight) },
+        dateFormat: pick(DATE_FORMAT, v.dateFormat), fontSize: num(v.fontSize), color: str(v.color), marginMm: num(v.margin),
+        range: pick({ 'All pages': 'all', 'All pages, skip page 1': 'skip-first', 'Custom…': 'custom' }, v.range), pageRanges: str(v.pages),
+      };
+      case 'bates': return {
+        prefix: str(v.prefix), suffix: str(v.suffix), start: num(v.start), digits: num(v.digits), position: pick(BATES_POSITION, v.position),
+        fontSize: num(v.fontSize), marginMm: num(v.margin),
+      };
+      case 'compare': return { whitespace: pick({ 'Compare spaces exactly': 'exact', 'Ignore spaces': 'ignore' }, v.whitespace) };
+      case 'documents': return {
+        text: str(v.text), sourceFormat: pick({ Markdown: 'markdown', 'Plain text': 'text', HTML: 'html' }, v.sourceFormat),
+        page: pick({ A4: 'a4', Letter: 'letter' }, v.page), marginMm: num(v.margin), fontSize: num(v.fontSize), pageNumbers: !!v.pageNumbers, toc: !!v.toc,
+      };
+      default: throw new Error('This is an unsupported PDF task.');
+    }
+  }
+
+  // Protect's mode and passwords from either spec shape (pdf_protect; pdf_restrict_permissions names them differently).
+  function protectValues(v) {
+    const label = v.mode ?? v.protection;
+    const mode = pick({ 'Password to open': 'open', 'Restrict only': 'restrict', Both: 'both' }, label);
+    const flag = (a, b) => !!(v[a] ?? v[b]);
+    return {
+      mode,
+      password: str(mode === 'both' ? (v.passwordBoth ?? v.password) : v.password),
+      confirm: str(mode === 'both' ? (v.confirmBoth ?? v.confirm) : v.confirm),
+      ownerPassword: str(mode === 'both' ? (v.ownerBoth ?? v.owner) : v.owner),
+      ownerConfirm: str(mode === 'both' ? (v.ownerConfirmBoth ?? v.ownerConfirm ?? v.owner_confirm) : (v.ownerConfirm ?? v.owner_confirm)),
+      permissions: [['print', 'allowPrint', 'allow_print'], ['copy', 'allowCopy', 'allow_copy'], ['edit', 'allowEdit', 'allow_edit'], ['annotate', 'allowAnnotate', 'allow_annotate']]
+        .filter(([, a, b]) => flag(a, b)).map(([name]) => name),
+    };
+  }
+
+  // The confirm checks 1.0.190 ran before Protect (updatePdfProtectPasswordState); '' when the run may go.
+  function protectProblem(v) {
+    const p = protectValues(v);
+    if (p.mode !== 'restrict') {
+      if (!p.password) return p.confirm ? 'Enter a new password above to match this confirmation.' : 'Enter and confirm a password for the protected PDF copy.';
+      if (!p.confirm) return 'Enter the password again to confirm.';
+      if (p.confirm !== p.password) return 'Passwords do not match.';
+    }
+    if (p.mode !== 'open') {
+      if (!p.ownerPassword) return 'Enter an owner password.';
+      if (p.ownerConfirm !== p.ownerPassword) return 'Owner passwords do not match.';
+      if (p.mode === 'both' && p.ownerPassword === p.password) return 'Use a different owner password from the password to open.';
+    }
+    return '';
+  }
+
+  // The core task and its officekitRunPdfTask / officekitExtractPdfText options. extra: { groups: [{name, pageRanges}],
+  // pageCount, deleted: [pages], order: [pages] } from the page itself.
+  function coreRequest(id, v, extra = {}) {
+    const task = CORE[id];
+    switch (task) {
+      case 'merge': case 'metadata': return { task, options: {} };
+      case 'split': {
+        const parity = pick({ 'Odd pages': 'odd', 'Even pages': 'even' }, v.parity);
+        if (parity === 'odd' || parity === 'even') return { task: 'split', options: { parity, pageRanges: '' } };
+        return { task: 'split-groups', options: { groups: (extra.groups || []).map(g => ({ name: str(g.name), page_ranges: str(g.pageRanges) })) } };
+      }
+      case 'compress': return { task, options: { preset: pick({ Fast: 'fast', Balanced: 'balanced', Maximum: 'maximum' }, v.preset) } };
+      case 'images': return { task, options: { targetFormat: pick({ PNG: 'png', JPEG: 'jpeg' }, v.format), dpi: parseInt(str(v.dpi), 10), quality: num(v.quality) } };
+      case 'unlock': return { task, options: { password: str(v.password) } };
+      case 'protect': {
+        const p = protectValues(v), options = { mode: p.mode, password: p.mode === 'restrict' ? '' : p.password };
+        if (p.mode !== 'open') Object.assign(options, { ownerPassword: p.ownerPassword, permissions: p.permissions });
+        return { task, options };
+      }
+      case 'text': return { task, options: { pageRanges: str(v.pages), format: /Markdown/.test(str(v.format)) ? 'md' : 'txt' } };
+      case 'tables': return { task, options: {} };
+      case 'delete-pages': return { task, options: { pageCount: extra.pageCount, pageRanges: compactPages([...(extra.deleted || [])].sort((a, b) => a - b)) } };
+      case 'reorder-pages': return { task, options: { pageCount: extra.pageCount, pageOrder: [...(extra.order || [])] } };
+      default: throw new Error('This is an unsupported PDF task.');
+    }
+  }
+
+  // legacy compactPdfPageNumbers: 1,2,3,5 → "1-3,5".
+  function compactPages(pages) {
+    const groups = [];
+    for (const page of pages) {
+      const last = groups[groups.length - 1];
+      if (last && page === last.end + 1) last.end = page; else groups.push({ start: page, end: page });
+    }
+    return groups.map(({ start, end }) => (start === end ? String(start) : `${start}-${end}`)).join(',');
+  }
+
+  // 1.0.190 acceptPdfSelection for the core tasks: { files } or { error } with its copy. Merge adds up to 20; the rest replace.
+  function acceptCore(id, current, incoming) {
+    const list = Array.from(incoming || []);
+    if (!list.length) return { files: Array.from(current || []) };
+    const merge = CORE[id] === 'merge';
+    if (list.some(file => !/\.pdf$/i.test(file.name || '') || !file.size)) return { error: 'Select non-empty PDF files only.' };
+    if (!merge && list.length > 1) return { error: 'This task accepts one PDF. Choose a single file.' };
+    const combined = merge ? [...Array.from(current || []), ...list] : list;
+    if (combined.length > (merge ? 20 : 1)) return { error: 'Merge accepts no more than 20 PDF files.' };
+    const total = combined.reduce((sum, file) => sum + file.size, 0);
+    if (!Number.isSafeInteger(total) || total > 64 * MiB) return { error: 'Selected PDF files exceed the 64 MiB processing limit.' };
+    return { files: combined };
+  }
+
+  const SUFFIX = { merge: 'merged', compress: 'compressed', images: 'pages', 'delete-pages': 'pages-removed', 'reorder-pages': 'reordered', unlock: 'unlocked', protect: 'protected', metadata: 'metadata-removed' };
+  // The saved name, as runPdfWorkbenchTask built it: "<source>_<suffix>.<pdf|zip>", safe characters, 120 at most.
+  function outputName(task, files, options = {}) {
+    const source = (files && files[0] && String(files[0].name || '').replace(/\.pdf$/i, '')) || 'document';
+    if (task === 'text') return `${source}_text.${options.format === 'md' ? 'md' : 'txt'}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
+    const suffix = task === 'split' ? `${options.parity}-pages` : task === 'split-groups' ? 'split-pages' : SUFFIX[task];
+    return `${source}_${suffix}.${task === 'images' || task === 'split-groups' ? 'zip' : 'pdf'}`.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120);
+  }
+  // legacy downloadPdfTableExport's name.
+  function tableName(file, page, table, format) {
+    const source = String(file && file.name || '').replace(/\.pdf$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'document';
+    return `${source}_page_${String(page).padStart(2, '0')}_table_${String(table).padStart(2, '0')}.${format}`;
+  }
+
+  // assets/officekit-result-state.js size/saving/plural, unchanged.
+  const plural = (count, singular, many = `${singular}s`) => `${count.toLocaleString('en-US')} ${count === 1 ? singular : many}`;
+  function size(bytes) {
+    if (!Number.isSafeInteger(bytes) || bytes < 0) return '';
+    if (bytes < 1024) return `${bytes.toLocaleString('en-US')} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    if (bytes < MiB) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * MiB) return `${(bytes / MiB).toFixed(1)} MB`;
+    return `${(bytes / (1024 * MiB)).toFixed(2)} GB`;
+  }
+  function saving(before, after) {
+    if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after) || before <= 0 || after < 0) return '';
+    const change = Math.round(Math.abs(1 - after / before) * 100);
+    const direction = after === before || change === 0 ? 'about the same size' : after < before ? `${change}% smaller` : `${change}% larger`;
+    return `${size(before)} → ${size(after)}, ${direction}.`;
+  }
+  const SLICE_HEADLINE = {
+    rotate: 'Pages rotated', watermark: 'Watermark added', 'page-numbers': 'Page numbers added', 'resize-pages': 'Pages resized',
+    grayscale: 'Converted to grayscale', flatten: 'PDF flattened', 'metadata-view': 'PDF inspected', 'n-up': 'N-up PDF created', booklet: 'Booklet created',
+    'crop-margins': 'Margins cropped', interleave: 'PDFs interleaved', 'header-footer': 'Header & footer added', bates: 'Pages numbered', compare: 'PDFs compared', documents: 'PDF created',
+  };
+  // pdfDoneSpec's headline and detail. ctx: { files, blob, task, options, result, text, line, deleted, pageCount, tables, protectMode }.
+  function done(id, ctx = {}) {
+    const files = ctx.files || [], sourceBytes = files.reduce((s, f) => s + (Number(f && f.size) || 0), 0), out = ctx.blob ? ctx.blob.size : 0;
+    const key = SLICE[id] || CORE[id];
+    switch (key) {
+      case 'unlock': return { headline: 'PDF unlocked', detail: 'It now opens without a password.' };
+      case 'protect': return { headline: 'PDF protected', detail: ctx.protectMode === 'restrict' ? 'It opens without a password; the restrictions need the owner password to change.' : 'AES-256 encryption. Remember the password: it can’t be recovered.' };
+      case 'compress': return out < sourceBytes ? { headline: 'PDF compressed', detail: saving(sourceBytes, out) } : { headline: 'Compressed copy created', detail: `${saving(sourceBytes, out)} This PDF was already well compressed.` };
+      case 'merge': return { headline: `${files.length} PDFs merged into 1`, detail: 'In the order shown.' };
+      case 'split': return ctx.task === 'split' ? { headline: `${ctx.options.parity === 'odd' ? 'Odd' : 'Even'} pages saved`, detail: 'In one new PDF, in page order.' }
+        : { headline: `${(ctx.options.groups || []).length} PDFs created`, detail: 'They are saved together in one ZIP file.' };
+      case 'images': {
+        const pages = Number(ctx.result && ctx.result.pageCount) || 0;
+        return { headline: `${plural(pages, 'page')} saved as images`, detail: `${String(ctx.options.targetFormat || 'png').toUpperCase()} · ${ctx.options.dpi} DPI · in one ZIP file.` };
+      }
+      case 'delete-pages': { const n = ctx.deleted || 0; return { headline: n === 1 ? 'Page deleted' : 'Pages deleted', detail: `${plural(n, 'page')} removed · ${plural(Math.max(0, (ctx.pageCount || 0) - n), 'page')} left.` }; }
+      case 'reorder-pages': return { headline: 'Pages reordered', detail: `${plural(ctx.pageCount || 0, 'page')} in the new order.` };
+      case 'metadata': return { headline: 'Metadata removed', detail: 'Document information and XMP metadata are gone. Some embedded identifiers may remain.' };
+      case 'text': {
+        const words = String(ctx.text || '').split(/\s+/).filter(Boolean).length;
+        return { headline: 'Text extracted', detail: `${(files[0] && files[0].name) || 'PDF'} · ${plural((ctx.result && ctx.result.selectedPages || []).length, 'page')} · ${plural(words, 'word')}.` };
+      }
+      case 'tables': { const n = ctx.tables || 0; return { headline: `${plural(n, 'table')} found`, detail: n > 1 ? 'Choose one below. The first is shown.' : 'Check it below before you copy or download it.' }; }
+      case 'images-to-pdf': return { headline: `${plural(files.length, 'image')} combined into 1 PDF`, detail: 'One page per image, in the order shown.' };
+      case 'metadata-view': return { headline: SLICE_HEADLINE[key], detail: ctx.line || '' };
+      default: {
+        if (!SLICE_HEADLINE[key]) return null;
+        const line = String(ctx.line || '').replace(/^Done(?: · )?/, '');
+        return { headline: SLICE_HEADLINE[key], detail: line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}.` : '' };
+      }
+    }
+  }
+
+  // The bar's busy label (PDF_RESULT_COPY's working words).
+  const WORKING = {
+    merge: 'Merging…', split: 'Splitting…', 'images-to-pdf': 'Creating PDF…', 'delete-pages': 'Deleting pages…', 'reorder-pages': 'Reordering…',
+    rotate: 'Rotating…', 'page-numbers': 'Numbering pages…', 'resize-pages': 'Resizing…', watermark: 'Adding watermark…', grayscale: 'Converting…',
+    flatten: 'Flattening…', compress: 'Compressing…', images: 'Saving pages…', text: 'Extracting text…', tables: 'Finding tables…', unlock: 'Unlocking…',
+    protect: 'Protecting…', 'metadata-view': 'Reading…', metadata: 'Removing metadata…', 'n-up': 'Placing pages…', booklet: 'Making booklet…',
+    'crop-margins': 'Cropping…', interleave: 'Interleaving…', 'header-footer': 'Stamping…', bates: 'Numbering…', compare: 'Comparing…', documents: 'Creating PDF…',
+  };
+  const working = id => WORKING[SLICE[id] || CORE[id]] || 'Working…';
+
+  window.OfficeKitPdf = Object.freeze({
+    SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
+    outputName, tableName, size, saving, plural, done, working,
+  });
+})(typeof window === 'undefined' ? globalThis : window);
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -7011,6 +7275,412 @@ return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKit
 // The 1.0.190 editor code (Phase D2b), unchanged in a private scope: the Markdown view's requests, response check and
 // textContent-only block tree; the data workbench's pure core (its page half finds no document and stops); the PDF slice's
 // Documents to PDF request and response checks. Only element creation reaches the real document; nothing binds to it.
+// The 1.0.190 PDF API client (Phase D3), unchanged in a private scope: multipart requests to /api/pdf/*, their bounds,
+// messages and response checks. Its fetch is the window's (the authenticated one inside the app).
+const OfficeKitPdfCode=(()=>{
+const fetch=(...a)=>globalThis.fetch(...a);
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+async function officekitReadApiResponse(response) {
+            if (response.ok) return response.status === 204 ? null : response.json();
+            let detail = `OfficeKit request failed (${response.status})`;
+            try {
+                const payload = await response.json();
+                if (typeof payload.detail === 'string' && payload.detail) detail = payload.detail;
+                // Typed refusals ({code, message}) carry fixed copy; only the message is shown.
+                else if (payload.detail && typeof payload.detail.code === 'string' && typeof payload.detail.message === 'string' && payload.detail.message) detail = payload.detail.message;
+                else if (payload.error && typeof payload.error.message === 'string' && payload.error.message) detail = payload.error.message;
+            } catch (_) { /* Keep the safe status-based message for non-JSON failures. */ }
+            throw new Error(detail);
+        }
+/* PDF API CLIENT START */
+        function parsePdfPageSelection(value, pageCount) {
+            if (typeof value !== 'string' || !value.trim() || value.length > 4096) throw new Error('Enter valid PDF pages.');
+            const pages = [], seen = new Set();
+            for (const part of value.split(',')) {
+                const match = /^([0-9]+)(?:\s*-\s*([0-9]+))?$/.exec(part.trim());
+                if (!match) throw new Error('Enter valid PDF pages, for example 1-3, 5.');
+                const start = Number(match[1]), end = Number(match[2] || match[1]);
+                if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end > pageCount) throw new Error('A selected page is outside this PDF.');
+                if (end < start) throw new Error('Page ranges must be in ascending order.');
+                for (let page = start; page <= end; page += 1) {
+                    if (seen.has(page)) throw new Error('A page cannot be selected more than once.');
+                    seen.add(page); pages.push(page);
+                    if (pages.length > 2000) throw new Error('Select no more than 2,000 pages.');
+                }
+            }
+            return pages;
+        }
+
+        function compactPdfPageNumbers(pages) {
+            const groups = [];
+            for (const page of pages) {
+                const previous = groups[groups.length - 1];
+                if (previous && page === previous.end + 1) previous.end = page;
+                else groups.push({ start: page, end: page });
+            }
+            return groups.map(({ start, end }) => start === end ? String(start) : `${start}-${end}`).join(',');
+        }
+
+        async function officekitGetPdfPageThumbnails(file, pageNumbers, fetchImpl = fetch) {
+            if (!file || typeof file.name !== 'string' || !/\.pdf$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 67_108_864) {
+                throw new Error('Select a non-empty PDF file up to 64 MiB.');
+            }
+            if (!Array.isArray(pageNumbers) || pageNumbers.length < 1 || pageNumbers.length > 24 ||
+                pageNumbers.some(page => !Number.isSafeInteger(page) || page < 1 || page > 2000) || new Set(pageNumbers).size !== pageNumbers.length) {
+                throw new Error('Choose between 1 and 24 unique valid pages for the preview.');
+            }
+            const form = new FormData();
+            form.append('file', file, file.name);
+            form.append('page_numbers', pageNumbers.join(','));
+            const response = await fetchImpl(officekitApiUrl('/api/pdf/page-thumbnails'), { method: 'POST', body: form });
+            if (!response.ok) await officekitReadApiResponse(response);
+            const contentType = (response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+            const declaredLength = response.headers?.get?.('content-length');
+            if (contentType !== 'application/json' || (declaredLength != null && (!/^(0|[1-9][0-9]*)$/.test(declaredLength) || Number(declaredLength) > 17_000_000))) {
+                throw new Error('OfficeKit did not return a valid page preview.');
+            }
+            const result = await response.json();
+            if (!result || typeof result !== 'object' || Array.isArray(result) || Object.keys(result).length !== 2 ||
+                !Number.isSafeInteger(result.page_count) || result.page_count < 1 || result.page_count > 2000 ||
+                !Array.isArray(result.pages) || result.pages.length !== pageNumbers.length ||
+                pageNumbers.some(page => page > result.page_count)) throw new Error('OfficeKit returned an invalid page preview.');
+            let totalPreviewBytes = 0;
+            result.pages = result.pages.map((page, index) => {
+                if (!page || typeof page !== 'object' || Array.isArray(page) || Object.keys(page).length !== 4 ||
+                    page.page_number !== pageNumbers[index] || !Number.isFinite(page.width_points) || page.width_points <= 0 ||
+                    !Number.isFinite(page.height_points) || page.height_points <= 0 || typeof page.data_base64 !== 'string' ||
+                    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(page.data_base64) ||
+                    page.data_base64.length > 22_369_622) throw new Error('OfficeKit returned an invalid page preview.');
+                totalPreviewBytes += page.data_base64.length;
+                if (totalPreviewBytes > 16 * 1024 * 1024) throw new Error('OfficeKit returned an oversized page preview.');
+                const decoded = atob(page.data_base64);
+                if (decoded.length < 8 || [137, 80, 78, 71, 13, 10, 26, 10].some((byte, offset) => decoded.charCodeAt(offset) !== byte)) {
+                    throw new Error('OfficeKit returned an invalid page image.');
+                }
+                return { ...page, data_uri: `data:image/png;base64,${page.data_base64}` };
+            });
+            return result;
+        }
+
+        async function officekitGetPdfTablePreview(file, fetchImpl = fetch) {
+            if (!file || typeof file.name !== 'string' || !/\.pdf$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 67_108_864) {
+                throw new Error('Select a non-empty PDF file up to 64 MiB.');
+            }
+            const form = new FormData();
+            form.append('file', file, file.name);
+            const response = await fetchImpl(officekitApiUrl('/api/pdf/tables'), { method: 'POST', body: form, cache: 'no-store' });
+            if (!response.ok) await officekitReadApiResponse(response);
+            const contentType = (response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+            const declaredLength = response.headers?.get?.('content-length');
+            if (contentType !== 'application/json' || (declaredLength != null && (!/^(0|[1-9][0-9]*)$/.test(declaredLength) || Number(declaredLength) > 2_000_000))) {
+                throw new Error('OfficeKit did not return a valid table preview.');
+            }
+            const result = await response.json();
+            const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+            if (!exact(result, ['page_count', 'tables']) || !Number.isSafeInteger(result.page_count) || result.page_count < 1 || result.page_count > 50 ||
+                !Array.isArray(result.tables) || result.tables.length > 40) throw new Error('OfficeKit returned an invalid table preview.');
+            const seen = new Set();
+            let previewCells = 0;
+            result.tables = result.tables.map(table => {
+                if (!exact(table, ['page_number', 'table_number', 'row_count', 'column_count', 'preview_rows']) ||
+                    !Number.isSafeInteger(table.page_number) || table.page_number < 1 || table.page_number > result.page_count ||
+                    !Number.isSafeInteger(table.table_number) || table.table_number < 1 || table.table_number > 40 ||
+                    !Number.isSafeInteger(table.row_count) || table.row_count < 1 || table.row_count > 2000 ||
+                    !Number.isSafeInteger(table.column_count) || table.column_count < 1 || table.column_count > 80 ||
+                    !Array.isArray(table.preview_rows) || table.preview_rows.length > 12 || table.preview_rows.length > table.row_count) {
+                    throw new Error('OfficeKit returned an invalid table preview.');
+                }
+                const key = `${table.page_number}:${table.table_number}`;
+                if (seen.has(key)) throw new Error('OfficeKit returned duplicate PDF table results.');
+                seen.add(key);
+                for (const row of table.preview_rows) {
+                    if (!Array.isArray(row) || row.length !== table.column_count || row.some(cell => typeof cell !== 'string' || cell.length > 8000)) throw new Error('OfficeKit returned an invalid table preview.');
+                    previewCells += row.length;
+                    if (previewCells > 960) throw new Error('OfficeKit returned an oversized table preview.');
+                }
+                return table;
+            });
+            return result;
+        }
+
+        async function officekitExportPdfTable(file, selection, format, fetchImpl = fetch) {
+            if (!file || typeof file.name !== 'string' || !/\.pdf$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 67_108_864) throw new Error('Select a non-empty PDF file up to 64 MiB.');
+            if (!selection || !Number.isSafeInteger(selection.page_number) || selection.page_number < 1 || selection.page_number > 50 || !Number.isSafeInteger(selection.table_number) || selection.table_number < 1 || selection.table_number > 40 || !['csv', 'xls', 'xlsx'].includes(format)) throw new Error('Choose a valid table and CSV, XLS or XLSX format.');
+            const form = new FormData();
+            form.append('file', file, file.name);
+            form.append('page_number', String(selection.page_number));
+            form.append('table_number', String(selection.table_number));
+            form.append('format', format);
+            const response = await fetchImpl(officekitApiUrl('/api/pdf/tables/export'), { method: 'POST', body: form, cache: 'no-store' });
+            if (!response.ok) await officekitReadApiResponse(response);
+            const expectedType = format === 'csv' ? 'text/csv' : format === 'xls' ? 'application/vnd.ms-excel' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            const contentType = (response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+            const declaredLength = response.headers?.get?.('content-length');
+            if (contentType !== expectedType || (declaredLength != null && (!/^(0|[1-9][0-9]*)$/.test(declaredLength) || Number(declaredLength) > 8_388_608))) throw new Error('OfficeKit did not return a valid table export.');
+            const blob = await response.blob();
+            if (!(blob instanceof Blob) || blob.size < 4 || blob.size > 8_388_608) throw new Error('OfficeKit returned an empty or oversized table export.');
+            const signature = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
+            const valid = format === 'csv'
+                ? signature[0] === 0xef && signature[1] === 0xbb && signature[2] === 0xbf
+                : format === 'xls'
+                    ? [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte, index) => signature[index] === byte)
+                    : signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04;
+            if (!valid) throw new Error('OfficeKit returned an invalid table export.');
+            return { blob, contentType };
+        }
+
+        async function officekitRunPdfTask(task, files, options = {}, fetchImpl = fetch) {
+            const endpoints = Object.freeze({
+                merge: '/api/pdf/merge', split: '/api/pdf/split', 'split-groups': '/api/pdf/split/groups', compress: '/api/pdf/compress',
+                'delete-pages': '/api/pdf/pages/delete', 'reorder-pages': '/api/pdf/pages/reorder',
+                images: '/api/pdf/images', metadata: '/api/pdf/metadata', unlock: '/api/pdf/unlock', protect: '/api/pdf/protect'
+            });
+            if (!Object.hasOwn(endpoints, task)) throw new Error('This is an unsupported PDF task.');
+            const selected = Array.from(files || []);
+            const isMerge = task === 'merge';
+            const isGroupedSplit = task === 'split-groups';
+            const isDeletePages = task === 'delete-pages';
+            const isReorderPages = task === 'reorder-pages';
+            if ((isMerge && (selected.length < 2 || selected.length > 20)) || (!isMerge && selected.length !== 1)) {
+                throw new Error(isMerge ? 'Select between 2 and 20 PDF files to merge.' : 'Select one PDF file for this task.');
+            }
+            let totalBytes = 0;
+            for (const file of selected) {
+                if (!file || typeof file.name !== 'string' || !file.name || !Number.isSafeInteger(file.size) || file.size <= 0 || !/\.pdf$/i.test(file.name)) {
+                    throw new Error('Select a non-empty PDF file for this task.');
+                }
+                totalBytes += file.size;
+                if (totalBytes > 67_108_864) throw new Error('Selected PDF files exceed the 64 MiB processing limit.');
+            }
+            // Split parity (tools batch 1): odd or even pages; blank ranges then mean the whole file.
+            const splitParity = options.parity ?? 'all';
+            if (task === 'split' && !['all', 'odd', 'even'].includes(splitParity)) throw new Error('Choose page ranges, odd pages or even pages.');
+            if (task === 'split' && (typeof options.pageRanges !== 'string' || (!options.pageRanges.trim() && splitParity === 'all') || options.pageRanges.length > 4096)) {
+                throw new Error('Enter page ranges up to 4,096 characters.');
+            }
+            // Protect modes (tools batch 1): open (the default, unchanged), restrict only, or both passwords.
+            const protectMode = task === 'protect' ? (options.mode ?? 'open') : 'open';
+            if (!['open', 'restrict', 'both'].includes(protectMode)) throw new Error('Choose how to protect the PDF.');
+            let pageSelection = '';
+            if (isDeletePages || isReorderPages) {
+                const pageCount = options.pageCount;
+                if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 2000) throw new Error('The PDF page count is invalid or exceeds 2,000 pages.');
+                if (isDeletePages) {
+                    const pages = parsePdfPageSelection(options.pageRanges, pageCount);
+                    if (pages.length >= pageCount) throw new Error('Keep at least one page in the new PDF.');
+                    pageSelection = compactPdfPageNumbers(pages);
+                } else {
+                    const pages = options.pageOrder;
+                    if (!Array.isArray(pages) || pages.length !== pageCount || pages.some(page => !Number.isSafeInteger(page) || page < 1 || page > pageCount) || new Set(pages).size !== pageCount) {
+                        throw new Error('The new page order must include every page exactly once.');
+                    }
+                    pageSelection = compactPdfPageNumbers(pages);
+                }
+            }
+            if (isGroupedSplit) {
+                if (!Array.isArray(options.groups) || options.groups.length < 2 || options.groups.length > 50) {
+                    throw new Error('Choose between 2 and 50 page groups.');
+                }
+                const names = new Set();
+                const selectedPages = new Set();
+                let selectedPageCount = 0n;
+                for (const group of options.groups) {
+                    if (!group || typeof group !== 'object' || Array.isArray(group)
+                        || Object.keys(group).length !== 2 || !Object.hasOwn(group, 'name') || !Object.hasOwn(group, 'page_ranges')) {
+                        throw new Error('Each page group needs only a PDF filename and page ranges.');
+                    }
+                    const { name, page_ranges: pageRanges } = group;
+                    if (typeof name !== 'string' || !name || name.length > 120 || name === '.' || name === '..'
+                        || name.trimEnd() !== name || !/\.pdf$/i.test(name)
+                        || /[<>:"/\\|?*\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(name)
+                        || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?\.pdf$/i.test(name)) {
+                        throw new Error('Use a safe PDF filename without folders for each page group.');
+                    }
+                    const normalizedName = name.normalize('NFC').toLocaleLowerCase('en-US');
+                    if (names.has(normalizedName)) throw new Error('Page group filenames must be unique, ignoring letter case.');
+                    names.add(normalizedName);
+                    if (typeof pageRanges !== 'string' || !pageRanges.trim() || pageRanges.length > 4096) {
+                        throw new Error('Enter page ranges up to 4,096 characters for each group.');
+                    }
+                    for (const part of pageRanges.split(',')) {
+                        const match = /^([0-9]+)(?:\s*-\s*([0-9]+))?$/.exec(part.trim());
+                        if (!match) throw new Error('Enter valid page ranges, for example 1-3, 5.');
+                        const start = BigInt(match[1]);
+                        const end = BigInt(match[2] || match[1]);
+                        if (start < 1n) throw new Error('Page numbers must be positive.');
+                        if (end < start) throw new Error('Page ranges must be ascending.');
+                        const rangeSize = end - start + 1n;
+                        if (selectedPageCount + rangeSize > 2_000n) {
+                            throw new Error('Select no more than 2,000 selected pages across all groups.');
+                        }
+                        selectedPageCount += rangeSize;
+                        for (let page = start; page <= end; page += 1n) {
+                            const pageKey = page.toString();
+                            if (selectedPages.has(pageKey)) {
+                                throw new Error('A page cannot be repeated or appear in overlapping groups.');
+                            }
+                            selectedPages.add(pageKey);
+                        }
+                    }
+                }
+            }
+            if (task === 'compress' && !['fast', 'balanced', 'maximum'].includes(options.preset)) {
+                throw new Error('Choose a supported lossless compression preset.');
+            }
+            if (task === 'images') {
+                if (!['png', 'jpeg'].includes(options.targetFormat)) throw new Error('Choose PNG or JPEG image output.');
+                if (!Number.isInteger(options.dpi) || options.dpi < 36 || options.dpi > 300) throw new Error('Choose a resolution between 36 and 300 DPI.');
+                if (!Number.isInteger(options.quality) || options.quality < 1 || options.quality > 100) throw new Error('Choose JPEG quality between 1 and 100.');
+            }
+            if (task === 'unlock' || (task === 'protect' && protectMode === 'open')) {
+                const passwordError = officekitPdfPasswordValidationMessage(options.password);
+                if (passwordError) throw new Error(passwordError);
+                if (task === 'protect' && !options.password) throw new Error('Enter a password for the protected PDF copy.');
+            }
+            const protectAllowed = ['print', 'copy', 'edit', 'annotate'];
+            if (protectMode !== 'open') {
+                const owner = options.ownerPassword;
+                if (typeof owner !== 'string' || !owner) throw new Error('Enter an owner password.');
+                const ownerError = officekitPdfPasswordValidationMessage(owner);
+                if (ownerError) throw new Error(ownerError);
+                if (protectMode === 'both') {
+                    const passwordError = officekitPdfPasswordValidationMessage(options.password);
+                    if (passwordError) throw new Error(passwordError);
+                    if (!options.password) throw new Error('Enter a password to open the PDF.');
+                    if (options.password === owner) throw new Error('Use a different owner password from the password to open.');
+                }
+                const permissions = options.permissions ?? [];
+                if (!Array.isArray(permissions) || new Set(permissions).size !== permissions.length || permissions.some(name => !protectAllowed.includes(name))) {
+                    throw new Error('Choose what readers may do: printing, copying text, editing, comments and forms.');
+                }
+            }
+            const form = new FormData();
+            const fileField = isMerge ? 'files' : 'file';
+            selected.forEach(file => form.append(fileField, file, file.name));
+            if (task === 'split') form.append('page_ranges', options.pageRanges);
+            if (task === 'split' && splitParity !== 'all') form.append('parity', splitParity);
+            if (isDeletePages) form.append('page_ranges', pageSelection);
+            if (isReorderPages) form.append('page_order', pageSelection);
+            if (isGroupedSplit) form.append('groups', JSON.stringify(options.groups));
+            if (task === 'compress') form.append('preset', options.preset);
+            if (task === 'images') {
+                form.append('target_format', options.targetFormat);
+                form.append('dpi', String(options.dpi));
+                form.append('quality', String(options.quality));
+            }
+            if (task === 'unlock' || (task === 'protect' && protectMode !== 'restrict')) form.append('password', options.password);
+            if (protectMode !== 'open') {
+                form.append('mode', protectMode);
+                form.append('owner_password', options.ownerPassword);
+                form.append('permissions', JSON.stringify(protectAllowed.filter(name => (options.permissions ?? []).includes(name))));
+            }
+            const response = await fetchImpl(officekitApiUrl(endpoints[task]), { method: 'POST', body: form });
+            if (!response.ok) await officekitReadApiResponse(response);
+            const contentType = (response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+            const expectedType = task === 'images' || isGroupedSplit ? 'application/zip' : 'application/pdf';
+            if (contentType !== expectedType) throw new Error('OfficeKit did not return a valid file for this PDF task.');
+            let outputInputRatio = null, pageCount = null;
+            if (task === 'compress') {
+                outputInputRatio = Number(response.headers?.get?.('x-officekit-output-input-ratio'));
+                if (!Number.isFinite(outputInputRatio) || outputInputRatio <= 0 || outputInputRatio > 1000) throw new Error('OfficeKit did not return a valid compression size comparison.');
+            }
+            if (task === 'images') {
+                pageCount = Number(response.headers?.get?.('x-officekit-page-count'));
+                if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 100) throw new Error('OfficeKit did not return a valid rendered page count.');
+            }
+            const declaredLength = response.headers?.get?.('content-length');
+            if (declaredLength != null && (!/^(0|[1-9][0-9]*)$/.test(declaredLength) || Number(declaredLength) > 67_108_864)) {
+                throw new Error('OfficeKit returned an invalid or oversized PDF output.');
+            }
+            const blob = await response.blob();
+            if (!(blob instanceof Blob) || blob.size === 0 || blob.size > 67_108_864) throw new Error('OfficeKit returned an empty or oversized PDF output.');
+            const signature = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
+            const signatureMatches = task === 'images' || isGroupedSplit
+                ? signature.length >= 4 && signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04
+                : new TextDecoder().decode(signature).includes('%PDF-');
+            if (!signatureMatches) throw new Error('OfficeKit did not return a valid file for this PDF task.');
+            return { blob, contentType: expectedType, outputInputRatio, pageCount };
+        }
+
+        async function officekitExtractPdfText(file, options = {}, fetchImpl = fetch) {
+            if (!file || typeof file.name !== 'string' || !/\.pdf$/i.test(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 67_108_864) throw new Error('Select one non-empty PDF up to 64 MiB.');
+            const pageRanges = options.pageRanges ?? '';
+            const outputFormat = options.format ?? 'txt';
+            if (typeof pageRanges !== 'string' || pageRanges.length > 4096) throw new Error('Page selection must be at most 4,096 characters.');
+            if (!['txt', 'md'].includes(outputFormat)) throw new Error('Choose plain text or Markdown output.');
+            const form = new FormData();
+            form.append('file', file, file.name);
+            form.append('page_ranges', pageRanges);
+            form.append('format', outputFormat);
+            const response = await fetchImpl(officekitApiUrl('/api/pdf/text'), { method: 'POST', body: form, cache: 'no-store' });
+            if (!response.ok) await officekitReadApiResponse(response);
+            const expectedType = outputFormat === 'md' ? 'text/markdown' : 'text/plain';
+            const contentType = (response.headers?.get?.('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+            if (contentType !== expectedType) throw new Error('OfficeKit returned an invalid text file.');
+            const pageCount = Number(response.headers?.get?.('x-officekit-page-count'));
+            const characterCount = Number(response.headers?.get?.('x-officekit-extracted-characters'));
+            const selectedHeader = response.headers?.get?.('x-officekit-selected-pages') || '';
+            const missingHeader = response.headers?.get?.('x-officekit-missing-text-pages') || '';
+            const parsePages = (value) => value === '' ? [] : value.split(',').map(Number);
+            const selectedPages = parsePages(selectedHeader), missingTextPages = parsePages(missingHeader);
+            const validPages = pages => pages.length <= 50 && pages.every(page => Number.isSafeInteger(page) && page >= 1 && page <= pageCount);
+            if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 50 || !Number.isSafeInteger(characterCount) || characterCount < 1 || characterCount > 500_000 || !validPages(selectedPages) || !selectedPages.length || !validPages(missingTextPages)) throw new Error('OfficeKit returned invalid PDF text details.');
+            const declaredLength = response.headers?.get?.('content-length');
+            if (declaredLength != null && (!/^(0|[1-9][0-9]*)$/.test(declaredLength) || Number(declaredLength) > 8_388_608)) throw new Error('OfficeKit returned an oversized text file.');
+            const blob = await response.blob();
+            if (!(blob instanceof Blob) || blob.size === 0 || blob.size > 8_388_608) throw new Error('OfficeKit returned an empty or oversized text file.');
+            const text = await blob.text();
+            if (text.includes('\uFFFD') || new TextEncoder().encode(text).length > 8_388_608 || text.length < characterCount) throw new Error('OfficeKit returned invalid or incomplete UTF-8 text.');
+            return { blob, text, contentType, pageCount, characterCount, selectedPages, missingTextPages };
+        }
+
+        function officekitPdfPasswordValidationMessage(password) {
+            if (typeof password !== 'string') return 'Enter a valid PDF password.';
+            const characters = Array.from(password);
+            if (characters.some(character => character.length === 1 && /[\uD800-\uDFFF]/.test(character))) {
+                return 'PDF passwords must contain valid Unicode characters.';
+            }
+            if (characters.length > 127 || new TextEncoder().encode(password).length > 127 || new TextEncoder().encode(password.normalize('NFKC')).length > 127) return 'PDF passwords must be at most 127 normalized UTF-8 bytes.';
+            return '';
+        }
+        
+function csvToTsv(csv) {
+    if (typeof csv !== 'string' || !csv.length) throw Error('CSV result is empty or invalid.');
+    const rows = [];
+    let row = [], field = '', quoted = false, closed = false;
+    const pushField = () => { row.push(field); field = ''; closed = false; };
+    const pushRow = () => { pushField(); rows.push(row); row = []; };
+    for (let index = 0; index < csv.length; index++) {
+      const character = csv[index];
+      if (quoted) {
+        if (character === '"') {
+          if (csv[index + 1] === '"') { field += '"'; index++; }
+          else { quoted = false; closed = true; }
+        } else field += character;
+      } else if (character === ',') pushField();
+      else if (character === '\n' || character === '\r') {
+        if (character === '\r' && csv[index + 1] === '\n') index++;
+        pushRow();
+      } else if (character === '"') {
+        if (field || closed) throw Error('CSV result contains malformed quoting.');
+        quoted = true;
+      } else {
+        if (closed) throw Error('CSV result contains malformed quoting.');
+        field += character;
+      }
+    }
+    if (quoted) throw Error('CSV result contains incomplete quoting.');
+    if (field || row.length || closed || !/[\r\n]$/.test(csv)) pushRow();
+    if (!rows.length || rows.some(cells => cells.length !== rows[0].length)) throw Error('CSV result contains inconsistent rows.');
+    return rows.map(cells => cells.map(value => {
+      let cell = value.replace(/[\t\r\n]+/g, ' ');
+      if (/^\s*[=+@]/.test(cell) || /^\s*-/.test(cell) && !/^\s*-\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\s*$/.test(cell)) cell = `'${cell}`;
+      return cell;
+    }).join('\t')).join('\n');
+  }
+return Object.freeze({csvToTsv,runTask:officekitRunPdfTask,extractText:officekitExtractPdfText,tablePreview:officekitGetPdfTablePreview,exportTable:officekitExportPdfTable,
+  thumbnails:officekitGetPdfPageThumbnails,passwordMessage:officekitPdfPasswordValidationMessage,parsePages:parsePdfPageSelection,compactPages:compactPdfPageNumbers});
+})();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};
