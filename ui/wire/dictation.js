@@ -21,7 +21,8 @@ if(OfficeKitData.source==='real'){
     hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
   const listeners=new Set();
   const changed=()=>listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
-  const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); };
+  // 1.0.190 setDictationStatus: an error is also an error toast with Report bug (there is no dictation page).
+  const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); if(err&&window.OfficeKitToastError) window.OfficeKitToastError(DX.status); };
   const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
   const prefs=()=>{ try{ return S.smart?S.smart.all():null; }catch(_){ return null; } };
 

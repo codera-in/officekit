@@ -84,3 +84,21 @@ test('the shortcut stays off when it was not turned on, or the model is not on t
   expect(await calls(page, 'dictation_hotkey_enable')).toEqual([]);
   expect(await calls(page, 'dictation_hotkey_configure')).toEqual([{ key: 'left_option' }]);
 });
+
+// 1.0.190 showed a push-to-talk failure as an error toast with Report bug (setDictationStatus → showAppFeedbackToast
+// 'error', reportToastBug); a licence refusal was never a toast.
+test('a push-to-talk failure shows the error toast with Report bug, which opens Help & feedback with the error', async ({ page }) => {
+  const problems = await start(page);
+  await listening(page);
+  await emit(page, 'dictation-error', 'The microphone stopped unexpectedly.');
+  const t = page.locator('#toast');
+  await expect(t).toHaveClass(/on/);
+  await expect(t).toContainText('The microphone stopped unexpectedly.');
+  await t.locator('[data-ok-bug]').click();
+  await expect(page.locator('#sheet.on h2')).toHaveText('Help & feedback');
+  await expect(page.locator('#fb-desc')).toHaveValue(/The microphone stopped unexpectedly\./);
+  await page.keyboard.press('Escape');
+  await emit(page, 'dictation-error', 'license_required');
+  await expect(t.locator('[data-ok-bug]')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

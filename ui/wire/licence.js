@@ -133,7 +133,7 @@ if(OfficeKitData.source==='real'){
     finally{ PG.lic.busy=false; pgPill(); }
   }
   // Buy and the reset page open fixed URLs from the shell (both licence-exempt).
-  const openPage=(cmd,url,where)=>{ if(typeof invoke!=='function'){ window.open(url,'_blank','noopener'); return; } call(cmd).catch(()=>toast(`Couldn’t open your browser. Go to ${where}.`)); };
+  const openPage=(cmd,url,where)=>{ if(typeof invoke!=='function'){ window.open(url,'_blank','noopener'); return; } call(cmd).catch(()=>window.OfficeKitToastError(`Couldn’t open your browser. Go to ${where}.`)); };
   // After the prototype's own handlers are installed (main.js, parity-pages.js), these replace them.
   setTimeout(()=>Object.assign(ACT,{
     buy:()=>openPage('open_checkout_page','https://officekit.app/buy','officekit.app/buy'),

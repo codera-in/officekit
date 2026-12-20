@@ -23,6 +23,7 @@ async function shell(page, lic, { delay = 0, status = STATUS, release } = {}) {
       }
       if (cmd === 'license_deactivate') { if (window.__deact) throw window.__deact; window.__lic = 'locked'; return null; }
       if (cmd === 'license_check_now') { if (window.__check && window.__check.error) throw window.__check.error; if (window.__check) window.__lic = window.__check.state; return window.__lic; }
+      if (cmd === 'open_checkout_page' && window.__buyFail) throw 'no browser';
       if (exempt.has(cmd)) return null;
       if (window.__lic !== 'active') throw 'license_required';
       return null;
@@ -231,4 +232,12 @@ test('the development profile runs the licence lock once /api/release answers; u
 test('an unreadable release profile still follows the licence (the sidecar and shell enforce it anyway)', async ({ page }) => {
   await shell(page, 'locked', { release: release('down') });
   await expect(pill(page)).toHaveText('Activate');
+});
+
+test('Buy that cannot open the browser says where to go, with Report bug (1.0.190 error toast)', async ({ page }) => {
+  await shell(page, 'locked');
+  await page.evaluate(() => { window.__buyFail = true; });
+  await notice(page).locator('[data-act="buy"]').click();
+  await expect(page.locator('#toast')).toContainText('Couldn’t open your browser. Go to officekit.app/buy.');
+  await expect(page.locator('#toast [data-ok-bug]')).toHaveText('Report bug');
 });

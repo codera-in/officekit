@@ -40359,7 +40359,7 @@ if(OfficeKitData.source==='real'){
     finally{ PG.lic.busy=false; pgPill(); }
   }
   // Buy and the reset page open fixed URLs from the shell (both licence-exempt).
-  const openPage=(cmd,url,where)=>{ if(typeof invoke!=='function'){ window.open(url,'_blank','noopener'); return; } call(cmd).catch(()=>toast(`Couldn’t open your browser. Go to ${where}.`)); };
+  const openPage=(cmd,url,where)=>{ if(typeof invoke!=='function'){ window.open(url,'_blank','noopener'); return; } call(cmd).catch(()=>window.OfficeKitToastError(`Couldn’t open your browser. Go to ${where}.`)); };
   // After the prototype's own handlers are installed (main.js, parity-pages.js), these replace them.
   setTimeout(()=>Object.assign(ACT,{
     buy:()=>openPage('open_checkout_page','https://officekit.app/buy','officekit.app/buy'),
@@ -46179,7 +46179,8 @@ if(OfficeKitData.source==='real'){
     hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false};
   const listeners=new Set();
   const changed=()=>listeners.forEach(fn=>{ try{ fn(); }catch(_){ /* a listener never stops dictation */ } });
-  const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); };
+  // 1.0.190 setDictationStatus: an error is also an error toast with Report bug (there is no dictation page).
+  const say=(text,err=false)=>{ DX.status=String(text||''); DX.err=!!err; changed(); if(err&&window.OfficeKitToastError) window.OfficeKitToastError(DX.status); };
   const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
   const prefs=()=>{ try{ return S.smart?S.smart.all():null; }catch(_){ return null; } };
 
@@ -47624,6 +47625,18 @@ if(OfficeKitData.source==='real'){
     try{ await resultCopy(`OfficeKit diagnostic report\nError: ${OE.summary}\nTechnical details:\n${OE.trace}`); if(m){ m.className='faint ok-hint2'; m.textContent='Copied to clipboard. No report was sent.'; } }
     catch(_){ if(m){ m.className='amsg err'; m.textContent='Clipboard unavailable. Select the technical details above and copy them manually.'; } }
   }
+
+  /* ── the feedback toast's Report bug (1.0.190 showAppFeedbackToast 'error' and reportToastBug): an error toast stays
+     9 s and carries Report bug, which opens Help & feedback with the message. A licence refusal is a state, never a
+     toast. The link takes clicks though the toast does not, and goes when the toast does. ── */
+  window.OfficeKitToastError=function(msg){
+    const text=String(msg||'').trim(); if(!text||/license_required/i.test(text)) return;
+    toast(text);
+    const t=$('#toast'), tt=$('#toastt'); if(!t||!tt) return;
+    tt.insertAdjacentHTML('beforeend',` <a class="link ok-rb" style="pointer-events:auto;color:inherit;text-decoration:underline" data-ok-bug="toast" data-ctx="${esc(text.slice(0,300))}">Report bug</a>`);
+    clearTimeout(toastT); toastT=setTimeout(()=>{ t.classList.remove('on'); const a=tt.querySelector('[data-ok-bug]'); if(a) a.remove(); },9000);
+  };
+  document.addEventListener('click',e=>{ const a=e.target.closest&&e.target.closest('#toast [data-ok-bug]'); if(!a) return; $('#toast').classList.remove('on'); setTimeout(()=>a.remove(),0); });
 
   /* ── clicks on these sheets come here first (capture), so the prototype's sample handlers never run ── */
   document.addEventListener('click',e=>{

@@ -258,6 +258,18 @@ if(OfficeKitData.source==='real'){
     catch(_){ if(m){ m.className='amsg err'; m.textContent='Clipboard unavailable. Select the technical details above and copy them manually.'; } }
   }
 
+  /* ── the feedback toast's Report bug (1.0.190 showAppFeedbackToast 'error' and reportToastBug): an error toast stays
+     9 s and carries Report bug, which opens Help & feedback with the message. A licence refusal is a state, never a
+     toast. The link takes clicks though the toast does not, and goes when the toast does. ── */
+  window.OfficeKitToastError=function(msg){
+    const text=String(msg||'').trim(); if(!text||/license_required/i.test(text)) return;
+    toast(text);
+    const t=$('#toast'), tt=$('#toastt'); if(!t||!tt) return;
+    tt.insertAdjacentHTML('beforeend',` <a class="link ok-rb" style="pointer-events:auto;color:inherit;text-decoration:underline" data-ok-bug="toast" data-ctx="${esc(text.slice(0,300))}">Report bug</a>`);
+    clearTimeout(toastT); toastT=setTimeout(()=>{ t.classList.remove('on'); const a=tt.querySelector('[data-ok-bug]'); if(a) a.remove(); },9000);
+  };
+  document.addEventListener('click',e=>{ const a=e.target.closest&&e.target.closest('#toast [data-ok-bug]'); if(!a) return; $('#toast').classList.remove('on'); setTimeout(()=>a.remove(),0); });
+
   /* ── clicks on these sheets come here first (capture), so the prototype's sample handlers never run ── */
   document.addEventListener('click',e=>{
     const q=s=>e.target.closest&&e.target.closest(s); let el;

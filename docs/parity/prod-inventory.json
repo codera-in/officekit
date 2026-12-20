@@ -3613,10 +3613,10 @@
    "kind": "screen",
    "name": "App feedback toast with Report bug",
    "prod_source": "legacy/index.html:1057",
-   "new_home": "ui/proto/parity-fix-app.js:3",
+   "new_home": "ui/wire/help.js:264",
    "phase": "G",
-   "status": "sample",
-   "note": "Phase G: kept sample. The window's toast has no error kind, so it carries no Report bug; errors on tool pages carry Report bug in place. Owner call (morning-decisions, Phase G)."
+   "status": "real",
+   "note": "Final review: real. OfficeKitToastError is 1.0.190's 'error' toast: it stays 9 s and carries Report bug, which opens Help & feedback with the message; a licence refusal never toasts. Used where 1.0.190 raised one in this shell: push-to-talk failures (setDictationStatus) and Buy/reset pages that could not open the browser."
   },
   {
    "id": "screen.quit-confirm",
