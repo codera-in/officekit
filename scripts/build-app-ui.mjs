@@ -367,6 +367,66 @@ export function ergonomicsCodeSource(source) {
   return source;
 }
 
+// The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
+// legacy/index.html; the audio tools' model (assets/officekit-audio-tools.js) and the saved-meeting card's driver
+// (assets/officekit-meeting-card.js) run whole, their page halves inert (no document). Each is run and asked what 1.0.190
+// answered; a change stops the build by name.
+const AUDIO_CUTS = [
+  [/function createOfficeKitDictationHistory\(storage, [\s\S]*?(?=\n {8}function createDictationHotkeyPreference\()/, 'function createOfficeKitDictationHistory(storage, … }'],
+  [/function dictationHistoryWhen\(date\) \{[\s\S]*?\n {8}\}/, 'function dictationHistoryWhen(date) {'],
+  [/function dictationWordDiff\(before, after\) \{[\s\S]*?\n {8}\}/, 'function dictationWordDiff(before, after) {'],
+  [/const DICTATION_DELIVERY_LABELS = Object\.freeze\(\{[\s\S]*?\n {8}\}\);/, 'const DICTATION_DELIVERY_LABELS = Object.freeze({'],
+  [/const DICTATION_LOSS_RATIO = [\s\S]*?(?=\n {8}function showDictationHistoryDetail\()/, 'const DICTATION_LOSS_RATIO … function dictationFailureSummary'],
+  [/const dictationHotkeyLabels = Object\.freeze\(\{[\s\S]*?\n {8}\}\);/, 'const dictationHotkeyLabels = Object.freeze({'],
+  [/function dictationHotkeyLabel\(key, customBinding = null\) \{[\s\S]*?\n {8}\}/, 'function dictationHotkeyLabel(key, customBinding = null) {'],
+];
+export const AUDIO_NAMES = 'createOfficeKitDictationHistory,dictationHistoryWhen,dictationWordDiff,DICTATION_DELIVERY_LABELS,DICTATION_FAILURE_LABELS,dictationWordCount,dictationLostWords,dictationLevels,dictationLossLevel,dictationFailureSummary,dictationHotkeyLabel';
+export function audioCodeSource(html, audioTools, meetingCard) {
+  const fail = (where, why) => { throw new Error(`build-app-ui: the 1.0.190 audio code in ${where} could not be used (${why}). Update audioCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const cuts = AUDIO_CUTS.map(([re, label]) => { const found = re.exec(html); if (!found) fail('legacy/index.html', `no "${label}"`); return found[0]; }).join('\n');
+  const memory = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
+  let api;
+  try { api = vm.runInNewContext(`${cuts};({${AUDIO_NAMES}})`, { Date, JSON, Object, Array, Number, Math, String, Error, Uint16Array, Uint32Array, Set }); }
+  catch (error) { fail('legacy/index.html', `the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    let n = 0;
+    const h = api.createOfficeKitDictationHistory(memory(), () => `id${++n}`, () => '2026-12-20T10:00:00.000Z');
+    h.add('hello there', 'meeting', undefined, { tool: 'voice' });
+    h.add('', 'push-to-talk', { heard: '', failure: { kind: 'no-speech', message: 'x' }, capture: { recordedSeconds: 3.1, speechSeconds: 0, hadSpeech: false, levelDb: -52 } });
+    const list = h.list();
+    const rejects = (() => { try { h.add('', 'audio-file'); return false; } catch (e) { return e.message === 'Transcript cannot be saved to history.'; } })();
+    ok = list.length === 2 && list[1].tool === 'voice' && list[0].id === 'id2' && rejects && h.remove('id1').length === 1
+      && api.dictationFailureSummary(list[0]) === 'Nothing was transcribed. Recorded 3.1 s, loudest level -52 dB.'
+      && api.DICTATION_FAILURE_LABELS['capture-error'] === 'Capture error' && api.DICTATION_DELIVERY_LABELS['paste-requested-clipboard-retained'] === 'Pasted'
+      && api.dictationWordDiff('a b', 'a c').map(t => t.kind).join() === 'same,added,removed'
+      && api.dictationHotkeyLabel('right_option') === 'Right Option' && api.dictationHotkeyLabel('custom', { label: '⌃D' }) === '⌃D' && api.dictationHotkeyLabel('zz') === 'Left Option'
+      && api.dictationLossLevel({ text: 'one', steps: { heard: 'one two three four five six', afterSmart: 'one', rulesText: 'one', dictionaryChanges: [] } }) === 'smart';
+  } catch (_) { ok = false; }
+  if (!ok) fail('legacy/index.html', 'the cut no longer answers as 1.0.190 did');
+  const run = (source, name) => { const root = {}; try { vm.runInNewContext(source, { window: root, Object, Array, Number, Math, String, Date, JSON, Map, Set, Promise, Intl }); } catch (error) { fail(`assets/${name}`, `the file does not run: ${error.message}`); } return root; };
+  const audio = run(audioTools, 'officekit-audio-tools.js').OfficeKitAudio;
+  ok = false;
+  try {
+    const native = { desktop: true, model: { state: 'missing', model: 'Parakeet v3' }, microphone: 'granted', accessibility: 'denied', screen: 'denied', source: 'dual' };
+    ok = !!audio && audio.setupSteps('meeting', 'record', native).map(s => s.id).join() === 'model,microphone,screen'
+      && audio.setupSteps('voice', 'record', native).find(s => s.id === 'accessibility').required === false
+      && audio.readyLine('voice', 'record', { ...native, model: { state: 'ready', model: 'Parakeet v3' } }, { language: 'English' }).parts.join(' · ') === 'Ready · Parakeet v3 · English · Microphone'
+      && audio.historyKind({ source: 'meeting', tool: 'voice' }) === 'RECORDING' && audio.historyKind({ source: 'audio-file' }) === 'FILE'
+      && audio.coachingSummary({ corrections: [{ said: 'a', better: 'b', times: 2 }], fillerWords: 3, recognizedWords: 100, paceWpm: 140 }).tips === 2
+      && audio.clockText(3725) === '1:02:05' && audio.durationText(90) === '2 min';
+  } catch (_) { ok = false; }
+  if (!ok) fail('assets/officekit-audio-tools.js', 'it no longer answers as 1.0.190 did');
+  const card = run(meetingCard, 'officekit-meeting-card.js').OfficeKitMeetingCard;
+  ok = false;
+  try {
+    ok = !!card && card.summaryFrom('## Key Discussion Points\n- One\n- Two\n- Three\n') === 'One. Two.' && card.actionItemsFrom('## Action Items\n- [ ] a\n- [ ] b') === 2
+      && card.titleFor(' Standup ', 0) === 'Standup' && card.minutesOf(30) === 1 && typeof card.create === 'function';
+  } catch (_) { ok = false; }
+  if (!ok) fail('assets/officekit-meeting-card.js', 'it no longer answers as 1.0.190 did');
+  return { cuts, audioTools, meetingCard };
+}
+
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
@@ -383,10 +443,11 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
+  const audio = audioCodeSource(legacyHtml, await asset('officekit-audio-tools.js'), await asset('officekit-meeting-card.js'));
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
   const menuFeed = `const OfficeKitMenuFeed=(()=>{
@@ -396,12 +457,14 @@ const hooks={refresh:()=>{}};
 // 1.0.190's quit guard asks while a file operation runs (officekitDirectFilesState.busy): the File utilities' running job
 // or an app removal (ui/wire/files.js OfficeKitFilesBusy).
 const officekitDirectFilesState={get busy(){ return typeof globalThis.OfficeKitFilesBusy==='function'&&globalThis.OfficeKitFilesBusy()===true; }};
+// …and while a Voice Transcription or Meeting Notes recording runs (1.0.190 meetingRecordingActive; ui/wire/audio.js sets it).
+let meetingRecordingActive=false;
 ${await asset('officekit-workspace.js')}
 officekitRefreshQuickStats=async()=>hooks.refresh();
 return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenuStats,any:officekitMenuStatsAny,build:officekitBuildDrawers,
   record:officekitRecordStatSample,update:officekitUpdateDrawers,quit:officekitRunMenuDrawerQuit,cancelQuit:officekitCancelMenuDrawerQuit,
   networkCheck:officekitRunMenuNetworkHealthCheck,quitWarning:officekitQuitWarning,
-  setLatest:data=>{ officekitLatestMetrics=data; },setCadence:seconds=>{ officekitDrawerCadenceSeconds=seconds; }});
+  setLatest:data=>{ officekitLatestMetrics=data; },setCadence:seconds=>{ officekitDrawerCadenceSeconds=seconds; },setRecording:on=>{ meetingRecordingActive=on===true; }});
 })();
 ${await asset('officekit-release-feed.js')}
 // The 1.0.190 Color converter model (Phase D1), without its old page binding (it stops where no document exists).
@@ -561,6 +624,22 @@ const window={};
 ${ergonomicsCodeSource(await asset('officekit-ergonomics.js'))}
 })(window,{readyState:'complete',getElementById(){ return null; },addEventListener(){}});
 return Object.freeze(window.OfficeKitErgonomicsCore);
+})();
+// The 1.0.190 audio code (Phase D6), unchanged in a private scope: the transcript History store and the "How it was
+// made" helpers cut from legacy/index.html, the audio tools' model and the saved-meeting card's driver (their page halves
+// find no document). The pages (ui/wire/audio.js) drive the same native commands and events with them.
+const OfficeKitAudioCode=(()=>{
+${audio.cuts}
+const audio={}, card={};
+(function(window,globalThis){
+${audio.audioTools}
+})(audio,audio);
+(function(window,globalThis){
+${audio.meetingCard}
+})(card,card);
+return Object.freeze({history:storage=>createOfficeKitDictationHistory(storage),when:dictationHistoryWhen,wordDiff:dictationWordDiff,DELIVERY:DICTATION_DELIVERY_LABELS,FAILURE:DICTATION_FAILURE_LABELS,
+  wordCount:dictationWordCount,lostWords:dictationLostWords,levels:dictationLevels,lossLevel:dictationLossLevel,failureSummary:dictationFailureSummary,hotkeyLabel:dictationHotkeyLabel,
+  audio:audio.OfficeKitAudio,card:card.OfficeKitMeetingCard});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };

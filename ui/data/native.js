@@ -38,8 +38,9 @@
     'launcher-open-tool': (h, x) => typeof x.toolId === 'string' && /^[a-z0-9_-]{1,128}$/i.test(x.toolId) && h.tool(x.toolId),
     'launcher-open-setting': (h, x) => typeof x.settingId === 'string' && /^[a-z0-9.-]{1,80}$/.test(x.settingId) && h.setting(x.settingId),
     'global-desktop-notice': (h, x) => h.notice(message(x.message, 'OfficeKit could not finish that.')),
-    // Copy, retry and close act on a recording this window made (assets/officekit-meeting-card.js act()).
-    'meeting-result-action': (h, x) => /^open-(notes|transcript|coaching|recorder)$/.test(x.action) && h.tool('meeting_notes'),
+    // A press on the meeting card goes back to the card that made it (assets/officekit-meeting-card.js act()).
+    'meeting-result-action': (h, x) => typeof x.id === 'string' && x.id.length <= 128 && /^(open-(notes|transcript|coaching|recorder)|copy|retry|close)$/.test(x.action)
+      && h.meeting({ id: x.id, action: x.action }),
     'release-feed-open': h => h.whatsNew(),
     'officekit-media-file-drop': (h, x) => typeof x.id === 'string' && x.id && h.mediaDrop(x),
     'officekit-media-file-drop-error': (h, x) => h.notice(message(x.message, 'The dropped files could not be authorized.')),

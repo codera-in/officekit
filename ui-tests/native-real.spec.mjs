@@ -172,8 +172,9 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   await expect(page.locator('#toastt')).toHaveText('That setting is not available in this build.');
   await fire(page, 'global-desktop-notice', { message: 'The snippet could not be pasted.' });
   await expect(page.locator('#toastt')).toHaveText('The snippet could not be pasted.');
+  // A meeting card this window did not make is ignored, as in 1.0.190 (the card round trip is in audio-real.spec.mjs).
   await fire(page, 'meeting-result-action', { id: 'm1', action: 'open-notes' });
-  await expect(crumb(page)).toHaveText('Meeting Notes');
+  await expect(crumb(page)).toHaveText('Settings');
   await fire(page, 'officekit-media-file-drop', { id: 'sel-9', files: [] });
   await expect(crumb(page)).toHaveText('Media Toolkit');
   await fire(page, 'officekit-media-file-drop-error', { message: 'Drop at most 30 files at a time' });

@@ -93,11 +93,13 @@ test('the launcher opens tools and settings by checked id; notices are shown as 
 
 test('meeting card, What\'s new and the Media Toolkit', async () => {
   const { fire } = await bridge();
-  for (const action of ['open-notes', 'open-transcript', 'open-coaching', 'open-recorder']) {
-    assert.deepEqual(fire('meeting-result-action', { id: 'm1', action }), [['tool', 'meeting_notes']], action);
+  // Every press on the card goes to the card that made it (1.0.190 officekitMeetingCard().act), with its id.
+  for (const action of ['open-notes', 'open-transcript', 'open-coaching', 'open-recorder', 'copy', 'retry', 'close']) {
+    assert.deepEqual(fire('meeting-result-action', { id: 'm1', action }), [['meeting', { id: 'm1', action }]], action);
   }
-  // Copy, retry and close act on a recording this window made; the new shell has none until Phase D6.
-  for (const action of ['copy', 'retry', 'close', 'open-everything']) assert.deepEqual(fire('meeting-result-action', { id: 'm1', action }), [], action);
+  for (const bad of [{ id: 'm1', action: 'open-everything' }, { action: 'copy' }, { id: 7, action: 'copy' }, { id: 'x'.repeat(200), action: 'copy' }]) {
+    assert.deepEqual(fire('meeting-result-action', bad), [], JSON.stringify(bad).slice(0, 40));
+  }
   assert.deepEqual(fire('release-feed-open', {}), [['whatsNew']]);
   assert.deepEqual(fire('officekit-media-file-drop', { id: 'sel-1', files: [] }), [['mediaDrop', { id: 'sel-1', files: [] }]]);
   assert.deepEqual(fire('officekit-media-file-drop', {}), []);

@@ -97,6 +97,8 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     reportDesktops:v=>{ front(); reportDialog({type:'Report a bug',title:`Desktops unavailable on macOS ${v}`,desc:`The Desktops menu-bar item could not read this Mac’s desktop list. macOS ${v}.`}); },
     notice:m=>toast(m), whatsNew:()=>{ front(); whatsNew(); },
     mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
+    // ui/wire/audio.js owns the card in the real source; the sample has no recordings, so a press only opens the tool.
+    meeting:x=>{ if(typeof window.OfficeKitMeetingAct==='function') window.OfficeKitMeetingAct(x); else if(x.action.startsWith('open-')) toTool('meeting_notes'); },
   });
   applyNative();
 }
