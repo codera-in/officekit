@@ -130,6 +130,9 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
+  // Jobs for Activity (Phase E): the operation, state, times and file count only (1.0.190 started its activity the same way).
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitMediaRuns=Object.freeze({list:RUNS.list});
   function operationsFor(file){
     const k=kindOfFile(file);
     if(k===R.kind) return [{operationId:R.opId,options:clone(R.options)}];
@@ -154,19 +157,20 @@ if(OfficeKitData.source==='real'){
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
     const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
     R.running=true; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
-    let final=null;
+    let final=null; const run=RUNS.start('media_toolkit',label,{unit:'files',total:items.length,done:0,cancel:()=>R.jobId?cancel():false});
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
       if(overlay){ R.watermark=null; R.wmMsg='Logo submitted for this job. Choose it again for another run.'; R.wmBad=false; }
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
-        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; R.items=[...R.retained,...res.items]; if(here()) R.draw();
+        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; run.done=res.progress; run.total=res.total; R.items=[...R.retained,...res.items]; if(here()) R.draw();
         if(['ready','partial','failed','cancelled'].includes(res.state)){ final=res; break; }
         await new Promise(r=>setTimeout(r,350));
       }
-    }catch(e){ say(e.message||'The media job could not be completed.','bad'); }
+    }catch(e){ say(e.message||'The media job could not be completed.','bad'); RUNS.end(run,'failed',{error:e.message||'The media job could not be completed.'}); }
     finally{
+      if(run.state==='running') RUNS.end(run,!final?'failed':final.state==='cancelled'?'cancelled':final.state==='ready'||final.state==='partial'?'done':'failed',{error:final&&final.state==='failed'?'Review each file result in the Media Toolkit.':''});
       R.running=false; R.finished=!!R.jobId; st.running=null; $('#actbadge').hidden=true;
       if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:M.resultVerb(MC,R.opId,R.options)});
         if(final.state==='ready'){ R.status=`✓ ${head}. Results are ready.`; R.tone='ok'; }

@@ -149,13 +149,18 @@ if(OfficeKitData.source==='real'){
   setInterval(()=>{ if(!A.rec||A.rec.stopping||RM.matches) return; $$('#v-tool .pg-wave i').forEach(i=>i.style.height=(4+Math.random()*34)+'px'); },250);
 
   /* ══ Audio files (1.0.190 transcribeDictationAudioFile): the shell's own picker, transcribed on this Mac ══ */
+  // For Activity (Phase E): the tool, state and times only; never a transcript or a file name.
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitAudioRuns=Object.freeze({list:RUNS.list});
   async function transcribeFile(view){
     const f=native(), V=A[view]; if(V.fileBusy) return;
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
     V.fileBusy=true; V.fileMsg='Choose an audio file to transcribe on this Mac…'; V.fileTone=''; paint();
+    const run=RUNS.start(TOOL[view],'Transcribe an audio file');
     try{
       const p=await f('dictation_transcribe_audio_file');
       const text=typeof (p&&p.text)==='string'?p.text.trim():''; if(!text) throw Error('No speech was recognized in this audio file.');
+      RUNS.end(run,'done');
       const translation=typeof (p&&p.translated_text)==='string'?p.translated_text.trim():'';
       const historyId=saveHistory(text,view==='meeting'?'meeting':'audio-file')||null;
       V.fileMsg='';
@@ -163,6 +168,8 @@ if(OfficeKitData.source==='real'){
       else { A.voice.result={text,translation,historyId,seconds:0,from:'file',tab:'transcript'};
         say('voice',translation?'Audio transcribed on this Mac, with an English translation.':'Audio transcribed on this Mac and saved to History.'); }
     }catch(e){ const m=errText(e,'Audio could not be transcribed.');
+      // Closing the picker is not a task: it leaves Activity.
+      if(/cancel/i.test(m)) RUNS.drop(run); else if(run.state==='running') RUNS.end(run,'failed',{error:'Audio could not be transcribed.'});
       if(/cancel/i.test(m)){ V.fileMsg='No file was chosen.'; V.fileTone=''; }
       else if(/prepare|model/i.test(m)){ V.fileMsg='Download the speech model in Settings › Dictation, then try again.'; V.fileTone='err'; }
       else { V.fileMsg=m; V.fileTone='err'; } }
@@ -180,12 +187,14 @@ if(OfficeKitData.source==='real'){
     if(!transcript){ say('meeting','There is no transcript to make notes from yet.'); paint(); return; }
     if(A.rec){ say('meeting','Stop the recording before making notes.'); paint(); return; }
     const seq=++A.meeting.seq; r.notesState='making'; r.notes=''; if(!A.meeting.msg) say('meeting','Making the meeting notes on this Mac…'); paint();
+    const run=RUNS.start('meeting_notes','Make the notes');
     let res=null, data=null;
     try{ res=await window.fetch(OfficeKitApi.url('/api/dictate/format-notes'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript}),cache:'no-store'});
       try{ data=await res.json(); }catch(_){ data=null; } }
     catch(_){ res=null; }
+    const md=data&&data.markdown, made=res&&res.ok&&typeof md==='string'&&md.trim()&&md.length<=262144;
+    RUNS.end(run,made?'done':'failed',{error:made?'':'The notes could not be made.'});
     const cur=A.meeting.result; if(seq!==A.meeting.seq||cur!==r||r.transcript.trim()!==transcript) return;
-    const md=data&&data.markdown;
     if(!res||!res.ok||typeof md!=='string'||!md.trim()||md.length>262144){
       r.notesState='failed'; card.notesFailed('could not finish');
       say('meeting',!res?'The notes could not be made. The local service is not answering. Try again.':!res.ok?String((data&&typeof data.detail==='string'&&data.detail)||'Error processing notes').slice(0,300):'The notes service returned an invalid Markdown result.','bad'); paint(); return; }

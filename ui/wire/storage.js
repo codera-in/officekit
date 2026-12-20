@@ -30,9 +30,12 @@ if(OfficeKitData.source==='real'){
   // Storage checks for Activity (Phase E), through 1.0.190's own OfficeKitActivity calls: title, state and times only.
   const RUNS=[];
   window.OfficeKitStorageRuns=Object.freeze({list:()=>RUNS.map(r=>({...r}))});
-  S.hooks.activity={start:o=>{ const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:'storage_analyzer',title:String(o&&o.title||'Storage check'),state:'running',started:new Date().toISOString(),finished:null};
+  // Its Stop is 1.0.190's own (officekitStorageStop); the count is the files read so far.
+  const stoCount=(run,p)=>{ if(p&&Number.isFinite(p.progress)) run.done=p.progress; if(p&&Number.isFinite(p.total)) run.total=p.total; else if(p&&p.total===null) delete run.total; if(p&&Number.isFinite(p.percent)) run.percent=p.percent; };
+  S.hooks.activity={start:o=>{ const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:'storage_analyzer',title:String(o&&o.title||'Storage check'),state:'running',started:new Date().toISOString(),finished:null,unit:'files'};
+    if(o&&typeof o.cancel==='function') run.cancel=o.cancel; stoCount(run,o);
     RUNS.unshift(run); RUNS.splice(50);
-    return {update(){},finish(f){ run.state=f&&f.state==='complete'?'done':String(f&&f.state||'done'); run.finished=new Date().toISOString(); }}; }};
+    return {update(p){ stoCount(run,p); },finish(f){ run.state=f&&f.state==='complete'?'done':String(f&&f.state||'done'); if(run.state==='failed') run.error=String(f&&f.summary||''); if(run.state==='done') run.output=String(f&&f.summary||''); run.finished=new Date().toISOString(); delete run.cancel; }}; }};
 
   /* ══ Storage analyser & cleaner ══ */
   // The bar's status line: 1.0.190's footer text, until its flows set a message (officekitStorageSetStatus).

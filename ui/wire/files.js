@@ -68,12 +68,13 @@ if(OfficeKitData.source==='real'){
   }
   // One long job with a Cancel link in the status line; the bar button waits meanwhile (1.0.190 withBusy).
   async function withBusy(tool,text,task){
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:text.replace(/…$/,''),state:'running',started:new Date().toISOString(),finished:null,output:'',error:''};
+    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:text.replace(/…$/,''),state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',
+      cancel:()=>FT.jobId?cancelJob(FT.jobId):false};
     RUNS.unshift(run); RUNS.splice(50);
     FT.busy=true; FT.busyTool=tool; FT.jobId=null; say(text,'','cancel'); repaint();
-    try{ await task({onCreated:id=>{ FT.jobId=id; },onProgress:p=>{ if(FT.link==='cancel'){ FT.status=`${text} ${p.progress?`${p.progress.toLocaleString('en-US')} done`:''}`.trim(); repaint(tool); } }}); run.state='done'; }
+    try{ await task({onCreated:id=>{ FT.jobId=id; },onProgress:p=>{ if(Number.isFinite(p.progress)) run.done=p.progress; if(Number.isFinite(p.total)) run.total=p.total; if(FT.link==='cancel'){ FT.status=`${text} ${p.progress?`${p.progress.toLocaleString('en-US')} done`:''}`.trim(); repaint(tool); } }}); run.state='done'; }
     catch(e){ run.state=e.cancelled?'cancelled':'failed'; say(e.cancelled?'Cancelled. Nothing was changed.':e.message,e.cancelled?'':'bad'); }
-    finally{ run.finished=new Date().toISOString(); FT.busy=false; FT.busyTool=''; FT.jobId=null; repaint(); }
+    finally{ run.finished=new Date().toISOString(); delete run.cancel; FT.busy=false; FT.busyTool=''; FT.jobId=null; repaint(); }
   }
   const busyLine=()=>FT.busy&&FT.link==='cancel';
 

@@ -522,8 +522,9 @@
 // Home's "Pick up where you left off": this session's runs and the results saved on this Mac, newest first, at most four.
 (function (window) {
   'use strict';
-  // The four calculators 1.0.190 saved under another name.
-  const TOOL = { 'calculator.loan-emi': 'loan_emi', 'calculator.compound-interest': 'compound_interest', 'calculator.vat-sales-tax': 'vat_salestax', 'calculator.freelance-rate': 'freelance_rate' };
+  // The four calculators 1.0.190 saved under another name, and its saved meeting notes (Phase E).
+  const TOOL = { 'calculator.loan-emi': 'loan_emi', 'calculator.compound-interest': 'compound_interest', 'calculator.vat-sales-tax': 'vat_salestax', 'calculator.freelance-rate': 'freelance_rate', dictate_stt: 'meeting_notes' };
+  const toolOf = s => TOOL[s.toolId] || s.toolId;
   const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   function when(ms, now) {
     const d = new Date(ms), days = Math.round((day(now) - day(d)) / 86400000);
@@ -540,12 +541,13 @@
         return { at, live, row: live ? { id: r.tool, t: r.title, m: 'Running', w: '' }
           : r.state === 'failed' ? { id: r.tool, t: r.title, m: r.error, w: at, warn: 1 } : { id: r.tool, t: r.output || r.title, m: '', w: at } };
       }),
-      ...saved.map(s => ({ at: Date.parse(s.savedAt), live: false, row: { id: TOOL[s.toolId] || s.toolId, t: s.title, m: first(summary, s), w: Date.parse(s.savedAt) } })),
+      // A saved result opens in History (Phase E); meeting notes show no text of their own here.
+      ...saved.map(s => ({ at: Date.parse(s.savedAt), live: false, row: { id: toolOf(s), t: s.title, m: s.kind === 'meeting-notes' ? '' : first(summary, s), w: Date.parse(s.savedAt), hist: s.id } })),
     ];
     return all.filter(x => Number.isFinite(x.at) && known(x.row.id)).sort((a, b) => b.live - a.live || b.at - a.at).slice(0, 4)
       .map(({ row }) => ({ ...row, w: row.w && when(row.w, now) }));
   }
-  window.OfficeKitHome = Object.freeze({ rows });
+  window.OfficeKitHome = Object.freeze({ rows, when, toolOf });
 })(window);
 
 // The events the native shell sends the main window, as the 1.0.190 page answered them (assets/officekit-workspace.js
@@ -815,6 +817,92 @@
   const exportFileName = (toolId, format) => `${toolId}-result.${{ markdown: 'md', jpeg: 'jpg' }[format] || format}`;
 
   window.OfficeKitResults = Object.freeze({ fieldUnit, fieldLabel, displayValue, summary, tableRows, snapshotText, exportRequest, exportFileName, MEDIA_TYPES, usd });
+})(window);
+
+// Activity (Phase E): the runs every tool records this session, read the way 1.0.190's assets/officekit-activity.js kept
+// its records: running ones first, finished ones for 30 minutes, at most 20. Activity, its strip, the sidebar badge and
+// Home all read runs() — one source. A run is {id, tool, title, state running|done|failed|cancelled, started, finished,
+// output, error}, plus, while it runs, optional done/total/unit (or percent) and cancel(). Never a path, a password or file contents.
+(function (window) {
+  'use strict';
+  const KEEP_MS = 30 * 60 * 1000, KEEP = 20, LAST = 50;
+  const SOURCES = ['OfficeKitPdfRuns', 'OfficeKitPdfEditorRuns', 'OfficeKitFileRuns', 'OfficeKitImageRuns', 'OfficeKitMediaRuns', 'OfficeKitAudioRuns', 'OfficeKitStorageRuns'];
+  const at = iso => Date.parse(iso || '');
+  const ended = r => at(r.finished || r.started);
+
+  function runs(win = window, now = Date.now()) {
+    const all = SOURCES.flatMap(k => { try { return win[k] && typeof win[k].list === 'function' ? win[k].list() : []; } catch (_) { return []; } })
+      .filter(r => r && typeof r.id === 'string' && typeof r.tool === 'string' && Number.isFinite(at(r.started)));
+    const running = all.filter(r => r.state === 'running').sort((a, b) => at(b.started) - at(a.started));
+    const recent = all.filter(r => r.state !== 'running' && now - ended(r) <= KEEP_MS).sort((a, b) => ended(b) - ended(a)).slice(0, KEEP);
+    return { running, recent };
+  }
+
+  // What a card says (1.0.190 renderCard): the phase, the count while it runs, then the outcome.
+  const PHASE = { done: 'Complete', failed: 'Could not complete', cancelled: 'Cancelled' };
+  const n = v => Math.trunc(v).toLocaleString('en-US');
+  function card(run, toolName, stopping = false) {
+    const live = run.state === 'running', unit = run.unit || 'items';
+    const total = Number.isFinite(run.total) && run.total > 0 ? run.total : null;
+    const done = Number.isFinite(run.done) ? Math.max(0, total === null ? run.done : Math.min(run.done, total)) : null;
+    return {
+      name: run.title && run.title !== toolName ? `${toolName} · ${run.title}` : toolName,
+      phase: live ? (stopping ? 'Stopping…' : 'Working') : PHASE[run.state] || 'Complete',
+      pct: !live ? null : total !== null ? Math.round((done || 0) / total * 100) : Number.isFinite(run.percent) ? Math.round(Math.max(0, Math.min(100, run.percent))) : null,
+      count: !live ? '' : total !== null ? `${n(done || 0)} of ${n(total)} ${unit} · ${n(total - (done || 0))} remaining` : done !== null ? `${n(done)} ${unit} processed` : '',
+      sum: run.state === 'failed' ? run.error || 'The task could not be completed.' : run.state === 'cancelled' ? 'Stopped before it finished.' : run.state === 'done' ? 'The result is ready in this tool.' : '',
+      meta: run.state === 'done' && run.output ? run.output : '',
+      cancel: live && typeof run.cancel === 'function' && !stopping,
+    };
+  }
+
+  // A tool's run list, the shape every *Runs source shares: the last 50 this session, read as copies.
+  function recorder() {
+    const RUNS = [];
+    return Object.freeze({
+      list: () => RUNS.map(r => ({ ...r })),
+      start(tool, title, extra = {}) {
+        const run = { id: window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : String(Date.now() + Math.random()), tool, title, state: 'running', started: new Date().toISOString(), finished: null, output: '', error: '', ...extra };
+        RUNS.unshift(run); RUNS.splice(LAST);
+        return run;
+      },
+      end(run, state, patch = {}) { Object.assign(run, patch, { state, finished: new Date().toISOString() }); delete run.cancel; },
+      drop(run) { const i = RUNS.indexOf(run); if (i >= 0) RUNS.splice(i, 1); },
+    });
+  }
+
+  window.OfficeKitTasks = Object.freeze({ runs, card, recorder, KEEP_MS, KEEP, SOURCES });
+})(window);
+
+// History (Phase E): a saved result as the History page draws it, from 1.0.190's record store snapshot and its
+// presentation (legacy/index.html officekitSavedResultSummary / officekitSavedResultMarkup, in OfficeKitResults).
+(function (window) {
+  'use strict';
+  const R = () => window.OfficeKitResults, HOME = () => window.OfficeKitHome;
+  const scalar = v => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+  const isTable = v => Array.isArray(v) && v.length > 0 && v.every(row => row && typeof row === 'object' && !Array.isArray(row));
+  const safe = fn => { try { return fn(); } catch (_) { return ''; } };
+  const pairs = (s, data, section) => Object.entries(data && typeof data === 'object' && !Array.isArray(data) ? data : {})
+    .filter(([, v]) => scalar(v)).map(([k, v]) => [R().fieldLabel(k, s), safe(() => R().displayValue(s, k, v, section))]);
+
+  function record(s, now = new Date()) {
+    const notes = s.kind === 'meeting-notes', made = s.createdAt || s.savedAt;
+    const base = { id: s.id, tool: HOME().toolOf(s), title: s.title, notes, saved: HOME().when(Date.parse(s.savedAt), now), calc: new Date(made).toLocaleString(), snap: s };
+    if (notes) return { ...base, meta: 'Markdown notes', markdown: String(s.result && s.result.markdown || ''), file: `officekit-meeting-notes-${String(made).slice(0, 10)}.md`, sum: [], inputs: [], tables: [], assume: [] };
+    const result = s.result && typeof s.result === 'object' ? s.result : {};
+    const first = safe(() => R().summary(s)[0]);
+    const tables = Object.entries(result).filter(([k, v]) => isTable(v) && !(k === 'preview_schedule' && Array.isArray(result.schedule))).map(([k, rows]) => {
+      const cols = [...new Set(rows.flatMap(row => Object.keys(row)))];
+      return { title: R().fieldLabel(k), columns: cols.map(c => R().fieldLabel(c)), total: rows.length,
+        rows: rows.slice(0, 50).map(row => cols.map(c => Object.hasOwn(row, c) ? safe(() => R().displayValue(s, c, row[c], 'table')) : '—')) };
+    });
+    const a = result.assumptions, assume = !a || typeof a !== 'object' ? [] : Array.isArray(a)
+      ? a.map(x => ['', typeof x === 'string' ? x : JSON.stringify(x)])
+      : Object.entries(a).map(([k, v]) => [R().fieldLabel(k), typeof v === 'string' ? v.replaceAll('_', ' ') : JSON.stringify(v)]);
+    return { ...base, meta: first ? first.join(' ') : '', sum: pairs(s, result, 'results'), inputs: pairs(s, s.inputs, 'inputs'), tables, assume };
+  }
+
+  window.OfficeKitHistory = Object.freeze({ record });
 })(window);
 
 // The calculators and the Unit converter (Phase D1) as 1.0.190 ran them: the request each form sent, the client
@@ -1534,11 +1622,58 @@
     return def.view(data, request.body, values, request);
   }
 
+  /* ── Reuse inputs (Phase E): 1.0.190 reuseSavedResultInputs and the slice's restore(), as this page's field values ── */
+  const S = value => (value === null || value === undefined ? '' : String(value));
+  const L = list => (Array.isArray(list) ? list.map(S).join('\n') : '');
+  const cap = value => S(value).charAt(0).toUpperCase() + S(value).slice(1);
+  const PERCENT = { percent_of: i => ({ percent: S(i.percent), value: S(i.value) }), percentage_change: i => ({ original: S(i.original_value), newValue: S(i.new_value) }),
+    discount: i => ({ price: S(i.price), discount: S(i.discount_percent) }) };
+  const RESTORE = {
+    'calculator.loan-emi': ['loan_emi', i => ({ principal: S(i.principal), rate: S(i.annual_interest_rate), years: S(i.tenure_years) })],
+    'calculator.compound-interest': ['compound_interest', i => ({ principal: S(i.principal), rate: S(i.annual_rate), years: S(i.years), monthly: S(i.monthly_contribution),
+      freq: Object.keys(FREQ).find(k => FREQ[k] === i.compound_freq) || 'Monthly' })],
+    'calculator.vat-sales-tax': ['vat_salestax', i => ({ amount: S(i.amount), rate: S(i.tax_rate_percent), inclusive: i.is_inclusive === true })],
+    'calculator.freelance-rate': ['freelance_rate', i => ({ target: S(i.target_annual_take_home), hours: S(i.billable_hours_per_week), vacation: S(i.vacation_weeks),
+      tax: S(i.tax_rate_percent), expenses: S(i.business_expenses_annual) })],
+    margin_markup: ['margin_markup', i => ({ cost: S(i.cost), revenue: S(i.revenue) })],
+    break_even: ['break_even', i => ({ fixed: S(i.fixed_costs), price: S(i.price_per_unit), cost: S(i.cost_per_unit) })],
+    simple_interest: ['simple_interest', i => ({ principal: S(i.principal), rate: S(i.annual_rate_percent), time: S(i.time_value), unit: i.time_unit === 'months' ? 'Months' : 'Years' })],
+    depreciation: ['depreciation', i => ({ cost: S(i.asset_cost), salvage: S(i.salvage_value), life: S(i.useful_life_years) })],
+    everyday_percentages: ['everyday_percentages', i => Object.hasOwn(PERCENT, i.operation) && { mode: Object.keys(PERCENT_MODE).find(k => PERCENT_MODE[k] === i.operation), ...PERCENT[i.operation](i) }],
+    math_eval: ['math_eval', i => ({ expr: S(i.expression), angle: i.angle_mode === 'degrees' ? 'Degrees' : 'Radians' })],
+    // Older saves hold a value and a unit id; the one field reads them as "5.6 kilometer" (1.0.190 did the same).
+    units_convert: ['units_convert', i => ({ query: typeof i.query === 'string' ? i.query : `${S(i.value)} ${S(i.from_unit)}` })],
+    roi: ['roi', i => ({ invested: S(i.invested), returned: S(i.returned), fees: S(i.fees) })],
+    cagr: ['cagr', i => ({ start: S(i.start_value), end: S(i.end_value), years: S(i.years) })],
+    weighted_average: ['weighted_average', i => ({ values: L(i.values), weights: L(i.weights), missing: i.missing === 'skip' ? 'Skip them' : 'Reject the list' })],
+    fractions_ratios: ['fractions_ratios', i => ({ op: cap(i.operation), ln: S(i.left && i.left.numerator), ld: S(i.left && i.left.denominator),
+      ...(i.right ? { rn: S(i.right.numerator), rd: S(i.right.denominator) } : {}) })],
+    gcd_lcm: ['gcd_lcm', i => ({ ints: L(i.integers) })],
+    descriptive_statistics: ['descriptive_statistics', i => ({ values: L(i.values), kind: i.kind === 'population' ? 'Whole population' : 'Sample' })],
+    date_difference: ['date_difference', i => ({ start: S(i.start_date), end: S(i.end_date), inclusive: i.inclusive === true })],
+    age_calculator: ['age_calculator', i => ({ birth: S(i.birth_date), asOf: S(i.as_of_date) })],
+    business_days: ['business_days', i => ({ start: S(i.start_date), end: S(i.end_date), inclusive: i.inclusive !== false,
+      weekend: Object.keys(WEEKEND).find(k => JSON.stringify(WEEKEND[k]) === JSON.stringify(i.weekend)) || 'Saturday and Sunday', holidays: L(i.holidays) })],
+    work_hours: ['work_hours', i => ({ rows: Array.isArray(i.rows) ? i.rows.map(r => [r && r.date, r && r.start, r && r.end, r && r.break_minutes].filter(p => p !== null && p !== undefined).join(' ')).join('\n') : '',
+      zone: S(i.time_zone) })],
+    time_zone_converter: ['time_zone_converter', i => ({ date: S(i.date), time: S(i.time), from: S(i.from_zone), to: L(i.to_zones),
+      fold: i.fold === 'later' ? 'Later' : i.fold === 'earlier' ? 'Earlier (before clocks go back)' : null })],
+    quadratic_solver: ['quadratic_solver', i => ({ a: S(i.a), b: S(i.b), c: S(i.c) })],
+    geometry: ['geometry', i => Object.hasOwn(GEOMETRY, i.shape) && { shape: cap(i.shape), unit: S(i.unit), ...Object.fromEntries(GEOMETRY[i.shape].map((f, k) => [`d${k + 1}`, S(i[f])])) }],
+  };
+  // {id, values} for the calculator page, or null when the saved inputs can't be put back.
+  function restore(snapshot) {
+    const entry = snapshot && Object.hasOwn(RESTORE, snapshot.toolId) ? RESTORE[snapshot.toolId] : null, inputs = snapshot && snapshot.inputs;
+    if (!entry || !inputs || typeof inputs !== 'object' || Array.isArray(inputs)) return null;
+    const values = entry[1](inputs);
+    return values ? { id: entry[0], values } : null;
+  }
+
   const has = id => Object.hasOwn(LEGACY, id);
   window.OfficeKitCalculators = Object.freeze({
     has, ids: Object.keys(LEGACY),
     request: (id, values) => LEGACY[id].request(values),
-    answer, readError, snapshot,
+    answer, readError, snapshot, restore,
     answerOnly: id => LEGACY[id].answerOnly === true,
     HINT, OPERATION,
   });
@@ -39858,14 +39993,20 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
   }
 
   /* ── jobs (export, signing, verification, OCR): polled, with Cancel ── */
+  // For Activity (Phase E), as 1.0.190 started one per job: "PDF operation", its state and times; never the document.
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitPdfEditorRuns=Object.freeze({list:RUNS.list});
   async function poll(job){
     S.job=job.id; update();
+    const run=RUNS.start('pdf_editor','PDF operation',{cancel});
     try{
       while(!['ready','completed','failed','cancelled'].includes(job.state)){ status(job.phase||'Processing PDF…'); await new Promise(r=>setTimeout(r,500)); if(!S.document) throw Error('Workspace closed.'); job=await json(`/api/pdf-workspace-jobs/${encodeURIComponent(job.id)}`,undefined,'GET'); }
       if(job.state==='failed') throw Error(typeof job.error==='string'?job.error:'The operation failed. Review the document and try again.');
-      if(job.state==='cancelled') throw Error('Operation cancelled.');
+      if(job.state==='cancelled'){ RUNS.end(run,'cancelled'); throw Error('Operation cancelled.'); }
+      RUNS.end(run,'done');
       return job;
-    }finally{ S.job=null; update(); }
+    }catch(e){ if(run.state==='running') RUNS.end(run,'failed',{error:e&&e.message||'PDF operation failed.'}); throw e; }
+    finally{ S.job=null; update(); }
   }
   async function cancel(){ if(!S.job) return; await json(`/api/pdf-workspace-jobs/${encodeURIComponent(S.job)}/cancellations`,{}); status('Cancellation requested.'); }
   async function download(ref){
@@ -40032,6 +40173,9 @@ if(OfficeKitData.source==='real'){
     finally{ if(jobs) jobs.delete(created.id); }
   }
   const cancelJob=id=>api(`/api/file-jobs/${id}/cancellations`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
+  // Batch saves for Activity (Phase E): the tool, state, times and photo count only; never a name or a folder.
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitImageRuns=Object.freeze({list:RUNS.list});
   // The files of a selection, page by page (1.0.190 accept), up to a little past the photo bound.
   async function listed(selection){
     const files=[];
@@ -40103,12 +40247,15 @@ if(OfficeKitData.source==='real'){
     clearTimeout(RB.timer); RB.run+=1; for(const id of RB.jobs) cancelJob(id);
     const t=BYID[st.spec.id]||{n:'Resize, convert & compress'}, spec=st.spec, grant=RB.grant; RB.grant=null;
     RB.busy=true; RB.progress=null; RB.status=''; st.running=t.n; $('#actbadge').hidden=false; if(RB.draw) RB.draw();
+    const jobs=new Set(), run=RUNS.start(spec.id,t.n,{unit:'photos',cancel:()=>{ if(!jobs.size) return false; for(const id of jobs) cancelJob(id); }});
     try{
-      const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; batchBar(); } }});
+      const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,jobs,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; run.done=RB.progress[0]; run.total=p.total; batchBar(); } }});
+      RUNS.end(run,'done');
       const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true;
       SND.play('done'); notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
     }catch(e){
       RB.status=e.cancelled?'Cancelled. Nothing was saved.':`${e.message} Nothing was saved.`; RB.tone='bad';
+      RUNS.end(run,e.cancelled?'cancelled':'failed',{error:e.cancelled?'':e.message});
       SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
       schedule(true);
     }finally{ RB.busy=false; RB.progress=null; st.running=null; $('#actbadge').hidden=true; if(RB.draw) RB.draw(); }
@@ -40641,6 +40788,9 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
+  // Jobs for Activity (Phase E): the operation, state, times and file count only (1.0.190 started its activity the same way).
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitMediaRuns=Object.freeze({list:RUNS.list});
   function operationsFor(file){
     const k=kindOfFile(file);
     if(k===R.kind) return [{operationId:R.opId,options:clone(R.options)}];
@@ -40665,19 +40815,20 @@ if(OfficeKitData.source==='real'){
     if(retryFileId){ const p=R.items.find(x=>x.fileId===retryFileId); if(p&&p.artifactId) R.saves.delete(p.artifactId); } else R.saves.clear();
     const t=BYID.media_toolkit||{n:'Media Toolkit'}, label=o.label;
     R.running=true; R.finished=false; R.jobId=null; R.items=R.retained.slice(); R.progress='Submitting local media job…'; R.status=''; st.running=t.n; $('#actbadge').hidden=false; R.draw(); syncDrop();
-    let final=null;
+    let final=null; const run=RUNS.start('media_toolkit',label,{unit:'files',total:items.length,done:0,cancel:()=>R.jobId?cancel():false});
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
       if(overlay){ R.watermark=null; R.wmMsg='Logo submitted for this job. Choose it again for another run.'; R.wmBad=false; }
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
-        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; R.items=[...R.retained,...res.items]; if(here()) R.draw();
+        R.progress=`${res.phase} · ${res.progress} of ${res.total} files`; run.done=res.progress; run.total=res.total; R.items=[...R.retained,...res.items]; if(here()) R.draw();
         if(['ready','partial','failed','cancelled'].includes(res.state)){ final=res; break; }
         await new Promise(r=>setTimeout(r,350));
       }
-    }catch(e){ say(e.message||'The media job could not be completed.','bad'); }
+    }catch(e){ say(e.message||'The media job could not be completed.','bad'); RUNS.end(run,'failed',{error:e.message||'The media job could not be completed.'}); }
     finally{
+      if(run.state==='running') RUNS.end(run,!final?'failed':final.state==='cancelled'?'cancelled':final.state==='ready'||final.state==='partial'?'done':'failed',{error:final&&final.state==='failed'?'Review each file result in the Media Toolkit.':''});
       R.running=false; R.finished=!!R.jobId; st.running=null; $('#actbadge').hidden=true;
       if(final){ const all=R.items, ok=all.filter(x=>x.state==='ready').length, [noun,many]=M.resultNoun(MC,all,itemKind), head=M.batchHeadline({ok,total:all.length,noun,many,verb:M.resultVerb(MC,R.opId,R.options)});
         if(final.state==='ready'){ R.status=`✓ ${head}. Results are ready.`; R.tone='ok'; }
@@ -41309,12 +41460,13 @@ if(OfficeKitData.source==='real'){
   }
   // One long job with a Cancel link in the status line; the bar button waits meanwhile (1.0.190 withBusy).
   async function withBusy(tool,text,task){
-    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:text.replace(/…$/,''),state:'running',started:new Date().toISOString(),finished:null,output:'',error:''};
+    const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:st.spec?st.spec.id:'',title:text.replace(/…$/,''),state:'running',started:new Date().toISOString(),finished:null,output:'',error:'',
+      cancel:()=>FT.jobId?cancelJob(FT.jobId):false};
     RUNS.unshift(run); RUNS.splice(50);
     FT.busy=true; FT.busyTool=tool; FT.jobId=null; say(text,'','cancel'); repaint();
-    try{ await task({onCreated:id=>{ FT.jobId=id; },onProgress:p=>{ if(FT.link==='cancel'){ FT.status=`${text} ${p.progress?`${p.progress.toLocaleString('en-US')} done`:''}`.trim(); repaint(tool); } }}); run.state='done'; }
+    try{ await task({onCreated:id=>{ FT.jobId=id; },onProgress:p=>{ if(Number.isFinite(p.progress)) run.done=p.progress; if(Number.isFinite(p.total)) run.total=p.total; if(FT.link==='cancel'){ FT.status=`${text} ${p.progress?`${p.progress.toLocaleString('en-US')} done`:''}`.trim(); repaint(tool); } }}); run.state='done'; }
     catch(e){ run.state=e.cancelled?'cancelled':'failed'; say(e.cancelled?'Cancelled. Nothing was changed.':e.message,e.cancelled?'':'bad'); }
-    finally{ run.finished=new Date().toISOString(); FT.busy=false; FT.busyTool=''; FT.jobId=null; repaint(); }
+    finally{ run.finished=new Date().toISOString(); delete run.cancel; FT.busy=false; FT.busyTool=''; FT.jobId=null; repaint(); }
   }
   const busyLine=()=>FT.busy&&FT.link==='cancel';
 
@@ -41768,9 +41920,12 @@ if(OfficeKitData.source==='real'){
   // Storage checks for Activity (Phase E), through 1.0.190's own OfficeKitActivity calls: title, state and times only.
   const RUNS=[];
   window.OfficeKitStorageRuns=Object.freeze({list:()=>RUNS.map(r=>({...r}))});
-  S.hooks.activity={start:o=>{ const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:'storage_analyzer',title:String(o&&o.title||'Storage check'),state:'running',started:new Date().toISOString(),finished:null};
+  // Its Stop is 1.0.190's own (officekitStorageStop); the count is the files read so far.
+  const stoCount=(run,p)=>{ if(p&&Number.isFinite(p.progress)) run.done=p.progress; if(p&&Number.isFinite(p.total)) run.total=p.total; else if(p&&p.total===null) delete run.total; if(p&&Number.isFinite(p.percent)) run.percent=p.percent; };
+  S.hooks.activity={start:o=>{ const run={id:(crypto.randomUUID&&crypto.randomUUID())||String(Date.now()),tool:'storage_analyzer',title:String(o&&o.title||'Storage check'),state:'running',started:new Date().toISOString(),finished:null,unit:'files'};
+    if(o&&typeof o.cancel==='function') run.cancel=o.cancel; stoCount(run,o);
     RUNS.unshift(run); RUNS.splice(50);
-    return {update(){},finish(f){ run.state=f&&f.state==='complete'?'done':String(f&&f.state||'done'); run.finished=new Date().toISOString(); }}; }};
+    return {update(p){ stoCount(run,p); },finish(f){ run.state=f&&f.state==='complete'?'done':String(f&&f.state||'done'); if(run.state==='failed') run.error=String(f&&f.summary||''); if(run.state==='done') run.output=String(f&&f.summary||''); run.finished=new Date().toISOString(); delete run.cancel; }}; }};
 
   /* ══ Storage analyser & cleaner ══ */
   // The bar's status line: 1.0.190's footer text, until its flows set a message (officekitStorageSetStatus).
@@ -42459,13 +42614,18 @@ if(OfficeKitData.source==='real'){
   setInterval(()=>{ if(!A.rec||A.rec.stopping||RM.matches) return; $$('#v-tool .pg-wave i').forEach(i=>i.style.height=(4+Math.random()*34)+'px'); },250);
 
   /* ══ Audio files (1.0.190 transcribeDictationAudioFile): the shell's own picker, transcribed on this Mac ══ */
+  // For Activity (Phase E): the tool, state and times only; never a transcript or a file name.
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitAudioRuns=Object.freeze({list:RUNS.list});
   async function transcribeFile(view){
     const f=native(), V=A[view]; if(V.fileBusy) return;
     if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
     V.fileBusy=true; V.fileMsg='Choose an audio file to transcribe on this Mac…'; V.fileTone=''; paint();
+    const run=RUNS.start(TOOL[view],'Transcribe an audio file');
     try{
       const p=await f('dictation_transcribe_audio_file');
       const text=typeof (p&&p.text)==='string'?p.text.trim():''; if(!text) throw Error('No speech was recognized in this audio file.');
+      RUNS.end(run,'done');
       const translation=typeof (p&&p.translated_text)==='string'?p.translated_text.trim():'';
       const historyId=saveHistory(text,view==='meeting'?'meeting':'audio-file')||null;
       V.fileMsg='';
@@ -42473,6 +42633,8 @@ if(OfficeKitData.source==='real'){
       else { A.voice.result={text,translation,historyId,seconds:0,from:'file',tab:'transcript'};
         say('voice',translation?'Audio transcribed on this Mac, with an English translation.':'Audio transcribed on this Mac and saved to History.'); }
     }catch(e){ const m=errText(e,'Audio could not be transcribed.');
+      // Closing the picker is not a task: it leaves Activity.
+      if(/cancel/i.test(m)) RUNS.drop(run); else if(run.state==='running') RUNS.end(run,'failed',{error:'Audio could not be transcribed.'});
       if(/cancel/i.test(m)){ V.fileMsg='No file was chosen.'; V.fileTone=''; }
       else if(/prepare|model/i.test(m)){ V.fileMsg='Download the speech model in Settings › Dictation, then try again.'; V.fileTone='err'; }
       else { V.fileMsg=m; V.fileTone='err'; } }
@@ -42490,12 +42652,14 @@ if(OfficeKitData.source==='real'){
     if(!transcript){ say('meeting','There is no transcript to make notes from yet.'); paint(); return; }
     if(A.rec){ say('meeting','Stop the recording before making notes.'); paint(); return; }
     const seq=++A.meeting.seq; r.notesState='making'; r.notes=''; if(!A.meeting.msg) say('meeting','Making the meeting notes on this Mac…'); paint();
+    const run=RUNS.start('meeting_notes','Make the notes');
     let res=null, data=null;
     try{ res=await window.fetch(OfficeKitApi.url('/api/dictate/format-notes'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript}),cache:'no-store'});
       try{ data=await res.json(); }catch(_){ data=null; } }
     catch(_){ res=null; }
+    const md=data&&data.markdown, made=res&&res.ok&&typeof md==='string'&&md.trim()&&md.length<=262144;
+    RUNS.end(run,made?'done':'failed',{error:made?'':'The notes could not be made.'});
     const cur=A.meeting.result; if(seq!==A.meeting.seq||cur!==r||r.transcript.trim()!==transcript) return;
-    const md=data&&data.markdown;
     if(!res||!res.ok||typeof md!=='string'||!md.trim()||md.length>262144){
       r.notesState='failed'; card.notesFailed('could not finish');
       say('meeting',!res?'The notes could not be made. The local service is not answering. Try again.':!res.ok?String((data&&typeof data.detail==='string'&&data.detail)||'Error processing notes').slice(0,300):'The notes service returned an invalid Markdown result.','bad'); paint(); return; }

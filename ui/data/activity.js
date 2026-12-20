@@ -1,7 +1,7 @@
 // Activity (Phase E): the runs every tool records this session, read the way 1.0.190's assets/officekit-activity.js kept
 // its records: running ones first, finished ones for 30 minutes, at most 20. Activity, its strip, the sidebar badge and
 // Home all read runs() — one source. A run is {id, tool, title, state running|done|failed|cancelled, started, finished,
-// output, error}, plus, while it runs, optional done/total/unit and cancel(). Never a path, a password or file contents.
+// output, error}, plus, while it runs, optional done/total/unit (or percent) and cancel(). Never a path, a password or file contents.
 (function (window) {
   'use strict';
   const KEEP_MS = 30 * 60 * 1000, KEEP = 20, LAST = 50;
@@ -27,7 +27,7 @@
     return {
       name: run.title && run.title !== toolName ? `${toolName} · ${run.title}` : toolName,
       phase: live ? (stopping ? 'Stopping…' : 'Working') : PHASE[run.state] || 'Complete',
-      pct: live && total !== null ? Math.round((done || 0) / total * 100) : null,
+      pct: !live ? null : total !== null ? Math.round((done || 0) / total * 100) : Number.isFinite(run.percent) ? Math.round(Math.max(0, Math.min(100, run.percent))) : null,
       count: !live ? '' : total !== null ? `${n(done || 0)} of ${n(total)} ${unit} · ${n(total - (done || 0))} remaining` : done !== null ? `${n(done)} ${unit} processed` : '',
       sum: run.state === 'failed' ? run.error || 'The task could not be completed.' : run.state === 'cancelled' ? 'Stopped before it finished.' : run.state === 'done' ? 'The result is ready in this tool.' : '',
       meta: run.state === 'done' && run.output ? run.output : '',

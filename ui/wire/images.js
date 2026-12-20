@@ -39,6 +39,9 @@ if(OfficeKitData.source==='real'){
     finally{ if(jobs) jobs.delete(created.id); }
   }
   const cancelJob=id=>api(`/api/file-jobs/${id}/cancellations`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
+  // Batch saves for Activity (Phase E): the tool, state, times and photo count only; never a name or a folder.
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitImageRuns=Object.freeze({list:RUNS.list});
   // The files of a selection, page by page (1.0.190 accept), up to a little past the photo bound.
   async function listed(selection){
     const files=[];
@@ -110,12 +113,15 @@ if(OfficeKitData.source==='real'){
     clearTimeout(RB.timer); RB.run+=1; for(const id of RB.jobs) cancelJob(id);
     const t=BYID[st.spec.id]||{n:'Resize, convert & compress'}, spec=st.spec, grant=RB.grant; RB.grant=null;
     RB.busy=true; RB.progress=null; RB.status=''; st.running=t.n; $('#actbadge').hidden=false; if(RB.draw) RB.draw();
+    const jobs=new Set(), run=RUNS.start(spec.id,t.n,{unit:'photos',cancel:()=>{ if(!jobs.size) return false; for(const id of jobs) cancelJob(id); }});
     try{
-      const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; batchBar(); } }});
+      const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,jobs,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; run.done=RB.progress[0]; run.total=p.total; batchBar(); } }});
+      RUNS.end(run,'done');
       const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true;
       SND.play('done'); notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
     }catch(e){
       RB.status=e.cancelled?'Cancelled. Nothing was saved.':`${e.message} Nothing was saved.`; RB.tone='bad';
+      RUNS.end(run,e.cancelled?'cancelled':'failed',{error:e.cancelled?'':e.message});
       SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
       schedule(true);
     }finally{ RB.busy=false; RB.progress=null; st.running=null; $('#actbadge').hidden=true; if(RB.draw) RB.draw(); }

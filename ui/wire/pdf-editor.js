@@ -353,14 +353,20 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
   }
 
   /* ── jobs (export, signing, verification, OCR): polled, with Cancel ── */
+  // For Activity (Phase E), as 1.0.190 started one per job: "PDF operation", its state and times; never the document.
+  const RUNS=OfficeKitTasks.recorder();
+  window.OfficeKitPdfEditorRuns=Object.freeze({list:RUNS.list});
   async function poll(job){
     S.job=job.id; update();
+    const run=RUNS.start('pdf_editor','PDF operation',{cancel});
     try{
       while(!['ready','completed','failed','cancelled'].includes(job.state)){ status(job.phase||'Processing PDF…'); await new Promise(r=>setTimeout(r,500)); if(!S.document) throw Error('Workspace closed.'); job=await json(`/api/pdf-workspace-jobs/${encodeURIComponent(job.id)}`,undefined,'GET'); }
       if(job.state==='failed') throw Error(typeof job.error==='string'?job.error:'The operation failed. Review the document and try again.');
-      if(job.state==='cancelled') throw Error('Operation cancelled.');
+      if(job.state==='cancelled'){ RUNS.end(run,'cancelled'); throw Error('Operation cancelled.'); }
+      RUNS.end(run,'done');
       return job;
-    }finally{ S.job=null; update(); }
+    }catch(e){ if(run.state==='running') RUNS.end(run,'failed',{error:e&&e.message||'PDF operation failed.'}); throw e; }
+    finally{ S.job=null; update(); }
   }
   async function cancel(){ if(!S.job) return; await json(`/api/pdf-workspace-jobs/${encodeURIComponent(S.job)}/cancellations`,{}); status('Cancellation requested.'); }
   async function download(ref){
