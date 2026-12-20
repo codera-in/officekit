@@ -44,7 +44,7 @@
     'release-feed-open': h => h.whatsNew(),
     'officekit-media-file-drop': (h, x) => typeof x.id === 'string' && x.id && h.mediaDrop(x),
     'officekit-media-file-drop-error': (h, x) => h.notice(message(x.message, 'The dropped files could not be authorized.')),
-    'officekit-media-clipboard-hotkey': h => h.tool('media_toolkit'),
+    'officekit-media-clipboard-hotkey': h => h.mediaClipboard(),
   };
 
   async function bind({ listen, emit }, handlers) {

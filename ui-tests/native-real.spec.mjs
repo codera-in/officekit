@@ -180,8 +180,11 @@ test('capture bar, launcher, notices, meeting card and media hand-offs open thei
   await fire(page, 'officekit-media-file-drop-error', { message: 'Drop at most 30 files at a time' });
   await expect(page.locator('#toastt')).toHaveText('Drop at most 30 files at a time');
   await page.locator('.ni[data-nav="tools"]').click();
+  // ⌃⇧C prepares the clipboard image where you are, as 1.0.190 did (Phase H; ui-tests/screenshot-real.spec.mjs covers a
+  // prepared copy); with no readable image here it says so and opens nothing.
   await fire(page, 'officekit-media-clipboard-hotkey', null);
-  await expect(crumb(page)).toHaveText('Media Toolkit');
+  await expect(page.locator('#toastt')).toHaveText(/clipboard/i);
+  await expect(crumb(page)).toHaveText('Settings');
   expect(problems).toEqual([]);
 });
 

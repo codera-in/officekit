@@ -3,7 +3,7 @@
    Fixture mode and a browser without the shell are untouched. ── */
 // Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
 // Toolkit takes dropped selections when its page opens (ui/wire/media.js).
-const NB={image:null,media:null,shooting:false};
+const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null};
 const MBF={timer:null,busy:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
@@ -35,7 +35,9 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     catch(e){ toTool('screenshot_editor'); toast((e&&e.message)||(typeof e==='string'&&e!=='license_required'&&e)||'Screenshot capture could not start.'); }
     finally{ NB.shooting=false; }
   }
-  function editImage(img){ NB.image=img; front(); toTool('screenshot_editor'); }
+  // Already on the editor, the page is not drawn again, so it takes the image itself (NB.take, ui/wire/screenshot.js).
+  function editImage(img){ NB.image=img; front(); toTool('screenshot_editor'); if(typeof NB.take==='function') NB.take(); }
+  NB.shoot=shoot;
   async function transcribe(){
     try{ const s=await call('quick_access_transcribe'); window.officekitTrayRecording=s&&s.recording===true; await call('quick_access_recording',{recording:window.officekitTrayRecording}); }
     catch(e){ toast((e&&e.message)||'Transcription could not start. Open OfficeKit to check microphone/model setup.'); }
@@ -97,6 +99,8 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     reportDesktops:v=>{ front(); reportDialog({type:'Report a bug',title:`Desktops unavailable on macOS ${v}`,desc:`The Desktops menu-bar item could not read this Mac’s desktop list. macOS ${v}.`}); },
     notice:m=>toast(m), whatsNew:()=>{ front(); whatsNew(); },
     mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
+    // ⌃⇧C prepares the clipboard image (ui/wire/media.js, 1.0.190 runClipboardHotkey); the sample only opens the tool.
+    mediaClipboard:()=>{ if(typeof NB.mediaClipboard==='function') NB.mediaClipboard(); else toTool('media_toolkit'); },
     // ui/wire/audio.js owns the card in the real source; the sample has no recordings, so a press only opens the tool.
     meeting:x=>{ if(typeof window.OfficeKitMeetingAct==='function') window.OfficeKitMeetingAct(x); else if(x.action.startsWith('open-')) toTool('meeting_notes'); },
   });
