@@ -2075,8 +2075,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_manager",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens on the Documents list. Paid: a locked Mac sends nothing."
   },
   {
    "id": "tool.invoice_proforma",
@@ -2087,8 +2087,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_proforma",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens a new document of this kind (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
@@ -2100,8 +2100,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_receipt",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens a new document of this kind (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
@@ -2113,8 +2113,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_credit_note",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens a new document of this kind (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
@@ -2126,8 +2126,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_purchase_order",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens a new document of this kind (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
@@ -2139,8 +2139,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_packing_slip",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens a new document of this kind (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
@@ -2152,8 +2152,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_expense_report",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens a new document of this kind (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
@@ -2165,8 +2165,8 @@
    "category": "Finance & Documents",
    "new_home": "tool:invoice_amount_in_words",
    "phase": "D6",
-   "status": "sample",
-   "note": "Phase D6: deferred to its own follow-up (D6b). 1.0.190's Invoices is a whole workbench (assets/officekit-slice-invoices.js, 1816 lines: libraries, workspaces, drafts and autosave, eight document kinds, backups) on the stateful /api/invoice-libraries routes, too big for D6 after Audio. The page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D6b: runs 1.0.190's invoice workbench whole (assets/officekit-slice-invoices.js in OfficeKitInvoiceCode, mounted by ui/wire/invoices.js with ui/data/invoices.js) on the /api/invoice-libraries routes: workspace folders, the profile wizard, eight document kinds with autosaved drafts, issue, void, payments, credit notes, contacts, items, recurring, reports and settings. Opens Settings › Invoice design at Amount in words (its 1.0.190 preset). Paid: a locked Mac sends nothing.",
    "search_only": true
   },
   {
