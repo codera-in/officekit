@@ -242,8 +242,8 @@
    "category": "Images",
    "new_home": "tool:screenshot_editor",
    "phase": "H",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase H: 1.0.190's Screenshot Editor runs whole (page code, preview render and the five officekit-screenshot*.js modules, cut at build by screenshotEditorSource) on its own ids in the prototype's editor layout (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs; see phase-h-ledger.md."
   },
   {
    "id": "tool.data_converter",
@@ -3623,7 +3623,8 @@
    "prod_source": "legacy/index.html:2059",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's Screenshot Editor runs whole (page code, preview render and the five officekit-screenshot*.js modules, cut at build by screenshotEditorSource) on its own ids in the prototype's editor layout (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs; see phase-h-ledger.md."
   },
   {
    "id": "screen.clipboard-studio",
@@ -3672,7 +3673,8 @@
    "prod_source": "quick-controls.html:1",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: the prototype's Quick controls card on dist-ui/assets/officekit-side.css; 1.0.190's window, bounds and commands; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "window.live-workspace",
@@ -3681,7 +3683,8 @@
    "prod_source": "assets/coach-workspace.html:1",
    "new_home": "scene:powork",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: the prototype's window look, following the system appearance; 1.0.190's commands, events and glass kept; spec ui-tests/coach-workspace.spec.mjs and side-windows.spec.mjs."
   },
   {
    "id": "window.meeting-card",
@@ -3690,7 +3693,8 @@
    "prod_source": "assets/meeting-result.html:1",
    "new_home": "scene:pomeet",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: the prototype's card on the side stylesheet; 1.0.190's meeting-result behaviour; spec ui-tests/side-windows.spec.mjs."
   },
   {
    "id": "window.reminder",
@@ -3699,7 +3703,8 @@
    "prod_source": "assets/ergonomics-companion.html:1",
    "new_home": "scene:pocomp",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: the prototype's companion card with the mascot in its picture tile; 1.0.190's ergonomics companion behaviour; specs ui-tests/ergonomics.spec.mjs and side-windows.spec.mjs."
   },
   {
    "id": "quick.speechToText",
@@ -3708,7 +3713,8 @@
    "prod_source": "quick-controls.html:100",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.speechCoach",
@@ -3717,7 +3723,8 @@
    "prod_source": "quick-controls.html:103",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.listenIn",
@@ -3726,7 +3733,8 @@
    "prod_source": "quick-controls.html:106",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.meetingRecorder",
@@ -3735,7 +3743,8 @@
    "prod_source": "quick-controls.html:109",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.windowManager",
@@ -3744,7 +3753,8 @@
    "prod_source": "quick-controls.html:116",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.clipboardHistory",
@@ -3753,7 +3763,8 @@
    "prod_source": "quick-controls.html:125",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.ergonomics",
@@ -3762,7 +3773,8 @@
    "prod_source": "quick-controls.html:128",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.desktops",
@@ -3771,7 +3783,8 @@
    "prod_source": "quick-controls.html:131",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "quick.whats-new",
@@ -3780,7 +3793,8 @@
    "prod_source": "quick-controls.html:96",
    "new_home": "scene:qc",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: Quick controls in the prototype's look (assets/quick-controls.html on the side stylesheet, stroke icons), 1.0.190's commands and events unchanged; spec ui-tests/quick-controls.spec.mjs."
   },
   {
    "id": "panel.launcher",
@@ -4454,8 +4468,8 @@
    "prod_source": "src-tauri/src/lib.rs:1773",
    "new_home": "scene:capture",
    "phase": "H",
-   "status": "sample",
-   "note": "Works again (Phase N): the shortcut is configured at start and on activation, and the capture is taken (with the capture bar on, fully native). Without the bar the Screenshot editor opens empty: it loads the image in Phase H (kept in NB.image)."
+   "status": "real",
+   "note": "Phase N configures the shortcut and takes the capture; Phase H opens the capture in the Screenshot Editor with its tool (NB.image / NB.take), also while it is open; specs native-real and screenshot-real."
   },
   {
    "id": "shortcut.global.dictation",
@@ -4475,7 +4489,7 @@
    "new_home": "ui/proto/parity-fix-overlays.js:90",
    "phase": "D4",
    "status": "sample",
-   "note": "Phase N: opens the Media Toolkit. Reading and preparing the clipboard image there needs the staged-image route and the clipboard image reader, which arrive with the Screenshot editor (Phase H); see phase-d4-ledger.md."
+   "note": "Phase H: a Mac that turned ⌃⇧C on keeps it: at start the shortcut is registered again and a press prepares the clipboard image (pinned clipboard pipeline or Optimize) through /api/media-image-stagings and /api/media-jobs and puts the copy back on the clipboard (ui/wire/media.js, spec screenshot-real). Stays sample until the Media Toolkit Automations panel, which holds the on/off switch, is wired (D4)."
   },
   {
    "id": "shortcut.global.desktops-goto",
@@ -4704,7 +4718,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.p",
@@ -4713,7 +4728,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.a",
@@ -4722,7 +4738,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.h",
@@ -4731,7 +4748,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.t",
@@ -4740,7 +4758,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.n",
@@ -4749,7 +4768,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.e",
@@ -4758,7 +4778,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.c",
@@ -4767,7 +4788,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.b",
@@ -4776,7 +4798,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.m",
@@ -4785,7 +4808,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.x",
@@ -4794,7 +4818,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.o",
@@ -4803,7 +4828,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.f",
@@ -4812,7 +4838,8 @@
    "prod_source": "assets/officekit-screenshot.js:1522",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.g",
@@ -4821,7 +4848,8 @@
    "prod_source": "assets/officekit-screenshot-text.js:304",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.autocrop",
@@ -4830,7 +4858,8 @@
    "prod_source": "assets/officekit-screenshot-autocrop.js:334",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.save",
@@ -4839,7 +4868,8 @@
    "prod_source": "assets/officekit-screenshot.js:1537",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.copy",
@@ -4848,7 +4878,8 @@
    "prod_source": "assets/officekit-screenshot.js:1543",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.zoom",
@@ -4857,7 +4888,8 @@
    "prod_source": "assets/officekit-screenshot.js:1534",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.undo",
@@ -4866,7 +4898,8 @@
    "prod_source": "legacy/index.html:7304",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.help",
@@ -4875,7 +4908,8 @@
    "prod_source": "assets/officekit-screenshot.js:1549",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.escape",
@@ -4884,7 +4918,8 @@
    "prod_source": "assets/officekit-screenshot.js:1550",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.enter",
@@ -4893,7 +4928,8 @@
    "prod_source": "assets/officekit-screenshot.js:1557",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.pan",
@@ -4902,7 +4938,8 @@
    "prod_source": "assets/officekit-screenshot.js:1569",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.delete",
@@ -4911,7 +4948,8 @@
    "prod_source": "assets/officekit-screenshot.js:1577",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.screenshot.nudge",
@@ -4920,7 +4958,8 @@
    "prod_source": "assets/officekit-screenshot.js:1547",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase H: 1.0.190's editor key handler, run whole with the editor (ui/wire/screenshot.js); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "shortcut.pdf-editor.history",
@@ -5008,8 +5047,8 @@
    "prod_source": "src-tauri/src/capture_bar/runtime.rs:606",
    "new_home": "scene:pose",
    "phase": "H",
-   "status": "sample",
-   "note": "Phase N: opens the Screenshot editor; the image (kept in NB.image) loads there in Phase H."
+   "status": "real",
+   "note": "Phase H: the capture bar's Edit / Crop and resize opens the image in the Screenshot Editor with Rectangle or Crop (NB.image); spec ui-tests/screenshot-real.spec.mjs."
   },
   {
    "id": "action.capture-bar-settings",
