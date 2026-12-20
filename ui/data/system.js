@@ -3,13 +3,13 @@
 // missing, not finite or out of range is null, so the screen can hide it instead of showing a made-up number.
 (() => {
   const GIB = 1024 ** 3, GB = 1000 ** 3;
-  // The prototype's app colours; each app keeps one, picked from its name.
-  const PALETTE = ['oklch(62% .15 240)', 'oklch(60% .15 250)', 'oklch(52% .18 320)', 'oklch(58% .2 20)'];
+  // The prototype's app colours, given by place in the list, so the rows on screen never share one.
+  const PALETTE = ['oklch(62% .15 240)', 'oklch(52% .18 320)', 'oklch(58% .2 20)', 'oklch(60% .15 250)'];
+  const colourAt = k => PALETTE[k % PALETTE.length];
   const num = (v, lo = 0, hi = Infinity) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
   const text = v => (typeof v === 'string' && v.trim() ? v : null);
   const round = (v, places) => (v == null ? null : Math.round(v * 10 ** places) / 10 ** places);
   const gib = v => round(num(v) == null ? null : v / GIB, 1);
-  const colour = name => PALETTE[[...name].reduce((sum, ch) => sum + ch.codePointAt(0), 0) % PALETTE.length];
   // The old System overview's rule (assets/officekit-system-overview.js, cpuTemperature): the mean of matching sensors.
   const meanTemp = (sensors, pattern) => {
     const hits = sensors.filter(s => s && typeof s.name === 'string' && pattern.test(s.name)).map(s => num(s.current_c, -20, 150)).filter(v => v != null);
@@ -43,7 +43,7 @@
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
       bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name) && Number.isInteger(x.percent) && x.percent >= 0 && x.percent <= 100).map(x => [x.name, x.percent]),
       procs: apps.filter(a => a && text(a.name) && Number.isInteger(a.pid) && num(a.memory_bytes) != null)
-        .sort((x, y) => y.memory_bytes - x.memory_bytes).map(a => [a.name, round(a.memory_bytes / GIB, 2), colour(a.name), a.pid]),
+        .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colourAt(k), a.pid]),
       model: text(i.model_name),
       chip: text(m.cpu_topology && m.cpu_topology.model) || text(m.gpu && m.gpu.model),
       memGB: num(i.memory_total_gb, 0.001),
@@ -77,7 +77,7 @@
   // /api/system/processes?sort_by=energy: the order is the ranking; the API gives no energy number (owner ruling 2).
   function toEnergy(processes) {
     const apps = processes && Array.isArray(processes.applications) ? processes.applications : [];
-    return apps.filter(a => a && text(a.name)).slice(0, 3).map(a => [a.name, colour(a.name)]);
+    return apps.filter(a => a && text(a.name)).slice(0, 3).map((a, k) => [a.name, colourAt(k)]);
   }
 
   window.OfficeKitSystem = { toReadings, toStorage, toHardware, toEnergy };
