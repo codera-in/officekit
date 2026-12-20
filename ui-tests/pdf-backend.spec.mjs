@@ -10,7 +10,7 @@ const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873
 const AUTH = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}` };
 const TOOLS = [['pdf_merge', 'Merge PDFs'], ['pdf_split', 'Split PDF'], ['pdf_delete_pages', 'Delete pages'], ['pdf_protect', 'Protect PDF'],
   ['pdf_unlock', 'Unlock PDF'], ['pdf_compress', 'Compress PDF'], ['pdf_to_images', 'PDF to images'], ['pdf_from_images', 'Images to PDF'],
-  ['pdf_from_documents', 'Documents to PDF']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
+  ['pdf_from_documents', 'Documents to PDF'], ['pdf_odd_even_pages', 'Odd pages'], ['pdf_restrict_permissions', 'Restrict PDF permissions']].map(([id, n]) => rec(id, n, 'PDF & Documents'));
 
 // A plain PDF with `pages` pages, each saying its number; the cross-reference offsets are exact.
 function makePdf(pages) {
@@ -174,5 +174,27 @@ test('Documents to PDF: pasted Markdown with no file becomes a PDF', async ({ pa
   const out = await download(page, () => page.locator('#b-dl').click());
   expect(out.name).toMatch(/\.pdf$/);
   expect(await pageCount(request, out.bytes)).toBeGreaterThanOrEqual(1);
+  expect(problems).toEqual([]);
+});
+
+test('Odd pages keeps pages 1 and 3 of 4; Restrict permissions makes a copy that opens without a password but is encrypted', async ({ page, request }) => {
+  let problems = await open(page, 'pdf_odd_even_pages');
+  await choose(page, [pdf('book.pdf', 4)]);
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('book_odd-pages.pdf', { timeout: 30_000 });
+  const odd = await download(page, () => page.locator('#b-dl').click());
+  expect(await pageCount(request, odd.bytes)).toBe(2);
+  expect(problems).toEqual([]);
+
+  problems = await open(page, 'pdf_restrict_permissions');
+  await choose(page, [pdf('terms.pdf', 2)]);
+  await page.locator('#f-owner').fill('owner-secret-9');
+  await page.locator('#f-owner_confirm').fill('owner-secret-9');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#tresult .rhead b')).toHaveText('terms_protected.pdf', { timeout: 30_000 });
+  const locked = await download(page, () => page.locator('#b-dl').click());
+  const check = await request.post(`${API}/api/pdf/password-checks`, { headers: AUTH, multipart: { file: { name: 'p.pdf', mimeType: 'application/pdf', buffer: locked.bytes } } });
+  expect(await check.json()).toMatchObject({ encrypted: true, password_required: false });
+  expect(await pageCount(request, locked.bytes)).toBe(2);
   expect(problems).toEqual([]);
 });
