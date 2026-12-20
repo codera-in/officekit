@@ -3313,7 +3313,8 @@
    "prod_source": "legacy/index.html:1540",
    "new_home": "view:activity",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: ui/wire/activity.js lists this session's real runs (OfficeKitTasks.runs over the PDF, PDF editor, file, image, media, audio and storage run lists) with 1.0.190's rule: running first, recent results for 30 minutes, at most 20; the strip and badge read the same. 1.0.190's fetch tracker (every API POST listed) is not ported (phase-e-ledger.md)."
   },
   {
    "id": "screen.history",
@@ -3322,7 +3323,8 @@
    "prod_source": "legacy/index.html:1638",
    "new_home": "view:history",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: ui/wire/history.js lists the record store's saved results (calculator snapshots and meeting notes) exactly as saved, with open, Copy, Export, Reuse inputs and Delete."
   },
   {
    "id": "screen.history-recent",
@@ -3338,9 +3340,10 @@
    "kind": "screen",
    "name": "Export result dialog (md, html, json, csv, xlsx, pptx, pdf)",
    "prod_source": "legacy/index.html:17809",
-   "new_home": "ui/proto/parity-fix-app.js:242",
+   "new_home": "ui/wire/calculators.js:29",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: History's Export opens the Export result sheet; calcExport posts /api/export/result (licence-gated, as the route is)."
   },
   {
    "id": "screen.settings",
@@ -5086,25 +5089,28 @@
    "prod_source": "legacy/index.html:14358",
    "new_home": "view:history",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: a saved result opens in History's detail, from History or from Home."
   },
   {
    "id": "action.saved-export",
    "kind": "action",
    "name": "Saved result › Export original",
    "prod_source": "legacy/index.html:1638",
-   "new_home": "ui/proto/parity-fix-app.js:242",
+   "new_home": "ui/wire/history.js:40",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: Export (calculators) or Download Markdown (meeting notes)."
   },
   {
    "id": "action.saved-reuse",
    "kind": "action",
    "name": "Saved result › Reuse inputs",
    "prod_source": "legacy/index.html:1638",
-   "new_home": "ui/proto/parity-fix-app.js:240",
+   "new_home": "ui/wire/history.js:50",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: OfficeKitCalculators.restore (1.0.190 reuseSavedResultInputs + the slice restore) refills the calculator."
   },
   {
    "id": "action.activity-cancel",
@@ -5113,7 +5119,8 @@
    "prod_source": "assets/officekit-activity.js:34",
    "new_home": "view:activity",
    "phase": "E",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase E: Cancel for file jobs, image batches, media jobs, PDF editor jobs and storage checks; Stopping… until the tool ends the run."
   },
   {
    "id": "action.result-copy-save",
