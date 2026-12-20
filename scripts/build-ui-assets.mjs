@@ -4,6 +4,7 @@ import { access, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:f
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { writeAppBundle } from './build-app-ui.mjs';
 
 const execFileAsync = promisify(execFile);
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +128,9 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(bricolageFont, 'LICENSE'), path.join(stage, 'licenses', 'bricolage-grotesque.txt')),
       copyFile(path.join(splineFont, 'LICENSE'), path.join(stage, 'licenses', 'spline-sans-mono.txt')),
     ]);
+
+    // The redesigned app (the approved prototype, ui/): officekit-app.js, .css and the window markup.
+    await writeAppBundle({ root: resolvedRoot, outDir: stage });
 
     let hadPrevious = false;
     try {

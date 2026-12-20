@@ -1,0 +1,9 @@
+/* The app window. In the prototype, .win sits on a mock Mac desktop; in the app it is the whole window, and the
+   desktop around it (wallpaper, menu bar, hints) is not drawn. macOS draws the real traffic lights where the
+   prototype paints its own (.lights), so those dots keep their space but are not shown. */
+html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: var(--bg); }
+.frame { width: auto; height: 100%; margin: 0; }
+.mac { position: fixed; inset: 0; height: auto; border-radius: 0; background: var(--bg); }
+.menubar, .desk-hint { display: none !important; }
+.win { position: fixed; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; box-shadow: none; }
+.lights i { visibility: hidden; }

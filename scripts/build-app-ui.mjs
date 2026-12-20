@@ -1,0 +1,56 @@
+// Bundles the approved prototype (ui/) into the app's front end: officekit-app.js, officekit-app.css and the window
+// markup, in the prototype's own build order (its build.py), as external files the CSP's 'self' allows.
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const APP_ORDER_HEAD = ['core.js', 'render.js', 'bespoke.js', 'extras.js', 'newtools.js', 'colorreader.js'];
+const APP_ORDER_TAIL = ['polish.js', 'main.js'];
+const FONTS = [
+  ['Instrument Sans', 'instrument-sans-latin-wght-normal.woff2', '400 700'],
+  ['Bricolage Grotesque', 'bricolage-grotesque-latin-wght-normal.woff2', '200 800'],
+  ['Spline Sans Mono', 'spline-sans-mono-latin-wght-normal.woff2', '300 700'],
+];
+
+// JSON that is safe inside a script and has no raw "<".
+const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
+
+export async function writeAppBundle({ root, outDir }) {
+  const ui = path.join(root, 'ui');
+  const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
+  const protoFiles = await readdir(path.join(ui, 'proto'));
+  const parity = ext => protoFiles.filter(f => f.startsWith('parity-') && f.endsWith(ext)).sort();
+  const order = [...APP_ORDER_HEAD, ...parity('.js'), ...APP_ORDER_TAIL];
+  const specFiles = (await readdir(path.join(ui, 'specs'))).filter(f => f.endsWith('.js')).sort();
+
+  const tools = JSON.parse(await read('tools.json')).map(({ id, n, c, d, free }) => ({ id, n, c, d, free }));
+  const search = JSON.parse(await read('search.json'));
+  const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
+  const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js'].map(f => read('data', f)))).join('\n');
+  const js = `'use strict';
+${data}
+const TOOLS=${jsJson(tools)};
+const SEARCH=${jsJson(search)};
+// ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
+const INTRO_HTML='';
+const SPECS={};
+function SPEC(s){ SPECS[s.id]=s; }
+${specs}
+document.addEventListener('DOMContentLoaded',()=>{
+${app}
+});
+`;
+  const fontFaces = FONTS.map(([family, file, weight]) =>
+    `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
+  const cssFiles = ['base.css', ...parity('.css'), 'polish.css'];
+  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}`;
+  const body = `${await read('defs.svg.html')}${await read('body.html')}`;
+
+  await mkdir(outDir, { recursive: true });
+  await Promise.all([
+    writeFile(path.join(outDir, 'officekit-app.js'), js),
+    writeFile(path.join(outDir, 'officekit-app.css'), css),
+    writeFile(path.join(outDir, 'officekit-app.body.html'), body),
+  ]);
+  return { jsBytes: js.length, cssBytes: css.length };
+}
