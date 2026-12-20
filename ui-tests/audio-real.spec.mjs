@@ -123,6 +123,30 @@ test('a recording streams its words, saves to History on stop, and asks before Q
   expect(problems).toEqual([]);
 });
 
+// The shell's stop command sleeps 350 ms before it returns, and a short recording's "stopped" event can come first:
+// the transcript is kept and no error is shown (1.0.190 only cleared a flag there).
+test('a recording whose stopped event arrives before the stop command returns keeps its transcript and shows no error', async ({ page }) => {
+  const { problems } = await start(page);
+  await open(page, 'Voice Transcription');
+  await bar(page).getByRole('button', { name: 'Start recording' }).click();
+  await fire(page, 'dictation-meeting-chunk', { text: 'quick note' });
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (cmd, args) => {
+      if (cmd !== 'dictation_meeting_record_stop') return invoke(cmd, args);
+      window.__calls.push({ command: cmd, args: null });
+      await Promise.all((window.__listeners['dictation-meeting-stopped'] || []).map(fn => fn({ payload: { duration_seconds: 3 } })));
+      return { is_recording: false };
+    };
+  });
+  await bar(page).getByRole('button', { name: 'Stop' }).click();
+  await expect(v(page).locator('[data-audedit]')).toHaveValue('quick note');
+  await v(page).locator('[data-aud="again"]').click();
+  await expect(v(page).locator('.recbtn')).toBeVisible();
+  await expect(v(page).locator('.pg-err')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 test('a file is transcribed on this Mac; a cancel and a missing model say so plainly', async ({ page }) => {
   await start(page, { file: 'cancelled' });
   await open(page, 'Voice Transcription');

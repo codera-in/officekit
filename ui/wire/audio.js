@@ -108,7 +108,8 @@ if(OfficeKitData.source==='real'){
     try{
       if(!A.rec){ const source=view==='meeting'?A.meeting.source:'microphone';
         await f('dictation_meeting_record_start',{source}); startRec(view,source); }
-      else if(A.rec.owner===view&&!A.rec.stopping){ await f('dictation_meeting_record_stop'); A.rec.stopping=true; quitFlag(false); }
+      else if(A.rec.owner===view&&!A.rec.stopping){ // The "stopped" event can arrive before the command returns; it has already cleared the recording then.
+        await f('dictation_meeting_record_stop'); if(A.rec) A.rec.stopping=true; quitFlag(false); }
     }catch(e){ V.recErr=errText(e,'Recording failed.'); }
     finally{ V.busy=false; paint(); }
   }
