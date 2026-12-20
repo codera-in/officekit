@@ -44,3 +44,11 @@ test('isFree follows FREE_TOOL_IDS, FREE_TOOL_CATEGORIES and PAID_TOOL_IDS', () 
   assert.equal(C.isFree({ id: 'json_format', c: 'Developer & network' }), true);
   assert.equal(C.isFree({ id: 'image_batch', c: 'Images' }), false);
 });
+
+test('toIntakeFiles keeps the valid files and refuses a list where none are valid', () => {
+  const ok = { id: 'f1', name: 'a.pdf', size_bytes: 10 };
+  assert.deepEqual(plain(C.toIntakeFiles({ files: [ok, { id: 'f2', name: '', size_bytes: 5 }] })).map(f => f.name), ['a.pdf']);
+  // Every file fails validation: an error the caller reports, never an empty list it reads files[0] of.
+  assert.throws(() => C.toIntakeFiles({ files: [{ id: 'f2', name: '', size_bytes: 5 }, { id: 'f3', name: 'b.pdf', size_bytes: -1 }, null] }));
+  assert.throws(() => C.toIntakeFiles({ files: [] }));
+});

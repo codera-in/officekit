@@ -236,8 +236,11 @@
   function toIntakeFiles(manifest) {
     const files = manifest && Array.isArray(manifest.files) ? manifest.files : [];
     if (!files.length || manifest.hasMore || files.length > 30) throw new Error('Choose at most 30 regular files in one batch.');
-    return files.filter(f => f && text(f.name) && Number.isFinite(f.size_bytes) && f.size_bytes >= 0)
+    const valid = files.filter(f => f && text(f.name) && Number.isFinite(f.size_bytes) && f.size_bytes >= 0)
       .map(f => ({ id: f.id, name: f.name, bytes: f.size_bytes, meta: '', on: true }));
+    // None left: an unreadable selection, never an empty list the intake page and Replace sheet would read files[0] of.
+    if (!valid.length) throw new Error('None of the selected files can be opened.');
+    return valid;
   }
 
   window.OfficeKitCatalogue = Object.freeze({ toCatalogue, isFree, toIntakeFiles });

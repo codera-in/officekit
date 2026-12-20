@@ -7,6 +7,8 @@ const SELECTIONS = {
   'sel-pick': [{ id: 'f1', name: 'Quarterly report.pdf', size_bytes: 2.5 * MiB }, { id: 'f2', name: 'Photo 1.HEIC', size_bytes: 300 * 1024 }],
   'sel-finder': [{ id: 'f3', name: 'Lease.pdf', size_bytes: 1.2 * MiB }],
   'sel-drop': [{ id: 'f4', name: 'Interview.m4a', size_bytes: 40 * MiB }],
+  // Every file fails validation (no name, a negative size): nothing can be listed.
+  'sel-bad': [{ id: 'b1', name: '', size_bytes: 10 }, { id: 'b2', name: 'x.pdf', size_bytes: -1 }],
   'sel-many': Array.from({ length: 31 }, (_, i) => ({ id: `m${i}`, name: `f${i}.txt`, size_bytes: 10 })),
 };
 
@@ -160,6 +162,33 @@ test('more than 30 files: the batch limit message, nothing listed', async ({ pag
   await page.locator('#tray [data-act="choose"]').click();
   await expect(page.locator('#toastt')).toHaveText('Choose at most 30 regular files in one batch.');
   await expect(page.locator('#v-start')).toBeVisible();
+});
+
+test('a list where every file fails validation says so and releases it, without an error', async ({ page }) => {
+  await native(page, { pick: 'sel-bad' });
+  await serveCatalogue(page);
+  const deleted = await serveSelections(page);
+  const problems = await openApp(page);
+  await page.locator('#tray [data-act="choose"]').click();
+  await expect(page.locator('#toastt')).toHaveText('OfficeKit could not read the selected file list.');
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect.poll(() => deleted).toEqual(['sel-bad']);
+  expect(problems).toEqual([]);
+});
+
+test('an all-invalid batch arriving over the tool choice keeps the current files and asks nothing', async ({ page }) => {
+  await native(page);
+  await serveCatalogue(page);
+  const deleted = await serveSelections(page);
+  const problems = await openApp(page);
+  await page.locator('#tray [data-act="choose"]').click();
+  await expect(intakeNames(page)).toHaveCount(2);
+  await page.evaluate(() => { window.__queue = [{ id: 'sel-bad', intakeSource: 'drop' }]; window.__listeners['officekit-file-intake']({}); });
+  await expect(page.locator('#toastt')).toHaveText('OfficeKit could not read the selected file list.');
+  await expect(page.locator('#sheet')).not.toHaveClass(/\bon\b/);
+  await expect(intakeNames(page)).toHaveText(['Quarterly report.pdf', 'Photo 1.HEIC']);
+  expect(deleted).toEqual(['sel-bad']);
+  expect(problems).toEqual([]);
 });
 
 test('locked: Choose files opens Activate and no picker', async ({ page }) => {
