@@ -80,14 +80,13 @@ test('install steps: done, now and todo; a failure ends the list at its step', (
   assert.equal(H.megabytes(1), '1 MB');
 });
 
-test('the communications notice: active messages only, text kept short, links only to officekit.app over https', () => {
+test('the communications notice: active messages only, as short text', () => {
+  assert.equal(H.commsNotice(null), null);
   assert.equal(H.commsNotice({ active: false, message: 'x' }), null);
   assert.equal(H.commsNotice({ active: true, message: '  ' }), null);
-  assert.equal(H.commsNotice({ active: true, message: 'Hi', action_link: '#', action_text: 'More' }).link, null);
-  assert.equal(H.commsNotice({ active: true, message: 'Hi', action_link: 'http://officekit.app/x', action_text: 'More' }).link, null);
-  assert.equal(H.commsNotice({ active: true, message: 'Hi', action_link: 'https://evil.example/officekit.app', action_text: 'More' }).link, null);
-  const n = H.commsNotice({ active: true, banner_type: 'warning', message: 'x'.repeat(400), action_link: 'https://officekit.app/status', action_text: 'Status' });
+  const n = H.commsNotice({ active: true, banner_type: 'warning', message: ` ${'x'.repeat(400)}`, action_link: 'https://officekit.app/status', action_text: 'Status' });
   assert.equal(n.tone, 'warn');
   assert.equal(n.message.length, 300);
-  assert.deepEqual({ ...n.link }, { href: 'https://officekit.app/status', text: 'Status' });
+  assert.deepEqual(Object.keys(n), ['tone', 'message']);
+  assert.equal(H.commsNotice({ active: true, banner_type: 'info', message: 'Hi' }).tone, '');
 });

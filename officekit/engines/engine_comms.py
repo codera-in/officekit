@@ -615,13 +615,16 @@ class CommsEngine:
 
     @staticmethod
     def get_announcement_banner() -> Dict[str, Any]:
-        """Provides dynamic alerts or in-app updates to all users."""
+        """The in-app notice the window shows under the top bar while active (text only).
+
+        Nothing to announce: the always-on "100% offline" message was withdrawn on 2026-12-01 because
+        its no-network claim was not true (licence checks, updates and reports go online)."""
         return {
-            "active": True,
+            "active": False,
             "banner_type": "info", # 'info', 'warning', 'success'
-            "message": "🚀 OfficeKit v1.0 is active with 100% offline privacy mode. No document data or audio ever leaves this device.",
-            "action_text": "View Release Highlights",
-            "action_link": "#"
+            "message": "",
+            "action_text": "",
+            "action_link": "",
         }
 
     @staticmethod

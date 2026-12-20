@@ -3551,18 +3551,20 @@
    "kind": "screen",
    "name": "Help & feedback / Report a problem (and your reports)",
    "prod_source": "legacy/index.html:17866",
-   "new_home": "ui/proto/parity-fix-app.js:95",
+   "new_home": "ui/wire/help.js:186",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: My reports from support_ticket_list; Send through support_ticket_submit with 1.0.190's draft and errors."
   },
   {
    "id": "screen.crash-notice",
    "kind": "screen",
    "name": "OfficeKit closed unexpectedly notice",
    "prod_source": "legacy/index.html:17839",
-   "new_home": "ui/proto/parity-fix-app.js:145",
+   "new_home": "ui/wire/help.js:210",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: crash_notice_pending at launch, crash_restart_set, Send with one quiet retry, crash_notice_dismiss."
   },
   {
    "id": "screen.op-error",
@@ -3571,25 +3573,28 @@
    "prod_source": "legacy/index.html:17664",
    "new_home": "ui/proto/parity-fix-app.js:138",
    "phase": "G",
-   "status": "sample"
+   "status": "sample",
+   "note": "Phase G: kept sample. No screen of the new window opens this dialog: tool errors show in place with Report bug (parity-fix-app.js:317), which opens Help & feedback prefilled and now sends for real. Owner call: drop the dialog, or route tool failures to it (morning-decisions, Phase G)."
   },
   {
    "id": "screen.update-banner",
    "kind": "screen",
    "name": "Update available banner",
    "prod_source": "legacy/index.html:1073",
-   "new_home": "ui/proto/parity-fix-app.js:35",
+   "new_home": "ui/wire/help.js:143",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: the update on offer, the install outcome and the communications notice share the notice slot after the licence notice."
   },
   {
    "id": "screen.update-dialog",
    "kind": "screen",
    "name": "Update dialog (download, install, relaunch)",
    "prod_source": "legacy/index.html:17660",
-   "new_home": "ui/proto/parity-fix-app.js:45",
+   "new_home": "ui/wire/help.js:49",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: update_download_status states, release notes from the feed between versions."
   },
   {
    "id": "screen.whats-new",
@@ -3608,7 +3613,8 @@
    "prod_source": "legacy/index.html:1057",
    "new_home": "ui/proto/parity-fix-app.js:3",
    "phase": "G",
-   "status": "sample"
+   "status": "sample",
+   "note": "Phase G: kept sample. The window's toast has no error kind, so it carries no Report bug; errors on tool pages carry Report bug in place. Owner call (morning-decisions, Phase G)."
   },
   {
    "id": "screen.quit-confirm",
@@ -4124,9 +4130,10 @@
    "kind": "menu-item",
    "name": "? menu: Update available / Check for updates…",
    "prod_source": "legacy/index.html:1031",
-   "new_home": "ui/proto/parity-fix-app.js:13",
+   "new_home": "ui/wire/help.js:134",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: Update to X while one is ready; Check for updates… only while active and outside private beta."
   },
   {
    "id": "menu.help.tour",
@@ -4151,9 +4158,9 @@
    "kind": "menu-item",
    "name": "? menu: Report a problem…",
    "prod_source": "legacy/index.html:1031",
-   "new_home": "ui/proto/parity-fix-app.js:13",
+   "new_home": "ui/wire/help.js:186",
    "phase": "G",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "menu.help.appearance",
@@ -5190,8 +5197,8 @@
    "prod_source": "legacy/index.html:15363",
    "new_home": "ui/proto/core.js:524",
    "phase": "G",
-   "status": "sample",
-   "note": "Opens Help & feedback prefilled (Phase C); sending is Phase G."
+   "status": "real",
+   "note": "Opens Help & feedback prefilled (Phase C); Phase G sends it as a feature report."
   },
   {
    "id": "action.saved-open",
@@ -5285,27 +5292,29 @@
    "kind": "action",
    "name": "Check for updates at launch (dot on ?) and on demand",
    "prod_source": "legacy/index.html:16902",
-   "new_home": "ui/proto/parity-fix-app.js:35",
+   "new_home": "ui/wire/help.js:87",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: once the licence is unlocked, every 6 h, on return after 1 h; never in private beta."
   },
   {
    "id": "action.update-install",
    "kind": "action",
    "name": "Download, verify and install an update",
    "prod_source": "legacy/index.html:16461",
-   "new_home": "ui/proto/parity-fix-app.js:45",
+   "new_home": "ui/wire/help.js:113",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase G: update_download_start/cancel, update_install_and_restart (fallback when it cannot replace itself), update_installer_open; waits while dictation records."
   },
   {
    "id": "action.support-send",
    "kind": "action",
    "name": "Send a support ticket / feature request",
    "prod_source": "legacy/index.html:16942",
-   "new_home": "ui/proto/parity-fix-app.js:95",
+   "new_home": "ui/wire/help.js:188",
    "phase": "G",
-   "status": "sample"
+   "status": "real"
   },
   {
    "id": "action.theme",

@@ -84,15 +84,10 @@
   }
   const megabytes = bytes => `${Math.max(1, Math.round(Number(bytes) / 1000000))} MB`;
 
-  // The communications notice: shown only when active with a message; a link only to officekit.app over https.
+  // The communications notice: shown only when active with a message, as text (the route's link is not followed).
   function commsNotice(data) {
     if (!data || data.active !== true || typeof data.message !== 'string' || !data.message.trim()) return null;
-    let link = null;
-    try {
-      const u = new URL(data.action_link);
-      if (u.protocol === 'https:' && (u.hostname === 'officekit.app' || u.hostname.endsWith('.officekit.app')) && typeof data.action_text === 'string' && data.action_text.trim()) link = { href: u.href, text: data.action_text.trim().slice(0, 80) };
-    } catch (_) { /* no link */ }
-    return { tone: data.banner_type === 'warning' ? 'warn' : '', message: data.message.trim().slice(0, 300), link };
+    return { tone: data.banner_type === 'warning' ? 'warn' : '', message: data.message.trim().slice(0, 300) };
   }
 
   window.OfficeKitHelp = Object.freeze({ licenceRows, overdueNotice, ticketDraft, ticketError, reportRow, fixedToast, crashView, installSteps, megabytes, commsNotice });
