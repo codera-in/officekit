@@ -1,0 +1,144 @@
+<header class="review">
+  <div>
+    <h1>OfficeKit redesign · interactive prototype</h1>
+    <p>Every screen and flow of the app in the new look. Each tool page uses that tool’s real fields, limits and result, read from the code. Sample files stand in for your own. Calculators, converters and text tools really compute. Shortcuts work here too: <span class="kc">⌃</span><span class="kc">⌥</span><span class="kc">Space</span> launcher, <span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">V</span> clipboard, <span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">S</span> snippets, <span class="kc">⌘</span><span class="kc">K</span> search, <span class="kc">⌘</span><span class="kc">⇧</span><span class="kc">6</span> screenshot.</p>
+  </div>
+  <div class="ctl">
+    <label class="faint" for="lic" style="font-size:13px">Licence</label>
+    <select id="lic" aria-label="Licence state">
+      <option value="locked">Not activated (free)</option>
+      <option value="active">Activated</option>
+      <option value="expired">Offline for 60 days</option>
+      <option value="revoked">Refunded or revoked</option>
+      <option value="removed">This Mac removed</option>
+    </select>
+    <label class="faint rv-tg" title="Show the review-only links that reach rare states. They are not part of the app."><input type="checkbox" id="rvdemo"> Review shortcuts</label>
+    <div class="seg" id="theme" role="group" aria-label="Appearance"><button data-t="light" aria-pressed="true">Light</button><button data-t="dark" aria-pressed="false">Dark</button></div>
+  </div>
+  <nav class="scenes" id="scenes" aria-label="Jump to">
+    <button data-go="intro" aria-pressed="false">First open</button>
+    <button data-go="start" aria-pressed="true">Start</button>
+    <button data-go="tools" aria-pressed="false">All tools</button>
+    <button data-go="activity" aria-pressed="false">Activity</button>
+    <button data-go="settings" aria-pressed="false">Settings</button>
+    <button data-go="setup" aria-pressed="false">Setup</button>
+    <button data-go="activate" aria-pressed="false">Activate</button>
+    <button data-go="licence" aria-pressed="false">Licence details</button>
+    <button data-go="launcher" aria-pressed="false">Launcher</button>
+    <button data-go="clipboard" aria-pressed="false">Clipboard history</button>
+    <button data-go="snippets" aria-pressed="false">Snippets</button>
+    <button data-go="qc" aria-pressed="false">Quick controls</button>
+    <button data-go="drawer" aria-pressed="false">Menu-bar stats</button>
+    <button data-go="capture" aria-pressed="false">Capture bar</button>
+    <button data-go="hud" aria-pressed="false">Speech to text</button>
+    <button data-go="desktop" aria-pressed="false">Desktop</button>
+  </nav>
+</header>
+
+<div class="frame" id="f-app">
+  <div class="cap"><span class="mock-label" id="caplbl">Start</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
+  <div class="mac" id="mac">
+    <div class="menubar" id="menubar">
+      <b>OfficeKit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
+      <span class="r">
+        <button class="mi" id="mb-cpu" data-drawer="cpu" aria-expanded="false" title="CPU"><i data-i="cpu"></i><span id="mb-cpu-v">12%</span></button>
+        <button class="mi" id="mb-ram" data-drawer="ram" aria-expanded="false" title="Memory"><i data-i="mem"></i><span id="mb-ram-v">62%</span></button>
+        <button class="mi" id="mb-ok" aria-expanded="false" aria-label="OfficeKit quick controls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg></button>
+        <i data-i="wifi"></i><i data-i="batt"></i><span id="clock">Fri 18 Dec 10:40</span>
+      </span>
+    </div>
+
+    <div class="desk-hint" id="deskhint">
+      <b>Try OfficeKit from any app</b>
+      <div><span class="kcs"><span class="kc">⌃</span><span class="kc">⌥</span><span class="kc">Space</span></span>Launcher</div>
+      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">V</span></span>Clipboard history</div>
+      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">S</span></span>Snippets</div>
+      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⇧</span><span class="kc">6</span></span>Screenshot</div>
+      <div><span class="kcs"><span class="kc">Hold ⌥</span></span>Speech to text</div>
+      <a class="link" id="openapp">Open the OfficeKit window</a>
+    </div>
+
+    <div class="win" id="win">
+      <nav class="side" aria-label="OfficeKit">
+        <div class="lights"><i id="closewin" title="Close window"></i><i></i><i></i></div>
+        <div class="brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
+        <div class="navscroll">
+          <div style="height:10px"></div>
+          <button class="ni" data-nav="start"><i data-i="home"></i>Start</button>
+          <button class="ni" data-nav="tools"><i data-i="grid"></i>All tools</button>
+          <button class="ni" data-nav="activity"><i data-i="activity"></i>Activity<span class="badge" id="actbadge" hidden>1</span></button>
+          <button class="ni" data-nav="history"><i data-i="clock"></i>History</button>
+          <div class="navlabel">Tools</div>
+          <div id="nav"></div>
+        </div>
+        <button class="ni" data-nav="settings" style="margin-top:6px"><i data-i="gear"></i>Settings<small>⌘,</small></button>
+        <div class="sig" id="sig"></div>
+      </nav>
+      <div class="content">
+        <div class="tbar">
+          <button class="tbtn back" id="backbtn" aria-label="Back" title="Back (⌘[)" disabled><i data-i="chevl"></i></button>
+          <div class="crumbs" id="crumbs"></div>
+          <div class="search" id="search" role="button" tabindex="0" aria-label="Search tools, settings and tasks"><i data-i="search"></i>Search tools, settings and tasks<span class="kcs"><span class="kc">⌘</span><span class="kc">K</span></span></div>
+          <button class="tbtn" id="helpbtn" aria-label="Help"><i data-i="help"></i></button>
+        </div>
+        <div class="notice" id="notice" hidden></div>
+        <div class="scroll" id="scroll">
+          <section class="view" id="v-start"></section>
+          <section class="view" id="v-tools"></section>
+          <section class="view" id="v-group"></section>
+          <section class="view" id="v-activity"></section>
+          <section class="view" id="v-tool"></section>
+          <section class="view" id="v-settings"></section>
+          <section class="view" id="v-intake"></section>
+          <section class="view" id="v-history"></section>
+          <section class="view" id="v-unlock"></section>
+          <section class="view" id="v-activate"></section>
+        </div>
+        <div class="abar" id="abar">
+          <span class="status" id="status"></span>
+          <button class="btn" id="b-copy" hidden><i data-i="copy"></i>Copy</button>
+          <button class="btn" id="b-dl" hidden><i data-i="download"></i>Download</button>
+          <button class="btn primary" id="b-act"><span id="b-actl">Run</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span></button>
+        </div>
+      </div>
+      <div class="helpmenu" id="helpmenu" role="menu"></div>
+      <div class="toast" id="toast" role="status"><i data-i="check"></i><span id="toastt"></span></div>
+    </div>
+
+    <div class="scrim" id="scrim"></div>
+    <div class="pal" id="pal" role="dialog" aria-label="Search">
+      <div class="in"><i data-i="search"></i><input id="pin" placeholder="What do you want to do?" aria-label="Search" autocomplete="off" spellcheck="false"></div>
+      <div class="results" id="presults" role="listbox"></div>
+      <div class="pfoot"><span><span class="kc">↑</span><span class="kc">↓</span>move</span><span><span class="kc">↩</span>open</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+    <div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Set up OfficeKit"></div>
+
+    <div class="panel" id="launcher" role="dialog" aria-label="Launcher">
+      <div class="q"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg><input id="lq" placeholder="Search apps, tools and snippets" autocomplete="off" spellcheck="false"></div>
+      <div class="chips" id="lchips"></div>
+      <div class="rows" id="lrows" role="listbox"></div>
+      <div class="foot"><span><span class="kc">↩</span>open or paste</span><span><span class="kc">⌘</span><span class="kc">1–9</span>pick row</span><span><span class="kc">⌃</span><span class="kc">1–4</span>filter</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <div class="panel" id="clip" role="dialog" aria-label="Clipboard history">
+      <div class="q"><i data-i="clip"></i><input id="cq" placeholder="Search clipboard history" autocomplete="off" spellcheck="false"></div>
+      <div class="chips" id="cchips"></div>
+      <div class="rows" id="crows" role="listbox"></div>
+      <div class="foot"><span><span class="kc">↩</span>paste</span><span><span class="kc">⌘</span><span class="kc">1–9</span>paste row</span><span><span class="kc">⇥</span>filter</span><span><span class="kc">⌘</span><span class="kc">P</span>pin</span><span><span class="kc">⌘</span><span class="kc">⌫</span>delete</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <div class="panel" id="snip" role="dialog" aria-label="Snippets">
+      <div class="q"><i data-i="snip"></i><input id="sq" placeholder="Search snippets" autocomplete="off" spellcheck="false"></div>
+      <div class="chips" id="schips"></div>
+      <div class="rows" id="srows" role="listbox"></div>
+      <div class="foot"><span><span class="kc">↩</span>insert</span><span><span class="kc">⇥</span>folder</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <aside class="qc" id="qc" aria-label="Quick controls"></aside>
+    <aside class="drawer" id="drawer" aria-label="Menu-bar stats"></aside>
+    <div class="capcard" id="capcard"></div>
+    <div class="hud" id="hud"><span class="lv" id="hudlv"></span><span id="hudt">Listening…</span><a class="link" id="hudx">Cancel</a></div>
+    <div class="tourtip" id="tourtip" role="dialog"></div>
+    <iframe class="intro" id="intro" title="First open" hidden></iframe>
+  </div>
+</div>
+
+<div class="notes" id="notes"></div>

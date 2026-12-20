@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OfficeKit · First open · preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Instrument+Sans:wght@400..700&family=Spline+Sans+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --page:#050508;--ink:#f3f3fb;--ink-2:#b8b9cf;--ink-3:#8b8ca6;--line:rgba(255,255,255,.1);--line-2:rgba(255,255,255,.18);
+  --brand:#4f46e5;--brand-hi:#8b86ff;--brand-soft:rgba(110,104,255,.2);--ok:#4cc38a;--bad:#ff7a6b;
+  --font:"Instrument Sans",system-ui,sans-serif;--display:"Bricolage Grotesque","Instrument Sans",system-ui,sans-serif;--mono:"Spline Sans Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.3,1.5,.5,1)
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+.page{max-width:1240px;margin:0 auto;padding:44px 0 80px}
+.page>header{margin-bottom:34px}
+.page>header h1{font:650 26px/1.2 var(--display);letter-spacing:-.02em;margin:0 0 6px}
+.page>header p{margin:0;color:var(--ink-2);max-width:760px}
+.frame{margin-bottom:64px}
+.cap{display:flex;align-items:baseline;gap:12px;margin-bottom:12px;font-size:13px}
+.cap b{font-weight:600}.cap span{color:var(--ink-3)}
+.count{margin-left:auto;font:12px var(--mono);color:var(--ink-3)}
+a.link{color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;cursor:pointer}
+a.link:hover{color:var(--ink)}
+:focus-visible{outline:2px solid var(--brand-hi);outline-offset:3px;border-radius:6px}
+
+/* ── The Mac screen ── */
+.scr{position:relative;height:776px;border-radius:14px;overflow:hidden;background:#000;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 40px 120px rgba(0,0,0,.7);isolation:isolate;user-select:none}
+.desk{position:absolute;inset:0;background:radial-gradient(90% 80% at 18% 8%,#7b8fd6 0,transparent 55%),radial-gradient(80% 70% at 88% 92%,#e0a27a 0,transparent 58%),linear-gradient(155deg,#2a3566,#5a4a78 52%,#a7707a)}
+.mbar{position:absolute;left:0;right:0;top:0;height:26px;display:flex;align-items:center;gap:20px;padding:0 16px;font-size:13px;color:#fff;background:rgba(18,18,30,.42);backdrop-filter:blur(24px);z-index:1}
+.mbar b{font-weight:650}.mbar .r{margin-left:auto;display:flex;gap:16px;align-items:center}
+.mbar svg{width:15px;height:15px}
+.dock{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);display:flex;gap:10px;padding:8px 10px;border-radius:24px;background:rgba(255,255,255,.2);backdrop-filter:blur(26px) saturate(1.4);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),0 10px 30px rgba(0,0,0,.25);z-index:1}
+.dock .app{width:54px;height:54px;border-radius:13px;position:relative;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.dock .app svg{width:26px;height:26px;color:#fff}
+.dock .okapp{background:none;box-shadow:none;cursor:pointer;border:0;padding:0}
+.dock .okapp svg{width:54px;height:54px}
+.dock .okapp::after{content:"";position:absolute;left:50%;bottom:-6px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#fff;opacity:0;transition:opacity .3s}
+.dock .okapp.running::after{opacity:.9}
+.hint{position:absolute;bottom:92px;left:50%;transform:translateX(-50%);padding:10px 14px;border-radius:12px;background:rgba(20,20,34,.72);backdrop-filter:blur(20px);font-size:13px;white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:1;animation:float 2.4s ease-in-out 3}
+.hint::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;margin-left:-6px;transform:rotate(45deg);background:rgba(20,20,34,.72)}
+.hint b{font-weight:600}.hint span{color:#c9cae6}
+@keyframes float{50%{transform:translate(-50%,-4px)}}
+.blackout{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:2}
+
+/* ── The opening: ⌃⌥ Space, four everyday requests, answered on the spot ── */
+.story{position:absolute;inset:0;z-index:4;display:none;background:radial-gradient(70% 55% at 50% -8%,rgba(98,90,255,.3),transparent 70%),#08080f}
+.scr.story-on .story{display:block}
+.sline{position:absolute;top:150px;left:0;right:0;margin:0;text-align:center;font:600 40px/1.1 var(--display);letter-spacing:-.03em}
+.lbar{position:absolute;left:50%;top:236px;width:640px;margin-left:-320px;border-radius:18px;background:rgba(30,30,44,.86);backdrop-filter:blur(30px) saturate(1.3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 30px 80px rgba(0,0,0,.5);overflow:hidden;opacity:0}
+.lbar .q{height:60px;display:flex;align-items:center;gap:14px;padding:0 18px;font-size:19px}
+.lbar .q svg{width:26px;height:26px;flex:none}
+.lbar .txt{white-space:pre}
+.caret{width:2px;height:22px;background:var(--brand-hi);margin-left:-12px;animation:caret 1s steps(1) infinite}
+@keyframes caret{50%{opacity:0}}
+.kcap{margin-left:auto;font:12px var(--mono);color:var(--ink-3);border:1px solid var(--line-2);border-radius:6px;padding:2px 7px}
+.lbar .row{height:56px;display:flex;align-items:center;gap:12px;padding:0 18px;font-size:15px;border-top:1px solid var(--line);overflow:hidden;transition:background-color .25s,opacity .25s}
+.lbar .row:not(.go){opacity:.6}
+.lbar .row .ic{width:30px;height:30px;border-radius:8px;background:rgba(139,134,255,.18);display:grid;place-items:center;color:#cfd0ff}
+.lbar .row .ic svg{width:17px;height:17px}
+.lbar .row small{color:var(--ink-3);font-size:13px}
+.lbar .row.go{background:rgba(110,104,255,.16)}
+.proof{margin-left:auto;font:13px var(--mono);color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.proof.ok{color:var(--ok)}
+.skipi{position:absolute;right:36px;bottom:36px;font-size:13px}
+.snd{position:absolute;top:38px;right:18px;z-index:8;display:flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:14px;border:0;background:rgba(255,255,255,.08);color:var(--ink-2);font:500 12px var(--font);cursor:pointer;opacity:0;pointer-events:none;transition:opacity .4s,background-color .2s}
+.snd:hover{background:rgba(255,255,255,.14);color:var(--ink)}
+.snd svg{width:14px;height:14px}
+.scr.live .snd{opacity:1;pointer-events:auto}
+.snd .off{display:none}.snd[aria-pressed=false] .on{display:none}.snd[aria-pressed=false] .off{display:inline}
+
+/* ── Onboarding stage ── */
+.stage{position:absolute;inset:0;z-index:5;display:none;background:radial-gradient(70% 55% at 50% -8%,rgba(98,90,255,.34),transparent 70%),radial-gradient(60% 50% at 50% 118%,rgba(64,56,200,.22),transparent 70%),#08080f;color:var(--ink)}
+.scr.onb .stage{display:block}
+.stage .mk{position:absolute;left:50%;top:54px;width:44px;height:44px;margin-left:-22px}
+.steps{position:absolute;left:0;right:0;top:118px;bottom:104px}
+.step{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 80px}
+.step.on{display:flex}
+.step h1{font:600 54px/1.06 var(--display);letter-spacing:-.04em;margin:0 0 16px;max-width:820px;text-wrap:balance}
+.step .sub{font-size:17px;line-height:1.55;color:var(--ink-2);margin:0;max-width:540px;text-wrap:pretty}
+.wm{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.08em;margin-bottom:-.08em}
+.wm>span{display:inline-block}
+.foot{position:absolute;left:0;right:0;bottom:0;height:96px;display:flex;align-items:center;gap:22px;padding:0 36px}
+.prog{display:flex;gap:6px}
+.prog i{width:26px;height:4px;border-radius:2px;background:rgba(255,255,255,.14);position:relative;overflow:hidden}
+.prog i::after{content:"";position:absolute;inset:0;background:var(--brand-hi);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ease)}
+.prog i.done::after{transform:scaleX(1)}
+.foot .sp{flex:1}
+.btn{font:600 14px var(--font);height:40px;padding:0 20px;border-radius:12px;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:transform .15s var(--ease),background-color .2s,box-shadow .2s}
+.btn.primary{background:var(--brand);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 1px 2px rgba(0,0,0,.4),0 6px 16px rgba(0,0,0,.35)}
+.btn.primary:hover{background:#5d55f0}
+.btn:active{transform:scale(.97)}
+.btn[aria-busy=true]{background:rgba(255,255,255,.1);box-shadow:none;cursor:progress}
+.lbl{display:inline-grid}.lbl>span{grid-area:1/1}
+
+/* step 2 picks */
+.picks{display:grid;grid-template-columns:repeat(3,200px);gap:12px;margin-top:34px}
+.pick{position:relative;height:96px;border-radius:16px;border:0;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:500 14px var(--font);text-align:left;padding:16px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;transition:transform .25s var(--spring),box-shadow .2s,background-color .2s}
+.pick:hover{background:rgba(255,255,255,.08)}
+.pick svg{width:22px;height:22px;color:var(--ink-2);transition:color .2s}
+.pick[aria-pressed=true]{background:rgba(110,104,255,.14);box-shadow:inset 0 0 0 1.5px var(--brand-hi),0 10px 24px rgba(0,0,0,.35);transform:translateY(-2px)}
+.pick[aria-pressed=true] svg{color:#fff}
+.pick .ck{position:absolute;right:14px;top:14px;width:20px;height:20px;border-radius:50%;background:var(--brand-hi);display:grid;place-items:center;opacity:0;transform:scale(.4);transition:opacity .2s,transform .3s var(--spring)}
+.pick .ck svg{width:12px;height:12px;color:#fff;stroke-width:2.6}
+.pick[aria-pressed=true] .ck{opacity:1;transform:none}
+
+/* step 3 unlock */
+.keyart{width:560px;height:192px;margin:-14px 0 6px;perspective:900px}
+.keyart svg{width:100%;height:100%;overflow:visible}
+#kwrap{transform-box:view-box;transform-origin:110px 110px}
+#kturn{transform-box:view-box;transform-origin:320px 110px}
+#kblade{transform-box:view-box;transform-origin:162px 110px}
+#ktile{transform-box:view-box;transform-origin:320px 110px}
+.step[data-s="3"] h1{font-size:44px;margin-bottom:10px}
+.act{display:flex;flex-direction:column;gap:10px;width:380px;margin-top:22px;text-align:left}
+.fld{display:block}
+.fld span{display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin:0 0 6px 2px}
+.fld input{width:100%;height:44px;border-radius:12px;border:0;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:15px var(--font);padding:0 14px;outline:none;transition:box-shadow .2s,background-color .2s}
+.fld input::placeholder{color:#8b8ca6}
+.fld input:focus{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px var(--brand-hi),0 0 0 4px var(--brand-soft)}
+.fld input[aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--bad),0 0 0 4px rgba(255,122,107,.16)}
+.fld input:disabled{opacity:.55}
+#lk{font-family:var(--mono);letter-spacing:.04em}
+.amsg{min-height:22px;margin:14px 0 0;font-size:14px;color:var(--ink-2);max-width:440px}
+.amsg.bad{color:var(--bad)}.amsg.ok{color:#cfd0ff}
+.amsg a{color:inherit}
+.alt{margin:10px 0 0;font-size:13px;color:var(--ink-3)}
+.alt a{color:var(--ink-2)}
+
+/* step 4 shortcut */
+.bigkeys{display:flex;gap:12px;margin-top:36px}
+.kc{min-width:88px;height:88px;padding:0 22px;border-radius:18px;display:grid;place-items:center;font:500 30px var(--font);color:var(--ink);background:linear-gradient(#2a2a3a,#1c1c27);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 0 1px rgba(255,255,255,.08),0 5px 0 #0e0e16,0 12px 26px rgba(0,0,0,.45);transition:transform .08s,box-shadow .08s;cursor:pointer}
+.kc.wide{min-width:240px;font-size:18px;color:var(--ink-2)}
+.kc.down{transform:translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 0 1.5px var(--brand-hi),0 1px 0 #0e0e16,0 6px 16px rgba(0,0,0,.4)}
+.keyline{margin-top:24px;min-height:22px;font-size:14px;color:var(--ink-3)}
+.keyline .ok{color:#cfd0ff}
+
+/* ── The app window it hands over to ── */
+.appwin{position:absolute;left:150px;top:66px;width:940px;height:590px;border-radius:12px;z-index:4;display:none;overflow:hidden;background:#17171d;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 30px 80px rgba(0,0,0,.55);color:var(--ink)}
+.scr.app .appwin{display:flex}
+.appwin aside{width:218px;padding:14px 10px;background:#1d1d25;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;font-size:13px}
+.appwin .lights{display:flex;gap:8px;padding:2px 6px 16px}.appwin .lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.appwin .lights i:nth-child(2){background:#febc2e}.appwin .lights i:nth-child(3){background:#28c840}
+.appwin .brand{display:flex;align-items:center;gap:9px;padding:0 8px 14px;font:650 15px var(--display);letter-spacing:-.01em}
+.appwin .brand svg{width:22px;height:22px}
+.appwin .grp{font-size:11px;font-weight:600;color:var(--ink-3);padding:12px 8px 4px}
+.appwin .ni{display:flex;align-items:center;gap:9px;height:30px;padding:0 8px;border-radius:8px;color:var(--ink-2)}
+.appwin .ni svg{width:16px;height:16px}
+.appwin .ni.cur{background:rgba(255,255,255,.07);color:var(--ink)}
+.appwin .ni .lock{margin-left:auto;font-size:10px;font-weight:600;color:var(--ink-3);border:1px solid var(--line-2);border-radius:5px;padding:0 5px;line-height:16px}
+.appwin main{flex:1;display:flex;flex-direction:column}
+.appwin .tb{height:48px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 22px;font-weight:600;font-size:14px}
+.appwin .notice{margin:16px 22px 0;padding:10px 14px;border-radius:10px;background:rgba(110,104,255,.12);box-shadow:inset 0 0 0 1px rgba(139,134,255,.3);font-size:13px;color:#d7d8ff;display:none}
+.scr.free .appwin .notice{display:block}
+.appwin .tray{margin:18px 22px 0;height:190px;border-radius:16px;border:1.5px dashed rgba(255,255,255,.16);display:flex;flex-direction:column;justify-content:center;padding:24px 32px;background:rgba(255,255,255,.02)}
+.appwin .tray h2{font:600 26px var(--display);letter-spacing:-.02em;margin:0 0 6px}
+.appwin .tray p{margin:0;color:var(--ink-3);font-size:13px}
+.appwin .mh{display:flex;align-items:baseline;gap:10px;margin:20px 22px 10px;font-size:14px}.appwin .mh span{font-size:12.5px;color:var(--ink-3)}
+.appwin .dash{margin:0 22px;display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:10px;align-items:start}
+.appwin .t{border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line);min-width:0}
+.appwin .t h2{display:flex;margin:0;font-size:12px;font-weight:500;color:var(--ink-2)}.appwin .t h2 span{margin-left:auto;font:11px ui-monospace,monospace;color:var(--ink-3)}
+.appwin .t .big{font:600 26px/32px var(--display);letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}.appwin .t .big small{font-size:12.5px;font-weight:500;font-family:inherit;color:var(--ink-3);margin-left:3px;letter-spacing:0}
+.appwin .t .s{font-size:12px;line-height:16px;color:var(--ink-3);margin-top:2px}.appwin .t .s b{color:var(--ink);font-weight:600}
+.appwin .t .bar{display:flex;height:6px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;margin:10px 0 6px}.appwin .t .bar i{display:block;height:100%}
+.appwin .t .sp{display:block;width:100%;height:36px;margin-top:8px;overflow:visible}.appwin .t .sp path{fill:none;stroke:#8b86ff;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.appwin .free{display:none;margin:10px 22px 0;padding:9px 14px;border-radius:10px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--ink-2)}.scr.free .appwin .free{display:block}.appwin .free .link{margin-left:6px}
+.appwin .tasks{margin:22px 22px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.appwin .task{height:58px;border-radius:12px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:12px;padding:0 14px;font-size:13px}
+.appwin .task svg{width:18px;height:18px;color:var(--brand-hi)}
+.appwin .task small{display:block;color:var(--ink-3);font-size:11.5px}
+
+/* ── Logo frame ── */
+.sheet{border-radius:14px;overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+.sheet .hero{background:radial-gradient(70% 60% at 50% 0%,rgba(98,90,255,.28),transparent 70%),#0b0b12;padding:44px;display:flex;flex-direction:column;align-items:center;gap:26px}
+.sheet .hero>svg{width:300px;height:300px;filter:drop-shadow(0 24px 40px rgba(0,0,0,.5))}
+.sheet .sizes{display:flex;align-items:flex-end;gap:22px}
+.sheet .side{background:#f4f4f8;color:#17172a;padding:40px;display:flex;flex-direction:column;gap:26px}
+.sheet h3{font:600 13px var(--font);margin:0 0 10px;color:#61627a;letter-spacing:.01em}
+.sheet .hero h3{color:var(--ink-3)}
+.sheet .lock-up{display:flex;align-items:center;gap:14px;font:650 40px var(--display);letter-spacing:-.035em}
+.sheet .lock-up svg{width:52px;height:52px}
+.sheet .mb{display:flex;align-items:center;gap:16px;height:30px;padding:0 14px;border-radius:8px;background:#e6e6ee;font-size:13px;color:#2a2a3c}
+.sheet .mb svg{width:17px;height:17px}
+.sheet .mb.dk{background:#24242e;color:#e8e8f4}
+.sheet p{margin:0;font-size:13.5px;line-height:1.55;color:#4a4b62}
+@media (prefers-reduced-motion:reduce){.hint{animation:none}}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE='cubic-bezier(.2,.8,.2,1)', SPRING='cubic-bezier(.3,1.5,.5,1)';
+const scr=$('#scr');
+
+/* ── Icons ── */
+const I={
+  pdf:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h4"/>',
+  img:'<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  num:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2"/>',
+  code:'<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
+  home:'<path d="M3 11 12 4l9 7M5 10v10h14V10"/>',
+  check:'<path d="m5 12 5 5 9-10"/>',
+  on:'<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  off:'<path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 10 4 4M21 10l-4 4"/>',
+  wifi:'<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r=".8"/>',
+  batt:'<rect x="2" y="7" width="18" height="10" rx="2.5"/><path d="M22 11v2"/><rect x="4" y="9" width="11" height="6" rx="1" fill="currentColor" stroke="none"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+  music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  photo:'<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  note:'<path d="M5 4h14v16H5zM9 9h6M9 13h6"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>'
+};
+const ico=(n,cls='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="${cls}">${I[n]}</svg>`;
+$$('[data-i]').forEach(e=>e.outerHTML=ico(e.dataset.i));
+
+/* ── Sound: synthesised on this Mac with Web Audio, no audio files ── */
+const S=(()=>{
+  let c=null, master=null, rev=null, noise=null, on=true;
+  const init=()=>{
+    if(c) return c.resume();
+    const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return Promise.resolve();
+    c=new AC();
+    const comp=c.createDynamicsCompressor(); comp.threshold.value=-18; comp.knee.value=14; comp.ratio.value=3; comp.connect(c.destination);
+    master=c.createGain(); master.gain.value=on?.85:0; master.connect(comp);
+    const len=c.sampleRate*3.4|0, ir=c.createBuffer(2,len,c.sampleRate);
+    for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch); for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6);}
+    rev=c.createConvolver(); rev.buffer=ir; const rg=c.createGain(); rg.gain.value=.55; rev.connect(rg); rg.connect(master);
+    const nl=c.sampleRate*2|0; noise=c.createBuffer(1,nl,c.sampleRate); const nd=noise.getChannelData(0); for(let i=0;i<nl;i++) nd[i]=Math.random()*2-1;
+    return c.resume();
+  };
+  const ready=()=>c&&on&&c.state==='running';
+  const bus=(wet)=>{const g=c.createGain(); g.connect(master); if(wet){const s=c.createGain(); s.gain.value=wet; g.connect(s); s.connect(rev);} return g;};
+  const env=(g,t,a,peak,d)=>{g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(peak,t+a); g.gain.exponentialRampToValueAtTime(.0001,t+a+d);};
+  const tone=(type,f,t,dur,out,{detune=0,to=null}={})=>{const o=c.createOscillator(); o.type=type; o.frequency.setValueAtTime(f,t); if(to) o.frequency.exponentialRampToValueAtTime(to,t+dur); o.detune.value=detune; o.connect(out); o.start(t); o.stop(t+dur+.05); return o;};
+  const hiss=(t,dur,out)=>{const s=c.createBufferSource(); s.buffer=noise; s.connect(out); s.start(t,Math.random()*1.5); s.stop(t+dur);};
+  const filt=(type,f,q,out)=>{const b=c.createBiquadFilter(); b.type=type; b.frequency.value=f; b.Q.value=q; b.connect(out); return b;};
+  const D=[146.83,164.81,185,220,246.94,293.66,329.63,369.99,440,493.88,587.33,659.25,739.99,880]; // D major pentatonic, rising
+  return {
+    init, D,
+    get on(){return on;},
+    set(v){on=v; if(master) master.gain.setTargetAtTime(v?.85:0,c.currentTime,.06);},
+    /* a slow warm chord under the whole opening */
+    pad(dur=10){ if(!ready()) return; const t=c.currentTime;
+      const lp=c.createBiquadFilter(); lp.type='lowpass'; lp.Q.value=.7; lp.frequency.setValueAtTime(200,t); lp.frequency.exponentialRampToValueAtTime(1600,t+dur*.55); lp.frequency.exponentialRampToValueAtTime(420,t+dur);
+      const g=c.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.2,t+2.8); g.gain.setValueAtTime(.2,t+dur-3.2); g.gain.linearRampToValueAtTime(0,t+dur);
+      lp.connect(g); g.connect(bus(.7));
+      [[73.42,'sine',.55],[110,'sine',.35],[146.83,'triangle',.12],[220,'triangle',.08],[277.18,'triangle',.06],[329.63,'triangle',.05],[440,'triangle',.03]].forEach(([f,type,v])=>{
+        [-6,6].forEach(dt=>{const vg=c.createGain(); vg.gain.value=v; vg.connect(lp); tone(type,f,t,dur,vg,{detune:dt});});});
+    },
+    /* the ring drawing itself: a quick glassy run */
+    shimmer(){ if(!ready()) return; const t=c.currentTime; D.slice(7).forEach((f,i)=>{const g=c.createGain(); env(g,t+i*.075,.004,.045,.9); g.connect(bus(.8)); tone('sine',f*2,t+i*.075,1,g);}); },
+    pluck(i){ if(!ready()) return; const t=c.currentTime, f=D[5+(i%9)];
+      const g=c.createGain(); env(g,t,.003,.2,1.2); g.connect(bus(.5)); tone('sine',f,t,1.3,g);
+      const g2=c.createGain(); env(g2,t,.002,.05,.35); g2.connect(bus(.3)); tone('triangle',f*2,t,.4,g2); },
+    bell(root=293.66,gain=.16){ if(!ready()) return; const t=c.currentTime;
+      [[1,1,3.4],[2.0,.42,2.2],[2.76,.3,1.5],[5.4,.1,.8]].forEach(([r,v,d])=>[root,root*1.25,root*1.5].forEach((f,k)=>{const g=c.createGain(); env(g,t+k*.05,.004,gain*v/(k?1.4:1),d); g.connect(bus(.7)); tone('sine',f*r,t+k*.05,d+.1,g);})); },
+    whoosh(dur=1,f0=300,f1=2600,gain=.16){ if(!ready()) return; const t=c.currentTime;
+      const g=c.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(gain,t+dur*.6); g.gain.exponentialRampToValueAtTime(.0001,t+dur); g.connect(bus(.4));
+      const b=c.createBiquadFilter(); b.type='bandpass'; b.Q.value=1.3; b.frequency.setValueAtTime(f0,t); b.frequency.exponentialRampToValueAtTime(f1,t+dur); b.connect(g); hiss(t,dur,b); },
+    thump(gain=.75){ if(!ready()) return; const t=c.currentTime; const g=c.createGain(); env(g,t,.004,gain,.45); g.connect(bus(.2)); tone('sine',120,t,.45,g,{to:40});
+      const g2=c.createGain(); env(g2,t,.001,.07,.02); hiss(t,.03,filt('highpass',3000,.7,g2)); g2.connect(master); },
+    clack(){ if(!ready()) return; const t=c.currentTime; [0,.042].forEach((o,k)=>{const g=c.createGain(); env(g,t+o,.001,k?.22:.32,.03); g.connect(bus(.25)); hiss(t+o,.04,filt('bandpass',k?2300:3100,3,g));});
+      const g=c.createGain(); env(g,t,.001,.05,.08); g.connect(bus(.3)); tone('sine',1760,t,.1,g); },
+    /* typing: a soft, low key tap (filtered noise + a little body), slightly different every time */
+    key(){ if(!ready()) return; const t=c.currentTime, f=900+Math.random()*500; const g=c.createGain(); env(g,t,.001,.05,.025); g.connect(bus(.06)); hiss(t,.03,filt('bandpass',f,1.4,g));
+      const g2=c.createGain(); env(g2,t,.001,.025,.03); g2.connect(master); tone('sine',140+Math.random()*30,t,.04,g2); },
+    tick(g0=.035,f=2600){ if(!ready()) return; const t=c.currentTime; const g=c.createGain(); env(g,t,.001,g0,.03); g.connect(bus(.15)); tone('sine',f,t,.05,g); },
+    cut(){ if(!ready()) return; const t=c.currentTime; const g=c.createGain(); env(g,t,.002,.14,.07); g.connect(bus(.2)); hiss(t,.09,filt('bandpass',5200+Math.random()*1400,5,g));
+      const g2=c.createGain(); env(g2,t,.001,.025,.06); g2.connect(master); tone('sine',3300,t,.07,g2,{to:2500}); },
+    thock(){ if(!ready()) return; const t=c.currentTime; const g=c.createGain(); env(g,t,.001,.28,.05); g.connect(bus(.12)); hiss(t,.05,filt('lowpass',1400,.8,g));
+      const g2=c.createGain(); env(g2,t,.002,.22,.08); g2.connect(master); tone('sine',170,t,.1,g2,{to:120}); },
+    buzz(){ if(!ready()) return; const t=c.currentTime; [0,.17].forEach(o=>{const g=c.createGain(); env(g,t+o,.004,.16,.12); g.connect(bus(.1)); tone('square',98,t+o,.14,filt('lowpass',380,.7,g));}); }
+  };
+})();
+
+/* ── Logo bits ── */
+const mark24=`<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg>`;
+
+/* ── State ── */
+let run=0, T=[], ostep=0, picks=new Set(), unlocked=false, free=false, busy=false;
+const later=(ms,f)=>{const r=run; T.push(setTimeout(()=>{if(r===run) f();},ms));};
+const wait=ms=>new Promise(r=>later(ms,r));
+const label=html=>{const l=$('#nextlbl'), old=l.firstElementChild; if(old&&old.innerHTML===html) return; const n=document.createElement('span'); n.innerHTML=html; l.append(n);
+  if(reduce){old?.remove(); return;}
+  n.animate([{opacity:0,transform:'translateY(8px)',filter:'blur(4px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:260,easing:EASE});
+  old?.animate([{opacity:1},{opacity:0,transform:'translateY(-8px)',filter:'blur(4px)'}],{duration:200,easing:EASE}).finished.then(()=>old.remove());};
+
+/* ── 1. Launch from the Dock ── */
+const okapp=$('#okapp');
+okapp.onclick=async()=>{
+  if(scr.classList.contains('live')||scr.classList.contains('app')) return;
+  const r=++run; await S.init();
+  scr.classList.add('live'); $('#hint').style.display='none';
+  okapp.classList.add('running');
+  if(!reduce) okapp.animate([{transform:'none'},{transform:'translateY(-22px)',offset:.25},{transform:'none',offset:.5},{transform:'translateY(-12px)',offset:.72},{transform:'none'}],{duration:900,easing:'ease-in-out'});
+  S.pad(24);
+    later(650,()=>{ $('#blackout').animate([{opacity:0},{opacity:1}],{duration:1100,easing:'ease-in',fill:'forwards'}); S.whoosh(1.3,180,900,.1); });
+  later(1600,()=>opening(r));
+};
+
+/* ── 2. The opening: ⌃⌥ Space, four everyday requests, each answered on the spot (about 8 s) ── */
+const rise=(el,d=0,dist=12)=>el.animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,transform:`translateY(${dist}px)`,filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:480,delay:d,easing:EASE,fill:'both'});
+const sink=(el,dur=280)=>el.animate([{opacity:1},{opacity:0,filter:'blur(6px)'}],{duration:dur,easing:EASE,fill:'forwards'});
+const count=(el,from,to,ms,fmt)=>new Promise(res=>{const t0=performance.now(); const f=now=>{const k=Math.min(1,(now-t0)/ms), e=1-Math.pow(1-k,3); el.textContent=fmt(from+(to-from)*e); k<1?requestAnimationFrame(f):res();}; requestAnimationFrame(f);});
+const ASKS=[
+  // Each request is one the app's own tool search answers (CommsEngine.search_tools), with the tool's real name and group.
+  {q:'bank statement to excel',tool:'Bank Statement Extractor',grp:'Finance & Documents',ic:'pdf',from:'Statement.pdf',num:[0,214],fmt:v=>Math.round(v)+' rows',to:'✓ 214 rows in Excel'},
+  {q:'heic to jpg',tool:'Resize, convert & compress',grp:'Images',ic:'img',from:'12 × HEIC',to:'✓ 12 × JPG'},
+  {q:'meeting notes',tool:'Meeting Notes',grp:'Audio & Dictation',ic:'mic',from:'58 min recording',to:'✓ Notes + action items'},
+  {q:'mask personal information',tool:'Find & Mask Personal Information',grp:'Privacy',ic:'lock',from:'4929 1730 2284 4821',to:'✓ •••• •••• •••• 4821'}
+];
+let skipped=false; const NEVER=new Promise(()=>{}); const W=ms=>skipped?NEVER:wait(ms).then(()=>skipped?NEVER:0); // after Skip intro, the running request stops where it is
+async function opening(r){
+  skipped=false; scr.classList.add('story-on');
+  $('#story').animate([{opacity:0},{opacity:1}],{duration:400,fill:'both'});
+  $('#sline').textContent='Type what you need'; rise($('#sline'),150);
+  later(200,()=>{ $('#lbar').animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translateY(10px) scale(.97)'},{opacity:1,transform:'none'}],{duration:420,easing:EASE,fill:'both'}); S.thock(); });
+  rise($('#skipi'),600);
+  await W(700);
+  for(let i=0;i<ASKS.length;i++){ await ask(ASKS[i],i); if(r!==run||skipped) return; }
+  endCard();
+}
+async function ask(a,i){
+  const txt=$('#qtxt'), list=$('#qres');
+  [...a.q].forEach((ch,j)=>later(j*26,()=>{txt.textContent+=ch; if(j%2===0) S.key();}));
+  await W(a.q.length*26+90);
+  list.querySelector('.go')?.classList.remove('go');
+  const row=document.createElement('div'); row.className='row go';
+  row.innerHTML=`<span class="ic">${ico(a.ic)}</span><span>${a.tool} <small>· ${a.grp}</small></span><span class="proof">${a.from}</span>`;
+  list.prepend(row); S.pluck(i*2+2);
+  if(!reduce) row.animate([{height:'0px',opacity:0},{height:'56px',opacity:1}],{duration:260,easing:EASE});
+  await W(240);
+  const pf=row.querySelector('.proof');
+  if(a.num) await count(pf,a.num[0],a.num[1],520,a.fmt);
+  else await W(260);
+  if(skipped) return W(0);
+  pf.textContent=a.to; pf.classList.add('ok'); S.tick(.02,1700);
+  if(!reduce) pf.animate([{opacity:0,filter:'blur(4px)'},{opacity:1,filter:'blur(0)'}],{duration:220});
+  await W(380);
+  txt.textContent='';
+}
+function endCard(){
+  $('#lbar .go')?.classList.remove('go');
+  const t=$('#sline'); t.getAnimations().forEach(x=>x.cancel());
+  t.textContent='65+ tools like these, all on this Mac'; rise(t,0,8); S.bell(293.66,.12);
+  sink($('#skipi'),200);
+  later(1300,toStage);
+}
+$('#skipi').onclick=e=>{e.preventDefault(); if(skipped) return; skipped=true; T.forEach(clearTimeout); T=[]; toStage();};
+
+/* ── 3. The setup steps ── */
+function toStage(){
+  const st=$('#stage');
+  scr.classList.add('onb');
+  S.whoosh(1,240,3200,.1);
+  sink($('#story'),480);
+  st.animate(reduce?[{opacity:0},{opacity:1}]:[{opacity:0,filter:'blur(24px)',transform:'scale(1.04)'},{opacity:1,filter:'blur(0)',transform:'none'}],{duration:900,delay:200,easing:EASE,fill:'both'});
+  later(380,()=>goStep(2));
+  later(1100,()=>scr.classList.remove('story-on'));
+}
+
+/* ── 4. Steps ── */
+const LABELS={1:'Continue',2:'Continue',3:'Unlock',4:'Open OfficeKit'};
+function goStep(n){
+  const prev=$('.step.on'); ostep=n;
+  $$('.prog i').forEach((b,i)=>b.classList.toggle('done',i<n-1));
+  label(n===3&&unlocked?'Continue':LABELS[n]);
+  $('#skip').textContent=n===3?'Use the free tools for now':'Skip';
+  const next=$(`.step[data-s="${n}"]`);
+  const show=()=>{ prev?.classList.remove('on'); next.classList.add('on'); if(reduce) return;
+    const h=next.querySelector('h1');
+    if(!h.dataset.split){h.dataset.split=1; h.innerHTML=h.textContent.split(' ').map(w=>`<span class="wm"><span>${w}</span></span>`).join(' ');}
+    h.querySelectorAll('.wm>span').forEach((w,i)=>w.animate([{transform:'translateY(110%) rotate(5deg)'},{transform:'none'}],{duration:760,delay:i*45,easing:EASE,fill:'both'}));
+    [...next.children].filter(c=>c!==h).forEach((c,i)=>c.animate([{opacity:0,transform:'translateY(14px)',filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:620,delay:200+i*90,easing:EASE,fill:'both'}));
+    if(n===3) later(400,()=>$('#em').focus());
+  };
+  if(prev&&!reduce){ S.whoosh(.45,700,2400,.05); prev.animate([{opacity:1},{opacity:0,transform:'translateY(-12px)',filter:'blur(8px)'}],{duration:280,easing:EASE}).finished.then(show); }
+  else show();
+}
+$('#next').onclick=()=>{
+  if(busy) return;
+  if(ostep===2) return goStep(3);
+  if(ostep===3) return unlocked?goStep(4):unlock();
+  if(ostep===4) return finale();
+};
+$('#skip').onclick=e=>{e.preventDefault(); if(busy) return; if(ostep===3||ostep<3){free=!unlocked; } if(ostep===3) goStep(4); else finale();};
+$('#picks').onclick=e=>{const p=e.target.closest('.pick'); if(!p) return; const on=p.getAttribute('aria-pressed')!=='true'; p.setAttribute('aria-pressed',on);
+  on?picks.add(p.dataset.g):picks.delete(p.dataset.g); if(on) S.pluck([...$$('.pick')].indexOf(p)+2); else S.tick(.03,1400);};
+
+/* ── 5. Unlock: typing the key cuts it ── */
+const NOTCH=10, dep=Array(NOTCH).fill(0), tgt=Array(NOTCH).fill(0);
+const fnv=s=>{let h=2166136261; for(let i=0;i<s.length;i++){h^=s.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0;};
+const blade=()=>{let d='M162 92H584L614 110L584 128'; for(let i=NOTCH-1;i>=0;i--){const x=300+i*28, y=128-dep[i]; d+=`L${x+11} 128L${x+5} ${y}L${x-5} ${y}L${x-11} 128`;} return d+'L162 128Z';};
+let raf=0; const tickBlade=()=>{let moving=false; for(let i=0;i<NOTCH;i++){const dd=tgt[i]-dep[i]; if(Math.abs(dd)>.15){dep[i]+=dd*.28; moving=true;} else dep[i]=tgt[i];} $('#kpath').setAttribute('d',blade()); raf=moving?requestAnimationFrame(tickBlade):0;};
+const sparks=x=>{ if(reduce) return; const g=$('#ksparks'); for(let i=0;i<6;i++){const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); c.setAttribute('cx',x); c.setAttribute('cy',128); c.setAttribute('r',1.6+Math.random()*1.6); c.setAttribute('fill',i%2?'#ffffff':'#a9a5ff'); g.append(c);
+  const a=Math.PI*(.15+Math.random()*.7), v=26+Math.random()*34; c.animate([{transform:'none',opacity:1},{transform:`translate(${Math.cos(a)*v*(Math.random()<.5?-1:1)}px,${Math.sin(a)*v}px)`,opacity:0}],{duration:420+Math.random()*260,easing:'cubic-bezier(.2,.7,.3,1)'}).onfinish=()=>c.remove();}};
+let lastLen=0;
+$('#lk').addEventListener('input',e=>{
+  const v=e.target.value, n=v.length; e.target.removeAttribute('aria-invalid');
+  for(let p=0;p<NOTCH;p++){let j=-1; for(let q=p;q<n;q+=NOTCH) j=q; tgt[p]=j<0?0:6+(fnv(v.slice(0,j+1))%4)*4;}
+  if(n>lastLen){S.cut(); sparks(300+((n-1)%NOTCH)*28);} else if(n<lastLen) S.tick(.025,1200);
+  lastLen=n; if(!raf) raf=requestAnimationFrame(tickBlade);
+  $('#kglow').style.opacity=Math.min(1,n/18)*.9;
+});
+$('#em').addEventListener('input',e=>e.target.removeAttribute('aria-invalid'));
+$('#act').addEventListener('submit',e=>{e.preventDefault(); $('#next').click();});
+const msg=(html,cls='')=>{const m=$('#amsg'); m.className='amsg '+cls; m.innerHTML=html; if(!reduce) m.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:240,easing:EASE});};
+const shake=el=>{el.setAttribute('aria-invalid','true'); el.focus(); if(!reduce) el.animate([{transform:'none'},{transform:'translateX(-7px)'},{transform:'translateX(6px)'},{transform:'translateX(-4px)'},{transform:'translateX(2px)'},{transform:'none'}],{duration:380,easing:'ease-out'}); S.buzz();};
+
+async function unlock(){
+  const em=$('#em'), lk=$('#lk'), email=em.value.trim(), key=lk.value.trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254){ msg('Enter the email you bought OfficeKit with.','bad'); return shake(em); }
+  if(!key){ msg('Paste the license key from your receipt. It starts with OK1.','bad'); return shake(lk); }
+  busy=true; const kw=$('#kwrap'); $('#next').setAttribute('aria-busy','true'); label('Checking…'); em.disabled=lk.disabled=true;
+  msg('Checking your email and key, and linking this Mac…');
+  const ins=reduce?null:kw.animate([{transform:'none'},{transform:'translateX(26px)'}],{duration:320,easing:EASE,fill:'forwards'});
+  S.tick(.05,1800);
+  const hum=reduce?null:$('#kturn').animate([{transform:'none'},{transform:'translateY(-1px)'},{transform:'translateY(1px)'},{transform:'none'}],{duration:180,iterations:Infinity});
+  for(let i=0;i<6;i++) later(260+i*200,()=>S.tick(.018,1500+i*60));
+  await wait(1500); hum?.cancel();
+  const K=key.toUpperCase();
+  const outcome=K.includes('OFF')?'offline':K.includes('FULL')?'full':K.startsWith('OK1')?'ok':'bad';
+  if(outcome==='ok') return unlocked_();
+  // Not unlocked: the key will not turn and slides back out
+  if(!reduce){ kw.animate([{transform:'translateX(26px)'},{transform:'translateX(26px) rotate(-3deg)'},{transform:'translateX(26px) rotate(2.5deg)'},{transform:'translateX(26px) rotate(-1.5deg)'},{transform:'translateX(26px)'},{transform:'none'}],{duration:620,easing:'ease-out',fill:'forwards'}).finished.then(()=>ins?.cancel()); }
+  S.buzz(); $('#kpath').animate([{fill:'#ff9b8f'},{fill:'url(#kmetal)'}],{duration:900,easing:'ease-out'});
+  busy=false; $('#next').removeAttribute('aria-busy'); label('Try again'); em.disabled=lk.disabled=false;
+  if(outcome==='bad'){ msg('That email and license key don’t match. Check both against your receipt.','bad'); lk.setAttribute('aria-invalid','true'); lk.focus(); }
+  if(outcome==='full') msg('This license is already on 3 of 3 Macs. <a class="link" href="#" onclick="return false">Free a Mac ↗</a>','bad');
+  if(outcome==='offline') msg('You’re offline. Connect once to unlock, or use the free tools for now.','bad');
+}
+async function unlocked_(){
+  const kw=$('#kwrap'), kt=$('#kturn'), kb=$('#kblade'), kk=$$('.kk'), cur=$('#kcur'), tile=$('#ktile'), fin='translate(170px,0) scale(.618)';
+  $('#kk').style.opacity=1;
+  if(reduce){ kb.style.opacity=0; cur.style.opacity=1; tile.style.opacity=1; kw.style.transform=fin; }
+  else{
+    // turn the key
+    await kt.animate([{transform:'none'},{transform:'rotateX(68deg)'},{transform:'rotateX(-6deg)',offset:.8},{transform:'none'}],{duration:560,easing:'cubic-bezier(.5,0,.3,1)'}).finished;
+    S.clack(); S.thump(.55);
+    // the blade folds into the bow (the O), the K draws itself in, and the key becomes the OK icon
+    kb.animate([{transform:'none',opacity:1},{transform:'scaleX(0)',opacity:.3}],{duration:320,easing:'cubic-bezier(.5,0,.8,.4)',fill:'forwards'});
+    kk.forEach((pth,i)=>{const L=pth.getTotalLength(); pth.style.strokeDasharray=L; pth.animate([{strokeDashoffset:L},{strokeDashoffset:0}],{duration:420,delay:220+i*120,easing:EASE,fill:'both'}); later(240+i*120,()=>S.tick(.05,1500+i*320));});
+    later(640,()=>S.clack());
+    kw.animate([{transform:'translateX(26px)'},{transform:fin}],{duration:820,delay:420,easing:EASE,fill:'forwards'});
+    tile.animate([{opacity:0,transform:'scale(.5)'},{opacity:1,transform:'none'}],{duration:760,delay:560,easing:SPRING,fill:'forwards'});
+    $('#kglow').animate([{opacity:.9,transform:'scale(1)'},{opacity:1,transform:'scale(1.6)'},{opacity:.55,transform:'scale(1.3)'}],{duration:1200,delay:520,easing:EASE,fill:'forwards'});
+    // the amber underline blinks twice, like a text cursor
+    later(1150,()=>{cur.style.opacity=1; cur.animate([{opacity:1},{opacity:0,offset:.25},{opacity:1,offset:.5},{opacity:0,offset:.75},{opacity:1}],{duration:900,easing:'steps(1,end)'}); S.tick(.05,2400); later(450,()=>S.tick(.05,2400));});
+    await wait(620);
+  }
+  S.bell(293.66,.17); later(140,()=>S.bell(440,.08));
+  unlocked=true; free=false; busy=false; $('#next').removeAttribute('aria-busy'); label('Continue');
+  msg('Unlocked. This Mac is 1 of 3 on your license.','ok');
+  $('#alt').style.visibility='hidden'; $('#skip').style.visibility='hidden';
+}
+
+/* ── 6. Shortcut ── */
+let tried=false;
+const press=()=>{ $$('#bigkeys .kc').forEach((k,i)=>{later(i*40,()=>{k.classList.add('down'); S.thock(); later(150,()=>k.classList.remove('down'));});});
+  if(!tried){tried=true; later(260,()=>{S.bell(587.33,.08); $('#keyline').innerHTML='<span class="ok">That’s the one. It works from any app.</span>';});}};
+addEventListener('keydown',e=>{ if(ostep!==4||!scr.classList.contains('onb')) return; if(e.ctrlKey&&e.altKey&&e.code==='Space'){e.preventDefault(); press();} });
+$('#bigkeys').onclick=press;
+
+/* ── 7. Hand over to the app window ── */
+const ORDER=[['pdf','PDFs','pdf'],['img','Images','img'],['voice','Audio & video','mic'],['files','Files & folders','folder'],['privacy','Privacy','lock'],['num','Numbers & money','num'],['code','Text & code','code']];
+const TASK={pdf:['pdf','Combine PDFs','Merge PDFs'],img:['img','Resize photos','Resize Images'],voice:['mic','Turn speech into text','Voice Transcription'],files:['folder','Free up space','Storage analyser & cleaner'],privacy:['lock','Hide personal info','Find & Mask Personal Information'],num:['num','Work out a loan','Loan & Mortgage EMI Calculator'],code:['code','Compare two texts','Text Diff']};
+const FREE=new Set(['num','code']);
+function fillApp(){
+  const want=[...picks], order=[...ORDER].sort((a,b)=>(want.includes(b[0])?1:0)-(want.includes(a[0])?1:0));
+  $('#appnav').innerHTML=order.map(([g,n,i])=>`<div class="ni">${ico(i)}${n}</div>`).join('');
+  const t=(want.length?want:['pdf','img','voice']).concat(['pdf','img','voice','files']).filter((g,i,a)=>a.indexOf(g)===i).slice(0,3);
+  $('#apptasks').innerHTML=t.map(g=>{const[i,a,b]=TASK[g]; return `<div class="task">${ico(i)}<div>${a}<small>${b}</small></div></div>`;}).join('');
+  scr.classList.toggle('free',free);
+}
+/* Live CPU on the window's This Mac tile */
+let cpuH=Array.from({length:40},()=>14+Math.random()*6);
+setInterval(()=>{ if(!scr.classList.contains('app')) return; const v=Math.max(4,Math.min(60,cpuH[cpuH.length-1]+(Math.random()-.5)*8)); cpuH=[...cpuH.slice(1),v]; $('#xcpu').textContent=Math.round(v); $('#xcpug').setAttribute('d',cpuH.map((y,i)=>`${i?'L':'M'}${(i/39*200).toFixed(1)} ${(36-y/60*36).toFixed(1)}`).join(' ')); },1000);
+function finale(){
+  if(busy) return; busy=true; fillApp();
+  /* Inside the app prototype, the real window takes over at Start */
+  if(window.parent!==window){ window.parent.postMessage({type:'officekit-intro-done',unlocked},'*'); S.whoosh(.9,2600,260,.12); later(700,()=>S.bell(220,.12)); busy=false; return; }
+  const st=$('#stage');
+  if(reduce){ scr.classList.add('app'); st.style.display='none'; $('#blackout').style.opacity=0; done(); return; }
+  scr.classList.add('app');
+  const w=$('#appwin'), sr=scr.getBoundingClientRect(), wr=w.getBoundingClientRect();
+  const ins=`inset(${wr.top-sr.top}px ${sr.right-wr.right}px ${sr.bottom-wr.bottom}px ${wr.left-sr.left}px round 12px)`;
+  S.whoosh(.9,2600,260,.12);
+  st.animate([{clipPath:'inset(0 0 0 0 round 14px)',opacity:1},{clipPath:ins,opacity:1,offset:.7},{clipPath:ins,opacity:0}],{duration:900,easing:EASE,fill:'forwards'});
+  w.animate([{opacity:0,transform:'scale(.98)',filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:500,delay:480,easing:EASE,fill:'both'});
+  $$('#blackout').forEach(b=>b.animate([{opacity:1},{opacity:0}],{duration:1000,delay:560,easing:'ease-out',fill:'forwards'}));
+  later(700,()=>S.bell(220,.12));
+  later(1000,done);
+}
+function done(){ $('#stage').style.display='none'; busy=false; }
+
+/* ── Sound toggle and replay ── */
+$('#snd').onclick=()=>{const v=$('#snd').getAttribute('aria-pressed')!=='true'; $('#snd').setAttribute('aria-pressed',v); S.set(v); if(v) S.tick(.04,1800);};
+$('#replay').onclick=e=>{e.preventDefault(); reset(); scr.scrollIntoView({behavior:'smooth',block:'center'}); };
+function reset(){
+  run++; T.forEach(clearTimeout); T=[];
+  scr.className='scr'; $('#hint').style.display=''; okapp.classList.remove('running');
+  $('#blackout').getAnimations().forEach(a=>a.cancel()); $('#blackout').style.opacity=0;
+  ['#stage','#appwin','#story','#lbar','#sline','#skipi'].forEach(s=>{const el=$(s); el.getAnimations({subtree:true}).forEach(a=>a.cancel()); el.style.display=''; el.style.opacity='';});
+  $('#qtxt').textContent=''; $('#qres').innerHTML=''; $$('.step').forEach(s=>s.classList.remove('on'));
+  ostep=0; picks.clear(); unlocked=free=busy=false; tried=false; lastLen=0;
+  $$('.pick').forEach(p=>p.setAttribute('aria-pressed','false'));
+  const em=$('#em'), lk=$('#lk'); em.value=lk.value=''; em.disabled=lk.disabled=false; em.removeAttribute('aria-invalid'); lk.removeAttribute('aria-invalid');
+  dep.fill(0); tgt.fill(0); $('#kpath').setAttribute('d',blade()); $('#kblade').style.opacity=''; $('#kk').style.opacity=0; $('#kcur').style.opacity=0;
+  $$('#keyart *').forEach(el=>el.getAnimations().forEach(x=>x.cancel())); $('#ktile').style.opacity=0; $('#kwrap').style.transform=''; $('#kglow').style.opacity=0;
+  $('#amsg').textContent=''; $('#amsg').className='amsg'; $('#alt').style.visibility=''; $('#skip').style.visibility='';
+  $('#keyline').textContent='Press them on your keyboard'; $('#nextlbl').innerHTML='';
+}
+$('#kpath').setAttribute('d',blade());
+});
+</script>
+
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="gBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5850ee"/><stop offset="1" stop-color="#463cda"/></linearGradient>
+  <radialGradient id="gSheen" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <filter id="fMark" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#160f6e" flood-opacity=".45"/></filter>
+  <!-- Today's OfficeKit icon, kept: src-tauri/icons/officekit-icon.svg -->
+  <symbol id="okshape" viewBox="0 0 1024 1024"><path fill="#fff" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></symbol>
+  <symbol id="icon" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="url(#gBody)"/><rect width="1024" height="1024" rx="224" fill="url(#gSheen)"/><rect x="2" y="2" width="1020" height="1020" rx="222" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/><use href="#okshape" width="1024" height="1024" filter="url(#fMark)"/></symbol>
+  <symbol id="mark" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#4f46e5"/><use href="#okshape" width="1024" height="1024"/></symbol>
+  <symbol id="glyph" viewBox="80 200 820 720"><path fill="currentColor" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="currentColor" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="currentColor"/></symbol>
+  <linearGradient id="kmetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e6e7f5"/><stop offset="1" stop-color="#b9bbd6"/></linearGradient>
+  <radialGradient id="kglowg"><stop offset="0" stop-color="#8b86ff" stop-opacity=".55"/><stop offset="1" stop-color="#8b86ff" stop-opacity="0"/></radialGradient>
+</defs></svg>
+
+<div class="page">
+  <header>
+    <h1>OfficeKit · First open</h1>
+    <p>The first time OfficeKit opens after install. ⌃⌥ Space opens the launcher, and four everyday requests are answered on the spot, in about 8 seconds. Then three short steps: what you use, unlock, and the shortcut. Turn your sound on.</p>
+  </header>
+
+  <div class="frame">
+    <div class="cap"><b>First open</b><span>Click OfficeKit in the Dock. Unlock with any email and a key that starts with OK1. A key with FULL shows the all-Macs-in-use message, and OFF shows offline · <a class="link" href="#" id="replay">Replay</a></span><span class="count">Buttons: 1/3</span></div>
+    <div class="scr" id="scr">
+      <div class="desk" aria-hidden="true">
+        <div class="mbar"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+          <span class="r"><i data-i="wifi"></i><i data-i="batt"></i><span>Fri 18 Dec 10:40</span></span></div>
+      </div>
+      <div class="hint" id="hint"><b>Click OfficeKit in the Dock</b> <span>to open it for the first time</span></div>
+      <div class="dock">
+        <span class="app" style="background:linear-gradient(#5fb4ff,#2f78e8)"><i data-i="globe"></i></span>
+        <span class="app" style="background:linear-gradient(#ffd16a,#f0a12a)"><i data-i="note"></i></span>
+        <span class="app" style="background:linear-gradient(#ff7a8a,#e2435a)"><i data-i="music"></i></span>
+        <span class="app" style="background:linear-gradient(#77e08f,#2fb35a)"><i data-i="chat"></i></span>
+        <span class="app" style="background:linear-gradient(#c6c9d6,#8e93a6)"><i data-i="photo"></i></span>
+        <button class="okapp app" id="okapp" aria-label="Open OfficeKit"><svg viewBox="0 0 1024 1024"><use href="#icon"/></svg></button>
+      </div>
+      <div class="blackout" id="blackout"></div>
+      <div class="story" id="story">
+        <h2 class="sline" id="sline"></h2>
+        <div class="lbar" id="lbar"><div class="q"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg><span class="txt" id="qtxt"></span><span class="caret"></span><span class="kcap">⌃ ⌥ Space</span></div><div id="qres" aria-live="polite"></div></div>
+        <a class="link skipi" href="#" id="skipi">Skip intro</a>
+      </div>
+      <button class="snd" id="snd" aria-pressed="true" aria-label="Sound"><span class="on"><i data-i="on"></i></span><span class="off"><i data-i="off"></i></span>Sound</button>
+
+      <div class="stage" id="stage">
+        <svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg>
+        <div class="steps">
+          <section class="step" data-s="2" aria-label="Your work">
+            <h1>What do you work with most?</h1>
+            <p class="sub">We’ll put those tools first. You can change this any time.</p>
+            <div class="picks" id="picks">
+              <button class="pick" aria-pressed="false" data-g="pdf"><i data-i="pdf"></i>PDFs<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="img"><i data-i="img"></i>Photos and images<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="voice"><i data-i="mic"></i>Recordings and meetings<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="files"><i data-i="folder"></i>Files and folders<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="privacy"><i data-i="lock"></i>Private information<span class="ck"><i data-i="check"></i></span></button>
+              <button class="pick" aria-pressed="false" data-g="num"><i data-i="num"></i>Numbers and money<span class="ck"><i data-i="check"></i></span></button>
+            </div>
+          </section>
+          <section class="step" data-s="3" aria-label="Unlock">
+            <div class="keyart" id="keyart" aria-hidden="true">
+              <svg viewBox="0 0 640 220">
+                <circle id="kglow" cx="320" cy="110" r="150" fill="url(#kglowg)" opacity="0" style="transform-box:view-box;transform-origin:320px 110px"/>
+                <g id="ktile" opacity="0"><rect x="225" y="15" width="190" height="190" rx="41.6" fill="url(#gBody)"/><rect x="225" y="15" width="190" height="190" rx="41.6" fill="url(#gSheen)"/></g>
+                <g id="kturn"><g id="kwrap">
+                  <g id="kblade"><path id="kpath" fill="url(#kmetal)"/><path d="M204 104H560" stroke="#a7a9c6" stroke-width="3" stroke-linecap="round" opacity=".6"/></g>
+                  <g id="kk" opacity="0" fill="none" stroke="#fff" stroke-width="24.6" stroke-linecap="round"><path class="kk" d="M192 31.4V188.6"/><path class="kk" d="M194.6 109.4L276.8 29"/><path class="kk" d="M194.6 109.4L276.8 191"/></g>
+                  <rect id="kcur" x="230" y="209" width="51.6" height="9.6" rx="4.8" fill="#f59e0b" opacity="0"/>
+                  <path fill="url(#kmetal)" fill-rule="evenodd" d="M106.4 22.4H113.6A52.8 52.8 0 0 1 166.4 75.2V144.8A52.8 52.8 0 0 1 113.6 197.6H106.4A52.8 52.8 0 0 1 53.6 144.8V75.2A52.8 52.8 0 0 1 106.4 22.4ZM106.4 54.2H113.6A21 21 0 0 1 134.6 75.2V144.8A21 21 0 0 1 113.6 165.8H106.4A21 21 0 0 1 85.4 144.8V75.2A21 21 0 0 1 106.4 54.2Z"/>
+                </g></g>
+                <g id="ksparks"></g>
+              </svg>
+            </div>
+            <h1>Unlock OfficeKit</h1>
+            <p class="sub">Enter the email you bought with and the license key we sent you. Neither is saved.</p>
+            <form class="act" id="act" novalidate>
+              <label class="fld"><span>Purchase email</span><input id="em" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" spellcheck="false"></label>
+              <label class="fld"><span>License key</span><input id="lk" type="password" autocomplete="off" maxlength="512" placeholder="OK1…" spellcheck="false"></label>
+            </form>
+            <p class="amsg" id="amsg" role="status" aria-live="polite"></p>
+            <p class="alt" id="alt">No key yet? <a class="link" href="#" onclick="return false">Buy OfficeKit ↗</a></p>
+          </section>
+          <section class="step" data-s="4" aria-label="Shortcut">
+            <h1>One shortcut opens everything</h1>
+            <p class="sub">Press Control, Option and Space in any app to find a tool by what you want to do. You can change it in Settings.</p>
+            <div class="bigkeys" id="bigkeys"><span class="kc">⌃</span><span class="kc">⌥</span><span class="kc wide">Space</span></div>
+            <p class="keyline" id="keyline">Press them on your keyboard</p>
+          </section>
+        </div>
+        <div class="foot">
+          <div class="prog" aria-hidden="true"><i></i><i></i><i></i></div>
+          <span class="sp"></span>
+          <a class="link" href="#" id="skip">Skip</a>
+          <button class="btn primary" id="next"><span class="lbl" id="nextlbl"></span></button>
+        </div>
+      </div>
+
+      <div class="appwin" id="appwin" aria-label="OfficeKit window">
+        <aside>
+          <div class="lights"><i></i><i></i><i></i></div>
+          <div class="brand"><svg viewBox="0 0 24 24"><use href="#mark"/></svg>OfficeKit</div>
+          <div class="ni cur"><i data-i="home"></i>Start</div>
+          <div class="grp">Tools</div>
+          <div id="appnav"></div>
+        </aside>
+        <main>
+          <div class="tb">Start</div>
+          <div class="mh"><b>This Mac</b><span>Live, read on this Mac</span></div>
+          <div class="dash">
+            <div class="t"><h2>CPU<span>12 cores</span></h2><div class="big"><span id="xcpu">16</span><small>%</small></div><div class="s">Load 2.10 · 2.40 · 2.60</div><svg class="sp" viewBox="0 0 200 36" preserveAspectRatio="none"><path id="xcpug"/></svg></div>
+            <div class="t"><h2>Memory</h2><div class="big">10.9<small>of 18 GB</small></div><div class="s">Pressure normal · swap 0.4 GB</div><div class="bar"><i style="width:38%;background:#8b86ff"></i><i style="width:15%;background:#3fc8c0"></i><i style="width:10%;background:#f0a12a"></i></div></div>
+            <div class="t"><h2>Storage</h2><div class="big">152.4<small>GB free</small></div><div class="bar"><i style="width:8%;background:#7d7f8c"></i><i style="width:14%;background:#8b86ff"></i><i style="width:21%;background:#3fc8c0"></i></div><div class="s"><b>20.0 GB</b> can be freed now</div></div>
+            <div class="t"><h2>Battery</h2><div class="big">75<small>%</small></div><div class="s">On battery · 4 h 51 min left</div></div>
+          </div>
+          <div class="free">These readings are free. Freeing up space and the file tools come with the full version. <a class="link" href="#" onclick="return false">Activate</a></div>
+          <div class="tasks" id="apptasks"></div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap"><b>Logo</b><span>Today’s OK icon, kept as it is: white OK on OfficeKit blue with the amber underline</span><span class="count">Buttons: 0/3</span></div>
+    <div class="sheet">
+      <div class="hero">
+        <svg viewBox="0 0 1024 1024" aria-label="OfficeKit app icon"><use href="#icon"/></svg>
+        <div class="sizes">
+          <svg width="128" height="128" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>
+          <svg width="64" height="64" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>
+          <svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg>
+        </div>
+      </div>
+      <div class="side">
+        <div><h3>Wordmark</h3><div class="lock-up"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mark"/></svg>OfficeKit</div></div>
+        <div><h3>Menu bar</h3><div class="mb"><span>Fri 18 Dec</span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg><span>10:40</span></div>
+          <div class="mb dk" style="margin-top:8px"><span>Fri 18 Dec</span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg><span>10:40</span></div></div>
+        <div><h3>When you unlock</h3><p>The key’s bow is the O. As the key turns, the K draws in and the key becomes the icon.</p></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,3 @@
+/* Parity fill: overlays and the menu bar */
+#menubar > b.pf-appmenu{cursor:default;padding:0 6px;margin:0 -6px;border-radius:5px}
+#menubar > b.pf-appmenu:hover{background:var(--hover)}
