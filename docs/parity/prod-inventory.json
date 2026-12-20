@@ -255,7 +255,7 @@
    "new_home": "tool:data_converter",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "tool.voice_transcription",
@@ -560,8 +560,8 @@
    "category": "Developer & network",
    "new_home": "tool:devtools_format",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -574,8 +574,8 @@
    "category": "Developer & network",
    "new_home": "tool:url_codec",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -588,8 +588,8 @@
    "category": "Developer & network",
    "new_home": "tool:jwt_inspector",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -601,9 +601,9 @@
    "registry": "officekit/engines/engine_comms.py:138",
    "category": "Privacy & Security",
    "new_home": "tool:crypto_hashes",
-   "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "phase": "D2",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -652,8 +652,8 @@
    "category": "Developer & network",
    "new_home": "tool:network_dns",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "network_diagnostics"
   },
@@ -666,8 +666,8 @@
    "category": "Developer & network",
    "new_home": "tool:network_ping",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "network_diagnostics"
   },
@@ -680,8 +680,8 @@
    "category": "Developer & network",
    "new_home": "tool:network_interfaces",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "network_diagnostics"
   },
@@ -743,7 +743,7 @@
    "new_home": "tool:clipboard_manager",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "tool.global_launcher",
@@ -987,8 +987,8 @@
    "category": "Developer & network",
    "new_home": "tool:developer_utilities",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result."
   },
   {
    "id": "tool.network_diagnostics",
@@ -999,8 +999,8 @@
    "category": "Developer & network",
    "new_home": "tool:network_diagnostics",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result."
   },
   {
    "id": "tool.json_compare",
@@ -1011,8 +1011,8 @@
    "category": "Developer & network",
    "new_home": "tool:json_compare",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "folder_compare"
   },
@@ -1025,8 +1025,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_diff",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "folder_compare"
   },
@@ -1039,8 +1039,8 @@
    "category": "Developer & network",
    "new_home": "tool:timestamp_converter",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -1053,8 +1053,8 @@
    "category": "Developer & network",
    "new_home": "tool:uuid_generator",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -1079,8 +1079,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_metrics",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -1093,8 +1093,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_case",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true,
    "merged_into": "developer_utilities"
   },
@@ -1108,7 +1108,7 @@
    "new_home": "tool:data_clean_explore",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1121,7 +1121,7 @@
    "new_home": "tool:data_profile",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1134,7 +1134,7 @@
    "new_home": "tool:data_duplicates",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1147,7 +1147,7 @@
    "new_home": "tool:data_validate",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1160,7 +1160,7 @@
    "new_home": "tool:data_chart",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1172,8 +1172,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result."
   },
   {
    "id": "tool.text_dedupe_lines",
@@ -1184,8 +1184,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_dedupe_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1197,8 +1197,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_sort_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1210,8 +1210,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_reverse_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1223,8 +1223,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_shuffle_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1236,8 +1236,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_trim_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1249,8 +1249,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_remove_empty_lines",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1262,8 +1262,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_find",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result."
   },
   {
    "id": "tool.text_find_replace",
@@ -1274,8 +1274,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_find_replace",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1287,8 +1287,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_extract_emails",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1300,8 +1300,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_extract_links",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1313,8 +1313,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_extract_phones",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1326,8 +1326,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_slug",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1339,8 +1339,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_strip_html",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1352,8 +1352,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_smart_quotes",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1365,8 +1365,8 @@
    "category": "Developer & network",
    "new_home": "tool:text_placeholder",
    "phase": "D2",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result.",
    "search_only": true
   },
   {
@@ -1379,7 +1379,7 @@
    "new_home": "tool:markdown_editor",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "tool.markdown_to_html",
@@ -1391,7 +1391,7 @@
    "new_home": "tool:markdown_to_html",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1404,7 +1404,7 @@
    "new_home": "tool:html_to_markdown",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -1417,7 +1417,7 @@
    "new_home": "tool:markdown_toc",
    "phase": "D2",
    "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec.",
    "search_only": true
   },
   {
@@ -3523,7 +3523,8 @@
    "prod_source": "legacy/index.html:1899",
    "new_home": "tool:clipboard_manager",
    "phase": "D2",
-   "status": "sample"
+   "status": "sample",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "screen.snippet-form",
@@ -3532,7 +3533,8 @@
    "prod_source": "legacy/index.html:18012",
    "new_home": "ui/proto/parity-pages.js:612",
    "phase": "D2",
-   "status": "sample"
+   "status": "sample",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "screen.snippet-templates",
@@ -3541,7 +3543,8 @@
    "prod_source": "legacy/index.html:18055",
    "new_home": "ui/proto/parity-pages.js:272",
    "phase": "D2",
-   "status": "sample"
+   "status": "sample",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "screen.quick-paste",
@@ -3550,7 +3553,8 @@
    "prod_source": "legacy/index.html:17988",
    "new_home": "ui/proto/parity-pages.js:598",
    "phase": "D2",
-   "status": "sample"
+   "status": "sample",
+   "note": "Deferred from Phase D2 to a D2b pass (a stateful editor of its own; see phase-d2-ledger.md); the page still runs the prototype spec."
   },
   {
    "id": "window.quick-controls",
@@ -4831,9 +4835,10 @@
    "kind": "shortcut",
    "name": "Developer workbench ⌘↩ copy, ⌘O open, ⌘L",
    "prod_source": "assets/officekit-slice-developer.js:2262",
-   "new_home": "tool:developer_utilities",
+   "new_home": "ui/wire/developer.js:1",
    "phase": "D2",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase D2: runs on the 1.0.190 developer code (assets/officekit-slice-developer.js, officekit-dev-views.js, bundled) and the local API through ui/wire/developer.js and ui/data/developer.js; Copy and Download hold the real result."
   },
   {
    "id": "shortcut.drawer.keys",

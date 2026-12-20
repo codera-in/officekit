@@ -1,0 +1,226 @@
+import { expect, test } from '@playwright/test';
+import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+import { stubNativeLicense } from './license-state.mjs';
+
+// Developer & network on a stubbed API (plan 2026-12-20-redesign-phase-d2-developer): each view posts the 1.0.190 body,
+// shows the answer or the 1.0.190 message, the latest answer wins, and Copy and Download hold the real result.
+const TOOLS = [rec('developer_utilities', 'Developer utilities', 'Developer & network'), rec('text_lines', 'Sort & clean lines', 'Developer & network'),
+  rec('text_find', 'Find, replace & extract', 'Developer & network'), rec('text_metrics', 'Text Metrics', 'Developer & network'),
+  rec('uuid_generator', 'UUID Generator', 'Developer & network'), rec('timestamp_converter', 'Timestamp Converter', 'Developer & network'),
+  rec('jwt_inspector', 'Offline JWT Inspector', 'Developer & network'), rec('json_compare', 'JSON Compare', 'Developer & network'),
+  rec('network_diagnostics', 'Network diagnostics', 'Developer & network')];
+
+async function start(page, { lic = 'active', routes = {}, tool } = {}) {
+  await stubNativeLicense(page, lic);
+  await page.addInitScript(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__calls = [];
+    window.__TAURI__.core.invoke = (command, args) => {
+      if (command === 'officekit_api_token') return Promise.resolve('0123456789abcdef0123456789abcdef');
+      if (command === 'officekit_api_origin') return Promise.resolve('http://127.0.0.1:8000');
+      if (command === 'result_copy_text' || command === 'result_save') {
+        window.__calls.push({ command, args });
+        return Promise.resolve(command === 'result_save' ? { state: 'saved', name: args.suggestedName } : null);
+      }
+      return invoke(command, args);
+    };
+  });
+  await serveCatalogue(page, { tools: TOOLS.filter(t => t.id === tool) });
+  const posts = [];
+  for (const [path, answer] of Object.entries(routes)) {
+    await page.route(`**${path}`, async route => {
+      const body = route.request().postDataJSON();
+      posts.push({ path, body });
+      const a = typeof answer === 'function' ? await answer(body, posts.filter(p => p.path === path).length) : answer;
+      if (a === 'down') return route.abort();
+      return route.fulfill(a && typeof a.status === 'number' ? a : { json: a });
+    });
+  }
+  const problems = await openApp(page);
+  return { posts, problems };
+}
+const open = async (page, id) => {
+  await page.locator('.ni[data-nav="tools"]').click();
+  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().click();
+  await expect(page.locator('#v-tool')).toBeVisible();
+};
+const calls = page => page.evaluate(() => window.__calls);
+const copied = async page => (await calls(page)).filter(c => c.command === 'result_copy_text').map(c => c.args.text);
+const HASHES = { md5: '5d41402abc4b2a76b9719d911017c592', sha1: 'aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d', sha256: 'c'.repeat(64), sha512: 'd'.repeat(128), crc32: '3610a686' };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+test('Hash posts the 1.0.190 body; Copy and Download hold the digests; the HMAC key is never stored', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'developer_utilities', routes: { '/api/crypto/hashes': b => (b.secret ? { ...HASHES, hmac_sha256: 'e'.repeat(64) } : HASHES) } });
+  await open(page, 'developer_utilities');
+  await page.locator('[role=tab][data-dvtab="Hash"]').click();
+  await page.locator('#dvb-in').fill('hello');
+  await page.locator('#dvb-key').fill('s3cret-key');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#dvb-out')).toHaveValue(/hmac_sha256/);
+  expect(posts[0].body).toEqual({ text: 'hello', secret: 's3cret-key' });
+  await page.locator('#b-copy').click();
+  await expect.poll(() => copied(page)).toEqual([JSON.stringify({ ...HASHES, hmac_sha256: 'e'.repeat(64) }, null, 2)]);
+  await page.locator('#b-dl').click();
+  await expect.poll(async () => (await calls(page)).filter(c => c.command === 'result_save').map(c => c.args.suggestedName)).toEqual(['officekit-result.txt']);
+  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(stored).not.toContain('s3cret-key');
+  await expect(page.locator('#dvb-key')).toHaveAttribute('maxlength', '4096');
+  expect(posts).toHaveLength(1);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Base64: the API down shows the 1.0.190 message and keeps the input', async ({ page }) => {
+  await start(page, { tool: 'developer_utilities', routes: { '/api/devtools/process': { status: 500, json: {} } } });
+  await open(page, 'developer_utilities');
+  await page.locator('[role=tab][data-dvtab="Base64"]').click();
+  await page.locator('#dvb-in').fill('hello');
+  await page.locator('#b-act').click();
+  await expect(page.locator('#v-tool .errline')).toContainText('Input could not be processed locally. Check the selected operation and input.');
+  await expect(page.locator('#dvb-in')).toHaveValue('hello');
+});
+
+test('Text asks for counts, nine cases and five transformations, and copies the 1.0.190 counts', async ({ page }) => {
+  const counts = { graphemes: 11, code_points: 11, utf8_bytes: 11, utf16_units: 11, words: 2, lines: 1, blank_lines: 0, whitespace: 1, longest_line_graphemes: 11 };
+  const { posts } = await start(page, { tool: 'text_metrics', routes: {
+    '/api/developer/text-analyses': counts,
+    '/api/developer/text-case-conversions': b => ({ result: `${b.style}:${b.text}` }),
+    '/api/developer/text-transformations': b => ({ result: `${b.transform}:${b.text}` }),
+  } });
+  await open(page, 'text_metrics');
+  await page.locator('#dvx-in').fill('Hello World');
+  await expect(page.locator('#dvx-out')).toContainText('snake:Hello World');
+  await expect(page.locator('#dvx-out')).toContainText('smart_quotes:Hello World');
+  expect(posts.filter(p => p.path.endsWith('case-conversions')).map(p => p.body.style).sort()).toEqual(['camel', 'constant', 'kebab', 'lower', 'pascal', 'sentence', 'snake', 'title', 'upper']);
+  expect(posts.find(p => p.path.endsWith('case-conversions')).body).toEqual({ text: 'Hello World', style: expect.any(String), locale: 'root' });
+  await page.locator('#b-act').click();
+  await expect.poll(() => copied(page)).toEqual([expect.stringContaining('Graphemes: 11\nCode points: 11')]);
+  await page.locator('[data-dvx-copy="kebab-case"]').click();
+  await expect.poll(async () => (await copied(page)).at(-1)).toBe('kebab:Hello World');
+});
+
+test('Lines: the 1.0.190 body, the answer\'s counts, and the latest edit wins over a slow answer', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'text_lines', routes: { '/api/developer/line-operations': async (b, n) => {
+    if (n === 1) await sleep(800);
+    return { result: b.text.toUpperCase(), lines_in: 3, lines_out: 2, removed_empty: 1, removed_duplicates: 0 };
+  } } });
+  await open(page, 'text_lines');
+  await page.locator('#dvl-in').fill('first');
+  await page.waitForTimeout(250);
+  await page.locator('#dvl-in').fill('second');
+  await expect(page.locator('#dvl-out')).toHaveValue('SECOND');
+  await page.waitForTimeout(900);
+  await expect(page.locator('#dvl-out')).toHaveValue('SECOND');
+  expect(posts.at(-1).body).toEqual({ text: 'second', trim: false, remove_empty: false, dedupe: false, ignore_case: false, sort: 'none', then: 'keep' });
+  await expect(page.locator('#status')).toContainText('3 lines in, 2 out · removed 1 empty');
+  await page.locator('#b-dl').click();
+  await expect.poll(async () => (await calls(page)).filter(c => c.command === 'result_save').length).toBe(1);
+});
+
+test('Find: a bad pattern reads as 1.0.190 wrote it; extraction lists the answer', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'text_find', routes: {
+    '/api/developer/text-replacements': { status: 422, json: { detail: { code: 'pattern_invalid', position: 3 }, code: 'pattern_invalid', position: 3 } },
+    '/api/developer/text-extractions': { items: ['a@x.com', 'b@y.org'], total: 3, unique_count: 2, spans: [], spans_truncated: false },
+  } });
+  await open(page, 'text_find');
+  await page.locator('#dvf-in').fill('mail a@x.com b@y.org a@x.com');
+  await page.locator('#dvf-find').fill('(ab');
+  await expect(page.locator('#dvf-msg')).toContainText('The pattern is not valid near character 4.');
+  await page.locator('[data-dvf-mode="Extract"]').click();
+  await expect(page.locator('#dvf-out')).toHaveValue('a@x.com\nb@y.org');
+  expect(posts.at(-1).body).toEqual({ text: 'mail a@x.com b@y.org a@x.com', kind: 'emails', unique: true, sort: false });
+  await expect(page.locator('#status')).toContainText('3 found, 2 unique');
+});
+
+test('UUID: new ones on open from the API; Copy holds them', async ({ page }) => {
+  const ids = Array.from({ length: 5 }, (_, i) => `0000000${i}-0000-4000-8000-000000000000`);
+  const { posts } = await start(page, { tool: 'uuid_generator', routes: { '/api/developer/uuids': { uuids: ids, version: 4, count: 5 } } });
+  await open(page, 'uuid_generator');
+  await expect(page.locator('#dvq-out')).toHaveText(ids.join('\n'));
+  expect(posts[0].body).toEqual({ version: 4, count: 5, case: 'lower', style: 'canonical' });
+  await page.locator('#b-act').click();
+  await expect.poll(() => copied(page)).toEqual([`${ids.join('\n')}\n`]);
+});
+
+test('JWT decodes on this Mac and copies the payload; nothing is sent', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'jwt_inspector', routes: { '/api/devtools/process': { result: '' } } });
+  await open(page, 'jwt_inspector');
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  await page.locator('#dvw-in').fill(`${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'user-1' })}.c2ln`);
+  await expect(page.locator('#dvw-out')).toContainText('No expiry date');
+  await page.locator('#b-act').click();
+  await expect.poll(() => copied(page)).toEqual(['{\n  "sub": "user-1"\n}']);
+  await page.locator('#dvw-in').fill('a.b');
+  await expect(page.locator('#dvw-out')).toContainText('A JWT has three parts separated by dots (header.payload.signature); this has 2.');
+  expect(posts).toEqual([]);
+});
+
+test('JSON Compare lists the API\'s changes by path and copies them as a patch', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'json_compare', routes: {
+    '/api/developer/json-diffs': { equal: false, changes: [{ path: '$.a', kind: 'changed', before: 1, after: 2 }], truncated: false, counts: { changed: 1 } },
+    '/api/developer/text-diffs': { equal: false, rows: [], patch: '--- a\n+++ b\n', stats: { deleted: 0, changed: 1, inserted: 0 } },
+  } });
+  await open(page, 'json_compare');
+  await page.locator('#ct-a').fill('{"a":1}');
+  await page.locator('#ct-b').fill('{"a":2}');
+  await expect(page.locator('#ct-out')).toContainText('1 → 2');
+  expect(posts.find(p => p.path.endsWith('json-diffs')).body).toEqual({ original: '{"a":1}', changed: '{"a":2}', array_order: 'ordered', numeric: 'value' });
+  await page.locator('#b-act').click();
+  await expect.poll(() => copied(page)).toEqual(['$.a: 1 → 2\n']);
+});
+
+const DNS = t => ({ hostname: 'example.com', record_type: t.record_type, status: t.record_type === 'A' ? 'success' : 'no_records', records: t.record_type === 'A' ? ['93.184.215.14'] : [], truncated: false, nameserver: null, duration_ms: 12 });
+const PING = { target: 'example.com', status: 'reachable', packets_sent: 4, packets_received: 4, packet_loss_percent: 0, latency_ms: { min: 10, avg: 12, max: 15, stddev: 1.5 } };
+
+test('Network: DNS and a ping, one bar button after both, and Copy report is the 1.0.190 report', async ({ page }) => {
+  const { posts, problems } = await start(page, { tool: 'network_diagnostics', routes: { '/api/network/dns': DNS, '/api/network/ping': PING, '/api/network/interfaces': { include_addresses: true, privacy_notice: 'x', interfaces: [], truncated: false } } });
+  await open(page, 'network_diagnostics');
+  await page.locator('#nw-host').fill('https://Example.com/path');
+  await page.locator('#nw-host').press('Enter');
+  await expect(page.locator('#v-tool')).toContainText('Reachable');
+  await expect(page.locator('#v-tool')).toContainText('93.184.215.14');
+  expect(posts.filter(p => p.path.endsWith('/dns')).map(p => p.body.record_type)).toEqual(['A', 'AAAA', 'CNAME', 'NS', 'MX', 'TXT']);
+  expect(posts.find(p => p.path.endsWith('/ping')).body).toEqual({ target: 'example.com', count: 4, timeout_seconds: 7 });
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await expect(page.locator('#abar button:not([hidden])')).toHaveCount(1);
+  await page.locator('#b-act').click();
+  await expect.poll(async () => (await copied(page))[0] || '').toMatch(/^Network check · example\.com\nChecked \d\d:\d\d\n\nPing: Reachable · 4 of 4 replies · 0% loss\nMin 10\.0 ms · Average 12\.0 ms · Max 15\.0 ms · Jitter 1\.50 ms\n\nDNS · system resolver\nA: 93\.184\.215\.14/);
+  await page.locator('[data-nw-copy="A"]').click();
+  await expect.poll(async () => (await copied(page)).at(-1)).toBe('93.184.215.14');
+  expect(problems).toEqual([]);
+});
+
+test('Network: a host that does not exist skips the ping; an IP skips DNS; bad options stay on this Mac', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'network_diagnostics', routes: { '/api/network/dns': b => ({ ...DNS(b), status: 'nxdomain', records: [] }), '/api/network/ping': b => ({ ...PING, target: b.target }) } });
+  await open(page, 'network_diagnostics');
+  await page.locator('#nw-host').fill('typo.example');
+  await page.locator('#nw-host').press('Enter');
+  await expect(page.locator('#v-tool')).toContainText("typo.example doesn't exist. Check the spelling.");
+  expect(posts.some(p => p.path.endsWith('/ping'))).toBe(false);
+  await page.locator('#nw-host').fill('1.1.1.1');
+  await page.locator('#nw-host').press('Enter');
+  await expect(page.locator('#v-tool')).toContainText('an IP address needs no lookup');
+  expect(posts.filter(p => p.path.endsWith('/dns')).every(p => p.body.hostname === 'typo.example')).toBe(true);
+  await page.locator('[data-nw="opt"]').click();
+  await page.locator('#nw-cnt').fill('11');
+  await page.locator('#nw-host').press('Enter');
+  await expect(page.locator('#v-tool .errline')).toContainText('Ping count must be a whole number from 1 to 10.');
+});
+
+test('Network on a Mac that is not activated asks to activate before anything is sent', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'network_diagnostics', lic: 'locked', routes: { '/api/network/dns': DNS, '/api/network/ping': PING, '/api/network/interfaces': { status: 500, json: {} } } });
+  await open(page, 'network_diagnostics');
+  await page.locator('#nw-host').fill('example.com');
+  await page.locator('#nw-host').press('Enter');
+  await expect(page.locator('#v-activate, #sheet.on').first()).toBeVisible();
+  expect(posts.filter(p => p.path.endsWith('/dns') || p.path.endsWith('/ping'))).toEqual([]);
+});
+
+test('This Mac on a Mac that is not activated reads nothing', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'network_diagnostics', lic: 'locked', routes: { '/api/network/interfaces': { status: 500, json: {} } } });
+  await open(page, 'network_diagnostics');
+  await page.locator('[data-nw-tab="This Mac"]').click();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#v-tool')).not.toContainText('192.168.1.42');
+  expect(posts.filter(p => p.path.endsWith('/interfaces'))).toEqual([]);
+});
