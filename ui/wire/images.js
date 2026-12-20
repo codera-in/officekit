@@ -236,11 +236,14 @@ if(OfficeKitData.source==='real'){
   const URLS=new Map(); const urlOf=f=>{ if(!URLS.has(f)) URLS.set(f,URL.createObjectURL(f)); return URLS.get(f); };
   const forget=f=>{ const u=URLS.get(f); if(u){ URL.revokeObjectURL(u); URLS.delete(f); } };
   const thumb=(f,size)=>`<img src="${urlOf(f)}" alt="" style="width:${size}px;height:${size}px;border-radius:6px;object-fit:cover;flex:none">`;
+  // A paid Image tool reads nothing while locked: choosing, dropping or pasting an image asks to activate first (1.0.190
+  // never opened the tool while locked, so the image never reached its paid route).
+  const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
   // Every Image tools page reads drops on its own drop zone only, and only while it is the page on screen.
   const DROPS={};
   document.addEventListener('dragover',e=>{ const s=st.spec; if(st.view==='tool'&&s&&DROPS[s.custom]&&e.target.closest&&e.target.closest('#v-tool [data-drop],#v-tool .fi-clist')) e.preventDefault(); },true);
   document.addEventListener('drop',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&DROPS[s.custom]&&e.target.closest&&e.target.closest('#v-tool [data-drop]'))) return;
-    e.preventDefault(); e.stopImmediatePropagation(); const list=Array.from(e.dataTransfer&&e.dataTransfer.files||[]); if(list.length) DROPS[s.custom](s,list); },true);
+    e.preventDefault(); e.stopImmediatePropagation(); const list=Array.from(e.dataTransfer&&e.dataTransfer.files||[]); if(list.length&&askPaid(s)) DROPS[s.custom](s,list); },true);
   // A bar status with a Show in Finder link after a native save (the app's save panel; 1.0.190 offered it then).
   const savedLine=(r,lead)=>r.state==='saved'?`${ico('check')}${esc(lead||`Saved ${r.name}.`)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc('Download started.');
   const barLinks=extra=>{ FI.bar=k=>{ if(k==='reveal') reveal(); else if(extra) extra(k); }; };
@@ -290,7 +293,7 @@ if(OfficeKitData.source==='real'){
         if(key==='mode'){ S.mode=val; if(one()&&S.files.length>T.LIMITS.collageFiles) S.files=S.files.slice(0,T.LIMITS.collageFiles); preview(); return; }
         const [g,f]=key.split(':'); if(val==='!') val=!S[g][f]; S[g][f]=val; S.line=''; S.bad=false; preview(); },
       act:async(k,el)=>{ const i=+(el&&el.dataset.ix);
-        if(k==='add'){ const list=await pickFiles(EXT,true); if(list.length&&here(spec)) add(list); return; }
+        if(k==='add'){ if(!askPaid(spec)) return; const list=await pickFiles(EXT,true); if(list.length&&here(spec)) add(list); return; }
         if(k==='up'&&i>0) [S.files[i-1],S.files[i]]=[S.files[i],S.files[i-1]];
         if(k==='down'&&i<S.files.length-1) [S.files[i+1],S.files[i]]=[S.files[i],S.files[i+1]];
         if(k==='rm'){ forget(S.files[i]); S.files.splice(i,1); }
@@ -349,7 +352,7 @@ if(OfficeKitData.source==='real'){
         {l:'Copy URI',p:1,dis:!S.uri,fn:paidOr(t,t.n,()=>resultCopy(S.uri.data_uri).then(()=>{ S.saved=null; S.line='Data URI copied.'; S.bad=false; toast('Data URI copied.'); bar(); },e=>{ S.line=e.message; S.bad=true; draw(); }))}],S.line&&!S.bad?'ok':'');
       else ownBar(msg,[{l:'Save image',p:1,dis:!ok,fn:paidOr(t,t.n,decode)}],S.line&&!S.bad?'ok':''); };
     fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; },
-      act:async(k,el)=>{ if(k==='pick'){ const l=await pickFiles(EXT,false); if(here(spec)) take(l); return; }
+      act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT,false); if(here(spec)) take(l); return; }
         if(k==='input:uri'){ S.text=el.value; S.line=''; S.bad=false; S.saved=null; const c=T.validateDataUriText(S.text), h=$('.fi-chk',v); if(h){ h.dataset.tone=S.text?(c.ok?'ok':'bad'):''; h.textContent=c.ok?'Looks like an image data URI.':c.reason; } if(c.ok) el.removeAttribute('aria-invalid'); else el.setAttribute('aria-invalid','true'); bar(); } }});
     draw();
   };
@@ -386,7 +389,7 @@ if(OfficeKitData.source==='real'){
     fiWire(v,spec,{draw,
       set:(k,val)=>{ if(k==='mode'){ S.mode=val; return; } if(k==='op'){ S.op=+val; const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; return; }
         if(k==='th'){ S.th=+val; const out=$('output',v); if(out) out.textContent=val; clearTimeout(S.tt); S.tt=setTimeout(()=>{ S.saved=null; compare(); },250); } },
-      act:async(k,el)=>{ if(k==='pick'){ const l=await pickFiles(EXT,false); if(here(spec)) take(el.dataset.k,l); return; } if(k==='scale'){ S.align='scale-b-to-a'; S.mode='diff'; compare(); } }});
+      act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT,false); if(here(spec)) take(el.dataset.k,l); return; } if(k==='scale'){ S.align='scale-b-to-a'; S.mode='diff'; compare(); } }});
     draw(); if(S.a&&S.b&&!S.res&&!S.busy) compare();
   };
 
@@ -407,7 +410,7 @@ if(OfficeKitData.source==='real'){
     return new File([f],`pasted-image.${{'image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/tiff':'tiff','image/bmp':'bmp'}[f.type]||'png'}`,{type:f.type});
   }
   document.addEventListener('paste',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&s.custom==='img-text')) return; const a=document.activeElement;
-    if(a&&(a.isContentEditable||['INPUT','TEXTAREA'].includes(a.tagName))) return; const f=imageFrom(e.clipboardData); if(!f) return; e.preventDefault(); readText(s,f); });
+    if(a&&(a.isContentEditable||['INPUT','TEXTAREA'].includes(a.tagName))) return; const f=imageFrom(e.clipboardData); if(!f) return; e.preventDefault(); if(askPaid(s)) readText(s,f); });
   BESPOKE['img-text']=(spec,v,t)=>{
     DROPS['img-text']=(s,list)=>{ if(s!==spec) return; const f=imageFrom({files:list}); if(f) readText(s,f); else { RT.err='Choose a supported image file.'; if(RT.draw) RT.draw(); } };
     const draw=()=>{ if(!here(spec)) return; const f=RT.file, r=RT.res;
@@ -420,7 +423,7 @@ if(OfficeKitData.source==='real'){
       ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.line=e.message; } bar(); })},
         {l:'Copy text',p:1,dis:!ok,fn:paidOr(t,t.n,()=>resultCopy(RT.text).then(()=>{ RT.saved=null; RT.line='Text copied.'; toast('Text copied.'); bar(); },e=>{ RT.line=e.message; bar(); }))}],ok||RT.saved?'ok':RT.err&&RT.file?'bad':''); };
     RT.draw=draw;
-    fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; } }});
+    fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ if(!askPaid(spec)) return; const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; } }});
     draw();
   };
 

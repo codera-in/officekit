@@ -177,6 +177,26 @@ test('a locked Mac asks to activate before choosing photos', async ({ page }) =>
   expect(await calls(page, 'file_selection_open')).toEqual([]);
 });
 
+test('a locked Mac asks to activate before an Image tool reads a chosen, dropped or pasted image (1.0.190 never sent it)', async ({ page }) => {
+  const { posts } = await start(page, { tools: ['image_text', 'image_compare', 'image_data_uri', 'image_collage_sheet'], lic: 'locked', routes: {
+    '/api/image-texts': { json: {} }, '/api/image-comparisons': { json: {} }, '/api/data-uris': { json: {} }, '/api/image-collages': { json: {} }, '/api/contact-sheets': { json: {} } } });
+  for (const [id, sel] of [['image_text', '[data-fi="pick"]'], ['image_compare', '[data-fi="pick"]'], ['image_data_uri', '[data-fi="pick"]'], ['image_collage_sheet', '[data-fi="add"]']]) {
+    await open(page, id);
+    await page.locator(`#v-tool ${sel}`).first().click();
+    await expect(page.locator('#v-activate')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('.ni[data-nav="tools"]').click();
+  }
+  await open(page, 'image_text');
+  await page.evaluate(b64 => {
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), dt = new DataTransfer(); dt.items.add(new File([bytes], 'scan.png', { type: 'image/png' }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+    const zone = document.querySelector('#v-tool [data-drop]'); zone.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, PNG1);
+  await expect(page.locator('#v-activate')).toBeVisible();
+  expect(posts).toEqual([]);
+});
+
 test('Image to text reads the image through /api/image-texts, Copy text copies it, and 503 says reading is unavailable', async ({ page }) => {
   let unavailable = false;
   const { posts, problems } = await start(page, { tools: ['image_text'], routes: { '/api/image-texts': () => unavailable ? { status: 503, json: { detail: 'off' } }
