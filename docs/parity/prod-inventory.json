@@ -694,8 +694,8 @@
    "category": "System",
    "new_home": "tool:system_info",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: System overview on 1.0.190 officekit-system-overview.js (its model, run unchanged): /api/system/metrics, /info, /processes (CPU, Memory, Energy; 8 rows), the CPU sensor, /resources when unlocked; every 2 s while the page is on screen in a focused window, nothing once it leaves. Tiles, battery hidden without one, suggestions, This Mac, Quit with a confirmation (POST /api/system/processes/terminate), Copy summary (no app names). No sample data."
   },
   {
    "id": "tool.system_resources",
@@ -706,8 +706,8 @@
    "category": "System",
    "new_home": "tool:system_resources",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: System overview on 1.0.190 officekit-system-overview.js (its model, run unchanged): /api/system/metrics, /info, /processes (CPU, Memory, Energy; 8 rows), the CPU sensor, /resources when unlocked; every 2 s while the page is on screen in a focused window, nothing once it leaves. Tiles, battery hidden without one, suggestions, This Mac, Quit with a confirmation (POST /api/system/processes/terminate), Copy summary (no app names). No sample data."
   },
   {
    "id": "tool.startup_items",
@@ -718,8 +718,8 @@
    "category": "System",
    "new_home": "tool:startup_items",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: 1.0.190 officekit-startup.js (run unchanged) on GET /api/startup-items when the page opens and the startup_item_set command: Your login / All users sections, broken and locked rows, the switch moves at once and goes back if macOS refuses, Open Login Items (security_settings_open). Nothing is deleted. Paid: a locked Mac reads nothing."
   },
   {
    "id": "tool.security_check",
@@ -730,8 +730,8 @@
    "category": "System",
    "new_home": "tool:security_check",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: 1.0.190 officekit-security.js (run unchanged) on GET /api/security-status when the page opens and Check again: the six protections, \"N of 6\" with attention and unreadable counts, Open Settings for the panes 1.0.190 allowed (security_settings_open), the macOS Recovery note for SIP. Changes nothing. Paid: a locked Mac reads nothing."
   },
   {
    "id": "tool.clipboard_manager",

@@ -10710,6 +10710,976 @@ const operationById=id=>capabilities?capabilities.media.flatMap(m=>m.operations)
 
 return Object.freeze({setCapabilities:c=>{capabilities=c;},kinds,mediaTypeForName,mediaTypeMatchesKind,defaults,settingLabels,choicesFor,boundsFor,taskTiles,variantLabels,tileForOperation,nounFor,formatLabel,RESULT_VERBS,FAILURE_REASONS,validLocalDefault});
 })();
+// The 1.0.190 Privacy code (Phase D5), unchanged in a private scope: the password client reads through the window's
+// (authenticated) fetch; the PII report check and output name are pure.
+// The 1.0.190 System pages (Phase D5), unchanged in a private scope: Startup items' and Security check's validation and
+// summaries, their request helpers (the window's authenticated fetch, the shell's invoke) and the System overview model.
+const OfficeKitSysCode=(()=>{
+const tauriInvoke=()=>window.__TAURI__.core.invoke;
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+/* Shared shell for three direct pages in the Files workspace: Applications, Startup items and Security check
+   (approved mock storage-cleanup, frames 5–7; decisions in DESIGN_SYSTEM.md). Each page is a meta line, a body of rows and
+   one bottom bar. Nodes are built with textContent only, never from markup strings. Responses are validated
+   against their exact keys before anything is drawn (the storage module's rule). */
+function officekitSysNode(tag, text='', className='') {
+  const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node;
+}
+// An in-text link (not counted toward the three-button limit, never docked).
+function officekitSysLink(text, action, id='') {
+  const link=officekitSysNode('button',text,'ok-text-link ok-systool-link');link.type='button';link.onclick=action;if(id)link.id=id;return link;
+}
+// A list-row action (AGENTS.md Button Limit): link-styled and never counted or docked.
+function officekitSysRowAction(text, action, id='') {
+  const button=officekitSysNode('button',text,'link row-act ok-storage-row-act ok-row-action');button.type='button';button.dataset.inlineAction='true';button.onclick=action;if(id)button.id=id;return button;
+}
+function officekitSysRowText(title, sub) {
+  const wrap=officekitSysNode('div','','ok-storage-row-text');wrap.append(officekitSysNode('b',title));
+  if(sub){const small=officekitSysNode('small');small.append(...(Array.isArray(sub)?sub:[sub]));wrap.append(small);}
+  return wrap;
+}
+function officekitSysBytes(value) {
+  if(!Number.isSafeInteger(value)||value<0)return 'Unavailable';
+  const units=['B','KB','MB','GB','TB'];let amount=value,index=0;
+  while(amount>=1000&&index<units.length-1){amount/=1000;index++;}
+  return `${new Intl.NumberFormat(undefined,{maximumFractionDigits:index?1:0}).format(amount)} ${units[index]}`;
+}
+function officekitSysCount(count, noun, plural=`${noun}s`) { return `${count.toLocaleString()} ${count===1?noun:plural}`; }
+function officekitSysAgo(seconds) {
+  if(!Number.isFinite(seconds)||seconds<60)return 'just now';
+  if(seconds<3600)return `${Math.floor(seconds/60)} min ago`;
+  if(seconds<86400)return `${Math.floor(seconds/3600)} h ago`;
+  const days=Math.floor(seconds/86400);
+  if(days<31)return `${days} day${days===1?'':'s'} ago`;
+  const months=Math.floor(days/30.4);if(months<12)return `${months} month${months===1?'':'s'} ago`;
+  const years=Math.floor(days/365);return `${years} year${years===1?'':'s'} ago`;
+}
+
+// A steady icon colour for a name (the same name always gets the same hue).
+function officekitSysHue(text) { let hash=0;for(const char of text)hash=(hash*31+char.codePointAt(0))%360;return hash; }
+
+/* ---- Validation: exact keys, bounded values ---- */
+function officekitSysExact(value, keys) { return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key)); }
+function officekitSysText(value, max=4096, min=0) { return typeof value==='string'&&value.length>=min&&value.length<=max; }
+function officekitSysNumber(value) { return Number.isSafeInteger(value)&&value>=0; }
+function officekitSysTime(value) { return typeof value==='number'&&Number.isFinite(value); }
+function officekitSysInvalid() { throw Error('OfficeKit returned an unexpected answer. Try again.'); }
+
+/* ---- Local API and native commands ---- */
+function officekitSysHasNative() { return typeof window.__TAURI__?.core?.invoke==='function'; }
+function officekitSysNative(command, args) {
+  if(!officekitSysHasNative())return Promise.reject(Error('This needs the OfficeKit desktop app.'));
+  return tauriInvoke()(command,args);
+}
+async function officekitSysRequest(path, options) {
+  const response=await fetch(officekitApiUrl(path),options);
+  if(!response.ok){let detail;try{detail=(await response.json()).detail;}catch{}
+    // The routes answer with fixed messages (API-CONTRACT.md); a missing one falls back to fixed copy here.
+    const messages={401:'The app connection expired. Reopen OfficeKit.',403:'This needs the OfficeKit desktop app.',404:'This check is no longer available. Check again.',409:'Something changed. Try again.',422:'This item cannot be changed here. Check again.'};
+    const error=Error(typeof detail==='string'&&detail.length<=300?detail:messages[response.status]||'The request failed. Try again.');error.status=response.status;throw error;}
+  return response.json();
+}
+// The text shown for a failed call: the API's fixed message, a native error string, or the page's fallback.
+function officekitSysMessage(error, fallback) {
+  if(typeof error==='string'&&error&&error.length<=300)return error;
+  if(typeof error?.message==='string'&&error.message&&error.message.length<=300)return error.message;
+  return fallback;
+}
+
+/* ---- Page shell: meta line, body and bottom bar ---- */
+function officekitSysPage(id) {
+  const existing=document.getElementById(id);if(existing)return officekitSysParts(existing);
+  const root=officekitSysNode('section','','ok-storage ok-systool');root.id=id;root.hidden=true;
+  const meta=officekitSysNode('div','','ok-systool-meta');meta.id=`${id}-meta`;
+  const body=officekitSysNode('div','','ok-systool-body');body.id=`${id}-body`;
+  const dock=officekitSysNode('div','','ok-action-dock ok-systool-dock');dock.id=`${id}-dock`;
+  const status=officekitSysNode('p','','ok-action-dock__status');status.id=`${id}-status`;status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  dock.append(status);root.append(meta,body,dock);
+  document.getElementById('tab-workspace').append(root);
+  return officekitSysParts(root);
+}
+function officekitSysParts(root) {
+  const id=root.id;
+  return {root,meta:document.getElementById(`${id}-meta`),body:document.getElementById(`${id}-body`),dock:document.getElementById(`${id}-dock`),status:document.getElementById(`${id}-status`)};
+}
+function officekitSysShow(id, on, title, description) {
+  const root=document.getElementById(id);if(!root)return;
+  root.hidden=!on;if(!on)return;
+  const heading=document.getElementById('direct-file-title'),text=document.getElementById('direct-file-description');
+  if(heading){heading.textContent=title;heading.hidden=false;}
+  if(text){text.textContent=description;text.hidden=false;}
+  const picker=document.getElementById('direct-selections');if(picker)picker.hidden=true;
+}
+function officekitSysStatus(node, text, error=false) {
+  if(!node)return;node.textContent=text;node.classList.toggle('is-error',!!error);node.setAttribute('role',error?'alert':'status');
+}
+// An in-page confirmation: Cancel and one action (two buttons, inside the dialog).
+function officekitSysDialog(id, confirmText, confirm) {
+  const existing=document.getElementById(id);if(existing)return existing;
+  const dialog=officekitSysNode('dialog','','modal ok-storage-dialog');dialog.id=id;dialog.setAttribute('aria-labelledby',`${id}-title`);
+  const box=officekitSysNode('div','','modal-box');const heading=officekitSysNode('h2','');heading.id=`${id}-title`;
+  const text=officekitSysNode('div','','ok-storage-dialog-text');text.id=`${id}-text`;
+  const cancel=officekitSysNode('button','Cancel','btn btn-outline');cancel.type='button';cancel.id=`${id}-cancel`;cancel.onclick=()=>dialog.close();
+  const ok=officekitSysNode('button',confirmText,'btn btn-primary');ok.type='button';ok.id=`${id}-apply`;ok.onclick=()=>{dialog.close();confirm();};
+  const actions=officekitSysNode('div','','modal-action');actions.append(cancel,ok);box.append(heading,text,actions);dialog.append(box);
+  document.getElementById('tab-workspace').append(dialog);return dialog;
+}
+
+/* Startup items (System; approved mock storage-cleanup.html, frame 6). Launch agents in ~/Library/LaunchAgents
+   (Your login) and /Library/LaunchAgents (All users), loaded when the page opens. A switch turns one off or on at once
+   through the native `startup_item_set` command; nothing is deleted. The switch moves straight away and goes back if
+   macOS refuses. No counted buttons. */
+const officekitStartup = { items:[], checkedAt:null, view:'idle', message:'', pending:new Set(), loadToken:0 };
+const officekitStartupPageId = 'startup-system';
+const officekitStartupTitle = 'Startup items';
+const officekitStartupDescription = 'Background helpers that start when you log in. Switching one off doesn’t delete it; you can switch it back on any time.';
+const officekitStartupMaxItems = 500;
+const officekitStartupKeys = ['id','label','name','publisher','scope','enabled','loaded','broken','switchable','program'];
+const officekitStartupSections = Object.freeze([['user','Your login'],['all','All users · asks for your password']]);
+
+/* ---- Validation ---- */
+function officekitStartupValidateItem(item) {
+  if(!officekitSysExact(item,officekitStartupKeys)||typeof item.id!=='string'||!/^[0-9a-f]{32}$/.test(item.id)||!officekitSysText(item.label,512,1)||!officekitSysText(item.name,512,1)
+    ||!(item.publisher===null||officekitSysText(item.publisher,256))||!['user','all'].includes(item.scope)||!['enabled','loaded','broken','switchable'].every(key=>typeof item[key]==='boolean')
+    ||!(item.program===null||officekitSysText(item.program,4096)))officekitSysInvalid();
+  return item;
+}
+function officekitStartupValidateList(list) {
+  if(!officekitSysExact(list,['items','checkedAt'])||!Array.isArray(list.items)||list.items.length>officekitStartupMaxItems||!officekitSysTime(list.checkedAt))officekitSysInvalid();
+  list.items.forEach(officekitStartupValidateItem);
+  if(new Set(list.items.map(item=>item.id)).size!==list.items.length)officekitSysInvalid();
+  return list;
+}
+function officekitStartupSummary(items) {
+  return `${officekitSysCount(items.length,'item')} · ${items.filter(item=>item.enabled).length} on`;
+}
+
+/* ---- Opening and loading (on open; there is no Load or Refresh button) ---- */
+function officekitStartupShow(on) {
+  if(!on&&!document.getElementById(officekitStartupPageId))return;
+  officekitSysPage(officekitStartupPageId);officekitSysShow(officekitStartupPageId,on,officekitStartupTitle,officekitStartupDescription);
+}
+function officekitStartupOpen() {
+  officekitStartupShow(true);
+  return officekitStartupLoad();
+}
+async function officekitStartupLoad() {
+  const token=++officekitStartup.loadToken;
+  officekitStartup.view=officekitStartup.items.length?officekitStartup.view:'loading';
+  officekitSysStatus(document.getElementById(`${officekitStartupPageId}-status`),'Switch changes apply at once.');officekitStartupRender();
+  try{
+    const list=officekitStartupValidateList(await officekitSysRequest('/api/startup-items'));
+    if(token!==officekitStartup.loadToken)return;
+    officekitStartup.items=list.items;officekitStartup.checkedAt=list.checkedAt;officekitStartup.pending=new Set();officekitStartup.view='results';
+  }catch(error){
+    if(token!==officekitStartup.loadToken)return;
+    officekitStartup.items=[];officekitStartup.view='message';officekitStartup.message=officekitSysMessage(error,'The startup items could not be read. Try again.');
+  }
+  officekitStartupRender();
+}
+
+/* ---- Switching: the switch moves at once and goes back if macOS refuses ---- */
+async function officekitStartupSet(itemId, enabled) {
+  const index=officekitStartup.items.findIndex(item=>item.id===itemId);
+  const item=officekitStartup.items[index];
+  if(!item||!item.switchable||officekitStartup.pending.has(itemId)||item.enabled===enabled)return false;
+  const status=document.getElementById(`${officekitStartupPageId}-status`);
+  officekitStartup.items[index]={...item,enabled};officekitStartup.pending.add(itemId);officekitStartupRender();
+  try{
+    const updated=officekitStartupValidateItem(await officekitSysNative('startup_item_set',{itemId,enabled}));
+    if(updated.id!==itemId)officekitSysInvalid();
+    const now=officekitStartup.items.findIndex(entry=>entry.id===itemId);if(now>=0)officekitStartup.items[now]=updated;
+    officekitStartup.pending.delete(itemId);officekitStartupRender();
+    officekitSysStatus(status,`${updated.name} is ${updated.enabled?'on':'off'}.`);
+    return true;
+  }catch(error){
+    const now=officekitStartup.items.findIndex(entry=>entry.id===itemId);if(now>=0)officekitStartup.items[now]={...officekitStartup.items[now],enabled:item.enabled};
+    officekitStartup.pending.delete(itemId);officekitStartupRender();
+    officekitSysStatus(status,officekitSysMessage(error,`${item.name} could not be switched ${enabled?'on':'off'}.`),true);
+    return false;
+  }
+}
+
+async function officekitStartupOpenLoginItems() {
+  try{await officekitSysNative('security_settings_open',{pane:'login-items'});}
+  catch(error){officekitSysStatus(document.getElementById('startup-system-status'),officekitSysMessage(error,'System Settings could not be opened.'),true);}
+}
+
+/* ---- Rendering ---- */
+function officekitStartupRender() {
+  const page=document.getElementById(officekitStartupPageId);if(!page)return;
+  const {meta,body,status}=officekitSysParts(page);
+  const view=officekitStartup.view;
+  if(view==='loading'||view==='idle'){meta.replaceChildren(officekitSysNode('span','Reading startup items…'));body.replaceChildren();officekitSysStatus(status,'Switch changes apply at once.');return;}
+  if(view==='message'){meta.replaceChildren();body.replaceChildren(officekitSysNode('p',officekitStartup.message,'ok-storage-hint'));officekitSysStatus(status,'Nothing was changed.');return;}
+  meta.replaceChildren(officekitSysNode('span',officekitStartupSummary(officekitStartup.items)));
+  const nodes=[];
+  for(const [scope,label]of officekitStartupSections){
+    const items=officekitStartup.items.filter(item=>item.scope===scope);if(!items.length)continue;
+    const rows=officekitSysNode('div','','ok-storage-rows');rows.id=`startup-${scope}`;
+    for(const item of items)rows.append(officekitStartupRow(item));
+    nodes.push(officekitSysNode('div',label,'ok-storage-sec'),rows);
+  }
+  if(!officekitStartup.items.length)nodes.push(officekitSysNode('p','No startup items were found. Nothing starts in the background when you log in, apart from macOS itself.','ok-storage-hint'));
+  // Approved frame 6: an in-text link (not counted) to the Login Items pane, from the native fixed pane list.
+  const hint=officekitSysNode('p','Apps that add themselves to Login Items are managed by macOS. ','ok-storage-hint');hint.id='startup-login-items';
+  if(officekitSysHasNative())hint.append(officekitSysLink('Open Login Items in System Settings',()=>officekitStartupOpenLoginItems(),'startup-open-login-items'));
+  else hint.append('They are in System Settings › General › Login Items.');
+  nodes.push(hint);
+  body.replaceChildren(...nodes);
+  if(!status.classList.contains('is-error'))officekitSysStatus(status,'Switch changes apply at once.');
+}
+function officekitStartupRow(item) {
+  const row=officekitSysNode('div','','ok-storage-row');row.id=`startup-row-${item.id}`;
+  const icon=officekitSysNode('span',(item.name.match(/[\p{L}\p{N}]/u)?.[0]||'?').toUpperCase(),'ok-systool-ico');icon.setAttribute('aria-hidden','true');
+  icon.style.setProperty?.('--c',`hsl(${officekitSysHue(item.label)} 42% 46%)`);
+  let sub;
+  if(item.broken)sub=['Its program is missing · ',officekitSysNode('span','Broken','ok-storage-tag is-review')];
+  else sub=`${item.label}${item.publisher?` · ${item.publisher}`:''}${item.switchable?'':' · can’t be switched here'}`;
+  const toggle=officekitSysNode('input','','toggle toggle-sm toggle-success ok-systool-switch');toggle.type='checkbox';toggle.id=`startup-switch-${item.id}`;
+  toggle.setAttribute('role','switch');toggle.setAttribute('aria-label',`${item.name} starts at login`);toggle.setAttribute('aria-checked',String(item.enabled));
+  toggle.checked=item.enabled;toggle.disabled=!item.switchable||officekitStartup.pending.has(item.id);
+  toggle.onchange=()=>{void officekitStartupSet(item.id,toggle.checked);};
+  row.append(icon,officekitSysRowText(item.name,sub),toggle);
+  return row;
+}
+
+/* Security check (System; approved mock storage-cleanup.html, frame 7). Reads, on open, whether the protection
+   built into macOS is on and up to date: Firewall, FileVault, Gatekeeper, System Integrity Protection, XProtect and
+   automatic security updates. It changes nothing; "Open Settings" opens the matching System Settings pane for an item
+   that needs attention. No counted buttons ("Check again" is a text link). */
+const officekitSecurity = { status:null, view:'idle', message:'', loadToken:0 };
+const officekitSecurityPageId = 'security-system';
+const officekitSecurityTitle = 'Security check';
+const officekitSecurityDescription = 'Checks that the protection built into macOS is on and up to date. It doesn’t replace antivirus and changes nothing on its own.';
+// The engine's fixed order and names (officekit/engines/engine_security_check.py ITEM_ORDER and ITEM_NAMES).
+const officekitSecurityItems = Object.freeze([
+  ['firewall','Firewall'],['filevault','FileVault'],['gatekeeper','Gatekeeper'],['sip','System Integrity Protection'],
+  ['xprotect','XProtect'],['auto-security-updates','Automatic security updates'],
+]);
+// The System Settings pane for an item that needs attention (engine ITEM_PANE). SIP has none: only macOS Recovery changes it.
+const officekitSecurityPanes = Object.freeze({ firewall:'firewall', filevault:'filevault', gatekeeper:'privacy-security', sip:null, xprotect:'software-update', 'auto-security-updates':'software-update' });
+const officekitSecurityStates = Object.freeze({ on:['On','ok'], current:['Current','ok'], off:['Off','att'], outdated:['Out of date','att'], unknown:['Unknown','unknown'] });
+const officekitSecurityRecoveryNote = 'Can only be turned on from macOS Recovery';
+
+/* ---- Validation ---- */
+function officekitSecurityValidate(status) {
+  if(!officekitSysExact(status,['checkedAt','items','onCount','attentionCount'])||!officekitSysTime(status.checkedAt)||!Array.isArray(status.items)||status.items.length!==officekitSecurityItems.length
+    ||!Number.isSafeInteger(status.onCount)||!Number.isSafeInteger(status.attentionCount))officekitSysInvalid();
+  status.items.forEach((item,index)=>{
+    if(!officekitSysExact(item,['id','state','detail','version'])||item.id!==officekitSecurityItems[index][0]||!Object.hasOwn(officekitSecurityStates,item.state)
+      ||!officekitSysText(item.detail,200)||!(item.version===null||officekitSysText(item.version,64)))officekitSysInvalid();
+  });
+  const counts=officekitSecurityCounts(status.items);
+  if(status.onCount!==counts.on||status.attentionCount!==counts.attention)officekitSysInvalid();
+  return status;
+}
+function officekitSecurityCounts(items) {
+  return {on:items.filter(item=>['on','current'].includes(item.state)).length,attention:items.filter(item=>['off','outdated'].includes(item.state)).length,
+    unknown:items.filter(item=>item.state==='unknown').length,total:items.length};
+}
+// The headline: "5 of 6" and "protections are on. 1 needs attention."
+function officekitSecuritySummary(items) {
+  const counts=officekitSecurityCounts(items);
+  const notes=[];
+  if(counts.attention)notes.push(`${counts.attention} ${counts.attention===1?'needs':'need'} attention.`);
+  if(counts.unknown)notes.push(`${counts.unknown} couldn’t be read.`);
+  return {figure:`${counts.on} of ${counts.total}`,lead:'protections are on.',note:notes.join(' '),text:['protections are on.',...notes].join(' '),attention:counts.attention};
+}
+function officekitSecurityNeedsAttention(item) { return ['off','outdated'].includes(item.state); }
+
+/* ---- Opening and loading (on open; Check again reads it once more) ---- */
+function officekitSecurityShow(on) {
+  if(!on&&!document.getElementById(officekitSecurityPageId))return;
+  officekitSysPage(officekitSecurityPageId);officekitSysShow(officekitSecurityPageId,on,officekitSecurityTitle,officekitSecurityDescription);
+}
+function officekitSecurityOpen() {
+  officekitSecurityShow(true);
+  return officekitSecurityLoad();
+}
+async function officekitSecurityLoad() {
+  const token=++officekitSecurity.loadToken;
+  officekitSecurity.view='loading';officekitSecurityRender();
+  try{
+    const status=officekitSecurityValidate(await officekitSysRequest('/api/security-status'));
+    if(token!==officekitSecurity.loadToken)return;
+    officekitSecurity.status=status;officekitSecurity.view='results';
+  }catch(error){
+    if(token!==officekitSecurity.loadToken)return;
+    officekitSecurity.view='message';officekitSecurity.message=officekitSysMessage(error,'The security status could not be read. Try again.');
+  }
+  officekitSecurityRender();
+}
+async function officekitSecurityOpenSettings(item) {
+  const pane=officekitSecurityPanes[item.id],status=document.getElementById(`${officekitSecurityPageId}-status`);
+  if(!pane)return;
+  try{await officekitSysNative('security_settings_open',{pane});}
+  catch(error){officekitSysStatus(status,officekitSysMessage(error,'System Settings could not be opened.'),true);}
+}
+
+/* ---- Rendering ---- */
+function officekitSecurityRender() {
+  const page=document.getElementById(officekitSecurityPageId);if(!page)return;
+  const {meta,body,status}=officekitSysParts(page);
+  const view=officekitSecurity.view;
+  officekitSysStatus(status,'Nothing was changed.');
+  if(view==='loading'||view==='idle'){meta.replaceChildren(officekitSysNode('span','Checking…'));if(!officekitSecurity.status)body.replaceChildren(officekitSysNode('p','Reading the protection settings on this Mac. Nothing goes over the network.','ok-storage-hint'));return;}
+  const again=officekitSysLink('Check again',()=>officekitSecurityLoad(),'security-check-again');
+  if(view==='message'){meta.replaceChildren(again);body.replaceChildren(officekitSysNode('p',officekitSecurity.message,'ok-storage-hint'));return;}
+  const result=officekitSecurity.status;
+  meta.replaceChildren(officekitSysNode('span',`Checked ${officekitSysAgo(Date.now()/1000-result.checkedAt)} · `),again);
+  const summary=officekitSecuritySummary(result.items);
+  const big=officekitSysNode('div','','ok-storage-big');big.id='security-summary';
+  const text=officekitSysNode('span','','ok-storage-big-text');
+  text.append(officekitSysNode('span',summary.lead));
+  if(summary.note)text.append(officekitSysNode('span',' '),officekitSysNode('b',summary.note));
+  big.append(officekitSysNode('span',summary.figure,`ok-storage-big-n ok-systool-figure${summary.attention?' is-attention':''}`),text);
+  const rows=officekitSysNode('div','','ok-storage-rows');rows.id='security-rows';
+  const names=new Map(officekitSecurityItems);
+  for(const item of result.items){
+    const [label,tone]=officekitSecurityStates[item.state];
+    const row=officekitSysNode('div','','ok-storage-row');row.id=`security-row-${item.id}`;
+    row.append(officekitSysNode('span',label,`ok-systool-pill is-${tone}`),officekitSysRowText(names.get(item.id),item.detail));
+    if(officekitSecurityNeedsAttention(item)){
+      if(officekitSecurityPanes[item.id]){if(officekitSysHasNative())row.append(officekitSysRowAction('Open Settings',()=>officekitSecurityOpenSettings(item),`security-settings-${item.id}`));}
+      else row.append(officekitSysNode('small',officekitSecurityRecoveryNote,'ok-systool-note'));
+    }
+    rows.append(row);
+  }
+  body.replaceChildren(big,rows);
+}
+
+const overview={};
+(function(window,document,module){
+/*
+ * System overview (approved mock design/mocks/system-overview.html, 2026-12-04).
+ * Loads fully on open and stays live every 2 s while the page is on screen in a focused window;
+ * nothing is read while the page is closed. Copy summary is the only button.
+ * The pure model functions below are exported for node tests; values are always written as text.
+ */
+(function officekitSystemOverview(global) {
+  'use strict';
+
+  const LIVE_MS = 2000;
+  const TREND_POINTS = 12;
+  const TABLE_ROWS = 8;
+  const GIB = 1024 ** 3;
+  const GB = 1000 ** 3;
+  // Suggestion thresholds (spec item 12): disk over 90% full; one app over a quarter of memory.
+  const DISK_FULL_PERCENT = 90;
+  const APP_MEMORY_SHARE = 0.25;
+  const SORTS = ['cpu', 'memory', 'energy'];
+  const PRESSURE = { normal: ['Normal', 'ok'], warning: ['Warning', 'warn'], critical: ['Critical', 'bad'] };
+
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : /s$/.test(word) ? 'es' : 's'}`;
+
+  /** "32" for a whole number, otherwise one decimal: "27.3". */
+  function trimNumber(value, digits = 1) {
+    const fixed = value.toFixed(digits);
+    return fixed.replace(/\.0+$/, '');
+  }
+
+  /** Disk sizes as Finder shows them (decimal): "43 GB", "1.2 TB", "8.5 GB". */
+  function formatDisk(bytes) {
+    if (!finite(bytes) || bytes < 0) return '—';
+    const tb = bytes / (GB * 1000);
+    if (tb >= 1) return `${trimNumber(tb, 1)} TB`;
+    const gb = bytes / GB;
+    return `${gb >= 10 ? Math.round(gb) : trimNumber(gb, 1)} GB`;
+  }
+
+  /** Memory sizes in binary units like Activity Monitor: "4.7 GB", "982 MB". */
+  function formatMemory(bytes) {
+    if (!finite(bytes) || bytes < 0) return '—';
+    if (bytes >= GIB) return `${(bytes / GIB).toFixed(1)} GB`;
+    return `${Math.max(0, Math.round(bytes / 1024 ** 2))} MB`;
+  }
+
+  /** "3 days 4 h", "5 h 12 min", "7 min". */
+  function formatUptime(seconds) {
+    if (!finite(seconds) || seconds < 0) return null;
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (days > 0) return `${plural(days, 'day')} ${hours} h`;
+    if (hours > 0) return `${hours} h ${minutes} min`;
+    return `${minutes} min`;
+  }
+
+  /** Average of the CPU die sensors, or null. Sensor names come from the hardware, e.g. "PMU tdie3". */
+  function cpuTemperature(sensors) {
+    if (!Array.isArray(sensors)) return null;
+    const readings = sensors
+      .filter(sensor => sensor && typeof sensor.name === 'string' && /tdie|cpu/i.test(sensor.name) && finite(sensor.current_c) && sensor.current_c > 0 && sensor.current_c < 150)
+      .map(sensor => sensor.current_c);
+    return readings.length ? readings.reduce((sum, value) => sum + value, 0) / readings.length : null;
+  }
+
+  function diskUsage(metrics) {
+    const disk = metrics?.disk;
+    if (!disk || !finite(disk.total_bytes) || disk.total_bytes <= 0 || !finite(disk.used_bytes)) return null;
+    const used = Math.min(disk.used_bytes, disk.total_bytes);
+    return { total: disk.total_bytes, free: disk.total_bytes - used, percent: Math.round(used / disk.total_bytes * 100) };
+  }
+
+  /** The four tiles. Battery is null on a Mac without one, and the page hides that tile. */
+  function buildTiles(metrics, temperature = null) {
+    const cpuPercent = finite(metrics?.cpu_percent) ? metrics.cpu_percent : null;
+    const load = Array.isArray(metrics?.load_average) && finite(metrics.load_average[0]) ? metrics.load_average[0] : null;
+    const cpuDetail = [finite(temperature) ? `${Math.round(temperature)} °C` : null, load === null ? null : `load ${load.toFixed(1)}`].filter(Boolean).join(' · ');
+
+    const memory = metrics?.memory;
+    const hasBytes = memory && finite(memory.total_bytes) && memory.total_bytes > 0 && finite(memory.used_bytes);
+    const memoryPercent = hasBytes ? memory.used_bytes / memory.total_bytes * 100 : finite(metrics?.memory_percent) ? metrics.memory_percent : null;
+    const pressure = PRESSURE[metrics?.memory_pressure] || null;
+    const swapBytes = finite(metrics?.swap?.used_bytes) ? metrics.swap.used_bytes : null;
+    const memoryDetail = [pressure ? `${pressure[0]} pressure` : null, swapBytes === null ? null : `swap ${formatMemory(swapBytes)}`].filter(Boolean).join(' · ');
+
+    const disk = diskUsage(metrics);
+    const battery = metrics?.battery;
+    let batteryTile = null;
+    if (battery && finite(battery.percent)) {
+      const source = battery.state === 'charging' ? 'Charging' : battery.power_source === 'ac' ? 'On power' : battery.power_source === 'battery' ? 'On battery' : null;
+      batteryTile = {
+        value: `${Math.round(battery.percent)}%`,
+        detail: [source, finite(battery.health_percent) ? `health ${Math.round(battery.health_percent)}%` : null,
+          Number.isInteger(battery.cycle_count) ? plural(battery.cycle_count, 'cycle') : null].filter(Boolean).join(' · '),
+        percent: Math.min(100, Math.max(0, battery.percent)),
+        tone: battery.percent <= 15 && battery.state !== 'charging' ? 'warn' : 'ok',
+      };
+    }
+    return {
+      cpu: { value: cpuPercent === null ? '—' : `${Math.round(cpuPercent)}%`, detail: cpuDetail, percent: cpuPercent },
+      memory: {
+        value: hasBytes ? trimNumber(memory.used_bytes / GIB) : memoryPercent === null ? '—' : `${Math.round(memoryPercent)}%`,
+        unit: hasBytes ? `of ${trimNumber(memory.total_bytes / GIB)} GB` : '',
+        detail: memoryDetail,
+        swap: swapBytes === null ? '' : `swap ${formatMemory(swapBytes)}`,
+        pressureWord: pressure ? `${pressure[0]} pressure` : '',
+        tone: pressure ? pressure[1] : null,
+        percent: memoryPercent,
+      },
+      disk: disk ? {
+        value: formatDisk(disk.free).replace(/ (GB|TB)$/, ''),
+        unit: `${formatDisk(disk.free).split(' ')[1]} free`,
+        detail: `${disk.percent}% full`,
+        percent: disk.percent,
+        tone: disk.percent > DISK_FULL_PERCENT ? 'warn' : 'ok',
+      } : { value: '—', unit: '', detail: 'Unavailable', percent: 0, tone: null },
+      battery: batteryTile,
+    };
+  }
+
+  function macosMajor(info) {
+    return Number(String(info?.os_version || '').split('.')[0]) || 0;
+  }
+
+  function chipName(info, metrics) {
+    const topology = metrics?.cpu_topology;
+    const name = typeof topology?.model === 'string' && topology.model.trim() ? topology.model.trim() : /^arm64$/i.test(info?.architecture || '') ? 'Apple silicon' : info?.architecture || null;
+    if (!name) return null;
+    const cores = Number.isInteger(topology?.performance_cores) && Number.isInteger(topology?.efficiency_cores)
+      ? topology.performance_cores + topology.efficiency_cores
+      : Number.isInteger(info?.physical_cpu_count) ? info.physical_cpu_count : Number.isInteger(info?.logical_cpu_count) ? info.logical_cpu_count : null;
+    const gpu = Number.isInteger(metrics?.gpu?.core_count) ? metrics.gpu.core_count : null;
+    return [name, cores ? `${cores} CPU` : null, gpu ? `${gpu} GPU cores` : null].filter(Boolean).join(' · ');
+  }
+
+  /** "This Mac": model, chip, memory, storage, macOS and uptime. No serial, user name or network details. */
+  function thisMacRows(info, metrics) {
+    const rows = [];
+    if (info?.model_name) rows.push(['Model', info.model_name]);
+    const chip = chipName(info, metrics);
+    if (chip) rows.push(['Chip', chip]);
+    if (finite(info?.memory_total_gb)) rows.push(['Memory', `${trimNumber(info.memory_total_gb)} GB`]);
+    const disk = diskUsage(metrics);
+    if (disk) rows.push(['Storage', `${formatDisk(disk.total)} · ${formatDisk(disk.free)} free`]);
+    if (info?.os_version) rows.push(['macOS', info.os_version]);
+    const uptime = formatUptime(metrics?.uptime_seconds);
+    if (uptime) rows.push(['Up for', uptime]);
+    return rows;
+  }
+
+  /**
+   * "For this Mac": local rules only. Each has a plain sentence and, where possible, one fix-it link.
+   * Things to look at come first; passing checks are listed last with a tick.
+   */
+  function buildSuggestions({ info, metrics, topMemoryApp } = {}) {
+    const items = [];
+    const disk = diskUsage(metrics);
+    if (disk) {
+      items.push(disk.percent > DISK_FULL_PERCENT
+        ? { tone: 'warn', id: 'disk', title: `Disk is ${disk.percent}% full`, detail: `Only ${formatDisk(disk.free)} free.`, link: { label: 'Review in Storage', tool: 'storage_analyzer' } }
+        : { tone: 'ok', id: 'disk', title: 'Disk has room', detail: `${formatDisk(disk.free)} free · ${disk.percent}% full` });
+    }
+    const totalMemory = finite(metrics?.memory?.total_bytes) ? metrics.memory.total_bytes : finite(info?.memory_total_bytes) ? info.memory_total_bytes : null;
+    if (totalMemory && topMemoryApp && finite(topMemoryApp.memory_bytes)) {
+      if (topMemoryApp.memory_bytes > totalMemory * APP_MEMORY_SHARE) {
+        const processes = Number.isInteger(topMemoryApp.process_count) && topMemoryApp.process_count > 1 ? `${plural(topMemoryApp.process_count, 'process')}. ` : '';
+        items.push({ tone: 'warn', id: 'app-memory', title: `${topMemoryApp.name} is using ${formatMemory(topMemoryApp.memory_bytes)} of memory`, detail: `${processes}Closing windows or tabs you don't need frees most of it.` });
+      } else {
+        items.push({ tone: 'ok', id: 'app-memory', title: 'No app is using more than a quarter of memory', detail: `Largest: ${topMemoryApp.name}, ${formatMemory(topMemoryApp.memory_bytes)}` });
+      }
+    }
+    if (info) {
+      const major = macosMajor(info);
+      const appleSilicon = /^arm64$/i.test(info.architecture || '');
+      const chip = metrics?.cpu_topology?.model || (appleSilicon ? 'This Mac' : null);
+      if (appleSilicon && major >= 15) items.push({ tone: 'ok', id: 'dictation', title: 'Ready for on-device dictation', detail: `${chip} runs every speech model offline.` });
+      else if (appleSilicon) items.push({ tone: 'warn', id: 'dictation', title: 'Some speech models need macOS 15', detail: 'Parakeet works on this Mac; Qwen3 needs macOS 15 or later.' });
+      else items.push({ tone: 'warn', id: 'dictation', title: 'On-device dictation needs Apple silicon', detail: 'The other tools still work on this Mac.' });
+      items.push(appleSilicon && major >= 14
+        ? { tone: 'ok', id: 'compatibility', title: 'All OfficeKit tools are supported', detail: `macOS ${info.os_version} · Apple silicon` }
+        : { tone: 'warn', id: 'compatibility', title: "This Mac is below OfficeKit's requirements", detail: 'OfficeKit needs macOS 14 or later on Apple silicon.' });
+    }
+    return [...items.filter(item => item.tone === 'warn'), ...items.filter(item => item.tone !== 'warn')];
+  }
+
+  /** Copy summary: "This Mac" plus the four tile values. Never app names, serials, user names or addresses. */
+  function summaryText(rows, tiles) {
+    const lines = ['This Mac', ...rows.map(([label, value]) => `${label}: ${value}`), ''];
+    lines.push(`CPU: ${[tiles.cpu.value, tiles.cpu.detail].filter(Boolean).join(' · ')}`);
+    lines.push(`Memory: ${[[tiles.memory.value, tiles.memory.unit].filter(Boolean).join(' '), tiles.memory.detail].filter(Boolean).join(' · ')}`);
+    lines.push(`Disk: ${[[tiles.disk.value, tiles.disk.unit].filter(Boolean).join(' '), tiles.disk.detail].filter(Boolean).join(' · ')}`);
+    if (tiles.battery) lines.push(`Battery: ${[tiles.battery.value, tiles.battery.detail].filter(Boolean).join(' · ')}`);
+    return lines.join('\n');
+  }
+
+  function aboutText(resources) {
+    const base = 'Read from this Mac only, while this page is open. Nothing is sent anywhere or kept.';
+    return Number.isInteger(resources?.optimal_workers)
+      ? `${base} Suggested concurrent jobs: ${resources.optimal_workers} (a rough estimate from free memory and cores, not a benchmark).`
+      : base;
+  }
+
+  const model = { buildTiles, buildSuggestions, thisMacRows, summaryText, aboutText, cpuTemperature, formatDisk, formatMemory, formatUptime, DISK_FULL_PERCENT, APP_MEMORY_SHARE, SORTS };
+  global.OfficeKitSystemOverview = model;
+  if (typeof module === 'object' && module.exports) module.exports = model;
+  if (typeof document === 'undefined') return;
+
+  // ---- Page --------------------------------------------------------------------------------
+  const el = id => document.getElementById(id);
+  const apiUrl = path => (typeof global.officekitApiUrl === 'function' ? global.officekitApiUrl(path) : path);
+  const state = { sort: 'cpu', info: null, resources: null, timer: null, busy: false, cpuTrend: [], memoryTrend: [], tiles: null, rows: [], apps: [], quitting: null };
+
+  const pageVisible = () => {
+    const page = el('tab-system');
+    return !!page && !page.classList.contains('hidden');
+  };
+
+  async function getJson(path) {
+    const response = await fetch(apiUrl(path), { cache: 'no-store' });
+    let body = null;
+    try { body = await response.json(); } catch { body = null; }
+    if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : 'This Mac could not be read. Try again.');
+    if (!body || typeof body !== 'object') throw new Error('OfficeKit received an incomplete system report.');
+    return body;
+  }
+
+  async function nativeTemperature() {
+    const invoke = global.__TAURI__?.core?.invoke;
+    if (typeof invoke !== 'function') return null;
+    try { return cpuTemperature(await invoke('system_sensor_metrics')); } catch { return null; }
+  }
+
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function pushTrend(series, value) {
+    if (!finite(value)) return;
+    series.push(Math.min(100, Math.max(0, value)));
+    if (series.length > TREND_POINTS) series.splice(0, series.length - TREND_POINTS);
+  }
+
+  function renderSpark(host, series) {
+    if (!host) return;
+    // Always twelve slots, newest on the right, so the first sample is one thin bar rather than a block.
+    const slots = [...Array(Math.max(0, TREND_POINTS - series.length)).fill(null), ...series];
+    host.replaceChildren(...slots.map(value => {
+      const bar = make('i');
+      if (value === null) bar.dataset.empty = 'true';
+      else bar.style.height = `${Math.max(4, value)}%`;
+      return bar;
+    }));
+  }
+
+  function renderTiles(tiles) {
+    el('system-cpu-value').textContent = tiles.cpu.value;
+    el('system-cpu-detail').textContent = tiles.cpu.detail;
+    renderSpark(el('system-cpu-trend'), state.cpuTrend);
+    el('system-memory-value').textContent = tiles.memory.value;
+    el('system-memory-unit').textContent = tiles.memory.unit ? ` ${tiles.memory.unit}` : '';
+    const pressure = el('system-memory-pressure');
+    pressure.textContent = tiles.memory.pressureWord;
+    if (tiles.memory.tone) pressure.dataset.tone = tiles.memory.tone; else delete pressure.dataset.tone;
+    const swap = tiles.memory.swap;
+    el('system-memory-swap').textContent = swap ? `${tiles.memory.pressureWord ? ' · ' : ''}${swap}` : '';
+    renderSpark(el('system-memory-trend'), state.memoryTrend);
+    el('system-disk-value').textContent = tiles.disk.value;
+    el('system-disk-unit').textContent = tiles.disk.unit ? ` ${tiles.disk.unit}` : '';
+    el('system-disk-detail').textContent = tiles.disk.detail;
+    const diskTile = el('system-tile-disk');
+    if (tiles.disk.tone) diskTile.dataset.tone = tiles.disk.tone; else delete diskTile.dataset.tone;
+    el('system-disk-bar').style.width = `${tiles.disk.percent}%`;
+    const battery = el('system-tile-battery');
+    battery.hidden = !tiles.battery;
+    if (tiles.battery) {
+      el('system-battery-value').textContent = tiles.battery.value;
+      el('system-battery-detail').textContent = tiles.battery.detail;
+      el('system-battery-bar').style.width = `${tiles.battery.percent}%`;
+      battery.dataset.tone = tiles.battery.tone;
+    }
+    el('system-tiles').dataset.count = tiles.battery ? '4' : '3';
+  }
+
+  function renderSuggestions(items) {
+    const host = el('system-suggestions');
+    const warnings = items.filter(item => item.tone === 'warn').length;
+    el('system-suggestion-count').textContent = items.length ? (warnings ? `· ${plural(warnings, 'suggestion')}` : '· all good') : '';
+    host.replaceChildren(...items.map(item => {
+      const row = make('div', 'ok-sysov-rec');
+      row.dataset.suggestion = item.id;
+      row.dataset.tone = item.tone;
+      const icon = make('span', 'ok-sysov-rec-icon', item.tone === 'warn' ? '!' : '✓');
+      icon.setAttribute('aria-hidden', 'true');
+      const body = make('div');
+      body.append(make('b', '', item.title));
+      const detail = make('small', '', item.detail);
+      if (item.link) {
+        const link = make('button', 'ok-text-link link', item.link.label);
+        link.type = 'button';
+        link.dataset.systemOpenTool = item.link.tool;
+        detail.append(' ', link);
+      }
+      body.append(detail);
+      row.append(icon, body);
+      return row;
+    }));
+  }
+
+  function renderThisMac(rows) {
+    const host = el('system-this-mac');
+    host.replaceChildren(...rows.flatMap(([label, value]) => [make('dt', '', label), make('dd', '', value)]));
+  }
+
+  function renderApps(apps) {
+    const body = el('system-apps-body');
+    const empty = el('system-apps-empty');
+    empty.hidden = apps.length > 0;
+    body.replaceChildren(...apps.slice(0, TABLE_ROWS).map(app => {
+      const row = make('tr');
+      row.dataset.pid = String(app.pid);
+      const name = make('td', 'ok-sysov-app');
+      name.append(make('span', '', app.name || 'App'));
+      if (Number.isInteger(app.process_count) && app.process_count > 1) name.append(make('small', '', String(app.process_count)));
+      const cpu = make('td', 'ok-sysov-num');
+      const meter = make('span', 'ok-sysov-mini');
+      const fill = make('i');
+      fill.style.width = `${Math.min(100, Math.max(0, app.cpu_percent || 0))}%`;
+      meter.append(fill);
+      cpu.append(meter, document.createTextNode(`${Math.round(app.cpu_percent || 0)}%`));
+      const memory = make('td', 'ok-sysov-num', formatMemory(app.memory_bytes));
+      const action = make('td', 'ok-sysov-quit-cell');
+      if (app.is_killable === true) {
+        const quit = make('button', 'ok-row-action ok-sysov-quit', state.quitting === app.pid ? 'Quitting…' : 'Quit');
+        quit.type = 'button';
+        quit.dataset.systemQuit = String(app.pid);
+        quit.dataset.systemQuitName = app.name || 'this app';
+        quit.disabled = state.quitting === app.pid;
+        quit.setAttribute('aria-label', `Quit ${app.name || 'this app'}`);
+        action.append(quit);
+      }
+      row.append(name, cpu, memory, action);
+      return row;
+    }));
+  }
+
+  function showStatus(text, kind = 'info') {
+    const status = el('system-status');
+    if (!status) return;
+    if (global.officekitOutcome?.show && kind !== 'info') global.officekitOutcome.show(status, { state: kind, text });
+    else status.textContent = text;
+  }
+
+  async function loadStatic() {
+    if (!state.info) {
+      try { state.info = await getJson('/api/system/info'); } catch { state.info = null; }
+    }
+    if (!state.resources) {
+      try { state.resources = await getJson('/api/system/resources'); } catch { state.resources = null; }
+      const about = el('system-about');
+      if (about) { const text = aboutText(state.resources); about.title = text; about.setAttribute('aria-label', text); }
+    }
+  }
+
+  async function tick() {
+    if (state.busy || !pageVisible()) return;
+    state.busy = true;
+    try {
+      const sortPath = `/api/system/processes?limit=${TABLE_ROWS}&sort_by=${state.sort}`;
+      const [metrics, temperature, list, memoryList] = await Promise.all([
+        getJson('/api/system/metrics'),
+        nativeTemperature(),
+        getJson(sortPath).catch(() => null),
+        state.sort === 'memory' ? Promise.resolve(null) : getJson('/api/system/processes?limit=1&sort_by=memory').catch(() => null),
+      ]);
+      await loadStatic();
+      pushTrend(state.cpuTrend, metrics.cpu_percent);
+      const tiles = buildTiles(metrics, temperature);
+      pushTrend(state.memoryTrend, tiles.memory.percent);
+      state.tiles = tiles;
+      state.rows = thisMacRows(state.info, metrics);
+      renderTiles(tiles);
+      renderThisMac(state.rows);
+      const apps = Array.isArray(list?.applications) ? list.applications : [];
+      if (list) { state.apps = apps; renderApps(apps); }
+      const topMemoryApp = (state.sort === 'memory' ? apps : memoryList?.applications || [])[0] || null;
+      renderSuggestions(buildSuggestions({ info: state.info, metrics, topMemoryApp }));
+      el('tab-system').dataset.loaded = 'true';
+      el('system-copy-summary').disabled = false;
+      const status = el('system-status');
+      if (status && status.dataset.state !== 'success' && status.dataset.state !== 'error') status.textContent = 'Read from this Mac · nothing sent';
+    } catch (error) {
+      showStatus(error?.message || 'This Mac could not be read. Try again.', 'error');
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function schedule() {
+    clearTimeout(state.timer);
+    state.timer = null;
+    if (!pageVisible()) return;
+    state.timer = setTimeout(async () => {
+      // Paused while the window is hidden or in the background; the next tick resumes it.
+      if (!document.hidden && document.hasFocus()) await tick();
+      schedule();
+    }, LIVE_MS);
+  }
+
+  async function onShown() {
+    if (!pageVisible()) { clearTimeout(state.timer); state.timer = null; return; }
+    if (state.timer) return;
+    await tick();
+    schedule();
+  }
+
+  function setSort(sort) {
+    if (!SORTS.includes(sort) || sort === state.sort) return;
+    state.sort = sort;
+    document.querySelectorAll('[data-system-sort]').forEach(tab => {
+      const selected = tab.dataset.systemSort === sort;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    });
+    tick();
+  }
+
+  async function quit(pid, name) {
+    if (!Number.isInteger(pid) || pid < 2 || state.quitting) return;
+    if (!global.confirm(`Quit ${name}?\n\nAny unsaved changes in ${name} may be lost.`)) return;
+    state.quitting = pid;
+    renderApps(state.apps);
+    try {
+      const response = await fetch(apiUrl('/api/system/processes/terminate'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid, force: false }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : `Could not quit ${name}.`);
+      showStatus(`${name} quit.`, 'success');
+    } catch (error) {
+      showStatus(error?.message || `Could not quit ${name}.`, 'error');
+    } finally {
+      state.quitting = null;
+      await tick();
+    }
+  }
+
+  async function copySummary() {
+    if (!state.tiles) return;
+    const text = summaryText(state.rows, state.tiles);
+    try {
+      if (typeof global.officekitCopyResultText === 'function') await global.officekitCopyResultText(text);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else throw new Error('Clipboard access is unavailable.');
+      showStatus('Summary copied.', 'success');
+    } catch {
+      showStatus('Could not copy the summary. Try again.', 'error');
+    }
+  }
+
+  function bind() {
+    const page = el('tab-system');
+    if (!page || page.dataset.bound === 'true') return;
+    page.dataset.bound = 'true';
+    el('system-copy-summary')?.addEventListener('click', copySummary);
+    page.addEventListener('click', event => {
+      const target = event.target instanceof Element ? event.target : null;
+      const sortTab = target?.closest('[data-system-sort]');
+      if (sortTab) { setSort(sortTab.dataset.systemSort); return; }
+      const quitButton = target?.closest('[data-system-quit]');
+      if (quitButton) { quit(Number(quitButton.dataset.systemQuit), quitButton.dataset.systemQuitName); return; }
+      const openTool = target?.closest('[data-system-open-tool]');
+      if (openTool && typeof global.selectSearchTool === 'function') global.selectSearchTool(openTool.dataset.systemOpenTool);
+    });
+    page.querySelector('[role="tablist"]')?.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const index = SORTS.indexOf(state.sort);
+      const next = SORTS[(index + (event.key === 'ArrowRight' ? 1 : SORTS.length - 1)) % SORTS.length];
+      setSort(next);
+      page.querySelector(`[data-system-sort="${next}"]`)?.focus();
+      event.preventDefault();
+    });
+    document.addEventListener('officekit:tab-shown', onShown);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && pageVisible()) tick(); });
+    onShown();
+  }
+
+  global.officekitSystemOverviewTick = tick;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})(typeof window !== 'undefined' ? window : globalThis);
+
+})(overview,undefined,undefined);
+return Object.freeze({request:officekitSysRequest,native:officekitSysNative,hasNative:officekitSysHasNative,message:officekitSysMessage,ago:officekitSysAgo,hue:officekitSysHue,count:officekitSysCount,
+  startup:{validateList:officekitStartupValidateList,validateItem:officekitStartupValidateItem,summary:officekitStartupSummary,sections:officekitStartupSections,description:officekitStartupDescription},
+  security:{validate:officekitSecurityValidate,summary:officekitSecuritySummary,items:officekitSecurityItems,panes:officekitSecurityPanes,states:officekitSecurityStates,needsAttention:officekitSecurityNeedsAttention,recovery:officekitSecurityRecoveryNote,description:officekitSecurityDescription},
+  overview:overview.OfficeKitSystemOverview});
+})();
+const OfficeKitPrivacyCode=(()=>{
+async function officekitReadApiResponse(response) {
+            if (response.ok) return response.status === 204 ? null : response.json();
+            let detail = `OfficeKit request failed (${response.status})`;
+            try {
+                const payload = await response.json();
+                if (typeof payload.detail === 'string' && payload.detail) detail = payload.detail;
+                // Typed refusals ({code, message}) carry fixed copy; only the message is shown.
+                else if (payload.detail && typeof payload.detail.code === 'string' && typeof payload.detail.message === 'string' && payload.detail.message) detail = payload.detail.message;
+                else if (payload.error && typeof payload.error.message === 'string' && payload.error.message) detail = payload.error.message;
+            } catch (_) { /* Keep the safe status-based message for non-JSON failures. */ }
+            throw new Error(detail);
+        }
+function createOfficekitPasswordClient({ fetchImpl = window.fetch.bind(window), readResponse = officekitReadApiResponse, apiUrl = officekitApiUrl } = {}) {
+            const validBits = value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 2048;
+            return {
+                async generatePassword({ length, includeSymbols }) {
+                    if (!Number.isInteger(length) || length < 12 || length > 256) throw new Error('Password length must be between 12 and 256 characters.');
+                    if (typeof includeSymbols !== 'boolean') throw new Error('Choose whether to include symbols.');
+                    const query = new URLSearchParams({ length: String(length), include_symbols: String(includeSymbols) });
+                    const response = await fetchImpl(apiUrl(`/api/crypto/password?${query}`), { method: 'POST', cache: 'no-store' });
+                    const payload = await readResponse(response);
+                    if (!payload || Object.keys(payload).sort().join(',') !== 'password,theoretical_search_space_bits' || typeof payload.password !== 'string' || payload.password.length !== length || !/^[a-zA-Z0-9!@#$%^&*()\-_=+\[\]{}<>?]+$/.test(payload.password) || !/[a-z]/.test(payload.password) || !/[A-Z]/.test(payload.password) || !/[0-9]/.test(payload.password) || (includeSymbols && !/[!@#$%^&*()\-_=+\[\]{}<>?]/.test(payload.password)) || (!includeSymbols && /[^a-zA-Z0-9]/.test(payload.password)) || !validBits(payload.theoretical_search_space_bits)) throw new Error('The password generator returned an invalid response.');
+                    return { value: payload.password, bits: payload.theoretical_search_space_bits };
+                },
+                async generatePassphrase({ wordCount, separator }) {
+                    if (!Number.isInteger(wordCount) || wordCount < 6 || wordCount > 12) throw new Error('Passphrase word count must be between 6 and 12.');
+                    if (![' ', '.', '_'].includes(separator)) throw new Error('Choose a supported word separator.');
+                    const response = await fetchImpl(apiUrl('/api/crypto/passphrase'), { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ word_count: wordCount, separator }) });
+                    const payload = await readResponse(response);
+                    const words = typeof payload?.passphrase === 'string' ? payload.passphrase.split(separator) : [];
+                    if (!payload || Object.keys(payload).sort().join(',') !== 'passphrase,separator,theoretical_search_space_bits,word_count' || payload.word_count !== wordCount || payload.separator !== separator || words.length !== wordCount || words.some(word => !/^[a-z]+(?:-[a-z]+)?$/.test(word)) || !validBits(payload.theoretical_search_space_bits)) throw new Error('The passphrase generator returned an invalid response.');
+                    return { value: payload.passphrase, bits: payload.theoretical_search_space_bits };
+                }
+            };
+        }
+function officekitPasswordBits(length, includeSymbols) {
+            const sizes = includeSymbols ? [26, 26, 10, 21] : [26, 26, 10];
+            const alphabet = sizes.reduce((sum, size) => sum + size, 0);
+            let count = 0n;
+            for (let mask = 0; mask < (1 << sizes.length); mask += 1) {
+                let excluded = 0;
+                let terms = 0;
+                sizes.forEach((size, index) => { if (mask & (1 << index)) { excluded += size; terms += 1; } });
+                count += BigInt(terms % 2 ? -1 : 1) * BigInt(alphabet - excluded) ** BigInt(length);
+            }
+            const bitLength = count.toString(2).length;
+            const shift = Math.max(0, bitLength - 53);
+            return Math.log2(Number(count >> BigInt(shift))) + shift;
+        }
+const OFFICEKIT_PII_TYPES = new Set(['email', 'ssn', 'card', 'iban', 'phone', 'passport', 'tax_id', 'person', 'organization', 'address', 'dob', 'date', 'username', 'ip_address']);
+
+        function officekitPiiExactKeys(value, keys) {
+            return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+                Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+        }
+
+        function officekitPiiValidateScan(value, file) {
+            const keys = ['filename', 'format', 'matches', 'page_count'];
+            if (!officekitPiiExactKeys(value, keys) || value.filename !== file.name ||
+                !['TXT', 'MD', 'CSV', 'PDF', 'PNG', 'JPG', 'JPEG', 'WEBP', 'TIF', 'TIFF', 'BMP', 'GIF', 'DOCX', 'XLSX', 'PPTX'].includes(value.format) ||
+                !(value.page_count === null || Number.isSafeInteger(value.page_count) && value.page_count >= 1 && value.page_count <= 100) ||
+                !Array.isArray(value.matches) || value.matches.length > 2000) {
+                throw new Error('OfficeKit returned an invalid scan report. Scan the file again.');
+            }
+            const ids = new Set();
+            for (const match of value.matches) {
+                if (!officekitPiiExactKeys(match, ['id', 'type', 'label', 'confidence', 'value', 'location']) ||
+                    !/^[a-f0-9]{24}$/.test(match.id) || ids.has(match.id) || !OFFICEKIT_PII_TYPES.has(match.type) ||
+                    typeof match.label !== 'string' || !match.label || match.label.length > 80 ||
+                    !['high', 'possible'].includes(match.confidence) || typeof match.value !== 'string' || !match.value || match.value.length > 160 ||
+                    typeof match.location !== 'string' || !match.location || match.location.length > 180 || /[\u0000-\u001f\u007f]/.test(match.location)) {
+                    throw new Error('OfficeKit returned an invalid match list. Scan the file again.');
+                }
+                ids.add(match.id);
+            }
+            return value;
+        }
+
+function officekitPiiFileType(file) {
+            return (file?.name?.split('.').pop() || '').toUpperCase();
+        }
+
+        function officekitPiiOutputFilename(file, responseName, mode, blobType) {
+            const imageOutput = typeof blobType === 'string' && blobType.startsWith('image/');
+            const extension = imageOutput ? '.png' : `.${officekitPiiFileType(file).toLowerCase()}`;
+            const base = (file?.name || 'file').replace(/\.[^.]+$/, '').replace(/[^\w .()-]+/g, '_').trim().replace(/^[ .]+|[ .]+$/g, '') || 'file';
+            const fallback = `${base}-${mode === 'redact' ? 'redacted' : 'masked'}${extension}`;
+            let name = typeof responseName === 'string' && responseName ? responseName : fallback;
+            if (!/^[\w .()\[\]-]{1,180}$/.test(name)) name = fallback;
+            if (!name.toLowerCase().endsWith(extension)) {
+                const dot = name.lastIndexOf('.');
+                name = `${dot > 0 ? name.slice(0, dot) : name}${extension}`;
+            }
+            return name;
+        }
+
+async function officekitWriteScreenshotClipboardImage(blob, nativeClipboard = window.__TAURI__?.clipboardManager, NativeImage = window.__TAURI__?.image?.Image, webClipboard = navigator.clipboard, ClipboardItemType = typeof ClipboardItem === 'function' ? ClipboardItem : null) {
+            if (typeof nativeClipboard?.writeImage === 'function' && typeof NativeImage?.new === 'function') {
+                const bitmap = await createImageBitmap(blob);
+                try {
+                    if (bitmap.width < 1 || bitmap.height < 1 || bitmap.width * bitmap.height > 16_000_000) {
+                        throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = bitmap.width;
+                    canvas.height = bitmap.height;
+                    const context = canvas.getContext('2d');
+                    if (!context) throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
+                    context.drawImage(bitmap, 0, 0);
+                    const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                    const image = await NativeImage.new(rgba, bitmap.width, bitmap.height);
+                    try {
+                        await nativeClipboard.writeImage(image);
+                    } finally {
+                        await image.close?.();
+                    }
+                    return;
+                } finally {
+                    bitmap.close?.();
+                }
+            }
+            if (!webClipboard?.write || typeof ClipboardItemType !== 'function') {
+                throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
+            }
+            await webClipboard.write([new ClipboardItemType({ [blob.type]: blob })]);
+        }
+const passwords=createOfficekitPasswordClient({fetchImpl:(...a)=>globalThis.fetch(...a),readResponse:officekitReadApiResponse,apiUrl:p=>globalThis.OfficeKitApi.url(p)});
+return Object.freeze({passwords,bits:officekitPasswordBits,readResponse:officekitReadApiResponse,validateScan:officekitPiiValidateScan,fileType:officekitPiiFileType,outputName:officekitPiiOutputFilename,copyImage:blob=>officekitWriteScreenshotClipboardImage(blob)});
+})();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};
@@ -34158,6 +35128,339 @@ if(OfficeKitData.source==='real'){
   Object.defineProperty(NB,'media',{configurable:true,get:()=>pendingDrop,set:sel=>{ pendingDrop=sel; if(sel&&here()){ pendingDrop=null; loadCaps().then(()=>dropped(sel)).finally(()=>R.draw&&R.draw()); } }});
   const show_media=show;
   show=function(view){ const r=show_media.apply(this,arguments); if(view!=='tool') syncDrop(); return r; };
+}
+
+/* ── Privacy & security (Phase D5): the Password & Passphrase Generator and Find & mask personal information run on
+   1.0.190's own client and routes, in the prototype's markup. A generated secret lives only in this page's memory: it is
+   never toasted, notified, recorded, stored or logged, and leaving the page forgets it. The PII file stays in page
+   memory as 1.0.190 kept it; nothing about it is recorded. Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'){
+  const PV=OfficeKitPrivacyCode;
+  const here=s=>st.view==='tool'&&st.spec===s;
+
+  /* ══ Password & Passphrase Generator (legacy/index.html generatePasswordSecret, copyPasswordSecret) ══ */
+  const PW={tab:'Password',length:'20',range:20,symbols:true,words:6,separator:' ',out:'',bits:NaN,msg:'',tone:'',req:0,busy:false};
+  const SEPARATORS=[[' ','Space'],['.','Period'],['_','Underscore']];
+  // Forget every secret and the line about it (1.0.190 clearPasswordSecret); a pending answer is dropped.
+  const pwForget=(msg='')=>{ PW.req+=1; PW.out=''; PW.bits=NaN; PW.msg=msg; PW.tone=''; PW.busy=false; };
+  // The estimate 1.0.190 showed before generating: exact for the password settings, words × log2(7776) for a passphrase.
+  const pwEstimate=()=>{ if(PW.out) return PW.bits; if(PW.tab!=='Password') return PW.words*Math.log2(7776);
+    const n=Number(PW.length); return Number.isInteger(n)&&n>=12&&n<=256?PV.bits(n,PW.symbols):PV.bits(PW.range,PW.symbols); };
+  BESPOKE.password=(spec,v,t)=>{
+    const draw=keep=>{ if(!here(spec)) return;
+      const pw=PW.tab==='Password', bits=pwEstimate(), word=pw?'password':'passphrase';
+      const focus=document.activeElement&&v.contains(document.activeElement)&&document.activeElement.dataset.pf, type=focus&&document.activeElement.type;
+      v.innerHTML=`<div class="tool" style="max-width:880px"><p class="lede">Create a random password or an easier-to-remember passphrase. Nothing is generated until you ask. <span class="chip-ok">Runs locally, no account needed.</span></p>${lockLine(t)}<div class="split mf-sp"><div class="card"><h2>Create a secret</h2><div class="ttabs" role="tablist" style="margin:0 0 16px">${['Password','Passphrase'].map(x=>`<button role="tab" aria-selected="${x===PW.tab}" data-pt="${x}">${x}</button>`).join('')}</div>
+        ${pw?`<div class="fld"><label>Length</label><div style="display:flex;gap:12px;align-items:center"><input type="range" min="12" max="256" value="${PW.range}" data-pf="range" style="flex:1" aria-label="Length"><div class="input" style="width:80px"><input type="number" min="12" max="256" step="1" value="${esc(PW.length)}" data-pf="length" aria-label="Length in characters"></div></div><div class="help">Choose 12–256 characters. Lowercase, uppercase and digits are always included.</div></div>
+          <div class="checkrow" role="checkbox" aria-checked="${PW.symbols}" data-sym style="padding-left:0;margin-top:8px"><span class="ck">${ico('check')}</span><span class="t">Include symbols<span>Adds common special characters such as ! @ # and %.</span></span></div>`
+        :`<div class="fields two"><div class="fld"><label>Number of words</label><div class="input sel"><select data-pf="words">${[6,7,8,9,10,11,12].map(n=>`<option value="${n}" ${n===PW.words?'selected':''}>${n} words</option>`).join('')}</select></div></div><div class="fld"><label>Word separator</label><div class="input sel"><select data-pf="separator">${SEPARATORS.map(([k,l])=>`<option value="${k}" ${k===PW.separator?'selected':''}>${l}</option>`).join('')}</select></div></div></div><p class="faint" style="font-size:12.5px;margin-top:10px">Uses the bundled EFF long wordlist (7,776 words). It works offline and never downloads a wordlist.</p>`}
+        <div class="fld" style="margin-top:16px"><span class="lbl">Generated ${word}</span><div class="pw" aria-live="polite">${PW.out?esc(PW.out):`<span class="faint" style="font:14px var(--font)">Generate to show your ${word} here.</span>`}</div>${PW.out?`<div style="display:flex;gap:14px;margin-top:8px"><a class="link" data-pclear>Clear</a></div>`:''}</div></div>
+        <div><div class="card"><h2>Theoretical search space</h2><div style="font:600 28px var(--display)">${Number.isFinite(bits)?`${bits.toFixed(1)} bits`:'—'}</div><div class="bar"><i style="width:${Number.isFinite(bits)?Math.min(100,bits/2.56):0}%;background:var(--chart)"></i></div><p class="faint" style="font-size:12.5px;margin-top:6px">Estimates possible outputs for these settings. It does not measure reuse, exposure or website rules.</p></div><div class="card"><h2>Private by default</h2><p class="muted" style="font-size:13px">Generated secrets are never saved to recents, favorites, bookmarks or telemetry. Leaving this screen clears them. Copy happens only when you press Copy. Clearing this screen does not clear your clipboard.</p></div></div></div></div>`;
+      hydrate(v); if(keep&&focus){ const n=$(`[data-pf="${focus}"][type="${type}"]`,v)||$(`[data-pf="${focus}"]`,v); if(n){ n.focus(); if(n.type==='number') try{ n.setSelectionRange(n.value.length,n.value.length); }catch(_){ /* number fields */ } } }
+      bar(); };
+    const bar=()=>{ if(!here(spec)) return; const pw=PW.tab==='Password', btns=[];
+      if(PW.out) btns.push({l:pw?'Copy password':'Copy passphrase',fn:copy});
+      btns.push({l:pw?'Generate password':'Generate passphrase',p:1,dis:PW.busy,fn:paidOr(t,t.n,gen)});
+      ownBar(PW.busy?'<span class="spin"></span>Generating locally…':esc(PW.msg||(PW.out?'Generated on this device. It has not been saved.':'')),btns,PW.tone); };
+    const gen=async()=>{ if(PW.busy) return; const tab=PW.tab; pwForget(); const req=PW.req; PW.busy=true; draw();
+      try{ const r=tab==='Password'?await PV.passwords.generatePassword({length:Number(PW.length),includeSymbols:PW.symbols})
+          :await PV.passwords.generatePassphrase({wordCount:PW.words,separator:PW.separator});
+        if(req!==PW.req||tab!==PW.tab) return; PW.out=r.value; PW.bits=r.bits; PW.msg='Generated on this device. It has not been saved.'; }
+      catch(e){ if(req!==PW.req||tab!==PW.tab) return; PW.msg=(e&&e.message)||'Generation failed. Try again.'; PW.tone='bad'; }
+      finally{ if(req===PW.req){ PW.busy=false; draw(); } } };
+    const copy=async()=>{ if(!PW.out) return;
+      try{ await resultCopy(PW.out); PW.msg='Copied to clipboard. OfficeKit did not save it.'; PW.tone='ok'; }
+      catch(_){ PW.msg='Could not access the clipboard. Check clipboard permission and try again.'; PW.tone='bad'; }
+      bar(); };
+    // 1.0.190 syncPasswordLength / officekitInvalidatePasswordSettings: a password setting change forgets the password.
+    const invalidate=()=>{ if(PW.out||PW.busy) pwForget('Settings changed. Generate again to use the selected options.'); };
+    v.onclick=e=>{ const tb=e.target.closest('[data-pt]');
+      if(tb){ if(tb.dataset.pt!==PW.tab){ PW.tab=tb.dataset.pt; pwForget(); } draw(); return; }
+      if(e.target.closest('[data-sym]')){ PW.symbols=!PW.symbols; invalidate(); draw(); return; }
+      if(e.target.closest('[data-pclear]')){ pwForget('Cleared from this screen. The clipboard is unchanged.'); draw(); } };
+    v.oninput=v.onchange=e=>{ const f=e.target.dataset&&e.target.dataset.pf; if(!f) return; const val=e.target.value;
+      if(f==='range'){ if(e.type!=='input') return; invalidate(); PW.range=Number(val); PW.length=String(PW.range); draw(true); return; }
+      if(f==='length'){ if(e.type!=='change') return; invalidate(); PW.length=val; const n=Number(val); if(Number.isInteger(n)&&n>=12&&n<=256) PW.range=n; draw(true); return; }
+      if(e.type!=='change') return;
+      if(f==='words') PW.words=Number(val); if(f==='separator') PW.separator=val; draw(true); };
+    draw();
+  };
+
+  /* ══ Find & mask personal information (legacy/index.html PII REDACTION REVIEW FLOW) ══ */
+  const PII_ACCEPT=['.txt','.md','.csv','.pdf','.png','.jpg','.jpeg','.webp','.tif','.tiff','.bmp','.gif','.docx','.xlsx','.pptx'];
+  const PI={file:null,report:null,chosen:new Set(),how:'mask',preview:'',previewUrl:'',out:null,outText:'',outUrl:'',stage:'import',busy:'',msg:'Choose one file to begin.',bad:false,seq:0,saved:null};
+  const piiForget=()=>{ PI.seq+=1; for(const k of ['previewUrl','outUrl']) if(PI[k]){ URL.revokeObjectURL(PI[k]); PI[k]=''; } Object.assign(PI,{report:null,chosen:new Set(),preview:'',out:null,outText:'',stage:'import',busy:'',saved:null,how:'mask'}); };
+  const piiReset=()=>{ piiForget(); PI.file=null; PI.msg='Choose one file to begin.'; PI.bad=false; };
+  const piiAccept=file=>{ piiForget(); PI.file=null;
+    if(!file||!/\.(txt|md|csv|pdf|png|jpe?g|webp|tiff?|bmp|gif|docx|xlsx|pptx)$/i.test(file.name||'')||!Number.isSafeInteger(file.size)||file.size<=0||file.size>64*1024*1024){ PI.msg='Choose a supported file no larger than 64 MiB.'; PI.bad=true; return; }
+    PI.file=file; PI.msg='Ready to scan locally. Your original file stays unchanged.'; PI.bad=false; };
+  const pickOne=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=PII_ACCEPT.join(','); i.onchange=()=>res((i.files||[])[0]||null); i.click(); });
+  const summary=f=>`${f.name} · ${PV.fileType(f)} · ${(f.size/(1024*1024)).toFixed(2)} MiB`;
+  const CONTEXT=' · Context match';
+  // The text preview marks each found value where it appears (solid: detected, dashed: possible), from the scan's own values.
+  function marked(text){
+    let html=esc(text); const seen=new Set();
+    for(const m of PI.report.matches.slice().sort((a,b)=>b.value.length-a.value.length)){ const k=esc(m.value); if(seen.has(k)) continue; seen.add(k);
+      html=html.split(k).join(`<span class="pii-hit ${PI.chosen.has(m.id)?'masked':''}" style="${m.confidence==='high'?'':'background:none;box-shadow:none;border-bottom:1px dashed var(--ink-3)'}">${k}</span>`); }
+    return html;
+  }
+  async function piiPreview(file,report,seq){
+    const ext=PV.fileType(file).toLowerCase();
+    if(['png','jpg','jpeg','webp','tif','tiff','bmp','gif'].includes(ext)){ PI.previewUrl=URL.createObjectURL(file); PI.preview={img:PI.previewUrl,alt:`Preview of ${file.name}`}; return; }
+    if(ext==='pdf'){ try{ const r=await OfficeKitPdfCode.thumbnails(file,[1]); if(seq!==PI.seq) return; PI.preview={img:r.pages[0].data_uri,alt:`Preview of ${file.name}, page 1 of ${r.page_count}`}; }
+      catch(_){ PI.preview={err:'This PDF could not be previewed. Review the detected locations and values before creating a copy.'}; } return; }
+    if(['txt','md','csv'].includes(ext)&&file.size<=8*1024*1024){ try{ const text=await file.text(); if(seq===PI.seq) PI.preview={text:text.slice(0,30000)}; }catch(_){ PI.preview={note:report.format}; } return; }
+    PI.preview={note:report.format};
+  }
+  BESPOKE.pii=(spec,v,t)=>{
+    const steps=()=>`<div class="mf-steps">${['Choose a file','Review matches','Create a copy'].map((s,i)=>`<span class="${['import','review','done'].indexOf(PI.stage)>=i?'on':''}">${i+1} ${s}</span>`).join('')}</div>`;
+    const head=()=>`<p class="mf-eyebrow">Prepare a file for sharing</p><p class="lede">Review likely matches, choose what to hide, then create a separate copy. Your original file stays unchanged.</p>${steps()}`;
+    const word=()=>PI.how==='redact'?'redacted':'masked';
+    const previewHTML=()=>{ const p=PI.preview||{};
+      if(p.img) return `<div class="mf-imgprev" style="background:none"><img src="${esc(p.img)}" alt="${esc(p.alt)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`;
+      if(p.text!==undefined) return `<pre class="out" style="max-height:540px;background:var(--card);padding:0;font-size:13px;line-height:24px">${marked(p.text)}</pre>`;
+      if(p.err) return `<div class="errline">${ico('info')}<span>${esc(p.err)}</span></div>`;
+      if(p.note) return `<div class="mf-imgprev"><span>${esc(p.note)} preview · Review each detected value and its location in the list. OfficeKit will preserve this file format in the redacted copy.</span></div>`;
+      return '<p class="faint mf-empty">Building the preview…</p>'; };
+    const draw=()=>{ if(!here(spec)) return;
+      if(PI.stage==='import'){
+        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}${lockLine(t)}${PI.file?mfChosen('shield',summary(PI.file),'',[['file','Choose another file']]):mfZone('shield','Choose a file','TXT, MD, CSV, PDF, PNG, JPG/JPEG, WebP, TIFF/TIF, BMP, GIF, DOCX, XLSX, PPTX · up to 64 MiB',[['file','Choose a file…']])}
+          <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">Language support: English only for now.</b> Scans are heuristic and can miss sensitive information; review the file before sharing. The selected file is processed only by OfficeKit on this computer.</p>${PI.file?'':'<p class="faint mf-hint">No file selected</p>'}</div>`;
+        hydrate(v); return bar(); }
+      if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
+        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${PI.out.how==='redact'?'Redacted':'Masked'} copy created</b><div class="m">${esc(PI.out.name)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-pback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img?`<div class="mf-imgprev" style="background:none"><img src="${esc(PI.outUrl)}" alt="Preview of ${esc(PI.out.name)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`:PI.outText?`<pre class="out">${esc(PI.outText)}</pre>`:''}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img?'<span class="faint">Annotate or mask manually opens image copies in Image editor once it moves to the new window.</span>':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
+        hydrate(v); return bar(); }
+      const M=PI.report.matches, det=M.filter(m=>m.confidence==='high'), pos=M.filter(m=>m.confidence!=='high');
+      const li=m=>{ const ctx=m.label.endsWith(CONTEXT); return `<div class="checkrow" role="checkbox" aria-checked="${PI.chosen.has(m.id)}" data-pid="${esc(m.id)}"><span class="ck">${ico('check')}</span><span class="t">${esc(ctx?m.label.slice(0,-CONTEXT.length):m.label)}${ctx?' <span class="chip-warn">Context match · not selected</span>':''}<span class="mono">${esc(m.value)} · ${esc(m.location)}</span></span><span class="${m.confidence==='high'?'chip-ok':'chip-warn'}">${m.confidence==='high'?'High':'Review'}</span></div>`; };
+      const all=(list,key,lbl)=>list.length?`<div class="checkrow" role="checkbox" aria-checked="${list.every(m=>PI.chosen.has(m.id))}" data-pall="${key}"><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:600">${lbl}</b></span><span class="v">${list.filter(m=>PI.chosen.has(m.id)).length} selected</span></div>`:'';
+      v.innerHTML=`<div class="tool" style="max-width:none">${head()}${lockLine(t)}<div class="split mf-sp" style="grid-template-columns:minmax(0,1fr) 380px"><div class="card"><h2>Selected file · ${esc(PI.file.name)} <span class="faint" style="font-weight:400">${esc(PI.report.format)}${PI.report.page_count?` · ${PI.report.page_count} pages`:''}</span> <a class="link" data-mfpick="file" style="float:right">Choose another file</a></h2>${previewHTML()}<p class="faint" style="font-size:12px;margin-top:10px"><span class="pii-hit masked">Detected</span> · selected by default &nbsp; <span style="border-bottom:1px dashed var(--ink-3)">Possible</span> · not selected</p></div>
+        <div class="card"><h2>Review detected information · ${M.length} matches</h2><p class="faint" style="font-size:12.5px;margin:-4px 0 8px">${det.length} detected · ${pos.length} possible</p>${all(det,'high','Select all detected items')}
+          <div class="mf-sub">Detected — High confidence · selected by default</div>${det.map(li).join('')}
+          ${all(pos,'possible','Select all possible values')}<div class="mf-sub">Possible matches — Not selected · review before masking</div>${pos.length?pos.map(li).join(''):'<p class="faint mf-hint">No possible matches were found. This does not guarantee the file is free of personal information.</p>'}
+          <div class="fld" style="margin-top:14px"><span class="lbl">How should selected values be hidden?</span>${[['mask','Mask · keep a little visible','m••••@example.com · default'],['redact','Redact · remove completely','Replace the selected value with [REDACTED].']].map(o=>`<div class="model" role="radio" aria-checked="${PI.how===o[0]}" data-how="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${esc(o[2])}</span></span></div>`).join('')}</div>
+          <p class="faint mf-hint">PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original.</p></div></div></div>`;
+      hydrate(v); bar(); };
+    const bar=()=>{ if(!here(spec)) return; const w=word();
+      if(PI.stage==='import') return ownBar(PI.busy?'<span class="spin"></span>Scanning this file locally…':esc(PI.msg),[{l:'Scan for personal information',p:1,dis:!PI.file||!!PI.busy,fn:paidOr(t,t.n,scan)}],PI.bad?'bad':'');
+      if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
+        const line=PI.saved&&PI.saved.state==='saved'?`${ico('check')}${esc(`Saved ${PI.saved.name}.`)} <a class="link acc" data-preveal>Show in Finder</a>`:esc(PI.msg);
+        return ownBar(line,[{l:img?'Copy image':'Copy summary',fn:copy},{l:'Download',ic:'download',fn:download},{l:`Update ${w} copy`,p:1,fn:()=>{ PI.stage='review'; PI.msg=''; draw(); }}],PI.bad?'bad':'ok'); }
+      ownBar(PI.busy?`<span class="spin"></span>Creating a separate ${w} copy…`:esc(PI.msg),[{l:PI.out?`Update ${w} copy`:`Create ${w} copy`,p:1,dis:!!PI.busy,fn:paidOr(t,t.n,create)}],PI.bad?'bad':''); };
+    const scan=async()=>{ const file=PI.file; if(!file||PI.busy) return; const seq=++PI.seq; PI.busy='scan'; PI.msg=''; PI.bad=false; bar();
+      try{ const body=new FormData(); body.append('file',file,file.name);
+        const report=await PV.readResponse(await window.fetch(OfficeKitApi.url('/api/privacy/pii/scan'),{method:'POST',body,cache:'no-store'}));
+        if(seq!==PI.seq||file!==PI.file) return;
+        PI.report=PV.validateScan(report,file); PI.chosen=new Set(report.matches.filter(m=>m.confidence==='high').map(m=>m.id)); PI.preview=''; PI.stage='review';
+        PI.msg=report.matches.length?`Found ${report.matches.length} possible personal-information item(s). Review every match before creating the copy.`:'No likely personal information was found. Review the entire file before sharing.';
+        PI.busy=''; draw(); await piiPreview(file,report,seq); if(seq===PI.seq) draw(); }
+      catch(e){ if(seq!==PI.seq) return; PI.busy=''; PI.msg=(e&&e.message)||'The file could not be scanned. Check its format and try again.'; PI.bad=true; draw(); } };
+    const create=async()=>{ const file=PI.file; if(!file||!PI.report||PI.busy) return; const how=PI.how, w=how==='redact'?'redacted':'masked', seq=PI.seq;
+      PI.busy='create'; PI.msg=''; PI.bad=false; bar();
+      try{ const body=new FormData(); body.append('file',file,file.name); body.append('selected_ids',JSON.stringify(PI.report.matches.filter(m=>PI.chosen.has(m.id)).map(m=>m.id))); body.append('mode',how);
+        const r=await window.fetch(OfficeKitApi.url('/api/privacy/pii/redact'),{method:'POST',body,cache:'no-store'});
+        if(!r.ok){ const d=await PV.readResponse(r); throw Error(typeof d==='string'?d:`The ${w} copy could not be created.`); }
+        const blob=await r.blob(); if(!blob.size||blob.size>128*1024*1024) throw Error('The output file exceeds OfficeKit’s safe download limit.');
+        const disp=r.headers.get('Content-Disposition')||'', utf8=/filename\*=UTF-8''([^;]+)/i.exec(disp), plain=/filename="?([^";]+)"?/i.exec(disp);
+        let given=''; try{ given=decodeURIComponent((utf8&&utf8[1])||(plain&&plain[1])||''); }catch(_){ given=''; }
+        if(seq!==PI.seq) return;
+        const name=PV.outputName(file,given,how,blob.type);
+        if(PI.outUrl) URL.revokeObjectURL(PI.outUrl); PI.outUrl=blob.type.startsWith('image/')?URL.createObjectURL(blob):'';
+        PI.outText=/^text\//.test(blob.type)||/\.(txt|md|csv)$/i.test(name)?(await blob.text()).slice(0,30000):'';
+        PI.out={blob,name,how}; PI.saved=null; PI.stage='done'; PI.msg=`Created ${name}. Review the copy before sharing; the source file was not changed.`; }
+      catch(e){ if(seq!==PI.seq) return; PI.msg=(e&&e.message)||`The ${w} copy could not be created. Scan the file again.`; PI.bad=true; }
+      finally{ if(seq===PI.seq){ PI.busy=''; draw(); } } };
+    // 1.0.190 officekitPublishBinaryResult: Copy image for a PNG copy, otherwise a summary of the output (no contents).
+    const copy=async()=>{ const o=PI.out; if(!o) return;
+      try{ if(o.blob.type.startsWith('image/')) await PV.copyImage(o.blob); else await resultCopy(`Find & Mask Personal Information\nOutput: ${o.name}\nSize: ${o.blob.size.toLocaleString()} bytes`);
+        PI.msg=o.blob.type.startsWith('image/')?'Image copied.':'Summary copied.'; PI.bad=false; PI.saved=null; }
+      catch(e){ PI.msg=(e&&e.message)||'Clipboard access failed. Download the result instead.'; PI.bad=true; }
+      bar(); };
+    const download=async()=>{ const o=PI.out; if(!o) return;
+      try{ const r=await resultSave(o.blob,o.name); PI.saved=r.state==='cancelled'?null:r; PI.msg=r.state==='cancelled'?'Save cancelled.':r.state==='saved'?`Saved ${r.name}.`:'Download started.'; PI.bad=false; if(r.state==='saved') toast(`Saved ${r.name}.`); }
+      catch(e){ PI.msg=e.message; PI.bad=true; }
+      bar(); };
+    const choose=async()=>{ const f=await pickOne(); if(!f||!here(spec)) return; piiAccept(f); draw(); };
+    PI.drop=(s,list)=>{ if(s===spec&&list.length){ piiAccept(list[0]); draw(); } };
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if(q('[data-mfpick]')){ choose(); return; }
+      if(q('[data-pback]')){ PI.stage='review'; PI.msg=''; PI.saved=null; draw(); return; }
+      if(PI.busy) return;
+      if((el=q('[data-pall]'))){ const list=PI.report.matches.filter(m=>(m.confidence==='high')===(el.dataset.pall==='high')), on=!list.every(m=>PI.chosen.has(m.id)); list.forEach(m=>on?PI.chosen.add(m.id):PI.chosen.delete(m.id)); draw(); return; }
+      if((el=q('[data-pid]'))){ const id=el.dataset.pid; PI.chosen.has(id)?PI.chosen.delete(id):PI.chosen.add(id); draw(); return; }
+      if((el=q('[data-how]'))){ PI.how=el.dataset.how; draw(); } };
+    draw();
+  };
+  // The bar's Show in Finder (after a native save) and drops on PII's own zone, only while its page is on screen.
+  document.addEventListener('click',e=>{ if(st.view==='tool'&&st.spec&&st.spec.custom==='pii'&&e.target.closest&&e.target.closest('#abar [data-preveal]')){
+    const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; if(typeof f==='function') f('result_reveal').catch(()=>toast('Finder could not show the saved file.')); } });
+  document.addEventListener('dragover',e=>{ if(st.view==='tool'&&st.spec&&st.spec.custom==='pii'&&PI.stage==='import'&&e.target.closest&&e.target.closest('#v-tool [data-drop]')) e.preventDefault(); },true);
+  document.addEventListener('drop',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&s.custom==='pii'&&PI.stage==='import'&&e.target.closest&&e.target.closest('#v-tool [data-drop]'))) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if(PI.drop) PI.drop(s,Array.from(e.dataTransfer&&e.dataTransfer.files||[])); },true);
+
+  /* ── open and leaving: the generator forgets its secret whenever its page opens or another page does ── */
+  const openTool_pv=openTool;
+  openTool=function(id){ const spec=SPECS[id], cur=st.spec;
+    if(cur&&cur.custom==='password'&&(!spec||spec!==cur)) pwForget();
+    if(spec&&spec.custom==='password'&&spec!==cur) pwForget();
+    return openTool_pv.apply(this,arguments); };
+  const show_pv=show;
+  show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='password') pwForget(); return show_pv.apply(this,arguments); };
+}
+
+/* ── System (Phase D5): System overview, Startup items and Security check run on 1.0.190's own code (OfficeKitSysCode)
+   and routes, in the prototype's markup. The overview reads this Mac every 2 s while its page is on screen in a focused
+   window (1.0.190), nothing while closed; Startup items and Security check read on open. A paid page reads nothing on a
+   locked Mac: its routes are paid, and 1.0.190 never opened them while locked. Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'){
+  const SC=OfficeKitSysCode, OV=SC.overview;
+  const here=s=>st.view==='tool'&&st.spec===s;
+  const onPage=c=>st.view==='tool'&&st.spec&&st.spec.custom===c;
+  const apiJson=async path=>{ const r=await window.fetch(OfficeKitApi.url(path),{cache:'no-store'}); let b=null; try{ b=await r.json(); }catch(_){ b=null; }
+    if(!r.ok) throw Error(typeof (b&&b.detail)==='string'?b.detail:'This Mac could not be read. Try again.');
+    if(!b||typeof b!=='object') throw Error('OfficeKit received an incomplete system report.'); return b; };
+
+  /* ══ System overview (assets/officekit-system-overview.js) ══ */
+  const SO={sort:'cpu',info:null,resources:null,timer:0,busy:false,cpuH:[],tiles:null,rows:[],apps:[],tips:[],quitting:null,msg:'',bad:false,loaded:false,seq:0};
+  const SORTS=[['cpu','CPU'],['memory','Memory'],['energy','Energy']];
+  const temp=async()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; if(typeof f!=='function') return null;
+    try{ return OV.cpuTemperature(await f('system_sensor_metrics')); }catch(_){ return null; } };
+  async function soTick(){
+    if(SO.busy||!onPage('system-monitor')) return; SO.busy=true; const seq=SO.seq;
+    try{
+      const [metrics,t,list,mem]=await Promise.all([apiJson('/api/system/metrics'),temp(),apiJson(`/api/system/processes?limit=8&sort_by=${SO.sort}`).catch(()=>null),
+        SO.sort==='memory'?Promise.resolve(null):apiJson('/api/system/processes?limit=1&sort_by=memory').catch(()=>null)]);
+      if(!SO.info) SO.info=await apiJson('/api/system/info').catch(()=>null);
+      if(!SO.resources&&canRun(BYID[st.spec.id]||{})) SO.resources=await apiJson('/api/system/resources').catch(()=>null);
+      if(seq!==SO.seq) return;
+      if(typeof metrics.cpu_percent==='number'&&Number.isFinite(metrics.cpu_percent)){ SO.cpuH.push(Math.min(100,Math.max(0,metrics.cpu_percent))); if(SO.cpuH.length>48) SO.cpuH.shift(); }
+      SO.tiles=OV.buildTiles(metrics,t); SO.rows=OV.thisMacRows(SO.info,metrics);
+      const apps=list&&Array.isArray(list.applications)?list.applications:null; if(apps) SO.apps=apps;
+      SO.tips=OV.buildSuggestions({info:SO.info,metrics,topMemoryApp:((SO.sort==='memory'?SO.apps:mem&&mem.applications)||[])[0]||null});
+      SO.loaded=true; if(SO.bad){ SO.msg=''; SO.bad=false; }
+    }catch(e){ if(seq===SO.seq){ SO.msg=(e&&e.message)||'This Mac could not be read. Try again.'; SO.bad=true; } }
+    finally{ SO.busy=false; if(onPage('system-monitor')) BESPOKE['system-monitor'].paint(); }
+  }
+  function soSchedule(){ clearTimeout(SO.timer); if(!onPage('system-monitor')) return;
+    SO.timer=setTimeout(async()=>{ if(!document.hidden&&document.hasFocus()) await soTick(); soSchedule(); },2000); }
+  const soStop=()=>{ clearTimeout(SO.timer); SO.timer=0; SO.seq+=1; SO.cpuH=[]; SO.tiles=null; SO.loaded=false; SO.msg=''; SO.bad=false; SO.apps=[]; SO.tips=[]; SO.rows=[]; };
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&onPage('system-monitor')) soTick(); });
+  const soPaint={v:null,t:null,spec:null};
+  BESPOKE['system-monitor']=(spec,v,t)=>{
+    soPaint.v=v; soPaint.t=t; soPaint.spec=spec;
+    v.onclick=e=>{ const s=e.target.closest('[data-ss]'), q=e.target.closest('[data-quit]');
+      if(s){ if(s.dataset.ss!==SO.sort){ SO.sort=s.dataset.ss; SO.apps=[]; BESPOKE['system-monitor'].paint(); soTick(); } return; }
+      if(q){ const pid=+q.dataset.quit, name=q.dataset.name||'this app'; if(!gate(`Quitting ${name}`,'power',()=>openTool(t.id,true))) return;
+        sheet(`<h2>Quit ${esc(name)}?</h2><p class="sub">Any unsaved changes in ${esc(name)} may be lost.</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="so-quit">Quit</button></div>`);
+        $('#so-quit').onclick=()=>{ closeSheet(); soQuit(pid,name); }; } };
+    BESPOKE['system-monitor'].paint();
+    if(!SO.timer){ soTick().then(soSchedule); SO.timer=-1; }
+  };
+  BESPOKE['system-monitor'].paint=()=>{ const {v,t,spec}=soPaint; if(!v||!here(spec)) return;
+    const T=SO.tiles, n=x=>esc(String(x)), dash='—', chart=getComputedStyle(document.documentElement).getPropertyValue('--chart').trim();
+    const cpuBig=T?n(T.cpu.value.replace(/%$/,'')):dash, cpuUnit=T&&/%$/.test(T.cpu.value)?'<small>%</small>':'';
+    const memBig=T?n(T.memory.value):dash, memUnit=T&&T.memory.unit?`<small>${n(T.memory.unit)}</small>`:'';
+    const disk=T&&T.disk, batt=T&&T.battery, cols=batt||!T?4:3;
+    const warn=SO.tips.filter(x=>x.tone==='warn').length;
+    const apps=SO.apps.slice(0,8);
+    v.innerHTML=`<div class="tool" style="max-width:none"><div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"><span class="chip-ok">Live</span><span class="faint" style="font-size:12.5px" title="${esc(OV.aboutText(SO.resources))}">Updates every 2 s while open · read from this Mac only, nothing is sent or kept</span></div>${lockLine(t)}
+    <div class="split" style="grid-template-columns:1fr 300px"><div>
+      <div class="dash" style="grid-template-columns:repeat(${cols},1fr)">
+        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${cpuBig}</span>${cpuUnit}</div><div class="sub">${T?n(T.cpu.detail):''}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(SO.cpuH,100,chart)}</svg></div>
+        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${memBig}</span>${memUnit}</div><div class="sub">${T?n(T.memory.detail):''}</div></div>
+        <div class="tile"><h3>${ico('disk')}Disk</h3><div class="big">${disk?n(disk.value):dash}${disk&&disk.unit?`<small>${n(disk.unit)}</small>`:''}</div><div class="sub">${disk?n(disk.detail):''}${disk&&disk.unit?' · <a class="link" data-tool="storage_analyzer">Free up space</a>':''}</div></div>
+        ${batt||!T?`<div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${batt?`${n(batt.value.replace(/%$/,''))}<small>%</small>`:dash}</div><div class="sub">${batt?n(batt.detail):''}</div></div>`:''}</div>
+      <div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;margin-bottom:6px"><h2 style="margin:0">What’s using your Mac</h2><div class="seg" style="margin-left:auto">${SORTS.map(([k,l])=>`<button aria-pressed="${k===SO.sort}" data-ss="${k}">${l}</button>`).join('')}</div></div>
+        ${apps.length?`<table class="tb"><thead><tr><th>App</th><th>CPU</th><th class="r">Memory</th><th></th></tr></thead><tbody>${apps.map(a=>{ const cpu=Math.min(100,Math.max(0,Number(a.cpu_percent)||0)), name=a.name||'App';
+          return `<tr><td>${esc(name)}${Number.isInteger(a.process_count)&&a.process_count>1?` <span class="faint">${a.process_count}</span>`:''}</td><td><span style="display:inline-block;width:60px;height:5px;border-radius:3px;background:var(--raised);vertical-align:middle;margin-right:8px"><i style="display:block;height:100%;width:${cpu}%;border-radius:3px;background:var(--chart)"></i></span>${Math.round(cpu)}%</td><td class="r">${esc(OV.formatMemory(a.memory_bytes))}</td><td class="r">${a.is_killable===true&&Number.isInteger(a.pid)?(SO.quitting===a.pid?'<span class="faint">Quitting…</span>':`<a class="link" data-quit="${a.pid}" data-name="${esc(name)}" aria-label="Quit ${esc(name)}">Quit</a>`):''}</td></tr>`; }).join('')}</tbody></table>`
+          :`<p class="faint mf-empty">${SO.loaded?'No apps to show.':'Reading this Mac…'}</p>`}</div></div>
+    <div><div class="card"><h2>For this Mac${SO.tips.length?` · ${warn?`${warn} suggestion${warn===1?'':'s'}`:'all good'}`:''}</h2><div class="rlist">${SO.tips.map(x=>`<div class="li"${x.tone==='warn'?' style="color:var(--warn)"':''}><b${x.tone==='warn'?' style="color:var(--ink)"':''}>${x.tone==='warn'?'':'✓ '}${esc(x.title)}</b><span>${esc(x.detail)}${x.link?` <a class="link" data-tool="${esc(x.link.tool)}">${esc(x.link.label)}</a>`:''}</span></div>`).join('')}</div></div>
+      <div class="card"><h2>This Mac</h2><div class="kv">${SO.rows.map(x=>`<div class="row"><span>${esc(x[0])}</span><b style="font-size:13px">${esc(x[1])}</b></div>`).join('')}</div><p class="faint" style="font-size:12px;margin-top:8px">No serial number, user name or network details.</p></div></div></div></div>`;
+    hydrate(v);
+    ownBar(esc(SO.msg||'Read from this Mac · nothing sent'),[{l:'Copy summary',p:1,dis:!SO.tiles,fn:paidOr(t,t.n,soCopy)}],SO.bad?'bad':SO.msg?'ok':'');
+  };
+  async function soCopy(){ if(!SO.tiles) return;
+    try{ await resultCopy(OV.summaryText(SO.rows,SO.tiles)); SO.msg='Summary copied.'; SO.bad=false; }
+    catch(_){ SO.msg='Could not copy the summary. Try again.'; SO.bad=true; }
+    BESPOKE['system-monitor'].paint(); }
+  async function soQuit(pid,name){
+    if(!Number.isInteger(pid)||pid<2||SO.quitting) return; SO.quitting=pid; BESPOKE['system-monitor'].paint();
+    try{ const r=await window.fetch(OfficeKitApi.url('/api/system/processes/terminate'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pid,force:false})});
+      const b=await r.json().catch(()=>({})); if(!r.ok) throw Error(typeof b.detail==='string'?b.detail:`Could not quit ${name}.`);
+      SO.msg=`${name} quit.`; SO.bad=false; }
+    catch(e){ SO.msg=(e&&e.message)||`Could not quit ${name}.`; SO.bad=true; }
+    finally{ SO.quitting=null; await soTick(); } }
+
+  /* ══ Startup items (assets/officekit-startup.js) ══ */
+  const SU={items:[],view:'idle',message:'',pending:new Set(),token:0,msg:'',bad:false};
+  async function suLoad(){ const token=++SU.token; SU.view=SU.items.length?SU.view:'loading'; SU.msg=''; SU.bad=false; suPaint();
+    try{ const list=SC.startup.validateList(await SC.request('/api/startup-items')); if(token!==SU.token) return; SU.items=list.items; SU.pending=new Set(); SU.view='results'; }
+    catch(e){ if(token!==SU.token) return; SU.items=[]; SU.view='message'; SU.message=SC.message(e,'The startup items could not be read. Try again.'); }
+    suPaint(); }
+  async function suSet(id,enabled){
+    const i=SU.items.findIndex(x=>x.id===id), item=SU.items[i];
+    if(!item||!item.switchable||SU.pending.has(id)||item.enabled===enabled) return;
+    SU.items[i]={...item,enabled}; SU.pending.add(id); SU.msg=''; SU.bad=false; suPaint();
+    try{ const updated=SC.startup.validateItem(await SC.native('startup_item_set',{itemId:id,enabled})); if(updated.id!==id) throw Error('OfficeKit returned an unexpected answer. Try again.');
+      const k=SU.items.findIndex(x=>x.id===id); if(k>=0) SU.items[k]=updated; SU.pending.delete(id); SU.msg=`${updated.name} is ${updated.enabled?'on':'off'}.`; }
+    catch(e){ const k=SU.items.findIndex(x=>x.id===id); if(k>=0) SU.items[k]={...SU.items[k],enabled:item.enabled}; SU.pending.delete(id);
+      SU.msg=SC.message(e,`${item.name} could not be switched ${enabled?'on':'off'}.`); SU.bad=true; }
+    suPaint(); }
+  const suPaintRef={v:null,t:null,spec:null};
+  function suPaint(){ const {v,t,spec}=suPaintRef; if(!v||!here(spec)) return;
+    const locked=!canRun(t); let body;
+    if(locked) body='';
+    else if(SU.view==='loading'||SU.view==='idle') body='<p class="muted" style="font-size:13px">Reading startup items…</p>';
+    else if(SU.view==='message') body=`<div class="card"><b>${esc(SU.message)}</b></div>`;
+    else if(!SU.items.length) body=`<div class="card"><b>No startup items were found.</b><p class="muted" style="font-size:13px;margin-top:4px">Nothing starts in the background when you log in, apart from macOS itself.</p></div>`;
+    else body=`<p class="muted" style="font-size:13px;margin-bottom:12px">${esc(SC.startup.summary(SU.items))}</p>${SC.startup.sections.map(([scope,label])=>{ const rows=SU.items.filter(x=>x.scope===scope); if(!rows.length) return '';
+      return `<div class="scard" style="max-width:none"><h2>${esc(label)}</h2>${rows.map(r=>{ const sw=r.switchable&&!SU.pending.has(r.id), letter=((r.name.match(/[\p{L}\p{N}]/u)||['?'])[0]).toUpperCase();
+        const sub=r.broken?'Its program is missing':`${r.label}${r.publisher?` · ${r.publisher}`:''}${r.switchable?'':' · can’t be switched here'}`;
+        return `<div class="srow ${r.switchable?'swrow':''}" ${r.switchable?`role="switch" aria-checked="${r.enabled}" ${sw?'tabindex="0"':'aria-disabled="true"'} data-su="${esc(r.id)}"`:''} aria-label="${esc(r.name)} starts at login"><span class="well" style="width:30px;height:30px;font:600 12px var(--font);color:hsl(${SC.hue(r.label)} 42% 46%)">${esc(letter)}</span><span class="t"><b>${esc(r.name)}</b><span>${esc(sub)}</span></span>${r.broken?'<span class="chip-warn">Broken</span>':''}${r.switchable?'<span class="sw"></span>':`<span class="faint" style="font-size:12.5px">${r.enabled?'On':'Off'}</span>`}</div>`; }).join('')}</div>`; }).join('')}`;
+    const foot=locked?'':`<p class="faint" style="font-size:12.5px">Apps that add themselves to Login Items are managed by macOS. ${SC.hasNative()?'<a class="link" data-mfli>Open Login Items in System Settings</a>':'They are in System Settings › General › Login Items.'}</p>`;
+    v.innerHTML=`<div class="tool" style="max-width:780px"><p class="lede">${esc(SC.startup.description)}</p>${lockLine(t)}${body}${foot}</div>`;
+    hydrate(v); ownBar(esc(locked?'':SU.view==='message'?'Nothing was changed.':SU.msg||'Switch changes apply at once.'),[],SU.bad?'bad':''); }
+  BESPOKE.startup=(spec,v,t)=>{ Object.assign(suPaintRef,{v,t,spec});
+    v.onclick=async e=>{
+      if(e.target.closest('[data-mfli]')){ try{ await SC.native('security_settings_open',{pane:'login-items'}); }catch(err){ SU.msg=SC.message(err,'System Settings could not be opened.'); SU.bad=true; suPaint(); } return; }
+      const r=e.target.closest('[data-su]'); if(!r||r.getAttribute('aria-disabled')==='true') return; if(!gate(t.n,'power',()=>openTool(t.id,true))) return;
+      const it=SU.items.find(x=>x.id===r.dataset.su); if(it) suSet(it.id,!it.enabled); };
+    v.onkeydown=e=>{ if((e.key===' '||e.key==='Enter')&&e.target.closest&&e.target.closest('[data-su]')){ e.preventDefault(); e.target.click(); } };
+    suPaint(); if(canRun(t)&&SU.loadedFor!==st.openSeq){ SU.loadedFor=st.openSeq; suLoad(); } };
+
+  /* ══ Security check (assets/officekit-security.js) ══ */
+  const SE={status:null,view:'idle',message:'',token:0,msg:'',bad:false};
+  async function seLoad(){ const token=++SE.token; SE.view='loading'; sePaint();
+    try{ const s=SC.security.validate(await SC.request('/api/security-status')); if(token!==SE.token) return; SE.status=s; SE.view='results'; }
+    catch(e){ if(token!==SE.token) return; SE.view='message'; SE.message=SC.message(e,'The security status could not be read. Try again.'); }
+    sePaint(); }
+  const sePaintRef={v:null,t:null,spec:null};
+  function sePaint(){ const {v,t,spec}=sePaintRef; if(!v||!here(spec)) return;
+    const locked=!canRun(t), names=new Map(SC.security.items); let body='';
+    if(locked) body='';
+    else if(SE.view==='loading'||SE.view==='idle') body=`<div class="card"><b>Checking…</b>${SE.status?'':'<p class="muted" style="font-size:13px;margin-top:4px">Reading the protection settings on this Mac. Nothing goes over the network.</p>'}</div>`;
+    else if(SE.view==='message') body=`<div class="card"><b>${esc(SE.message)}</b> <a class="link" data-mfagain>Check again</a></div>`;
+    else { const r=SE.status, s=SC.security.summary(r.items);
+      body=`<div class="card"><div style="display:flex;align-items:baseline;gap:10px"><span style="font:600 30px var(--display);${s.attention?'color:var(--warn)':''}">${esc(s.figure)}</span><span class="muted">${esc(s.lead)}${s.note?` <b style="font-weight:600">${esc(s.note)}</b>`:''}</span></div><p class="faint" style="font-size:12.5px">Checked ${esc(SC.ago(Date.now()/1000-r.checkedAt))} · <a class="link" data-mfagain>Check again</a></p></div>
+        <div class="scard" style="max-width:none;margin-top:12px"><h2>Protections</h2>${r.items.map(x=>{ const [label,tone]=SC.security.states[x.state], att=SC.security.needsAttention(x);
+          return `<div class="srow"><span class="t"><b>${esc(names.get(x.id))}</b><span>${esc(x.detail)}</span></span><span class="${tone==='ok'?'chip-ok':tone==='unknown'?'chip-n':'chip-warn'}">${esc(label)}</span>${att?(SC.security.panes[x.id]?(SC.hasNative()?`<button class="row-act" data-mfset="${esc(x.id)}">Open Settings</button>`:''):`<span class="faint" style="font-size:12px">${esc(SC.security.recovery)}</span>`):''}</div>`; }).join('')}</div>`; }
+    v.innerHTML=`<div class="tool" style="max-width:820px"><p class="lede">${esc(SC.security.description)}</p>${lockLine(t)}${body}</div>`;
+    hydrate(v); ownBar(esc(locked?'':SE.msg||'Nothing was changed.'),[],SE.bad?'bad':''); }
+  BESPOKE['mf-security']=(spec,v,t)=>{ Object.assign(sePaintRef,{v,t,spec});
+    v.onclick=async e=>{ let el;
+      if(e.target.closest('[data-mfagain]')){ if(canRun(t)) seLoad(); return; }
+      if((el=e.target.closest('[data-mfset]'))){ const pane=SC.security.panes[el.dataset.mfset]; if(!pane) return;
+        try{ await SC.native('security_settings_open',{pane}); }catch(err){ SE.msg=SC.message(err,'System Settings could not be opened.'); SE.bad=true; sePaint(); } } };
+    sePaint(); if(canRun(t)&&SE.loadedFor!==st.openSeq){ SE.loadedFor=st.openSeq; SE.msg=''; SE.bad=false; seLoad(); } };
+
+  /* ── open and leaving: each page loads on open (1.0.190); the overview stops reading when it leaves the screen ── */
+  st.openSeq=0;
+  const openTool_sys=openTool;
+  openTool=function(id,rerender){ const spec=SPECS[id];
+    if(!rerender||!spec||spec!==st.spec) st.openSeq+=1;
+    if(st.spec&&st.spec.custom==='system-monitor'&&(!spec||spec.custom!=='system-monitor'||spec!==st.spec)) soStop();
+    return openTool_sys.apply(this,arguments); };
+  const show_sys=show;
+  show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='system-monitor') soStop(); return show_sys.apply(this,arguments); };
 }
 
 });

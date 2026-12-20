@@ -1,5 +1,6 @@
 // Bundles the approved prototype (ui/) into the app's front end, officekit-app.js and officekit-app.css, in the
 // prototype's own build order (its build.py), as external files the CSP's 'self' allows. The window markup is index.html.
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -226,6 +227,38 @@ export function privacyCodeSource(html) {
   return code;
 }
 
+// The 1.0.190 System and Storage pages (Phase D5) are files of top-level declarations: their validation, summaries,
+// plans and request helpers run unchanged in a private scope (their page halves are never called). The System overview
+// exports its pure model. Each file is run and asked what 1.0.190 answered; a change stops the build by name.
+const SYSTEM_FILES = {
+  'officekit-system-tools.js': s => s.officekitSysAgo(30) === 'just now' && s.officekitSysAgo(7200) === '2 h ago' && s.officekitSysCount(1, 'item') === '1 item'
+    && s.officekitSysExact({ a: 1 }, ['a']) && !s.officekitSysExact({ a: 1, b: 2 }, ['a']) && s.officekitSysMessage({ message: 'x'.repeat(301) }, 'f') === 'f',
+  'officekit-startup.js': s => s.officekitStartupSummary([{ enabled: true }, { enabled: false }]) === '2 items · 1 on' && s.officekitStartupMaxItems === 500
+    && s.officekitStartupSections[1][1] === 'All users · asks for your password',
+  'officekit-security.js': s => s.officekitSecuritySummary([{ state: 'on' }, { state: 'off' }, { state: 'unknown' }]).text === 'protections are on. 1 needs attention. 1 couldn’t be read.'
+    && s.officekitSecurityPanes.firewall === 'firewall' && s.officekitSecurityPanes.sip === null && s.officekitSecurityItems.length === 6,
+  'officekit-system-overview.js': s => s.OfficeKitSystemOverview.formatDisk(152.4e9) === '152 GB' && s.OfficeKitSystemOverview.formatMemory(1.5 * 1024 ** 3) === '1.5 GB'
+    && s.OfficeKitSystemOverview.buildTiles({ disk: { total_bytes: 100, used_bytes: 95 } }).disk.tone === 'warn' && s.OfficeKitSystemOverview.formatUptime(90061) === '1 day 1 h',
+};
+export function systemCodeSource(file, source) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 system code in assets/${file} could not be used (${why}). Update systemCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const check = SYSTEM_FILES[file];
+  if (!check) fail('it is not one of the system files the build knows');
+  const helpers = file === 'officekit-system-tools.js' ? '' : readSystemTools();
+  let scope;
+  try {
+    scope = vm.runInNewContext(`${helpers}\n${source}\n({${[...source.matchAll(/^(?:async )?(?:function|const|let) (\w+)/gm), ...helpers.matchAll(/^(?:async )?(?:function|const|let) (\w+)/gm)].map(m => m[1]).join(',')}})`,
+      { Intl, Object, Number, Array, Set, Map, Error, JSON, Math, String, window: {}, globalThis: {} });
+    if (file === 'officekit-system-overview.js') scope = { OfficeKitSystemOverview: vm.runInNewContext(`const w={};(function(window,document,module){${source}})(w,undefined,undefined);w.OfficeKitSystemOverview`, { Number, Math, String, Array, Object }) };
+  } catch (error) { fail(`the file does not run: ${error.message}`); }
+  let ok = false;
+  try { ok = check(scope); } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return source;
+}
+let systemToolsCache = null;
+const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -239,7 +272,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -315,6 +348,23 @@ return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitIma
 ${mediaCodeSource(await asset('officekit-media.js'))}
 // The 1.0.190 Privacy code (Phase D5), unchanged in a private scope: the password client reads through the window's
 // (authenticated) fetch; the PII report check and output name are pure.
+// The 1.0.190 System pages (Phase D5), unchanged in a private scope: Startup items' and Security check's validation and
+// summaries, their request helpers (the window's authenticated fetch, the shell's invoke) and the System overview model.
+const OfficeKitSysCode=(()=>{
+const tauriInvoke=()=>window.__TAURI__.core.invoke;
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+${systemCodeSource('officekit-system-tools.js', await asset('officekit-system-tools.js'))}
+${systemCodeSource('officekit-startup.js', await asset('officekit-startup.js'))}
+${systemCodeSource('officekit-security.js', await asset('officekit-security.js'))}
+const overview={};
+(function(window,document,module){
+${systemCodeSource('officekit-system-overview.js', await asset('officekit-system-overview.js'))}
+})(overview,undefined,undefined);
+return Object.freeze({request:officekitSysRequest,native:officekitSysNative,hasNative:officekitSysHasNative,message:officekitSysMessage,ago:officekitSysAgo,hue:officekitSysHue,count:officekitSysCount,
+  startup:{validateList:officekitStartupValidateList,validateItem:officekitStartupValidateItem,summary:officekitStartupSummary,sections:officekitStartupSections,description:officekitStartupDescription},
+  security:{validate:officekitSecurityValidate,summary:officekitSecuritySummary,items:officekitSecurityItems,panes:officekitSecurityPanes,states:officekitSecurityStates,needsAttention:officekitSecurityNeedsAttention,recovery:officekitSecurityRecoveryNote,description:officekitSecurityDescription},
+  overview:overview.OfficeKitSystemOverview});
+})();
 const OfficeKitPrivacyCode=(()=>{
 ${privacyCodeSource(legacyHtml)}
 const passwords=createOfficekitPasswordClient({fetchImpl:(...a)=>globalThis.fetch(...a),readResponse:officekitReadApiResponse,apiUrl:p=>globalThis.OfficeKitApi.url(p)});
