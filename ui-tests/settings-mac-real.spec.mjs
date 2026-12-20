@@ -140,3 +140,16 @@ test('a locked Mac reads nothing paid and saves nothing from these panes', async
   const sent = await page.evaluate(() => window.__calls.map(c => c.command));
   expect(sent.filter(c => /^(global_desktop_configure|capture_bar_settings_save|window_snap|screenshot_shortcut_configure)/.test(c))).toEqual([]);
 });
+
+// A switch that needs a missing permission is drawn Off and aria-disabled with "Needs Accessibility": clicking it says
+// so and saves nothing (it used to flip the stored value through global_desktop_configure behind the Off switch).
+test('a switch that needs a missing permission saves nothing when clicked', async ({ page }) => {
+  await start(page, { native: { ...NATIVE, dictation_accessibility_permission: { permission: 'denied' } } });
+  await openSettings(page, 'windows');
+  const row = pane(page).locator('[data-sk="desk.windowsEnabled"]');
+  await expect(row).toHaveAttribute('aria-disabled', 'true');
+  await row.click({ force: true });
+  await expect(page.locator('#toast')).toContainText('Needs Accessibility access');
+  await page.waitForTimeout(300);
+  expect(await calls(page, 'global_desktop_configure')).toEqual([]);
+});

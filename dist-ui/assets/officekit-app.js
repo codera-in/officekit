@@ -47154,6 +47154,7 @@ if(OfficeKitData.source==='real'){
   window.addEventListener('click',e=>{
     const el=e.target.closest&&e.target.closest('#v-settings [data-sk]'); if(!el||el.matches('select,input')) return;
     if(!can(st.sset)) return; // polish.js asks to activate
+    if(el.matches('[data-ps-need],[aria-disabled="true"]')) return; // "Needs … access": parity-settings.js says so; nothing is saved
     e.preventDefault(); const key=el.dataset.sk;
     if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el); else if(key.startsWith('erg.')) ergAct(key,el); else if(key.startsWith('ag.')) agAct(key,el); else macAct(key,el);
   },true);
