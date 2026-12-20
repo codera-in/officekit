@@ -250,6 +250,8 @@ if(OfficeKitData.source==='real'){
 
   // Photos reach the batch and the Photo card through the native selection; the app's window hands drops to the file
   // intake. A drop that reaches the page itself is outside the desktop app (1.0.190's message).
+  // The File inspector's Photo card offers the same clean copy (1.0.190 officekitImageBatch.useSelection); the inspector keeps the selection.
+  window.OfficeKitImageBatchUse=sel=>{ RB.from='inspector'; openTool('image_exif_strip'); return batchAccept(sel,false); };
   DROPS['img-batch']=()=>batchSay(IM.NO_DESKTOP,'bad');
   DROPS['img-photo']=()=>{ RP.err=IM.NO_DESKTOP; if(RP.draw) RP.draw(); };
 

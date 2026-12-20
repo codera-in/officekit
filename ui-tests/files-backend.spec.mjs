@@ -1,0 +1,125 @@
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+
+// File utilities against the real local API (plan 2026-12-20-redesign-phase-d5-files-storage-privacy, D5-3). Every
+// test works only inside a temp folder it creates and removes: Rename previews then renames and undoes, ZIP & archives
+// makes a ZIP then extracts it, and Find files lists an empty file. The native chooser and save panel are stood in for
+// by selections and output grants registered with the test's native grant, as the shell does.
+const API = `http://127.0.0.1:${process.env.OFFICEKIT_UI_TEST_API_PORT || '19873'}`;
+const GRANT = { authorization: `Bearer ${process.env.OFFICEKIT_UI_TEST_TOKEN}`, 'x-officekit-native-grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN };
+const TOOLS = [rec('batch_rename', 'Rename files', 'File Utilities'), rec('zip_create', 'Create ZIP', 'File Utilities'), rec('zip_extract', 'Extract ZIP', 'File Utilities'),
+  rec('empty_file_finder', 'Empty file finder', 'File Utilities')];
+
+async function select(request, paths, access = 'read') {
+  const r = await request.post(`${API}/api/file-selections`, { headers: GRANT, data: { paths, access } });
+  expect(r.status()).toBe(201);
+  return r.json();
+}
+async function outputGrant(request, path, kind, jobKind) {
+  const r = await request.post(`${API}/api/file-output-grants`, { headers: GRANT, data: { path, kind, jobKind, overwrite: false } });
+  expect(r.status()).toBe(201);
+  return r.json();
+}
+async function start(page) {
+  await page.addInitScript(() => {
+    Object.assign(window, { __calls: [], __sel: [], __out: [] });
+    window.__TAURI__ = {
+      core: { invoke: async (cmd, args) => {
+        window.__calls.push({ command: cmd, args: args ?? null });
+        if (cmd === 'license_state') return 'active';
+        if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
+        if (cmd === 'file_intake_pending') return [];
+        if (cmd === 'file_selection_open') return window.__sel.shift() || null;
+        if (cmd === 'file_output_choose') return window.__out.shift() || null;
+        return null;
+      } },
+      event: { listen: async () => () => {} },
+    };
+  });
+  await serveCatalogue(page, { tools: TOOLS });
+  return openApp(page);
+}
+const open = async (page, id) => {
+  await page.locator('.ni[data-nav="tools"]').click();
+  await page.locator(`#v-tools .tl[data-tool="${id}"]`).first().dispatchEvent('click');
+  await expect(page.locator('#v-tool')).toBeVisible();
+};
+const queue = (page, key, value) => page.evaluate(([k, v]) => window[k].push(v), [key, value]);
+const tempDir = async prefix => realpath(await mkdtemp(join(tmpdir(), prefix)));
+
+test('Rename files previews, renames the originals in their temp folder, and Undo puts the names back', async ({ page, request }) => {
+  const dir = await tempDir('officekit-rename-');
+  try {
+    for (const n of ['b.txt', 'a.txt']) await writeFile(join(dir, n), n);
+    await start(page);
+    await queue(page, '__sel', await select(request, [join(dir, 'a.txt'), join(dir, 'b.txt')], 'read-write'));
+    await open(page, 'batch_rename');
+    const v = page.locator('#v-tool');
+    await v.locator('[data-mfpick="files"]').click();
+    await expect(v.locator('#ft-rename-preview tbody tr')).toHaveCount(2);
+    await expect(v.locator('#ft-rename-preview')).toContainText('001.txt');
+    await expect(page.locator('#status')).toContainText('2 files · no clashes');
+    expect((await readdir(dir)).sort()).toEqual(['a.txt', 'b.txt']);
+    await page.locator('#b-act').click();
+    await expect(page.locator('#status')).toContainText('Renamed 2 files.');
+    expect((await readdir(dir)).sort()).toEqual(['001.txt', '002.txt']);
+    await page.locator('#status [data-mfundo]').click();
+    await expect(page.locator('#status')).toContainText('Undone: 2 files have their old names back.');
+    expect((await readdir(dir)).sort()).toEqual(['a.txt', 'b.txt']);
+    expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('a.txt');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('ZIP & archives makes a ZIP of two temp files, then extracts it into a new temp folder', async ({ page, request }) => {
+  const dir = await tempDir('officekit-zip-');
+  try {
+    await mkdir(join(dir, 'in'));
+    await writeFile(join(dir, 'in', 'one.txt'), 'first');
+    await writeFile(join(dir, 'in', 'two.txt'), 'second');
+    await start(page);
+    await queue(page, '__sel', await select(request, [join(dir, 'in', 'one.txt'), join(dir, 'in', 'two.txt')]));
+    await queue(page, '__out', await outputGrant(request, join(dir, 'bundle.zip'), 'file', 'archive-create'));
+    await open(page, 'zip_create');
+    const v = page.locator('#v-tool');
+    await v.locator('[data-mfpick="files"]').click();
+    await expect(v.locator('#ft-zip-name')).toHaveValue('archive');
+    await expect(page.locator('#status')).toContainText('Make ZIP of 2 items');
+    await page.locator('#b-act').click();
+    await expect(page.locator('#status')).toContainText(/Saved bundle\.zip · .*Originals unchanged\./);
+    expect((await readdir(dir)).sort()).toEqual(['bundle.zip', 'in']);
+
+    await queue(page, '__sel', await select(request, [join(dir, 'bundle.zip')]));
+    await queue(page, '__out', await outputGrant(request, join(dir, 'out'), 'directory', 'archive-extract'));
+    await open(page, 'zip_extract');
+    await v.locator('[data-mfpick="files"]').click();
+    await expect(v).toContainText('bundle.zip · 2 entries · ZIP');
+    await expect(page.locator('#b-act')).toHaveText(/Extract 2 files/);
+    await page.locator('#b-act').click();
+    await expect(page.locator('#status')).toContainText('The archive wasn’t changed.');
+    const out = await readdir(join(dir, 'out'), { recursive: true });
+    expect(out.filter(n => n.endsWith('.txt')).map(n => n.split('/').pop()).sort()).toEqual(['one.txt', 'two.txt']);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Find files searches only the temp folder it is given and lists its empty file', async ({ page, request }) => {
+  const dir = await tempDir('officekit-find-');
+  try {
+    await mkdir(join(dir, 'root', 'empty-folder'), { recursive: true });
+    await writeFile(join(dir, 'root', 'empty.log'), '');
+    await writeFile(join(dir, 'root', 'full.txt'), 'content');
+    await start(page);
+    await queue(page, '__sel', await select(request, [join(dir, 'root')]));
+    await open(page, 'empty_file_finder');
+    const v = page.locator('#v-tool');
+    await v.locator('[data-mfpick="folder"]').click();
+    await expect(v.locator('[data-mfchip="empty-files"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(v.locator('[data-count="empty-files"]')).toHaveText('1');
+    await expect(v.locator('tbody')).toContainText('empty.log');
+    await expect(v.locator('[data-count="empty-folders"]')).toHaveText('1');
+    await expect(page.locator('#status')).toContainText('Review only · nothing is moved or deleted');
+    expect((await readdir(join(dir, 'root'))).sort()).toEqual(['empty-folder', 'empty.log', 'full.txt']);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

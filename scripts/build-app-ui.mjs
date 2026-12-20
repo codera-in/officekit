@@ -256,6 +256,48 @@ export function systemCodeSource(file, source) {
   if (!ok) fail('it no longer answers as 1.0.190 did');
   return source;
 }
+// The 1.0.190 Files tools (Phase D5) are cut out of assets/officekit-file-tools.js: their bounds, number and date
+// formats, checksum check, Find files lists, compare CSV, ZIP names, rename options and part sizes, with the state
+// objects those read. The page halves are not cut. Each cut is run and asked what 1.0.190 answered; a move or a change
+// stops the build by name.
+const FILE_TOOL_CUTS = [
+  ['  const PART_SIZES', '  const state = {'], ['  const bytesText', '  const sleep ='], ['  function checksumMatch', '  async function inspectFixExtension'],
+  ['  const find = {', '  async function findRun'], ['  function findRows', '  function findRender'], ['  const COMPARE_CHIPS', '  async function compareChoose'],
+  ['  const defaultZipName', '  async function zipChoose'], ['  const zipSafeName', '  async function zipRun'], ['  const rename = {', '  async function renameChoose'],
+  ['  const split = {', '  async function splitChoose'],
+];
+const FILE_TOOL_NAMES = 'PART_SIZES,MIN_PART_BYTES,MAX_PART_BYTES,AGE_CHOICES,ROW_PREVIEW_LIMIT,ARCHIVE_PAGE,ARCHIVE_PICK_LIMIT,bytesText,whenText,dayText,count,baseName,folderOf,checksumMatch,inspectDetails,permissionText,find,FIND_CHIPS,epochDay,findRows,findCount,COMPARE_CHIPS,compareCsv,defaultZipName,zipSafeName,rename,RENAME_MODES,CASE_CHOICES,renameOptions,split,splitChunk';
+export function fileToolsCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the Files tools code could not be cut out of assets/officekit-file-tools.js (${why}). Update fileToolsCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const code = FILE_TOOL_CUTS.map(([from, to]) => {
+    const a = source.indexOf(`\n${from}`), b = a < 0 ? -1 : source.indexOf(`\n${to}`, a + 1);
+    if (a < 0 || b < 0) fail(`“${from.trim()}” … “${to.trim()}” is missing`);
+    return source.slice(a + 1, b);
+  }).join('\n');
+  let api;
+  try { api = vm.runInNewContext(`const global={officekitCsvFormulaGuard:v=>/^[=+\\-@]/.test(v)?"'"+v:v};\n${code}\n({${FILE_TOOL_NAMES}})`, { Number, Math, Date, String, Object, Array, Set, Error, Intl }); }
+  catch (error) { fail(`the cut does not run: ${error.message}`); }
+  let ok = false;
+  try {
+    const row = { sha256: 'ab'.repeat(32), sha512: 'cd'.repeat(64), md5: 'ef'.repeat(16) };
+    Object.assign(api.rename, { mode: 'number', template: 'IMG-{n:3}', start: '7' });
+    const seq = api.renameOptions();
+    Object.assign(api.split, { choice: 'custom', customMb: '0.0005' });
+    const tiny = api.splitChunk();
+    api.split.choice = '25mb';
+    api.find.report = { empty_files: [{ id: 'f1', name: 'a/b.txt', modified_at: '2026-01-02T00:00:00Z' }], counts: { empty_files: 1 } }; api.find.chip = 'empty-files';
+    const found = api.findRows();
+    ok = api.bytesText(1536) === '1.5 KB' && api.bytesText(12) === '12 bytes' && api.checksumMatch(row, 'AB'.repeat(32)).text === '✓ matches SHA-256'
+      && api.checksumMatch(row, 'xyz').ok === false && seq.prefix === 'IMG-' && seq.digits === 3 && seq.start_num === 7 && seq.pattern_type === 'sequence'
+      && tiny === null && api.splitChunk() === 25 * 1024 ** 2 && api.MAX_PART_BYTES === 4 * 1024 ** 3 - 1 && api.zipSafeName('a/b') === 'a-b.zip'
+      && found.rows[0].cells[0] === 'b.txt' && found.rows[0].cells[1] === 'a' && api.findCount('empty-files') === 1
+      && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: { size_bytes: 1, modified_at: 'm' }, right: null }] }).startsWith('File,Status,')
+      && api.compareCsv({ files: [{ name: '=x', status: 'equal', left: null, right: null }] }).includes("'=x,Same");
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return code;
+}
+
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
@@ -272,7 +314,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -369,6 +411,14 @@ const OfficeKitPrivacyCode=(()=>{
 ${privacyCodeSource(legacyHtml)}
 const passwords=createOfficekitPasswordClient({fetchImpl:(...a)=>globalThis.fetch(...a),readResponse:officekitReadApiResponse,apiUrl:p=>globalThis.OfficeKitApi.url(p)});
 return Object.freeze({passwords,bits:officekitPasswordBits,readResponse:officekitReadApiResponse,validateScan:officekitPiiValidateScan,fileType:officekitPiiFileType,outputName:officekitPiiOutputFilename,copyImage:blob=>officekitWriteScreenshotClipboardImage(blob)});
+})();
+// The 1.0.190 Files tools code (Phase D5), unchanged in a private scope: bounds, formats, the checksum check, the
+// Find files lists, the compare CSV, ZIP names, rename options and part sizes, and the state objects they read.
+const OfficeKitFileCode=(()=>{
+${csvFormulaGuardSource(await asset('officekit-results.js'))}
+const global={officekitCsvFormulaGuard:csvFormulaGuard};
+${fileToolsCodeSource(await asset('officekit-file-tools.js'))}
+return Object.freeze({${FILE_TOOL_NAMES}});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };

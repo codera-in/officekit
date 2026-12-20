@@ -434,8 +434,8 @@
    "category": "File Utilities",
    "new_home": "tool:batch_rename",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Rename files on rename-preview (220 ms after a change), rename-apply with the preview id, and rename-undo (Undo link and ⌘Z) on a read-write selection; clashes block the run. ui/wire/files.js; files-real and files-backend (preview, apply, undo in a temp folder) specs."
   },
   {
    "id": "tool.dup_finder",
@@ -482,8 +482,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_split_join",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Split & join on the split / join jobs into a save-panel destination with 1.0.190's part sizes and 1 KB–4 GB bound. ui/wire/files.js; files-real spec."
   },
   {
    "id": "tool.folder_compare",
@@ -494,8 +494,8 @@
    "category": "File Utilities",
    "new_home": "tool:folder_compare",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: Compare's Text tab runs on D2's developer diff routes (ui/wire/developer.js cmptext); its Files & folders tab opens file_compare on the compare-files / compare-folders jobs (ui/wire/files.js); Images opens image_compare (D4)."
   },
   {
    "id": "tool.file_hash",
@@ -506,8 +506,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_hash",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); File inspector on the native selection and the file-inspect / photo-details file jobs; checksum check, Copy details, Show in Finder and the read-write rename-to-real-extension flow as 1.0.190. ui/wire/files.js; ui-tests/files-real.spec.mjs.",
    "search_only": true,
    "merged_into": "file_inspector"
   },
@@ -520,8 +520,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_type",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); File inspector on the native selection and the file-inspect / photo-details file jobs; checksum check, Copy details, Show in Finder and the read-write rename-to-real-extension flow as 1.0.190. ui/wire/files.js; ui-tests/files-real.spec.mjs.",
    "search_only": true,
    "merged_into": "file_inspector"
   },
@@ -534,8 +534,8 @@
    "category": "File Utilities",
    "new_home": "tool:archive_manager",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); ZIP & archives on /api/archive-formats, archive-entries paging (100 up to 500) and the archive-create / archive-extract jobs into a save-panel destination; the archive and the chosen files are never changed. ui/wire/files.js; files-real and files-backend (zip then unzip in a temp folder) specs."
   },
   {
    "id": "tool.image_compress",
@@ -1429,8 +1429,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_inspector",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); File inspector on the native selection and the file-inspect / photo-details file jobs; checksum check, Copy details, Show in Finder and the read-write rename-to-real-extension flow as 1.0.190. ui/wire/files.js; ui-tests/files-real.spec.mjs."
   },
   {
    "id": "tool.find_files",
@@ -1441,8 +1441,8 @@
    "category": "File Utilities",
    "new_home": "tool:find_files",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec."
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Find files on the find-files job over one chosen folder (review only); entry names open their chip. ui/wire/files.js; files-real and files-backend (temp folder) specs."
   },
   {
    "id": "tool.zip_create",
@@ -1453,8 +1453,8 @@
    "category": "File Utilities",
    "new_home": "tool:zip_create",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); ZIP & archives on /api/archive-formats, archive-entries paging (100 up to 500) and the archive-create / archive-extract jobs into a save-panel destination; the archive and the chosen files are never changed. ui/wire/files.js; files-real and files-backend (zip then unzip in a temp folder) specs.",
    "search_only": true,
    "merged_into": "archive_manager"
   },
@@ -1467,8 +1467,8 @@
    "category": "File Utilities",
    "new_home": "tool:zip_extract",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); ZIP & archives on /api/archive-formats, archive-entries paging (100 up to 500) and the archive-create / archive-extract jobs into a save-panel destination; the archive and the chosen files are never changed. ui/wire/files.js; files-real and files-backend (zip then unzip in a temp folder) specs.",
    "search_only": true,
    "merged_into": "archive_manager"
   },
@@ -1481,8 +1481,8 @@
    "category": "File Utilities",
    "new_home": "tool:archive_inspector",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); ZIP & archives on /api/archive-formats, archive-entries paging (100 up to 500) and the archive-create / archive-extract jobs into a save-panel destination; the archive and the chosen files are never changed. ui/wire/files.js; files-real and files-backend (zip then unzip in a temp folder) specs.",
    "search_only": true,
    "merged_into": "archive_manager"
   },
@@ -1495,8 +1495,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_info",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); File inspector on the native selection and the file-inspect / photo-details file jobs; checksum check, Copy details, Show in Finder and the read-write rename-to-real-extension flow as 1.0.190. ui/wire/files.js; ui-tests/files-real.spec.mjs.",
    "search_only": true,
    "merged_into": "file_inspector"
   },
@@ -1509,8 +1509,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_compare",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Compare › Files & folders on the compare-files / compare-folders jobs; one file per side, verdict, side-by-side text, bytes, Download CSV (formula-guarded). ui/wire/files.js; files-real spec.",
    "search_only": true,
    "merged_into": "folder_compare"
   },
@@ -1523,8 +1523,8 @@
    "category": "File Utilities",
    "new_home": "tool:file_age_finder",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Find files on the find-files job over one chosen folder (review only); entry names open their chip. ui/wire/files.js; files-real and files-backend (temp folder) specs.",
    "search_only": true,
    "merged_into": "find_files"
   },
@@ -1537,8 +1537,8 @@
    "category": "File Utilities",
    "new_home": "tool:empty_file_finder",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Find files on the find-files job over one chosen folder (review only); entry names open their chip. ui/wire/files.js; files-real and files-backend (temp folder) specs.",
    "search_only": true,
    "merged_into": "find_files"
   },
@@ -1551,8 +1551,8 @@
    "category": "Storage & Cleanup",
    "new_home": "tool:empty_folder_finder",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Find files on the find-files job over one chosen folder (review only); entry names open their chip. ui/wire/files.js; files-real and files-backend (temp folder) specs.",
    "search_only": true,
    "merged_into": "find_files"
   },
@@ -1565,8 +1565,8 @@
    "category": "File Utilities",
    "new_home": "tool:symlink_inspector",
    "phase": "D5",
-   "status": "sample",
-   "note": "Listed, searched, starred and gated from the real catalogue (Phase C); the tool page still runs the prototype spec.",
+   "status": "real",
+   "note": "Phase D5: assets/officekit-file-tools.js bounds, formats, lists and options cut into OfficeKitFileCode (build stops by name); Find files on the find-files job over one chosen folder (review only); entry names open their chip. ui/wire/files.js; files-real and files-backend (temp folder) specs.",
    "search_only": true,
    "merged_into": "find_files"
   },
