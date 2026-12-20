@@ -1,5 +1,5 @@
-// Bundles the approved prototype (ui/) into the app's front end: officekit-app.js, officekit-app.css and the window
-// markup, in the prototype's own build order (its build.py), as external files the CSP's 'self' allows.
+// Bundles the approved prototype (ui/) into the app's front end, officekit-app.js and officekit-app.css, in the
+// prototype's own build order (its build.py), as external files the CSP's 'self' allows. The window markup is index.html.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -44,13 +44,11 @@ ${app}
     `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
   const cssFiles = ['base.css', ...parity('.css'), 'polish.css'];
   const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}`;
-  const body = `${await read('defs.svg.html')}${await read('body.html')}`;
 
   await mkdir(outDir, { recursive: true });
   await Promise.all([
     writeFile(path.join(outDir, 'officekit-app.js'), js),
     writeFile(path.join(outDir, 'officekit-app.css'), css),
-    writeFile(path.join(outDir, 'officekit-app.body.html'), body),
   ]);
   return { jsBytes: js.length, cssBytes: css.length };
 }

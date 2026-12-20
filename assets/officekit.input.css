@@ -2,7 +2,7 @@
 @import './officekit-shell.css';
 @import "tailwindcss" source(none);
 
-@source "../index.html";
+@source "../legacy/index.html";
 @source "../quick-controls.html";
 @source "./ergonomics-companion.html";
 @source "./**/*.js";

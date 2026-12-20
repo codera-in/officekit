@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OfficeKit</title>
+<meta name="officekit-version" content="1.0.190">
+<!-- The redesigned app: the approved prototype (ui/), bundled by scripts/build-app-ui.mjs. The old page is legacy/index.html. -->
+<link rel="stylesheet" href="assets/officekit-app.css">
+<script src="assets/officekit-app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="gBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5850ee"/><stop offset="1" stop-color="#463cda"/></linearGradient>
+  <radialGradient id="gSheen" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <filter id="fMark" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#160f6e" flood-opacity=".45"/></filter>
+  <!-- Today's OfficeKit icon, kept: src-tauri/icons/officekit-icon.svg -->
+  <symbol id="okshape" viewBox="0 0 1024 1024"><path fill="#fff" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></symbol>
+  <symbol id="icon" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="url(#gBody)"/><rect width="1024" height="1024" rx="224" fill="url(#gSheen)"/><rect x="2" y="2" width="1020" height="1020" rx="222" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="4"/><use href="#okshape" width="1024" height="1024" filter="url(#fMark)"/></symbol>
+  <symbol id="mark" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="224" fill="#4f46e5"/><use href="#okshape" width="1024" height="1024"/></symbol>
+  <symbol id="glyph" viewBox="80 200 820 720"><path fill="currentColor" fill-rule="evenodd" d="M284 220H308A176 176 0 0 1 484 396V628A176 176 0 0 1 308 804H284A176 176 0 0 1 108 628V396A176 176 0 0 1 284 220ZM284 326H308A70 70 0 0 1 378 396V628A70 70 0 0 1 308 698H284A70 70 0 0 1 214 628V396A70 70 0 0 1 284 326Z"/><path d="M570 250V774M578 510L852 242M578 510L852 782" fill="none" stroke="currentColor" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="currentColor"/></symbol>
+  <linearGradient id="kmetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e6e7f5"/><stop offset="1" stop-color="#b9bbd6"/></linearGradient>
+  <radialGradient id="kglowg"><stop offset="0" stop-color="#8b86ff" stop-opacity=".55"/><stop offset="1" stop-color="#8b86ff" stop-opacity="0"/></radialGradient>
+</defs></svg>
+<!-- Stand-ins for the prototype's review controls, read by code that Phase J removes; never shown. -->
+<div id="review-stubs" hidden inert><select id="lic"><option value="locked"></option></select><input type="checkbox" id="rvdemo"><nav id="scenes"></nav><div id="theme"></div></div>
+
+<div class="frame" id="f-app">
+  <div class="cap" hidden><span class="mock-label" id="caplbl">Start</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
+  <div class="mac" id="mac">
+    <div class="menubar" id="menubar">
+      <b>OfficeKit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
+      <span class="r">
+        <button class="mi" id="mb-cpu" data-drawer="cpu" aria-expanded="false" title="CPU"><i data-i="cpu"></i><span id="mb-cpu-v">12%</span></button>
+        <button class="mi" id="mb-ram" data-drawer="ram" aria-expanded="false" title="Memory"><i data-i="mem"></i><span id="mb-ram-v">62%</span></button>
+        <button class="mi" id="mb-ok" aria-expanded="false" aria-label="OfficeKit quick controls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg></button>
+        <i data-i="wifi"></i><i data-i="batt"></i><span id="clock">Fri 18 Dec 10:40</span>
+      </span>
+    </div>
+
+    <div class="desk-hint" id="deskhint">
+      <b>Try OfficeKit from any app</b>
+      <div><span class="kcs"><span class="kc">⌃</span><span class="kc">⌥</span><span class="kc">Space</span></span>Launcher</div>
+      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">V</span></span>Clipboard history</div>
+      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⌥</span><span class="kc">S</span></span>Snippets</div>
+      <div><span class="kcs"><span class="kc">⌘</span><span class="kc">⇧</span><span class="kc">6</span></span>Screenshot</div>
+      <div><span class="kcs"><span class="kc">Hold ⌥</span></span>Speech to text</div>
+      <a class="link" id="openapp">Open the OfficeKit window</a>
+    </div>
+
+    <div class="win" id="win">
+      <nav class="side" aria-label="OfficeKit">
+        <div class="lights" data-tauri-drag-region><i id="closewin" title="Close window"></i><i></i><i></i></div>
+        <div class="brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
+        <div class="navscroll">
+          <div style="height:10px"></div>
+          <button class="ni" data-nav="start"><i data-i="home"></i>Start</button>
+          <button class="ni" data-nav="tools"><i data-i="grid"></i>All tools</button>
+          <button class="ni" data-nav="activity"><i data-i="activity"></i>Activity<span class="badge" id="actbadge" hidden>1</span></button>
+          <button class="ni" data-nav="history"><i data-i="clock"></i>History</button>
+          <div class="navlabel">Tools</div>
+          <div id="nav"></div>
+        </div>
+        <button class="ni" data-nav="settings" style="margin-top:6px"><i data-i="gear"></i>Settings<small>⌘,</small></button>
+        <div class="sig" id="sig"></div>
+      </nav>
+      <div class="content">
+        <div class="tbar">
+          <button class="tbtn back" id="backbtn" aria-label="Back" title="Back (⌘[)" disabled><i data-i="chevl"></i></button>
+          <div class="crumbs" id="crumbs"></div>
+          <div class="search" id="search" role="button" tabindex="0" aria-label="Search tools, settings and tasks"><i data-i="search"></i>Search tools, settings and tasks<span class="kcs"><span class="kc">⌘</span><span class="kc">K</span></span></div>
+          <button class="tbtn" id="helpbtn" aria-label="Help"><i data-i="help"></i></button>
+        </div>
+        <div class="notice" id="notice" hidden></div>
+        <div class="scroll" id="scroll">
+          <section class="view" id="v-start"></section>
+          <section class="view" id="v-tools"></section>
+          <section class="view" id="v-group"></section>
+          <section class="view" id="v-activity"></section>
+          <section class="view" id="v-tool"></section>
+          <section class="view" id="v-settings"></section>
+          <section class="view" id="v-intake"></section>
+          <section class="view" id="v-history"></section>
+          <section class="view" id="v-unlock"></section>
+          <section class="view" id="v-activate"></section>
+        </div>
+        <div class="abar" id="abar">
+          <span class="status" id="status"></span>
+          <button class="btn" id="b-copy" hidden><i data-i="copy"></i>Copy</button>
+          <button class="btn" id="b-dl" hidden><i data-i="download"></i>Download</button>
+          <button class="btn primary" id="b-act"><span id="b-actl">Run</span><span class="kcs"><span class="kc">⌘</span><span class="kc">↩</span></span></button>
+        </div>
+      </div>
+      <div class="helpmenu" id="helpmenu" role="menu"></div>
+      <div class="toast" id="toast" role="status"><i data-i="check"></i><span id="toastt"></span></div>
+    </div>
+
+    <div class="scrim" id="scrim"></div>
+    <div class="pal" id="pal" role="dialog" aria-label="Search">
+      <div class="in"><i data-i="search"></i><input id="pin" placeholder="What do you want to do?" aria-label="Search" autocomplete="off" spellcheck="false"></div>
+      <div class="results" id="presults" role="listbox"></div>
+      <div class="pfoot"><span><span class="kc">↑</span><span class="kc">↓</span>move</span><span><span class="kc">↩</span>open</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+    <div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Set up OfficeKit"></div>
+
+    <div class="panel" id="launcher" role="dialog" aria-label="Launcher">
+      <div class="q"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#glyph"/></svg><input id="lq" placeholder="Search apps, tools and snippets" autocomplete="off" spellcheck="false"></div>
+      <div class="chips" id="lchips"></div>
+      <div class="rows" id="lrows" role="listbox"></div>
+      <div class="foot"><span><span class="kc">↩</span>open or paste</span><span><span class="kc">⌘</span><span class="kc">1–9</span>pick row</span><span><span class="kc">⌃</span><span class="kc">1–4</span>filter</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <div class="panel" id="clip" role="dialog" aria-label="Clipboard history">
+      <div class="q"><i data-i="clip"></i><input id="cq" placeholder="Search clipboard history" autocomplete="off" spellcheck="false"></div>
+      <div class="chips" id="cchips"></div>
+      <div class="rows" id="crows" role="listbox"></div>
+      <div class="foot"><span><span class="kc">↩</span>paste</span><span><span class="kc">⌘</span><span class="kc">1–9</span>paste row</span><span><span class="kc">⇥</span>filter</span><span><span class="kc">⌘</span><span class="kc">P</span>pin</span><span><span class="kc">⌘</span><span class="kc">⌫</span>delete</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <div class="panel" id="snip" role="dialog" aria-label="Snippets">
+      <div class="q"><i data-i="snip"></i><input id="sq" placeholder="Search snippets" autocomplete="off" spellcheck="false"></div>
+      <div class="chips" id="schips"></div>
+      <div class="rows" id="srows" role="listbox"></div>
+      <div class="foot"><span><span class="kc">↩</span>insert</span><span><span class="kc">⇥</span>folder</span><span><span class="kc">esc</span>close</span></div>
+    </div>
+    <aside class="qc" id="qc" aria-label="Quick controls"></aside>
+    <aside class="drawer" id="drawer" aria-label="Menu-bar stats"></aside>
+    <div class="capcard" id="capcard"></div>
+    <div class="hud" id="hud"><span class="lv" id="hudlv"></span><span id="hudt">Listening…</span><a class="link" id="hudx">Cancel</a></div>
+    <div class="tourtip" id="tourtip" role="dialog"></div>
+    <iframe class="intro" id="intro" title="First open" hidden></iframe>
+  </div>
+</div>
+
+</body>
+</html>

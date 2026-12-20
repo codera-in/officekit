@@ -2,7 +2,9 @@
    Help menu, updates and What's new, Help & feedback, the error and crash dialogs, keyboard shortcuts, the tour,
    History with Export result, the macOS app menu and Quit, and "Report bug" beside errors. Function declarations
    here replace extras.js's (later declarations win); ACT is extended once main.js has run. */
-const OKV='1.0.190', OKN='1.0.191';
+// The running app's version, from index.html (scripts/bump-version.mjs keeps it current). OKN is the update on
+// offer, sample text until the update check is wired in Phase G.
+const OKV=document.querySelector('meta[name="officekit-version"]').content, OKN='1.0.191';
 const UPD={avail:false,state:'idle',pct:0,next:'works',dismissed:null,installed:null};
 const OK_NOTES=[['1.0.191','18 Dec 2026',{New:['Copy text from screenshots: press G in the image editor','Two calculators: CAGR and break-even'],Improved:['PDF previews open faster on big files'],Fixed:['Compress PDF no longer stalls at 90% on scanned files']}]];
 const okRec=()=>PG.rec&&PG.rec.owner==='voice_transcription';

@@ -12,7 +12,7 @@ const out = await mkdtemp(path.join(os.tmpdir(), 'officekit-app-ui-'));
 await writeAppBundle({ root, outDir: out });
 const js = await readFile(path.join(out, 'officekit-app.js'), 'utf8');
 const css = await readFile(path.join(out, 'officekit-app.css'), 'utf8');
-const body = await readFile(path.join(out, 'officekit-app.body.html'), 'utf8');
+const body = await readFile(path.join(root, 'index.html'), 'utf8');
 test.after(() => rm(out, { recursive: true, force: true }));
 
 test('the bundle runs under the app CSP: no eval, no inline handlers, no remote fonts', () => {
