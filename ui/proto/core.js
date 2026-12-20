@@ -118,10 +118,12 @@ function toast(msg){ $('#toastt').textContent=msg; const t=$('#toast'); t.classL
 /* ── live metrics (sample readings; the app reads /api/system/metrics) ── */
 const M={cpu:14,cpuH:[],cores:Array.from({length:12},(_,i)=>i<8?18:9),load:[2.1,2.4,2.6],memUsed:11.4,memTot:18,app:6.9,wired:2.6,comp:1.9,pressure:'Normal',swap:.4,
   disk:{tot:494.4,sys:38.2,apps:61.5,docs:142.7,other:99.6},freeable:20.0,down:420,up:36,downH:[],upH:[],batt:82,battMin:312,temp:{cpu:48,gpu:44,ssd:39},gpu:9,uptime:3*86400+4*3600+12*60,
+  battHealth:91,onBattery:true,model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
   procs:[['Safari',2.41,'oklch(62% .15 240)'],['Xcode',1.88,'oklch(60% .15 250)'],['Slack',0.92,'oklch(52% .18 320)'],['Figma',0.81,'oklch(58% .2 20)'],['Mail',0.38,'oklch(62% .15 240)']]};
 for(let i=0;i<48;i++){M.cpuH.push(10+Math.random()*12);M.downH.push(200+Math.random()*500);M.upH.push(20+Math.random()*40)}
 const walk=(v,lo,hi,step)=>Math.min(hi,Math.max(lo,v+(Math.random()-.5)*step));
 function tick(){
+  if(OfficeKitData.source==='real') return; // the app fills M from this Mac (ui/wire/system.js)
   M.cpu=walk(M.cpu,4,46,9); M.cpuH.push(M.cpu); M.cpuH.shift();
   M.cores=M.cores.map((c,i)=>walk(c,2,i<8?80:40,22));
   M.memUsed=walk(M.memUsed,10.6,12.6,.2); M.app=+(M.memUsed-M.wired-M.comp).toFixed(1);
@@ -134,6 +136,7 @@ function tick(){
 const fmtRate=k=>k>=1000?(k/1000).toFixed(1)+' MB/s':Math.round(k)+' KB/s';
 const fmtUp=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+' d ':'')+h+' h '+m+' min'};
 function spark(arr,max,color,fill=true){
+  if(arr.length<2) return '';
   const w=200,h=44,n=arr.length,pts=arr.map((v,i)=>[(i/(n-1))*w,h-(Math.min(v,max)/max)*(h-4)-2]);
   const d=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join('');
   return `${fill?`<path d="${d}L${w} ${h}L0 ${h}Z" fill="${color}" opacity=".12"/>`:''}<path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
@@ -157,25 +160,41 @@ function paintMetrics(){
   if(window.BESPOKE_TICK) window.BESPOKE_TICK();
 }
 function paintDash(){
-  const set=(id,h)=>{const e=document.getElementById(id); if(e) e.innerHTML=h};
+  /* Only what changed is rewritten, so a row under the pointer (Quit) is not replaced mid-click. */
+  const set=(id,h)=>{const e=document.getElementById(id); if(e&&e._h!==h){ e.innerHTML=h; e._h=h; }};
+  /* A reading this Mac doesn't give is a dash; a fact it doesn't have is hidden. */
+  const NA='—', has=v=>v!=null, show=(k,on)=>{ const e=document.querySelector(`#v-start [data-fact="${k}"]`); if(e) e.hidden=!on; };
   const css=getComputedStyle(document.documentElement), c1=css.getPropertyValue('--chart').trim(), c2=css.getPropertyValue('--chart-2').trim();
-  set('d-cpu',`${Math.round(M.cpu)}<small>%</small>`);
-  set('d-cpus',`Load ${M.load.map(x=>x.toFixed(2)).join(' · ')}`);
+  set('d-cpu',has(M.cpu)?`${Math.round(M.cpu)}<small>%</small>`:NA);
+  set('d-cpus',M.load.length?`Load ${M.load.map(x=>x.toFixed(2)).join(' · ')}`:'');
   const cpuCap=niceCap(Math.max(...M.cpuH),[25,50,100]); const drawCpu=v=>set('d-cpug',grid()+spark(M.cpuH,v,c1)); drawCpu(capNow('cpu',cpuCap,drawCpu)); set('d-cpucap',cpuCap+'%');
-  set('d-mem',`${M.memUsed.toFixed(1)}<small>of ${M.memTot} GB</small>`);
-  set('d-mems',`Pressure ${M.pressure} · swap ${M.swap} GB`);
-  set('d-memb',`<i style="width:${M.app/M.memTot*100}%;background:var(--chart)"></i><i style="width:${M.wired/M.memTot*100}%;background:var(--chart-2)"></i><i style="width:${M.comp/M.memTot*100}%;background:var(--warn)"></i>`);
-  set('d-net',`${fmtRate(M.down)}<small>down</small>`);
-  set('d-nets',`${fmtRate(M.up)} up · Wi-Fi`);
+  set('d-mem',has(M.memUsed)&&has(M.memTot)?`${M.memUsed.toFixed(1)}<small>of ${M.memTot} GB</small>`:NA);
+  set('d-mems',[has(M.pressure)?`Pressure ${M.pressure}`:'',has(M.swap)?`swap ${M.swap} GB`:''].filter(Boolean).join(' · '));
+  set('d-memb',has(M.memTot)&&has(M.app)&&has(M.wired)&&has(M.comp)?`<i style="width:${M.app/M.memTot*100}%;background:var(--chart)"></i><i style="width:${M.wired/M.memTot*100}%;background:var(--chart-2)"></i><i style="width:${M.comp/M.memTot*100}%;background:var(--warn)"></i>`:'');
+  set('d-net',has(M.down)?`${fmtRate(M.down)}<small>down</small>`:NA);
+  set('d-nets',has(M.up)?`${fmtRate(M.up)} up${M.netLabel?' · '+M.netLabel:''}`:'');
   const netCap=niceCap(Math.max(...M.downH,...M.upH),[250,500,1000,2000,5000,10000]); const drawNet=v=>set('d-netg',grid()+spark(M.downH,v,c1)+spark(M.upH,v,c2,false)); drawNet(capNow('net',netCap,drawNet)); set('d-netcap',netCap>=1000?netCap/1000+' MB/s':netCap+' KB/s');
-  set('d-batt',`${M.batt}<small>%</small>`);
-  set('d-batts',`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left · health 91%`);
-  set('d-temp',`${M.temp.cpu}<small>°C</small>`);
-  set('d-temps',`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`);
-  set('d-up',fmtUp(M.uptime));
-  set('d-gpu',Math.round(M.gpu)+'%');
+  show('batt',has(M.batt)); set('d-batt',has(M.batt)?`${M.batt}<small>%</small>`:NA);
+  set('d-batts',[has(M.battMin)?`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`:M.onBattery===false?'On power':'',has(M.battHealth)?`health ${M.battHealth}%`:''].filter(Boolean).join(' · '));
+  show('temp',has(M.temp.cpu)); set('d-temp',has(M.temp.cpu)?`${M.temp.cpu}<small>°C</small>`:NA);
+  set('d-temps',has(M.temp.cpu)?`CPU · ${M.temp.cpu>=95?'hot, macOS is slowing it':M.temp.cpu>=80?'warm':'normal'}`:'');
+  set('d-up',has(M.uptime)?fmtUp(M.uptime):NA); set('d-since',M.since?'Since '+M.since:'');
+  set('d-gpu',has(M.gpu)?Math.round(M.gpu)+'%':NA);
+  set('d-model',esc(M.model||'This Mac')); set('d-chip',esc([M.chip,has(M.memGB)?M.memGB+' GB':''].filter(Boolean).join(' · ')));
+  show('bt',MB_BT.length>0); set('d-bt',`${MB_BT.length} devices`);
+  set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
+  if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
-  set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${p[0]}</b><span class="v">${p[1].toFixed(2)} GB</span><button class="row-act" data-paid="quit" data-app="${p[0]}">Quit</button></div>`).join(''));
+  set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span><button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button></div>`).join(''));
+}
+/* The storage tile from this Mac: free of total, and the split once a storage check has run (owner ruling 1). */
+function paintDisk(set){
+  const d=M.disk;
+  set('d-diskv',esc(M.volume||''));
+  set('d-disk',d.free!=null&&d.tot!=null?`${d.free.toFixed(1)}<small>GB free of ${Math.round(d.tot)}</small>`:'—');
+  const w=v=>`${Math.max(0,v/d.tot*100)}%`;
+  set('d-diskb',d.tot==null||d.free==null?'':d.sys!=null?`<i style="width:${w(d.sys)};background:var(--ink-3)"></i><i style="width:${w(d.apps)};background:var(--chart)"></i><i style="width:${w(d.docs)};background:var(--chart-2)"></i><i style="width:${w(d.other)};background:var(--warn)"></i>`:`<i style="width:${w(d.tot-d.free)};background:var(--chart)"></i>`);
+  set('d-disks',d.freeable!=null?`<b style="color:var(--ink);font-weight:600">${d.freeable.toFixed(1)} GB</b> can be freed now`:'');
 }
 
 /* ── shell ── */
@@ -239,15 +258,15 @@ function renderStart(){
   v.innerHTML=`
   <div class="sechead"><h2>This Mac</h2><span>Live, read on this Mac</span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
   <div class="dash rise">
-    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r">${M.cores.length} cores</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
+    <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r">${M.cores.length?M.cores.length+' cores':''}</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
-    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r">Macintosh HD</span></h3><div class="big">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px"><b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now</div></button>
-    <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">Wi-Fi</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
-    <div class="tile tfacts"><h3>${ico('mac')}MacBook Pro<span class="r">Apple M3 Pro · 18 GB</span></h3><div class="facts">
+    <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r" id="d-diskv">${esc(M.volume||'')}</span></h3><div class="big" id="d-disk">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar" id="d-diskb"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px" id="d-disks">${M.freeable!=null?`<b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now`:''}</div></button>
+    <button class="tile" data-paid="tool" data-tool="network_diagnostics"><h3>${ico('net')}Network<span class="r">${M.netLabel||''}</span></h3><div class="big" id="d-net"></div><div class="sub" id="d-nets"></div><div class="chart"><svg class="spark" id="d-netg" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-netcap"></span></div></button>
+    <div class="tile tfacts"><h3>${ico('mac')}<span id="d-model"></span><span class="r" id="d-chip"></span></h3><div class="facts">
       <button type="button" class="fact" data-fact="batt" aria-haspopup="dialog"><span class="fl">${ico('batt')}Battery</span><b id="d-batt"></b><span class="fs" id="d-batts"></span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="temp" aria-haspopup="dialog"><span class="fl">${ico('temp')}Temperature</span><b id="d-temp"></b><span class="fs" id="d-temps"></span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs">Since Tue 16 Dec, 10:29</span>${ico('chev','i fc')}</button>
-      <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b>${MB_BT.length} devices</b><span class="fs">${(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })()}</span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="up" aria-haspopup="dialog"><span class="fl">${ico('clock')}Up for</span><b id="d-up"></b><span class="fs" id="d-since"></span>${ico('chev','i fc')}</button>
+      <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b id="d-bt"></b><span class="fs" id="d-bts"></span>${ico('chev','i fc')}</button>
     </div></div>
     <div class="tile tprocs"><h3>${ico('apps')}Using the most memory</h3><div class="plist" id="d-procs"></div></div>
   </div>

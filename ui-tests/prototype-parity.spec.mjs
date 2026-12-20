@@ -13,8 +13,8 @@ const FROZEN = new Date('2026-12-18T10:40:00').getTime();
 // The prototype gets the app's own window rules (ui/app-window.css): its window fills the page at whole pixels, as
 // the app's does. Those rules place the frame; they do not touch anything inside the window.
 const APP_WINDOW = readFileSync(new URL('../ui/app-window.css', import.meta.url), 'utf8');
-// About 100 of the window's million pixels. A one-word letter-spacing change moves ~735, so it fails; the live
-// graphs on Start leave ~83 that differ by a rounding step (Phase B draws them from real readings).
+// About 100 of the window's million pixels. A one-word letter-spacing change moves ~735, so it fails. Start's live
+// graph lines are left out (see below).
 const MAX_DIFF = 0.0001;
 
 async function prepare(page) {
@@ -96,6 +96,9 @@ for (const theme of ['light', 'dark']) {
       await go(app.locator('#win'));
       await proto.waitForTimeout(900);
       await app.waitForTimeout(900);
+      // Start's live lines step once a second from each page's own load, so the two pages are never on the same
+      // tick. The lines are the prototype's own drawing code; their grid and scale still compare.
+      for (const page of [proto, app]) await page.addStyleTag({ content: '#d-cpug path:nth-child(n+2), #d-netg path:nth-child(n+2) { visibility: hidden; }' });
       const expected = await proto.screenshot({ animations: 'disabled' });
       const actual = await app.screenshot({ animations: 'disabled' });
       const { ratio, size, diff } = await compare(app, expected, actual);

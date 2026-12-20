@@ -77,3 +77,26 @@ test('nothing at all, or values out of range, give empty readings instead of num
   assert.deepEqual([odd.cpu, odd.down, odd.batt, odd.disk, odd.uptime, odd.model], [null, null, null, null, null, null]);
   assert.deepEqual(odd.procs, []);
 });
+
+test('the disk keeps its own name', () => {
+  assert.equal(toReadings({ ...METRICS, volume_label: 'Macintosh HD' }, INFO, PROCESSES).volume, 'Macintosh HD');
+  assert.equal(toReadings(METRICS, INFO, PROCESSES).volume, null);
+});
+
+// /api/storage-scans/latest (StorageStatus, engine_storage_cleaner.py:614): the split exists only after a check.
+const toStorage = (...args) => JSON.parse(JSON.stringify(window.OfficeKitSystem.toStorage(...args)));
+test('a finished storage check gives the split and what can be freed; anything else gives nothing', () => {
+  const ready = { state: 'ready', report: {
+    categories: [
+      { id: 'system', sizeBytes: 38_200_000_000 }, { id: 'applications', sizeBytes: 61_500_000_000 },
+      { id: 'documents', sizeBytes: 100_000_000_000 }, { id: 'media', sizeBytes: 42_700_000_000 },
+      { id: 'developer', sizeBytes: 50_000_000_000 }, { id: 'caches', sizeBytes: 9_600_000_000 }, { id: 'other', sizeBytes: 40_000_000_000 },
+      { id: 'available', sizeBytes: 153_400_000_000 },
+    ],
+    candidates: [{ sizeBytes: 12_000_000_000, eligible: true }, { sizeBytes: 8_000_000_000, eligible: true }, { sizeBytes: 5_000_000_000, eligible: false }],
+  } };
+  assert.deepEqual(toStorage(ready), { sys: 38.2, apps: 61.5, docs: 142.7, other: 99.6, freeable: 20 });
+  assert.equal(toStorage({ state: 'running', report: null }), null);
+  assert.equal(toStorage(null), null);
+  assert.equal(toStorage({ state: 'ready', report: { categories: 'x', candidates: [] } }), null);
+});

@@ -94,7 +94,7 @@ document.addEventListener('click',e=>{
   if((el=q('[data-crumb]'))){ crumbGo(el.dataset.crumb); return; }
   if(q('#backbtn')){ back(); return; }
   if((el=q('[data-set]'))){ renderSettings(el.dataset.set); return; }
-  if((el=q('[data-paid="quit"]'))){ const a=el.dataset.app; if(gate(`Quitting ${a}`,'power',null)){ sheet(`<h2>Quit ${esc(a)}?</h2><p class="sub">Any unsaved changes in ${esc(a)} may be lost.</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="close">Quit</button></div>`); growFrom($('#sheet')); } return; }
+  if((el=q('[data-paid="quit"]'))){ const a=el.dataset.app; if(gate(`Quitting ${a}`,'power',null)){ sheet(`<h2>Quit ${esc(a)}?</h2><p class="sub">Any unsaved changes in ${esc(a)} may be lost.</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="doquit" data-app="${esc(a)}" data-pid="${el.dataset.pid||''}">Quit</button></div>`); growFrom($('#sheet')); } return; }
   if((el=q('[data-tool]'))&&!q('[data-pi]')){ nav({view:'tool',tool:el.dataset.tool},el); return; }
   if((el=q('#pal [data-pi]'))){ palGo(+el.dataset.pi); return; }
   if((el=q('.panel [data-pi]'))){ panelSel=+el.dataset.pi; panelGo(panelSel); return; }

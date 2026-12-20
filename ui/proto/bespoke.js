@@ -185,8 +185,8 @@ BESPOKE['system-monitor']=(spec,v,t)=>{
     v.innerHTML=`<div class="tool" style="max-width:none"><div style="display:flex;gap:10px;align-items:center;margin-bottom:14px"><span class="chip-ok">Live</span><span class="faint" style="font-size:12.5px">Updates every 2 s while open · read from this Mac only, nothing is sent or kept</span></div>
     <div class="split" style="grid-template-columns:1fr 300px"><div>
       <div class="dash" style="grid-template-columns:repeat(4,1fr)">
-        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${M.temp.cpu} °C · load ${M.load[0]}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
-        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${M.memUsed.toFixed(1)}</span><small>of 18 GB</small></div><div class="sub">Pressure Normal · swap 0.4 GB</div></div>
+        <div class="tile"><h3>${ico('cpu')}CPU</h3><div class="big"><span id="sm-cpu">${M.cpu==null?'—':Math.round(M.cpu)}</span><small>%</small></div><div class="sub">${M.temp.cpu} °C · load ${M.load[0]}</div><svg class="spark" id="sm-cpug" viewBox="0 0 200 44" preserveAspectRatio="none">${spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim())}</svg></div>
+        <div class="tile"><h3>${ico('mem')}Memory</h3><div class="big"><span id="sm-mem">${(M.memUsed==null?'—':M.memUsed.toFixed(1))}</span><small>of 18 GB</small></div><div class="sub">Pressure Normal · swap 0.4 GB</div></div>
         <div class="tile"><h3>${ico('disk')}Disk</h3><div class="big">152<small>GB free</small></div><div class="sub">69% full · <a class="link" data-tool="storage_analyzer">Free up space</a></div></div>
         <div class="tile"><h3>${ico('batt')}Battery</h3><div class="big">${M.batt}<small>%</small></div><div class="sub">On battery · health 91% · 214 cycles</div></div></div>
       <div class="card" style="margin-top:12px"><div style="display:flex;align-items:center;margin-bottom:6px"><h2 style="margin:0">What’s using your Mac</h2><div class="seg" style="margin-left:auto">${['CPU','Memory','Energy'].map(s=>`<button aria-pressed="${s===ts.sort}" data-ss="${s}">${s}</button>`).join('')}</div></div>
@@ -196,7 +196,7 @@ BESPOKE['system-monitor']=(spec,v,t)=>{
     hydrate(v);
     ownBar('Read from this Mac · nothing sent',[{l:'Copy summary',p:1,fn:()=>toast('Copied: This Mac, CPU, Memory, Disk, Battery')}]);
   };
-  window.BESPOKE_TICK=()=>{ if(st.spec!==spec) return; const c=$('#sm-cpu'); if(c){ c.textContent=Math.round(M.cpu); $('#sm-mem').textContent=M.memUsed.toFixed(1); $('#sm-cpug').innerHTML=spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim()); } };
+  window.BESPOKE_TICK=()=>{ if(st.spec!==spec) return; const c=$('#sm-cpu'); if(c){ c.textContent=M.cpu==null?'—':Math.round(M.cpu); $('#sm-mem').textContent=(M.memUsed==null?'—':M.memUsed.toFixed(1)); $('#sm-cpug').innerHTML=spark(M.cpuH,100,getComputedStyle(document.documentElement).getPropertyValue('--chart').trim()); } };
   v.onclick=e=>{ const s=e.target.closest('[data-ss]'), q=e.target.closest('[data-quit]'); if(s){ts.sort=s.dataset.ss;draw()} else if(q){ const a=q.dataset.quit; if(!gate(`Quitting ${a}`,'power',()=>openTool(t.id,true))) return; sheet(`<h2>Quit ${a}?</h2><p class="sub">Any unsaved changes in ${a} may be lost.</p><div class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="close">Quit</button></div>`); } };
   draw();
 };

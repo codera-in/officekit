@@ -46,7 +46,20 @@
       chip: text(m.cpu_topology && m.cpu_topology.model) || text(m.gpu && m.gpu.model),
       memGB: num(i.memory_total_gb, 0.001),
       os: text(i.os_version),
+      volume: text(m.volume_label),
     };
   }
-  window.OfficeKitSystem = { toReadings };
+
+  // The split of a finished storage check (/api/storage-scans/latest), in decimal GB, grouped as the prototype's
+  // bar is: System, Apps, Documents (with media), Other. Null until a check has finished.
+  function toStorage(status) {
+    const report = status && status.state === 'ready' && status.report;
+    if (!report || !Array.isArray(report.categories) || !Array.isArray(report.candidates)) return null;
+    const size = ids => round(report.categories.filter(c => c && ids.includes(c.id)).reduce((sum, c) => sum + (num(c.sizeBytes) || 0), 0) / GB, 1);
+    return {
+      sys: size(['system']), apps: size(['applications']), docs: size(['documents', 'media']), other: size(['developer', 'caches', 'other', 'unclassified']),
+      freeable: round(report.candidates.filter(c => c && c.eligible).reduce((sum, c) => sum + (num(c.sizeBytes) || 0), 0) / GB, 1),
+    };
+  }
+  window.OfficeKitSystem = { toReadings, toStorage };
 })();
