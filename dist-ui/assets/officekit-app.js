@@ -44349,7 +44349,8 @@ if(OfficeKitData.source==='real'){
   const ER={next:null,view:null,saving:false,pending:null,busy:false,msg:'',tone:'',menu:false,bg:'',listening:false,loaded:false,savedT:0};
   const readResumeAt=()=>{ try{ const v=Number(localStorage.getItem(RESUME_KEY)); return v>0?v:null; }catch(_){ return null; } };
   const writeResumeAt=v=>{ try{ if(v) localStorage.setItem(RESUME_KEY,String(v)); else localStorage.removeItem(RESUME_KEY); }catch(_){ /* only a convenience */ } };
-  const paint=()=>{ if(onPage()) BESPOKE['ergonomics-timer'](st.spec,$('#v-tool'),BYID[st.spec.id]); };
+  const subs=[]; // Settings › Ergonomics draws the same state (ui/wire/settings.js)
+  const paint=()=>{ if(onPage()) BESPOKE['ergonomics-timer'](st.spec,$('#v-tool'),BYID[st.spec.id]); for(const f of subs) f(); };
   const say=(text,tone='')=>{ ER.msg=text; ER.tone=tone; clearTimeout(ER.savedT);
     if(tone==='ok') ER.savedT=setTimeout(()=>{ if(ER.tone==='ok'){ ER.msg=''; ER.tone=''; paint(); } },SAVED_MS); paint(); };
   const settings=()=>ER.view||(ER.next&&ER.next.settings)||C.defaults();
@@ -44416,6 +44417,19 @@ if(OfficeKitData.source==='real'){
   const put=(s,p,v)=>{ const k=p.split('.'), last=k.pop(); k.reduce((o,x)=>o[x],s)[last]=v; };
   const KEY={eyes:'eyes',break:'breaks',water:'water',meeting:'meetings',quiet:'quietHours'};
 
+  function calLine(){
+    const N=ER.next, meetings=settings().meetings||C.defaults().meetings;
+    const cal=N&&N.calendar, status=(cal&&cal.status)||(N&&N.activitySupported===false?'unavailable':'disabled');
+    let text=CAL_TEXT[status]??CAL_TEXT.error;
+    if(status==='allowed'){ if(!(cal.calendars||[]).length) text='No calendars available. Add an account in macOS Calendar.'; else if(!cal.selectedEvent) text='No meeting in the next 30 minutes.'; }
+    const ask=meetings.enabled&&['permission-needed','requesting'].includes(status), privacy=['denied','restricted'].includes(status);
+    const chosen=!meetings.allCalendars, list=cal&&status!=='preview'&&Array.isArray(cal.calendars)?cal.calendars:[];
+    const loading=chosen&&(status==='refreshing'||(status==='allowed'&&!Array.isArray(cal&&cal.calendars)));
+    const ticked=c=>meetings.allCalendars||meetings.calendarIds.includes(c.id);
+    return `${text||status==='permission-needed'?`<small class="pg-estate${status==='error'?' err':''}" role="status">${esc(text)} ${ask?'<a class="link acc" data-erc="permission">Allow calendar access</a>':''}${privacy?'<a class="link acc" data-erc="privacy">Open Privacy settings</a>':''}</small>`:''}${loading?'<small class="pg-estate" role="status">Loading your calendars…</small>':''}${chosen&&list.length?`<div class="pg-cals"><div class="pg-calh"><span>Calendars</span><span>${list.filter(ticked).length} of ${list.length} selected · <a class="link" data-erc="open">Open Calendar</a></span></div>${list.map(c=>`<label title="${esc(c.title)}"><input type="checkbox" data-ercal="${esc(c.id)}" ${ticked(c)?'checked':''}> ${esc(c.title)}</label>`).join('')}</div>`:''}`;
+  }
+  window.OfficeKitErgo=Object.freeze({C,state:()=>ER,settings,load,save,call,pause,resume,tryKind,calLine,readResumeAt,PATH,KEY,put,get,on:f=>subs.push(f)});
+
   BESPOKE['ergonomics-timer']=(spec,v,t)=>{
     const hi=PG_EROW[spec.id], paid=canRun(t);
     if(paid) load();
@@ -44425,16 +44439,6 @@ if(OfficeKitData.source==='real'){
     const sw=(k,label,on)=>`<span class="pg-swc" role="switch" tabindex="0" data-eo="1" data-ers="${k}" aria-label="${label}" aria-checked="${!!on}"><span class="sw"></span></span>`;
     const row=(id,icon,title,body,control,extra='')=>`<div class="pg-erow${id===hi?' hi':''}${control.includes('aria-checked="false"')?' off':''}" id="pg-er-${id}" role="group" aria-labelledby="pg-et-${id}">${icon?`<span class="pg-eicon" aria-hidden="true">${ico(icon)}</span>`:''}<span class="pg-etext"><b id="pg-et-${id}">${title}</b><small>${body}</small>${extra}</span>${control}</div>`;
     const motion=N&&N.motion&&N.motion.status;
-    const calLine=()=>{
-      const cal=N&&N.calendar, status=(cal&&cal.status)||(N&&N.activitySupported===false?'unavailable':'disabled');
-      let text=CAL_TEXT[status]??CAL_TEXT.error;
-      if(status==='allowed'){ if(!(cal.calendars||[]).length) text='No calendars available. Add an account in macOS Calendar.'; else if(!cal.selectedEvent) text='No meeting in the next 30 minutes.'; }
-      const ask=meetings.enabled&&['permission-needed','requesting'].includes(status), privacy=['denied','restricted'].includes(status);
-      const chosen=!meetings.allCalendars, list=cal&&status!=='preview'&&Array.isArray(cal.calendars)?cal.calendars:[];
-      const loading=chosen&&(status==='refreshing'||(status==='allowed'&&!Array.isArray(cal&&cal.calendars)));
-      const ticked=c=>meetings.allCalendars||meetings.calendarIds.includes(c.id);
-      return `${text||status==='permission-needed'?`<small class="pg-estate${status==='error'?' err':''}" role="status">${esc(text)} ${ask?'<a class="link acc" data-erc="permission">Allow calendar access</a>':''}${privacy?'<a class="link acc" data-erc="privacy">Open Privacy settings</a>':''}</small>`:''}${loading?'<small class="pg-estate" role="status">Loading your calendars…</small>':''}${chosen&&list.length?`<div class="pg-cals"><div class="pg-calh"><span>Calendars</span><span>${list.filter(ticked).length} of ${list.length} selected · <a class="link" data-erc="open">Open Calendar</a></span></div>${list.map(c=>`<label title="${esc(c.title)}"><input type="checkbox" data-ercal="${esc(c.id)}" ${ticked(c)?'checked':''}> ${esc(c.title)}</label>`).join('')}</div>`:''}`;
-    };
     v.innerHTML=`<div class="tool" style="max-width:780px">${lockLine(t)}
       <div class="card pg-enow"><span class="pg-dot" data-tone="${info.on&&!info.away?'ok':'off'}" aria-hidden="true"></span><span class="pg-entext" role="status" aria-live="polite">${esc(info.text)}</span><span class="pg-saved${ER.tone==='bad'?' err':''}" role="status">${esc(ER.msg)}</span>
         <span class="pg-elinks"><span class="pg-mwrap">${info.paused?'<a class="link acc" data-ere="resume">Resume</a>':info.on?`<a class="link" data-ere="pause" aria-haspopup="menu" aria-expanded="${ER.menu}">Pause ▾</a>${ER.menu?'<div class="pg-menu" role="menu" aria-label="Pause reminders"><a role="menuitem" tabindex="0" class="link" data-erpause="hour">For 1 hour</a><a role="menuitem" tabindex="0" class="link" data-erpause="tomorrow">Until tomorrow</a><a role="menuitem" tabindex="0" class="link" data-erpause="off">Until I turn it back on</a></div>':''}`:''}</span><a class="link acc" data-ere="try">Try one now</a></span></div>
@@ -45798,6 +45802,63 @@ if(OfficeKitData.source==='real'){
       if(k==='stskip') return `<div class="srow plist"><span class="t"><b>Folders the check skips</b><span>The check never looks in these folders or drives. Up to 32.</span></span><span class="pchips">${v.skipFolders.map(x=>`<span class="pchip mono">${esc(x)}<a class="px" data-sk="st.skip.rm" data-v="${esc(x)}" aria-label="Remove ${esc(x)}">×</a></span>`).join('')}<span class="pnone"${v.skipFolders.length?' hidden':''}>None</span><a class="link acc" data-sk="st.skip.add">Add folder…</a></span></div>`;
     }};
 
+  /* ── Ergonomics: the same reminder state and saves as the Ergonomics page (ui/wire/ergonomics.js, 1.0.190's model) ── */
+  const EG=window.OfficeKitErgo;
+  const egSel=(k,label)=>{ const S=EG.settings(), v=EG.get(S,EG.PATH[k]); return `<select class="isel" data-sk="erg.v" data-p="${EG.PATH[k]}" aria-label="${label}">${EG.C.stepOptions(EG.PATH[k],v).map(o=>`<option value="${o.value}" ${o.value===v?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`; };
+  const egQ=(k,label)=>{ const v=EG.settings().quietHours[k]; return `<select class="isel" data-sk="erg.q" data-p="${k}" aria-label="${label}">${EG.C.stepOptions('quiet',v).map(o=>`<option value="${o.value}" ${o.value===v?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`; };
+  const ERG_CORNERS=[['top-left','Top left'],['top-right','Top right'],['bottom-left','Bottom left'],['bottom-right','Bottom right']];
+  PANE.ergonomics=EG&&{
+    load:()=>EG.load(),
+    row(r){
+      const [k,l]=r, S=EG.settings(), N=EG.state().next, m=S.meetings||EG.C.defaults().meetings;
+      // Until this Mac's reminders are read nothing is claimed (and a locked Mac reads none: every command is paid).
+      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?'Checking reminders…':'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner'].includes(k)?'':undefined;
+      if(k==='status'){ const info=EG.C.summary(N,EG.readResumeAt());
+        return `<div class="srow pnow"><span class="pdot" data-tone="${info.on&&!info.away?'ok':'off'}"></span><span class="t"><b role="status" aria-live="polite">${esc(info.text)}</b></span>${info.paused?'<a class="link acc" data-sk="erg.resume">Resume</a>':info.on?'<select aria-label="Pause reminders" data-sk="erg.pause"><option value="">Pause ▾</option><option value="hour">For 1 hour</option><option value="tomorrow">Until tomorrow</option><option value="off">Until I turn it back on</option></select>':''}<a class="link acc" data-sk="erg.try">Try one now</a></div>`; }
+      if(k==='tg'&&l==='Rest your eyes') return R.tg(r,S.eyes.enabled,'erg.sw.eyes',`Every ${egSel('eyes','Eye rest interval')}, look away for ${egSel('eyesDur','Eye rest duration')} · the 20-20-20 rule`);
+      if(k==='tg'&&l==='Move &amp; stretch') return R.tg(r,S.breaks.enabled,'erg.sw.break',`Every ${egSel('brk','Break interval')}, a ${egSel('brkDur','Break duration')} break with a stretch to follow`);
+      if(k==='tg'&&l==='Have some water') return R.tg(r,S.water.enabled,'erg.sw.water',`Every ${egSel('water','Water interval')}`);
+      if(k==='tg'&&l==='Head angle (AirPods Pro)') return R.tg(r,S.posture.enabled,'erg.posture',`A nudge when your head stays tilted down for ${egSel('dwell','Head tilt dwell')}`);
+      if(k==='motion'){ const ms=N.motion&&N.motion.status; return `<p class="snote">${esc(EG.C.motionText[ms]||EG.C.motionText.error)}${S.posture.enabled&&ms==='ready'?' <a class="link" data-sk="erg.recal">Recalibrate</a>':''}</p>`; }
+      if(k==='tg'&&l==='Meeting countdown') return R.tg(r,m.enabled,'erg.sw.meeting',`A countdown 30 min before meetings in <select class="isel" data-sk="erg.scope" aria-label="Which calendars"><option value="all" ${m.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${m.allCalendars?'':'selected'}>Chosen calendars</option></select>`);
+      if(k==='calstat'){ const html=EG.calLine(); return html?`<div class="snote">${html}</div>`:''; }
+      if(k==='tg'&&l==='Offer to record calls') return R.tg(r,m.offerRecording,'erg.offer');
+      if(k==='tg'&&l==='Quiet hours') return R.tg(r,S.quietHours.enabled,'erg.sw.quiet',`From ${egQ('startMinutes','Quiet hours start')} to ${egQ('endMinutes','Quiet hours end')}`);
+      if(k==='corner'){ const i=Math.max(0,ERG_CORNERS.findIndex(c=>c[0]===S.corner));
+        return `<div class="srow"><span class="t"><b>${l}</b><span>${ERG_CORNERS[i][1]} corner of the screen</span></span><span class="pcorner" role="radiogroup" aria-label="${esc(l)}">${ERG_CORNERS.map(([v,n],j)=>`<i role="radio" tabindex="0" aria-label="${n}" aria-checked="${j===i}" data-sk="erg.corner" data-v="${v}"></i>`).join('')}</span></div>`; }
+      if(k==='tg'&&l==='Reduce motion') return R.tg(r,S.reducedMotion,'erg.reduce');
+    }};
+  // Its saves and the ergonomics:state event repaint the pane; the page's status line is the pane's.
+  if(EG) EG.on(()=>{ const E=EG.state(); if(E.msg!==SR.msg.ergonomics||(E.tone==='bad')!==!!SR.err.ergonomics) say('ergonomics',E.msg==='Saved.'?'':E.msg,E.tone==='bad');
+    if(st.view==='settings'&&st.sset==='ergonomics'&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('#v-settings select'))) renderSettings('ergonomics'); });
+  async function ergAct(key,el){
+    const E=EG; if(!E) return;
+    if(key.startsWith('erg.sw.')){ const k=key.slice(7), turningOn=k==='meeting'&&!E.settings().meetings.enabled;
+      const next=await E.save(s=>{ s[E.KEY[k]].enabled=!s[E.KEY[k]].enabled; });
+      // Switching meeting countdowns on asks macOS for calendar access when it has not been asked yet (1.0.190).
+      if(turningOn&&next&&next.calendar&&next.calendar.status==='permission-needed') E.call('ergonomics_calendar_action',{action:'permission'}); return; }
+    if(key==='erg.posture'){ E.call('ergonomics_motion_action',{action:E.settings().posture.enabled?'disable':'enable'}); return; }
+    if(key==='erg.recal'){ E.call('ergonomics_motion_action',{action:'calibrate'}); return; }
+    if(key==='erg.offer'){ E.save(s=>{ s.meetings.offerRecording=!s.meetings.offerRecording; }); return; }
+    if(key==='erg.reduce'){ E.save(s=>{ s.reducedMotion=!s.reducedMotion; }); return; }
+    if(key==='erg.corner'){ E.save(s=>{ s.corner=el.dataset.v; }); return; }
+    if(key==='erg.resume'){ E.resume(); return; }
+    if(key==='erg.try'){ E.call('ergonomics_preview',{kind:E.tryKind()},'Showing a sample reminder.'); return; }
+  }
+  function ergChange(key,x){
+    const E=EG; if(!E) return;
+    if(key==='erg.v'){ const p=x.dataset.p, v=+x.value; E.save(s=>E.put(s,p,v)); return; }
+    if(key==='erg.q'){ const k=x.dataset.p, v=+x.value; E.save(s=>{ s.quietHours[k]=v; }); return; }
+    if(key==='erg.pause'){ if(x.value) E.pause(x.value); return; }
+    if(key==='erg.scope'){ const all=x.value==='all', N=E.state().next, list=(N&&N.calendar&&N.calendar.calendars)||[];
+      E.save(s=>{ if(!all&&s.meetings.allCalendars&&list.length) s.meetings.calendarIds=list.map(c=>c.id); s.meetings.allCalendars=all; }); return; }
+  }
+  // The calendar line's links and boxes are the Ergonomics page's own (data-erc, data-ercal).
+  window.addEventListener('click',e=>{ const el=e.target.closest&&e.target.closest('#v-settings [data-erc]'); if(!el||!EG) return; e.preventDefault();
+    if(can('ergonomics')) EG.call('ergonomics_calendar_action',{action:el.dataset.erc}); },true);
+  document.addEventListener('change',e=>{ const x=e.target; if(!EG||!x.matches||!x.matches('#v-settings [data-ercal]')||!can('ergonomics')) return; const id=x.dataset.ercal, on=x.checked;
+    EG.save(s=>{ const ids=new Set(s.meetings.calendarIds); if(on) ids.add(id); else ids.delete(id); s.meetings.calendarIds=[...ids]; }); });
+
   /* ── Their actions ── */
   async function macAct(key,el){
     const sec=st.sset, on=el.getAttribute('aria-checked')!=='true', f=native();
@@ -45917,13 +45978,13 @@ if(OfficeKitData.source==='real'){
     const el=e.target.closest&&e.target.closest('#v-settings [data-sk]'); if(!el||el.matches('select,input')) return;
     if(!can(st.sset)) return; // polish.js asks to activate
     e.preventDefault(); const key=el.dataset.sk;
-    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el); else macAct(key,el);
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el); else if(key.startsWith('erg.')) ergAct(key,el); else macAct(key,el);
   },true);
   document.addEventListener('change',e=>{
     const x=e.target; if(!x.closest||!x.closest('#v-settings')||!x.dataset||!x.dataset.sk) return;
     if(!can(st.sset)) return;
     const key=x.dataset.sk;
-    if(key.startsWith('dict.')||key.startsWith('coach.')) dictChange(key,x); else macChange(key,x);
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictChange(key,x); else if(key.startsWith('erg.')) ergChange(key,x); else macChange(key,x);
   });
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();

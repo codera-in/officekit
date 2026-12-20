@@ -2266,8 +2266,8 @@
    "prod_source": "legacy/index.html:1534",
    "new_home": "settings:ergonomics",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: the live reminder line, Pause/Resume and Try one now read the real state; spec ui-tests/settings-ergonomics-real.spec.mjs."
   },
   {
    "id": "setting.general.login",
@@ -3195,7 +3195,8 @@
    "prod_source": "assets/officekit-settings-index.js:122",
    "new_home": "settings:ergonomics#Pause reminders",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.eyes",
@@ -3204,7 +3205,8 @@
    "prod_source": "assets/officekit-settings-index.js:123",
    "new_home": "settings:ergonomics#Rest your eyes reminders",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.breaks",
@@ -3213,7 +3215,8 @@
    "prod_source": "assets/officekit-settings-index.js:124",
    "new_home": "settings:ergonomics#Move & stretch reminders",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.water",
@@ -3222,7 +3225,8 @@
    "prod_source": "assets/officekit-settings-index.js:125",
    "new_home": "settings:ergonomics#Have some water reminders",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.posture",
@@ -3231,7 +3235,8 @@
    "prod_source": "assets/officekit-settings-index.js:126",
    "new_home": "settings:ergonomics#Head-angle nudges",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.meetings",
@@ -3240,7 +3245,8 @@
    "prod_source": "assets/officekit-settings-index.js:127",
    "new_home": "settings:ergonomics#Meeting countdowns",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.record-offer",
@@ -3249,7 +3255,8 @@
    "prod_source": "assets/officekit-settings-index.js:128",
    "new_home": "settings:ergonomics#Offer to record calls",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.quiet-hours",
@@ -3258,7 +3265,8 @@
    "prod_source": "assets/officekit-settings-index.js:129",
    "new_home": "settings:ergonomics#Quiet hours",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.companion",
@@ -3267,7 +3275,8 @@
    "prod_source": "assets/officekit-settings-index.js:130",
    "new_home": "settings:ergonomics#Companion position",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "setting.ergonomics.reduced-motion",
@@ -3276,7 +3285,8 @@
    "prod_source": "assets/officekit-settings-index.js:131",
    "new_home": "settings:ergonomics#Reduce companion motion",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: the Ergonomics page's state and saves (ui/wire/ergonomics.js, 1.0.190's model and ergonomics_* commands), drawn in Settings by ui/wire/settings.js."
   },
   {
    "id": "screen.start",

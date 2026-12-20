@@ -13,7 +13,8 @@ if(OfficeKitData.source==='real'){
   const ER={next:null,view:null,saving:false,pending:null,busy:false,msg:'',tone:'',menu:false,bg:'',listening:false,loaded:false,savedT:0};
   const readResumeAt=()=>{ try{ const v=Number(localStorage.getItem(RESUME_KEY)); return v>0?v:null; }catch(_){ return null; } };
   const writeResumeAt=v=>{ try{ if(v) localStorage.setItem(RESUME_KEY,String(v)); else localStorage.removeItem(RESUME_KEY); }catch(_){ /* only a convenience */ } };
-  const paint=()=>{ if(onPage()) BESPOKE['ergonomics-timer'](st.spec,$('#v-tool'),BYID[st.spec.id]); };
+  const subs=[]; // Settings › Ergonomics draws the same state (ui/wire/settings.js)
+  const paint=()=>{ if(onPage()) BESPOKE['ergonomics-timer'](st.spec,$('#v-tool'),BYID[st.spec.id]); for(const f of subs) f(); };
   const say=(text,tone='')=>{ ER.msg=text; ER.tone=tone; clearTimeout(ER.savedT);
     if(tone==='ok') ER.savedT=setTimeout(()=>{ if(ER.tone==='ok'){ ER.msg=''; ER.tone=''; paint(); } },SAVED_MS); paint(); };
   const settings=()=>ER.view||(ER.next&&ER.next.settings)||C.defaults();
@@ -80,6 +81,19 @@ if(OfficeKitData.source==='real'){
   const put=(s,p,v)=>{ const k=p.split('.'), last=k.pop(); k.reduce((o,x)=>o[x],s)[last]=v; };
   const KEY={eyes:'eyes',break:'breaks',water:'water',meeting:'meetings',quiet:'quietHours'};
 
+  function calLine(){
+    const N=ER.next, meetings=settings().meetings||C.defaults().meetings;
+    const cal=N&&N.calendar, status=(cal&&cal.status)||(N&&N.activitySupported===false?'unavailable':'disabled');
+    let text=CAL_TEXT[status]??CAL_TEXT.error;
+    if(status==='allowed'){ if(!(cal.calendars||[]).length) text='No calendars available. Add an account in macOS Calendar.'; else if(!cal.selectedEvent) text='No meeting in the next 30 minutes.'; }
+    const ask=meetings.enabled&&['permission-needed','requesting'].includes(status), privacy=['denied','restricted'].includes(status);
+    const chosen=!meetings.allCalendars, list=cal&&status!=='preview'&&Array.isArray(cal.calendars)?cal.calendars:[];
+    const loading=chosen&&(status==='refreshing'||(status==='allowed'&&!Array.isArray(cal&&cal.calendars)));
+    const ticked=c=>meetings.allCalendars||meetings.calendarIds.includes(c.id);
+    return `${text||status==='permission-needed'?`<small class="pg-estate${status==='error'?' err':''}" role="status">${esc(text)} ${ask?'<a class="link acc" data-erc="permission">Allow calendar access</a>':''}${privacy?'<a class="link acc" data-erc="privacy">Open Privacy settings</a>':''}</small>`:''}${loading?'<small class="pg-estate" role="status">Loading your calendars…</small>':''}${chosen&&list.length?`<div class="pg-cals"><div class="pg-calh"><span>Calendars</span><span>${list.filter(ticked).length} of ${list.length} selected · <a class="link" data-erc="open">Open Calendar</a></span></div>${list.map(c=>`<label title="${esc(c.title)}"><input type="checkbox" data-ercal="${esc(c.id)}" ${ticked(c)?'checked':''}> ${esc(c.title)}</label>`).join('')}</div>`:''}`;
+  }
+  window.OfficeKitErgo=Object.freeze({C,state:()=>ER,settings,load,save,call,pause,resume,tryKind,calLine,readResumeAt,PATH,KEY,put,get,on:f=>subs.push(f)});
+
   BESPOKE['ergonomics-timer']=(spec,v,t)=>{
     const hi=PG_EROW[spec.id], paid=canRun(t);
     if(paid) load();
@@ -89,16 +103,6 @@ if(OfficeKitData.source==='real'){
     const sw=(k,label,on)=>`<span class="pg-swc" role="switch" tabindex="0" data-eo="1" data-ers="${k}" aria-label="${label}" aria-checked="${!!on}"><span class="sw"></span></span>`;
     const row=(id,icon,title,body,control,extra='')=>`<div class="pg-erow${id===hi?' hi':''}${control.includes('aria-checked="false"')?' off':''}" id="pg-er-${id}" role="group" aria-labelledby="pg-et-${id}">${icon?`<span class="pg-eicon" aria-hidden="true">${ico(icon)}</span>`:''}<span class="pg-etext"><b id="pg-et-${id}">${title}</b><small>${body}</small>${extra}</span>${control}</div>`;
     const motion=N&&N.motion&&N.motion.status;
-    const calLine=()=>{
-      const cal=N&&N.calendar, status=(cal&&cal.status)||(N&&N.activitySupported===false?'unavailable':'disabled');
-      let text=CAL_TEXT[status]??CAL_TEXT.error;
-      if(status==='allowed'){ if(!(cal.calendars||[]).length) text='No calendars available. Add an account in macOS Calendar.'; else if(!cal.selectedEvent) text='No meeting in the next 30 minutes.'; }
-      const ask=meetings.enabled&&['permission-needed','requesting'].includes(status), privacy=['denied','restricted'].includes(status);
-      const chosen=!meetings.allCalendars, list=cal&&status!=='preview'&&Array.isArray(cal.calendars)?cal.calendars:[];
-      const loading=chosen&&(status==='refreshing'||(status==='allowed'&&!Array.isArray(cal&&cal.calendars)));
-      const ticked=c=>meetings.allCalendars||meetings.calendarIds.includes(c.id);
-      return `${text||status==='permission-needed'?`<small class="pg-estate${status==='error'?' err':''}" role="status">${esc(text)} ${ask?'<a class="link acc" data-erc="permission">Allow calendar access</a>':''}${privacy?'<a class="link acc" data-erc="privacy">Open Privacy settings</a>':''}</small>`:''}${loading?'<small class="pg-estate" role="status">Loading your calendars…</small>':''}${chosen&&list.length?`<div class="pg-cals"><div class="pg-calh"><span>Calendars</span><span>${list.filter(ticked).length} of ${list.length} selected · <a class="link" data-erc="open">Open Calendar</a></span></div>${list.map(c=>`<label title="${esc(c.title)}"><input type="checkbox" data-ercal="${esc(c.id)}" ${ticked(c)?'checked':''}> ${esc(c.title)}</label>`).join('')}</div>`:''}`;
-    };
     v.innerHTML=`<div class="tool" style="max-width:780px">${lockLine(t)}
       <div class="card pg-enow"><span class="pg-dot" data-tone="${info.on&&!info.away?'ok':'off'}" aria-hidden="true"></span><span class="pg-entext" role="status" aria-live="polite">${esc(info.text)}</span><span class="pg-saved${ER.tone==='bad'?' err':''}" role="status">${esc(ER.msg)}</span>
         <span class="pg-elinks"><span class="pg-mwrap">${info.paused?'<a class="link acc" data-ere="resume">Resume</a>':info.on?`<a class="link" data-ere="pause" aria-haspopup="menu" aria-expanded="${ER.menu}">Pause ▾</a>${ER.menu?'<div class="pg-menu" role="menu" aria-label="Pause reminders"><a role="menuitem" tabindex="0" class="link" data-erpause="hour">For 1 hour</a><a role="menuitem" tabindex="0" class="link" data-erpause="tomorrow">Until tomorrow</a><a role="menuitem" tabindex="0" class="link" data-erpause="off">Until I turn it back on</a></div>':''}`:''}</span><a class="link acc" data-ere="try">Try one now</a></span></div>
