@@ -112,6 +112,48 @@ export function pdfEditorHelpersSource(source) {
   return source;
 }
 
+// The 1.0.190 image code (Phase D4) runs whole in a private scope: Resize, convert & compress (presets, entry steps,
+// preset matching, the estimate line), the Image tools slice (form builders, bounds, response checks, error copy), the
+// one /api/image-texts client and the QR code's payload and styling. Each file is run here and asked a few questions
+// 1.0.190 answered; if it no longer exports them or answers differently, the build stops by name.
+const IMAGE_FILES = {
+  'officekit-image-batch.js': {
+    load: source => { const window = {}; vm.runInNewContext(source, { window }); return window.officekitImageBatch; },
+    ok: b => Object.keys(b.PRESETS).join() === 'email,web,instagram,print' && Object.keys(b.ENTRY_STEPS).length === 9 && b.STEP_ORDER.length === 9
+      && b.presetFor(JSON.parse(JSON.stringify(b.PRESETS.web.steps))) === 'web' && b.presetFor([]) === 'mine'
+      && b.estimateText(86 * 1048576, 7.4 * 1048576) === '86.0 MB → about 7.4 MB' && !b.addableSteps([{ type: 'resize' }]).includes('resize'),
+  },
+  'officekit-slice-image.js': {
+    load: source => { const window = { OfficeKitExtensions: { register() {} }, addEventListener() {} }; vm.runInNewContext(source, { window, FormData, Blob, atob, URL }); return window.OfficeKitImageTools; },
+    ok: t => t.collageCanvas({ columns: 3, cell_width: 1200, cell_height: 800, gap: 20, padding: 40, background: '#ffffff', format: 'png' }, 4).width === 3720
+      && t.errorMessageFromResponse(413, '') === 'The image is too large for this tool.' && t.validateDataUriText('').reason === 'Paste a data URI that starts with data:image/.'
+      && t.LIMITS.collageFiles === 50 && t.LIMITS.contactSheetFiles === 200 && (() => { try { t.buildIconPackForm(new Blob(), {}, 'pad'); return false; } catch (e) { return e.message === 'Choose at least one platform.'; } })(),
+  },
+  'officekit-image-text.js': {
+    load: source => { const root = {}; vm.runInNewContext(source, root); return root.officekitImageText; },
+    ok: x => x.summary({ lines: [{}, {}], language: 'en' }) === '2 lines · English' && x.UNAVAILABLE === "Text reading isn't available on this Mac."
+      && x.validResult({ text: 'a', lines: [{ text: 'a', x: 0, y: 0, width: 1, height: 1 }], width: 1, height: 1, engine: 'vision', language: null })
+      && !x.validResult({ text: 'a', lines: [], width: 1, height: 1, engine: 'cloud', language: null }),
+  },
+  'officekit-qr.js': {
+    load: source => { const window = { document: {} }; vm.runInNewContext(source, { window }); return window.OfficeKitQr; },
+    ok: q => q.payload('wifi', { ssid: 'Home;1', password: 'p' }, 'WPA') === 'WIFI:T:WPA;S:Home\\;1;P:p;;' && q.payload('link', { url: ' ' }) === ''
+      && q.sizePx('large') === 1024 && q.errorCorrection(true) === 'H' && q.colourHex('navy') === '#1e3a8a',
+  },
+};
+export function imageCodeSource(file, source) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 image code in assets/${file} could not be used (${why}). Update imageCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const check = IMAGE_FILES[file];
+  if (!check) fail('it is not one of the image files the build knows');
+  let api;
+  try { api = check.load(source); } catch (error) { fail(`the file does not run: ${error.message}`); }
+  if (!api) fail('it no longer exports its API');
+  let ok = false;
+  try { ok = check.ok(api); } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return source;
+}
+
 export async function writeAppBundle({ root, outDir }) {
   const ui = path.join(root, 'ui');
   const read = (...parts) => readFile(path.join(ui, ...parts), 'utf8');
@@ -125,8 +167,8 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js'].map(f => read('data', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js'].map(f => read('wire', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
@@ -184,6 +226,19 @@ const window={};
 ${pdfEditorHelpersSource(await asset('officekit-pdf-editor.js'))}
 const E=window.OfficeKitPdfEditor;
 return Object.freeze({pointInPage:E.pointInPage,displayPoint:E.displayPoint,annotationChange:E.annotationChange,previewDescriptor:E.previewDescriptor,textEditDefaults:E.textEditDefaults,REPLACEMENT_FONTS:E.REPLACEMENT_FONTS});
+})();
+// The 1.0.190 image code (Phase D4), unchanged in a private scope: nothing binds to the page. The slice's hashchange
+// listener and page half stay inert; Image to text's client reads through the window's (authenticated) fetch.
+const OfficeKitImageCode=(()=>{
+const window={OfficeKitExtensions:{register(){}},addEventListener(){},document:globalThis.document};
+${imageCodeSource('officekit-image-batch.js', await asset('officekit-image-batch.js'))}
+${imageCodeSource('officekit-slice-image.js', await asset('officekit-slice-image.js'))}
+${imageCodeSource('officekit-qr.js', await asset('officekit-qr.js'))}
+const textRoot={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis.OfficeKitApi.url(p)};
+(function(globalThis){
+${imageCodeSource('officekit-image-text.js', await asset('officekit-image-text.js'))}
+})(textRoot);
+return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };

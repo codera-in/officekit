@@ -2327,6 +2327,75 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   window.OfficeKitStatement = Object.freeze({ LOCALE, DATE_ORDER, locale, dateOrder, reconciliation, rowState, amount, excluded, excludedCards, draft, MAP_FIELDS, headersOk, copyText, tableText, FORMATS, plural });
 })(typeof window === 'undefined' ? globalThis : window);
 
+// Images (Phase D4): what the prototype's image screens need to show 1.0.190's own flows. Pure and Node-testable; the
+// steps, presets, bounds and copy come from 1.0.190 (assets/officekit-image-batch.js, officekit-file-tools.js) and
+// tests/app-images.test.mjs checks them against those files.
+(() => {
+  // The prototype's title and icon for each of 1.0.190's step types, in 1.0.190's "+ Add a step" order.
+  const STEP_UI = Object.freeze({
+    resize: ['Resize', 'sliders'], format: ['Format', 'img'], compress: ['Compress', 'zip'], strip: ['Remove location & camera info', 'shield'],
+    rotate_flip: ['Rotate & flip', 'rename'], grayscale: ['Black & white', 'eye'], adjust: ['Brightness & colour', 'palette'],
+    border: ['Border & corners', 'window'], density: ['DPI', 'ruler'],
+  });
+  // Old tool names open Resize, convert & compress on their one step (1.0.190 routes, legacy/index.html 15421–15437).
+  const ENTRY = Object.freeze({ image_converter: 'convert', image_resize: 'resize', image_compress: 'compress', image_rotate_flip: 'rotate',
+    image_grayscale: 'grayscale', image_adjust: 'adjust', image_border: 'border', image_dpi: 'dpi', image_exif_strip: 'strip' });
+  const BATCH_TOOLS = Object.freeze(['image_batch', ...Object.keys(ENTRY)]);
+  const PHOTO_NAME = /\.(jpe?g|png|webp|bmp|tiff?|gif|heic|heif)$/i;
+  const MAX_LISTED = 500, PAGE = 200;
+  const NO_DESKTOP = 'Choosing photos requires the OfficeKit desktop app. No files have been copied.';
+  const NO_PHOTOS = 'No photos found in that selection. Choose JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP files.';
+  const TOO_MANY = `That is more than ${MAX_LISTED} photos. Choose a smaller batch.`;
+  const MINE_KEY = 'officekit.image-batch.my-settings';
+
+  // assets/officekit-image-batch.js bytesText, unchanged.
+  const bytesText = bytes => {
+    if (!Number.isFinite(bytes)) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    let value = bytes / 1024, unit = 0;
+    while (value >= 1024 && unit < 3) { value /= 1024; unit += 1; }
+    return `${value >= 100 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${['KB', 'MB', 'GB', 'TB'][unit]}`;
+  };
+  const photos = n => `${n.toLocaleString('en-US')} ${n === 1 ? 'photo' : 'photos'}`;
+
+  // The default of each step type is its entry step (1.0.190's DEFAULTS equal its ENTRY_STEPS, type by type).
+  const stepDefaults = entrySteps => Object.fromEntries(Object.values(entrySteps).map(steps => [steps[0].type, steps[0]]));
+
+  // A page of a selection's manifest, filtered to photos and bounded as 1.0.190 accept() did. {files} or {error}.
+  function acceptPhotos(listed) {
+    const files = listed.filter(file => file && typeof file.name === 'string' && PHOTO_NAME.test(file.name));
+    if (!files.length) return { error: NO_PHOTOS };
+    if (files.length > MAX_LISTED) return { error: TOO_MANY };
+    return { files: [...files].sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+
+  // The line after a save (1.0.190 save_), and whether it is a warning (some photos were skipped).
+  function saveLine(report) {
+    const skipped = Array.isArray(report.skipped) ? report.skipped : [];
+    const tail = skipped.length ? ` ${photos(skipped.length)} couldn’t be processed: ${skipped.slice(0, 3).map(item => `${item.name} (${item.reason})`).join('; ')}${skipped.length > 3 ? '…' : ''}` : '';
+    return { text: `Saved ${photos(report.count)} · ${bytesText(report.total_in_bytes)} → ${bytesText(report.size_bytes)} in “${report.displayName}”. Originals unchanged.${tail}`, bad: skipped.length > 0 };
+  }
+
+  // File inspector › Photo card (assets/officekit-file-tools.js photoCard): the rows it shows for a photo-details report.
+  // assets/officekit-file-tools.js exifDate, unchanged.
+  const exifDate = text => {
+    const match = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/.exec(text || '');
+    if (!match) return text || '';
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]));
+    return date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  function photoRows(photo) {
+    const rows = [];
+    if (photo.taken) rows.push(['Taken', exifDate(photo.taken)]);
+    if (photo.camera) rows.push(['Camera', photo.camera]);
+    rows.push(['Size', `${photo.width} × ${photo.height}${photo.dpi ? ` · ${photo.dpi} DPI` : ''}`]);
+    return rows;
+  }
+
+  window.OfficeKitImages = Object.freeze({ STEP_UI, ENTRY, BATCH_TOOLS, PHOTO_NAME, MAX_LISTED, PAGE, NO_DESKTOP, NO_PHOTOS, TOO_MANY, MINE_KEY,
+    bytesText, photos, stepDefaults, acceptPhotos, saveLine, exifDate, photoRows });
+})();
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -8298,6 +8367,2041 @@ const window={};
 
 const E=window.OfficeKitPdfEditor;
 return Object.freeze({pointInPage:E.pointInPage,displayPoint:E.displayPoint,annotationChange:E.annotationChange,previewDescriptor:E.previewDescriptor,textEditDefaults:E.textEditDefaults,REPLACEMENT_FONTS:E.REPLACEMENT_FONTS});
+})();
+// The 1.0.190 image code (Phase D4), unchanged in a private scope: nothing binds to the page. The slice's hashchange
+// listener and page half stay inert; Image to text's client reads through the window's (authenticated) fetch.
+const OfficeKitImageCode=(()=>{
+const window={OfficeKitExtensions:{register(){}},addEventListener(){},document:globalThis.document};
+/* Resize, convert & compress (UI item 20): one ordered list of steps run in a single pass over a batch of photos.
+   The photos are read on this Mac through the native chooser and the file-job API, a new folder is written next to the
+   originals (or where the person picks with Change…), and the originals are never changed. No file path is shown,
+   stored or logged here and nothing is uploaded. */
+(function (global) {
+  'use strict';
+
+  const ROOT_ID = 'tab-image-batch';
+  const NO_DESKTOP = 'Choosing photos requires the OfficeKit desktop app. No files have been copied.';
+  const MINE_KEY = 'officekit.image-batch.my-settings';
+  const PHOTO_NAME = /\.(jpe?g|png|webp|bmp|tiff?|gif|heic|heif)$/i;
+  const MAX_LISTED = 500;
+  const PAGE = 200;
+  const DEBOUNCE_MS = 300;
+
+  // Steps, in the order the person sees them in "+ Add a step". The first four are the presets' steps.
+  const STEP_META = Object.freeze({
+    resize: { title: 'Resize', icon: '⇲' },
+    format: { title: 'Format', icon: '⇄' },
+    compress: { title: 'Compress', icon: '⤓' },
+    strip: { title: 'Remove location & camera info', icon: '⛨' },
+    rotate_flip: { title: 'Rotate & flip', icon: '↻' },
+    grayscale: { title: 'Black & white', icon: '◐' },
+    adjust: { title: 'Brightness & colour', icon: '☀' },
+    border: { title: 'Border & corners', icon: '▢' },
+    density: { title: 'DPI', icon: '⌗' },
+  });
+  const STEP_ORDER = Object.freeze(Object.keys(STEP_META));
+  const RESIZE_EDGES = Object.freeze([800, 1080, 1280, 1600, 1920, 2560, 3840]);
+  const QUALITIES = Object.freeze([60, 70, 80, 85, 90, 95]);
+  const DPIS = Object.freeze([72, 96, 150, 300, 600]);
+  const FORMATS = Object.freeze([['jpeg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP']]);
+
+  const PRESETS = Object.freeze({
+    email: { label: 'Smaller for email', steps: [{ type: 'resize', max_edge: 1600 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
+    web: { label: 'For the web (WebP)', steps: [{ type: 'resize', max_edge: 1920 }, { type: 'format', format: 'webp' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
+    instagram: { label: 'Instagram 1080', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
+    print: { label: 'Print 300 DPI', steps: [{ type: 'density', dpi: 300 }] },
+  });
+  // Old tool names open this tool with only their step (the person can add more).
+  const ENTRY_STEPS = Object.freeze({
+    convert: [{ type: 'format', format: 'jpeg' }], resize: [{ type: 'resize', max_edge: 1600 }], compress: [{ type: 'compress', quality: 80 }],
+    rotate: [{ type: 'rotate_flip', degrees_cw: 90, flip: 'none' }], grayscale: [{ type: 'grayscale' }], adjust: [{ type: 'adjust', brightness: 10, contrast: 0, saturation: 0 }],
+    border: [{ type: 'border', width: 20, corner_radius: 0, fill: '#FFFFFF', fill_opacity: 100 }], dpi: [{ type: 'density', dpi: 300 }], strip: [{ type: 'strip' }],
+  });
+  const DEFAULTS = Object.freeze({
+    resize: { type: 'resize', max_edge: 1600 }, format: { type: 'format', format: 'jpeg' }, compress: { type: 'compress', quality: 80 }, strip: { type: 'strip' },
+    rotate_flip: { type: 'rotate_flip', degrees_cw: 90, flip: 'none' }, grayscale: { type: 'grayscale' }, adjust: { type: 'adjust', brightness: 10, contrast: 0, saturation: 0 },
+    border: { type: 'border', width: 20, corner_radius: 0, fill: '#FFFFFF', fill_opacity: 100 }, density: { type: 'density', dpi: 300 },
+  });
+
+  const state = {
+    root: null, selection: null, owned: true, files: [], index: 0, steps: structuredCloneSafe(PRESETS.email.steps), preset: 'email',
+    preview: null, previewError: '', estimate: null, grant: null, busy: false, report: null, timer: null, run: 0, jobs: new Set(), status: '', statusTone: '',
+  };
+
+  function structuredCloneSafe(value) { return JSON.parse(JSON.stringify(value)); }
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  };
+  const link = (text, onclick, id) => { const node = el('button', 'ok-text-link', text); node.type = 'button'; if (id) node.id = id; node.onclick = onclick; return node; };
+  const bytesText = bytes => {
+    if (!Number.isFinite(bytes)) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    let value = bytes / 1024, unit = 0;
+    while (value >= 1024 && unit < 3) { value /= 1024; unit += 1; }
+    return `${value >= 100 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${['KB', 'MB', 'GB', 'TB'][unit]}`;
+  };
+  const photos = n => `${n.toLocaleString('en-US')} ${n === 1 ? 'photo' : 'photos'}`;
+  const baseName = name => String(name).split('/').pop();
+  const native = () => typeof global.__TAURI__?.core?.invoke === 'function' ? global.__TAURI__.core.invoke : null;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  // "86 MB → about 7.4 MB" once measured; just the size before that.
+  function estimateText(total, estimated) {
+    return Number.isFinite(estimated) ? `${bytesText(total)} → about ${bytesText(estimated)}` : bytesText(total);
+  }
+  function readMine() {
+    try {
+      const saved = JSON.parse(global.localStorage.getItem(MINE_KEY) || 'null');
+      return Array.isArray(saved) && saved.length ? saved : null;
+    } catch (_) { return null; }
+  }
+  function writeMine(steps) { try { global.localStorage.setItem(MINE_KEY, JSON.stringify(steps)); } catch (_) { /* storage unavailable */ } }
+  function sameSteps(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  // A step list that matches a preset is that preset; anything else is "My settings".
+  function presetFor(steps) {
+    for (const [key, preset] of Object.entries(PRESETS)) if (sameSteps(preset.steps, steps)) return key;
+    return 'mine';
+  }
+  // Steps run in the order shown, so a step added later goes last; each step type can be used once.
+  function addableSteps(steps) {
+    const used = new Set(steps.map(step => step.type));
+    return STEP_ORDER.filter(type => !used.has(type));
+  }
+
+  // ---------------------------------------------------------------- API
+  async function api(path, options) {
+    const response = await global.fetch(global.officekitApiUrl(path), options);
+    if (!response.ok) {
+      let detail; try { detail = (await response.json()).detail; } catch (_) { /* no body */ }
+      const error = Error(typeof detail === 'string' ? detail : 'The photos could not be processed. Review the selection and try again.');
+      error.status = response.status;
+      throw error;
+    }
+    return response;
+  }
+  async function dropSelection(id) { if (id) { try { await api(`/api/file-selections/${id}`, { method: 'DELETE' }); } catch (_) { /* already gone */ } } }
+  async function runJob(kind, selectionIds, options, grant = null, hooks = {}) {
+    const request = { kind, selectionIds, options };
+    if (grant) request.outputGrantId = grant.id;
+    const created = await (await api('/api/file-jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) })).json();
+    state.jobs.add(created.id); hooks.onCreated?.(created.id);
+    try {
+      for (;;) {
+        const progress = await (await api(`/api/file-jobs/${created.id}`)).json();
+        hooks.onProgress?.(progress);
+        if (progress.state === 'ready') return { id: created.id, report: await (await api(`/api/file-jobs/${created.id}/results?format=json`)).json() };
+        if (progress.state === 'failed') throw Error(progress.error || 'The photos could not be processed.');
+        if (progress.state === 'cancelled') { const error = Error('Cancelled.'); error.cancelled = true; throw error; }
+        await sleep(progress.state === 'queued' ? 40 : 100);
+      }
+    } finally { state.jobs.delete(created.id); }
+  }
+  const cancelJob = id => api(`/api/file-jobs/${id}/cancellations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+
+  // ---------------------------------------------------------------- Page
+  function ensureRoot() {
+    if (state.root && state.root.isConnected) return state.root;
+    let root = document.getElementById(ROOT_ID);
+    if (!root) {
+      root = el('section', 'hidden ok-devlive ok-ib'); root.id = ROOT_ID; root.setAttribute('aria-labelledby', 'image-batch-title');
+      (document.getElementById('tab-image-tools') || document.getElementById('tab-workspace') || document.body).insertAdjacentElement(document.getElementById('tab-image-tools') ? 'beforebegin' : 'afterend', root);
+    } else root.classList.add('ok-devlive', 'ok-ib');
+    state.root = root;
+    return root;
+  }
+  function setStatus(text, tone = '') { state.status = text; state.statusTone = tone; paintStatus(); }
+  function paintStatus() {
+    const node = state.root?.querySelector('#image-batch-status');
+    if (!node) return;
+    node.replaceChildren();
+    node.dataset.tone = state.statusTone;
+    node.setAttribute('role', state.statusTone === 'bad' ? 'alert' : 'status');
+    if (state.status) { node.append(state.status); return; }
+    if (!state.files.length) return;
+    const total = state.files.reduce((sum, file) => sum + file.size_bytes, 0);
+    const summary = el('strong', '', estimateText(total, state.estimate?.estimated_bytes));
+    summary.id = 'image-batch-estimate';
+    node.append(summary, state.grant ? ` · saved to “${state.grant.displayName}”` : ' · saved to a new folder next to the originals', ' · ', link('Change…', changeOutput, 'image-batch-change'));
+  }
+
+  function render() {
+    const root = ensureRoot();
+    const head = el('div', 'ok-devlive-head');
+    const title = el('h1', '', 'Resize, convert & compress'); title.id = 'image-batch-title';
+    const about = el('details', 'ok-devlive-about');
+    const summary = el('summary', '', 'i'); summary.setAttribute('aria-label', 'About this tool');
+    const pop = el('div', 'ok-devlive-pop'); pop.setAttribute('role', 'note');
+    pop.append(el('p', '', 'Every step runs in order on each photo in one pass, so you get one saved copy, not three. Copies go into a new folder; the originals are never changed. The size in the bar is measured on up to 3 of your photos, so it says “about”.'));
+    about.append(summary, pop); head.append(title, about, el('span', 'ok-devlive-spacer'), presetBar());
+    const body = el('div', 'ok-devlive-body ok-ft-body ok-ib-body');
+    // Before anything is chosen the steps can already be set up, next to the drop zone.
+    if (!state.files.length) { const start = el('div', 'ok-ib-start'); start.append(zone(), stepsPanel()); body.append(start); }
+    else body.append(workArea());
+    const status = el('p', 'ok-action-dock__status'); status.id = 'image-batch-status'; status.setAttribute('aria-live', 'polite');
+    const controls = el('div', 'ok-action-dock__controls');
+    const save = el('button', 'btn btn-primary', state.files.length ? `Save ${photos(state.files.length)}` : 'Save'); save.type = 'button'; save.id = 'image-batch-save';
+    save.disabled = !state.files.length || !state.steps.length || state.busy || !native();
+    save.onclick = save_;
+    controls.append(save);
+    const dock = el('footer', 'ok-action-dock'); dock.setAttribute('aria-label', 'Resize, convert & compress actions'); dock.append(status, controls);
+    root.replaceChildren(head, body, dock);
+    paintStatus();
+  }
+
+  function presetBar() {
+    const group = el('div', 'ok-segmented ok-devlive-seg'); group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Presets');
+    const entries = Object.entries(PRESETS).map(([key, preset]) => [key, preset.label]);
+    if (readMine() || state.preset === 'mine') entries.push(['mine', 'My settings']);
+    for (const [key, text] of entries) {
+      const button = el('button', 'ok-segment', text); button.type = 'button'; button.dataset.preset = key;
+      button.setAttribute('aria-pressed', String(state.preset === key));
+      button.onclick = () => applyPreset(key);
+      group.append(button);
+    }
+    return group;
+  }
+  function applyPreset(key) {
+    const steps = key === 'mine' ? readMine() : PRESETS[key]?.steps;
+    if (!steps) return;
+    state.steps = structuredCloneSafe(steps); state.preset = key; state.report = null;
+    render(); schedule();
+  }
+
+  function zone() {
+    const node = el('div', 'ok-ft-zone'); node.dataset.empty = 'true';
+    node.append(el('span', 'ok-ft-zone-text', 'Drop photos or a folder here, or choose them'));
+    const row = el('span', 'ok-ft-zone-links');
+    row.append(link('Choose files…', () => choose('files'), 'image-batch-choose-files'), link('Choose folder…', () => choose('folder'), 'image-batch-choose-folder'));
+    node.append(row);
+    const hint = el('p', 'ok-devlive-hint', 'Pick a preset, or build your own list of steps. HEIC photos are opened on a Mac.');
+    const wrap = el('div'); wrap.append(node, hint);
+    return wrap;
+  }
+
+  function workArea() {
+    const layout = el('div', 'ok-ib-layout');
+    // Photos: the list of what was chosen.
+    const side = el('div', 'ok-ib-side');
+    const list = el('ul', 'ok-ft-list ok-ib-list'); list.setAttribute('aria-label', 'Photos');
+    state.files.forEach((file, index) => {
+      const li = el('li'); const pick = el('button', 'ok-row-action', baseName(file.name)); pick.type = 'button'; pick.title = file.name;
+      pick.setAttribute('aria-pressed', String(index === state.index));
+      pick.onclick = () => { state.index = index; render(); schedule(true); };
+      li.append(pick); list.append(li);
+    });
+    const total = state.files.reduce((sum, file) => sum + file.size_bytes, 0);
+    const more = el('p', 'ok-ib-count', `${photos(state.files.length)} · ${bytesText(total)}`);
+    const links = el('p', 'ok-ib-more'); links.append(link('Choose files…', () => choose('files'), 'image-batch-choose-files'), ' ', link('Choose folder…', () => choose('folder'), 'image-batch-choose-folder'), ' or drop more');
+    side.append(list, more, links);
+    // The selected photo before and after.
+    const center = el('div', 'ok-ib-center'); center.id = 'image-batch-preview';
+    fillPreview(center);
+    // Steps, in order.
+    layout.append(side, center, stepsPanel());
+    return layout;
+  }
+
+  function fillPreview(center) {
+    center.replaceChildren();
+    const file = state.files[state.index];
+    const name = el('p', 'ok-ib-name'); name.append(el('strong', '', baseName(file.name)));
+    if (state.preview) name.append(` · ${state.preview.before.width} × ${state.preview.before.height}`);
+    center.append(name);
+    if (state.previewError) { const note = el('p', 'ok-devlive-hint', state.previewError); note.dataset.tone = 'bad'; center.append(note); return; }
+    if (!state.preview) { center.append(el('p', 'ok-devlive-hint', 'Preparing the preview…')); return; }
+    const pair = el('div', 'ok-ib-pair');
+    const figure = (side, caption) => {
+      const wrap = el('figure', 'ok-ib-figure'); const image = el('img'); image.alt = `${side === 'before' ? 'Before' : 'After'} ${baseName(file.name)}`; image.src = state.preview[side].data_uri;
+      wrap.append(image, el('figcaption', '', caption)); return wrap;
+    };
+    const after = state.preview.after;
+    pair.append(figure('before', `Before · ${bytesText(state.preview.before.size_bytes)}`), figure('after', `After · ${after.width} × ${after.height} · ${bytesText(after.size_bytes)}`));
+    center.append(pair, el('p', 'ok-devlive-hint', 'Click a photo in the list to preview it.'));
+  }
+
+  // ---------------------------------------------------------------- Steps
+  function selectField(label, id, options, value, onPick) {
+    const wrap = el('label', 'ok-ib-field', label); const select = el('select'); select.id = id;
+    for (const [optionValue, text] of options) { const option = el('option', '', text); option.value = String(optionValue); option.selected = String(optionValue) === String(value); select.append(option); }
+    select.onchange = () => onPick(select.value); wrap.append(select); return wrap;
+  }
+  function numberField(label, id, value, min, max, onPick) {
+    const wrap = el('label', 'ok-ib-field', label); const input = el('input'); input.id = id; input.type = 'number'; input.min = String(min); input.max = String(max); input.value = String(value);
+    input.onchange = () => { const number = Math.round(Number(input.value)); onPick(Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : value); };
+    wrap.append(input); return wrap;
+  }
+  function stepEditor(step) {
+    const box = el('div', 'ok-ib-step-body');
+    const set = (key, value) => { step[key] = value; edited(); };
+    if (step.type === 'resize') {
+      box.append(selectField('Fit within', 'ib-resize-edge', RESIZE_EDGES.concat(RESIZE_EDGES.includes(step.max_edge) ? [] : [step.max_edge]).sort((a, b) => a - b).map(edge => [edge, `${edge} px`]), step.max_edge, value => set('max_edge', Number(value))), el('span', 'ok-ib-note', 'never enlarge'));
+    } else if (step.type === 'format') {
+      box.append(selectField('Save as', 'ib-format', FORMATS, step.format, value => set('format', value)));
+      box.append(el('span', 'ok-ib-note', step.format === 'jpeg' ? 'HEIC isn’t opened by every email app' : step.format === 'webp' ? 'small, for websites' : 'lossless, larger files'));
+    } else if (step.type === 'compress') {
+      box.append(selectField('Quality', 'ib-quality', QUALITIES.concat(QUALITIES.includes(step.quality) ? [] : [step.quality]).sort((a, b) => a - b).map(quality => [quality, String(quality)]), step.quality, value => set('quality', Number(value))), el('span', 'ok-ib-note', 'looks the same, much smaller (JPEG and WebP)'));
+    } else if (step.type === 'strip') {
+      box.append(el('span', 'ok-ib-note', 'GPS location, camera and phone details are left out of the copies'));
+    } else if (step.type === 'rotate_flip') {
+      box.append(selectField('Turn', 'ib-turn', [[0, 'None'], [90, '90° right'], [180, '180°'], [270, '90° left']], step.degrees_cw, value => set('degrees_cw', Number(value))),
+        selectField('Flip', 'ib-flip', [['none', 'None'], ['horizontal', 'Left–right'], ['vertical', 'Top–bottom']], step.flip, value => set('flip', value)));
+    } else if (step.type === 'grayscale') {
+      box.append(el('span', 'ok-ib-note', 'keeps transparency'));
+    } else if (step.type === 'adjust') {
+      box.append(numberField('Brightness', 'ib-brightness', step.brightness, -100, 100, value => set('brightness', value)), numberField('Contrast', 'ib-contrast', step.contrast, -100, 100, value => set('contrast', value)), numberField('Colour', 'ib-saturation', step.saturation, -100, 100, value => set('saturation', value)));
+    } else if (step.type === 'border') {
+      box.append(numberField('Width px', 'ib-border-width', step.width, 0, 2000, value => set('width', value)), numberField('Corner px', 'ib-border-radius', step.corner_radius, 0, 5000, value => set('corner_radius', value)));
+      const colour = el('label', 'ok-ib-field', 'Colour'); const input = el('input'); input.type = 'color'; input.id = 'ib-border-colour'; input.value = step.fill.toLowerCase();
+      input.onchange = () => set('fill', input.value.toUpperCase()); colour.append(input); box.append(colour);
+    } else if (step.type === 'density') {
+      box.append(selectField('Print density', 'ib-dpi', DPIS.concat(DPIS.includes(step.dpi) ? [] : [step.dpi]).sort((a, b) => a - b).map(dpi => [dpi, `${dpi} DPI`]), step.dpi, value => set('dpi', Number(value))), el('span', 'ok-ib-note', 'sets the tag, keeps every pixel'));
+    }
+    return box;
+  }
+  function stepsPanel() {
+    const panel = el('div', 'ok-ib-steps'); panel.id = 'image-batch-steps';
+    panel.append(el('h2', 'ok-ib-steps-title', 'Steps, in order'));
+    state.steps.forEach((step, index) => {
+      const card = el('div', 'ok-ib-step'); card.dataset.step = step.type;
+      const head = el('div', 'ok-ib-step-head');
+      head.append(el('span', 'ok-ib-step-icon', STEP_META[step.type].icon), el('strong', '', STEP_META[step.type].title));
+      const remove = el('button', 'ok-row-action', '×'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove ${STEP_META[step.type].title}`);
+      remove.onclick = () => { state.steps.splice(index, 1); edited(true); };
+      head.append(remove); card.append(head, stepEditor(step)); panel.append(card);
+    });
+    const addable = addableSteps(state.steps);
+    if (addable.length) {
+      const add = el('label', 'ok-ib-add'); const select = el('select'); select.id = 'image-batch-add'; select.setAttribute('aria-label', 'Add a step');
+      const first = el('option', '', '+ Add a step'); first.value = ''; select.append(first);
+      for (const type of addable) { const option = el('option', '', STEP_META[type].title); option.value = type; select.append(option); }
+      select.onchange = () => { if (select.value) { state.steps.push(structuredCloneSafe(DEFAULTS[select.value])); edited(true); } };
+      add.append(select); panel.append(add);
+    }
+    if (!state.steps.length) panel.append(el('p', 'ok-devlive-hint', 'Add a step, or pick a preset above.'));
+    return panel;
+  }
+  // Changing any step makes it "My settings", which is remembered for next time.
+  function edited(rerender = false) {
+    state.report = null;
+    state.preset = presetFor(state.steps);
+    if (state.preset === 'mine' && state.steps.length) writeMine(state.steps);
+    if (rerender) render();
+    else {
+      const bar = state.root.querySelector('.ok-devlive-seg');
+      if (bar) bar.replaceWith(presetBar());
+    }
+    schedule();
+  }
+
+  // ---------------------------------------------------------------- Preview and estimate
+  function schedule(previewOnly = false) {
+    clearTimeout(state.timer);
+    state.run += 1;
+    for (const id of state.jobs) void cancelJob(id);
+    if (!state.selection || !state.files.length || !state.steps.length) { state.preview = null; state.estimate = null; return; }
+    const run = state.run;
+    if (!previewOnly) state.estimate = null;
+    state.preview = null; state.previewError = '';
+    const center = state.root?.querySelector('#image-batch-preview'); if (center) fillPreview(center);
+    paintStatus();
+    state.timer = setTimeout(() => refresh(run, previewOnly), DEBOUNCE_MS);
+  }
+  async function refresh(run, previewOnly) {
+    const selection = state.selection, file = state.files[state.index];
+    const jobs = [
+      runJob('image-preview', [selection.id], { steps: state.steps, file_id: file.id }).then(({ report }) => { if (run === state.run) { state.preview = report; state.previewError = ''; } },
+        error => { if (run === state.run && !error.cancelled) { state.preview = null; state.previewError = error.message; } }),
+    ];
+    if (!previewOnly || !state.estimate) {
+      jobs.push(runJob('image-estimate', [selection.id], { steps: state.steps }).then(({ report }) => { if (run === state.run) state.estimate = report; },
+        error => { if (run === state.run && !error.cancelled) state.estimate = null; }));
+    }
+    await Promise.all(jobs);
+    if (run !== state.run) return;
+    const center = state.root?.querySelector('#image-batch-preview'); if (center) fillPreview(center);
+    paintStatus();
+  }
+
+  // ---------------------------------------------------------------- Choosing and saving
+  async function choose(mode) {
+    const invoke = native();
+    if (!invoke) { setStatus(NO_DESKTOP, 'bad'); return; }
+    try { const selection = await invoke('file_selection_open', { mode, access: 'read' }); if (selection) await accept(selection, true); }
+    catch (error) { setStatus(error?.message || 'The photos could not be opened.', 'bad'); }
+  }
+  async function accept(selection, owned = true) {
+    ensureRoot();
+    const files = [];
+    try {
+      for (let offset = 0; files.length < MAX_LISTED * 4; offset += PAGE) {
+        const page = await (await api(`/api/file-selections/${selection.id}?offset=${offset}&limit=${PAGE}`)).json();
+        files.push(...page.files.filter(file => PHOTO_NAME.test(file.name)));
+        if (!page.hasMore || files.length > MAX_LISTED) break;
+      }
+    } catch (error) { if (owned) await dropSelection(selection.id); setStatus(error.message, 'bad'); return false; }
+    if (!files.length) { if (owned) await dropSelection(selection.id); setStatus('No photos found in that selection. Choose JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP files.', 'bad'); return false; }
+    if (files.length > MAX_LISTED) { if (owned) await dropSelection(selection.id); setStatus(`That is more than ${MAX_LISTED} photos. Choose a smaller batch.`, 'bad'); return false; }
+    const previous = state.selection;
+    if (previous && previous.id !== selection.id && state.owned) await dropSelection(previous.id);
+    files.sort((a, b) => a.name.localeCompare(b.name));
+    Object.assign(state, { selection, owned, files, index: 0, preview: null, estimate: null, grant: null, report: null, status: '', statusTone: '' });
+    render(); schedule();
+    return true;
+  }
+  async function changeOutput() {
+    const invoke = native();
+    if (!invoke) { setStatus(NO_DESKTOP, 'bad'); return; }
+    try {
+      const grant = await invoke('file_output_choose', { kind: 'directory', suggestedName: 'Smaller photos', jobKind: 'image-batch', overwrite: false });
+      if (grant) { state.grant = grant; paintStatus(); }
+    } catch (error) { setStatus(error?.message || 'The folder could not be chosen.', 'bad'); }
+  }
+  async function save_() {
+    if (state.busy || !state.selection || !state.steps.length) return;
+    clearTimeout(state.timer); state.run += 1;
+    for (const id of state.jobs) void cancelJob(id);
+    state.busy = true; render(); setStatus('Saving…');
+    const grant = state.grant; state.grant = null;
+    try {
+      const { report } = await runJob('image-batch', [state.selection.id], { steps: state.steps }, grant, {
+        onProgress: progress => { if (progress.total) setStatus(`Saving ${Math.min(progress.progress, progress.total)} of ${progress.total}…`); },
+      });
+      state.report = report; state.busy = false; render();
+      const skipped = report.skipped?.length ? ` ${photos(report.skipped.length)} couldn’t be processed: ${report.skipped.slice(0, 3).map(item => `${item.name} (${item.reason})`).join('; ')}${report.skipped.length > 3 ? '…' : ''}` : '';
+      setStatus(`Saved ${photos(report.count)} · ${bytesText(report.total_in_bytes)} → ${bytesText(report.size_bytes)} in “${report.displayName}”. Originals unchanged.${skipped}`, report.skipped?.length ? 'bad' : '');
+    } catch (error) {
+      state.busy = false; render();
+      setStatus(error.cancelled ? 'Cancelled. Nothing was saved.' : `${error.message} Nothing was saved.`, 'bad');
+      schedule(true);
+    }
+  }
+
+  // ---------------------------------------------------------------- Entry points
+  // view: '' (the tool), or "batch:<entry>" for an old tool name that opens it with only that step.
+  function openView(view = '') {
+    ensureRoot().classList.remove('hidden');
+    const entry = String(view || '').split(':')[1] || '';
+    if (entry && ENTRY_STEPS[entry]) { state.steps = structuredCloneSafe(ENTRY_STEPS[entry]); state.preset = presetFor(state.steps); state.entry = true; }
+    else if (!state.root.firstChild || state.entry) {
+      // The plain tool opens on what was used last ("My settings"), else on Smaller for email.
+      const mine = readMine();
+      state.steps = structuredCloneSafe(mine || PRESETS.email.steps); state.preset = mine ? 'mine' : 'email'; state.entry = false;
+    }
+    state.report = null; state.status = ''; state.statusTone = '';
+    render();
+    if (state.selection) schedule();
+    return true;
+  }
+  // Another tool hands over its own selection (the File inspector's "Make a clean copy…"); it stays that tool's to release.
+  async function useSelection(selection) { return accept(selection, false); }
+  async function acceptSelection(selection) { return accept({ ...selection }, true); }
+
+  global.officekitImageBatch = Object.freeze({
+    openView, useSelection, acceptSelection, PRESETS, ENTRY_STEPS, STEP_ORDER, estimateText, bytesText, presetFor, addableSteps, state,
+  });
+})(typeof window === 'undefined' ? globalThis : window);
+
+// Image slice (I06–I07, I10–I12, I14–I20).
+// Keep this register() call first. List destinations one `id: { tab: '…', … },` line
+// each: tests/ui-search-routing.test.mjs parses them against the live catalogue.
+window.OfficeKitExtensions.register({
+  slice: 'image',
+  // Old single-step tools open Resize, convert & compress with only their step; EXIF and colours open the File
+  // inspector's Photo section (UI item 20). image_batch, image_converter, image_resize, image_compress and
+  // image_exif_strip are core tools and route to the same tab from index.html.
+  destinations: {
+    image_rotate_flip: { tab: 'image-batch', sliceView: 'batch:rotate' },
+    image_exif_view: { tab: 'workspace', sliceView: 'photo' },
+    image_dpi: { tab: 'image-batch', sliceView: 'batch:dpi' },
+    image_grayscale: { tab: 'image-batch', sliceView: 'batch:grayscale' },
+    image_adjust: { tab: 'image-batch', sliceView: 'batch:adjust' },
+    image_border: { tab: 'image-batch', sliceView: 'batch:border' },
+    image_palette: { tab: 'workspace', sliceView: 'photo' },
+    image_data_uri: { tab: 'image-tools', sliceView: 'data-uri' },
+    image_text: { tab: 'image-tools', sliceView: 'image-text' },
+    image_icon_pack: { tab: 'image-tools', sliceView: 'icon-pack' },
+    image_collage: { tab: 'image-tools', sliceView: 'collage-sheet' },
+    image_contact_sheet: { tab: 'image-tools', sliceView: 'collage-sheet:pages' },
+    image_collage_sheet: { tab: 'image-tools', sliceView: 'collage-sheet' },
+    image_compare: { tab: 'image-tools', sliceView: 'compare' },
+  },
+  tabs: ['image-tools', 'image-batch'],
+  openView(view) {
+    const name = String(view || '');
+    if (name === 'batch' || name.startsWith('batch:')) return window.officekitImageBatch?.openView(name);
+    if (name === 'photo') return window.officekitFileTools?.open('inspect');
+    return window.OfficeKitImageTools?.openView(name);
+  },
+});
+
+(function imageToolsSlice() {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Pure logic (no DOM). Loaded by tests/image-tools-*.test.mjs through a vm context.
+  // ---------------------------------------------------------------------------
+
+  const LIMITS = Object.freeze({
+    previewMaxEdge: 1024,
+    collageSide: 10000,
+    collageArea: 40000000,
+    collageFiles: 50,
+    contactSheetFiles: 200,
+    dataUriChars: 11184900,
+  });
+  const DATA_URI_PATTERN = /^data:image\/(png|jpeg|webp|gif|bmp|tiff|svg\+xml);base64,/;
+  const HEX_PATTERN = /^#[0-9a-fA-F]{6}$/;
+  const SUPPORTED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.gif'];
+  const ACCEPT = SUPPORTED_EXTENSIONS.join(',');
+  // Image to text also reads iPhone photos: its route converts them on this Mac. No other view here opens them.
+  const HEIC_EXTENSIONS = ['.heic', '.heif'];
+  const isHeic = file => HEIC_EXTENSIONS.some(extension => file?.name?.toLowerCase().endsWith(extension));
+  const extensionsFor = slug => (slug === 'image-text' ? [...SUPPORTED_EXTENSIONS, ...HEIC_EXTENSIONS] : SUPPORTED_EXTENSIONS);
+  const METADATA_GROUPS = ['date', 'camera', 'exposure', 'image', 'location'];
+  const METADATA_STATUSES = ['present', 'missing', 'unsupported', 'malformed'];
+  const RESPONSE_ERROR = 'The server returned an unexpected response. Try again.';
+  const STATUS_MESSAGES = Object.freeze({
+    400: 'The request was not accepted. Check the values and try again.',
+    413: 'The image is too large for this tool.',
+    415: 'Choose a supported image file.',
+    422: 'The image could not be processed. It may be damaged or the settings are not supported.',
+  });
+
+  class ImageToolError extends Error {
+    constructor(message, status = 0) {
+      super(message);
+      this.name = 'ImageToolError';
+      this.status = status;
+    }
+  }
+
+  // Every interpolated value is escaped unless it is wrapped with raw(). P-011.
+  class Raw {
+    constructor(value) { this.value = String(value); }
+    toString() { return this.value; }
+  }
+  function raw(value) { return new Raw(value); }
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  }
+  function renderPart(value) {
+    if (value instanceof Raw) return value.value;
+    if (Array.isArray(value)) return value.map(renderPart).join('');
+    return escapeHtml(value);
+  }
+  function html(strings, ...values) {
+    return new Raw(strings.reduce((out, text, index) => out + text + (index < values.length ? renderPart(values[index]) : ''), ''));
+  }
+
+  const VIEWS = Object.freeze([
+    { slug: 'collage-sheet', title: 'Collage & contact sheet', group: 'Combine', tool: 'image_collage_sheet' },
+    { slug: 'icon-pack', title: 'App & web icons', group: 'Export', tool: 'image_icon_pack' },
+    // Until Compare (item 21) and Developer utilities › Base64 take these over, they keep a page of their own.
+    { slug: 'compare', title: 'Compare images', group: 'Inspect', tool: 'image_compare' },
+    { slug: 'image-text', title: 'Image to text', group: 'Inspect', tool: 'image_text' },
+    { slug: 'data-uri', title: 'Image ↔ data URI', group: 'Export', tool: 'image_data_uri' },
+  ]);
+  const GROUPS = Object.freeze(['Combine', 'Export', 'Inspect']);
+
+  function viewForSlug(slug) {
+    return VIEWS.find(view => view.slug === slug) || null;
+  }
+
+  // Accepts a number or a non-empty numeric string. Blank or non-numeric input is rejected.
+  function integerInRange(value, min, max, label) {
+    const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < min || number > max) {
+      throw new ImageToolError(`${label} must be a whole number from ${min} to ${max}.`);
+    }
+    return number;
+  }
+
+  function normalizeHex(value) {
+    if (typeof value !== 'string' || !HEX_PATTERN.test(value)) throw new ImageToolError('Choose a colour as #RRGGBB.');
+    return value.toUpperCase();
+  }
+
+  // Operations for /api/image-renditions. Objects carry only the keys the server's
+  // discriminated union accepts, because extra keys are rejected.
+  function renditionOperations(slug, params = {}) {
+    if (slug === 'rotate-flip') {
+      const operations = [];
+      const degrees = integerInRange(params.turn || '0', 0, 270, 'Turn');
+      if (degrees !== 0) {
+        if (![90, 180, 270].includes(degrees)) throw new ImageToolError('Turn must be 90, 180 or 270 degrees.');
+        operations.push({ type: 'rotate', degrees_cw: degrees });
+      }
+      if (params.flip_h) operations.push({ type: 'flip', axis: 'horizontal' });
+      if (params.flip_v) operations.push({ type: 'flip', axis: 'vertical' });
+      return operations;
+    }
+    if (slug === 'grayscale') return [{ type: 'grayscale' }];
+    if (slug === 'adjust') {
+      const brightness = integerInRange(params.brightness ?? '0', -100, 100, 'Brightness');
+      const contrast = integerInRange(params.contrast ?? '0', -100, 100, 'Contrast');
+      const saturation = integerInRange(params.saturation ?? '0', -100, 100, 'Saturation');
+      if (brightness === 0 && contrast === 0 && saturation === 0) return [];
+      return [{ type: 'adjust', brightness, contrast, saturation }];
+    }
+    if (slug === 'border') {
+      return [{
+        type: 'border',
+        width: integerInRange(params.width, 0, 2000, 'Border width'),
+        corner_radius: integerInRange(params.corner_radius ?? '0', 0, 5000, 'Corner radius'),
+        fill: normalizeHex(params.fill || '#FFFFFF'),
+        fill_opacity: integerInRange(params.fill_opacity ?? '100', 0, 100, 'Fill opacity'),
+      }];
+    }
+    if (slug === 'dpi') {
+      return [{
+        type: 'density',
+        x: integerInRange(params.x, 1, 2400, 'Horizontal density'),
+        y: integerInRange(params.y, 1, 2400, 'Vertical density'),
+        unit: params.unit === 'cm' ? 'cm' : 'inch',
+      }];
+    }
+    throw new ImageToolError('This view does not export a rendition.');
+  }
+
+  function buildRenditionForm({ file, operations, format = 'same', quality, previewMaxEdge }) {
+    if (!Array.isArray(operations) || operations.length < 1 || operations.length > 8) {
+      throw new ImageToolError('Choose at least one change.');
+    }
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('operations', JSON.stringify({ operations }));
+    form.append('format', format);
+    if (quality !== undefined && quality !== '' && (format === 'jpeg' || format === 'webp' || format === 'same')) {
+      form.append('quality', String(integerInRange(quality, 1, 100, 'Quality')));
+    }
+    if (previewMaxEdge !== undefined) {
+      form.append('preview_max_edge', String(integerInRange(previewMaxEdge, 64, 2048, 'Preview size')));
+    }
+    return form;
+  }
+
+  function buildMetadataForm(file, includeLocation) {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('include_location', includeLocation ? 'true' : 'false');
+    return form;
+  }
+
+  // Canvas size is computed before any upload, so an oversize layout never reaches the server.
+  function collageCanvas(params, count) {
+    const columns = integerInRange(params.columns, 1, 10, 'Columns');
+    const cellWidth = integerInRange(params.cell_width, 16, 4000, 'Cell width');
+    const cellHeight = integerInRange(params.cell_height, 16, 4000, 'Cell height');
+    const gap = integerInRange(params.gap ?? '0', 0, 200, 'Gap');
+    const padding = integerInRange(params.padding ?? '0', 0, 400, 'Padding');
+    const fit = params.fit === 'cover' ? 'cover' : 'contain';
+    const background = params.background === 'transparent' ? 'transparent' : normalizeHex(params.background || '#FFFFFF');
+    const format = ['png', 'jpeg', 'webp'].includes(params.format) ? params.format : 'png';
+    const rows = Math.max(1, Math.ceil(count / columns));
+    const width = 2 * padding + columns * cellWidth + (columns - 1) * gap;
+    const height = 2 * padding + rows * cellHeight + (rows - 1) * gap;
+    const overflow = width > LIMITS.collageSide || height > LIMITS.collageSide || width * height > LIMITS.collageArea;
+    return {
+      width,
+      height,
+      rows,
+      overflow,
+      reason: overflow ? `The canvas would be ${width} × ${height} px. Keep each side at ${LIMITS.collageSide} px or less and the total under 40 million pixels.` : '',
+      layout: { columns, cell_width: cellWidth, cell_height: cellHeight, fit, gap, padding, background, format },
+    };
+  }
+
+  function buildCollageForm(files, params) {
+    if (!Array.isArray(files) || files.length < 2 || files.length > LIMITS.collageFiles) {
+      throw new ImageToolError(`Choose 2 to ${LIMITS.collageFiles} images.`);
+    }
+    const canvas = collageCanvas(params, files.length);
+    if (canvas.overflow) throw new ImageToolError(canvas.reason);
+    const form = new FormData();
+    files.forEach(file => form.append('files', file, file.name));
+    form.append('layout', JSON.stringify(canvas.layout));
+    return form;
+  }
+
+  function contactSheetPages(count, columns, rows) {
+    return Math.max(1, Math.ceil(count / (columns * rows)));
+  }
+
+  function buildContactSheetForm(files, params, preview = false) {
+    if (!Array.isArray(files) || files.length < 1 || files.length > LIMITS.contactSheetFiles) {
+      throw new ImageToolError(`Choose 1 to ${LIMITS.contactSheetFiles} images.`);
+    }
+    const sheet = {
+      page: params.page === 'letter' ? 'letter' : 'a4',
+      orientation: params.orientation === 'landscape' ? 'landscape' : 'portrait',
+      columns: integerInRange(params.columns, 1, 10, 'Columns'),
+      rows: integerInRange(params.rows, 1, 20, 'Rows'),
+      show_names: Boolean(params.show_names),
+      format: params.format === 'png-zip' ? 'png-zip' : 'pdf',
+      ...(preview ? { preview_first_page: true } : {}),
+    };
+    const form = new FormData();
+    files.forEach(file => form.append('files', file, file.name));
+    form.append('sheet', JSON.stringify(sheet));
+    return form;
+  }
+
+  function buildComparisonForm(fileA, fileB, { alignment = 'none', threshold = 0 } = {}) {
+    const form = new FormData();
+    form.append('image_a', fileA, fileA.name);
+    form.append('image_b', fileB, fileB.name);
+    form.append('alignment', alignment === 'scale-b-to-a' ? 'scale-b-to-a' : 'none');
+    form.append('threshold', String(integerInRange(threshold, 0, 255, 'Threshold')));
+    return form;
+  }
+
+  function buildPaletteForm(file, count, alphaThreshold) {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('count', String(integerInRange(count, 1, 12, 'Colours')));
+    form.append('alpha_threshold', String(integerInRange(alphaThreshold, 1, 255, 'Alpha threshold')));
+    return form;
+  }
+
+  function buildIconPackForm(file, flags, fit) {
+    const platforms = ['web', 'windows', 'macos'].filter(name => flags[name]);
+    if (platforms.length < 1 || platforms.length > 3) throw new ImageToolError('Choose at least one platform.');
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('platforms', platforms.join(','));
+    form.append('fit', fit === 'crop' ? 'crop' : 'pad');
+    return form;
+  }
+
+  function validateDataUriText(text) {
+    if (typeof text !== 'string' || text.length === 0) return { ok: false, reason: 'Paste a data URI that starts with data:image/.' };
+    if (text.length > LIMITS.dataUriChars) return { ok: false, reason: 'This data URI is too large for this tool.' };
+    if (!DATA_URI_PATTERN.test(text)) return { ok: false, reason: 'Only base64 image data URIs (PNG, JPEG, WebP, GIF, BMP, TIFF or SVG) are supported.' };
+    return { ok: true, reason: '' };
+  }
+
+  function expectObject(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ImageToolError(RESPONSE_ERROR);
+    return value;
+  }
+
+  function parseMetadataReport(value) {
+    const report = expectObject(value);
+    if (typeof report.format !== 'string' || !Number.isInteger(report.width) || !Number.isInteger(report.height)
+      || !Array.isArray(report.groups) || report.groups.length > 256) throw new ImageToolError(RESPONSE_ERROR);
+    const groups = report.groups.map(entry => {
+      const item = expectObject(entry);
+      if (!METADATA_GROUPS.includes(item.group) || !METADATA_STATUSES.includes(item.status)
+        || typeof item.label !== 'string' || typeof item.value !== 'string') throw new ImageToolError(RESPONSE_ERROR);
+      return { group: item.group, tag: String(item.tag ?? ''), label: item.label, value: item.value, status: item.status };
+    });
+    const location = expectObject(report.location);
+    return {
+      format: report.format,
+      width: report.width,
+      height: report.height,
+      frames: Number.isInteger(report.frames) ? report.frames : 1,
+      groups,
+      location: {
+        present: Boolean(location.present),
+        withheld: Boolean(location.withheld),
+        latitude: typeof location.latitude === 'number' ? location.latitude : null,
+        longitude: typeof location.longitude === 'number' ? location.longitude : null,
+        altitude_m: typeof location.altitude_m === 'number' ? location.altitude_m : null,
+      },
+      has_icc: Boolean(report.has_icc),
+      has_xmp: Boolean(report.has_xmp),
+      has_iptc: Boolean(report.has_iptc),
+    };
+  }
+
+  function parsePalette(value) {
+    const palette = expectObject(value);
+    if (!Array.isArray(palette.colors) || !Number.isInteger(palette.sampled_pixels)) throw new ImageToolError(RESPONSE_ERROR);
+    const colors = palette.colors.map(entry => {
+      const swatch = expectObject(entry);
+      if (typeof swatch.hex !== 'string' || !HEX_PATTERN.test(swatch.hex) || !Array.isArray(swatch.rgb) || swatch.rgb.length !== 3
+        || typeof swatch.share !== 'number') throw new ImageToolError(RESPONSE_ERROR);
+      return { hex: swatch.hex.toUpperCase(), rgb: swatch.rgb.slice(), share: swatch.share, pixels: Number(swatch.pixels) || 0 };
+    });
+    return { colors, sampled_pixels: palette.sampled_pixels, excluded_transparent_pixels: Number(palette.excluded_transparent_pixels) || 0 };
+  }
+
+  function parseComparison(value) {
+    const result = expectObject(value);
+    if (typeof result.comparable !== 'boolean' || !result.a || !result.b || typeof result.threshold !== 'number') {
+      throw new ImageToolError(RESPONSE_ERROR);
+    }
+    if (result.difference_png !== undefined && result.difference_png !== null && typeof result.difference_png !== 'string') {
+      throw new ImageToolError(RESPONSE_ERROR);
+    }
+    return { ...result, a: { w: result.a.w, h: result.a.h }, b: { w: result.b.w, h: result.b.h } };
+  }
+
+  // Wording never claims identity: zero changes is reported as "no pixel differed by more than N".
+  // Used for the size-mismatch alert and for a zero-change result. Changed results show the stat tiles instead.
+  // Only a zero-change result gets this sentence. A changed result is described by the stat tiles, so it returns no sentence.
+  function comparisonSummary(result) {
+    if (!result.comparable) return 'No pixel difference was computed.';
+    if (result.changed_pixels !== 0) return '';
+    return `No pixel differed by more than ${result.threshold} at ${result.a.w} × ${result.a.h}.`;
+  }
+
+  // Thousands are grouped with no-break spaces, as the approved mock writes them ("12 288").
+  function formatCount(value) {
+    return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+
+  // The three stat tiles of the approved Compare panel: percent changed, changed count of the total, max channel delta.
+  function comparisonStatsMarkup(result) {
+    const total = result.a.w * result.a.h;
+    const percent = ((result.changed_ratio || 0) * 100).toFixed(2);
+    return html`<div class="image-tools__stats">
+      <div class="image-tools__stat"><b>${percent}%</b>pixels changed &gt; ${result.threshold}</div>
+      <div class="image-tools__stat"><b>${formatCount(result.changed_pixels)}</b>of ${formatCount(total)}</div>
+      <div class="image-tools__stat"><b>${result.max_channel_delta ?? '—'}</b>max channel delta</div></div>`;
+  }
+
+  function parseDataUri(value) {
+    const encoded = expectObject(value);
+    if (typeof encoded.mime !== 'string' || typeof encoded.data_uri !== 'string' || !Number.isInteger(encoded.byte_length)) {
+      throw new ImageToolError(RESPONSE_ERROR);
+    }
+    return { mime: encoded.mime, byte_length: encoded.byte_length, data_uri_length: Number(encoded.data_uri_length) || encoded.data_uri.length, data_uri: encoded.data_uri };
+  }
+
+  // The density is per inch or per cm, so pixels / density is already a length in that unit.
+  function printSize(pixels, density, unit) {
+    if (!density || density <= 0) return '';
+    const size = pixels / density;
+    return unit === 'cm' ? `${size.toFixed(1)} cm` : `${size.toFixed(2)} in`;
+  }
+
+  // Decodes a server-produced image data URI locally, so the packaged WebView never fetches a data: URL.
+  function dataUriToBlob(uri) {
+    const match = typeof uri === 'string' ? uri.match(/^data:(image\/[a-z+]+);base64,([A-Za-z0-9+/]*={0,2})$/) : null;
+    if (!match) throw new ImageToolError('The result is not an image data URI.');
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type: match[1] });
+  }
+
+  function errorMessageFromResponse(status, bodyText) {
+    let detail = '';
+    try {
+      const parsed = JSON.parse(bodyText);
+      if (parsed && typeof parsed.detail === 'string') detail = parsed.detail;
+    } catch {
+      detail = '';
+    }
+    return detail || STATUS_MESSAGES[status] || 'The request could not be completed. Try again.';
+  }
+
+  function metadataText(report, { includeLocation }) {
+    const lines = report.groups
+      .filter(entry => entry.group !== 'location')
+      .map(entry => `${entry.label}: ${entry.status === 'present' ? entry.value : entry.status}`);
+    if (includeLocation && report.location.latitude !== null && report.location.longitude !== null) {
+      lines.push(`Location: ${report.location.latitude}, ${report.location.longitude}`);
+    }
+    return lines.join('\n');
+  }
+
+  function paletteCsv(palette) {
+    const rows = ['hex,r,g,b,share'];
+    palette.colors.forEach(color => rows.push(`${color.hex},${color.rgb.join(',')},${(color.share * 100).toFixed(1)}%`));
+    return rows.join('\n');
+  }
+
+  const logic = Object.freeze({
+    LIMITS, VIEWS, GROUPS, SUPPORTED_EXTENSIONS, ImageToolError, Raw, raw, escapeHtml, html,
+    viewForSlug, integerInRange, normalizeHex, renditionOperations, buildRenditionForm, buildMetadataForm,
+    collageCanvas, buildCollageForm, contactSheetPages, buildContactSheetForm, buildComparisonForm,
+    buildPaletteForm, buildIconPackForm, validateDataUriText, parseMetadataReport, parsePalette,
+    parseComparison, comparisonSummary, parseDataUri, printSize, errorMessageFromResponse, metadataText,
+    paletteCsv,
+  });
+
+  // ---------------------------------------------------------------------------
+  // DOM layer. Everything here runs lazily, from openView or an event handler.
+  // ---------------------------------------------------------------------------
+
+  const SECTION_ID = 'tab-image-tools';
+  const state = {
+    section: null, slug: null, files: {}, urls: {}, objectUrls: new Set(), previewUrl: null, preview: null,
+    comparison: null, compareMode: 'side', overlayOpacity: 50, threshold: 8, alignment: 'none',
+    sheetMode: 'image', orderedPreviewUrl: null, palette: null, metadata: null, includeLocation: false, dataUri: null, statusRevision: 0,
+    // The last read and the file it came from, so coming back to the view does not read the same file again.
+    imageText: { token: 0, result: null, file: null },
+  };
+
+  function apiUrl(path) {
+    return typeof officekitApiUrl === 'function' ? officekitApiUrl(path) : path;
+  }
+
+  async function postForm(path, body, signal) {
+    const response = await fetch(apiUrl(path), { method: 'POST', body, signal });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new ImageToolError(errorMessageFromResponse(response.status, text), response.status);
+    }
+    return response;
+  }
+
+  function ensureSection() {
+    if (state.section && state.section.isConnected) return state.section;
+    let section = document.getElementById(SECTION_ID);
+    if (!section) {
+      section = document.createElement('section');
+      section.id = SECTION_ID;
+      section.className = 'hidden space-y-6 image-tools';
+      section.setAttribute('aria-label', 'Image tools');
+      const anchor = document.getElementById('tab-ergonomics');
+      if (anchor) anchor.insertAdjacentElement('afterend', section);
+      else document.body.append(section);
+    }
+    state.section = section;
+    return section;
+  }
+
+  // One object URL per slot, cached until the file changes or the view is left.
+  function urlFor(slot) {
+    if (!state.files[slot]) return '';
+    if (!state.urls[slot]) {
+      const url = URL.createObjectURL(state.files[slot]);
+      state.urls[slot] = url;
+      state.objectUrls.add(url);
+    }
+    return state.urls[slot];
+  }
+
+  function revokeUrls() {
+    state.objectUrls.forEach(url => URL.revokeObjectURL(url));
+    state.objectUrls.clear();
+    state.urls = {};
+    state.previewUrl = null;
+    state.orderedPreviewUrl = null;
+  }
+
+  function renderShell(section) {
+    if (section.dataset.ready === 'true') return;
+    section.dataset.ready = 'true';
+    const rail = GROUPS.map(group => html`<h3 class="image-tools__group">${group}</h3>${VIEWS.filter(view => view.group === group).map(view => html`<a href="#image-tools/${view.slug}" data-slug="${view.slug}">${view.title}</a>`)}`);
+    const menu = VIEWS.map(view => html`<option value="${view.slug}">${view.title}</option>`);
+    section.innerHTML = html`
+      <div class="image-tools__layout">
+        <nav class="image-tools__rail" aria-label="Image tools">${rail}
+          <p class="image-tools__foot">Smaller, another format or a border: <button type="button" class="link" data-open-tool="image_batch">Resize, convert &amp; compress</button></p>
+        </nav>
+        <div class="image-tools__menu">
+          <label for="image-tools-menu">Tool</label>
+          <select id="image-tools-menu">${menu}</select>
+        </div>
+        <div class="image-tools__main" id="image-tools-main"></div>
+      </div>`;
+    section.addEventListener('click', event => {
+      const tool = event.target.closest('[data-open-tool]');
+      if (tool) {
+        event.preventDefault();
+        if (typeof window.selectSearchTool === 'function') window.selectSearchTool(tool.dataset.openTool);
+        return;
+      }
+      const tab = event.target.closest('[data-open-tab]');
+      if (tab) {
+        event.preventDefault();
+        if (typeof window.switchTab === 'function') window.switchTab(tab.dataset.openTab);
+        return;
+      }
+      const link = event.target.closest('.image-tools__rail a[data-slug]');
+      if (link) {
+        event.preventDefault();
+        navigate(link.dataset.slug);
+      }
+    });
+    section.querySelector('#image-tools-menu').addEventListener('change', event => navigate(event.target.value));
+  }
+
+  function navigate(slug) {
+    if (!viewForSlug(slug)) return;
+    if (window.location.hash !== `#image-tools/${slug}`) history.pushState(null, '', `#image-tools/${slug}`);
+    renderView(slug);
+  }
+
+  function markRail(slug) {
+    state.section.querySelectorAll('.image-tools__rail a[data-slug]').forEach(link => {
+      if (link.dataset.slug === slug) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    state.section.querySelector('#image-tools-menu').value = slug;
+  }
+
+  // The dock is the one persistent action area of a view. Form controls (not buttons) may sit beside it.
+  function dock(status, buttons, control = '', statusRole = 'status', statusClass = '') {
+    if (buttons.length > 3) throw new Error('An action dock holds at most three buttons.');
+    return html`<footer class="ok-action-dock"><p class="ok-action-dock__status${statusClass ? ` ${statusClass}` : ''}" role="${statusRole}">${status}</p>
+      <div class="ok-action-dock__controls">${control}${buttons.map(button => html`<button type="button" class="btn${button.primary ? ' btn-primary' : ''}" data-action="${button.action}"${button.disabled ? ' disabled' : ''}>${button.label}</button>`)}</div></footer>`;
+  }
+
+  function setStatus(text, { error = false } = {}) {
+    state.statusRevision += 1;
+    const status = state.section?.querySelector('.ok-action-dock__status');
+    if (!status) return;
+    status.textContent = text;
+    status.classList.toggle('ok-image-error', error);
+  }
+
+  function collectParams(root) {
+    const params = {};
+    root.querySelectorAll('[data-param]').forEach(input => {
+      params[input.dataset.param] = input.type === 'checkbox' ? input.checked : input.value;
+    });
+    return params;
+  }
+
+  function baseNameOf(file) {
+    return (file?.name || 'image').replace(/\.[^.]+$/, '') || 'image';
+  }
+
+  async function downloadResponse(response, baseName, suffix = '') {
+    const blob = await response.blob();
+    const type = (response.headers.get('Content-Type') || blob.type || '').split(';')[0].trim();
+    const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tif', 'image/gif': 'gif', 'application/pdf': 'pdf', 'application/zip': 'zip', 'text/plain': 'txt' }[type] || 'bin';
+    return window.officekitDownloadResultBlob(blob, `${baseName}${suffix}.${extension}`);
+  }
+
+  function pickFile(slot, file) {
+    if (!file) return;
+    const extension = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+    if (!extensionsFor(state.slug).includes(extension)) {
+      if (state.preview) state.preview.abort();
+      state.preview = null;
+      const message = `Choose a supported image file.${state.files[slot] ? ' The current image is unchanged.' : ''}`;
+      const inlineError = state.section?.querySelector('[data-role="pick-error"]');
+      if (inlineError) inlineError.textContent = message;
+      else setStatus(message, { error: true });
+      return;
+    }
+    state.files[slot] = file;
+    if (state.preview) state.preview.abort();
+    revokeUrls();
+    renderView(state.slug);
+  }
+
+  function fileSlot(slot, multiple = false, label = 'Choose image') {
+    return html`<label class="btn btn-primary">${label}<input type="file"${multiple ? ' multiple' : ''} hidden accept="${extensionsFor(state.slug).join(',')}" data-slot="${slot}"></label>`;
+  }
+
+  function emptyState(slot, text) {
+    return html`<div class="image-tools__empty"><p>${text}</p>${fileSlot(slot)}<p class="muted" data-role="pick-error"></p></div>`;
+  }
+
+  // The loaded file's name with an in-text "Change image" link (not a button). The input is re-used by the link.
+  function fileBar(slot = 'file', label = '') {
+    const file = state.files[slot];
+    if (!file) return '';
+    return html`<div class="image-tools__filebar"><span>${label}${file.name}</span> · <button type="button" class="link" data-action="change-file" data-slot="${slot}">${label ? `Change ${label.trim()}` : 'Change image'}</button>
+      <input type="file" hidden accept="${extensionsFor(state.slug).join(',')}" data-slot="${slot}"></div>`;
+  }
+
+  // kind: 'collage' or 'contact-sheet'. The dock is the view's persistent action area (P-172): it sticks to the bottom.
+  function orderedMarkup({ kind, controls }) {
+    const files = state.files.files || [];
+    const isSheet = kind === 'contact-sheet';
+    const items = files.map((file, index) => html`<li data-index="${index}" draggable="true">
+      <span class="image-tools__n">${index + 1}</span><span>${file.name}</span>
+      <span class="image-tools__moves"><button type="button" class="ok-row-action" data-move="-1" aria-label="Move up">↑</button>
+      <button type="button" class="ok-row-action" data-move="1" aria-label="Move down">↓</button><button type="button" class="ok-row-action" data-remove aria-label="Remove">×</button></span></li>`);
+    // The preview builds itself as the settings change, so the one button is Save.
+    const buttons = [{ action: 'save', label: isSheet ? 'Save PDF' : 'Save collage', primary: true }];
+    const modes = html`<div class="ok-segmented image-tools__modes" role="group" aria-label="Output">
+      <button type="button" class="ok-segment" data-sheet-mode="image" aria-pressed="${String(!isSheet)}">One image</button>
+      <button type="button" class="ok-segment" data-sheet-mode="pages" aria-pressed="${String(isSheet)}">Pages (PDF)</button></div>`;
+    return html`<div class="image-tools__ordered">
+      ${modes}
+      <div class="image-tools__row"><strong>${files.length} image${files.length === 1 ? '' : 's'}</strong>
+        <label class="image-tools__add">Add images<input type="file" multiple hidden accept="${ACCEPT}" data-slot="files"></label></div>
+      <ol class="image-tools__order" data-role="order">${items}</ol>
+      ${controls}
+      <p class="muted" data-role="canvas-size"></p>
+      <img class="image-tools__ordered-preview" alt="Preview" data-role="ordered-img" hidden>
+      ${dock(files.length ? 'Originals are unchanged.' : 'Add images to begin.', buttons)}
+    </div>`;
+  }
+
+  function bindOrdered(root, kind) {
+    const isSheet = kind === 'contact-sheet';
+    const refresh = () => {
+      const params = collectParams(root);
+      const files = state.files.files || [];
+      const size = root.querySelector('[data-role="canvas-size"]');
+      const save = root.querySelector('[data-action="save"]');
+      const setEnabled = enabled => {
+        if (save) save.disabled = !enabled;
+        root.dataset.previewable = String(enabled);
+      };
+      try {
+        if (isSheet) {
+          const pages = contactSheetPages(files.length || 1, Number(params.columns) || 1, Number(params.rows) || 1);
+          size.textContent = `${pages} page${pages === 1 ? '' : 's'} · ${(Number(params.columns) || 0) * (Number(params.rows) || 0)} per page`;
+          if (save) save.textContent = params.format === 'png-zip' ? 'Save ZIP' : 'Save PDF';
+          setEnabled(files.length >= 1);
+        } else {
+          const canvas = collageCanvas(params, Math.max(files.length, 2));
+          size.textContent = canvas.overflow ? canvas.reason : `Canvas ${canvas.width} × ${canvas.height} px`;
+          setEnabled(!canvas.overflow && files.length >= 2);
+        }
+      } catch (error) {
+        size.textContent = error.message;
+        setEnabled(false);
+      }
+      // Live preview: rebuild shortly after the last change.
+      clearTimeout(bindOrdered.timer);
+      if (root.dataset.previewable === 'true') bindOrdered.timer = setTimeout(() => previewOrdered(root, kind), 350);
+    };
+    // Drag the rows to reorder the images.
+    let dragFrom = -1;
+    root.addEventListener('dragstart', event => { const row = event.target.closest?.('li[data-index]'); if (row) { dragFrom = Number(row.dataset.index); event.dataTransfer?.setData('text/plain', String(dragFrom)); } });
+    root.addEventListener('dragover', event => { if (dragFrom >= 0 && event.target.closest?.('li[data-index]')) event.preventDefault(); });
+    root.addEventListener('drop', event => {
+      const row = event.target.closest?.('li[data-index]');
+      if (dragFrom < 0 || !row) return;
+      event.preventDefault();
+      const files = state.files.files || [];
+      const to = Number(row.dataset.index);
+      if (to !== dragFrom && files[dragFrom]) files.splice(to, 0, files.splice(dragFrom, 1)[0]);
+      dragFrom = -1;
+      renderView(state.slug);
+    });
+    root.addEventListener('dragend', () => { dragFrom = -1; });
+    root.addEventListener('input', refresh);
+    root.addEventListener('change', event => {
+      if (event.target.dataset.slot !== 'files') { refresh(); return; }
+      const limit = isSheet ? LIMITS.contactSheetFiles : LIMITS.collageFiles;
+      state.files.files = [...(state.files.files || []), ...event.target.files].slice(0, limit);
+      revokeUrls();
+      renderView(state.slug);
+    });
+    root.addEventListener('click', event => {
+      const files = state.files.files || [];
+      const modeButton = event.target.closest('[data-sheet-mode]');
+      if (modeButton) {
+        state.sheetMode = modeButton.dataset.sheetMode;
+        renderView(state.slug);
+        return;
+      }
+      const move = event.target.closest('[data-move]');
+      const remove = event.target.closest('[data-remove]');
+      if (move) {
+        const index = Number(move.closest('li').dataset.index);
+        const target = index + Number(move.dataset.move);
+        if (target < 0 || target >= files.length) return;
+        [files[index], files[target]] = [files[target], files[index]];
+        renderView(state.slug);
+        return;
+      }
+      if (remove) {
+        files.splice(Number(remove.closest('li').dataset.index), 1);
+        renderView(state.slug);
+        return;
+      }
+      const save = event.target.closest('[data-action="save"]');
+      if (save && !save.disabled) saveOrdered(root, kind);
+    });
+    refresh();
+  }
+
+  // The preview is the same engine as the export: a collage at the preview edge, or page 1 of a contact sheet.
+  async function previewOrdered(root, kind) {
+    const files = state.files.files || [];
+    const img = root.querySelector('[data-role="ordered-img"]');
+    try {
+      setStatus('Building preview…');
+      const params = collectParams(root);
+      let response;
+      if (kind === 'contact-sheet') {
+        response = await postForm('/api/contact-sheets', buildContactSheetForm(files, params, true));
+      } else {
+        const form = buildCollageForm(files, params);
+        form.append('preview_max_edge', String(LIMITS.previewMaxEdge));
+        response = await postForm('/api/image-collages', form);
+      }
+      const blob = await response.blob();
+      if (state.orderedPreviewUrl) {
+        URL.revokeObjectURL(state.orderedPreviewUrl);
+        state.objectUrls.delete(state.orderedPreviewUrl);
+      }
+      state.orderedPreviewUrl = URL.createObjectURL(blob);
+      state.objectUrls.add(state.orderedPreviewUrl);
+      img.src = state.orderedPreviewUrl;
+      img.hidden = false;
+      setStatus('Preview updated.');
+    } catch (error) {
+      setStatus(error.message || 'The preview could not be made.');
+    }
+  }
+
+  async function saveOrdered(root, kind) {
+    const files = state.files.files || [];
+    const params = collectParams(root);
+    try {
+      setStatus('Building…');
+      if (kind === 'contact-sheet') {
+        const response = await postForm('/api/contact-sheets', buildContactSheetForm(files, params));
+        await downloadResponse(response, 'contact-sheet');
+      } else {
+        const response = await postForm('/api/image-collages', buildCollageForm(files, params));
+        await downloadResponse(response, 'collage');
+      }
+      setStatus('Saved. Your originals are unchanged.');
+    } catch (error) {
+      setStatus(error.message || 'The file could not be built.');
+    }
+  }
+
+  // Pure markup for one comparison result, so every compare state can be mounted and counted in tests.
+  function comparisonVisualMarkup(result, { mode = 'side', overlayOpacity = 50 } = {}) {
+    if (!result.comparable) {
+      return html`<div class="image-tools__alert warn"><strong>The images are different sizes.</strong>
+        A is ${result.a.w} × ${result.a.h} and B is ${result.b.w} × ${result.b.h}. ${comparisonSummary(result)}
+        <button type="button" class="link" data-action="scale">Scale B to A</button></div>`;
+    }
+    const side = mode === 'side'
+      ? html`<div class="image-tools__split"><figure><img alt="Image A" src="${urlFor('a')}"><figcaption>A</figcaption></figure><figure><img alt="Image B" src="${urlFor('b')}"><figcaption>B</figcaption></figure></div>`
+      : '';
+    const overlay = mode === 'overlay'
+      ? html`<div class="image-tools__overlay"><img alt="Image A" src="${urlFor('a')}"><img alt="Image B" class="image-tools__overlay-top" src="${urlFor('b')}" style="opacity:${overlayOpacity / 100}"></div>
+        <div class="image-tools__field"><span>B opacity <output data-role="overlay-output">${overlayOpacity}%</output></span>
+        <input type="range" min="0" max="100" value="${overlayOpacity}" data-param="overlay-opacity"></div>`
+      : '';
+    const diff = mode === 'diff'
+      ? html`${result.difference_png ? html`<img alt="Difference map" src="${result.difference_png}">` : ''}`
+      : '';
+    return html`${side}${overlay}${diff}`;
+  }
+
+  // Stats and note, then the dock. The view places the threshold slider between the visual and this summary.
+  // changed_bbox is PIL's [left, upper, right, lower], with right and lower exclusive; the copy shows inclusive pixels.
+  // Returns the region sentence with its trailing space, or '' when the result has no changed box.
+  function changedRegionSentence(result) {
+    const box = result.changed_bbox;
+    if (!Array.isArray(box) || box.length !== 4) return '';
+    const [left, upper, right, lower] = box;
+    return `Changes are in the region x ${left}–${right - 1}, y ${upper}–${lower - 1}. `;
+  }
+
+  function comparisonSummaryMarkup(result) {
+    // The approved mismatch state shows no result, and its dock waits with Save disabled.
+    if (!result.comparable) {
+      return dock('Waiting for a choice.', [{ action: 'save-diff', label: 'Save difference image', primary: true, disabled: true }]);
+    }
+    // A changed result joins the region sentence and the note in one muted paragraph, as the approved mock does.
+    const figures = result.changed_pixels === 0
+      ? html`<p class="muted">${comparisonSummary(result)}</p>`
+      : html`${comparisonStatsMarkup(result)}`;
+    const region = result.changed_pixels === 0 ? '' : changedRegionSentence(result);
+    return html`${figures}
+      <p class="muted">${region}Results describe pixels at this resolution only, not visual or perceptual sameness.</p>
+      ${dock('Not saved to History.', [{ action: 'save-diff', label: 'Save difference image', primary: true }])}`;
+  }
+
+  // The whole result as one string, for the tests that count the buttons of each compare mode.
+  function comparisonMarkup(result, options = {}) {
+    return html`${comparisonVisualMarkup(result, options)}${comparisonSummaryMarkup(result)}`;
+  }
+
+  // The threshold applies only to a comparable Difference result.
+  function thresholdShown() {
+    return state.compareMode === 'diff' && state.comparison?.comparable !== false;
+  }
+
+  function renderComparison(root, result) {
+    const visual = root.querySelector('[data-role="compare-visual"]');
+    const summary = root.querySelector('[data-role="compare-result"]');
+    const control = root.querySelector('[data-role="threshold-control"]');
+    if (control) control.hidden = !thresholdShown();
+    if (!visual || !summary) return;
+    visual.innerHTML = comparisonVisualMarkup(result, { mode: state.compareMode, overlayOpacity: state.overlayOpacity });
+    summary.innerHTML = comparisonSummaryMarkup(result);
+    const differenceMap = visual.querySelector('img[alt="Difference map"]');
+    if (differenceMap) {
+      const revealMap = () => differenceMap.scrollIntoView({ block: 'nearest' });
+      if (differenceMap.complete && differenceMap.naturalWidth) revealMap();
+      else differenceMap.addEventListener('load', revealMap, { once: true });
+    }
+  }
+
+  async function runComparison(root, alignment) {
+    const visual = root.querySelector('[data-role="compare-visual"]');
+    const summary = root.querySelector('[data-role="compare-result"]');
+    state.alignment = alignment;
+    try {
+      const response = await postForm('/api/image-comparisons', buildComparisonForm(state.files.a, state.files.b, { alignment, threshold: state.threshold }));
+      state.comparison = parseComparison(await response.json());
+      renderComparison(root, state.comparison);
+    } catch (error) {
+      state.comparison = null;
+      if (visual) visual.textContent = '';
+      if (summary) summary.innerHTML = dock(error.message || 'Images could not be compared. Check the files and try again.', [
+        { action: 'save-diff', label: 'Save difference image', primary: true, disabled: true },
+      ], '', 'alert', 'ok-image-error');
+    }
+  }
+
+  async function saveDifference() {
+    const result = state.comparison;
+    if (!result?.difference_png) { setStatus('There is no difference image yet.'); return; }
+    try {
+      const blob = dataUriToBlob(result.difference_png);
+      const outcome = await window.officekitDownloadResultBlob(blob, `${baseNameOf(state.files.a)}-vs-${baseNameOf(state.files.b)}-difference.png`);
+      setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'Difference image saved.');
+    } catch (error) {
+      setStatus(error.message || 'The difference image could not be saved.');
+    }
+  }
+
+  async function encodeUri(root) {
+    const target = root.querySelector('[data-role="uri-result"]');
+    state.dataUri = null;
+    target.innerHTML = dock('Encoding image as text…', []);
+    try {
+      const form = new FormData();
+      form.append('file', state.files.file, state.files.file.name);
+      const response = await postForm('/api/data-uris', form);
+      state.dataUri = parseDataUri(await response.json());
+      target.innerHTML = html`<span><strong>${state.dataUri.mime}</strong> · ${state.dataUri.byte_length} bytes → ${state.dataUri.data_uri_length} characters of text.</span>
+        ${dock('Copy the URI or save it as text.', [{ action: 'copy-uri', label: 'Copy URI', primary: true }, { action: 'save-txt', label: 'Save .txt' }])}`;
+    } catch (error) {
+      target.innerHTML = dock(error.message, [], '', 'alert', 'ok-image-error');
+    }
+  }
+
+  async function decodeUri(root) {
+    const text = root.querySelector('[data-param="data_uri"]')?.value || '';
+    const check = validateDataUriText(text);
+    if (!check.ok) { setStatus(check.reason, { error: true }); return; }
+    try {
+      const body = new Blob([JSON.stringify({ data_uri: text })], { type: 'application/json' });
+      setStatus('Saving image…');
+      const response = await postForm('/api/data-uri-images', body);
+      const blob = await response.blob();
+      const subtype = (text.match(/^data:image\/([a-z+]+);/) || [])[1] || 'bin';
+      const outcome = await window.officekitDownloadResultBlob(blob, `decoded-image.${subtype === 'svg+xml' ? 'svg' : subtype}`);
+      setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'Image saved.');
+    } catch (error) {
+      const input = root.querySelector('[data-param="data_uri"]');
+      const note = root.querySelector('[data-role="uri-check"]');
+      input?.setAttribute('aria-invalid', 'true');
+      if (note) note.textContent = error.message;
+      setStatus(error.message, { error: true });
+    }
+  }
+
+  function bindDataUri(root) {
+    const body = root.querySelector('[data-role="data-uri-body"]');
+    const renderBody = () => {
+      const direction = collectParams(root).direction;
+      if (direction === 'decode') {
+        body.innerHTML = html`<label class="image-tools__field">Data URI<textarea rows="6" data-param="data_uri" aria-describedby="image-data-uri-check"></textarea></label>
+          <p class="muted" id="image-data-uri-check" data-role="uri-check"></p>${dock('Paste a base64 image data URI to save it.', [{ action: 'save-decode', label: 'Save image', primary: true, disabled: true }])}`;
+        const input = body.querySelector('[data-param="data_uri"]');
+        const note = body.querySelector('[data-role="uri-check"]');
+        const save = body.querySelector('[data-action="save-decode"]');
+        const check = validateDataUriText(input.value);
+        note.textContent = check.reason;
+        save.disabled = !check.ok;
+        return;
+      }
+      body.innerHTML = state.files.file
+        ? html`${fileBar()}<div class="muted" data-role="uri-result">Encoding…</div>`
+        : emptyState('file', 'Encode an image as base64 text. SVG is never previewed.');
+      if (state.files.file) encodeUri(root);
+    };
+    root.querySelector('[data-param="direction"]').addEventListener('change', renderBody);
+    root.addEventListener('input', event => {
+      if (event.target.dataset.param !== 'data_uri') return;
+      const check = validateDataUriText(event.target.value);
+      const note = root.querySelector('[data-role="uri-check"]');
+      const save = root.querySelector('[data-action="save-decode"]');
+      if (note) note.textContent = check.ok ? 'Looks like an image data URI.' : check.reason;
+      if (save) save.disabled = !check.ok;
+      if (check.ok) event.target.removeAttribute('aria-invalid');
+      else event.target.setAttribute('aria-invalid', 'true');
+      setStatus(check.ok ? 'Ready to save the image.' : 'Paste a base64 image data URI.');
+    });
+    root.addEventListener('click', event => {
+      const button = event.target.closest('[data-action]');
+      if (!button) return;
+      if (button.dataset.action === 'save-decode') decodeUri(root);
+      if (button.dataset.action === 'copy-uri' && state.dataUri) {
+        window.officekitCopyResultText(state.dataUri.data_uri).then(() => setStatus('Data URI copied.'), error => setStatus(error.message));
+      }
+      if (button.dataset.action === 'save-txt' && state.dataUri) {
+        window.officekitDownloadResultBlob(new Blob([state.dataUri.data_uri], { type: 'text/plain;charset=utf-8' }), `${baseNameOf(state.files.file)}-data-uri.txt`)
+          .then(outcome => setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'Text saved.'), error => setStatus(error.message));
+      }
+    });
+    renderBody();
+  }
+
+  // ---- Image to text: reads the image on this Mac through the shared client (officekit-image-text.js) ----
+  const READERS = { vision: 'Apple Vision', rapidocr: 'the built-in OCR', tesseract: 'Tesseract' };
+
+  function imageTextMarkup() {
+    if (!state.files.file) {
+      return html`<div class="image-tools__empty" data-role="image-text-drop"><p>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</p>${fileSlot('file')}<p class="muted" data-role="pick-error"></p></div>`;
+    }
+    return html`${fileBar()}<div class="image-text__result">
+        <img class="image-text__preview" src="${urlFor('file')}" alt="The image being read">
+        <label class="image-tools__field image-text__field">Recognised text<textarea rows="12" spellcheck="false" data-role="image-text-output" readonly></textarea></label>
+      </div>
+      ${dock('Reading text…', [{ action: 'save-text', label: 'Download .txt', disabled: true }, { action: 'copy-text', label: 'Copy text', primary: true, disabled: true }])}`;
+  }
+
+  async function readImageTextInto(root) {
+    const token = ++state.imageText.token;
+    const file = state.files.file;
+    if (state.imageText.file === file && state.imageText.result) { showImageText(root, state.imageText.result); return; }
+    state.imageText.result = null;
+    state.imageText.file = null;
+    try {
+      const result = await window.officekitImageText.readImageText(file);
+      if (token !== state.imageText.token) return;
+      state.imageText.result = result;
+      state.imageText.file = file;
+      // The user may have moved to another Images view while it read: keep the result, show nothing.
+      if (root.isConnected) showImageText(root, result);
+    } catch (error) {
+      if (token !== state.imageText.token || !root.isConnected) return;
+      const output = root.querySelector('[data-role="image-text-output"]');
+      if (output) output.value = '';
+      setStatus(error.message || window.officekitImageText.FAILED, { error: true });
+    }
+  }
+
+  function showImageText(root, result) {
+    const output = root.querySelector('[data-role="image-text-output"]');
+    if (output) { output.value = result.text; output.readOnly = false; }
+    root.querySelectorAll('[data-action="copy-text"], [data-action="save-text"]').forEach(button => { button.disabled = !result.lines.length; });
+    const summary = window.officekitImageText.summary(result);
+    setStatus(result.lines.length ? `${summary} · read on this Mac with ${READERS[result.engine]}` : 'No text found in this image.');
+  }
+
+  function imageFromTransfer(transfer) {
+    const file = [...(transfer?.files || [])].find(item => /^image\//.test(item.type) || isHeic(item));
+    if (!file) return null;
+    if (file.name && /\.[a-z0-9]+$/i.test(file.name)) return file;
+    const extension = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/tiff': 'tiff', 'image/bmp': 'bmp' }[file.type] || 'png';
+    return new File([file], `pasted-image.${extension}`, { type: file.type });
+  }
+
+  // ⌘V pastes an image into Image to text while that view is open (one document listener for the page's life).
+  let imageTextPasteBound = false;
+  function bindImageTextPaste() {
+    if (imageTextPasteBound) return;
+    imageTextPasteBound = true;
+    document.addEventListener('paste', event => {
+      if (state.slug !== 'image-text' || !state.section || state.section.classList.contains('hidden')) return;
+      const active = document.activeElement;
+      if (active?.isContentEditable || ['INPUT', 'TEXTAREA'].includes(active?.tagName)) return;
+      const file = imageFromTransfer(event.clipboardData);
+      if (!file) return;
+      event.preventDefault();
+      pickFile('file', file);
+    });
+  }
+
+  function bindImageText(root) {
+    bindImageTextPaste();
+    root.addEventListener('dragover', event => { if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault(); });
+    root.addEventListener('drop', event => {
+      const file = imageFromTransfer(event.dataTransfer);
+      if (!file) return;
+      event.preventDefault();
+      pickFile('file', file);
+    });
+    root.addEventListener('click', event => {
+      const button = event.target.closest('[data-action="copy-text"], [data-action="save-text"]');
+      if (!button || button.disabled) return;
+      const text = root.querySelector('[data-role="image-text-output"]')?.value || '';
+      if (button.dataset.action === 'copy-text') {
+        window.officekitCopyResultText(text).then(() => setStatus('Text copied.'), error => setStatus(error.message, { error: true }));
+      } else {
+        window.officekitDownloadResultBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseNameOf(state.files.file)}-text.txt`)
+          .then(outcome => setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'Text saved.'), error => setStatus(error.message, { error: true }));
+      }
+    });
+    if (state.files.file) void readImageTextInto(root);
+  }
+
+  async function saveIconPack(root) {
+    const file = state.files.file;
+    const params = collectParams(root);
+    try {
+      const response = await postForm('/api/icon-packs', buildIconPackForm(file, params, params.fit));
+      const upscaled = response.headers.get('X-OfficeKit-Upscaled-Sizes');
+      const note = root.querySelector('[data-role="upscale"]');
+      if (note) note.textContent = upscaled ? `Enlarged sizes (edges may look soft): ${upscaled}` : '';
+      const outcome = await downloadResponse(response, `${baseNameOf(file)}-icons`);
+      setStatus(outcome.state === 'cancelled' ? 'Save cancelled.' : 'ZIP saved.');
+    } catch (error) {
+      setStatus(error.message);
+    }
+  }
+
+  const RENDERERS = {
+    compare: {
+      markup() {
+        // A missing image gets a picker; a chosen one gets an in-text "Change" link.
+        const slot = (key, name) => (state.files[key]
+          ? html`<div class="image-tools__filebar"><span>${name} · ${state.files[key].name}</span> · <button type="button" class="link" data-action="change-file" data-slot="${key}">Change ${name}</button>
+              <input type="file" hidden accept="${ACCEPT}" data-slot="${key}"></div>`
+          : html`<div class="image-tools__field"><span>Image ${name}</span>${fileSlot(key, false, `Choose image ${name}`)}</div>`);
+        const pickers = html`<div class="image-tools__compare-inputs">${slot('a', 'A')}${slot('b', 'B')}</div>`;
+        if (!state.files.a || !state.files.b) return html`${pickers}<p class="muted">Choose two images to compare them on this device.</p>`;
+        return html`${pickers}
+          <div class="image-tools__seg" role="tablist" aria-label="Compare view">
+            <button type="button" role="tab" data-mode="side" aria-selected="${state.compareMode === 'side'}">Side by side</button>
+            <button type="button" role="tab" data-mode="overlay" aria-selected="${state.compareMode === 'overlay'}">Overlay</button>
+            <button type="button" role="tab" data-mode="diff" aria-selected="${state.compareMode === 'diff'}">Difference</button></div>
+          <div data-role="compare-visual" class="image-tools__compare-visual"></div>
+          <div class="image-tools__field" data-role="threshold-control"><span>Threshold (per channel, 0–255) <output data-role="threshold-output">${state.threshold}</output></span>
+            <input type="range" min="0" max="255" value="${state.threshold}" data-param="threshold"></div>
+          <div data-role="compare-result" class="image-tools__compare-result">Comparing…</div>`;
+      },
+      bind(root) {
+        // The slider sits beside the result, not in it: renderComparison replaces the result and would drop focus.
+        const thresholdControl = root.querySelector('[data-role="threshold-control"]');
+        if (thresholdControl) thresholdControl.hidden = !thresholdShown();
+        root.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => {
+          state.compareMode = button.dataset.mode;
+          root.querySelectorAll('[data-mode]').forEach(item => item.setAttribute('aria-selected', String(item === button)));
+          if (thresholdControl) thresholdControl.hidden = !thresholdShown();
+          if (state.comparison) renderComparison(root, state.comparison);
+        }));
+        const thresholdReadout = () => {
+          const output = root.querySelector('[data-role="threshold-output"]');
+          if (output) output.textContent = String(state.threshold);
+        };
+        root.addEventListener('input', event => {
+          if (event.target.dataset.param === 'threshold') {
+            state.threshold = Number(event.target.value);
+            thresholdReadout();
+            return;
+          }
+          if (event.target.dataset.param !== 'overlay-opacity') return;
+          state.overlayOpacity = Number(event.target.value);
+          const top = root.querySelector('.image-tools__overlay-top');
+          if (top) top.style.opacity = String(state.overlayOpacity / 100);
+          const output = root.querySelector('[data-role="overlay-output"]');
+          if (output) output.textContent = `${state.overlayOpacity}%`;
+        });
+        root.addEventListener('change', event => {
+          if (event.target.dataset.param !== 'threshold') return;
+          state.threshold = Number(event.target.value);
+          thresholdReadout();
+          if (state.files.a && state.files.b) runComparison(root, state.alignment);
+        });
+        root.addEventListener('click', event => {
+          const button = event.target.closest('[data-action]');
+          if (!button) return;
+          if (button.dataset.action === 'scale') runComparison(root, 'scale-b-to-a');
+          if (button.dataset.action === 'save-diff') saveDifference();
+        });
+        if (state.files.a && state.files.b) runComparison(root, state.alignment);
+      },
+    },
+    // One tool, two outputs: a single image (collage) or A4/Letter pages (contact sheet), with a live preview and drag to reorder.
+    'collage-sheet': {
+      markup() {
+        if (state.sheetMode === 'pages') {
+          return orderedMarkup({
+            kind: 'contact-sheet',
+            controls: html`<div class="image-tools__controls">
+              <label class="image-tools__field">Page<select data-param="page"><option value="a4">A4</option><option value="letter">Letter</option></select></label>
+              <label class="image-tools__field">Orientation<select data-param="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+              <label class="image-tools__field">Columns<input type="number" min="1" max="10" value="4" data-param="columns"></label>
+              <label class="image-tools__field">Rows<input type="number" min="1" max="20" value="6" data-param="rows"></label>
+              <label class="image-tools__check"><input type="checkbox" checked data-param="show_names"> File names under each image</label>
+              <label class="image-tools__field">Output<select data-param="format"><option value="pdf">PDF</option><option value="png-zip">PNG pages in ZIP</option></select></label></div>`,
+          });
+        }
+        return orderedMarkup({
+          kind: 'collage',
+          controls: html`<div class="image-tools__controls">
+            <label class="image-tools__field">Columns<input type="number" min="1" max="10" value="3" data-param="columns"></label>
+            <label class="image-tools__field">Cell width (px)<input type="number" min="16" max="4000" value="1200" data-param="cell_width"></label>
+            <label class="image-tools__field">Cell height (px)<input type="number" min="16" max="4000" value="800" data-param="cell_height"></label>
+            <label class="image-tools__field">Gap (px)<input type="number" min="0" max="200" value="20" data-param="gap"></label>
+            <label class="image-tools__field">Padding (px)<input type="number" min="0" max="400" value="40" data-param="padding"></label>
+            <label class="image-tools__field">Fit<select data-param="fit"><option value="contain">Contain</option><option value="cover">Cover</option></select></label>
+            <label class="image-tools__field">Background<input type="color" value="#ffffff" data-param="background"></label>
+            <label class="image-tools__field">Format<select data-param="format"><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label></div>`,
+        });
+      },
+      bind(root) { bindOrdered(root, state.sheetMode === 'pages' ? 'contact-sheet' : 'collage'); },
+    },
+    'data-uri': {
+      markup() {
+        return html`<div class="image-tools__controls"><label class="image-tools__field">Direction<select data-param="direction"><option value="encode">Image → URI</option><option value="decode">URI → Image</option></select></label></div>
+          <div data-role="data-uri-body"></div>`;
+      },
+      bind: bindDataUri,
+    },
+    'image-text': {
+      markup: imageTextMarkup,
+      bind: bindImageText,
+    },
+    'icon-pack': {
+      markup() {
+        if (!state.files.file) return emptyState('file', 'Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.');
+        return html`${fileBar()}<div class="image-tools__controls">
+          <fieldset><legend>Platforms</legend>
+            <label class="image-tools__check"><input type="checkbox" checked data-param="web"> Web (favicon 16–48, PNG 16–512, apple-touch 180)</label>
+            <label class="image-tools__check"><input type="checkbox" data-param="windows"> Windows (app.ico 16–256)</label>
+            <label class="image-tools__check"><input type="checkbox" data-param="macos"> macOS (.iconset folder 16–1024)</label></fieldset>
+          <label class="image-tools__field">Fit<select data-param="fit"><option value="pad">Pad transparent</option><option value="crop">Crop centre</option></select></label>
+          <p class="muted">.icns is not built. Run iconutil on a Mac to convert the .iconset folder.</p>
+          <p class="muted" data-role="upscale"></p></div>
+          ${dock('Choose platforms and save the ZIP.', [{ action: 'save-zip', label: 'Save ZIP', primary: true }])}`;
+      },
+      bind(root) {
+        root.addEventListener('click', event => {
+          const button = event.target.closest('[data-action="save-zip"]');
+          if (button && !button.disabled) saveIconPack(root);
+        });
+      },
+    },
+  };
+
+  function renderView(slug) {
+    const view = viewForSlug(slug);
+    const section = ensureSection();
+    if (!view) return;
+    if (state.slug !== slug) {
+      if (state.preview) state.preview.abort();
+      revokeUrls();
+    }
+    state.slug = slug;
+    if (slug !== 'image-text' && isHeic(state.files.file)) delete state.files.file;
+    renderShell(section);
+    markRail(slug);
+    const main = section.querySelector('#image-tools-main');
+    const renderer = RENDERERS[slug];
+    main.innerHTML = html`<section class="image-tools__view" aria-labelledby="image-tools-view-title">
+      <p class="eyebrow">Image tools · ${view.group}</p>
+      <h2 id="image-tools-view-title">${view.title}</h2>
+      <div class="image-tools__body" data-view="${slug}">${renderer.markup()}</div>
+    </section>`;
+    const body = main.querySelector('.image-tools__body');
+    // The in-text "Change image" / "Change A" links open the hidden input of their slot.
+    body.addEventListener('click', event => {
+      const change = event.target.closest('[data-action="change-file"]');
+      if (!change) return;
+      body.querySelector(`input[type="file"][data-slot="${change.dataset.slot || 'file'}"]`)?.click();
+    });
+    // One delegated listener survives inputs that a renderer re-creates later (Data URI encode).
+    body.addEventListener('change', event => {
+      const input = event.target;
+      if (input.type === 'file' && (input.dataset.slot === 'file' || input.dataset.slot === 'a' || input.dataset.slot === 'b')) {
+        pickFile(input.dataset.slot, input.files[0]);
+      }
+    });
+    renderer.bind(body);
+  }
+
+  // "collage-sheet:pages" opens the Collage & contact sheet on its PDF pages output.
+  function openView(view) {
+    const [slug, option] = String(view).split(':');
+    if (!VIEWS.some(item => item.slug === slug)) return;
+    if (slug === 'collage-sheet') state.sheetMode = option === 'pages' ? 'pages' : 'image';
+    const section = ensureSection();
+    section.classList.remove('hidden');
+    renderView(slug);
+  }
+
+  window.addEventListener('hashchange', () => {
+    const match = window.location.hash.match(/^#image-tools\/([a-z-]+)$/);
+    if (!match || !state.section || state.section.classList.contains('hidden')) return;
+    if (viewForSlug(match[1])) renderView(match[1]);
+  });
+
+  // Renders one view's markup with the given files (and optional state overrides) without touching the page.
+  // Used by tests to count the buttons each view shows (AGENTS.md Button Limit).
+  function viewMarkup(slug, files = {}, overrides = {}) {
+    const saved = { files: state.files, ...Object.fromEntries(Object.keys(overrides).map(key => [key, state[key]])) };
+    state.files = files;
+    Object.assign(state, overrides);
+    try {
+      return RENDERERS[slug].markup();
+    } finally {
+      state.files = saved.files;
+      Object.keys(overrides).forEach(key => { state[key] = saved[key]; });
+    }
+  }
+
+  // Attaches one view's event handlers to a root without rendering it. Used by tests to drive bind() on a stub root.
+  function bindView(slug, root, files = state.files) {
+    const saved = state.files;
+    state.files = files;
+    try {
+      RENDERERS[slug].bind(root);
+    } finally {
+      state.files = saved;
+    }
+  }
+
+  window.OfficeKitImageTools = Object.freeze({ ...logic, dock, comparisonMarkup, dataUriToBlob, viewMarkup, openView, bindView });
+})();
+
+/* QR code (UI item 21): one of the five Images tools. Kinds are Link, Wi-Fi, Text, Contact and Email; the code updates as you
+   type. Colour and an optional logo are applied on this page to the engine's black and white code. The content, the Wi-Fi
+   password and the logo are never stored or sent anywhere but the local API. */
+(function (global) {
+  'use strict';
+
+  const doc = global.document;
+  const DEBOUNCE_MS = 150;
+  const KINDS = Object.freeze([['link', 'Link'], ['wifi', 'Wi-Fi'], ['text', 'Text'], ['contact', 'Contact'], ['email', 'Email']]);
+  const SIZES = Object.freeze([['small', 'Small', 256], ['medium', 'Medium', 512], ['large', 'Large', 1024]]);
+  const COLOURS = Object.freeze([['black', 'Black', '#000000'], ['navy', 'Navy', '#1e3a8a'], ['green', 'Green', '#166534'], ['maroon', 'Maroon', '#7f1d1d']]);
+  const SECURITY = Object.freeze([['WPA', 'WPA2/WPA3'], ['WEP', 'WEP'], ['nopass', 'No password']]);
+  const LOGO_BYTES = 1048576;
+  const LOGO_SHARE = 0.22;
+  const FIELDS = Object.freeze({
+    link: [['url', 'Link', 'https://example.com', 'url']],
+    wifi: [['ssid', 'Network name', 'Studio-5G', 'text'], ['password', 'Password', '', 'password']],
+    text: [['text', 'Text', 'Type or paste text', 'area']],
+    contact: [['name', 'Name', 'Ada Lovelace', 'text'], ['phone', 'Phone', '+44 20 7946 0000', 'tel'], ['email', 'Email', 'ada@example.com', 'email'], ['company', 'Company', '', 'text']],
+    email: [['to', 'To', 'name@example.com', 'email'], ['subject', 'Subject', '', 'text'], ['body', 'Message', '', 'area']],
+  });
+  const state = { kind: 'link', values: {}, security: 'WPA', size: 'medium', colour: 'black', save: 'png', logo: null, logoUrl: '', png: null, token: 0, built: false, wifiName: '' };
+
+  const slice = () => global.OfficeKitDeveloperSlice;
+  const byId = id => doc.getElementById(id);
+  const el = (tag, className, text) => { const node = doc.createElement(tag); if (className) node.className = className; if (text !== undefined && text !== null) node.textContent = text; return node; };
+  const debounce = fn => { let timer = 0; return () => { global.clearTimeout(timer); timer = global.setTimeout(fn, DEBOUNCE_MS); }; };
+
+  // ---------------------------------------------------------------- pure helpers
+  const wifiEscape = value => String(value).replace(/([\\;,:"])/g, '\\$1');
+  const vcardEscape = value => String(value).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([;,])/g, '\\$1');
+  // The text a phone reads from the code, or '' while the required fields are empty.
+  function payload(kind, v = {}, security = 'WPA') {
+    const get = key => String(v[key] ?? '').trim();
+    if (kind === 'link') return get('url');
+    if (kind === 'text') return String(v.text ?? '').replace(/\s+$/, '');
+    if (kind === 'wifi') {
+      if (!get('ssid')) return '';
+      const type = ['WPA', 'WEP', 'nopass'].includes(security) ? security : 'WPA';
+      if (type !== 'nopass' && !v.password) return '';
+      return type === 'nopass' ? `WIFI:T:nopass;S:${wifiEscape(get('ssid'))};;` : `WIFI:T:${type};S:${wifiEscape(get('ssid'))};P:${wifiEscape(v.password)};;`;
+    }
+    if (kind === 'contact') {
+      if (!get('name') && !get('phone') && !get('email')) return '';
+      const name = get('name');
+      const [last, ...first] = name.split(/\s+/).reverse();
+      const lines = ['BEGIN:VCARD', 'VERSION:3.0', `N:${vcardEscape(last || '')};${vcardEscape(first.reverse().join(' '))};;;`, `FN:${vcardEscape(name)}`];
+      if (get('company')) lines.push(`ORG:${vcardEscape(get('company'))}`);
+      if (get('phone')) lines.push(`TEL;TYPE=CELL:${vcardEscape(get('phone'))}`);
+      if (get('email')) lines.push(`EMAIL:${vcardEscape(get('email'))}`);
+      lines.push('END:VCARD');
+      return lines.join('\n');
+    }
+    if (kind === 'email') {
+      if (!get('to')) return '';
+      const query = [['subject', get('subject')], ['body', String(v.body ?? '').trim()]].filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(value)}`);
+      return `mailto:${get('to')}${query.length ? `?${query.join('&')}` : ''}`;
+    }
+    return '';
+  }
+  const sizePx = key => (SIZES.find(([name]) => name === key) || SIZES[1])[2];
+  const colourHex = key => (COLOURS.find(([name]) => name === key) || COLOURS[0])[2];
+  // A logo covers the middle of the code, so it needs the highest error correction.
+  const errorCorrection = hasLogo => (hasLogo ? 'H' : 'M');
+  // Recolours the engine's SVG and adds the logo (a data URL) in the middle on a white square.
+  function styleSvg(svg, hex, logoUrl) {
+    if (typeof svg !== 'string' || !svg.includes('<svg')) throw new Error(slice().MESSAGES.invalidResponse);
+    let out = svg.replace('fill="#000"', `fill="${hex}"`);
+    const view = /viewBox="0 0 (\d+) (\d+)"/.exec(out);
+    if (logoUrl && view) {
+      const side = Number(view[1]); const box = side * LOGO_SHARE; const at = (side - box) / 2; const pad = box * 0.12;
+      const image = `<rect x="${at - pad}" y="${at - pad}" width="${box + 2 * pad}" height="${box + 2 * pad}" fill="#fff"/><image href="${logoUrl}" x="${at}" y="${at}" width="${box}" height="${box}" preserveAspectRatio="xMidYMid meet"/>`;
+      out = out.replace('</svg>', `${image}</svg>`);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- page
+  function field(kind, [key, label, placeholder, type]) {
+    const wrap = el('div', 'ok-devlive-field'); const l = el('label', '', label); l.setAttribute('for', `qr-${key}`);
+    const input = el(type === 'area' ? 'textarea' : 'input'); input.id = `qr-${key}`; input.placeholder = placeholder; input.autocomplete = 'off'; input.spellcheck = false;
+    if (type !== 'area') input.type = type; else input.rows = 4;
+    input.maxLength = 2953; input.value = state.values[key] ?? '';
+    input.addEventListener('input', () => { state.values[key] = input.value; schedule(); });
+    wrap.append(l, input);
+    if (kind === 'wifi' && key === 'ssid' && state.wifiName) { wrap.append(useNetworkLink()); }
+    return wrap;
+  }
+  function useNetworkLink() {
+    const b = el('button', 'ok-text-link', "Use this Mac's network"); b.type = 'button'; b.id = 'qr-use-network';
+    b.onclick = () => { state.values.ssid = state.wifiName; const input = byId('qr-ssid'); if (input) input.value = state.wifiName; schedule(); byId('qr-password')?.focus(); };
+    return b;
+  }
+  function option(label, id, items, value, onchange) {
+    const wrap = el('label', 'ok-devlive-hint', `${label} `);
+    const select = el('select', 'ok-devlive-select'); select.id = id;
+    for (const item of items) { const o = el('option', '', item[1]); o.value = item[0]; select.append(o); }
+    select.value = value; select.onchange = () => onchange(select.value);
+    wrap.append(select);
+    return wrap;
+  }
+  function renderFields() {
+    const host = byId('qr-fields'); host.replaceChildren();
+    for (const spec of FIELDS[state.kind]) host.append(field(state.kind, spec));
+    byId('qr-security-wrap').hidden = state.kind !== 'wifi';
+    byId('qr-help').textContent = { link: 'Point a phone camera at it to open the link.', wifi: 'Point a phone camera at it to join. The password is not saved anywhere.', text: 'Point a phone camera at it to read the text.', contact: 'Point a phone camera at it to add the contact.', email: 'Point a phone camera at it to write the email.' }[state.kind];
+  }
+  function build(root) {
+    root.replaceChildren();
+    const section = el('section', 'ok-devlive ok-qr'); section.id = 'qr-panel'; section.setAttribute('aria-labelledby', 'qr-title');
+    const head = el('div', 'ok-devlive-head'); const h1 = el('h1', '', 'QR code'); h1.id = 'qr-title';
+    const about = el('details', 'ok-devlive-about'); const summary = el('summary', '', 'i'); summary.setAttribute('aria-label', 'About QR code');
+    const pop = el('div', 'ok-devlive-pop'); pop.setAttribute('role', 'note'); pop.append(el('p', '', 'Made on this Mac as you type. What you enter, the Wi-Fi password and your logo are never saved or sent anywhere.'), el('p', '', 'A logo covers the middle of the code, so the code uses the strongest error correction when one is added.'));
+    about.append(summary, pop); head.append(h1, about);
+    const kinds = el('div', 'ok-segmented ok-devlive-seg'); kinds.id = 'qr-kinds'; kinds.setAttribute('role', 'group'); kinds.setAttribute('aria-label', 'What the code holds');
+    for (const [key, label] of KINDS) {
+      const b = el('button', 'ok-segment', label); b.type = 'button'; b.dataset.kind = key; b.setAttribute('aria-pressed', String(key === state.kind));
+      b.onclick = () => { state.kind = key; for (const x of kinds.children) x.setAttribute('aria-pressed', String(x === b)); renderFields(); update(); };
+      kinds.append(b);
+    }
+    const fields = el('div', 'ok-qr-fields'); fields.id = 'qr-fields';
+    const logoLink = el('button', 'ok-text-link', 'Add a logo…'); logoLink.type = 'button'; logoLink.id = 'qr-logo';
+    const logoInput = el('input'); logoInput.type = 'file'; logoInput.id = 'qr-logo-input'; logoInput.accept = 'image/png,image/jpeg,image/svg+xml,image/webp'; logoInput.hidden = true;
+    logoLink.onclick = () => { if (state.logo) clearLogo(); else logoInput.click(); };
+    logoInput.onchange = () => { const file = logoInput.files?.[0]; logoInput.value = ''; if (file) setLogo(file); };
+    const options = el('div', 'ok-qr-options');
+    const security = option('Security', 'qr-security', SECURITY, state.security, value => { state.security = value; update(); });
+    security.id = 'qr-security-wrap';
+    options.append(security, option('Size', 'qr-size', SIZES, state.size, value => { state.size = value; update(); }), option('Colour', 'qr-colour', COLOURS, state.colour, value => { state.colour = value; update(); }),
+      option('Save as', 'qr-save-as', [['png', 'PNG'], ['svg', 'SVG']], state.save, value => { state.save = value; }), logoLink, logoInput);
+    const help = el('p', 'ok-devlive-hint'); help.id = 'qr-help';
+    const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = 'qr-error'; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
+    const left = el('div', 'ok-devlive-body'); left.append(fields, options, help, err);
+    const preview = el('div', 'ok-qr-preview'); preview.id = 'qr-preview';
+    const img = el('img'); img.id = 'qr-image'; img.alt = 'QR code'; img.hidden = true;
+    const empty = el('p', 'ok-devlive-empty', 'Fill in the fields to see the code.'); empty.id = 'qr-empty';
+    preview.append(img, empty);
+    const split = el('div', 'ok-qr-split'); split.append(left, preview);
+    const saveButton = el('button', 'btn btn-primary', 'Save PNG or SVG…'); saveButton.type = 'button'; saveButton.id = 'qr-save'; saveButton.disabled = true; saveButton.onclick = save;
+    const copyButton = el('button', 'btn btn-primary', 'Copy image'); copyButton.type = 'button'; copyButton.id = 'qr-copy'; copyButton.disabled = true; copyButton.onclick = copyImage;
+    const dock = el('footer', 'ok-action-dock'); dock.setAttribute('aria-label', 'QR code actions');
+    const status = el('p', 'ok-action-dock__status', 'Updates as you type'); status.id = 'qr-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    const controls = el('div', 'ok-action-dock__controls'); controls.append(saveButton, copyButton); dock.append(status, controls);
+    section.append(head, kinds, split, dock);
+    root.append(section);
+    renderFields();
+    state.built = true;
+  }
+  const setStatus = (text, bad = false) => { const node = byId('qr-status'); if (!node) return; node.textContent = text; if (bad) node.dataset.devliveTone = 'bad'; else delete node.dataset.devliveTone; };
+  function showError(message) { const node = byId('qr-error'); node.hidden = !message; node.textContent = message || ''; }
+
+  // The Wi-Fi name is offered only when macOS already lets this app read it; there is no permission prompt, and a missing
+  // or refused read just leaves the link out.
+  async function probeNetwork() {
+    state.wifiName = '';
+    const invoke = global.__TAURI__?.core?.invoke;
+    if (typeof invoke !== 'function') return;
+    try {
+      const name = await invoke('current_wifi_name');
+      if (typeof name === 'string' && name.trim() && name.length <= 32) state.wifiName = name.trim();
+    } catch (_) { /* not allowed, not on Wi-Fi or not available */ }
+    if (state.built && state.kind === 'wifi') renderFields();
+  }
+
+  function setLogo(file) {
+    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type) || file.size > LOGO_BYTES) { setStatus('Choose a PNG, JPEG, SVG or WebP logo up to 1 MiB.', true); return; }
+    const reader = new FileReader();
+    reader.onload = () => { state.logo = file.name; state.logoUrl = String(reader.result); byId('qr-logo').textContent = 'Remove logo'; update(); };
+    reader.onerror = () => setStatus('The logo could not be read.', true);
+    reader.readAsDataURL(file);
+  }
+  function clearLogo() { state.logo = null; state.logoUrl = ''; byId('qr-logo').textContent = 'Add a logo…'; update(); }
+
+  const schedule = debounce(() => update());
+  const loadImage = src => new Promise((resolve, reject) => { const image = new global.Image(); image.onload = () => resolve(image); image.onerror = () => reject(new Error('The image could not be drawn.')); image.src = src; });
+
+  // The engine returns black on white; modules darker than the middle grey take the chosen colour.
+  async function paint(base64, hex, logoUrl) {
+    const image = await loadImage(`data:image/png;base64,${base64}`);
+    const canvas = doc.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    if (hex !== '#000000') {
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const r = parseInt(hex.slice(1, 3), 16); const g = parseInt(hex.slice(3, 5), 16); const b = parseInt(hex.slice(5, 7), 16);
+      for (let i = 0; i < data.data.length; i += 4) if (data.data[i] < 128) { data.data[i] = r; data.data[i + 1] = g; data.data[i + 2] = b; }
+      ctx.putImageData(data, 0, 0);
+    }
+    if (logoUrl) {
+      const logo = await loadImage(logoUrl);
+      const box = Math.round(canvas.width * LOGO_SHARE); const at = Math.round((canvas.width - box) / 2); const pad = Math.round(box * 0.12);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(at - pad, at - pad, box + 2 * pad, box + 2 * pad);
+      const scale = Math.min(box / logo.width, box / logo.height);
+      const w = logo.width * scale; const h = logo.height * scale;
+      ctx.drawImage(logo, at + (box - w) / 2, at + (box - h) / 2, w, h);
+    }
+    return canvas;
+  }
+  const toBlob = canvas => new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('The image could not be made.'))), 'image/png'));
+
+  async function update() {
+    const token = ++state.token;
+    const text = payload(state.kind, state.values, state.security);
+    const img = byId('qr-image'); const empty = byId('qr-empty');
+    state.png = null; byId('qr-save').disabled = true; byId('qr-copy').disabled = true;
+    if (!text) { img.hidden = true; empty.hidden = false; showError(''); setStatus('Updates as you type'); return; }
+    try {
+      const request = slice().qrRequest({ payload: text, errorCorrection: errorCorrection(Boolean(state.logoUrl)), sizePx: sizePx(state.size), format: 'png' });
+      const data = slice().parseQrResponse(await slice().postJson(request.path, request.body, slice().MESSAGES.qr));
+      const canvas = await paint(data.data, colourHex(state.colour), state.logoUrl);
+      if (token !== state.token) return;
+      state.png = await toBlob(canvas);
+      img.src = canvas.toDataURL('image/png'); img.hidden = false; empty.hidden = true;
+      showError('');
+      byId('qr-save').disabled = false; byId('qr-copy').disabled = false;
+      setStatus('Updates as you type');
+    } catch (error) {
+      if (token !== state.token) return;
+      img.hidden = true; empty.hidden = false;
+      showError(error?.message || slice().MESSAGES.qr);
+    }
+  }
+
+  async function copyImage() {
+    if (!state.png) return;
+    try {
+      if (!global.navigator?.clipboard?.write || typeof global.ClipboardItem !== 'function') throw new Error('unavailable');
+      await global.navigator.clipboard.write([new global.ClipboardItem({ 'image/png': state.png })]);
+      setStatus('Image copied. Paste it into a document.');
+    } catch (_) { setStatus('Could not copy the image. Use Save instead.', true); }
+  }
+  async function save() {
+    const text = payload(state.kind, state.values, state.security);
+    if (!text) return;
+    try {
+      let blob; let name;
+      if (state.save === 'svg') {
+        const request = slice().qrRequest({ payload: text, errorCorrection: errorCorrection(Boolean(state.logoUrl)), sizePx: sizePx(state.size), format: 'svg' });
+        const data = slice().parseQrResponse(await slice().postJson(request.path, request.body, slice().MESSAGES.qr));
+        blob = new Blob([styleSvg(data.data, colourHex(state.colour), state.logoUrl)], { type: 'image/svg+xml' }); name = 'qr-code.svg';
+      } else { if (!state.png) return; blob = state.png; name = 'qr-code.png'; }
+      await global.officekitDownloadResultBlob(blob, name);
+      setStatus(`Saved ${name}.`);
+    } catch (error) { setStatus(error?.message || 'The file could not be saved.', true); }
+  }
+
+  function open(root) {
+    // Every visit starts blank: nothing typed, no password and no logo carries over.
+    reset();
+    build(root);
+    probeNetwork();
+    update();
+    byId('qr-url')?.focus();
+  }
+  // Forget everything typed (including the Wi-Fi password and the logo) when another tool opens.
+  function reset() { state.kind = 'link'; state.security = 'WPA'; state.values = {}; state.logo = null; state.logoUrl = ''; state.png = null; state.built = false; state.token += 1; }
+
+  global.OfficeKitQr = Object.freeze({ open, reset, payload, styleSvg, errorCorrection, sizePx, colourHex, KINDS, SIZES, COLOURS, SECURITY, state });
+})(window);
+
+const textRoot={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis.OfficeKitApi.url(p)};
+(function(globalThis){
+// Copy text (OCR): the one client for POST /api/image-texts, shared by the Screenshot editor's Copy text tool
+// and Images › Image to text. The text is read on this Mac (Apple Vision, else the bundled OCR); nothing is
+// uploaded. The response is checked before anyone uses it, and the text is never logged.
+(() => {
+  'use strict';
+  const root = typeof globalThis !== 'undefined' ? globalThis : window;
+  const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+  const MAX_LINES = 10_000;
+  const MAX_LINE_LENGTH = 4096;
+  const MAX_TEXT_BYTES = 1024 * 1024;
+  const ENGINES = new Set(['vision', 'rapidocr', 'tesseract']);
+  const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
+  const UNAVAILABLE = "Text reading isn't available on this Mac.";
+  const FAILED = 'The text could not be read. Try a clearer image.';
+
+  const whole = (value, min) => Number.isInteger(value) && value >= min;
+
+  // The route's ImageText contract; anything else is treated as a failed read.
+  function validResult(body) {
+    if (!body || typeof body !== 'object' || typeof body.text !== 'string' || !Array.isArray(body.lines)) return false;
+    if (!whole(body.width, 1) || !whole(body.height, 1) || !ENGINES.has(body.engine)) return false;
+    if (body.language !== null && !(typeof body.language === 'string' && LANGUAGE.test(body.language))) return false;
+    // A UTF-16 unit is at most 3 UTF-8 bytes, so only text that could be over the cap is encoded to measure it.
+    if (body.lines.length > MAX_LINES || (body.text.length * 3 > MAX_TEXT_BYTES && new TextEncoder().encode(body.text).length > MAX_TEXT_BYTES)) return false;
+    return body.lines.every(line => line && typeof line.text === 'string' && line.text.length >= 1 && line.text.length <= MAX_LINE_LENGTH
+      && whole(line.x, 0) && whole(line.y, 0) && whole(line.width, 1) && whole(line.height, 1)
+      && line.x + line.width <= body.width && line.y + line.height <= body.height);
+  }
+
+  // Reads the text in one image. Resolves to the checked result; rejects with a message fit to show.
+  async function readImageText(blob, fetchImpl = root.fetch?.bind(root)) {
+    if (!(blob instanceof Blob) || blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MiB.');
+    const form = new FormData();
+    const name = typeof blob.name === 'string' && /\.(png|jpe?g|webp|bmp|tiff?|gif|heic|heif)$/i.test(blob.name) ? blob.name : 'image.png';
+    form.set('file', blob, name);
+    let response;
+    try {
+      response = await fetchImpl(root.officekitApiUrl('/api/image-texts'), { method: 'POST', body: form, cache: 'no-store' });
+    } catch (_) { throw new Error(FAILED); }
+    if (response.status === 503) throw new Error(UNAVAILABLE);
+    if (!response.ok) {
+      let message = FAILED;
+      try {
+        const error = await response.json();
+        if (typeof error?.detail === 'string' && error.detail.length <= 240) message = error.detail;
+      } catch (_) { /* Keep the safe message when the reply is not JSON. */ }
+      throw new Error(message);
+    }
+    let body;
+    try { body = await response.json(); } catch (_) { throw new Error(FAILED); }
+    if (!validResult(body)) throw new Error(FAILED);
+    return body;
+  }
+
+  // "English" for "en", in the app's own language; the code itself when the name is unknown.
+  function languageName(code, locale = 'en') {
+    if (typeof code !== 'string' || !LANGUAGE.test(code)) return '';
+    try { return new Intl.DisplayNames([locale], { type: 'language' }).of(code) || code; } catch (_) { return code; }
+  }
+
+  // "1 line", "5 lines".
+  const lineCount = count => `${count} ${count === 1 ? 'line' : 'lines'}`;
+
+  // "5 lines · English", "1 line", or "No text found".
+  function summary(result) {
+    const count = result?.lines?.length || 0;
+    if (!count) return 'No text found';
+    const language = languageName(result.language);
+    return `${lineCount(count)}${language ? ` · ${language}` : ''}`;
+  }
+
+  // The chosen lines (indexes into result.lines) in reading order, or all of them when none is chosen.
+  function chosenText(result, chosen) {
+    const lines = result?.lines || [];
+    const picked = chosen?.size ? [...chosen].filter(index => lines[index]).sort((a, b) => a - b) : lines.map((_, index) => index);
+    return picked.map(index => lines[index].text).join('\n');
+  }
+
+  root.officekitImageText = { readImageText, validResult, languageName, lineCount, summary, chosenText, UNAVAILABLE, FAILED };
+})();
+
+})(textRoot);
+return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
@@ -30765,6 +32869,519 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
       stop(); const o=S.selected, step=e.shiftKey?10:1, dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0, dy=e.key==='ArrowDown'?-step:e.key==='ArrowUp'?step:0, rect=[o.x+dx,o.y+dy,o.x+o.width+dx,o.y+o.height+dy];
       run(()=>mutate([o.kind==='annotation'?H.annotationChange(o,rect):{kind:'image_change',page:S.page,object_id:o.id,action:'move',rect}])); }
   },true);
+}
+
+/* ── Images (Phase D4): the image pages run on 1.0.190's own flows, in the prototype's markup.
+   Resize, convert & compress (and its nine entry names) and the Photo card read photos through the native file selection
+   and the file-job API, as 1.0.190 did; the Image tools post the chosen files to the local multipart routes; Image to
+   text uses 1.0.190's one /api/image-texts client; QR code uses the developer route. The 1.0.190 code runs unchanged in
+   OfficeKitImageCode. File contents, paths and the Wi-Fi password are never logged, toasted or stored.
+   Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'){
+  const IM=OfficeKitImages, B=OfficeKitImageCode.batch, T=OfficeKitImageCode.tools, OCR=OfficeKitImageCode.text, QR=OfficeKitImageCode.qr, DS=OfficeKitDevCode.slice;
+  const nativeInvoke=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const invoke=(...a)=>{ const f=nativeInvoke(); return f?f(...a):Promise.reject(Error('unavailable')); };
+  const here=s=>st.view==='tool'&&st.spec===s;
+  const clone=x=>JSON.parse(JSON.stringify(x));
+  const base=f=>((f&&f.name)||'image').replace(/\.[^.]+$/,'')||'image';
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  if(SPECS.image_exif_strip) SPECS.image_exif_strip.custom='img-batch';
+  const say=(msg,tone)=>{ const s=$('#status'); if(s){ s.className='status '+(tone||''); s.innerHTML=(tone==='ok'?ico('check'):'')+esc(msg); } };
+  const reveal=()=>invoke('result_reveal').catch(()=>toast('Finder could not show the saved file.'));
+  // Saves a result through the native save panel (a download outside the app). Resolves to {state,name}.
+  async function saveBlob(blob,name){ const r=await resultSave(blob,name); if(r.state==='saved') toast(`Saved ${r.name}.`); return r; }
+
+  /* ── the file-job API (1.0.190 runJob) ── */
+  async function api(path,init,fallback){
+    const r=await window.fetch(OfficeKitApi.url(path),init);
+    if(!r.ok){ let d; try{ d=(await r.json()).detail; }catch(_){ /* no body */ }
+      const e=Error(typeof d==='string'?d:(fallback||'The photos could not be processed. Review the selection and try again.')); e.status=r.status; throw e; }
+    return r;
+  }
+  const dropSelection=id=>{ if(id) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  async function runJob(kind,selectionIds,options,{grant=null,jobs=null,onProgress=null}={}){
+    const request={kind,selectionIds,options}; if(grant) request.outputGrantId=grant.id;
+    const created=await (await api('/api/file-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})).json();
+    if(jobs) jobs.add(created.id);
+    try{ for(;;){
+      const p=await (await api(`/api/file-jobs/${created.id}`)).json(); if(onProgress) onProgress(p);
+      if(p.state==='ready') return {id:created.id,report:await (await api(`/api/file-jobs/${created.id}/results?format=json`)).json()};
+      if(p.state==='failed') throw Error(p.error||'The photos could not be processed.');
+      if(p.state==='cancelled'){ const e=Error('Cancelled.'); e.cancelled=true; throw e; }
+      await sleep(p.state==='queued'?40:100); } }
+    finally{ if(jobs) jobs.delete(created.id); }
+  }
+  const cancelJob=id=>api(`/api/file-jobs/${id}/cancellations`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
+  // The files of a selection, page by page (1.0.190 accept), up to a little past the photo bound.
+  async function listed(selection){
+    const files=[];
+    for(let offset=0;files.length<IM.MAX_LISTED*4;offset+=IM.PAGE){
+      const page=await (await api(`/api/file-selections/${encodeURIComponent(selection.id)}?offset=${offset}&limit=${IM.PAGE}`)).json();
+      files.push(...page.files.filter(f=>IM.PHOTO_NAME.test(f.name))); if(!page.hasMore||files.length>IM.MAX_LISTED) break; }
+    return files;
+  }
+  // The files the intake hands to a tool: the whole selection, or a subset when some were unticked. {selection, owned}.
+  async function intakeSelection(id){
+    const set=st.intake; if(!set||st.fromIntake!==id||typeof set.selection!=='string'||set._takenBy) return null;
+    set._takenBy=id; const on=set.files.filter(x=>x.on&&x.id);
+    if(!on.length) return null;
+    if(on.length===set.files.length) return {selection:{id:set.selection},owned:false};
+    const r=await api(`/api/file-selections/${encodeURIComponent(set.selection)}/subsets`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fileIds:on.map(x=>x.id)})});
+    return {selection:await r.json(),owned:true};
+  }
+
+  /* ══ Resize, convert & compress (assets/officekit-image-batch.js): one page for image_batch and its entry names ══ */
+  const BATCH=new Set(IM.BATCH_TOOLS);
+  const DEF=IM.stepDefaults(B.ENTRY_STEPS);
+  const RB={selection:null,owned:true,files:[],index:0,steps:clone(B.PRESETS.email.steps),preset:'email',preview:null,previewError:'',estimate:null,grant:null,busy:false,status:'',tone:'',timer:0,run:0,jobs:new Set(),entry:false,progress:null};
+  const readMine=()=>{ try{ const s=JSON.parse(localStorage.getItem(IM.MINE_KEY)||'null'); return Array.isArray(s)&&s.length?s:null; }catch(_){ return null; } };
+  const writeMine=steps=>{ try{ localStorage.setItem(IM.MINE_KEY,JSON.stringify(steps)); }catch(_){ /* storage unavailable */ } };
+  // 1.0.190 openView: an old tool name opens on its one step; the plain tool on My settings, else Smaller for email.
+  function batchOpen(spec){
+    const entry=IM.ENTRY[spec.id];
+    if(entry){ RB.steps=clone(B.ENTRY_STEPS[entry]); RB.preset=B.presetFor(RB.steps); RB.entry=true; }
+    else if(RB.entry||!RB.opened){ const mine=readMine(); RB.steps=clone(mine||B.PRESETS.email.steps); RB.preset=mine?'mine':'email'; RB.entry=false; }
+    RB.opened=true; RB.status=''; RB.tone=''; RB.done=false;
+    if(RB.selection) schedule();
+  }
+  async function batchAccept(selection,owned){
+    let files;
+    try{ const r=IM.acceptPhotos(await listed(selection)); if(r.error) throw Error(r.error); files=r.files; }
+    catch(e){ if(owned) dropSelection(selection.id); batchSay(e.message,'bad'); return false; }
+    const prev=RB.selection; if(prev&&prev.id!==selection.id&&RB.owned) dropSelection(prev.id);
+    Object.assign(RB,{selection,owned,files,index:0,preview:null,previewError:'',estimate:null,grant:null,status:'',tone:'',done:false});
+    if(RB.draw) RB.draw(); schedule(); return true;
+  }
+  async function batchChoose(mode){
+    const f=nativeInvoke(); if(!f){ batchSay(IM.NO_DESKTOP,'bad'); return; }
+    try{ const sel=await f('file_selection_open',{mode,access:'read'}); if(sel) await batchAccept(sel,true); }
+    catch(e){ batchSay((e&&e.message)||'The photos could not be opened.','bad'); }
+  }
+  async function batchChange(){
+    const f=nativeInvoke(); if(!f){ batchSay(IM.NO_DESKTOP,'bad'); return; }
+    try{ const g=await f('file_output_choose',{kind:'directory',suggestedName:'Smaller photos',jobKind:'image-batch',overwrite:false}); if(g){ RB.grant=g; batchBar(); } }
+    catch(e){ batchSay((e&&e.message)||'The folder could not be chosen.','bad'); }
+  }
+  const batchSay=(text,tone)=>{ RB.status=text; RB.tone=tone||''; if(RB.draw) RB.draw(); };
+  // The preview of the chosen photo and the batch estimate, 300 ms after the last change (1.0.190 schedule/refresh).
+  function schedule(previewOnly=false){
+    clearTimeout(RB.timer); RB.run+=1; for(const id of RB.jobs) cancelJob(id);
+    if(!RB.selection||!RB.files.length||!RB.steps.length){ RB.preview=null; RB.estimate=null; return; }
+    const run=RB.run; if(!previewOnly) RB.estimate=null; RB.preview=null; RB.previewError='';
+    paintPreview(); batchBar();
+    RB.timer=setTimeout(()=>refresh(run,previewOnly),300);
+  }
+  async function refresh(run,previewOnly){
+    const sel=RB.selection, file=RB.files[RB.index], jobs=[
+      runJob('image-preview',[sel.id],{steps:RB.steps,file_id:file.id},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run){ RB.preview=report; RB.previewError=''; } },
+        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; } })];
+    if(!previewOnly||!RB.estimate) jobs.push(runJob('image-estimate',[sel.id],{steps:RB.steps},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run) RB.estimate=report; },e=>{ if(run===RB.run&&!e.cancelled) RB.estimate=null; }));
+    await Promise.all(jobs); if(run!==RB.run) return; paintPreview(); batchBar();
+  }
+  async function batchSave(){
+    if(RB.busy||!RB.selection||!RB.steps.length) return;
+    clearTimeout(RB.timer); RB.run+=1; for(const id of RB.jobs) cancelJob(id);
+    const t=BYID[st.spec.id]||{n:'Resize, convert & compress'}, spec=st.spec, grant=RB.grant; RB.grant=null;
+    RB.busy=true; RB.progress=null; RB.status=''; st.running=t.n; $('#actbadge').hidden=false; if(RB.draw) RB.draw();
+    try{
+      const {report}=await runJob('image-batch',[RB.selection.id],{steps:RB.steps},{grant,onProgress:p=>{ if(p.total){ RB.progress=[Math.min(p.progress,p.total),p.total]; batchBar(); } }});
+      const line=IM.saveLine(report); RB.status=line.text; RB.tone=line.bad?'bad':'ok'; RB.done=true;
+      SND.play('done'); notify({title:`${t.n} finished`,body:`Saved ${IM.photos(report.count)} in “${report.displayName}”`,tool:spec.id,away:!here(spec)});
+    }catch(e){
+      RB.status=e.cancelled?'Cancelled. Nothing was saved.':`${e.message} Nothing was saved.`; RB.tone='bad';
+      SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:'Nothing was saved',tool:spec.id,bad:true,away:!here(spec)});
+      schedule(true);
+    }finally{ RB.busy=false; RB.progress=null; st.running=null; $('#actbadge').hidden=true; if(RB.draw) RB.draw(); }
+  }
+  function edited(){ RB.preset=B.presetFor(RB.steps); if(RB.preset==='mine'&&RB.steps.length) writeMine(RB.steps); RB.status=''; RB.done=false; const h=$('#ib-presets'); if(h){ h.innerHTML=presetSeg(); } schedule(); }
+  function presetSeg(){
+    const list=Object.entries(B.PRESETS).map(([k,p])=>[k,p.label]); if(readMine()||RB.preset==='mine') list.push(['mine','My settings']);
+    return `<div class="seg" role="group" aria-label="Presets">${list.map(([k,l])=>`<button aria-pressed="${k===RB.preset}" data-fi="preset" data-p="${k}">${esc(l)}</button>`).join('')}</div>${RB.from?`<span class="chip-n">From File inspector · Make a clean copy</span>`:''}`;
+  }
+  const OPT=(list,cur,unit)=>[...new Set([...list,cur])].sort((a,b)=>a-b).map(x=>[x,x+(unit||'')]);
+  function stepFields(s,i){ const k=`s:${i}:`;
+    switch(s.type){
+      case 'resize': return fiF.sel(k+'max_edge','Fit within',OPT([800,1080,1280,1600,1920,2560,3840],s.max_edge,' px'),s.max_edge,'never enlarge');
+      case 'format': return fiF.sel(k+'format','Save as',[['jpeg','JPEG'],['png','PNG'],['webp','WebP']],s.format,s.format==='jpeg'?'HEIC isn’t opened by every email app':s.format==='webp'?'small, for websites':'lossless, larger files');
+      case 'compress': return fiF.sel(k+'quality','Quality',OPT([60,70,80,85,90,95],s.quality),s.quality,'looks the same, much smaller (JPEG and WebP)');
+      case 'strip': return '<p class="fi-note">GPS location, camera and phone details are left out of the copies</p>';
+      case 'rotate_flip': return fiF.sel(k+'degrees_cw','Turn',[[0,'None'],[90,'90° right'],[180,'180°'],[270,'90° left']],s.degrees_cw)+fiF.sel(k+'flip','Flip',[['none','None'],['horizontal','Left–right'],['vertical','Top–bottom']],s.flip);
+      case 'grayscale': return '<p class="fi-note">keeps transparency</p>';
+      case 'adjust': return fiF.num(k+'brightness','Brightness',s.brightness,{min:-100,max:100})+fiF.num(k+'contrast','Contrast',s.contrast,{min:-100,max:100})+fiF.num(k+'saturation','Colour',s.saturation,{min:-100,max:100});
+      case 'border': return fiF.num(k+'width','Width',s.width,{min:0,max:2000,unit:'px'})+fiF.num(k+'corner_radius','Corner',s.corner_radius,{min:0,max:5000,unit:'px'})+fiF.color(k+'fill','Colour',String(s.fill).toLowerCase());
+      case 'density': return fiF.sel(k+'dpi','Print density',OPT([72,96,150,300,600],s.dpi,' DPI'),s.dpi,'sets the tag, keeps every pixel');
+    } return ''; }
+  function stepsCard(){ const add=B.addableSteps(RB.steps);
+    return `<div class="card fi-steps"><h2>Steps, in order</h2>${RB.steps.length?RB.steps.map((s,i)=>{ const [title,icon]=IM.STEP_UI[s.type]; return `<div class="fi-step" data-step="${s.type}"><div class="fi-sh"><span class="fi-n">${i+1}</span>${ico(icon)}<b>${esc(title)}</b><button class="x" data-fi="rm" data-ix="${i}" aria-label="Remove ${esc(title)}" title="Remove ${esc(title)}">${ico('x')}</button></div><div class="fields">${stepFields(s,i)}</div></div>`; }).join(''):'<p class="faint" style="font-size:13px">Add a step, or pick a preset above.</p>'}
+      ${add.length?`<div class="input sel fi-add"><select data-fich="add" aria-label="Add a step"><option value="">+ Add a step</option>${add.map(k=>`<option value="${k}">${esc(IM.STEP_UI[k][0])}</option>`).join('')}</select></div>`:''}</div>`; }
+  function previewHTML(){
+    const f=RB.files[Math.min(RB.index,RB.files.length-1)], p=RB.preview;
+    const fig=(side,cap)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${p[side].width}/${p[side].height}"><img src="${esc(p[side].data_uri)}" alt="${side==='before'?'Before':'After'} ${esc(f.name)}" style="width:100%;height:100%;object-fit:contain"></div><figcaption>${esc(cap)}</figcaption></figure>`;
+    return `<h2>${esc(f.name)}${p?` · ${p.before.width} × ${p.before.height}`:''}</h2>${RB.previewError?`<div class="errline" role="alert">${ico('info')}<span>${esc(RB.previewError)}</span></div>`:!p?'<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>'
+      :`<div class="fi-figs">${fig('before',`Before · ${IM.bytesText(p.before.size_bytes)}`)}${fig('after',`After · ${p.after.width} × ${p.after.height} · ${IM.bytesText(p.after.size_bytes)}`)}</div>`}<p class="faint" style="font-size:12px;margin-top:10px">Click a photo in the list to preview it.</p>`;
+  }
+  const paintPreview=()=>{ const el=$('#fi-prevbox'); if(el&&RB.files.length&&BATCH.has(st.spec&&st.spec.id)){ el.innerHTML=previewHTML(); hydrate(el); } };
+  function batchBar(){
+    const spec=st.spec; if(!spec||!BATCH.has(spec.id)||st.view!=='tool') return;
+    const t=BYID[spec.id]||{id:spec.id,n:spec.id}, n=RB.files.length, total=RB.files.reduce((a,f)=>a+f.size_bytes,0);
+    let s=n?`${esc(B.estimateText(total,RB.estimate&&RB.estimate.estimated_bytes))} · ${RB.grant?`saved to “${esc(RB.grant.displayName)}”`:'saved to a new folder next to the originals'} · <a class="link" data-fi="change">Change…</a>`:'Choose photos to begin';
+    if(RB.busy) s=`<span class="spin"></span>${RB.progress?`Saving ${RB.progress[0]} of ${RB.progress[1]}…`:'Saving…'}`;
+    else if(RB.status) s=(RB.tone==='ok'?ico('check'):'')+esc(RB.status);
+    FI.bar=k=>{ if(k==='change') batchChange(); };
+    ownBar(s,[{l:n?`Save ${IM.photos(n)}`:'Save',p:1,kc:['⌘','↩'],dis:!n||!RB.steps.length||RB.busy||!nativeInvoke(),fn:paidOr(t,t.n,batchSave)}],RB.status&&!RB.busy?(RB.tone==='bad'?'bad':'ok'):'');
+  }
+  BESPOKE['img-batch']=(spec,v,t)=>{
+    const draw=()=>{ if(!here(spec)) return;
+      const n=RB.files.length;
+      const zone=`<div class="drop fi-tall" data-drop title="JPEG, PNG, WebP, HEIC, GIF, TIFF or BMP · up to 500 photos · 64 MiB each (HEIC 128 MiB)"><span class="di">${ico('img')}</span><div><b>Drop photos or a folder here, or choose them</b><span>Pick a preset, or build your own list of steps. HEIC photos are opened on a Mac.</span><span style="margin-top:8px"><a class="link acc" data-fi="files">Choose files…</a> · <a class="link acc" data-fi="folder">Choose folder…</a></span></div></div>`;
+      const body=!n?`<div class="fi-two"><div>${zone}</div>${stepsCard()}</div>`
+        :`<div class="fi-three"><div class="card fi-plist"><h2>Photos</h2>${RB.files.map((x,i)=>`<a class="fi-pi${i===RB.index?' on':''}" data-fi="pick" data-ix="${i}" aria-pressed="${i===RB.index}" title="${esc(x.name)}"><span>${esc(x.name)}</span></a>`).join('')}<p class="faint fi-sum">${IM.photos(n)} · ${IM.bytesText(RB.files.reduce((a,f)=>a+f.size_bytes,0))}</p><p class="fi-more"><a class="link" data-fi="files">Choose files…</a> <a class="link" data-fi="folder">Choose folder…</a> or drop more</p></div>
+          <div class="card fi-prev" id="fi-prevbox">${previewHTML()}</div>${stepsCard()}</div>`;
+      v.innerHTML=`<div class="tool wide fi-batch">${lockLine(t)}<div class="fi-presets" id="ib-presets">${presetSeg()}</div>${body}</div>`;
+      hydrate(v); batchBar(); };
+    RB.draw=draw;
+    fiWire(v,spec,{draw,
+      set:(k,val)=>{ const [,i,f]=k.split(':'), s=RB.steps[+i]; if(!s) return;
+        if(['max_edge','quality','degrees_cw','dpi'].includes(f)) val=Number(val);
+        else if(['brightness','contrast','saturation','width','corner_radius'].includes(f)){ if(val==='') return; const [lo,hi]=f==='width'?[0,2000]:f==='corner_radius'?[0,5000]:[-100,100]; const x=Math.round(Number(val)); val=Number.isFinite(x)?Math.min(hi,Math.max(lo,x)):s[f]; }
+        else if(f==='fill') val=String(val).toUpperCase();
+        s[f]=val; edited(); },
+      act:(k,el)=>{
+        if(k==='files'||k==='folder'){ if(gate(t.n,toolIcon(t),()=>batchChoose(k))) batchChoose(k); return; }
+        if(k==='pick'){ RB.index=+el.dataset.ix; draw(); schedule(true); return; }
+        if(k==='preset'){ const p=el.dataset.p, steps=p==='mine'?readMine():B.PRESETS[p]&&B.PRESETS[p].steps; if(!steps) return; RB.steps=clone(steps); RB.preset=p; RB.from=''; RB.status=''; RB.done=false; draw(); schedule(); return; }
+        if(k==='rm'){ RB.steps.splice(+el.dataset.ix,1); edited(); draw(); return; }
+        if(k==='change:add'){ if(!el.value||!DEF[el.value]) return; RB.steps.push(clone(DEF[el.value])); edited(); draw(); } }});
+    // A number field is stored on input; on its change (blur, as Save is clicked) show the clamped value without a redraw
+    // that would replace the bar under the click.
+    v.onchange=(o=>e=>{ const el=e.target; if(el.type==='number'&&el.dataset.fk){ const [,i,f]=el.dataset.fk.split(':'), s=RB.steps[+i]; if(s&&String(s[f])!==el.value) el.value=s[f]; return; } o(e); })(v.onchange);
+    draw();
+  };
+  BESPOKE_ACTION['img-batch']=()=>st.barFns&&st.barFns['b-act']&&!$('#b-act').disabled&&st.barFns['b-act']();
+
+  /* ══ File inspector › Photo card (EXIF viewer, Dominant colours): assets/officekit-file-tools.js photoCard ══ */
+  const RP={selection:null,file:null,photo:null,loading:false,err:''};
+  async function photoLoad(loc){
+    const f=RP.file; if(!RP.selection||!f) return; RP.loading=true; RP.err=''; if(RP.draw) RP.draw();
+    try{ const {report}=await runJob('photo-details',[RP.selection.id],{file_id:f.id,include_location:!!loc}); if(RP.file!==f) return; RP.photo=report.photo||null; if(!RP.photo) RP.err='This file has no photo details to show.'; }
+    catch(e){ if(RP.file!==f) return; RP.photo=null; RP.err=e.message; }
+    finally{ if(RP.file===f){ RP.loading=false; if(RP.draw) RP.draw(); } }
+  }
+  async function photoChoose(){
+    const f=nativeInvoke(); if(!f){ RP.err=IM.NO_DESKTOP; if(RP.draw) RP.draw(); return; }
+    try{ const sel=await f('file_selection_open',{mode:'files',access:'read'}); if(!sel) return;
+      const files=await listed(sel); if(!files.length){ dropSelection(sel.id); RP.err=IM.NO_PHOTOS; if(RP.draw) RP.draw(); return; }
+      if(RP.selection) dropSelection(RP.selection.id); Object.assign(RP,{selection:sel,file:files[0],photo:null}); photoLoad(false); }
+    catch(e){ RP.err=(e&&e.message)||'The photos could not be opened.'; if(RP.draw) RP.draw(); }
+  }
+  BESPOKE['img-photo']=(spec,v,t)=>{
+    const draw=()=>{ if(!here(spec)) return; const f=RP.file, p=RP.photo;
+      const kv=(l,val)=>`<div class="row"><span>${esc(l)}</span><b>${val}</b></div>`;
+      const card=p?`<div class="card" style="margin-top:12px"><h2>Photo</h2><div class="kv">${IM.photoRows(p).map(([l,x])=>kv(l,esc(x))).join('')}
+          ${kv('Location',!p.location.present?'None':p.location.text?`${esc(p.location.text)} <a class="link" data-fi="hide">Hide</a>`:'Hidden <a class="link" data-fi="show">Show</a>')}
+          ${p.colors.length?kv('Colours',`<span class="fi-pal">${p.colors.map(c=>`<i style="background:${esc(c.hex)}" title="${esc(c.hex)}"></i>`).join('')}</span><a class="link" data-fi="hex">Copy HEX</a>`):''}</div>
+          <p class="faint" style="font-size:12.5px;margin-top:10px">Remove location and camera info: <a class="link" data-fi="clean">Make a clean copy…</a></p></div>`:'';
+      const inner=!f?`<div class="drop" data-drop><span class="di">${ico('file')}</span><div><b>Drop a file here, or choose one</b><span>Photos get a Photo card: JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC or HEIF</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose files…</a></span></div></div>`
+        :`<div class="fi-fbar"><div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size_bytes))}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Choose another</a></div>${RP.loading?'<div class="fi-loading"><span class="spin"></span>Reading the photo…</div>':''}${card}`;
+      v.innerHTML=`<div class="tool wide" style="max-width:820px">${lockLine(t)}<p class="lede">${esc(spec.lede)}</p>${inner}${fiErr(RP.err)}</div>`; hydrate(v);
+      ownBar(f?'Read on this Mac · the file isn’t changed':'Choose a photo to begin',[]); };
+    RP.draw=draw;
+    fiWire(v,spec,{draw,set:()=>{},act:k=>{
+      if(k==='pick'){ if(gate(t.n,toolIcon(t),photoChoose)) photoChoose(); return; }
+      if(k==='show') return photoLoad(true);
+      if(k==='hide'){ RP.photo.location={present:true}; return draw(); }
+      if(k==='hex') return resultCopy(RP.photo.colors.map(c=>c.hex).join(', ')).then(()=>toast('Colours copied to clipboard.'),e=>toast(e.message));
+      if(k==='clean'){ const sel=RP.selection; RB.from='inspector'; openTool('image_exif_strip'); batchAccept(sel,false); } }});
+    draw();
+  };
+
+  /* ══ Image tools (assets/officekit-slice-image.js): the chosen files go to the local multipart routes ══ */
+  const EXT=T.SUPPORTED_EXTENSIONS, EXT_TEXT=[...EXT,'.heic','.heif'];
+  const okExt=(f,list)=>list.includes((String(f.name).match(/\.[^.]+$/)||[''])[0].toLowerCase());
+  function pickFiles(list,multiple){ return new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=list.join(','); i.multiple=!!multiple; i.onchange=()=>res(Array.from(i.files||[])); i.click(); }); }
+  async function postForm(path,body){
+    let r; try{ r=await window.fetch(OfficeKitApi.url(path),{method:'POST',body}); }catch(_){ throw Error('OfficeKit could not reach its local service. Try again.'); }
+    if(!r.ok){ const text=await r.text().catch(()=>''); const e=Error(T.errorMessageFromResponse(r.status,text)); e.status=r.status; throw e; }
+    return r;
+  }
+  const EXT_OF={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/bmp':'bmp','image/tiff':'tif','image/gif':'gif','application/pdf':'pdf','application/zip':'zip','text/plain':'txt'};
+  const outName=(r,blob,name)=>`${name}.${EXT_OF[(r.headers.get('Content-Type')||blob.type||'').split(';')[0].trim()]||'bin'}`;
+  const URLS=new Map(); const urlOf=f=>{ if(!URLS.has(f)) URLS.set(f,URL.createObjectURL(f)); return URLS.get(f); };
+  const forget=f=>{ const u=URLS.get(f); if(u){ URL.revokeObjectURL(u); URLS.delete(f); } };
+  const thumb=(f,size)=>`<img src="${urlOf(f)}" alt="" style="width:${size}px;height:${size}px;border-radius:6px;object-fit:cover;flex:none">`;
+  // Every Image tools page reads drops on its own drop zone only, and only while it is the page on screen.
+  const DROPS={};
+  document.addEventListener('dragover',e=>{ const s=st.spec; if(st.view==='tool'&&s&&DROPS[s.custom]&&e.target.closest&&e.target.closest('#v-tool [data-drop],#v-tool .fi-clist')) e.preventDefault(); },true);
+  document.addEventListener('drop',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&DROPS[s.custom]&&e.target.closest&&e.target.closest('#v-tool [data-drop]'))) return;
+    e.preventDefault(); e.stopImmediatePropagation(); const list=Array.from(e.dataTransfer&&e.dataTransfer.files||[]); if(list.length) DROPS[s.custom](s,list); },true);
+  // A bar status with a Show in Finder link after a native save (the app's save panel; 1.0.190 offered it then).
+  const savedLine=(r,lead)=>r.state==='saved'?`${ico('check')}${esc(lead||`Saved ${r.name}.`)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc('Download started.');
+  const barLinks=extra=>{ FI.bar=k=>{ if(k==='reveal') reveal(); else if(extra) extra(k); }; };
+
+  // Photos reach the batch and the Photo card through the native selection; the app's window hands drops to the file
+  // intake. A drop that reaches the page itself is outside the desktop app (1.0.190's message).
+  DROPS['img-batch']=()=>batchSay(IM.NO_DESKTOP,'bad');
+  DROPS['img-photo']=()=>{ RP.err=IM.NO_DESKTOP; if(RP.draw) RP.draw(); };
+
+  /* ── Collage & contact sheet ── */
+  BESPOKE['img-collage']=(spec,v,t)=>{
+    const ts=tstate(spec);
+    if(!ts.rc) ts.rc={mode:spec.id==='image_contact_sheet'?'pages':'image',files:[],c:{columns:3,cell_width:1200,cell_height:800,gap:20,padding:40,fit:'contain',background:'#ffffff',format:'png'},p:{page:'a4',orientation:'portrait',columns:4,rows:6,show_names:true,format:'pdf'},prev:null,prevMsg:'',busy:false,line:'',bad:false,pick:''};
+    const S=ts.rc, one=()=>S.mode==='image';
+    const check=()=>{ try{ if(one()){ const c=T.collageCanvas(S.c,Math.max(S.files.length,2)); return {read:c.overflow?c.reason:`Canvas ${c.width} × ${c.height} px`,err:c.overflow?c.reason:'',ok:!c.overflow&&S.files.length>=2}; }
+        const pages=T.contactSheetPages(S.files.length||1,Number(S.p.columns)||1,Number(S.p.rows)||1); T.integerInRange(S.p.columns,1,10,'Columns'); T.integerInRange(S.p.rows,1,20,'Rows');
+        return {read:`${pages} page${pages===1?'':'s'} · ${(Number(S.p.columns)||0)*(Number(S.p.rows)||0)} per page`,err:'',ok:S.files.length>=1}; }
+      catch(e){ return {read:e.message,err:e.message,ok:false}; } };
+    const form=preview=>{ if(one()){ const f=T.buildCollageForm(S.files,S.c); if(preview) f.append('preview_max_edge',String(T.LIMITS.previewMaxEdge)); return ['/api/image-collages',f]; } return ['/api/contact-sheets',T.buildContactSheetForm(S.files,S.p,preview)]; };
+    // The preview is the engine's own output: a collage at a 1024 px edge, or page 1 of the sheet (1.0.190 previewOrdered).
+    const preview=()=>{ clearTimeout(S.pt); if(!check().ok){ S.prev=null; return paintPv(); } S.prevMsg='Building preview…'; paintPv(); const gen=S.gen=(S.gen||0)+1;
+      S.pt=setTimeout(async()=>{ try{ const [path,body]=form(true), r=await postForm(path,body), b=await r.blob(); if(gen!==S.gen) return; if(S.prev) URL.revokeObjectURL(S.prev); S.prev=URL.createObjectURL(b); S.prevMsg='Preview updated.'; }
+        catch(e){ if(gen!==S.gen) return; S.prevMsg=e.message||'The preview could not be made.'; } if(here(spec)) paintPv(); },350); };
+    const pvHTML=()=>`<h2>Preview${S.prevMsg?` · <span class="faint" style="font-weight:400">${esc(S.prevMsg)}</span>`:''}</h2>${S.prev&&check().ok?`<img src="${S.prev}" alt="Preview" style="max-width:100%;max-height:340px;object-fit:contain;display:block;margin:auto">`:`<div class="fi-empty">${ico('grid')}<span>${S.files.length?'Fix the settings to see the preview.':'Add images to see the preview.'}</span></div>`}<p class="faint" style="font-size:12px;margin-top:10px">${one()?'Built by the same engine at a 1024 px edge.':'Page 1 of the sheet · rendered at 150 DPI with a 4% margin.'}</p>`;
+    const paintPv=()=>{ if(!here(spec)) return; const a=$('#fi-pvb',v), b=$('#fi-read',v), c=$('#fi-cerr',v), k=check(); if(a){ a.innerHTML=pvHTML(); hydrate(a); } if(b) b.textContent=k.read; if(c){ c.innerHTML=fiErr(k.err); hydrate(c); } bar(); };
+    const draw=()=>{ if(!here(spec)) return; const n=S.files.length, c=S.c, p=S.p, k=check();
+      const list=n?`<div class="flist fi-clist">${S.files.map((f,i)=>`<div class="frow" draggable="true" data-ci="${i}"><span class="n">${i+1}</span><span class="grip" title="Drag to reorder">${ico('grip')}</span>${thumb(f,30)}<div class="fn"><b>${esc(f.name)}</b><span>${esc(IM.bytesText(f.size))}</span></div><span class="fi-racts"><a class="row-act" data-fi="up" data-ix="${i}" title="Move up" aria-label="Move up">↑</a><a class="row-act" data-fi="down" data-ix="${i}" title="Move down" aria-label="Move down">↓</a><a class="row-act" data-fi="rm" data-ix="${i}" title="Remove" aria-label="Remove">×</a></span></div>`).join('')}</div>`:'';
+      const opts=one()?fiF.num('c:columns','Columns',c.columns,{min:1,max:10})+fiF.num('c:cell_width','Cell width (px)',c.cell_width,{min:16,max:4000})+fiF.num('c:cell_height','Cell height (px)',c.cell_height,{min:16,max:4000})+fiF.num('c:gap','Gap (px)',c.gap,{min:0,max:200})+fiF.num('c:padding','Padding (px)',c.padding,{min:0,max:400})+fiF.sel('c:fit','Fit',[['contain','Contain'],['cover','Cover']],c.fit)+fiF.color('c:background','Background',c.background)+fiF.sel('c:format','Format',[['png','PNG'],['jpeg','JPEG'],['webp','WebP']],c.format)
+        :fiF.sel('p:page','Page',[['a4','A4'],['letter','Letter']],p.page)+fiF.sel('p:orientation','Orientation',[['portrait','Portrait'],['landscape','Landscape']],p.orientation)+fiF.num('p:columns','Columns',p.columns,{min:1,max:10})+fiF.num('p:rows','Rows',p.rows,{min:1,max:20})+fiF.sw('p:show_names','File names under each image',p.show_names)+fiF.sel('p:format','Output',[['pdf','PDF'],['png-zip','PNG pages in ZIP']],p.format);
+      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="fi-chead"><div class="seg" role="group" aria-label="Output"><button aria-pressed="${one()}" data-fk="mode" data-v="image">One image</button><button aria-pressed="${!one()}" data-fk="mode" data-v="pages">Pages (PDF)</button></div><span class="faint">${n} image${n===1?'':'s'}</span><a class="link acc" data-fi="add" style="margin-left:auto">${ico('plus')}Add images</a></div>
+        <div class="fi-two"><div>${list||`<div class="drop" data-drop><span class="di">${ico('img')}</span><div><b>Add images</b><span>${FI_TYPES} · ${one()?'2 to 50 images':'1 to 200 images'} · drag a row to reorder</span><span style="margin-top:8px"><a class="link acc" data-fi="add">Choose files…</a></span></div></div>`}${S.pick?fiErr(S.pick):''}
+          <div class="card" style="margin-top:12px"><h2>${one()?'One image':'Pages'}</h2><div class="fields">${opts}</div><p class="mono faint fi-read" id="fi-read" aria-live="polite">${esc(k.read)}</p><div id="fi-cerr">${fiErr(k.err)}</div></div></div>
+          <div class="card fi-pv" id="fi-pvb">${pvHTML()}</div></div>${S.bad?fiErr(S.line):''}`)}</div>`;
+      hydrate(v); bar(); };
+    const add=list=>{ const lim=one()?T.LIMITS.collageFiles:T.LIMITS.contactSheetFiles, ok=list.filter(f=>okExt(f,EXT));
+      S.pick=ok.length<list.length?'Choose a supported image file.':''; S.files=[...S.files,...ok].slice(0,lim); S.line=''; S.bad=false; draw(); preview(); };
+    DROPS['img-collage']=(s,list)=>{ if(s===spec) add(list); };
+    const save=async()=>{ const k=check(); if(!k.ok||S.busy) return; S.busy=true; S.line=''; S.bad=false; bar();
+      try{ const [path,body]=form(false), r=await postForm(path,body), b=await r.blob(), o=await saveBlob(b,outName(r,b,one()?'collage':'contact-sheet'));
+        S.line=o.state==='cancelled'?'Save cancelled.':''; S.saved=o; S.bad=false; }
+      catch(e){ S.line=e.message||'The file could not be built.'; S.bad=true; S.saved=null; }
+      finally{ S.busy=false; if(here(spec)) draw(); } };
+    const bar=()=>{ if(!here(spec)) return; const n=S.files.length, k=check(), lbl=one()?'Save collage':S.p.format==='png-zip'?'Save ZIP':'Save PDF'; barLinks();
+      ownBar(S.busy?'<span class="spin"></span>Building…':S.saved&&!S.bad&&S.saved.state!=='cancelled'?savedLine(S.saved,'Saved. Your originals are unchanged.'):S.line&&!S.bad?esc(S.line):n?'Originals are unchanged.':'Add images to begin.',[{l:lbl,p:1,kc:['⌘','↩'],dis:!k.ok||S.busy,fn:paidOr(t,t.n,save)}],S.saved&&!S.bad?'ok':''); };
+    fiWire(v,spec,{draw,
+      set:(key,val)=>{ S.saved=null;
+        if(key==='mode'){ S.mode=val; if(one()&&S.files.length>T.LIMITS.collageFiles) S.files=S.files.slice(0,T.LIMITS.collageFiles); preview(); return; }
+        const [g,f]=key.split(':'); if(val==='!') val=!S[g][f]; S[g][f]=val; S.line=''; S.bad=false; preview(); },
+      act:async(k,el)=>{ const i=+(el&&el.dataset.ix);
+        if(k==='add'){ const list=await pickFiles(EXT,true); if(list.length&&here(spec)) add(list); return; }
+        if(k==='up'&&i>0) [S.files[i-1],S.files[i]]=[S.files[i],S.files[i-1]];
+        if(k==='down'&&i<S.files.length-1) [S.files[i+1],S.files[i]]=[S.files[i],S.files[i+1]];
+        if(k==='rm'){ forget(S.files[i]); S.files.splice(i,1); }
+        S.saved=null; draw(); preview(); }});
+    // A number field already updated on input; its change (on blur, as Save is clicked) must not redraw the bar under the click.
+    v.onchange=(o=>e=>{ if(e.target.type==='number') return; o(e); if(e.target.type==='color') draw(); })(v.onchange);
+    v.ondragstart=e=>{ const r=e.target.closest('[data-ci]'); if(r){ S.drag=+r.dataset.ci; e.dataTransfer.effectAllowed='move'; } };
+    v.ondragover=e=>{ if(e.target.closest('[data-ci]')) e.preventDefault(); };
+    v.ondrop=e=>{ const r=e.target.closest('[data-ci]'); if(!r||S.drag==null) return; e.preventDefault(); const to=+r.dataset.ci, [m]=S.files.splice(S.drag,1); S.files.splice(to,0,m); S.drag=null; draw(); preview(); };
+    draw(); if(S.files.length&&!S.prev) preview();
+  };
+
+  /* ── App & web icons ── */
+  BESPOKE['img-icons']=(spec,v,t)=>{
+    const ts=tstate(spec); if(!ts.ri) ts.ri={file:null,web:true,windows:false,macos:false,fit:'pad',up:'',line:'',bad:false,saved:null,busy:false};
+    const S=ts.ri;
+    const take=list=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.line=`Choose a supported image file.${S.file?' The current image is unchanged.':''}`; S.bad=true; return draw(); } if(S.file) forget(S.file); Object.assign(S,{file:f,line:'',bad:false,up:'',saved:null}); draw(); };
+    DROPS['img-icons']=(s,list)=>{ if(s===spec) take(list); };
+    const save=async()=>{ if(!S.file||S.busy) return; let body; try{ body=T.buildIconPackForm(S.file,S,S.fit); }catch(e){ S.line=e.message; S.bad=true; return draw(); }
+      S.busy=true; S.line=''; draw();
+      try{ const r=await postForm('/api/icon-packs',body); S.up=r.headers.get('X-OfficeKit-Upscaled-Sizes')||''; const b=await r.blob(), o=await saveBlob(b,outName(r,b,`${base(S.file)}-icons`)); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'ZIP saved.'; S.bad=false; }
+      catch(e){ S.line=e.message; S.bad=true; } finally{ S.busy=false; if(here(spec)) draw(); } };
+    const draw=()=>{ if(!here(spec)) return; const f=S.file;
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Build favicons, Windows .ico and macOS .iconset sizes in one ZIP.</b><span>${FI_TYPES} · up to 64 MiB · a square image of 1024 px or more looks sharpest</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
+        :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>
+         <div class="card" style="margin-top:12px"><h2>Platforms</h2>${fiF.ck('web','Web (favicon 16–48, PNG 16–512, apple-touch 180)',S.web)}${fiF.ck('windows','Windows (app.ico 16–256)',S.windows)}${fiF.ck('macos','macOS (.iconset folder 16–1024)',S.macos,'.icns is not built. Run iconutil on a Mac to convert the .iconset folder.')}
+         <div class="fields" style="margin-top:8px">${fiF.sel('fit','Fit',[['pad','Pad transparent'],['crop','Crop centre']],S.fit)}</div></div>
+         ${S.up?`<div class="rnote" style="border-radius:10px;margin-top:12px">${ico('info')}<span>Enlarged sizes (edges may look soft): ${esc(S.up)}</span></div>`:''}`;
+      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); barLinks();
+      ownBar(S.busy?'<span class="spin"></span>Building…':S.saved?savedLine(S.saved,'ZIP saved.'):S.line&&!S.bad?esc(S.line):f?'Choose platforms and save the ZIP.':'Choose an image to begin.',[{l:'Save ZIP',p:1,kc:['⌘','↩'],dis:!f||S.busy,fn:paidOr(t,t.n,save)}],S.saved?'ok':''); };
+    fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val==='!'?!S[k]:val; S.line=''; S.bad=false; S.saved=null; },act:async k=>{ if(k==='pick'){ const l=await pickFiles(EXT,false); if(here(spec)) take(l); } }});
+    draw();
+  };
+
+  /* ── Image ↔ data URI ── */
+  BESPOKE['img-datauri']=(spec,v,t)=>{
+    const ts=tstate(spec); if(!ts.ru) ts.ru={dir:'encode',file:null,busy:false,uri:null,text:'',line:'',bad:false,saved:null};
+    const S=ts.ru;
+    const encode=async()=>{ const f=S.file; S.busy=true; S.uri=null; S.line=''; S.bad=false; draw();
+      try{ const form=new FormData(); form.append('file',f,f.name); const r=await postForm('/api/data-uris',form), u=T.parseDataUri(await r.json()); if(S.file===f) S.uri=u; }
+      catch(e){ if(S.file===f){ S.line=e.message; S.bad=true; } } finally{ if(S.file===f){ S.busy=false; if(here(spec)) draw(); } } };
+    const take=list=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.line=`Choose a supported image file.${S.file?' The current image is unchanged.':''}`; S.bad=true; return draw(); } S.dir='encode'; S.file=f; S.saved=null; encode(); };
+    DROPS['img-datauri']=(s,list)=>{ if(s===spec) take(list); };
+    const decode=async()=>{ const c=T.validateDataUriText(S.text); if(!c.ok){ S.line=c.reason; S.bad=true; return draw(); }
+      try{ const r=await postForm('/api/data-uri-images',new Blob([JSON.stringify({data_uri:S.text})],{type:'application/json'})), b=await r.blob(), sub=(S.text.match(/^data:image\/([a-z+]+);/)||[])[1]||'bin';
+        const o=await saveBlob(b,`decoded-image.${sub==='svg+xml'?'svg':sub}`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Image saved.'; S.bad=false; }
+      catch(e){ S.line=e.message; S.bad=true; } if(here(spec)) draw(); };
+    const draw=()=>{ if(!here(spec)) return; const enc=S.dir==='encode', f=S.file, c=T.validateDataUriText(S.text);
+      const head=`<div class="fields" style="margin-bottom:14px">${fiF.sel('dir','Direction',[['encode','Image → URI'],['decode','URI → Image']],S.dir)}</div>`;
+      const inner=enc?(!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('code')}</span><div><b>Encode an image as base64 text. SVG is never previewed.</b><span>${FI_TYPES} · up to 8 MiB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>`
+          :`<div class="fi-fbar">${thumb(f,40)}<div><b>${esc(f.name)}</b><span class="mono faint">${S.busy?'Encoding image as text…':S.uri?`${esc(S.uri.mime)} · ${S.uri.byte_length} bytes → ${S.uri.data_uri_length} characters of text.`:''}</span></div><a class="link" data-fi="pick" style="margin-left:auto">Change image</a></div>${S.uri?`<textarea class="ta mono fi-uri" readonly aria-label="Data URI">${esc(S.uri.data_uri)}</textarea>`:''}`)
+        :`<div class="fld"><label for="fi-uri">Data URI</label><textarea class="ta mono fi-uri" id="fi-uri" data-fiin="uri" placeholder="data:image/png;base64,…" spellcheck="false"${S.text&&!c.ok?' aria-invalid="true"':''}>${esc(S.text)}</textarea><div class="help fi-chk" data-tone="${S.text?(c.ok?'ok':'bad'):''}" aria-live="polite">${esc(c.ok?'Looks like an image data URI.':c.reason)}</div></div>`;
+      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,head+inner+(S.bad?fiErr(S.line):''))}</div>`; hydrate(v); bar(); };
+    const bar=()=>{ if(!here(spec)) return; barLinks(); const ok=T.validateDataUriText(S.text).ok, msg=S.saved?savedLine(S.saved,S.line):S.line&&!S.bad?esc(S.line):'Read on this Mac · nothing uploaded';
+      if(S.dir==='encode') ownBar(msg,[{l:'Save .txt',dis:!S.uri,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([S.uri.data_uri],{type:'text/plain;charset=utf-8'}),`${base(S.file)}-data-uri.txt`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':'Text saved.'; S.bad=false; }catch(e){ S.line=e.message; S.bad=true; } draw(); })},
+        {l:'Copy URI',p:1,dis:!S.uri,fn:paidOr(t,t.n,()=>resultCopy(S.uri.data_uri).then(()=>{ S.saved=null; S.line='Data URI copied.'; S.bad=false; toast('Data URI copied.'); bar(); },e=>{ S.line=e.message; S.bad=true; draw(); }))}],S.line&&!S.bad?'ok':'');
+      else ownBar(msg,[{l:'Save image',p:1,dis:!ok,fn:paidOr(t,t.n,decode)}],S.line&&!S.bad?'ok':''); };
+    fiWire(v,spec,{draw,set:(k,val)=>{ S[k]=val; S.line=''; S.bad=false; S.saved=null; },
+      act:async(k,el)=>{ if(k==='pick'){ const l=await pickFiles(EXT,false); if(here(spec)) take(l); return; }
+        if(k==='input:uri'){ S.text=el.value; S.line=''; S.bad=false; S.saved=null; const c=T.validateDataUriText(S.text), h=$('.fi-chk',v); if(h){ h.dataset.tone=S.text?(c.ok?'ok':'bad'):''; h.textContent=c.ok?'Looks like an image data URI.':c.reason; } if(c.ok) el.removeAttribute('aria-invalid'); else el.setAttribute('aria-invalid','true'); bar(); } }});
+    draw();
+  };
+
+  /* ── Compare images ── */
+  const CMODE={side:'Side by side',overlay:'Overlay',diff:'Difference'};
+  BESPOKE['img-compare']=(spec,v,t)=>{
+    const ts=tstate(spec); if(!ts.rk) ts.rk={a:null,b:null,mode:'side',op:50,th:8,align:'none',res:null,err:'',busy:false,line:'',saved:null};
+    const S=ts.rk;
+    const compare=async()=>{ if(!S.a||!S.b) return; const gen=S.gen=(S.gen||0)+1; S.busy=true; S.err=''; draw();
+      try{ const r=await postForm('/api/image-comparisons',T.buildComparisonForm(S.a,S.b,{alignment:S.align,threshold:S.th})), res=T.parseComparison(await r.json()); if(gen===S.gen) S.res=res; }
+      catch(e){ if(gen===S.gen){ S.res=null; S.err=e.message||'Images could not be compared. Check the files and try again.'; } }
+      finally{ if(gen===S.gen){ S.busy=false; if(here(spec)) draw(); } } };
+    const take=(slot,list)=>{ const f=list[0]; if(!f) return; if(!okExt(f,EXT)){ S.err=`Choose a supported image file.${S[slot]?' The current image is unchanged.':''}`; return draw(); } if(S[slot]) forget(S[slot]); S[slot]=f; S.align='none'; S.res=null; S.saved=null; S.line=''; compare(); };
+    DROPS['img-compare']=(s,list)=>{ if(s!==spec) return; if(list.length>1){ take('a',[list[0]]); take('b',[list[1]]); } else take(S.a?'b':'a',list); };
+    const draw=()=>{ if(!here(spec)) return; const A=S.a, B2=S.b, R=S.res;
+      const pick=(k,l)=>{ const f=S[k]; return f?`<div class="fi-fbar">${thumb(f,34)}<div><b>${k.toUpperCase()} · ${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}</span></div><a class="link" data-fi="pick" data-k="${k}" style="margin-left:auto">Change ${k.toUpperCase()}</a></div>`:`<div class="drop" data-drop style="min-height:84px"><span class="di">${ico('img')}</span><div><b>${l}</b><span><a class="link acc" data-fi="pick" data-k="${k}">${l}</a></span></div></div>`; };
+      let view='';
+      if(!A||!B2) view='<p class="faint" style="font-size:13px;margin-top:10px">Choose two images to compare them on this device. Up to 64 MiB combined.</p>';
+      else if(S.busy&&!R) view='<div class="fi-loading"><span class="spin"></span>Comparing…</div>';
+      else if(R&&!R.comparable) view=`<div class="errline" role="alert">${ico('info')}<span><b>The images are different sizes.</b> A is ${R.a.w} × ${R.a.h} and B is ${R.b.w} × ${R.b.h}. No pixel difference was computed. <a class="link" data-fi="scale">Scale B to A</a></span></div>`;
+      else if(R){ const tot=R.a.w*R.a.h, pct=((R.changed_ratio||0)*100).toFixed(2), img=(src,alt,extra='')=>`<img src="${esc(src)}" alt="${alt}" style="width:100%;height:100%;object-fit:contain;${extra}">`;
+        view=`<div class="ttabs" role="tablist" style="margin-top:14px">${Object.entries(CMODE).map(([k,l])=>`<button role="tab" aria-selected="${k===S.mode}" data-fk="mode" data-v="${k}">${l}</button>`).join('')}</div>
+          ${S.mode==='side'?`<div class="fi-figs">${[A,B2].map((f,i)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${img(urlOf(f),`Image ${i?'B':'A'}`)}</div><figcaption>${i?'B':'A'} · ${esc(f.name)}</figcaption></figure>`).join('')}</div>`
+          :S.mode==='overlay'?`<div class="fi-figbox fi-ov" style="aspect-ratio:${R.a.w}/${R.a.h};position:relative">${img(urlOf(A),'Image A')}<div style="position:absolute;inset:0;opacity:${S.op/100}">${img(urlOf(B2),'Image B')}</div></div><div class="fields" style="margin-top:12px"><div class="fld"><label>B opacity</label><div class="rng"><input type="range" min="0" max="100" value="${S.op}" data-fk="op" aria-label="B opacity"><output>${S.op}%</output></div></div></div>`
+          :`<div class="fi-figbox" style="aspect-ratio:${R.a.w}/${R.a.h}">${R.difference_png?img(R.difference_png,'Difference map'):''}</div>
+            <div class="fields" style="margin-top:12px"><div class="fld"><label>Threshold (per channel, 0–255)</label><div class="rng"><input type="range" min="0" max="255" value="${S.th}" data-fk="th" aria-label="Threshold"><output>${S.th}</output></div></div></div>
+            ${R.changed_pixels?`<div class="stats" style="margin-top:12px"><div><span>pixels changed &gt; ${R.threshold}</span><b>${pct}%</b></div><div><span>of ${tot.toLocaleString('en-GB')}</span><b>${R.changed_pixels.toLocaleString('en-GB')}</b></div><div><span>max channel delta</span><b>${R.max_channel_delta??'—'}</b></div></div>${R.bbox?`<p class="faint" style="font-size:12.5px;margin-top:8px">Changes are in the region x ${R.bbox.x}–${R.bbox.x+R.bbox.w-1}, y ${R.bbox.y}–${R.bbox.y+R.bbox.h-1}.</p>`:''}`:`<p class="muted" style="margin-top:12px">${esc(T.comparisonSummary(R))}</p>`}
+            <div class="rnote" style="border-radius:10px;margin-top:10px">${ico('info')}<span>Results describe pixels at this resolution only, not visual or perceptual sameness.</span></div>`}`; }
+      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,`<div class="pair">${pick('a','Choose image A')}${pick('b','Choose image B')}</div>${view}${fiErr(S.err)}`)}</div>`; hydrate(v); barLinks();
+      const mm=R&&!R.comparable;
+      ownBar(mm?'Waiting for a choice.':S.saved?savedLine(S.saved,'Difference image saved.'):S.line?esc(S.line):'Not saved to History.',[{l:'Save difference image',p:1,dis:!R||mm||!R.difference_png,fn:paidOr(t,t.n,async()=>{
+        try{ const o=await saveBlob(T.dataUriToBlob(S.res.difference_png),`${base(S.a)}-vs-${base(S.b)}-difference.png`); S.saved=o.state==='cancelled'?null:o; S.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ S.line=e.message||'The difference image could not be saved.'; } draw(); })}],S.saved?'ok':''); };
+    fiWire(v,spec,{draw,
+      set:(k,val)=>{ if(k==='mode'){ S.mode=val; return; } if(k==='op'){ S.op=+val; const o=$('.fi-ov>div',v), out=$('output',v); if(o) o.style.opacity=val/100; if(out) out.textContent=val+'%'; return; }
+        if(k==='th'){ S.th=+val; const out=$('output',v); if(out) out.textContent=val; clearTimeout(S.tt); S.tt=setTimeout(()=>{ S.saved=null; compare(); },250); } },
+      act:async(k,el)=>{ if(k==='pick'){ const l=await pickFiles(EXT,false); if(here(spec)) take(el.dataset.k,l); return; } if(k==='scale'){ S.align='scale-b-to-a'; S.mode='diff'; compare(); } }});
+    draw(); if(S.a&&S.b&&!S.res&&!S.busy) compare();
+  };
+
+  /* ── Image to text: 1.0.190's one client for POST /api/image-texts (Apple Vision first) ── */
+  const READERS={vision:'Apple Vision',rapidocr:'the built-in OCR',tesseract:'Tesseract'};
+  const RT={file:null,res:null,busy:false,err:'',text:'',line:'',saved:null};
+  async function readText(spec,f){
+    if(!okExt(f,EXT_TEXT)){ RT.err=`Choose a supported image file.${RT.file?' The current image is unchanged.':''}`; if(RT.draw) RT.draw(); return; }
+    if(RT.file) forget(RT.file); Object.assign(RT,{file:f,res:null,busy:true,err:'',text:'',line:'',saved:null}); if(RT.draw) RT.draw();
+    try{ const r=await OCR.readImageText(f,(...a)=>window.fetch(...a)); if(RT.file!==f) return; RT.res=r; RT.text=r.text; }
+    catch(e){ if(RT.file!==f) return; RT.err=e.message||OCR.FAILED; }
+    finally{ if(RT.file===f){ RT.busy=false; if(RT.draw) RT.draw(); } }
+  }
+  // A pasted or dropped image (1.0.190 imageFromTransfer): an image file, named by its type when it has no name.
+  function imageFrom(transfer){
+    const f=[...(transfer&&transfer.files||[])].find(x=>/^image\//.test(x.type)||/\.(heic|heif)$/i.test(x.name||'')); if(!f) return null;
+    if(f.name&&/\.[a-z0-9]+$/i.test(f.name)) return f;
+    return new File([f],`pasted-image.${{'image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/tiff':'tiff','image/bmp':'bmp'}[f.type]||'png'}`,{type:f.type});
+  }
+  document.addEventListener('paste',e=>{ const s=st.spec; if(!(st.view==='tool'&&s&&s.custom==='img-text')) return; const a=document.activeElement;
+    if(a&&(a.isContentEditable||['INPUT','TEXTAREA'].includes(a.tagName))) return; const f=imageFrom(e.clipboardData); if(!f) return; e.preventDefault(); readText(s,f); });
+  BESPOKE['img-text']=(spec,v,t)=>{
+    DROPS['img-text']=(s,list)=>{ if(s!==spec) return; const f=imageFrom({files:list}); if(f) readText(s,f); else { RT.err='Choose a supported image file.'; if(RT.draw) RT.draw(); } };
+    const draw=()=>{ if(!here(spec)) return; const f=RT.file, r=RT.res;
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('scan')}</span><div><b>Read the text in a screenshot, photo or scan on this Mac. Drop an image or paste one (⌘V).</b><span>JPEG, PNG, WebP, BMP, TIFF, GIF or HEIC · up to 64 MiB</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose image…</a></span></div></div>${fiErr(RT.err)}`
+        :`<div class="fi-two fi-ocr"><div class="card"><h2>${esc(f.name)} <a class="link" data-fi="pick" style="float:right;font-weight:400">Change image</a></h2><div class="fi-figbox" style="aspect-ratio:${r?`${r.width}/${r.height}`:'16/10'}"><img src="${urlOf(f)}" alt="The image being read" style="width:100%;height:100%;object-fit:contain"></div></div>
+          <div class="fld"><label for="fi-ocrt">Recognised text</label><textarea class="ta" id="fi-ocrt" rows="12" data-fiin="text" ${r?'':'disabled'} placeholder="${RT.busy?'Reading text…':''}" spellcheck="false">${esc(RT.text)}</textarea>${fiErr(RT.err)}</div></div>`;
+      v.innerHTML=`<div class="tool wide fi-tools">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar(); };
+    const bar=()=>{ if(!here(spec)) return; const r=RT.res, ok=!!(r&&r.lines.length); barLinks();
+      const s=RT.busy?'<span class="spin"></span>Reading text…':RT.saved?savedLine(RT.saved,'Text saved.'):RT.line?esc(RT.line):r&&!r.lines.length?'No text found in this image.':ok?esc(`${OCR.summary(r)} · read on this Mac with ${READERS[r.engine]}`):RT.err&&RT.file?esc(RT.err):'Read on this Mac · nothing is uploaded';
+      ownBar(s,[{l:'Download .txt',dis:!ok,fn:paidOr(t,t.n,async()=>{ try{ const o=await saveBlob(new Blob([RT.text],{type:'text/plain;charset=utf-8'}),`${base(RT.file)}-text.txt`); RT.saved=o.state==='cancelled'?null:o; RT.line=o.state==='cancelled'?'Save cancelled.':''; }catch(e){ RT.line=e.message; } bar(); })},
+        {l:'Copy text',p:1,dis:!ok,fn:paidOr(t,t.n,()=>resultCopy(RT.text).then(()=>{ RT.saved=null; RT.line='Text copied.'; toast('Text copied.'); bar(); },e=>{ RT.line=e.message; bar(); }))}],ok||RT.saved?'ok':RT.err&&RT.file?'bad':''); };
+    RT.draw=draw;
+    fiWire(v,spec,{draw,set:()=>{},act:async(k,el)=>{ if(k==='pick'){ const l=await pickFiles(EXT_TEXT,false); if(l[0]&&here(spec)) readText(spec,l[0]); return; } if(k==='input:text'){ RT.text=el.value; RT.line=''; RT.saved=null; } }});
+    draw();
+  };
+
+  /* ══ QR code (assets/officekit-qr.js): the developer route draws black on white; colour and logo are applied here ══ */
+  const RQ={};
+  const qrReset=()=>Object.assign(RQ,{kind:'link',values:{},security:'WPA',size:'medium',colour:'black',save:'png',logo:null,logoUrl:'',png:null,token:(RQ.token||0)+1,err:'',line:'',bad:false,saved:null,wifi:'',has:false});
+  qrReset();
+  const label=(list,key)=>(list.find(x=>x[0]===key)||list[0])[1];
+  const keyOf=(list,l)=>(list.find(x=>x[1]===l)||list[0])[0];
+  const HELP={link:'Point a phone camera at it to open the link.',wifi:'Point a phone camera at it to join. The password is not saved anywhere.',text:'Point a phone camera at it to read the text.',contact:'Needs a name, phone or email.',email:'Point a phone camera at it to write the email.'};
+  const loadImage=src=>new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(Error('The image could not be drawn.')); i.src=src; });
+  // 1.0.190 paint: modules darker than middle grey take the colour; a logo sits on a white square in the middle.
+  async function qrPaint(b64,hex,logoUrl){
+    const img=await loadImage(`data:image/png;base64,${b64}`), c=document.createElement('canvas'); c.width=img.width; c.height=img.height; const x=c.getContext('2d'); x.drawImage(img,0,0);
+    if(hex!=='#000000'){ const d=x.getImageData(0,0,c.width,c.height), r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
+      for(let i=0;i<d.data.length;i+=4) if(d.data[i]<128){ d.data[i]=r; d.data[i+1]=g; d.data[i+2]=b; } x.putImageData(d,0,0); }
+    if(logoUrl){ const logo=await loadImage(logoUrl), box=Math.round(c.width*0.22), at=Math.round((c.width-box)/2), pad=Math.round(box*0.12);
+      x.fillStyle='#ffffff'; x.fillRect(at-pad,at-pad,box+2*pad,box+2*pad); const s=Math.min(box/logo.width,box/logo.height), w=logo.width*s, h=logo.height*s; x.drawImage(logo,at+(box-w)/2,at+(box-h)/2,w,h); }
+    return c;
+  }
+  const qrText=()=>QR.payload(RQ.kind,RQ.values,RQ.security);
+  async function qrUpdate(){
+    const token=++RQ.token, text=qrText(); RQ.png=null; RQ.url='';
+    if(!text){ RQ.err=''; qrPaintBox(); return; }
+    try{ const req=DS.qrRequest({payload:text,errorCorrection:QR.errorCorrection(!!RQ.logoUrl),sizePx:QR.sizePx(RQ.size),format:'png'});
+      const data=DS.parseQrResponse(await DS.postJson(req.path,req.body,DS.MESSAGES.qr)), c=await qrPaint(data.data,QR.colourHex(RQ.colour),RQ.logoUrl);
+      if(token!==RQ.token) return; RQ.png=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(Error('The image could not be made.')),'image/png')); RQ.url=c.toDataURL('image/png'); RQ.err=''; }
+    catch(e){ if(token!==RQ.token) return; RQ.err=(e&&e.message)||DS.MESSAGES.qr; }
+    qrPaintBox();
+  }
+  let qrPaintBox=()=>{};
+  BESPOKE.qr=(spec,v,t)=>{
+    const V=RQ.values;
+    const txt=(k,l,ph,type)=>fiF.text(k,l,V[k],{ph,max:2953,type});
+    const draw=()=>{ if(!here(spec)) return; const kind=RQ.kind;
+      let f='';
+      if(kind==='link') f=txt('url','Link','https://example.com');
+      if(kind==='wifi') f=txt('ssid','Network name','Studio-5G')+(RQ.wifi?`<p class="fi-under"><a class="link" data-fi="net">Use this Mac's network</a></p>`:'')+txt('password','Password','','password')+fiF.sel('security','Security',QR.SECURITY.map(x=>[x[0],x[1]]),RQ.security);
+      if(kind==='text') f=`<div class="fld fi-wide"><label>Text</label><textarea class="ta" data-fk="text" maxlength="2953" placeholder="Type or paste text" aria-label="Text" style="min-height:90px">${esc(V.text||'')}</textarea></div>`;
+      if(kind==='contact') f=txt('name','Name','Ada Lovelace')+txt('phone','Phone','+44 20 7946 0000')+txt('email','Email','ada@example.com')+txt('company','Company','');
+      if(kind==='email') f=txt('to','To','name@example.com')+txt('subject','Subject','')+`<div class="fld fi-wide"><label>Message</label><textarea class="ta" data-fk="body" maxlength="2953" aria-label="Message" style="min-height:80px">${esc(V.body||'')}</textarea></div>`;
+      v.innerHTML=`<div class="tool wide" style="max-width:900px"><p class="lede">${esc(spec.lede)}</p><div class="fi-two fi-qr"><div><div class="card">${fiF.seg('kind','What the code holds',QR.KINDS.map(x=>x[1]),label(QR.KINDS,kind))}<div class="fields" style="margin-top:10px">${f}</div><p class="help" style="font-size:12px;color:var(--ink-3);margin-top:6px">${esc(HELP[kind])}</p></div>
+        <div class="card"><div class="fields">${fiF.sel('size','Size',QR.SIZES.map(([k,l,px])=>[k,`${l} ${px} px`]),RQ.size)}${fiF.sel('colour','Colour',QR.COLOURS.map(x=>[x[0],x[1]]),RQ.colour)}${fiF.sel('save','Save as',[['png','PNG'],['svg','SVG']],RQ.save)}</div>
+        <p style="margin-top:10px;font-size:13px">${RQ.logo?`${esc(RQ.logo)} in the centre · error correction H · <a class="link" data-fi="logo">Remove logo</a>`:`<a class="link" data-fi="logo">Add a logo…</a> <span class="faint">PNG, JPEG, SVG or WebP up to 1 MiB</span>`}</p></div>${RQ.bad?fiErr(RQ.line):''}</div>
+        <div class="card fi-qrv" id="fi-qrv"></div></div><p class="faint" style="font-size:12px;margin-top:10px">A logo covers the middle of the code, so the code uses the strongest error correction (H).</p></div>`;
+      hydrate(v); qrPaintBox(); };
+    qrPaintBox=()=>{ if(!here(spec)) return; const el=$('#fi-qrv',v); if(!el) return; const px=QR.sizePx(RQ.size), ready=!!RQ.png;
+      el.innerHTML=ready?`<img src="${RQ.url}" alt="QR code" style="width:100%;max-width:300px;image-rendering:pixelated;display:block;margin:auto"><p class="mono faint" style="font-size:12px;margin-top:10px">${px} × ${px} px · error correction ${QR.errorCorrection(!!RQ.logoUrl)}</p>`
+        :`<div class="fi-empty">${ico('qr')}<span>${esc(RQ.err||'Fill in the fields to see the code.')}</span></div>`;
+      hydrate(el); barLinks();
+      ownBar(RQ.saved?savedLine(RQ.saved):RQ.line&&!RQ.bad?esc(RQ.line):RQ.err?esc(RQ.err):ready?'Updates as you type':'Fill in the fields to see the code.',[
+        {l:'Copy image',dis:!ready,fn:async()=>{ try{ if(!navigator.clipboard||!navigator.clipboard.write||typeof ClipboardItem!=='function') throw Error(); await navigator.clipboard.write([new ClipboardItem({'image/png':RQ.png})]); RQ.saved=null; RQ.line='Image copied. Paste it into a document.'; RQ.bad=false; toast(RQ.line); }catch(_){ RQ.line='Could not copy the image. Use Save instead.'; RQ.bad=true; } draw(); }},
+        {l:'Save PNG or SVG…',p:1,dis:!ready,fn:async()=>{ const text=qrText(); if(!text) return;
+          try{ let blob, name;
+            if(RQ.save==='svg'){ const req=DS.qrRequest({payload:text,errorCorrection:QR.errorCorrection(!!RQ.logoUrl),sizePx:QR.sizePx(RQ.size),format:'svg'}), d=DS.parseQrResponse(await DS.postJson(req.path,req.body,DS.MESSAGES.qr));
+              blob=new Blob([QR.styleSvg(d.data,QR.colourHex(RQ.colour),RQ.logoUrl)],{type:'image/svg+xml'}); name='qr-code.svg'; }
+            else { blob=RQ.png; name='qr-code.png'; }
+            const o=await saveBlob(blob,name); RQ.saved=o.state==='cancelled'?null:o; RQ.line=o.state==='cancelled'?'Save cancelled.':o.state==='saved'?'':`Saved ${name}.`; RQ.bad=false; }
+          catch(e){ RQ.line=(e&&e.message)||'The file could not be saved.'; RQ.bad=true; } draw(); }}],RQ.saved||(RQ.line&&!RQ.bad)?'ok':RQ.err||RQ.bad?'bad':''); };
+    const schedule=()=>{ RQ.saved=null; RQ.line=''; RQ.bad=false; clearTimeout(RQ.qt); RQ.qt=setTimeout(qrUpdate,150); };
+    fiWire(v,spec,{draw,
+      set:(k,val,big)=>{ if(k==='kind'){ RQ.kind=keyOf(QR.KINDS,val); schedule(); return; }
+        if(['size','colour','security','save'].includes(k)){ RQ[k]=val; if(k!=='save') schedule(); return; }
+        V[k]=val; schedule(); },
+      act:k=>{ if(k==='net'){ V.ssid=RQ.wifi; draw(); schedule(); const p=$('[data-fk="password"]',v); if(p) p.focus(); return; }
+        if(k==='logo'){ if(RQ.logo){ RQ.logo=null; RQ.logoUrl=''; draw(); schedule(); return; }
+          pickFiles(['.png','.jpg','.jpeg','.svg','.webp'],false).then(([file])=>{ if(!file||!here(spec)) return;
+            if(!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)||file.size>1048576){ RQ.line='Choose a PNG, JPEG, SVG or WebP logo up to 1 MiB.'; RQ.bad=true; return draw(); }
+            const rd=new FileReader(); rd.onload=()=>{ RQ.logo=file.name; RQ.logoUrl=String(rd.result); RQ.line=''; RQ.bad=false; draw(); schedule(); }; rd.onerror=()=>{ RQ.line='The logo could not be read.'; RQ.bad=true; draw(); }; rd.readAsDataURL(file); }); } }});
+    draw(); if(qrText()&&!RQ.png) schedule();
+  };
+  // The Wi-Fi name is offered only when macOS already lets the app read it (1.0.190 probeNetwork); no prompt.
+  async function qrProbe(){ RQ.wifi=''; try{ const n=await invoke('current_wifi_name'); if(typeof n==='string'&&n.trim()&&n.length<=32) RQ.wifi=n.trim(); }catch(_){ /* not allowed or not on Wi-Fi */ }
+    if(RQ.wifi&&st.spec&&st.spec.custom==='qr'&&RQ.kind==='wifi'&&st.view==='tool') BESPOKE.qr(st.spec,$('#v-tool'),BYID[st.spec.id]); }
+
+  /* ── open, leaving: pages open as 1.0.190 did; QR forgets what was typed (and the Wi-Fi password) on every visit ── */
+  const openTool_img=openTool;
+  openTool=function(id,rerender){
+    const spec=SPECS[id], fresh=spec&&st.spec!==spec;
+    if(fresh&&spec.custom==='qr'){ qrReset(); qrProbe(); }
+    if(st.spec&&st.spec.custom==='qr'&&fresh) qrReset();
+    if(fresh&&BATCH.has(id)) batchOpen(spec);
+    const r=openTool_img.apply(this,arguments);
+    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); }).catch(e=>batchSay(e.message,'bad'));
+    return r;
+  };
+  const show_img=show;
+  show=function(view){ if(view!=='tool'&&st.spec&&st.spec.custom==='qr') qrReset(); return show_img.apply(this,arguments); };
 }
 
 });
