@@ -5084,8 +5084,7 @@
    "new_home": "settings:ergonomics",
    "phase": "D6",
    "status": "real",
-   "regressed_now": true,
-   "note": "Phase D6: ui/wire/ergonomics.js listens to ergonomics:state and redraws the Ergonomics page from it, as 1.0.190 did."
+   "note": "Phase D6: ui/wire/ergonomics.js listens to ergonomics:state and redraws the Ergonomics page from it, as 1.0.190 did. Final review: the regressed_now flag is cleared; Phase F wired Settings › Ergonomics to the same live state."
   },
   {
    "id": "action.window-snap-preview",
