@@ -90,7 +90,7 @@ test('developer and network tools share the Developer & network category in sear
   assert.doesNotMatch(catalog, /"category": "(?:Developer & Data|Network)"/, 'the old category names are merged');
 });
 
-test('top bar navigation merges history into Activity and opens the old Home, Favorites and Recent routes on Tools', () => {
+test('navigation merges history into Activity and opens the old Home, Favorites and Recent routes on Tools', () => {
   const switchSource = html.match(/function switchTab\(tab\) \{[\s\S]*?\n        \}/)?.[0];
   const routes = html.match(/const OFFICEKIT_TOOLS_SECTION_ROUTES = [^\n]*/)?.[0];
   assert.ok(switchSource && routes, 'shared tab switcher and the old-route table exist');
@@ -101,12 +101,11 @@ test('top bar navigation merges history into Activity and opens the old Home, Fa
   const elements = new Map(ids.map(id => [`tab-${id}`, {
     classList: { add: () => visible.delete(id), remove: () => visible.add(id) },
   }]));
-  const buttons = ['tools', 'activity'].map(id => ({
-    dataset: { sidebarTab: id },
-    setAttribute: (name, value) => selected.set(id, value),
-    removeAttribute: name => selected.delete(id),
-  }));
+  // The sidebar marks the current item (redesign, 2026-12-19): switchTab tells it the route.
+  const sidebar = { update: state => { selected.clear(); selected.set(state.route, 'page'); } };
   const context = {
+    window: { OfficeKitSidebar: sidebar },
+    OFFICEKIT_PAID_TAB_NAMES: {},
     officekitReleaseProfile: { profile: 'development', tool_ids: [] },
     officekitReleaseAllowsTab: () => true,
     officekitExtensionShellTabs: new Set(),
@@ -114,7 +113,7 @@ test('top bar navigation merges history into Activity and opens the old Home, Fa
     loadToolGallery: () => {},
     document: {
       getElementById: id => elements.get(id) || null,
-      querySelectorAll: selector => selector === '[data-sidebar-tab]' ? buttons : [],
+      querySelectorAll: () => [],
     },
   };
   vm.runInNewContext(`${routes}\n${switchSource}`, context);
@@ -132,7 +131,7 @@ test('top bar navigation merges history into Activity and opens the old Home, Fa
   }
   context.switchTab('converter');
   assert.deepEqual([...visible], ['converter']);
-  assert.equal(selected.get('tools'), 'page', 'a tool page keeps Tools selected in the bar');
+  assert.equal(selected.get('tools'), 'page', 'a tool page keeps Tools selected in the sidebar');
 });
 
 test('gallery records only available tool opens and exposes store failures without blocking navigation', () => {

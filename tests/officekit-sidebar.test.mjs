@@ -177,3 +177,55 @@ test('the Favorites chip is the one the Tools page uses', () => {
   const chip = /const OFFICEKIT_TOOLS_FAVORITES_CHIP = '([^']+)';/.exec(html)?.[1];
   assert.equal(load().FAVORITES_CHIP, chip);
 });
+
+test('the title names the screen: Start, All tools, Favorites, a category, Activity, Settings or the tool', () => {
+  const title = state => load().model({ ...base, ...state }).title;
+  assert.equal(title({}), 'Start');
+  assert.equal(title({ view: 'all' }), 'All tools');
+  assert.equal(title({ chip: FAV }), 'Favorites');
+  assert.equal(title({ chip: 'Images' }), 'Images');
+  assert.equal(title({ route: 'activity' }), 'Activity');
+  assert.equal(title({ route: 'settings' }), 'Settings');
+  // A tool page keeps Tools' item (route 'tools', as switchTab maps it) and is titled with the tool's name.
+  assert.equal(title({ tab: 'pdf', toolTitle: 'Merge PDFs' }), 'Merge PDFs');
+  assert.equal(title({ tab: 'pdf', toolTitle: '' }), '');
+});
+
+// The app wiring: the boot block mounts on the page and follows the page's events.
+function booted(page = {}) {
+  const doc = new FakeDocument();
+  const items = doc.createElement('div'); items.id = 'officekit-sidebar-items';
+  const heading = doc.createElement('h1'); heading.id = 'officekit-title';
+  doc.body.append(items, heading);
+  doc.readyState = 'complete';
+  const window = { document: doc, ...page };
+  vm.runInNewContext(script, { window, document: doc, officekitLicenseState: page.licence ?? 'none' });
+  const fire = (type, detail) => (doc.listeners[type] || []).forEach(fn => fn({ type, detail }));
+  return { doc, items, heading, fire, sidebar: window.OfficeKitSidebar };
+}
+
+test('in the app it mounts, titles the screen and reads the licence state it starts with', () => {
+  const { items, heading } = booted({ licence: 'active' });
+  assert.ok(items.querySelector('[data-sidebar-item="start"]'));
+  assert.equal(heading.textContent, 'Start');
+  assert.equal(items.querySelector('[data-sidebar-licence]').textContent, 'ActivatedFiles stay on this Mac');
+});
+
+test('it follows licence and favourites changes', () => {
+  let favorites = ['a', 'b'];
+  const { items, fire } = booted({ officekitToolsFavoriteIds: () => favorites });
+  fire('officekit:license-changed', { state: 'expired' });
+  assert.match(items.querySelector('[data-sidebar-licence]').className, /--attention/);
+  fire('officekit:license-changed', { state: 'active' });
+  assert.match(items.querySelector('[data-sidebar-licence]').className, /--active/);
+  favorites = ['a', 'b', 'c'];
+  fire('officekit:favorites-changed');
+  assert.equal(items.querySelector('[data-sidebar-item="favorites"]').querySelector('.ok-side__count').textContent, '3');
+});
+
+test('a screen change from the page moves the current item and the title', () => {
+  const { sidebar, items, heading } = booted();
+  sidebar.update({ route: 'activity', tab: 'activity' });
+  assert.equal(items.querySelector('[data-sidebar-item="activity"]').getAttribute('aria-current'), 'page');
+  assert.equal(heading.textContent, 'Activity');
+});

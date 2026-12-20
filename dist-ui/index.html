@@ -181,6 +181,11 @@
 
             function failRead(result) { return result.ok ? null : { ok: false, code: result.code }; }
 
+            // The sidebar's Favorites count listens for this.
+            function announceFavorites() {
+                if (typeof document !== 'undefined' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('officekit:favorites-changed'));
+            }
+
             function toggleFavorite(toolId) {
                 if (typeof toolId !== 'string' || !TOOL_ID.test(toolId)) return { ok: false, code: 'invalid-tool-id' };
                 toolId = mergedToolId(toolId);
@@ -191,6 +196,7 @@
                     ? loaded.state.favorites.filter(id => id !== toolId)
                     : [...loaded.state.favorites, toolId];
                 const saved = write({ ...loaded.state, favorites });
+                if (saved.ok) announceFavorites();
                 return saved.ok ? { ok: true, favorites: saved.state.favorites } : saved;
             }
 
@@ -204,6 +210,7 @@
                     && order.every(id => loaded.state.favorites.includes(id));
                 if (!same) return { ok: false, code: 'invalid-order' };
                 const saved = write({ ...loaded.state, favorites: [...order] });
+                if (saved.ok) announceFavorites();
                 return saved.ok ? { ok: true, favorites: saved.state.favorites } : saved;
             }
 
@@ -7601,14 +7608,14 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (active) active.classList.remove('hidden');
             const legacyPages = document.getElementById('legacy-tool-pages');
             if (legacyPages) legacyPages.classList.toggle('hidden', shellTabs.includes(tab));
-            document.querySelectorAll('[data-sidebar-tab]').forEach(button => {
-                // The full clip and snippet list is part of Settings › Clipboard & snippets.
+            {
+                // The full clip and snippet list is part of Settings › Clipboard & snippets. Tool pages keep the Tools
+                // items; the sidebar (assets/officekit-sidebar.js) marks the current item and titles the screen.
                 const mappedTab = tab === 'pdf-editor' ? 'pdf' : (tab === 'clipboard' ? 'settings' : tab);
                 const sidebarTabs = ['tools', 'activity', 'settings'];
                 const selectedSidebarTab = sidebarTabs.includes(mappedTab) ? mappedTab : 'tools';
-                if (button.dataset.sidebarTab === selectedSidebarTab) button.setAttribute('aria-current', 'page');
-                else button.removeAttribute('aria-current');
-            });
+                window.OfficeKitSidebar?.update({ route: selectedSidebarTab, tab, toolTitle: globalThis.officekitActiveToolTitle || OFFICEKIT_PAID_TAB_NAMES[tab] || '' });
+            }
             if (tab === 'tools') {
                 if (toolsSection !== null) officekitShowToolsSection(toolsSection);
                 loadToolGallery();
@@ -15151,6 +15158,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         }
 
         function officekitRenderLicenseChrome() {
+            // Every state change renders here (the setter and the startup "checking"); the sidebar footer follows it.
+            if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('officekit:license-changed', { detail: { state: officekitLicenseState } }));
             officekitRenderLicenseNotice();
             officekitRenderLicenseBadge();
             officekitRenderUpdateControls();
@@ -16079,6 +16088,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             if (destination.scrollId) document.getElementById(destination.scrollId)?.scrollIntoView?.({ block: 'start' });
             globalThis.officekitActiveToolId = canonicalId;
             globalThis.officekitActiveToolTitle = (typeof allToolsCache !== 'undefined' ? allToolsCache : []).find(tool => tool.id === canonicalId)?.name || '';
+            window.OfficeKitSidebar?.update({ toolTitle: globalThis.officekitActiveToolTitle });
             const systemResourcesButton = document.getElementById('system-resources-run');
             if (systemResourcesButton) systemResourcesButton.hidden = canonicalId !== 'system_resources';
             window.OfficeKitToolActions?.refresh?.();

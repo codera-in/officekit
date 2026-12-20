@@ -28,6 +28,16 @@
     return id === 'start' ? view !== 'all' : view === 'all';
   }
 
+  // The title bar's name for the screen. A tool page (any tab switchTab maps onto Tools) is named after the tool.
+  function title(s) {
+    if (s.route === 'activity') return 'Activity';
+    if (s.route === 'settings') return 'Settings';
+    if (s.tab && s.tab !== 'tools') return s.toolTitle || '';
+    if (s.chip === FAVORITES_CHIP) return 'Favorites';
+    if (s.chip) return s.chip;
+    return s.view === 'all' ? 'All tools' : 'Start';
+  }
+
   function model(state) {
     const s = state || {};
     const count = s.favoritesCount > 99 ? '99+' : s.favoritesCount || undefined;
@@ -40,7 +50,7 @@
     const categories = (Array.isArray(s.categories) ? s.categories : []).map(name => ({
       name, current: s.route === 'tools' && s.chip === name,
     }));
-    return { items, categories, footer: FOOTERS[s.licence] || FREE_FOOTER };
+    return { items, categories, footer: FOOTERS[s.licence] || FREE_FOOTER, title: title(s) };
   }
 
   // The old tab names, kept on the items that open them: switchTab, the lock chips and the tour find buttons by them.
@@ -135,6 +145,8 @@
     const sig = nav.querySelector('[data-sidebar-licence]');
     sig.className = `ok-side__sig ok-side__sig--${m.footer.tone}`;
     sig.replaceChildren(make('span', 'ok-side__sig-title', m.footer.title), ...(m.footer.detail ? [make('span', 'ok-side__sig-detail', m.footer.detail)] : []));
+    const heading = nav.ownerDocument.getElementById('officekit-title');
+    if (heading && heading.textContent !== m.title) heading.textContent = m.title;
   }
 
   function mount(navElement, nextActions) {
@@ -157,8 +169,17 @@
   const doc = global.document;
   if (!doc || typeof doc.getElementById !== 'function') return;
   const page = (name, ...args) => (typeof global[name] === 'function' ? global[name](...args) : undefined);
+  // index.html keeps the licence state in a top-level `let`, shared with this script but not on window.
+  // eslint-disable-next-line no-undef
+  state.licence = typeof officekitLicenseState === 'string' ? officekitLicenseState : 'none';
+  doc.addEventListener('officekit:license-changed', event => update({ licence: event.detail && event.detail.state }));
+  doc.addEventListener('officekit:favorites-changed', () => {
+    const ids = page('officekitToolsFavoriteIds');
+    if (Array.isArray(ids)) update({ favoritesCount: ids.length });
+  });
   const boot = () => mount(doc.getElementById('officekit-sidebar-items'), {
-    start() { update({ view: 'start' }); page('switchTab', 'tools'); page('officekitShowToolsSection', ''); },
+    // Start clears a chosen category too: officekitShowToolsSection('') keeps the remembered chip.
+    start() { update({ view: 'start' }); page('selectCategoryPill', ''); page('switchTab', 'tools'); page('officekitShowToolsSection', ''); },
     allTools() { update({ view: 'all' }); page('selectCategoryPill', ''); page('switchTab', 'tools'); },
     favorites() { page('switchTab', 'tools'); page('selectCategoryPill', FAVORITES_CHIP); },
     category(name) { page('openToolCategory', name); },
