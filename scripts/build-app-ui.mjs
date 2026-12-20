@@ -397,6 +397,19 @@ export function invoiceCodeSource(source) {
   return source;
 }
 
+// The 1.0.190 invoice stylesheet ran on a page of its own; two of its rules were page-wide (.mono, [aria-invalid]). In
+// the one-page app they would reach every tool, so they are scoped to the Invoices page; a move stops the build by name.
+const INVOICE_CSS_SCOPES = ['.mono{', '[aria-invalid="true"]{'];
+export function invoiceCssSource(css) {
+  let out = css;
+  for (const rule of INVOICE_CSS_SCOPES) {
+    const at = out.indexOf(`\n${rule}`);
+    if (at < 0 || out.indexOf(`\n${rule}`, at + 1) >= 0) throw new Error(`build-app-ui: the 1.0.190 invoice stylesheet in assets/officekit-slice-invoices.css could not be used (its page-wide rule ${rule}…} moved). Update invoiceCssSource in scripts/build-app-ui.mjs to its new shape.`);
+    out = `${out.slice(0, at + 1)}.ok-invoices ${out.slice(at + 1)}`;
+  }
+  return out;
+}
+
 // The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
 // legacy/index.html; the audio tools' model (assets/officekit-audio-tools.js) and the saved-meeting card's driver
 // (assets/officekit-meeting-card.js) run whole, their page halves inert (no document). Each is run and asked what 1.0.190
@@ -719,7 +732,7 @@ ${wire}
     `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
   const cssFiles = ['base.css', ...parity('.css'), 'polish.css'];
   // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
-  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${await asset('officekit-slice-invoices.css')}\n${await read('invoices.css')}`;
+  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}`;
 
   await mkdir(outDir, { recursive: true });
   await Promise.all([

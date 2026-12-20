@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { invoiceCodeSource } from '../scripts/build-app-ui.mjs';
+import { invoiceCodeSource, invoiceCssSource } from '../scripts/build-app-ui.mjs';
 
 // Invoices (plan 2026-12-20-redesign-phase-d6b-invoices, D6b-1): 1.0.190's invoice workbench runs whole in the bundle;
 // the build stops by name when it moves or answers differently. ui/data/invoices.js (D6b-2): the entry presets and the
@@ -80,4 +80,20 @@ test('the workbench deps reach the local API, the shell and the save hook', asyn
   // A save the user cancels is not an error.
   const cancelled = data.deps({ save: async () => ({ state: 'cancelled' }) });
   assert.deepEqual(await cancelled.download({}, 'x.pdf'), { state: 'cancelled' });
+});
+
+// The 1.0.190 stylesheet had two page-wide rules (.mono and [aria-invalid]); in the one-page app they would reach every
+// tool (the PDF password field, the activation email, every .mono cell), so the build scopes every rule to .ok-invoices.
+test('the invoice stylesheet reaches only the Invoices page', () => {
+  const css = fs.readFileSync(new URL('../assets/officekit-slice-invoices.css', import.meta.url), 'utf8');
+  const out = invoiceCssSource(css).replace(/\/\*[\s\S]*?\*\//g, '');
+  const topLevel = list => { const parts = ['']; let d = 0; for (const c of list) { d += c === '(' ? 1 : c === ')' ? -1 : 0; if (c === ',' && !d) parts.push(''); else parts[parts.length - 1] += c; } return parts.map(x => x.trim()); };
+  const selectors = [];
+  let buf = '';
+  for (const ch of out) { if (ch === '{') { if (!/^\s*@/.test(buf)) selectors.push(...topLevel(buf)); buf = ''; } else if (ch === '}') buf = ''; else buf += ch; }
+  const loose = selectors.filter(s => s && !/\.ok-invoices?\b|\.ok-inv-|\.ok-invoice-/.test(s));
+  assert.deepEqual(loose, []);
+  assert.match(out, /\.ok-invoices \.mono\{font-variant-numeric:tabular-nums\}/);
+  assert.match(out, /\.ok-invoices \[aria-invalid="true"\]\{border-color:var\(--ok-error\)!important\}/);
+  assert.throws(() => invoiceCssSource(css.replace('.mono{', '.mono2{')), /build-app-ui: the 1\.0\.190 invoice stylesheet/);
 });
