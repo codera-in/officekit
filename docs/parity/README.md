@@ -71,3 +71,5 @@ These have no 1.0.190 counterpart, so the inventory doesn't list them:
 ## Keeping it current
 
 When you wire a surface, change its entry's `status` to `real` and point `new_home` at the real code. When you add a prod tool or setting, add an entry, or the test fails.
+
+Phase I (native Swift panels, 2026-12-20) turned 25 entries `real`: the 19 native panels (launcher, Clipboard, Snippets, the eight menu-bar drawers, Desktops and its banner, the capture bar and its menu, the dictation and Speech Coach HUDs), the 7 menu-bar menu items (the system NSMenu stays) and the drawer keys. The 9 Phase I entries left `sample` are the 8 "Show in the menu bar" switches, which are HTML (Quick controls, Phase H; Settings › Menu bar, Phase F), and Report this for Desktops, whose sending is Phase G. The counts table above predates this paragraph.

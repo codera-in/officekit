@@ -80,8 +80,9 @@ func officeKitGlassInk(_ role: OfficeKitGlassInkRole, dark: Bool) -> OfficeKitGl
     case (.primary, false): return OfficeKitGlassRGBA(hex: 0x10161F, alpha: 1)
     case (.secondary, true): return OfficeKitGlassRGBA(hex: 0xFFFFFF, alpha: 0.78)
     case (.secondary, false): return OfficeKitGlassRGBA(hex: 0x10161F, alpha: 0.74)
-    case (.link, true): return OfficeKitGlassRGBA(hex: 0x8EC5FF, alpha: 1)
-    case (.link, false): return OfficeKitGlassRGBA(hex: 0x0A52B5, alpha: 1)
+    // Links take the redesign's accent ink (prototype --accent-ink, oklch 47% .21 277 / 78% .13 277).
+    case (.link, true): return OfficeKitGlassRGBA(hex: 0xA3AFFF, alpha: 1)
+    case (.link, false): return OfficeKitGlassRGBA(hex: 0x463ECC, alpha: 1)
     case (.good, true): return OfficeKitGlassRGBA(hex: 0x6EE7A8, alpha: 1)
     case (.good, false): return OfficeKitGlassRGBA(hex: 0x0C6331, alpha: 1)
     case (.bad, true): return OfficeKitGlassRGBA(hex: 0xFF9C94, alpha: 1)
@@ -108,9 +109,10 @@ func officeKitGlassWorstSurface(_ level: OfficeKitGlassLevel, dark: Bool) -> UIn
 var officeKitGlassWorstDarkSurface: UInt32 { officeKitGlassWorstSurface(.clear, dark: true) }
 var officeKitGlassWorstLightSurface: UInt32 { officeKitGlassWorstSurface(.clear, dark: false) }
 
-/// The dictation level meter (text): light violet on dark glass, a deeper violet on light glass.
+/// The dictation level meter (text and bars): the prototype's HUD bars (oklch 80% .12 277) on dark glass, the accent
+/// ink on light glass.
 func officeKitGlassMeter(dark: Bool) -> OfficeKitGlassRGBA {
-    OfficeKitGlassRGBA(hex: dark ? 0xB8A8FF : 0x5B3CC4, alpha: 1)
+    OfficeKitGlassRGBA(hex: dark ? 0xAAB6FF : 0x463ECC, alpha: 1)
 }
 
 /// The "Getting mic ready…" amber dot and ring (an indicator, so 3:1): darker on light glass.
@@ -159,4 +161,115 @@ func officeKitGlassFrame(x: Double, y: Double, width: Double, height: Double, ra
           width <= 8192, height <= 8192, abs(x) <= 8192, abs(y) <= 8192 else { return nil }
     let corner = min(max(radius, 0), min(width, height) / 2)
     return (x, flipped ? y : containerHeight - y - height, width, height, corner)
+}
+
+// MARK: - Redesign panel spec (prototype 2026-12-19)
+
+/// Values the native panels take from the redesign prototype (`design/prototype-src/proto/base.css`, `parity-menubar.css`,
+/// `parity-overlays.css`); the plan `docs/superpowers/plans/2026-12-20-redesign-phase-i-native-panels.md` has the table.
+/// Sizes are points; colours are sRGB from the prototype's oklch tokens.
+enum OfficeKitPanelSpec {
+    /// The accent as a fill or mark (selected marks, meters, the calculator well): `--accent`. On dark glass a touch
+    /// lighter than the prototype's #737AFC so a mark keeps 3:1 on the worst glass.
+    static func accent(dark: Bool) -> OfficeKitGlassRGBA { OfficeKitGlassRGBA(hex: dark ? 0x7E85FD : 0x4F49DF, alpha: 1) }
+    /// The accent wash behind a selected row or the current desktop: `--accent-soft`.
+    static func accentSoft(dark: Bool) -> OfficeKitGlassRGBA { OfficeKitGlassRGBA(hex: dark ? 0x737AFC : 0x4F49DF, alpha: dark ? 0.2 : 0.12) }
+    /// A hovered row: `--hover`.
+    static func hover(dark: Bool) -> OfficeKitGlassRGBA { OfficeKitGlassRGBA(hex: dark ? 0xEDEEF1 : 0x16181D, alpha: dark ? 0.05 : 0.045) }
+    /// Tracks, hairlines and empty bars: `--line`.
+    static func line(dark: Bool) -> OfficeKitGlassRGBA { OfficeKitGlassRGBA(hex: dark ? 0xEDEEF1 : 0x16181D, alpha: 0.08) }
+
+    /// Launcher, Clipboard and Snippets (`.panel`, `.prow2`, `.calcrow`).
+    enum Picker {
+        static let width = 680.0
+        static let radius = 18.0
+        static let searchHeight = 58.0
+        static let searchFont = 19.0
+        static let glyph = 20.0
+        static let chipHeight = 26.0
+        static let chipFont = 12.5
+        static let rowHeight = 46.0
+        static let rowRadius = 10.0
+        static let well = 30.0
+        static let wellRadius = 8.0
+        static let wellGlyph = 16.0
+        static let titleFont = 14.0
+        static let subtitleFont = 12.5
+        static let shortcutFont = 11.0
+        static let footerFont = 12.0
+        static let calcRadius = 12.0
+        static let calcAnswerFont = 24.0
+    }
+
+    /// The menu-bar drawers (`.drawer`, `.mb-*`).
+    enum Drawer {
+        static let radius = 14.0
+        static let titleFont = 13.0
+        static let bigFont = 20.0
+        static let unitFont = 12.0
+        static let meterFont = 12.0
+        static let trackHeight = 4.0
+        static let rowRadius = 6.0
+        static let rowFont = 12.5
+        static let headingFont = 11.0
+        static let linkFont = 12.0
+        static let tabHeight = 22.0
+        static let tabRadius = 5.0
+        static let tabTrackRadius = 7.0
+    }
+
+    /// The Desktops drawer and switch banner (`.mb-desk`, `#mb-banner`).
+    enum Desktops {
+        static let drawerWidth = 320.0
+        static let rowHeight = 32.0
+        static let rowRadius = 7.0
+        static let nameFont = 12.5
+        static let captionFont = 10.5
+        static let swatch = 16.0
+        static let bannerRadius = 16.0
+        static let bannerFont = 22.0
+        static let bannerDot = 12.0
+    }
+
+    /// The capture bar's cards (`.pcc`, `.pshot`, `.ppill`).
+    enum Capture {
+        static let width = 220.0
+        static let olderWidth = 176.0
+        static let hoverWidth = 300.0
+        static let padding = 6.0
+        static let radius = 14.0
+        static let shotHeight = 126.0
+        static let olderShotHeight = 98.0
+        static let hoverShotHeight = 150.0
+        static let shotRadius = 9.0
+        static let pillFont = 11.0
+        static let pillRadius = 6.0
+        static let nameFont = 12.0
+        static let detailFont = 11.5
+        static let buttonHeight = 28.0
+        static let buttonFont = 13.0
+        static let timerHeight = 3.0
+        static let timer = OfficeKitGlassRGBA(hex: 0x4F8CFF, alpha: 1)
+    }
+
+    /// The Speech to text HUD and the Speech Coach HUD (`.hud`, `.po*`, `.pocoachhud`).
+    enum HUD {
+        static let height = 44.0
+        static let radius = 22.0
+        static let failureRadius = 16.0
+        static let failureMaxWidth = 460.0
+        static let font = 13.5
+        static let subFont = 11.5
+        static let dot = 8.0
+        static let live = OfficeKitGlassRGBA(hex: 0x33C759, alpha: 1)
+        static let failed = OfficeKitGlassRGBA(hex: 0xFF6961, alpha: 1)
+        static let barWidth = 3.0
+        static let barMaxHeight = 20.0
+        static let coachWidth = 300.0
+        static let coachRadius = 16.0
+        static let coachTitleFont = 13.0
+        static let coachFont = 12.5
+        static let coachBigFont = 20.0
+        static let coachProgress = OfficeKitGlassRGBA(hex: 0x38C28F, alpha: 1)
+    }
 }

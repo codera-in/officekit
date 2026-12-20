@@ -158,7 +158,8 @@ The windows OfficeKit shows outside its main window use the system's glass, so t
 
 - **Where.** The capture bar's detail card, the dictation HUD and its "Getting mic ready…" pill, Quick Access, every Stats drawer, and the Speech Coach Live Workspace. The main window is covered in "Main window glass" below; the ergonomics companion is unchanged.
 - **Material.** `NSGlassEffectView` on macOS 26 and later; the `.popover` blur (`NSVisualEffectView`) on macOS 14 and 15. The Stats drawers are native popovers, which turn to glass on macOS 26 by themselves. Quick Access and the Speech Coach workspace are web pages: the glass is a native view behind the page, placed under the card through `glass_place`, and the card becomes see-through. On Windows and Linux nothing changes.
-- **Shape.** Capsules for buttons, chips, selects and hovered rows. Corner radii on glass: capture bar card 18, HUD 22, Quick Access 18, Speech Coach workspace 24. Meters are 6 pt rounded tracks with a light top edge. Quit is a red glass capsule.
+- **Shape.** Corner radii on glass: capture bar card 14 (the screenshot inset 6 pt inside it, with 9 pt corners), HUD 22, Quick Access 18, Speech Coach workspace 24. Drawer meters are 4 pt rounded tracks, one per line; drawer rows have 6 pt corners; Quit is the word Quit in the Bad ink. (Redesign Phase I, 2026-12-20: these follow the prototype and replace the 2026-12-11 values of 18 pt capture card, 6 pt meter tracks, capsule rows and a red Quit capsule.)
+- **Redesign tokens (Phase I).** The native panels take their sizes and accent from `OfficeKitPanelSpec` in `src-tauri/macos-glass-logic.swift`, copied from the prototype CSS (table in `docs/superpowers/plans/2026-12-20-redesign-phase-i-native-panels.md`). The accent is the prototype's indigo: fills `#4F49DF` light / `#7E85FD` dark (3:1 on the worst glass), the selected-row wash is the accent at 12% light / 20% dark. Launcher, Clipboard and Snippets are 680 pt wide with 18 pt corners, a 19 pt search field and 46 pt rows; tools show an outline SF Symbol in a plain 30 pt well; the selected row is the accent wash. Menu-bar drawers cap at 540 pt.
 - **Glass setting.** Settings › General › Appearance › Glass: **Clear** (default, most see-through), **Tinted** (frosted, easier to read) or **Solid** (no transparency), with three previews under the control. It is shown only on macOS and applies at once to every overlay. Reduce Transparency in macOS settings always wins and makes them Solid. The level is a veil over the material: Clear 34%, Tinted 68–72%, Solid opaque (values in `src-tauri/macos-glass-logic.swift`).
 - **Text on glass.** Glass follows the system light or dark appearance, so text colours must too. Never use `.linkColor`, `.secondaryLabelColor` or a fixed light-mode colour on glass: on dark glass they were unreadable (the Network drawer's dark-blue links and teal values, owner report 2026-12-11). Use the glass ink roles in `src-tauri/macos-glass-logic.swift`, which are tested against the worst-case light and dark glass: primary text at least 7:1, everything else at least 4.5:1.
 
@@ -166,13 +167,13 @@ The windows OfficeKit shows outside its main window use the system's glass, so t
   | --- | --- | --- | --- |
   | Primary | `#FFFFFF` | `#10161F` | Titles, values |
   | Secondary | white 78% | `#10161F` 74% | Labels, captions, units |
-  | Link | `#8EC5FF` semibold | `#0A52B5` semibold | Text links |
+  | Link | `#A3AFFF` | `#463ECC` | Text links (the prototype accent ink, Phase I) |
   | Good | `#6EE7A8` | `#0C6331` | Success words |
   | Bad | `#FF9C94` | `#A61D13` | Failure words |
   | Warn | `#FFB340` | `#7C4000` | Warnings, upload speed |
   | Accent | `#9FD6F2` | `#0D5878` | Speech Coach status |
 
-  Non-text marks keep at least 3:1: the dictation level meter (`#B8A8FF` / `#5B3CC4`, held to 4.5:1 because it is a glyph string) and the "Getting mic ready…" amber (`#FFB021` / `#9A5B00`). The web glass pages use the same values (`--ok-*` and `--qc-link` in `assets/coach-workspace.css` and `quick-controls.html`), and a node test checks them against the same worst-case glass.
+  Non-text marks keep at least 3:1: the dictation level meter (`#AAB6FF` / `#463ECC`, held to 4.5:1 because it is a glyph string) and the "Getting mic ready…" amber (`#FFB021` / `#9A5B00`). The web glass pages use the same values (`--ok-*` and `--qc-link` in `assets/coach-workspace.css` and `quick-controls.html`), and a node test checks them against the same worst-case glass. Until the HTML side windows are redrawn (Phase H), their links keep the earlier blue.
 - **Values stay primary.** A status colour goes on a dot or a single status word, never on a thin value. Drawer fact lines put the tone as a dot before a primary, semibold value. A status word (Memory pressure's Normal, Warning or Critical; a failed Quit) uses the Good, Warn or Bad ink, never a system colour; fills and dots may keep the system tint.
 - **Speech Coach workspace.** The transcript keeps a near-opaque sheet (dark 62%, light 80%) so it always reads; Done and Copy corrected are capsules, Copy corrected keeps the accent.
 

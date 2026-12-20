@@ -7,10 +7,10 @@ struct MacOSDrawersLogicTests {
     static func main() {
         let gb = 1024.0 * 1024 * 1024
 
-        // Size: 300 wide, at most about 420 tall; taller content scrolls inside.
+        // Size: 300 wide, at most about 540 tall (prototype); taller content scrolls inside.
         require(menuDrawerWidth == 300 && menuDrawerContentWidthValue == 276, "Drawers are 300 pt wide with 12 pt insets")
-        require(menuDrawerFittedHeight(330) == 330 && menuDrawerFittedHeight(900) == 420, "A drawer is as tall as its content, up to 420 pt")
-        require(!menuDrawerScrolls(420) && menuDrawerScrolls(421), "Only content past 420 pt scrolls")
+        require(menuDrawerFittedHeight(330) == 330 && menuDrawerFittedHeight(900) == 540, "A drawer is as tall as its content, up to 540 pt")
+        require(!menuDrawerScrolls(540) && menuDrawerScrolls(541), "Only content past 540 pt scrolls")
         require(menuDrawerRowHeight == 26 && menuDrawerStripHeight == 34, "List rows are 26 pt and the history strip 34 pt")
 
         // Unit formatting.

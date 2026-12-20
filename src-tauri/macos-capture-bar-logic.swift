@@ -57,7 +57,8 @@ func captureBarCopyButton(feedback: CaptureBarCopyFeedback?, at now: TimeInterva
     if let feedback, feedback.isShowing(at: now) {
         return (feedback.buttonTitle, feedback.fill)
     }
-    return ("Copy", 0x4f8cff)
+    // The primary button takes the redesign accent (prototype `.btn.primary`, --accent).
+    return ("Copy", 0x4f49df)
 }
 
 // MARK: - Right-click menu
