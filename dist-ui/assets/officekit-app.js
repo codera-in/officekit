@@ -697,7 +697,7 @@
     'release-feed-open': h => h.whatsNew(),
     'officekit-media-file-drop': (h, x) => typeof x.id === 'string' && x.id && h.mediaDrop(x),
     'officekit-media-file-drop-error': (h, x) => h.notice(message(x.message, 'The dropped files could not be authorized.')),
-    'officekit-media-clipboard-hotkey': h => h.tool('media_toolkit'),
+    'officekit-media-clipboard-hotkey': h => h.mediaClipboard(),
   };
 
   async function bind({ listen, emit }, handlers) {
@@ -24539,6 +24539,3603 @@ window.officekitCsvFormulaGuard=csvFormulaGuard;
 })(workbench);
 return Object.freeze({markdown:window.OfficeKitMarkdownView,pdf:window.OfficeKitPdfSlice,data:workbench.OfficeKitDataWorkbenchCore});
 })();
+const OfficeKitScreenshotCode=(shim)=>{
+const {officekitApiUrl,officekitOutcome,officekitDownloadResultBlob,officekitDirectFetch,setConverterMode,switchTab,showAppFeedbackToast,tauriInvoke,officekitIsLicenseRequiredError,officekitReadLicenseState,root}=shim;
+// The editor's section is in the document only while its page is open; its lookups by id and selector are answered
+// from the section itself, so they work while it is away and never reach another page's elements.
+const document=new Proxy(globalThis.document,{get(doc,key){
+  if(key==='getElementById') return id=>(root.id===id?root:root.querySelector('#'+CSS.escape(id)));
+  if(key==='querySelector'||key==='querySelectorAll') return selector=>root[key](selector);
+  const value=Reflect.get(doc,key); return typeof value==='function'?value.bind(doc):value; }});
+/* SCREENSHOT EDITOR CLIENT START */
+        async function officekitEditScreenshot(file, operations, format = 'png', fetchImpl = fetch) {
+            if (!(file instanceof Blob) || file.size < 1 || file.size > 64 * 1024 * 1024) throw new Error('Select an image between 1 byte and 64 MiB.');
+            if (!['png', 'jpeg', 'webp'].includes(format)) throw new Error('Choose a supported output format: PNG, JPEG or WebP.');
+            if (!Array.isArray(operations) || operations.length < 1 || operations.length > 50 || operations.some(operation =>
+                !operation || typeof operation !== 'object' || !['crop', 'blur', 'pixelate', 'rotate', 'mask', 'rectangle', 'rounded_rectangle', 'circle', 'highlight', 'text', 'line', 'arrow', 'freehand', 'stamp', 'frame'].includes(operation.type))) {
+                throw new Error('Add between 1 and 50 valid crop, blur or mask operations.');
+            }
+            const operationJson = JSON.stringify(operations);
+            if (new TextEncoder().encode(operationJson).length > 32_768) throw new Error('Screenshot edit instructions exceed the 32 KiB limit.');
+            const form = new FormData();
+            const fileName = typeof file.name === 'string' && file.name ? file.name : 'pasted-screenshot.png';
+            form.set('file', file, fileName);
+            form.set('operations', operationJson);
+            form.set('format', format);
+            const response = await fetchImpl(officekitApiUrl('/api/screenshot/edit'), { method: 'POST', body: form });
+            if (!response.ok) {
+                let message = 'The screenshot could not be edited.';
+                try {
+                    const error = await response.json();
+                    if (typeof error?.detail === 'string' && error.detail.length <= 240) message = error.detail;
+                } catch (_) { /* Keep the safe message if the sidecar response is malformed. */ }
+                throw new Error(message);
+            }
+            const expectedType = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[format];
+            const responseType = response.headers?.get('content-type') || '';
+            if (!responseType.toLowerCase().startsWith(expectedType)) throw new Error('OfficeKit returned an unexpected image format.');
+            const blob = await response.blob();
+            if (!(blob instanceof Blob) || blob.size < 1) throw new Error('The edited image is empty. Nothing was downloaded.');
+            if (blob.size > 64 * 1024 * 1024) throw new Error('The edited image exceeded the 64 MiB output limit.');
+            const signature = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+            const isPng = signature.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => signature[index] === byte);
+            const isJpeg = signature.length >= 3 && signature[0] === 255 && signature[1] === 216 && signature[2] === 255;
+            // A WebP file is a RIFF container whose form type at bytes 8-11 is "WEBP".
+            const isWebp = signature.length >= 12 && [82, 73, 70, 70].every((byte, index) => signature[index] === byte)
+                && [87, 69, 66, 80].every((byte, index) => signature[8 + index] === byte);
+            const valid = { png: isPng, jpeg: isJpeg, webp: isWebp }[format];
+            if (!valid) throw new Error('OfficeKit returned an invalid image file. Nothing was downloaded.');
+            const extension = { png: 'png', jpeg: 'jpg', webp: 'webp' }[format];
+            return { blob, contentType: expectedType, fileName: `screenshot-edited.${extension}` };
+        }
+
+        async function officekitReadScreenshotClipboardFile(nativeClipboard = window.__TAURI__?.clipboardManager, webClipboard = navigator.clipboard) {
+            if (typeof nativeClipboard?.readImage === 'function') {
+                let nativeError = null;
+                try {
+                    const image = await nativeClipboard.readImage();
+                    try {
+                        const size = await image.size();
+                        const width = Number(size?.width);
+                        const height = Number(size?.height);
+                        const pixels = width * height;
+                        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+                            throw new Error('The clipboard image dimensions are invalid.');
+                        }
+                        if (pixels > 16_000_000) {
+                            throw new Error('Clipboard images must be 16 million pixels or smaller. Choose the image file to use a larger image.');
+                        }
+                        const rgba = await image.rgba();
+                        if (!(rgba instanceof Uint8Array) || rgba.byteLength !== pixels * 4) {
+                            throw new Error('The clipboard image data is incomplete.');
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const context = canvas.getContext('2d');
+                        if (!context) throw new Error('Image conversion is unavailable. Choose the image file instead.');
+                        context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+                        const blob = await new Promise((resolve, reject) => canvas.toBlob(
+                            value => value ? resolve(value) : reject(new Error('Clipboard image conversion failed.')),
+                            'image/png',
+                        ));
+                        if (blob.size < 1 || blob.size > 64 * 1024 * 1024) {
+                            throw new Error('Clipboard image must be between 1 byte and 64 MiB. Choose the image file instead.');
+                        }
+                        return new File([blob], 'pasted-screenshot.png', { type: 'image/png' });
+                    } finally {
+                        await image.close?.();
+                    }
+                } catch (error) {
+                    if (/16 million pixels|between 1 byte and 64 MiB/i.test(error?.message || '')) throw error;
+                    nativeError = error;
+                }
+                if (!webClipboard || typeof webClipboard.read !== 'function') {
+                    if (nativeError) throw new Error('Clipboard image access failed. Choose an image file or press ⌘/Ctrl+V to paste.');
+                    return null;
+                }
+            }
+            if (!webClipboard || typeof webClipboard.read !== 'function') return null;
+            const items = await webClipboard.read();
+            for (const item of items) {
+                const type = item.types.find(value => ['image/png', 'image/jpeg'].includes(value));
+                if (!type) continue;
+                const blob = await item.getType(type);
+                if (!(blob instanceof Blob) || blob.size < 1 || blob.size > 64 * 1024 * 1024) {
+                    throw new Error('Clipboard image must be between 1 byte and 64 MiB. Choose the image file instead.');
+                }
+                return new File([blob], type === 'image/jpeg' ? 'pasted-screenshot.jpg' : 'pasted-screenshot.png', { type });
+            }
+            return null;
+        }
+
+        async function officekitWriteScreenshotClipboardImage(blob, nativeClipboard = window.__TAURI__?.clipboardManager, NativeImage = window.__TAURI__?.image?.Image, webClipboard = navigator.clipboard, ClipboardItemType = typeof ClipboardItem === 'function' ? ClipboardItem : null) {
+            if (typeof nativeClipboard?.writeImage === 'function' && typeof NativeImage?.new === 'function') {
+                const bitmap = await createImageBitmap(blob);
+                try {
+                    if (bitmap.width < 1 || bitmap.height < 1 || bitmap.width * bitmap.height > 16_000_000) {
+                        throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = bitmap.width;
+                    canvas.height = bitmap.height;
+                    const context = canvas.getContext('2d');
+                    if (!context) throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
+                    context.drawImage(bitmap, 0, 0);
+                    const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                    const image = await NativeImage.new(rgba, bitmap.width, bitmap.height);
+                    try {
+                        await nativeClipboard.writeImage(image);
+                    } finally {
+                        await image.close?.();
+                    }
+                    return;
+                } finally {
+                    bitmap.close?.();
+                }
+            }
+            if (!webClipboard?.write || typeof ClipboardItemType !== 'function') {
+                throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
+            }
+            await webClipboard.write([new ClipboardItemType({ [blob.type]: blob })]);
+        }
+        /* SCREENSHOT EDITOR CLIENT END */
+
+        const officekitScreenshot = {
+            original: null, bitmap: null, fallbackUrl: null, operations: [], undo: [], redo: [],
+            tool: 'crop', width: 0, height: 0, drawing: null, lastExport: null, exportUrl: null, zoom: 1, stamp: 'check',
+            toolDefaults: {}, crop: null, cropRatio: 'free', spaceRestore: null, saveFormat: 'png', frame: null,
+        };
+        // Save formats: the engine encodes png, jpeg and webp; png-optimized stages the edited PNG in Media Toolkit.
+        const OFFICEKIT_SAVE_FORMATS = { png: 'PNG', 'png-optimized': 'PNG', jpeg: 'JPEG', webp: 'WebP' };
+
+        // Before an image is open, the line under the drop zone reports a load error. Once an image is open, results and
+        // errors take the dock's one text slot for a few seconds (officekit-screenshot.js), then the state hint returns.
+        function officekitScreenshotStatus(message, ms) {
+            if (!officekitScreenshot.bitmap) {
+                const node = document.getElementById('screenshot-status');
+                if (node) officekitOutcome.show(node, { state: 'info', text: message });
+                return;
+            }
+            officekitShowScreenshotHint(message, ms);
+        }
+
+        function officekitScreenshotVisible() {
+            return !document.getElementById('tab-screenshot')?.classList.contains('hidden');
+        }
+
+        function officekitScreenshotSetTool(tool) {
+            if (window.officekitScreenshotCopyText?.state?.active) window.officekitScreenshotCopyText.deactivate();
+            // A pending crop belongs to the Crop tool: leaving it cancels the crop, and the dock returns to Copy and Save.
+            if (tool !== 'crop' && officekitScreenshot.crop) {
+                officekitScreenshot.crop = null;
+                if (typeof officekitRenderScreenshotCrop === 'function') officekitRenderScreenshotCrop();
+            }
+            officekitScreenshot.tool = tool;
+            for (const id of ['screenshot-shape-picker', 'screenshot-stamp-picker']) {
+                const picker = document.getElementById(id);
+                if (picker) picker.open = false;
+            }
+            document.querySelectorAll('[data-screenshot-tool]').forEach(button => {
+                const selected = button.dataset.screenshotTool === tool;
+                button.setAttribute('aria-pressed', String(selected));
+                button.classList.toggle('btn-active', selected);
+            });
+            // Only the active tool is pressed: Arrow has its own rail button, so the Shapes flyout stays unpressed for it.
+            const isShape = ['rectangle', 'rounded_rectangle', 'circle', 'line'].includes(tool);
+            const shapePickerSummary = document.querySelector('#screenshot-shape-picker > summary');
+            if (shapePickerSummary) {
+                shapePickerSummary.setAttribute('aria-pressed', String(isShape));
+                shapePickerSummary.classList.toggle('btn-active', isShape);
+            }
+            const stampPickerSummary = document.querySelector('#screenshot-stamp-picker > summary');
+            if (stampPickerSummary) {
+                stampPickerSummary.setAttribute('aria-pressed', String(tool === 'stamp'));
+                stampPickerSummary.classList.toggle('btn-active', tool === 'stamp');
+            }
+            // The strip's name and hint are written by officekitRefreshScreenshotObjectSelection, below.
+            if (typeof officekitRefreshScreenshotObjectSelection === 'function') officekitRefreshScreenshotObjectSelection();
+            if (tool === 'frame') officekitOpenScreenshotFrame?.();
+        }
+
+        function officekitValidateScreenshotOperations(operations, initialWidth, initialHeight) {
+            if (!Array.isArray(operations) || operations.length < 1 || operations.length > 50) throw new Error('Use between 1 and 50 edit operations.');
+            let width = initialWidth;
+            let height = initialHeight;
+            let work = 0;
+            for (const operation of operations) {
+                const { type, x, y, width: regionWidth, height: regionHeight } = operation || {};
+                if (type === 'frame') {
+                    // The frame wraps the finished image, so it is the last operation (the engine refuses anything after it).
+                    if (operation !== operations[operations.length - 1]) throw new Error('A frame must be the last edit.');
+                    if (!['sunset', 'ocean', 'mint', 'amber', 'sky', 'peach', 'graphite', 'dusk'].includes(operation.preset) || !['S', 'M', 'L'].includes(operation.padding ?? 'M') || ![0, 12, 24].includes(operation.corners ?? 12) || typeof (operation.shadow ?? true) !== 'boolean') throw new Error('Choose a valid frame.');
+                    continue;
+                }
+                if (type === 'rotate') {
+                    // A rotate is one full pass over the frame, counted like the engine; an odd quarter-turn count swaps the sides.
+                    const turns = operation.quarter_turns ?? 1;
+                    if (!Number.isInteger(turns) || turns < 1 || turns > 3) throw new Error('Choose a rotation of 1 to 3 quarter turns.');
+                    work += width * height;
+                    if (work > 60_000_000) throw new Error('These edit regions exceed the 60 million pixel work limit.');
+                    if (turns % 2) { const swap = width; width = height; height = swap; }
+                    continue;
+                }
+                if (!['crop', 'blur', 'pixelate', 'mask', 'rectangle', 'rounded_rectangle', 'circle', 'line', 'highlight', 'text', 'arrow', 'freehand', 'stamp'].includes(type) || ![x, y, regionWidth, regionHeight].every(Number.isInteger) ||
+                    x < 0 || y < 0 || regionWidth < 1 || regionHeight < 1 || x + regionWidth > width || y + regionHeight > height) {
+                    throw new Error('An edit region falls outside the current image. Undo and select it again.');
+                }
+                if (type === 'blur' && (!Number.isInteger(operation.radius) || operation.radius < 1 || operation.radius > 100)) throw new Error('Blur strength must be between 1 and 100.');
+                if (type === 'pixelate' && (!Number.isInteger(operation.block_size) || operation.block_size < 2 || operation.block_size > 64)) throw new Error('Pixel block size must be between 2 and 64.');
+                if (type === 'stamp' && (!['check','question','x','alert','heart'].includes(operation.stamp) || !Array.isArray(operation.points) || operation.points.length < 1 || operation.points.length > 2 || (operation.size !== undefined && (!Number.isInteger(operation.size) || operation.size < 12 || operation.size > 256)))) throw new Error('Choose a valid stamp.');
+                if (['mask', 'rectangle', 'rounded_rectangle', 'circle', 'line', 'highlight', 'text','arrow','freehand'].includes(type) && !/^#[0-9a-f]{6}$/i.test(operation.color || '')) throw new Error('Choose a valid annotation color.');
+                if (operation.outer_color !== undefined && !/^#[0-9a-f]{6}$/i.test(operation.outer_color)) throw new Error('Choose a valid outer color.');
+                if (['arrow','freehand','line','stamp'].includes(type) && (!Array.isArray(operation.points) || operation.points.length < (type === 'stamp' ? 1 : 2) || operation.points.length > 512 || operation.points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isInteger) || point[0]<x || point[0]>=x+regionWidth || point[1]<y || point[1]>=y+regionHeight))) throw new Error('Invalid annotation path.');
+                // Line breaks are allowed (at most 20 lines); every other control character is refused.
+                if (type === 'text' && (typeof operation.text !== 'string' || !operation.text.trim() || operation.text.length > 200 || operation.text.split('\n').length > 20 || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(operation.text))) throw new Error('Enter between 1 and 200 characters, up to 20 lines, for the annotation.');
+                work += regionWidth * regionHeight;
+                if (work > 60_000_000) throw new Error('These edit regions exceed the 60 million pixel work limit.');
+                if (type === 'crop') { width = regionWidth; height = regionHeight; }
+            }
+            if (operations.reduce((count,operation)=>count+(operation.points?.length||0),0)>1024 || new TextEncoder().encode(JSON.stringify(operations)).length>32768) throw new Error('Annotation data exceeds the editor limit.');
+            return { width, height };
+        }
+
+        async function officekitRenderScreenshotPreview() {
+            const state = officekitScreenshot;
+            if (!state.bitmap) return;
+            if (typeof officekitRenderScreenshotExact === 'function') return officekitRenderScreenshotExact();
+        }
+
+        function officekitScreenshotCoordinates(event) {
+            const canvas = document.getElementById('screenshot-canvas');
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: Math.max(0, Math.min(officekitScreenshot.width, Math.floor((event.clientX - rect.left) * officekitScreenshot.width / rect.width))),
+                y: Math.max(0, Math.min(officekitScreenshot.height, Math.floor((event.clientY - rect.top) * officekitScreenshot.height / rect.height))),
+                clientX: event.clientX,
+                clientY: event.clientY,
+                rect,
+            };
+        }
+
+        // Counts loads still decoding. The editor is not empty while one runs, so a second dropped image in the
+        // same batch takes the tool-choice route instead of replacing the first one.
+        let officekitScreenshotLoads = 0;
+        async function officekitLoadScreenshot(file) {
+            officekitScreenshotLoads += 1;
+            try { return await officekitDecodeScreenshot(file); }
+            finally { officekitScreenshotLoads -= 1; }
+        }
+
+        async function officekitDecodeScreenshot(file) {
+            if (!(file instanceof Blob) || file.size < 1 || file.size > 64 * 1024 * 1024) {
+                officekitScreenshotStatus('Choose an image between 1 byte and 64 MiB.');
+                return false;
+            }
+            const mime = file.type.toLowerCase();
+            if (!['image/png', 'image/jpeg', 'image/webp', 'image/tiff'].includes(mime)) {
+                officekitScreenshotStatus('Choose a PNG, JPEG, WebP or TIFF image.');
+                return false;
+            }
+            let bitmap;
+            let fallbackUrl = null;
+            try {
+                if (typeof createImageBitmap === 'function') bitmap = await createImageBitmap(file);
+                else {
+                    fallbackUrl = URL.createObjectURL(file);
+                    bitmap = await new Promise((resolve, reject) => {
+                        const image = new Image();
+                        image.onload = () => resolve(image);
+                        image.onerror = () => reject(new Error('This image could not be decoded.'));
+                        image.src = fallbackUrl;
+                    });
+                }
+                if (!bitmap.width || !bitmap.height || bitmap.width > 40_000 || bitmap.height > 40_000 || bitmap.width * bitmap.height > 40_000_000) {
+                    bitmap.close?.();
+                    if (fallbackUrl) URL.revokeObjectURL(fallbackUrl);
+                    officekitScreenshotStatus('This image exceeds the 40 million pixel editor limit.');
+                    return false;
+                }
+            } catch (error) {
+                if (fallbackUrl) URL.revokeObjectURL(fallbackUrl);
+                officekitScreenshotStatus(error?.message || 'This image could not be decoded.');
+                return false;
+            }
+            clearScreenshotEditor(false);
+            officekitScreenshot.original = file;
+            officekitScreenshot.bitmap = bitmap;
+            officekitScreenshot.fallbackUrl = fallbackUrl;
+            document.getElementById('screenshot-file-name').textContent = file.name || 'Pasted image';
+            document.getElementById('screenshot-editor-shell').hidden = false;
+            document.getElementById('screenshot-filebar').hidden = false;
+            document.getElementById('screenshot-toolbar').hidden = false;
+            document.getElementById('screenshot-source-actions').hidden = true;
+            document.getElementById('screenshot-action-dock').hidden = false;
+            document.getElementById('screenshot-canvas').hidden = false;
+            await officekitRenderScreenshotPreview();
+            // A new image can change the canvas size, so the overlay layers are placed again.
+            officekitRepositionScreenshotLayers?.();
+            officekitScreenshotStatus('Image ready.');
+            return true;
+        }
+
+        // Moves one step between the undo and redo stacks. A step is the mark list as it was, or a snapshot of the
+        // source image too when Remove background replaced it; either way the current state goes onto the other stack.
+        function officekitStepScreenshotHistory(from, to) {
+            const state = officekitScreenshot;
+            const entry = from.pop();
+            if (entry && !Array.isArray(entry) && entry.snapshot) {
+                to.push({ snapshot: true, original: state.original, bitmap: state.bitmap, operations: state.operations });
+                state.original = entry.original;
+                state.bitmap = entry.bitmap;
+                state.operations = entry.operations;
+                state.lastExport = null;
+            } else {
+                to.push(state.operations);
+                state.operations = entry;
+            }
+        }
+
+        function officekitUndoScreenshot() {
+            const state = officekitScreenshot;
+            if (!state.undo.length) return;
+            officekitClearScreenshotCrop?.();
+            officekitStepScreenshotHistory(state.undo, state.redo);
+            document.getElementById('screenshot-selection').hidden = true;
+            officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
+        }
+
+        function officekitRedoScreenshot() {
+            const state = officekitScreenshot;
+            if (!state.redo.length) return;
+            officekitClearScreenshotCrop?.();
+            officekitStepScreenshotHistory(state.redo, state.undo);
+            document.getElementById('screenshot-selection').hidden = true;
+            officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
+        }
+
+        function clearScreenshotEditor(showStatus = true) {
+            const state = officekitScreenshot;
+            state.bitmap?.close?.();
+            if (state.fallbackUrl) URL.revokeObjectURL(state.fallbackUrl);
+            if (state.exportUrl) URL.revokeObjectURL(state.exportUrl);
+            state.original = null;
+            state.bitmap = null;
+            state.fallbackUrl = null;
+            state.operations = [];
+            state.undo = [];
+            state.redo = [];
+            state.width = 0;
+            state.height = 0;
+            state.zoom = 1;
+            state.drawing = null;
+            state.lastExport = null;
+            state.rendered = null;
+            state.exportUrl = null;
+            state.crop = null;
+            state.frame = null;
+            if (typeof officekitRenderScreenshotCrop === 'function') officekitRenderScreenshotCrop();
+            if (typeof officekitResetScreenshotFrame === 'function') officekitResetScreenshotFrame();
+            document.getElementById('screenshot-canvas').hidden = true;
+            document.getElementById('screenshot-canvas').width = 1;
+            document.getElementById('screenshot-canvas').height = 1;
+            document.getElementById('screenshot-selection').hidden = true;
+            document.getElementById('screenshot-source-actions').hidden = false;
+            document.getElementById('screenshot-editor-shell').hidden = true;
+            document.getElementById('screenshot-action-dock').hidden = true;
+            document.getElementById('screenshot-filebar').hidden = true;
+            document.getElementById('screenshot-toolbar').hidden = true;
+            document.getElementById('screenshot-file-name').textContent = '';
+            document.getElementById('screenshot-dimensions').textContent = 'No image selected';
+            document.getElementById('screenshot-export-button').disabled = true;
+            document.getElementById('screenshot-copy-button').disabled = true;
+            document.getElementById('screenshot-undo-button').disabled = true;
+            document.getElementById('screenshot-redo-button').disabled = true;
+            const download = document.getElementById('screenshot-download-link');
+            download.hidden = true;
+            download.removeAttribute('href');
+            document.getElementById('screenshot-file-input').value = '';
+            officekitScreenshotStatus(showStatus ? 'Editor cleared. Clipboard contents were not changed.' : '');
+        }
+
+        async function officekitPasteScreenshotFromClipboard() {
+            try {
+                const file = await officekitReadScreenshotClipboardFile();
+                if (!file) return officekitScreenshotStatus('No PNG or JPEG image was found in the clipboard.');
+                await officekitLoadScreenshot(file);
+            } catch (error) {
+                officekitScreenshotStatus(error?.message || 'Clipboard access was not granted. Choose an image file or press ⌘/Ctrl+V to paste.');
+            }
+        }
+
+        function officekitScreenshotSaveFormatSet(format) {
+            const state = officekitScreenshot;
+            if (!Object.hasOwn(OFFICEKIT_SAVE_FORMATS, format)) return;
+            state.saveFormat = format;
+            document.getElementById('screenshot-save-format-label').textContent = OFFICEKIT_SAVE_FORMATS[format];
+            for (const option of document.querySelectorAll('#screenshot-save-menu [data-save-format]')) {
+                option.setAttribute('aria-checked', String(option.dataset.saveFormat === format));
+            }
+        }
+
+        // The marks to save, or a full-image crop when there are none, with the frame (if any) as the last step.
+        function officekitScreenshotOperationsForExport() {
+            const state = officekitScreenshot;
+            const operations = state.operations.length ? [...state.operations] : [{type:'crop',x:0,y:0,width:state.bitmap.width,height:state.bitmap.height}];
+            const frame = typeof officekitScreenshotFrameOperation === 'function' ? officekitScreenshotFrameOperation() : null;
+            return frame ? [...operations, frame] : operations;
+        }
+
+        async function officekitExportScreenshot() {
+            const state = officekitScreenshot;
+            if (!state.original) return officekitScreenshotStatus('Choose an image first.');
+            const button = document.getElementById('screenshot-export-button');
+            button.disabled = true;
+            const format = state.saveFormat;
+            if (format === 'png-optimized') {
+                // The edited PNG is staged for Media Toolkit, which optimizes it there; the editor keeps its image.
+                try {
+                    state.lastExport = await officekitEditScreenshot(state.original, officekitScreenshotOperationsForExport(), 'png');
+                    await officekitSendEditedScreenshotToMediaToolkit();
+                } catch (error) {
+                    officekitScreenshotStatus(error?.message || 'The image could not be exported. Your original is unchanged.');
+                } finally {
+                    button.disabled = !state.original;
+                }
+                return;
+            }
+            officekitScreenshotStatus('Applying edits and removing image metadata…');
+            try {
+                const output = await officekitEditScreenshot(state.original, officekitScreenshotOperationsForExport(), format);
+                if (state.exportUrl) URL.revokeObjectURL(state.exportUrl);
+                state.lastExport = output;
+                state.exportUrl = URL.createObjectURL(output.blob);
+                const download = document.getElementById('screenshot-download-link');
+                download.href = state.exportUrl;
+                download.download = output.fileName;
+                download.textContent = `Download ${output.fileName}`;
+                download.hidden = false;
+                document.getElementById('screenshot-copy-button').disabled = false;
+                const outcome = await officekitDownloadResultBlob(output.blob, output.fileName);
+                if (outcome.state === 'cancelled') officekitScreenshotStatus('Save cancelled.');
+                else officekitScreenshotStatus('Saved ✓', window.OfficeKitResultState?.SAVED_FLASH_MS ?? 2000);
+            } catch (error) {
+                officekitScreenshotStatus(error?.message || 'The image could not be exported. Your original is unchanged.');
+            } finally {
+                button.disabled = !state.original;
+            }
+        }
+
+        async function officekitSendEditedScreenshotToMediaToolkit() {
+            const state = officekitScreenshot;
+            if (!state.lastExport?.blob) return officekitScreenshotStatus('Export the edited image first.');
+            const button = document.getElementById('screenshot-export-button');
+            button.disabled = true;
+            officekitScreenshotStatus('Preparing a short-lived local handoff…');
+            let grant = null;
+            try {
+                const form = new FormData();
+                form.append('file', state.lastExport.blob, state.lastExport.fileName || 'edited-screenshot.png');
+                const response = await officekitDirectFetch('/api/media-image-stagings', { method: 'POST', body: form });
+                if (!response.ok) {
+                    const payload = await response.json().catch(() => ({}));
+                    throw new Error(payload.detail || 'The edited image could not be handed off.');
+                }
+                grant = await response.json();
+                setConverterMode('media_toolkit');
+                switchTab('converter');
+                const ready = await window.officekitMediaToolkit?.addStagedImage(grant);
+                if (!ready) throw new Error('Media Toolkit is unavailable. You can save the edited copy and choose it manually.');
+                officekitScreenshotStatus('Edited copy sent to Media Toolkit. The editor image and original remain unchanged.');
+            } catch (error) {
+                if (grant?.stagingId) { try { await officekitDirectFetch(`/api/media-image-stagings/${grant.stagingId}`, { method: 'DELETE' }); } catch {} }
+                officekitScreenshotStatus(error?.message || 'The edited image could not be handed off. Your original is unchanged.');
+            } finally {
+                button.disabled = !state.lastExport;
+            }
+        }
+
+        async function officekitCopyEditedScreenshot() {
+            const state = officekitScreenshot;
+            if (!state.original) return officekitScreenshotStatus('Choose an image first.');
+            try {
+                const result = await officekitEditScreenshot(state.original, officekitScreenshotOperationsForExport(), 'png');
+                await officekitWriteScreenshotClipboardImage(result.blob);
+                officekitScreenshotStatus('Edited image copied to the clipboard.');
+                showAppFeedbackToast('Edited image copied to the clipboard.', 'success');
+            } catch (error) {
+                const message = error?.message || 'Clipboard access was not granted. Download the edited image instead.';
+                officekitScreenshotStatus(message);
+                showAppFeedbackToast(message, 'error');
+            }
+        }
+
+        async function officekitApplyScreenshotRegion(x, y, width, height) {
+            if (!officekitScreenshot.bitmap) return officekitScreenshotStatus('Capture or choose an image first.');
+                // Crop is pending until Apply crop, never an immediate operation.
+                if (officekitScreenshot.tool === 'crop') {
+                    officekitScreenshot.crop = officekitScreenshotCropRect({ x, y }, { x: x + width, y: y + height });
+                    officekitRenderScreenshotCrop();
+                    return;
+                }
+                // Text is typed in place, so Apply on the Text tool opens the editor at the region's corner.
+                if (officekitScreenshot.tool === 'text') {
+                    officekitScreenshotOpenTextEditor({ x, y });
+                    return;
+                }
+                const operation = { type: officekitScreenshot.tool, x, y, width, height };
+                if (operation.type === 'blur') operation.radius = 24;
+                const style = officekitScreenshotToolStyle(operation.type);
+                if (operation.type === 'pixelate') operation.block_size = style.block_size;
+                if (operation.type === 'stamp') {
+                    operation.stamp = officekitScreenshot.stamp;
+                    const ax=x+Math.floor(width/2), ay=y+Math.floor(height/2);
+                    let tx=x+width-1, ty=y+height-1;
+                    if(tx===ax&&ty===ay) tx=Math.min(officekitScreenshot.width-1,ax+1);
+                    operation.points=[[ax,ay],[tx,ty]];
+                }
+                if (['line', 'arrow'].includes(operation.type) && !operation.points) {
+                    operation.points = [[x, y], [x + width - 1, y + height - 1]];
+                }
+                if (['mask', 'rectangle', 'rounded_rectangle', 'circle', 'line', 'highlight', 'text'].includes(operation.type)) operation.color = style.color;
+                if (['rectangle','rounded_rectangle','circle','line','highlight','text'].includes(operation.type)) {
+                    operation.outer_color = style.outer_color;
+                    operation.stroke_width = style.stroke_width;
+                    operation.outer_width = style.outer_width;
+                    if (operation.type === 'text') operation.font_size = style.font_size;
+                }
+                const next = [...officekitScreenshot.operations, operation];
+                if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
+                officekitScreenshot.undo.push(officekitScreenshot.operations);
+                officekitScreenshot.redo = [];
+                try {
+                    officekitValidateScreenshotOperations(next, officekitScreenshot.bitmap.width, officekitScreenshot.bitmap.height);
+                    officekitScreenshot.operations = next;
+                    await officekitRenderScreenshotPreview();
+                    if (typeof officekitRefreshScreenshotObjectSelection === 'function') {
+                        officekitRefreshScreenshotObjectSelection();
+                    }
+                    officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
+                } catch (error) {
+                    officekitScreenshot.undo.pop();
+                    officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
+                }
+        }
+
+        let screenshotCapturePending = false;
+        async function officekitCaptureScreenshot() {
+            if (screenshotCapturePending) return;
+            screenshotCapturePending = true;
+            try {
+                const encoded = await tauriInvoke()('screenshot_capture');
+                if (!encoded) return;
+                const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+                switchTab('screenshot');
+                await officekitLoadScreenshot(new File([bytes], 'screenshot.png', { type: 'image/png' }));
+                officekitScreenshotSetTool('rectangle');
+            } catch (error) {
+                switchTab('screenshot');
+                officekitScreenshotStatus(error?.message || String(error));
+            } finally { screenshotCapturePending = false; }
+        }
+
+        // Set by bindScreenshotShortcut; called again when the app turns active (the first call can be rejected while checking).
+        let officekitReconfigureScreenshotShortcut = null;
+        async function bindScreenshotShortcut() {
+            const select = document.getElementById('screenshot-shortcut');
+            const invoke = window.__TAURI__?.core?.invoke;
+            if (!invoke) {
+                select.disabled = true;
+                document.getElementById('screenshot-capture-button').hidden = true;
+                document.getElementById('screenshot-capture-separator').hidden = true;
+                return;
+            }
+            try { select.value = localStorage.getItem('officekit.screenshot-shortcut') || '1'; } catch {}
+            const configure = async () => {
+                try {
+                    await invoke('screenshot_shortcut_configure', { choice: Number(select.value) });
+                    try { localStorage.setItem('officekit.screenshot-shortcut', select.value); } catch {}
+                } catch (error) {
+                    // A licence rejection is not a fault: it is retried when the app turns active, and the code is never shown.
+                    if (officekitIsLicenseRequiredError(error)) { void officekitReadLicenseState(); return; }
+                    officekitScreenshotStatus(error?.message || String(error));
+                }
+            };
+            officekitReconfigureScreenshotShortcut = configure;
+            select.addEventListener('change', configure);
+            document.getElementById('screenshot-capture-button').addEventListener('click', event => { event.preventDefault(); officekitCaptureScreenshot(); });
+            try {
+                await window.__TAURI__.event.listen('screenshot-requested', officekitCaptureScreenshot);
+                // The capture bar's Edit / Crop and resize open the capture here.
+                await window.__TAURI__.event.listen('capture-bar-edit', async ({ payload }) => {
+                    try {
+                        const bytes = Uint8Array.from(atob(payload.image), character => character.charCodeAt(0));
+                        const name = String(payload.name || 'Screenshot.png');
+                        const type = payload.mime || 'image/png';
+                        // A build or licence that does not offer the editor keeps the user where they are;
+                        // the image is never loaded into a hidden editor.
+                        if (switchTab('screenshot') === false) return;
+                        await officekitLoadScreenshot(new File([bytes], name, { type }));
+                        officekitScreenshotSetTool(payload.tool === 'crop' ? 'crop' : 'rectangle');
+                    } catch (error) {
+                        if (switchTab('screenshot') === false) return;
+                        officekitScreenshotStatus(error?.message || String(error));
+                    }
+                });
+                await window.__TAURI__.event.listen('capture-bar-settings', () => window.officekitOpenCaptureBarSettings?.());
+                await configure();
+            } catch (error) { officekitScreenshotStatus(error?.message || String(error)); }
+        }
+
+        function bindScreenshotEditor() {
+            const fileInput = document.getElementById('screenshot-file-input');
+            if (!fileInput || fileInput.dataset.bound === 'true') return;
+            fileInput.dataset.bound = 'true';
+            void bindScreenshotShortcut();
+            document.getElementById('screenshot-select-button').addEventListener('click', () => fileInput.click());
+            // An image dragged over the window highlights the empty editor's drop zone; dropping it loads the image.
+            const dropZone = document.getElementById('screenshot-source-actions');
+            const carriesFiles = event => Array.from(event.dataTransfer?.types || []).includes('Files');
+            const editorEmpty = () => officekitScreenshotVisible() && !officekitScreenshot.bitmap && officekitScreenshotLoads === 0;
+            const highlightDropZone = event => { if (editorEmpty() && carriesFiles(event)) { event.preventDefault(); dropZone.dataset.dropActive = 'true'; } };
+            window.addEventListener('dragenter', highlightDropZone);
+            window.addEventListener('dragover', highlightDropZone);
+            window.addEventListener('dragleave', event => { if (!event.relatedTarget) delete dropZone.dataset.dropActive; });
+            window.addEventListener('drop', event => {
+                delete dropZone.dataset.dropActive;
+                if (!editorEmpty() || !carriesFiles(event)) return;
+                event.preventDefault();
+                const file = Array.from(event.dataTransfer.files || []).find(candidate => /^image\//.test(candidate.type) || /\.(png|jpe?g|webp|tiff?)$/i.test(candidate.name));
+                if (file) void officekitLoadScreenshot(file);
+                else officekitScreenshotStatus('Drop a PNG, JPEG, WebP or TIFF image.');
+            });
+            // In the desktop app Tauri takes file drags (dragDropEnabled), so the webview sends no HTML5 drag events for
+            // them. Tauri's own drag events drive the same highlight; a drop arrives as a native file intake selection,
+            // which file-intake-capabilities.js opens in this editor when the editor is empty (SE-1, PM-1).
+            const tauriEvents = window.__TAURI__?.event;
+            const isImagePath = path => /\.(png|jpe?g|webp|tiff?)$/i.test(String(path));
+            const clearDropZone = () => { delete dropZone.dataset.dropActive; };
+            if (typeof tauriEvents?.listen === 'function') {
+                void tauriEvents.listen('tauri://drag-enter', event => {
+                    if (editorEmpty() && (event.payload?.paths || []).some(isImagePath)) dropZone.dataset.dropActive = 'true';
+                    else clearDropZone();
+                });
+                void tauriEvents.listen('tauri://drag-leave', clearDropZone);
+                void tauriEvents.listen('tauri://drag-drop', clearDropZone);
+            }
+            // Read by the native intake: true when a dropped image may open straight in the editor.
+            window.officekitScreenshotAcceptsDrop = editorEmpty;
+            document.getElementById('screenshot-replace-image-button').addEventListener('click', () => {
+                document.getElementById('screenshot-image-menu').open = false;
+                fileInput.click();
+            });
+            document.getElementById('screenshot-paste-button').addEventListener('click', event => { event.preventDefault(); officekitPasteScreenshotFromClipboard(); });
+            fileInput.addEventListener('change', async () => {
+                const file = fileInput.files?.[0];
+                if (file) await officekitLoadScreenshot(file);
+                fileInput.value = '';
+            });
+            document.getElementById('screenshot-undo-button').addEventListener('click', officekitUndoScreenshot);
+            document.getElementById('screenshot-redo-button').addEventListener('click', officekitRedoScreenshot);
+            document.getElementById('screenshot-clear-button').addEventListener('click', () => clearScreenshotEditor(true));
+            document.getElementById('screenshot-export-button').addEventListener('click', officekitExportScreenshot);
+            document.getElementById('screenshot-copy-button').addEventListener('click', officekitCopyEditedScreenshot);
+            for (const option of document.querySelectorAll('#screenshot-save-menu [data-save-format]')) {
+                option.addEventListener('click', () => {
+                    officekitScreenshotSaveFormatSet(option.dataset.saveFormat);
+                    document.getElementById('screenshot-save-menu').open = false;
+                    document.getElementById('screenshot-export-button').focus();
+                });
+            }
+            // Tool buttons are bound once, in officekit-screenshot.js (officekitBindScreenshotObjects).
+            officekitBindScreenshotObjects();
+            officekitScreenshotSetTool('select');
+            document.addEventListener('paste', async event => {
+                if (!officekitScreenshotVisible()) return;
+                const active = document.activeElement;
+                if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+                const image = [...(event.clipboardData?.items || [])].find(item => ['image/png', 'image/jpeg'].includes(item.type));
+                if (!image) return;
+                event.preventDefault();
+                const blob = image.getAsFile();
+                if (blob) await officekitLoadScreenshot(new File([blob], image.type === 'image/jpeg' ? 'pasted-screenshot.jpg' : 'pasted-screenshot.png', { type: image.type }));
+            });
+            document.addEventListener('keydown', event => {
+                if (!officekitScreenshotVisible() || !(event.metaKey || event.ctrlKey)) return;
+                const active = document.activeElement;
+                if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+                if (event.key.toLowerCase() === 'z' && event.shiftKey) { event.preventDefault(); officekitRedoScreenshot(); }
+                else if (event.key.toLowerCase() === 'z') { event.preventDefault(); officekitUndoScreenshot(); }
+            });
+        }
+
+        
+let officekitScreenshotRenderSequence=0;
+async function officekitRenderScreenshotExact() {
+  const state=officekitScreenshot;const original=state.original;if(!original||!state.bitmap)return;
+  const sequence=++officekitScreenshotRenderSequence;const source=state.operations;const operations=JSON.parse(JSON.stringify(source));
+  let bitmap=state.bitmap,generated=false,output=null;
+  let previewUrl=null;
+  if(operations.length){
+    officekitValidateScreenshotOperations(operations,state.bitmap.width,state.bitmap.height);output=await officekitEditScreenshot(original,operations,'png');
+    if(typeof createImageBitmap==='function')bitmap=await createImageBitmap(output.blob);
+    else{previewUrl=URL.createObjectURL(output.blob);bitmap=new Image();try{await new Promise((resolve,reject)=>{bitmap.onload=resolve;bitmap.onerror=()=>reject(Error('Could not decode the edited preview.'));bitmap.src=previewUrl;});}catch(error){URL.revokeObjectURL(previewUrl);throw error;}}
+    generated=true;
+  }
+  if(sequence!==officekitScreenshotRenderSequence||original!==state.original){if(generated)bitmap.close?.();if(previewUrl)URL.revokeObjectURL(previewUrl);return;}
+  const canvas=document.getElementById('screenshot-canvas');const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  canvas.style.width='';canvas.style.height='';canvas.style.maxWidth='';canvas.style.maxHeight='';canvas.style.flex='';
+  if(state.zoom!==1){const fit=canvas.getBoundingClientRect();canvas.style.width=`${fit.width*state.zoom}px`;canvas.style.height=`${fit.height*state.zoom}px`;canvas.style.maxWidth='none';canvas.style.maxHeight='none';canvas.style.flex='none';}
+  state.width=bitmap.width;state.height=bitmap.height;state.lastExport=output;
+  // The unframed PNG of exactly these edits, for Auto crop and Remove background (Save overwrites lastExport).
+  state.rendered=output?{operations:source,original,blob:output.blob}:null;
+  if(generated)bitmap.close?.();
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
+  document.getElementById('screenshot-dimensions').textContent=`${state.width} × ${state.height}`;
+  document.getElementById('screenshot-export-button').disabled=false;document.getElementById('screenshot-copy-button').disabled=false;
+  document.getElementById('screenshot-undo-button').disabled=state.undo.length===0;document.getElementById('screenshot-redo-button').disabled=state.redo.length===0;
+  officekitRefreshScreenshotObjectSelection();
+  // The frame preview and the "framed W × H" readout follow the new canvas size.
+  if(typeof officekitRenderScreenshotFrame==='function')officekitRenderScreenshotFrame();
+}
+
+// 1.0.190's page functions were window properties; the modules reach these through globalThis.
+Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,officekitRenderScreenshotPreview,officekitScreenshotCoordinates});
+/* Editable screenshot objects; original image and undo snapshots stay immutable. */
+(() => {
+  const root = globalThis;
+  const styled = ['rectangle', 'rounded_rectangle', 'circle', 'line', 'highlight', 'text', 'arrow', 'freehand', 'stamp'];
+  const element = id => document.getElementById(id);
+  let selected = -1;
+  let selectedRef = null;
+  let drag = null;
+  let textEditor = null;
+  // Lays out the open text box again (size, scale, height); set while a box is open, so a resize or zoom moves it (CR-16).
+  let textEditorLayout = null;
+
+  // The options strip: which controls each tool shows. Select shows a mark's controls, or none without a selection.
+  const STRIP = {
+    select: [],
+    freehand: ['colour', 'outline', 'width'],
+    arrow: ['colour', 'outline', 'width'],
+    rectangle: ['colour', 'outline', 'width'],
+    rounded_rectangle: ['colour', 'outline', 'width'],
+    circle: ['colour', 'outline', 'width'],
+    line: ['colour', 'outline', 'width'],
+    highlight: ['fill', 'border'],
+    text: ['size', 'colour', 'outline'],
+    mask: ['colour'],
+    blur: ['note'],
+    pixelate: ['block'],
+    crop: ['crop'],
+    stamp: ['stampsize'],
+    frame: ['frame'],
+    eraser: [],
+    pan: [],
+  };
+  const STRIP_CONTROLS = ['colour', 'fill', 'outline', 'border', 'width', 'size', 'stampsize', 'block', 'note', 'crop', 'frame', 'marklinks'];
+  // Stamps: a click places the badge on the point; a drag of more than STAMP_CLICK_TRAVEL screen px draws a callout
+  // that points from the badge to where the pointer is released. Sizes are badge diameters for an 800 px short side,
+  // scaled up for larger images, inside the engine's 12-256 px range.
+  const STAMP_NAMES = { check: 'Check', question: 'Question', x: 'X', alert: 'Alert', heart: 'Heart' };
+  const STAMP_SIZE_AT_800 = { S: 20, M: 28, L: 40 };
+  const STAMP_CLICK_TRAVEL = 6;
+  // Crop ratios: Free leaves the drag unconstrained; Original is the image's own ratio.
+  const CROP_RATIOS = { free: null, original: 'original', '1:1': 1, '16:9': 16 / 9, '4:3': 4 / 3 };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  // Rail shapes cycle on R; circle keeps its O alias.
+  const SHAPE_CYCLE = ['rectangle', 'rounded_rectangle', 'circle', 'line'];
+  // Tools that place a default mark on Enter, and the shapes that return to Select afterwards.
+  const BOX_MARKS = ['rectangle', 'rounded_rectangle', 'circle', 'highlight', 'mask', 'blur', 'pixelate'];
+  const PATH_MARKS = ['arrow', 'line', 'stamp'];
+  const SELECT_AFTER = ['rectangle', 'rounded_rectangle', 'circle', 'line', 'highlight'];
+  // Each tool keeps its own settings. Mask is black and has no outline.
+  // No default width here: a tool's width is the image's M preset until the user sets one (defaultWidth).
+  const DEFAULT_SETTINGS = {
+    freehand: { color: '#287BDD', outerColor: '#FFFFFF', outerWidth: 2 },
+    arrow: { color: '#287BDD', outerColor: '#FFFFFF', outerWidth: 2 },
+    rectangle: { color: '#287BDD', outerColor: '#FFFFFF', outerWidth: 2 },
+    rounded_rectangle: { color: '#287BDD', outerColor: '#FFFFFF', outerWidth: 2 },
+    circle: { color: '#287BDD', outerColor: '#FFFFFF', outerWidth: 2 },
+    line: { color: '#287BDD', outerColor: '#FFFFFF', outerWidth: 2 },
+    highlight: { color: '#F1BC26', outerColor: '#FFFFFF', outerWidth: 2 },
+    text: { color: '#1C2024', outerColor: '#FFFFFF', outerWidth: 2 },
+    mask: { color: '#000000' },
+    pixelate: { blockSize: 16 },
+    blur: {},
+  };
+  // Width presets are a share of the image's short side; text presets are pixels at 2400 px wide.
+  const WIDTH_SHARE = { S: 0.0025, M: 0.0065, L: 0.01, XL: 0.016 };
+  const TEXT_AT_2400 = { S: 24, M: 32, L: 44, XL: 64 };
+  const BLOCK_PRESETS = { S: 8, M: 16, L: 32 };
+  // Engine limits (officekit/engines/engine_screenshot_editor.py): widths 1-32, font 8-96, blocks 2-64, stamps 12-256.
+  const LIMITS = { width: [1, 32], outerWidth: [1, 32], fontSize: [8, 96], blockSize: [2, 64], stampSize: [12, 256] };
+  const FIELD_OPERATION = { color: 'color', outerColor: 'outer_color', width: 'stroke_width', outerWidth: 'outer_width', fontSize: 'font_size', blockSize: 'block_size', stampSize: 'size' };
+  // The name each tool carries on screen, as the approved mock labels it (the strip and the status line use it).
+  const TOOL_NAMES = { select: 'Select', freehand: 'Pen', arrow: 'Arrow', rectangle: 'Rectangle', rounded_rectangle: 'Rounded',
+    circle: 'Circle', line: 'Line', highlight: 'Highlight', text: 'Text', stamp: 'Stamps', mask: 'Mask', blur: 'Blur',
+    pixelate: 'Pixelate', crop: 'Crop', frame: 'Frame', eraser: 'Eraser', pan: 'Pan' };
+  // One copy of the per-tool description: the status line and the toolbar description both read it.
+  const TOOL_TITLES = { select: 'Click annotation to select · drag to move or resize', crop: 'Crop selected · drag a rectangle', blur: 'Blur selected · drag over sensitive detail', mask: 'Opaque mask selected · drag over sensitive detail', pixelate: 'Pixelate selected · drag over an area', rectangle: 'Square selected · drag over an area', rounded_rectangle: 'Rounded rectangle selected · drag over an area', circle: 'Circle selected · drag over an area', line: 'Line selected · drag from start to end', highlight: 'Highlight selected · drag over an area', text: 'Text selected · click where the text should go', arrow: 'Arrow selected · drag from tail to tip', freehand: 'Freehand selected · draw on the image', stamp: (stamp) => `${stamp} stamp selected · click to place, drag to point`, frame: 'Frame selected · choose a backdrop for the saved image', eraser: 'Annotation eraser · drag across marks to remove them', pan: 'Pan view · drag to move the image' };
+  function toolTitle(tool) {
+    const title = TOOL_TITLES[tool];
+    return typeof title === 'function' ? title(STAMP_NAMES[officekitScreenshot.stamp] || 'Check') : title;
+  }
+
+  // A stamp size preset in image pixels: the 800 px size, scaled by the short side above 800 px.
+  function officekitScreenshotStampPreset(size, shortSide) {
+    if (!Object.hasOwn(STAMP_SIZE_AT_800, size)) throw new Error('Choose a stamp size: S, M or L.');
+    const scale = Math.max(1, (Number(shortSide) || 0) / 800);
+    return Math.min(LIMITS.stampSize[1], Math.max(LIMITS.stampSize[0], Math.round(STAMP_SIZE_AT_800[size] * scale)));
+  }
+  function defaultStampSize() {
+    const state = officekitScreenshot;
+    return officekitScreenshotStampPreset('M', Math.min(state.width || 0, state.height || 0));
+  }
+
+  // Room around a stamp's points: the badge's radius plus a little, or the callout's own padding when that is larger.
+  function stampPadding(size, style = {}) {
+    const callout = (style.stroke_width || 3) + (style.outer_width || 2) * 2 + 16;
+    return Math.max(callout, Math.ceil((size || 24) / 2) + 4);
+  }
+
+  // A stamp placed by a click: one point, its box the badge plus padding, clamped to the frame.
+  const isPlacedStamp = op => op?.type === 'stamp' && op.points?.length === 1;
+
+  function stampOperation(stamp, point, size, width, height) {
+    if (!Object.hasOwn(STAMP_NAMES, stamp)) throw new Error('Choose a stamp.');
+    if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) throw new Error('Click where the stamp should go.');
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new Error('Choose an image first.');
+    const diameter = Math.min(LIMITS.stampSize[1], Math.max(LIMITS.stampSize[0], Math.round(Number(size) || 24)));
+    const px = Math.max(0, Math.min(width - 1, Math.round(point[0]))), py = Math.max(0, Math.min(height - 1, Math.round(point[1])));
+    const reach = Math.ceil(diameter / 2) + 2;
+    const x = Math.max(0, px - reach), y = Math.max(0, py - reach);
+    const right = Math.min(width, px + reach + 1), bottom = Math.min(height, py + reach + 1);
+    return { type: 'stamp', stamp, x, y, width: right - x, height: bottom - y, points: [[px, py]], size: diameter };
+  }
+
+  function officekitScreenshotPresetWidth(size, shortSide) {
+    if (!Object.hasOwn(WIDTH_SHARE, size)) throw new Error('Choose a width size: S, M, L or XL.');
+    // Clamped like cleanPatch: the engine accepts widths from 1 to 32 px, and presets never fall below 2 px.
+    return Math.min(LIMITS.width[1], Math.max(2, Math.round(shortSide * WIDTH_SHARE[size])));
+  }
+
+  function officekitScreenshotTextPreset(size, width) {
+    if (!Object.hasOwn(TEXT_AT_2400, size)) throw new Error('Choose a text size: S, M, L or XL.');
+    return Math.min(LIMITS.fontSize[1], Math.max(LIMITS.fontSize[0], Math.round(TEXT_AT_2400[size] * width / 2400)));
+  }
+
+  function officekitScreenshotBlockPreset(size) {
+    if (!Object.hasOwn(BLOCK_PRESETS, size)) throw new Error('Choose a block size: S, M or L.');
+    return BLOCK_PRESETS[size];
+  }
+
+  // The settings a tool's strip edits when nothing is selected (created on first use).
+  function toolSettings(type) {
+    const state = officekitScreenshot;
+    state.toolDefaults ??= {};
+    state.toolDefaults[type] ??= { ...(DEFAULT_SETTINGS[type] || {}) };
+    return state.toolDefaults[type];
+  }
+
+  // Text starts at preset L for the current image width until the user picks another size.
+  function textDefaultSize() {
+    return officekitScreenshotTextPreset('L', officekitScreenshot.width || 2400);
+  }
+
+  // A tool's default width is the M preset of the open image's short side, until the user sets a width (SE-4, decision 5).
+  function defaultWidth() {
+    const state = officekitScreenshot;
+    return officekitScreenshotPresetWidth('M', Math.min(state.width || 0, state.height || 0));
+  }
+
+  // The swatch palettes. Each palette is the mock's colours; the custom picker follows them in the strip.
+  const PALETTES = {
+    draw: [['Red', '#E5484D'], ['Orange', '#F5A623'], ['Yellow', '#F1BC26'], ['Green', '#30A46C'], ['Blue', '#287BDD'], ['Black', '#1C2024']],
+    mask: [['Black', '#000000'], ['White', '#FFFFFF']],
+    fill: [['Yellow', '#F1BC26'], ['Green', '#30A46C'], ['Pink', '#E0458B'], ['Blue', '#287BDD']],
+    outline: [['White', '#FFFFFF'], ['Black', '#1C2024']],
+  };
+
+  // Strip hints (the mock's one line on the right) and the dock's state hints. Each describes only what the tool does.
+  const TOOL_HINTS = {
+    select: 'Click a mark to edit it',
+    freehand: 'Draw on the image',
+    arrow: 'Drag from tail to tip',
+    rectangle: 'Drag over an area',
+    rounded_rectangle: 'Drag over an area',
+    circle: 'Drag over an area',
+    line: 'Drag from start to end',
+    highlight: 'Fill is translucent; border stays solid',
+    text: 'Enter adds a line · Esc or click outside to finish',
+    stamp: 'Click to place · drag to point at something',
+    frame: 'Copy and Save include the frame',
+    eraser: 'Drag across marks to remove them',
+    mask: 'Fully opaque · nothing underneath is kept in the saved image',
+    blur: 'Drag over sensitive detail',
+    pixelate: 'Drag over an area',
+    crop: 'Drag over the image · Enter applies · Esc cancels',
+  };
+
+  // With a mark selected the strip reads and writes that mark; otherwise the active tool's defaults.
+  function settingsOf(type) {
+    if (selectedRef && selected >= 0) {
+      return { color: selectedRef.color, outerColor: selectedRef.outer_color, width: selectedRef.stroke_width,
+        outerWidth: selectedRef.outer_width, fontSize: selectedRef.font_size, blockSize: selectedRef.block_size,
+        stampSize: selectedRef.type === 'stamp' ? (selectedRef.size ?? 24) : undefined };
+    }
+    const settings = toolSettings(type);
+    if (type === 'text' && settings.fontSize == null) return { ...settings, fontSize: textDefaultSize() };
+    if (type === 'stamp' && settings.stampSize == null) return { ...settings, stampSize: defaultStampSize() };
+    return settings;
+  }
+
+  // A rotate op turns the image by quarter_turns clockwise steps (1 by default; 3 is Rotate left).
+  const turnsOf = op => op.quarter_turns ?? 1;
+  // One clockwise quarter turn of a box, given the frame height before the turn.
+  function turnBox(box, height) {
+    return { x: height - (box.y + box.height), y: box.x, width: box.height, height: box.width };
+  }
+  // A screen-space move is mapped back through the rotate ops after the mark, so the mark moves with the image.
+  function unrotateDelta(operations, index, dx, dy) {
+    for (let i = index + 1; i < operations.length; i++) {
+      if (operations[i].type !== 'rotate') continue;
+      for (let turn = turnsOf(operations[i]); turn > 0; turn--) [dx, dy] = [dy, -dx];
+    }
+    return [dx, dy];
+  }
+
+  function frame(operations, index, initialWidth, initialHeight) {
+    let width = initialWidth, height = initialHeight;
+    for (let i = 0; i < index; i++) {
+      if (operations[i].type === 'crop') { width = operations[i].width; height = operations[i].height; }
+      else if (operations[i].type === 'rotate' && turnsOf(operations[i]) % 2) [width,height]=[height,width];
+    }
+    return { width, height };
+  }
+
+  function objectBounds(operations, index, initialWidth, initialHeight) {
+    const op = operations[index];
+    if (!op || op.type === 'crop') return null;
+    let { x, y, width, height } = op;
+    const dimensions = frame(operations, index, initialWidth, initialHeight);
+    let right = Math.min(dimensions.width, x + width), bottom = Math.min(dimensions.height, y + height), frameWidth=dimensions.width, frameHeight=dimensions.height;
+    for (let i = index + 1; i < operations.length; i++) {
+      const crop = operations[i];
+      if (crop.type === 'rotate') {
+        for (let turn = turnsOf(crop); turn > 0; turn--) {
+          const turned = turnBox({ x, y, width: right - x, height: bottom - y }, frameHeight);
+          x = turned.x; y = turned.y; right = x + turned.width; bottom = y + turned.height;
+          [frameWidth, frameHeight] = [frameHeight, frameWidth];
+        }
+        continue;
+      }
+      if (crop.type !== 'crop') continue;
+      x -= crop.x; y -= crop.y; right -= crop.x; bottom -= crop.y;
+      x = Math.max(0, x); y = Math.max(0, y);
+      right = Math.min(crop.width, right); bottom = Math.min(crop.height, bottom);
+      if (right <= x || bottom <= y) return null;
+      frameWidth=crop.width; frameHeight=crop.height;
+    }
+    return { x, y, width: right - x, height: bottom - y };
+  }
+
+  function eraserRemovals(operations, swept, width, height) {
+    const removed = new Set();
+    for (let i=0;i<operations.length;i++) {
+      if (!styled.includes(operations[i].type)) continue;
+      const bounds = objectBounds(operations,i,width,height); if (!bounds) continue;
+      if (swept.some(p => p.x >= bounds.x-8 && p.x <= bounds.x+bounds.width+8 && p.y >= bounds.y-8 && p.y <= bounds.y+bounds.height+8)) removed.add(i);
+    }
+    return removed;
+  }
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const l2 = dx * dx + dy * dy;
+    if (l2 === 0) return Math.hypot(px - x1, py - y1);
+    let t = ((px - x1) * dx + (py - y1) * dy) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function getCornerHandle(clientX, clientY, bounds, canvas, state, op) {
+    if (!bounds || !canvas || !state || !state.width || !state.height) return null;
+    if (op && !['rectangle', 'rounded_rectangle', 'circle', 'line', 'arrow', 'freehand', 'stamp'].includes(op.type)) return null;
+    const canvasRect = canvas.getBoundingClientRect();
+    const sx = canvasRect.width / state.width;
+    const sy = canvasRect.height / state.height;
+    const threshold = Math.min(10, Math.max(4, Math.min(bounds.width * sx, bounds.height * sy) / 3));
+    const corners = {
+      tl: { x: canvasRect.left + bounds.x * sx, y: canvasRect.top + bounds.y * sy },
+      tr: { x: canvasRect.left + (bounds.x + bounds.width) * sx, y: canvasRect.top + bounds.y * sy },
+      bl: { x: canvasRect.left + bounds.x * sx, y: canvasRect.top + (bounds.y + bounds.height) * sy },
+      br: { x: canvasRect.left + (bounds.x + bounds.width) * sx, y: canvasRect.top + (bounds.y + bounds.height) * sy }
+    };
+    for (const [key, pt] of Object.entries(corners)) {
+      if (Math.hypot(clientX - pt.x, clientY - pt.y) <= threshold) return key;
+    }
+    return null;
+  }
+
+  function hitObject(operations, x, y, initialWidth, initialHeight, preferSelection = -1, tool = 'select') {
+    // Pass 1: Direct stroke/text/border hits (so strokes inside hollow rectangles are selected first)
+    for (let i = operations.length - 1; i >= 0; i--) {
+      const op = operations[i];
+      if (!op || op.type === 'crop') continue;
+      const box = objectBounds(operations, i, initialWidth, initialHeight);
+      if (!box) continue;
+      const margin = 14;
+      if (x < box.x - margin || y < box.y - margin || x > box.x + box.width + margin || y > box.y + box.height + margin) continue;
+
+      if (op.type === 'stamp' && Array.isArray(op.points) && op.points.length === 1) {
+        // A placed stamp is hit anywhere on its badge.
+        const [px, py] = op.points[0];
+        if (Math.hypot(x - (px + box.x - op.x), y - (py + box.y - op.y)) <= (op.size ?? 24) / 2 + 4) return i;
+      } else if (['arrow', 'freehand', 'line', 'stamp'].includes(op.type) && Array.isArray(op.points) && op.points.length >= 2) {
+        const offX = box.x - op.x, offY = box.y - op.y;
+        const pts = op.points;
+        const threshold = Math.max(14, ((op.stroke_width || 3) + (op.outer_width || 2) * 2) / 2 + 8);
+        let hit = false;
+        if (op.type === 'stamp' && Math.hypot(x - (pts[0][0] + offX), y - (pts[0][1] + offY)) <= 16) hit = true;
+        if (!hit) {
+          for (let j = 0; j < pts.length - 1; j++) {
+            if (distToSegment(x, y, pts[j][0] + offX, pts[j][1] + offY, pts[j + 1][0] + offX, pts[j + 1][1] + offY) <= threshold) {
+              hit = true; break;
+            }
+          }
+        }
+        if (hit) return i;
+      } else if (op.type === 'text' || ['mask', 'highlight', 'blur', 'pixelate'].includes(op.type)) {
+        if (x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height) return i;
+      } else if (['rectangle', 'rounded_rectangle'].includes(op.type)) {
+        const dBorder = Math.min(Math.abs(x - box.x), Math.abs(x - (box.x + box.width)), Math.abs(y - box.y), Math.abs(y - (box.y + box.height)));
+        if (dBorder <= 14 && x >= box.x - 8 && x <= box.x + box.width + 8 && y >= box.y - 8 && y <= box.y + box.height + 8) return i;
+      } else if (op.type === 'circle') {
+        const rx = box.width / 2, ry = box.height / 2;
+        if (rx > 0 && ry > 0) {
+          const cx = box.x + rx, cy = box.y + ry;
+          const normDist = Math.hypot((x - cx) / rx, (y - cy) / ry);
+          if (Math.abs(normDist - 1) * Math.min(rx, ry) <= 14) return i;
+        }
+      }
+    }
+    // Pass 2: Interior hit for filled shapes or when tool is select or when clicking inside the already-selected item
+    for (let i = operations.length - 1; i >= 0; i--) {
+      const op = operations[i];
+      if (!op || op.type === 'crop') continue;
+      const box = objectBounds(operations, i, initialWidth, initialHeight);
+      if (!box || x < box.x || y < box.y || x >= box.x + box.width || y >= box.y + box.height) continue;
+      if (['mask', 'highlight', 'blur', 'pixelate', 'text'].includes(op.type)) return i;
+      if (tool === 'select' || i === preferSelection) return i;
+    }
+    return -1;
+  }
+
+  function moveObject(operations, index, dx, dy, initialWidth, initialHeight) {
+    const op = operations[index];
+    if (!op || op.type === 'crop' || !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('Select an annotation to move.');
+    const dimensions = frame(operations, index, initialWidth, initialHeight);
+    [dx, dy] = unrotateDelta(operations, index, dx, dy);
+    if (isPlacedStamp(op)) {
+      // A placed stamp is its centre and size; its box is clipped at the image edge, so it is rebuilt, never shifted.
+      const [px, py] = op.points[0];
+      return stampOperation(op.stamp, [px + Math.round(dx), py + Math.round(dy)], op.size, dimensions.width, dimensions.height);
+    }
+    const x = Math.max(0, Math.min(dimensions.width - op.width, op.x + Math.round(dx)));
+    const y = Math.max(0, Math.min(dimensions.height - op.height, op.y + Math.round(dy)));
+    const moved = { ...op, x, y };
+    if (op.points) moved.points = op.points.map(([px, py]) => [px + x - op.x, py + y - op.y]);
+    return moved;
+  }
+
+  function resizeObject(operations, index, handle, dx, dy, initialWidth, initialHeight) {
+    const op = operations[index];
+    if (!op || op.type === 'crop' || !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('Select an annotation to resize.');
+    const dimensions = frame(operations, index, initialWidth, initialHeight);
+    [dx, dy] = unrotateDelta(operations, index, dx, dy);
+    dx = Math.round(dx); dy = Math.round(dy);
+    if (isPlacedStamp(op)) {
+      // A placed stamp stays round and keeps its centre: the corner moving out by d grows the diameter by 2d.
+      // Sized from the stamp's own size, not its box, which is clipped at the image edge.
+      const outward = { br: Math.max(dx, dy), tl: Math.max(-dx, -dy), tr: Math.max(dx, -dy), bl: Math.max(-dx, dy) }[handle] ?? 0;
+      return stampOperation(op.stamp, op.points[0], (op.size ?? 24) + 2 * outward, dimensions.width, dimensions.height);
+    }
+    let x = op.x, y = op.y, width = op.width, height = op.height;
+    const minW = 8, minH = 8;
+    if (handle === 'br') {
+      width = Math.max(minW, Math.min(dimensions.width - x, op.width + dx));
+      height = Math.max(minH, Math.min(dimensions.height - y, op.height + dy));
+    } else if (handle === 'tl') {
+      const newX = Math.max(0, Math.min(op.x + op.width - minW, op.x + dx));
+      const newY = Math.max(0, Math.min(op.y + op.height - minH, op.y + dy));
+      width = op.width - (newX - op.x);
+      height = op.height - (newY - op.y);
+      x = newX; y = newY;
+    } else if (handle === 'tr') {
+      const newY = Math.max(0, Math.min(op.y + op.height - minH, op.y + dy));
+      width = Math.max(minW, Math.min(dimensions.width - op.x, op.width + dx));
+      height = op.height - (newY - op.y);
+      y = newY;
+    } else if (handle === 'bl') {
+      const newX = Math.max(0, Math.min(op.x + op.width - minW, op.x + dx));
+      width = op.width - (newX - op.x);
+      height = Math.max(minH, Math.min(dimensions.height - op.y, op.height + dy));
+      x = newX;
+    }
+    const resized = { ...op, x, y, width, height };
+    if (op.points && op.points.length >= 2) {
+      // The box is the points plus padding (room for arrow heads and callout markers). Scale the points' own
+      // extent between the same padding, so the marker follows the dragged corner and is not skewed by the padding.
+      const xs = op.points.map(p => p[0]), ys = op.points.map(p => p[1]);
+      const fromX = Math.min(...xs), fromY = Math.min(...ys);
+      const fromW = Math.max(...xs) - fromX, fromH = Math.max(...ys) - fromY;
+      const padLeft = fromX - op.x, padTop = fromY - op.y;
+      const padRight = Math.max(0, op.x + op.width - 1 - Math.max(...xs)), padBottom = Math.max(0, op.y + op.height - 1 - Math.max(...ys));
+      const toX = x + padLeft, toY = y + padTop;
+      const toW = Math.max(0, width - 1 - padLeft - padRight), toH = Math.max(0, height - 1 - padTop - padBottom);
+      const sx = fromW > 0 ? toW / fromW : 1;
+      const sy = fromH > 0 ? toH / fromH : 1;
+      resized.points = op.points.map(([px, py]) => [
+        Math.max(x, Math.min(x + width - 1, Math.round(toX + (px - fromX) * sx))),
+        Math.max(y, Math.min(y + height - 1, Math.round(toY + (py - fromY) * sy)))
+      ]);
+    }
+    return resized;
+  }
+
+  function pathOperation(type, points, width, height, style) {
+    if (!['arrow', 'freehand', 'line', 'stamp'].includes(type) || !Array.isArray(points) || points.length < 2) throw new Error('Draw at least two distinct points.');
+    if (points.length > (type === 'arrow' || type === 'line' || type === 'stamp' ? 2 : 512)) throw new Error('A freehand annotation supports at most 512 points. Draw a shorter path.');
+    const normalized = points.map(point => {
+      if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isInteger)) throw new Error('Path coordinates are invalid.');
+      return [Math.max(0, Math.min(width - 1, point[0])), Math.max(0, Math.min(height - 1, point[1]))];
+    });
+    if (normalized.every(p => p[0] === normalized[0][0] && p[1] === normalized[0][1])) throw new Error('Draw at least two distinct points.');
+    const padding = type === 'stamp' ? stampPadding(style.size, style)
+      : (style.stroke_width || 3) + (style.outer_width || 2) * 2 + (type === 'arrow' ? 16 : 0);
+    const xs = normalized.map(p => p[0]), ys = normalized.map(p => p[1]);
+    const x = Math.max(0, Math.min(...xs) - padding), y = Math.max(0, Math.min(...ys) - padding);
+    const right = Math.min(width, Math.max(...xs) + padding + 1), bottom = Math.min(height, Math.max(...ys) + padding + 1);
+    return { type, x, y, width: right - x, height: bottom - y, ...style, points: normalized };
+  }
+
+  // SVG layers sit over the canvas in image coordinates, so marks draw at final size and colour.
+  // The draft layer holds the gesture in progress; the crop layer dims outside a pending crop.
+  const layers = {};
+  function svgNode(name, attributes = {}) {
+    const node = document.createElementNS(SVG_NS, name);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
+    return node;
+  }
+  // The canvas's box in the stage's scroll content: layers scroll with the stage, so its scroll offsets count.
+  function canvasOffsetInStage() {
+    const canvas = element('screenshot-canvas'), stage = element('screenshot-canvas-stage');
+    const canvasRect = canvas.getBoundingClientRect(), stageRect = stage.getBoundingClientRect();
+    return {
+      left: canvasRect.left - stageRect.left - (stage.clientLeft || 0) + (stage.scrollLeft || 0),
+      top: canvasRect.top - stageRect.top - (stage.clientTop || 0) + (stage.scrollTop || 0),
+      width: canvasRect.width,
+      height: canvasRect.height,
+    };
+  }
+  function positionLayer(svg) {
+    const state = officekitScreenshot, place = canvasOffsetInStage();
+    svg.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    Object.assign(svg.style, { left: `${place.left}px`, top: `${place.top}px`, width: `${place.width}px`, height: `${place.height}px` });
+  }
+  // A layer is positioned when it is created, and again whenever the canvas or stage changes size or scrolls
+  // (bindObjects observes both). Pointer moves only clear and redraw it.
+  function layer(key) {
+    const state = officekitScreenshot, canvas = element('screenshot-canvas'), stage = element('screenshot-canvas-stage');
+    if (!state.bitmap || !canvas || !stage || typeof document.createElementNS !== 'function') return null;
+    if (!layers[key]) {
+      layers[key] = document.createElementNS(SVG_NS, 'svg');
+      layers[key].setAttribute('aria-hidden', 'true');
+      Object.assign(layers[key].style, { position: 'absolute', pointerEvents: 'none', overflow: 'visible' });
+      stage.append(layers[key]);
+      positionLayer(layers[key]);
+    }
+    layers[key].replaceChildren();
+    return layers[key];
+  }
+  function dropLayer(key) { layers[key]?.remove(); delete layers[key]; }
+  // The frame backdrop (officekit-screenshot-frame.js) follows the canvas like the layers do.
+  function repositionLayers() { for (const svg of Object.values(layers)) positionLayer(svg); root.officekitPlaceScreenshotFrame?.(); }
+
+  // The rectangle a drag covers, clamped to the frame. A ratio (w / h) shrinks the longer side.
+  // The smallest crop side, in image pixels, that a drag may leave pending.
+  const CROP_MIN_SIDE = 4;
+  function dragRect(start, end, ratio = null) {
+    const state = officekitScreenshot;
+    let width = Math.abs(end.x - start.x), height = Math.abs(end.y - start.y);
+    if (ratio) { if (width / height > ratio) width = height * ratio; else height = width / ratio; }
+    width = Math.max(1, Math.min(state.width, Math.round(width)));
+    height = Math.max(1, Math.min(state.height, Math.round(height)));
+    const x = end.x >= start.x ? start.x : start.x - width;
+    const y = end.y >= start.y ? start.y : start.y - height;
+    return { x: Math.max(0, Math.min(state.width - width, x)), y: Math.max(0, Math.min(state.height - height, y)), width, height };
+  }
+
+  function drawDraft(type, start, end) {
+    const svg = layer('draft');
+    if (!svg) return;
+    const style = inspectorStyle(type), box = dragRect(start, end);
+    const halo = (node, extra = {}) => {
+      if (style.outer_width > 0) svg.append(svgNode(node, { ...extra, fill: 'none', stroke: style.outer_color, 'stroke-width': style.stroke_width + 2 * style.outer_width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      svg.append(svgNode(node, { ...extra, fill: 'none', stroke: style.color, 'stroke-width': style.stroke_width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    };
+    if (type === 'mask') svg.append(svgNode('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: style.color }));
+    else if (type === 'highlight') {
+      svg.append(svgNode('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: style.color, 'fill-opacity': 0.35 }));
+      svg.append(svgNode('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: 'none', stroke: style.outer_color, 'stroke-width': Math.max(2, style.outer_width * 2) }));
+    } else if (type === 'blur' || type === 'pixelate' || type === 'text') {
+      svg.append(svgNode('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: type === 'text' ? 'none' : 'rgb(10 16 24 / 18%)', stroke: type === 'text' ? style.color : '#FFFFFF', 'stroke-width': 2, 'stroke-dasharray': '8 6' }));
+    } else if (type === 'rectangle' || type === 'rounded_rectangle') {
+      const rx = type === 'rounded_rectangle' ? Math.max(2, Math.min(box.width, box.height) / 5) : 0;
+      halo('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx });
+    } else if (type === 'circle') {
+      halo('ellipse', { cx: box.x + box.width / 2, cy: box.y + box.height / 2, rx: box.width / 2, ry: box.height / 2 });
+    } else if (type === 'line' || type === 'arrow') {
+      halo('line', { x1: start.x, y1: start.y, x2: end.x, y2: end.y });
+      if (type === 'arrow') {
+        const length = Math.hypot(end.x - start.x, end.y - start.y);
+        if (length > 0) {
+          const head = Math.max(12, style.stroke_width * 4), angle = Math.atan2(end.y - start.y, end.x - start.x), spread = 0.45;
+          const left = [end.x - head * Math.cos(angle - spread), end.y - head * Math.sin(angle - spread)];
+          const right = [end.x - head * Math.cos(angle + spread), end.y - head * Math.sin(angle + spread)];
+          const points = [[end.x, end.y], left, right].map(p => p.join(',')).join(' ');
+          svg.append(svgNode('polygon', { points, fill: style.color, stroke: style.outer_width > 0 ? style.outer_color : style.color, 'stroke-width': Math.max(1, style.outer_width * 2), 'stroke-linejoin': 'round' }));
+        }
+      }
+    }
+  }
+
+  // Freehand and callout strokes. Lines and arrows are two-point and preview through drawDraft instead.
+  function updatePathPreview(points, type) {
+    const svg = layer('draft');
+    if (!svg) return;
+    const style = inspectorStyle(type), value = points.map(point => point.join(',')).join(' ');
+    if (style.outer_width > 0) {
+      svg.append(svgNode('polyline', { points: value, fill: 'none', stroke: style.outer_color, 'stroke-width': style.stroke_width + 2 * style.outer_width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    }
+    svg.append(svgNode('polyline', { points: value, fill: 'none', stroke: style.color, 'stroke-width': style.stroke_width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    const stamp = officekitScreenshot.stamp;
+    if (type === 'stamp' && points.length > 1) {
+      svg.append(svgNode('circle', { cx: points[0][0], cy: points[0][1], r: 10, fill: '#fff', stroke: style.color, 'stroke-width': 3 }));
+      const glyph = svgNode('text', { x: points[0][0], y: points[0][1] + 4, 'text-anchor': 'middle', fill: style.color });
+      glyph.textContent = ({check:'✓',question:'?',x:'×',alert:'!',heart:'♥'})[stamp] || '✓';
+      svg.append(glyph);
+    }
+  }
+
+  function clearPathPreview() { dropLayer('draft'); }
+
+  // The crop layer dims everything outside the pending crop and draws its frame and thirds.
+  // The dock swaps Copy and Save for Cancel and Apply crop while a crop is pending.
+  function renderCropChrome(cropping) {
+    for (const id of ['screenshot-copy-button', 'screenshot-save-group']) {
+      const node = element(id); if (node) node.hidden = cropping;
+    }
+    const actions = element('screenshot-crop-actions'); if (actions) actions.hidden = !cropping;
+    renderDockHint();
+  }
+
+  function renderCropOverlay() {
+    const state = officekitScreenshot, crop = state.crop;
+    renderCropChrome(Boolean(crop));
+    const readout = element('screenshot-crop-size');
+    if (readout) readout.textContent = crop ? `${crop.width} × ${crop.height}` : 'Drag over the image';
+    const svg = crop ? layer('crop') : null;
+    if (!svg) { dropLayer('crop'); return; }
+    const { x, y, width, height } = crop, W = state.width, H = state.height, stroke = Math.max(2, Math.round(W / 600));
+    svg.append(svgNode('path', { d: `M0 0H${W}V${H}H0Z M${x} ${y}V${y + height}H${x + width}V${y}Z`, 'fill-rule': 'evenodd', fill: 'rgb(10 16 24 / 55%)' }));
+    svg.append(svgNode('rect', { x, y, width, height, fill: 'none', stroke: '#FFFFFF', 'stroke-width': stroke }));
+    svg.append(svgNode('path', { d: `M${x + width / 3} ${y}V${y + height}M${x + 2 * width / 3} ${y}V${y + height}M${x} ${y + height / 3}H${x + width}M${x} ${y + 2 * height / 3}H${x + width}`, stroke: 'rgb(255 255 255 / 45%)', 'stroke-width': Math.max(1, stroke / 2) }));
+    // Corner handles and a size badge, as the mock's crop frame shows them. Their size scales with the image.
+    // The handles are 11 screen px with a white fill and a 1 px dark edge, whatever the zoom, so they read in dark mode
+    // and can be grabbed (UX-20). The overlay is scaled to the canvas, so the sizes are converted from screen px.
+    const screenScale = (canvasOffsetInStage().width / W) || 1;
+    const handle = 11 / screenScale, edge = 1 / screenScale;
+    for (const [cx, cy] of [[x, y], [x + width, y], [x, y + height], [x + width, y + height]]) {
+      svg.append(svgNode('rect', { x: cx - handle / 2, y: cy - handle / 2, width: handle, height: handle, fill: '#FFFFFF', stroke: '#1B2430', 'stroke-width': edge }));
+    }
+    const label = `${width} × ${height}`, fontSize = Math.max(12, Math.round(W / 60));
+    svg.append(svgNode('rect', { x, y: Math.max(0, y - fontSize - 6), width: Math.round(label.length * fontSize * 0.6 + 12), height: fontSize + 6, rx: 3, fill: '#287BDD' }));
+    const badge = svgNode('text', { x: x + 6, y: Math.max(0, y - fontSize - 6) + fontSize, fill: '#FFFFFF', 'font-size': fontSize, 'font-weight': 600 });
+    badge.textContent = label;
+    svg.append(badge);
+  }
+
+  // The ratio is the crop's width over height; Original takes the image's own ratio.
+  function cropRatio(name = officekitScreenshot.cropRatio) {
+    const value = CROP_RATIOS[name];
+    if (value === 'original') return officekitScreenshot.width / officekitScreenshot.height;
+    return value ?? null;
+  }
+
+  // Ratio chips refit the pending crop: the top-left stays, the width holds and the height follows.
+  function applyCropRatio(name) {
+    const state = officekitScreenshot;
+    if (!Object.hasOwn(CROP_RATIOS, name)) throw new Error('Choose a crop ratio: Free, Original, 1:1, 16:9 or 4:3.');
+    state.cropRatio = name;
+    const ratio = cropRatio(name);
+    if (state.crop && ratio) {
+      const crop = state.crop;
+      let width = crop.width, height = Math.round(width / ratio);
+      if (crop.y + height > state.height) { height = state.height - crop.y; width = Math.round(height * ratio); }
+      if (crop.x + width > state.width) { width = state.width - crop.x; height = Math.round(width / ratio); }
+      state.crop = { x: crop.x, y: crop.y, width: Math.max(1, width), height: Math.max(1, height) };
+    }
+    renderCropOverlay();
+    renderStrip();
+  }
+
+  function cancelCrop() {
+    if (!officekitScreenshot.crop) return;
+    officekitScreenshot.crop = null;
+    renderCropOverlay();
+    renderStrip();
+    officekitScreenshotStatus('Crop cancelled. The image is unchanged.');
+  }
+
+  // Undo, redo and rotate change the frame the pending crop was drawn in, so the crop is dropped silently.
+  function clearPendingCrop() {
+    if (!officekitScreenshot.crop) return;
+    officekitScreenshot.crop = null;
+    renderCropOverlay();
+    renderStrip();
+  }
+
+  // Auto crop proposes a pending crop. It waits for Apply crop or Enter like a dragged one, can be adjusted first,
+  // and returns Ratio to Free because the content box has its own ratio. `auto` is kept on the crop, so the Auto chip
+  // stays pressed until any new crop (redrawn, refitted, applied or cancelled) replaces it.
+  function setPendingCrop(rect, auto = false) {
+    const state = officekitScreenshot;
+    if (!state.bitmap) throw new Error('Choose an image first.');
+    const W = state.width, H = state.height;
+    const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+    const values = [rect?.x, rect?.y, rect?.width, rect?.height];
+    if (!values.every(Number.isFinite)) throw new Error('That crop is not a rectangle.');
+    const x = clamp(Math.round(rect.x), 0, W - 1), y = clamp(Math.round(rect.y), 0, H - 1);
+    const width = clamp(Math.round(rect.width), 1, W - x), height = clamp(Math.round(rect.height), 1, H - y);
+    state.crop = auto ? { x, y, width, height, auto: true } : { x, y, width, height };
+    state.cropRatio = 'free';
+    renderCropOverlay();
+    renderStrip();
+    return { x, y, width, height };
+  }
+
+  // The image as the editor shows it now, as a PNG blob: the original when nothing is edited, otherwise the
+  // preview's own render of these edits (state.rendered, kept by officekitRenderScreenshotExact) or a fresh one.
+  // lastExport is never reused for this: Save writes the framed file there, and a JPEG or WebP save is lossy, so
+  // reading it back would bake the frame (or the loss) into the working image.
+  async function currentImage() {
+    const state = officekitScreenshot;
+    if (!state?.original) throw new Error('Choose an image first.');
+    if (!state.operations.length) return state.original;
+    // Edits replace the operations array, so the same array means the same edits.
+    if (state.rendered?.operations === state.operations && state.rendered.original === state.original) return state.rendered.blob;
+    const output = await officekitEditScreenshot(state.original, state.operations, 'png');
+    return output.blob;
+  }
+
+  // Apply is one history step: the crop is appended as an operation and the exact render replaces the image.
+  async function applyCrop() {
+    const state = officekitScreenshot, crop = state.crop;
+    if (!crop || !state.bitmap) return false;
+    const next = [...state.operations, { type: 'crop', x: crop.x, y: crop.y, width: crop.width, height: crop.height }];
+    state.crop = null;
+    renderCropOverlay();
+    renderStrip();
+    const applied = await commit(next);
+    if (!applied) { state.crop = crop; renderCropOverlay(); renderStrip(); return false; }
+    officekitScreenshotStatus('Crop applied. Undo restores the full image.');
+    return true;
+  }
+
+  function inspectorStyle(type) {
+    const settings = toolSettings(type);
+    const style = { color: (settings.color || DEFAULT_SETTINGS.rectangle.color).toUpperCase() };
+    if (styled.includes(type)) Object.assign(style, {
+      outer_color: (settings.outerColor || '#FFFFFF').toUpperCase(),
+      stroke_width: settings.width ?? defaultWidth(),
+      outer_width: settings.outerWidth ?? 2,
+    });
+    if (type === 'text') style.font_size = settings.fontSize ?? textDefaultSize();
+    if (type === 'pixelate') style.block_size = settings.blockSize ?? 16;
+    if (type === 'stamp') style.size = settings.stampSize ?? defaultStampSize();
+    return style;
+  }
+
+  // Multi-line text (lines split on "\n") is measured as its widest line by the line count; the engine
+  // draws lines 1.2 × the font size apart, and one line keeps its 1.6 × box.
+  const TEXT_LINE_HEIGHT = 1.2;
+  const TEXT_MAX_LINES = 20;
+  function fitText(text, fontSize, outerWidth, canvasWidth, canvasHeight, x, y) {
+    const lines = String(text).split('\n');
+    const widest = Math.max(1, ...lines.map(line => line.length));
+    let size = Math.max(LIMITS.fontSize[0], Math.min(LIMITS.fontSize[1], Math.round(Number(fontSize) || 24)));
+    const pad = Math.max(0, Math.round(Number(outerWidth) || 0)) * 2;
+    const measure = () => ({
+      width: Math.ceil(widest * size * 0.8 + pad),
+      height: Math.ceil(lines.length * size * TEXT_LINE_HEIGHT + size * 0.4 + pad),
+    });
+    let { width, height } = measure();
+    if (width > canvasWidth) {
+      size = Math.max(LIMITS.fontSize[0], Math.floor((canvasWidth - pad) / Math.max(1, widest * 0.8)));
+      ({ width, height } = measure());
+    }
+    if (height > canvasHeight) {
+      size = Math.max(LIMITS.fontSize[0], Math.floor((canvasHeight - pad) / (lines.length * TEXT_LINE_HEIGHT + 0.4)));
+      ({ width, height } = measure());
+    }
+    width = Math.max(1, Math.min(canvasWidth, Math.round(width)));
+    height = Math.max(1, Math.min(canvasHeight, Math.round(height)));
+    const safeX = Math.max(0, Math.min(canvasWidth - width, Math.round(Number(x) || 0)));
+    const safeY = Math.max(0, Math.min(canvasHeight - height, Math.round(Number(y) || 0)));
+    return { font_size: size, width, height, x: safeX, y: safeY };
+  }
+
+  function select(index) {
+    selected = index;
+    selectedRef = officekitScreenshot.operations[index] || null;
+    if (selectedRef) {
+      const values = {
+        'screenshot-region-x': selectedRef.x,
+        'screenshot-region-y': selectedRef.y,
+        'screenshot-region-width': selectedRef.width,
+        'screenshot-region-height': selectedRef.height
+      };
+      Object.entries(values).forEach(([id, value]) => { if (value != null && element(id)) element(id).value = value; });
+    }
+    refreshSelection();
+  }
+
+  function updateSelectionBox(bounds) {
+    const selection = element('screenshot-selection');
+    const canvas = element('screenshot-canvas');
+    const stage = element('screenshot-canvas-stage');
+    const state = officekitScreenshot;
+    if (!selection || !canvas || !stage || !bounds || !state.width || !state.height) return;
+    const place = canvasOffsetInStage();
+    Object.assign(selection.style, {
+      left: `${place.left + bounds.x * place.width / state.width}px`,
+      top: `${place.top + bounds.y * place.height / state.height}px`,
+      width: `${bounds.width * place.width / state.width}px`,
+      height: `${bounds.height * place.height / state.height}px`
+    });
+    selection.hidden = false;
+  }
+
+  function refreshSelection() {
+    const state = officekitScreenshot;
+    if (!state.bitmap || (drag && drag.bitmap !== state.bitmap)) { drag = null; state.drawing = null; }
+    if (selectedRef !== state.operations[selected] || !state.bitmap) { selected = -1; selectedRef = null; }
+    const selection = element('screenshot-selection');
+    const hasSelection = selected >= 0 && selectedRef != null;
+    const type = selectedRef?.type || state.tool;
+    renderStrip();
+
+    // The strip names the tool (or the selected mark's tool) and shows its one-line hint on the right.
+    const name = element('screenshot-tool-description'), hint = element('screenshot-tool-hint');
+    // A modal tool (Copy text) names itself while it is on and brings its own hint, so the tool's is cleared.
+    const modeName = globalThis.officekitScreenshotModeName?.();
+    if (name) name.textContent = modeName || TOOL_NAMES[type] || 'Select';
+    if (hint) hint.textContent = modeName ? '' : hasSelection
+      ? (selectedRef.type === 'text' ? 'Double-click to edit · Delete removes it' : 'Drag to move or resize · Delete removes it')
+      : (TOOL_HINTS[state.tool] || '');
+    // The Position… popover belongs to a selected mark; it closes when nothing is selected.
+    const popover = element('screenshot-position-popover');
+    if (popover && !hasSelection) { popover.hidden = true; element('screenshot-position-link')?.setAttribute('aria-expanded', 'false'); }
+    // A tool switch or a new selection changes the strip's contents, not its width, so the fit runs here too (PM-18).
+    fitStrip();
+    placeOpenStripPopovers();
+    renderDockHint();
+
+    if (!selection || drag) return;
+    const bounds = state.bitmap && objectBounds(state.operations, selected, state.bitmap.width, state.bitmap.height);
+    if (!bounds) { selection.hidden = true; return; }
+    updateSelectionBox(bounds);
+  }
+
+  // The strip gives up items in a fixed order when its width runs out (the 1100 px minimum): the tool hint, then the
+  // px value, then the width slider, then the swatch rows collapse to the selected swatch and the custom picker.
+  // Position… and Delete are never dropped (SE-12, UX-18). Everything is shown again before the strip is measured.
+  function setStripHidden(id, hidden) { const node = element(id); if (node) node.hidden = hidden; }
+  function fitStrip() {
+    const bar = element('screenshot-options-bar');
+    if (!bar) return;
+    setStripHidden('screenshot-tool-hint', false);
+    setStripHidden('screenshot-width-value', false);
+    setStripHidden('screenshot-width-slider', false);
+    for (const row of bar.querySelectorAll('.ok-swatches')) delete row.dataset.collapsed;
+    const steps = [
+      () => setStripHidden('screenshot-tool-hint', true),
+      () => setStripHidden('screenshot-width-value', true),
+      () => setStripHidden('screenshot-width-slider', true),
+      () => { for (const row of bar.querySelectorAll('.ok-swatches')) row.dataset.collapsed = 'true'; },
+    ];
+    for (const step of steps) {
+      if (bar.scrollWidth <= bar.clientWidth) return;
+      step();
+    }
+  }
+  // A strip popover (Position…, Outline, Border) sits in the options strip, which clips its overflow. It is placed
+  // fixed, just under its trigger and inside the window, so it is never cut off and takes pointer input (UX-3, UX-17).
+  function placeStripPopover(trigger, popover) {
+    if (!trigger || !popover) return;
+    const box = trigger.getBoundingClientRect();
+    Object.assign(popover.style, { position: 'fixed', right: 'auto', top: `${box.bottom + 4}px`, left: '0px' });
+    const width = popover.offsetWidth;
+    popover.style.left = `${Math.max(8, Math.min(box.left, globalThis.innerWidth - width - 8))}px`;
+  }
+  function placeOpenStripPopovers() {
+    const position = element('screenshot-position-popover');
+    if (position && !position.hidden) placeStripPopover(element('screenshot-position-link'), position);
+    for (const id of ['screenshot-strip-outline', 'screenshot-strip-border']) {
+      const details = element(id);
+      if (details?.open) placeStripPopover(details.querySelector('summary'), details.querySelector(':scope > div'));
+    }
+  }
+
+  // Shows the controls for the selected mark's type (plus Delete and Position) or for the active tool.
+  function renderStrip() {
+    const state = officekitScreenshot;
+    const type = selectedRef ? selectedRef.type : state.tool;
+    const shown = new Set([...(STRIP[type] || []), ...(selectedRef ? ['marklinks'] : [])]);
+    for (const control of STRIP_CONTROLS) {
+      const node = element(`screenshot-strip-${control}`);
+      if (node) node.hidden = !shown.has(control);
+    }
+    const settings = settingsOf(type);
+    const shortSide = Math.min(state.width || 0, state.height || 0);
+    const width = settings.width ?? defaultWidth();
+    const setValue = (id, value) => { if (value != null && element(id)) element(id).value = value; };
+    setValue('screenshot-colour', settings.color);
+    setValue('screenshot-fill', settings.color);
+    setValue('screenshot-outline-colour', settings.outerColor);
+    setValue('screenshot-border-colour', settings.outerColor);
+    setValue('screenshot-outline-width', settings.outerWidth);
+    setValue('screenshot-border-width', settings.outerWidth);
+    setValue('screenshot-width-slider', width);
+    if (element('screenshot-width-value')) element('screenshot-width-value').textContent = `${width} px`;
+    for (const id of ['screenshot-outline-swatch', 'screenshot-border-swatch']) {
+      const swatch = element(id);
+      if (swatch && settings.outerColor) swatch.style.background = settings.outerColor;
+    }
+    // The colour swatches: the mask palette for Mask, the draw palette otherwise, each with the tool's colour selected.
+    if (element('screenshot-swatches-draw')) element('screenshot-swatches-draw').hidden = type === 'mask';
+    if (element('screenshot-swatches-mask')) element('screenshot-swatches-mask').hidden = type !== 'mask';
+    markSwatches('screenshot-swatches-draw', settings.color, 'screenshot-colour');
+    markSwatches('screenshot-swatches-mask', settings.color, 'screenshot-colour');
+    markSwatches('screenshot-swatches-fill', settings.color, 'screenshot-fill');
+    markSwatches('screenshot-swatches-outline', settings.outerColor, 'screenshot-outline-colour');
+    markSwatches('screenshot-swatches-border', settings.outerColor, 'screenshot-border-colour');
+    // A width preset is pressed only when it is exactly the width in use; a slider value presses none.
+    const widths = Object.fromEntries(Object.keys(WIDTH_SHARE).map(size => [size, officekitScreenshotPresetWidth(size, shortSide)]));
+    pressPresets('data-width-preset', widths, width, true);
+    if (settings.fontSize != null) {
+      const sizes = Object.fromEntries(Object.keys(TEXT_AT_2400).map(size => [size, officekitScreenshotTextPreset(size, state.width || 2400)]));
+      pressPresets('data-size-preset', sizes, settings.fontSize);
+    }
+    if (settings.blockSize != null) pressPresets('data-block-preset', BLOCK_PRESETS, settings.blockSize);
+    if (type === 'stamp' && settings.stampSize != null) {
+      const sizes = Object.fromEntries(Object.keys(STAMP_SIZE_AT_800).map(size => [size, officekitScreenshotStampPreset(size, shortSide)]));
+      pressPresets('data-stamp-size', sizes, settings.stampSize);
+    }
+    document.querySelectorAll('[data-crop-ratio]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.cropRatio === (state.cropRatio || 'free'))));
+    document.querySelectorAll('[data-crop-auto]').forEach(button => button.setAttribute('aria-pressed', String(Boolean(state.crop?.auto))));
+  }
+
+  // The preset nearest the value is pressed (exact = only an identical value presses one; the slider fine-tunes).
+  function pressPresets(attribute, presets, value, exact = false) {
+    const nearest = Object.keys(presets).reduce((best, key) => Math.abs(presets[key] - value) < Math.abs(presets[best] - value) ? key : best);
+    document.querySelectorAll(`[${attribute}]`).forEach(button => {
+      const key = button.getAttribute(attribute);
+      button.setAttribute('aria-pressed', String(exact ? presets[key] === value : key === nearest));
+    });
+  }
+
+  // A swatch row: its own palette, a radio per colour, and the custom picker selected when no swatch matches.
+  function buildSwatches(container, palette, onPick) {
+    if (!container?.replaceChildren) return;
+    container.replaceChildren(...PALETTES[palette].map(([label, hex]) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'ok-swatch';
+      swatch.setAttribute('role', 'radio');
+      swatch.setAttribute('aria-checked', 'false');
+      swatch.setAttribute('aria-label', label);
+      swatch.title = label;
+      swatch.dataset.colour = hex;
+      swatch.style.background = hex;
+      swatch.addEventListener('click', () => onPick(hex));
+      return swatch;
+    }));
+  }
+
+  function markSwatches(containerId, value, customId) {
+    const container = element(containerId);
+    if (!container || value == null) return;
+    const current = String(value).toUpperCase();
+    let matched = false;
+    for (const swatch of container.querySelectorAll('.ok-swatch')) {
+      const on = String(swatch.dataset.colour).toUpperCase() === current;
+      matched ||= on;
+      swatch.setAttribute('aria-checked', String(on));
+    }
+    element(customId)?.closest?.('.ok-swatch')?.setAttribute('aria-checked', String(!matched));
+  }
+
+  // The dock's one text slot: the state hint from the mock, or a transient result for a few seconds.
+  let transient = null, transientTimer = null;
+  function dockStateHint() {
+    // A modal tool (Copy text) names its own state while it is on; null means it has nothing to say.
+    const modeHint = globalThis.officekitScreenshotModeHint?.();
+    if (modeHint) return modeHint;
+    if (officekitScreenshot.crop) return 'Cropping · marks outside the crop are kept until you save';
+    if (selectedRef && selected >= 0) return '1 mark selected · arrows nudge 1 px, Shift+arrows 10 px';
+    // Idle: the tool's name and what it does, as the mock's dock status reads ("Select · click a mark to edit it").
+    const tool = officekitScreenshot.tool, hint = TOOL_HINTS[tool];
+    if (hint && TOOL_NAMES[tool]) return `${TOOL_NAMES[tool]} · ${hint.charAt(0).toLowerCase()}${hint.slice(1)}`;
+    return 'Edits stay editable until you save · original untouched';
+  }
+  function renderDockHint() {
+    const hint = element('screenshot-dock-hint');
+    if (hint) hint.textContent = transient ?? dockStateHint();
+  }
+  function showTransient(message, ms = 3000) {
+    if (transientTimer != null) globalThis.clearTimeout?.(transientTimer);
+    transientTimer = null;
+    transient = message ? String(message) : null;
+    renderDockHint();
+    if (transient) transientTimer = globalThis.setTimeout?.(() => { transient = null; transientTimer = null; renderDockHint(); }, Number.isFinite(ms) && ms > 0 ? ms : 3000) ?? null;
+  }
+
+  function cleanPatch(patch) {
+    const clean = {};
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'color' || key === 'outerColor') {
+        if (!/^#[0-9a-f]{6}$/i.test(String(value))) throw new Error('Choose a valid colour.');
+        clean[key] = String(value).toUpperCase();
+        continue;
+      }
+      const number = Math.round(Number(value));
+      if (!Number.isFinite(number)) throw new Error('Choose a valid value.');
+      const [min, max] = LIMITS[key];
+      clean[key] = Math.max(min, Math.min(max, number));
+    }
+    return clean;
+  }
+
+  // Re-derives the geometry a style change affects: text is refitted, paths keep their padding.
+  function restyle(op) {
+    const state = officekitScreenshot;
+    if (op.type === 'text') {
+      Object.assign(op, fitText(op.text, op.font_size, op.outer_width, state.width, state.height, op.x, op.y));
+      return;
+    }
+    if (op.type === 'stamp' && op.points?.length === 1) {
+      Object.assign(op, stampOperation(op.stamp, op.points[0], op.size, state.width, state.height));
+      return;
+    }
+    if (['arrow', 'line', 'freehand', 'stamp'].includes(op.type) && Array.isArray(op.points)) {
+      const padding = op.type === 'stamp' ? stampPadding(op.size)
+        : (op.stroke_width || 3) + (op.outer_width || 2) * 2 + (op.type === 'arrow' ? 16 : 0);
+      const xs = op.points.map(p => p[0]), ys = op.points.map(p => p[1]);
+      const minX = Math.min(...xs), minY = Math.min(...ys), maxX = Math.max(...xs), maxY = Math.max(...ys);
+      op.x = Math.max(0, minX - padding);
+      op.y = Math.max(0, minY - padding);
+      op.width = Math.min(state.width - op.x, Math.max(1, maxX - op.x + padding + 1));
+      op.height = Math.min(state.height - op.y, Math.max(1, maxY - op.y + padding + 1));
+    }
+  }
+
+  // A strip edit: with a mark selected it is one undo step on that mark; otherwise it sets the tool's settings.
+  async function applyStripPatch(tool, patch) {
+    const state = officekitScreenshot;
+    if (!state.bitmap) return;
+    let clean;
+    try { clean = cleanPatch(patch); } catch (error) { officekitScreenshotStatus(error.message); return; }
+    if (selectedRef && selected >= 0) {
+      const op = { ...selectedRef };
+      for (const [key, value] of Object.entries(clean)) op[FIELD_OPERATION[key]] = value;
+      restyle(op);
+      const next = [...state.operations];
+      next[selected] = op;
+      await commit(next, selected);
+      return;
+    }
+    Object.assign(toolSettings(tool), clean);
+    refreshSelection();
+  }
+
+  async function commit(next, selectedIndex = -1) {
+    const state = officekitScreenshot;
+    try {
+      if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
+      if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KiB limit. Remove an annotation or shorten a path.');
+      if (state.undo.length >= 20) state.undo.shift();
+      state.undo.push(state.operations);
+      state.redo = [];
+      state.operations = next;
+      state.lastExport = null;
+      if (state.exportUrl) { URL.revokeObjectURL(state.exportUrl); state.exportUrl = null; }
+      const download = element('screenshot-download-link');
+      if (download) { download.removeAttribute('href'); download.hidden = true; }
+      select(selectedIndex);
+      await officekitRenderScreenshotPreview();
+      refreshSelection();
+      return true;
+    } catch (error) {
+      officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
+      return false;
+    }
+  }
+
+  async function removeSelected() {
+    if (selected < 0 || !selectedRef) return;
+    const next = officekitScreenshot.operations.filter((_, index) => index !== selected);
+    if (await commit(next)) officekitScreenshotStatus('Annotation removed. Undo restores it.');
+  }
+
+  // Text that arrives by paste or typing is made to fit the text rules rather than lost: line endings become
+  // "\n", tabs become four spaces, other control characters go, and text past 20 lines or 200 characters is cut.
+  function normaliseText(raw) {
+    let text = String(raw).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '');
+    let cut = false;
+    const lines = text.split('\n');
+    if (lines.length > TEXT_MAX_LINES) { text = lines.slice(0, TEXT_MAX_LINES).join('\n'); cut = true; }
+    const characters = Array.from(text);
+    if (characters.length > 200) { text = characters.slice(0, 200).join(''); cut = true; }
+    return { text, cut };
+  }
+
+  function openTextEditor(point, index = -1) {
+    // A click while a text box is open only saves that box; it never opens a second one on top of it.
+    if (textEditor) { textEditor.blur(); return; }
+    const state = officekitScreenshot;
+    const imageBitmap = state.bitmap;
+    const old = state.operations[index];
+    const bounds = old ? objectBounds(state.operations, index, state.bitmap.width, state.bitmap.height) : point;
+    if (!bounds) return;
+    // A textarea, so Enter adds a line; Escape, a click outside or ⌘Enter finishes.
+    const input = document.createElement('textarea');
+    input.rows = 1; input.maxLength = 200; input.setAttribute('aria-label', 'Annotation text. Enter adds a line; Escape or a click outside finishes.');
+    input.className = 'officekit-field';
+    // A new text box starts empty. Prefilling the last text made every extra click save a duplicate of it.
+    input.value = old?.text || '';
+    input.rows = Math.max(1, input.value.split('\n').length);
+    input.placeholder = 'Type text';
+    const preview = old ? { color: old.color, outer_color: old.outer_color, outer_width: old.outer_width, font_size: old.font_size } : inspectorStyle('text');
+    // The editor shows the mark at its final size, colour and outline, scaled to the screen. It is laid out again on
+    // every resize and zoom (CR-16), and its height is the line count, clamped to the image's bottom edge (UX-11).
+    const layoutEditor = () => {
+      const place = canvasOffsetInStage();
+      const scale = state.width ? place.width / state.width : 1;
+      const outline = Math.max(0, (preview.outer_width || 0) * scale);
+      const shadows = outline > 0 ? [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]].map(([dx, dy]) => `${(dx * outline).toFixed(2)}px ${(dy * outline).toFixed(2)}px 0 ${preview.outer_color}`).join(', ') : 'none';
+      const top = place.top + bounds.y * place.height / state.height;
+      const lineBox = Math.max(8, preview.font_size * scale) * TEXT_LINE_HEIGHT;
+      const room = Math.max(lineBox, place.top + place.height - top);
+      const lines = input.value.split('\n').length;
+      Object.assign(input.style, { position: 'absolute', left: `${place.left + bounds.x * place.width / state.width}px`,
+        top: `${top}px`, zIndex: '4', width: 'auto', minWidth: '48px', minHeight: '0', height: `${Math.min(lines * lineBox + 4, room)}px`,
+        padding: '0 2px', border: '1px dashed var(--ok-accent, #287BDD)', borderRadius: '2px', background: 'transparent',
+        color: preview.color, fontFamily: 'system-ui, sans-serif', fontWeight: '700', fontSize: `${Math.max(8, preview.font_size * scale)}px`,
+        lineHeight: String(TEXT_LINE_HEIGHT), whiteSpace: 'pre', overflow: 'hidden', resize: 'none', textShadow: shadows, outline: 'none', boxShadow: 'none' });
+    };
+    // The box hugs the text: its columns follow the longest line and its rows the line count, as the text is typed.
+    const fitBox = () => {
+      const lines = input.value.split('\n');
+      input.rows = Math.max(1, lines.length);
+      input.cols = Math.min(60, Math.max(4, Math.max(...lines.map(line => line.length)) + 1));
+      layoutEditor();
+    };
+    input.addEventListener('input', fitBox);
+    fitBox();
+    element('screenshot-canvas-stage').append(input);
+    textEditor = input;
+    textEditorLayout = layoutEditor;
+    let finished = false;
+    const finish = async cancelled => {
+      if (finished) return;
+      finished = true; textEditor = null; textEditorLayout = null;
+      const normalised = normaliseText(input.value);
+      const text = normalised.text.trim(); input.remove();
+      if (cancelled || !text || state.bitmap !== imageBitmap) return;
+      // A re-edited mark keeps its own colour, outline and size; only a new mark takes the Text tool's settings.
+      const style = old
+        ? { color: old.color, outer_color: old.outer_color, stroke_width: old.stroke_width, outer_width: old.outer_width, font_size: old.font_size }
+        : inspectorStyle('text');
+      const startX = old ? old.x : Math.min(point.x, state.width - 1);
+      const startY = old ? old.y : Math.min(point.y, state.height - 1);
+      const fitted = fitText(text, style.font_size, style.outer_width, state.width, state.height, startX, startY);
+      const op = {
+        type: 'text',
+        text,
+        color: style.color,
+        outer_color: style.outer_color,
+        stroke_width: style.stroke_width,
+        outer_width: style.outer_width,
+        font_size: fitted.font_size,
+        x: fitted.x,
+        y: fitted.y,
+        width: fitted.width,
+        height: fitted.height,
+      };
+      const next = [...state.operations];
+      if (old) next[index] = op; else next.push(op);
+      if (await commit(next, old ? index : next.length - 1)) {
+        officekitScreenshotSetTool('select');
+        officekitScreenshotStatus(normalised.cut
+          ? 'Text saved. It was cut to 20 lines and 200 characters.'
+          : 'Text saved. Select to move; double-click to edit.');
+      }
+    };
+    input.addEventListener('keydown', event => {
+      // Escape and ⌘/Ctrl+Enter finish and save the text (an empty box saves nothing). Enter adds a line,
+      // and a 21st line is refused so the 20-line limit holds while typing.
+      if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) {
+        event.preventDefault(); event.stopPropagation(); void finish(false);
+      } else if (event.key === 'Enter' && input.value.split('\n').length >= TEXT_MAX_LINES) {
+        event.preventDefault();
+      }
+    });
+    input.addEventListener('blur', () => void finish(false));
+    input.focus(); input.select();
+  }
+
+  // Enter with a drawing tool places a default mark: a quarter of the frame (half each side), centred.
+  function markOperation(type, x, y, width, height) {
+    const operation = { type, x, y, width, height }, style = inspectorStyle(type);
+    if (type === 'blur') operation.radius = 24;
+    if (type === 'pixelate') operation.block_size = style.block_size;
+    if (['mask', 'rectangle', 'rounded_rectangle', 'circle', 'highlight'].includes(type)) operation.color = style.color;
+    if (['rectangle', 'rounded_rectangle', 'circle', 'highlight'].includes(type)) {
+      Object.assign(operation, { outer_color: style.outer_color, stroke_width: style.stroke_width, outer_width: style.outer_width });
+    }
+    return operation;
+  }
+
+  async function placeDefaultMark() {
+    const state = officekitScreenshot, type = state.tool;
+    if (!state.bitmap || !state.width || !state.height) return false;
+    const W = state.width, H = state.height;
+    const x = Math.round(W / 4), y = Math.round(H / 4), width = Math.max(2, Math.round(W / 2)), height = Math.max(2, Math.round(H / 2));
+    let operation;
+    try {
+      if (BOX_MARKS.includes(type)) operation = markOperation(type, x, y, width, height);
+      else if (type === 'stamp') {
+        // Enter places the stamp itself in the centre, as a click there would.
+        operation = stampOperation(state.stamp, [Math.floor(W / 2), Math.floor(H / 2)], inspectorStyle('stamp').size, W, H);
+      } else if (PATH_MARKS.includes(type)) {
+        const middle = y + Math.floor(height / 2);
+        operation = pathOperation(type, [[x, middle], [x + width - 1, middle]], W, H, inspectorStyle(type));
+      } else return false;
+    } catch (error) { officekitScreenshotStatus(error.message); return true; }
+    const next = [...state.operations, operation];
+    if (!(await commit(next, next.length - 1))) return true;
+    if (SELECT_AFTER.includes(type)) officekitScreenshotSetTool('select');
+    select(next.length - 1);
+    officekitScreenshotStatus(`${type === 'stamp' ? 'Stamp' : TOOL_NAMES[type]} added in the centre. Arrows move it, ⌥ arrows resize it, Delete removes it.`);
+    return true;
+  }
+
+  // Holding Space pans; releasing it restores the tool that was active before.
+  function beginSpacePan() {
+    const state = officekitScreenshot;
+    if (state.spaceRestore != null || state.tool === 'pan') return;
+    state.spaceRestore = state.tool;
+    state.tool = 'pan';
+    refreshSelection();
+  }
+
+  function endSpacePan() {
+    const state = officekitScreenshot, restore = state.spaceRestore;
+    if (restore == null) return;
+    state.spaceRestore = null;
+    officekitScreenshotSetTool(restore);
+  }
+
+  function bindObjects() {
+    const canvas = element('screenshot-canvas');
+    if (!canvas || canvas.dataset.objectsBound) return;
+    canvas.dataset.objectsBound = 'true';
+    canvas.tabIndex = 0;
+    canvas.addEventListener('pointerdown', event => {
+      const state = officekitScreenshot;
+      if (!state.bitmap || event.button > 0) return;
+      // A press while a text box is open only finishes that box (its blur saves it); no second box opens.
+      if (textEditor) { textEditor.blur(); return; }
+      event.preventDefault(); canvas.focus();
+      const point = officekitScreenshotCoordinates(event);
+      // Frame changes the backdrop from the options strip; the canvas takes no gesture while it is the tool.
+      if (state.tool === 'rotate' || state.tool === 'frame') return;
+
+      // 1. Check corner resize handles on the currently selected object
+      const selectedBounds = selected >= 0 ? objectBounds(state.operations, selected, state.bitmap.width, state.bitmap.height) : null;
+      if (selectedBounds) {
+        const handle = getCornerHandle(event.clientX, event.clientY, selectedBounds, canvas, state, selectedRef);
+        if (handle) {
+          drag = { kind: 'resize', handle, start: point, initial: state.operations, index: selected, bitmap: state.bitmap };
+          canvas.setPointerCapture(event.pointerId);
+          return;
+        }
+      }
+
+      // 2. Pan and eraser modes
+      if (state.tool === 'pan') {
+        drag = { kind: 'pan', start: point, clientX: event.clientX, clientY: event.clientY, bitmap: state.bitmap };
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+      if (state.tool === 'eraser') {
+        select(-1);
+        drag = { kind: 'eraser', start: point, bitmap: state.bitmap, points: [point] };
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+
+      // 3. Hit-test existing objects (Pass 1 strokes/paths/borders, Pass 2 interior)
+      const hit = hitObject(state.operations, point.x, point.y, state.bitmap.width, state.bitmap.height, selected, state.tool);
+      if (hit >= 0 && state.tool !== 'crop') {
+        if (state.tool === 'text' && state.operations[hit]?.type === 'text') {
+          select(hit);
+          openTextEditor(point, hit);
+          return;
+        }
+        if (state.tool === 'select') {
+          select(hit);
+          drag = { kind: 'move', start: point, initial: state.operations, index: hit, bitmap: state.bitmap, moved: false };
+          try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
+          return;
+        }
+      }
+
+      // 4. Text tool on blank space
+      if (state.tool === 'text' && hit < 0) { openTextEditor(point); return; }
+
+      // 5. Select tool on blank space: deselect
+      if (state.tool === 'select') { select(-1); return; }
+
+      // 6. Drawing tools. Over an existing mark the press is a candidate: a drag draws a new mark,
+      // and a click without movement selects the mark (pointerup).
+      // A stamp click places a stamp even over another mark (a tick on a highlighted row), so Stamp has no candidate.
+      const candidate = hit >= 0 && state.tool !== 'crop' && state.tool !== 'stamp' ? hit : -1;
+      if (candidate < 0) select(-1);
+      drag = { kind: state.tool, start: point, bitmap: state.bitmap, points: [[Math.min(state.width - 1, point.x), Math.min(state.height - 1, point.y)]], exceeded: false, candidate, moved: false };
+      state.drawing = point;
+      if (['freehand','stamp'].includes(state.tool)) updatePathPreview(drag.points, state.tool);
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', event => {
+      const state = officekitScreenshot;
+      if (!drag) {
+        if (!state.bitmap) return;
+        const point = officekitScreenshotCoordinates(event);
+        const selectedBounds = selected >= 0 ? objectBounds(state.operations, selected, state.bitmap.width, state.bitmap.height) : null;
+        if (selectedBounds) {
+          const handle = getCornerHandle(event.clientX, event.clientY, selectedBounds, canvas, state, selectedRef);
+          if (handle) {
+            canvas.style.cursor = (handle === 'tl' || handle === 'br') ? 'nwse-resize' : 'nesw-resize';
+            return;
+          }
+        }
+        const hit = hitObject(state.operations, point.x, point.y, state.bitmap.width, state.bitmap.height, selected, state.tool);
+        if (state.tool === 'select' && hit >= 0) {
+          canvas.style.cursor = hit === selected ? 'move' : 'pointer';
+          return;
+        }
+        if (state.tool === 'pan') canvas.style.cursor = 'grab';
+        else if (state.tool === 'select' || state.tool === 'frame') canvas.style.cursor = 'default';
+        else if (state.tool === 'text') canvas.style.cursor = hit >= 0 ? 'pointer' : 'text';
+        else canvas.style.cursor = 'crosshair';
+        return;
+      }
+      const point = officekitScreenshotCoordinates(event);
+      // A press on a mark with a drawing tool becomes a new mark once the pointer moves more than 4 px.
+      if (drag.candidate >= 0 && !drag.moved && Math.hypot(event.clientX - drag.start.clientX, event.clientY - drag.start.clientY) > 4) {
+        drag.moved = true;
+        select(-1);
+        if (drag.kind === 'text') {
+          const start = drag.start;
+          drag = null; state.drawing = null;
+          openTextEditor(start);
+          return;
+        }
+      }
+      if (drag.kind === 'pan') {
+        const dx = event.clientX - drag.clientX, dy = event.clientY - drag.clientY;
+        const stage = element('screenshot-canvas-stage'); stage.scrollLeft -= dx; stage.scrollTop -= dy;
+        drag.clientX = event.clientX; drag.clientY = event.clientY;
+      } else if (drag.kind === 'resize') {
+        const resized = resizeObject(drag.initial, drag.index, drag.handle, point.x - drag.start.x, point.y - drag.start.y, state.bitmap.width, state.bitmap.height);
+        const next = [...drag.initial]; next[drag.index] = resized;
+        const bounds = objectBounds(next, drag.index, state.bitmap.width, state.bitmap.height);
+        if (bounds) updateSelectionBox(bounds);
+      } else if (drag.kind === 'move') {
+        drag.moved = true;
+        const moved = moveObject(drag.initial, drag.index, point.x - drag.start.x, point.y - drag.start.y, state.bitmap.width, state.bitmap.height);
+        const next = [...drag.initial]; next[drag.index] = moved;
+        const bounds = objectBounds(next, drag.index, state.bitmap.width, state.bitmap.height);
+        if (bounds) updateSelectionBox(bounds);
+      } else if (drag.kind === 'eraser') {
+        drag.points.push(point); updatePathPreview(drag.points.map(p => [p.x,p.y]), 'freehand');
+      } else if (['freehand','stamp'].includes(drag.kind)) {
+        const coalesced = event.getCoalescedEvents?.();
+        const samples = coalesced?.length ? coalesced : [event];
+        for (const sample of samples) {
+          const sampled = officekitScreenshotCoordinates(sample);
+          const p = [Math.min(state.width - 1, sampled.x), Math.min(state.height - 1, sampled.y)];
+          const previous = drag.points.at(-1);
+          if (p[0] !== previous[0] || p[1] !== previous[1]) {
+            if (drag.points.length < 512) drag.points.push(p); else drag.exceeded = true;
+          }
+        }
+        updatePathPreview(drag.points, drag.kind);
+      } else if (drag.kind === 'crop') {
+        // A press must travel more than 4 px before it replaces a pending crop; smaller jitter leaves the crop alone.
+        if (!drag.moved && Math.hypot(event.clientX - drag.start.clientX, event.clientY - drag.start.clientY) <= 4) return;
+        drag.moved = true;
+        // A drag that covers under CROP_MIN_SIDE image px (zoomed in) keeps the crop it had, rather than a sliver (CR-19).
+        const rect = dragRect(drag.start, point, cropRatio());
+        if (rect.width >= CROP_MIN_SIDE && rect.height >= CROP_MIN_SIDE) state.crop = rect;
+        renderCropOverlay();
+      } else {
+        drawDraft(drag.kind, drag.start, point);
+      }
+    });
+    canvas.addEventListener('pointerup', async event => {
+      if (!drag) return;
+      const gesture = drag, state = officekitScreenshot, end = officekitScreenshotCoordinates(event);
+      drag = null; state.drawing = null;
+      // The draft stays up while the gesture's exact render is in flight, then clears (no flicker).
+      try { await finishGesture(gesture, event, end); } finally { clearPathPreview(); }
+    });
+    async function finishGesture(gesture, event, end) {
+      const state = officekitScreenshot;
+      if (!state.bitmap || state.bitmap !== gesture.bitmap) { refreshSelection(); return; }
+      if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+      { const selectionNode = element('screenshot-selection'); if (selectionNode) selectionNode.hidden = true; }
+      const travelled = gesture.moved || Math.hypot(event.clientX - gesture.start.clientX, event.clientY - gesture.start.clientY) > 4;
+      if (gesture.candidate >= 0 && !travelled) {
+        officekitScreenshotSetTool('select');
+        select(gesture.candidate);
+        return;
+      }
+      if (gesture.kind === 'resize') {
+        const next = [...gesture.initial];
+        next[gesture.index] = resizeObject(next, gesture.index, gesture.handle, end.x - gesture.start.x, end.y - gesture.start.y, state.bitmap.width, state.bitmap.height);
+        if (next[gesture.index].width !== gesture.initial[gesture.index].width || next[gesture.index].height !== gesture.initial[gesture.index].height || next[gesture.index].x !== gesture.initial[gesture.index].x || next[gesture.index].y !== gesture.initial[gesture.index].y) {
+          await commit(next, gesture.index);
+        } else {
+          refreshSelection();
+        }
+      } else if (gesture.kind === 'move') {
+        const next = [...gesture.initial];
+        next[gesture.index] = moveObject(next, gesture.index, end.x - gesture.start.x, end.y - gesture.start.y, state.bitmap.width, state.bitmap.height);
+        if (next[gesture.index].x !== gesture.initial[gesture.index].x || next[gesture.index].y !== gesture.initial[gesture.index].y) {
+          await commit(next, gesture.index);
+        } else {
+          select(gesture.index);
+        }
+      } else if (gesture.kind === 'pan') {
+        refreshSelection();
+      } else if (gesture.kind === 'eraser') {
+        clearPathPreview();
+        const swept = gesture.points, state = officekitScreenshot;
+        const removed = eraserRemovals(state.operations,swept,state.bitmap.width,state.bitmap.height);
+        if (removed.size) { const next=state.operations.filter((_,i)=>!removed.has(i)); if(await commit(next)) officekitScreenshotStatus(`${removed.size} annotation${removed.size===1?'':'s'} erased. Undo restores ${removed.size===1?'it':'them'}.`); }
+        else officekitScreenshotStatus('No annotation crossed. Original image pixels are unchanged.');
+      } else if (gesture.kind === 'stamp' && Math.hypot(event.clientX - gesture.start.clientX, event.clientY - gesture.start.clientY) <= STAMP_CLICK_TRAVEL) {
+        // A click (or a press that wanders a few screen pixels) places the stamp where it was pressed. The tool stays on
+        // Stamp, so a checklist is one click per row.
+        try {
+          const op = stampOperation(state.stamp, [gesture.start.x, gesture.start.y], inspectorStyle('stamp').size, state.width, state.height);
+          const next = [...state.operations, op];
+          if (await commit(next)) officekitScreenshotStatus(`${STAMP_NAMES[state.stamp] || 'Check'} stamp added.`);
+        } catch (error) { officekitScreenshotStatus(error.message); }
+      } else if (['arrow', 'freehand','line','stamp'].includes(gesture.kind)) {
+        if (Math.hypot(end.x - gesture.start.x, end.y - gesture.start.y) < 3) {
+          select(-1);
+          return;
+        }
+        try {
+          if (gesture.exceeded) throw new Error('This path exceeds 512 points. Draw a shorter path; no points were silently removed.');
+          const endpoint = [Math.min(state.width-1,end.x),Math.min(state.height-1,end.y)];
+          const points = ['arrow','line','stamp'].includes(gesture.kind) ? [gesture.points[0], endpoint] : [...gesture.points];
+          if (gesture.kind === 'freehand' && points.at(-1).some((value,index)=>value!==endpoint[index])) points.push(endpoint);
+          const op = pathOperation(gesture.kind, points, state.width, state.height, inspectorStyle(gesture.kind));
+          if(gesture.kind==='stamp'){op.stamp=state.stamp;delete op.color;delete op.outer_color;delete op.stroke_width;delete op.outer_width;}
+          const next = [...state.operations, op];
+          if (await commit(next, next.length - 1)) {
+            const label = gesture.kind === 'stamp' ? 'Stamp callout' : gesture.kind[0].toUpperCase() + gesture.kind.slice(1);
+            officekitScreenshotSetTool('select');
+            select(next.length - 1);
+            officekitScreenshotStatus(`${label} added. Click to select, drag to move.`);
+          }
+        } catch(error) { officekitScreenshotStatus(error.message); }
+      } else if (gesture.kind === 'crop') {
+        // A pending crop waits for Enter or Apply crop; a press that travels under 4 px leaves it as it was.
+        if (!travelled) { renderCropOverlay(); return; }
+        const rect = dragRect(gesture.start, end, cropRatio());
+        if (rect.width >= CROP_MIN_SIDE && rect.height >= CROP_MIN_SIDE) { state.crop = rect; officekitScreenshotStatus('Crop ready. Enter applies · Esc cancels.'); }
+        renderCropOverlay();
+        renderStrip();
+      } else {
+        if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
+          await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          if (SELECT_AFTER.includes(gesture.kind)) {
+            officekitScreenshotSetTool('select');
+          }
+          select(state.operations.length - 1);
+        } else {
+          select(-1);
+        }
+      }
+    }
+    canvas.addEventListener('pointercancel', () => { drag = null; officekitScreenshot.drawing = null; clearPathPreview(); refreshSelection(); });
+    canvas.addEventListener('dblclick', event => {
+      if (!officekitScreenshot.bitmap) return;
+      const point = officekitScreenshotCoordinates(event), state = officekitScreenshot;
+      const index = hitObject(state.operations,point.x,point.y,state.bitmap.width,state.bitmap.height,selected,state.tool);
+      if (index >= 0 && state.operations[index]?.type === 'text') { select(index); openTextEditor(point,index); }
+    });
+
+    // Colours and presets commit on change; a slider shows its value on input and commits once on change.
+    const onStrip = (id, event, patch) => element(id)?.addEventListener(event, () => void applyStripPatch(officekitScreenshot.tool, patch(element(id).value)));
+    onStrip('screenshot-colour', 'change', value => ({ color: value }));
+    onStrip('screenshot-fill', 'change', value => ({ color: value }));
+    onStrip('screenshot-outline-colour', 'change', value => ({ outerColor: value }));
+    onStrip('screenshot-border-colour', 'change', value => ({ outerColor: value }));
+    onStrip('screenshot-outline-width', 'change', value => ({ outerWidth: value }));
+    onStrip('screenshot-border-width', 'change', value => ({ outerWidth: value }));
+    element('screenshot-width-slider')?.addEventListener('input', () => {
+      if (element('screenshot-width-value')) element('screenshot-width-value').textContent = `${element('screenshot-width-slider').value} px`;
+    });
+    onStrip('screenshot-width-slider', 'change', value => ({ width: value }));
+    document.querySelectorAll('[data-width-preset]').forEach(button => button.addEventListener('click', () => {
+      const state = officekitScreenshot;
+      void applyStripPatch(state.tool, { width: officekitScreenshotPresetWidth(button.dataset.widthPreset, Math.min(state.width, state.height)) });
+    }));
+    document.querySelectorAll('[data-size-preset]').forEach(button => button.addEventListener('click', () => {
+      void applyStripPatch(officekitScreenshot.tool, { fontSize: officekitScreenshotTextPreset(button.dataset.sizePreset, officekitScreenshot.width) });
+    }));
+    document.querySelectorAll('[data-block-preset]').forEach(button => button.addEventListener('click', () => {
+      void applyStripPatch(officekitScreenshot.tool, { blockSize: officekitScreenshotBlockPreset(button.dataset.blockPreset) });
+    }));
+    // Stamp size: sets the size of new stamps, or of the selected stamp.
+    document.querySelectorAll('[data-stamp-size]').forEach(button => button.addEventListener('click', () => {
+      const state = officekitScreenshot;
+      void applyStripPatch('stamp', { stampSize: officekitScreenshotStampPreset(button.dataset.stampSize, Math.min(state.width, state.height)) });
+    }));
+    // Position… opens X / Y / W / H for the selected mark in a popover anchored to the link.
+    element('screenshot-position-link')?.addEventListener('click', () => {
+      const popover = element('screenshot-position-popover'), link = element('screenshot-position-link');
+      if (!popover || !link) return;
+      popover.hidden = !popover.hidden;
+      link.setAttribute('aria-expanded', String(!popover.hidden));
+      if (!popover.hidden) placeStripPopover(link, popover);
+    });
+    for (const id of ['screenshot-strip-outline', 'screenshot-strip-border']) {
+      element(id)?.addEventListener('toggle', () => { const details = element(id); if (details.open) placeStripPopover(details.querySelector('summary'), details.querySelector(':scope > div')); });
+    }
+    // The swatch rows: each palette is built once; a click applies its colour as the strip's colour edit does.
+    buildSwatches(element('screenshot-swatches-draw'), 'draw', hex => void applyStripPatch(officekitScreenshot.tool, { color: hex }));
+    buildSwatches(element('screenshot-swatches-mask'), 'mask', hex => void applyStripPatch('mask', { color: hex }));
+    buildSwatches(element('screenshot-swatches-fill'), 'fill', hex => void applyStripPatch(officekitScreenshot.tool, { color: hex }));
+    buildSwatches(element('screenshot-swatches-outline'), 'outline', hex => void applyStripPatch(officekitScreenshot.tool, { outerColor: hex }));
+    buildSwatches(element('screenshot-swatches-border'), 'outline', hex => void applyStripPatch(officekitScreenshot.tool, { outerColor: hex }));
+    element('screenshot-delete-link')?.addEventListener('click', () => void removeSelected());
+
+    const updateSelectedCoordinates = async () => {
+      if (!selectedRef || selected < 0) return;
+      const state = officekitScreenshot;
+      const newX = Number(element('screenshot-region-x')?.value ?? selectedRef.x);
+      const newY = Number(element('screenshot-region-y')?.value ?? selectedRef.y);
+      const newW = Number(element('screenshot-region-width')?.value ?? selectedRef.width);
+      const newH = Number(element('screenshot-region-height')?.value ?? selectedRef.height);
+      const dx = newX - selectedRef.x;
+      const dy = newY - selectedRef.y;
+      const dw = newW - selectedRef.width;
+      const dh = newH - selectedRef.height;
+      if (dx === 0 && dy === 0 && dw === 0 && dh === 0) return;
+
+      let nextOp = { ...selectedRef };
+      if (dw !== 0 || dh !== 0) {
+        nextOp = resizeObject(state.operations, selected, 'br', dw, dh, state.bitmap.width, state.bitmap.height);
+      }
+      if (dx !== 0 || dy !== 0) {
+        const curOps = [...state.operations]; curOps[selected] = nextOp;
+        nextOp = moveObject(curOps, selected, dx, dy, state.bitmap.width, state.bitmap.height);
+      }
+      const next = [...state.operations];
+      next[selected] = nextOp;
+      await commit(next, selected);
+    };
+
+    for (const id of ['screenshot-region-x', 'screenshot-region-y', 'screenshot-region-width', 'screenshot-region-height']) {
+      element(id)?.addEventListener('change', updateSelectedCoordinates);
+    }
+    // The one listener for every rail tool button (Pixelate included).
+    document.querySelectorAll('[data-screenshot-tool]').forEach(button => button.addEventListener('click', () => {
+      officekitScreenshotSetTool(button.dataset.screenshotTool); select(-1); button.closest('details')?.removeAttribute('open');
+      if (element('screenshot-canvas') && !element('screenshot-canvas').hidden) element('screenshot-canvas').focus();
+    }));
+    document.querySelectorAll('[data-crop-ratio]').forEach(button => button.addEventListener('click', () => {
+      try { applyCropRatio(button.dataset.cropRatio); } catch (error) { officekitScreenshotStatus(error.message); }
+    }));
+    element('screenshot-crop-apply')?.addEventListener('click', () => void applyCrop());
+    element('screenshot-crop-cancel')?.addEventListener('click', () => cancelCrop());
+    const sheet = element('screenshot-shortcuts');
+    const openSheet = () => { if (!sheet || sheet.open) return; if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); };
+    element('screenshot-shortcuts-close')?.addEventListener('click', () => { if (typeof sheet?.close === 'function') sheet.close(); else sheet?.removeAttribute('open'); });
+    document.querySelectorAll('[data-stamp]').forEach(button => button.addEventListener('click', () => { officekitScreenshot.stamp=button.dataset.stamp; officekitScreenshotSetTool('stamp'); button.closest('details')?.removeAttribute('open'); }));
+    element('screenshot-rotate-left')?.addEventListener('click', async () => {
+      element('screenshot-image-menu')?.removeAttribute('open');
+      clearPendingCrop();
+      const next=[...officekitScreenshot.operations,{type:'rotate',quarter_turns:3}]; if(await commit(next)) officekitScreenshotStatus('Image rotated 90° counter-clockwise. Undo restores the previous orientation.');
+    });
+    element('screenshot-rotate')?.addEventListener('click', async () => {
+      element('screenshot-image-menu')?.removeAttribute('open');
+      clearPendingCrop();
+      const next=[...officekitScreenshot.operations,{type:'rotate'}]; if(await commit(next)) officekitScreenshotStatus('Image rotated 90° clockwise. Undo restores the previous orientation.');
+    });
+    const canvasNode=canvas;
+    // The readout is the pixel scale: the displayed width over the image's width, so Fit of a large image reads below 100 %.
+    const updateZoomReadout = () => {
+      const readout = element('screenshot-zoom-level'), state = officekitScreenshot;
+      if (readout && state.width) readout.textContent = `${Math.round(canvasNode.getBoundingClientRect().width / state.width * 100)}%`;
+    };
+    const applyZoom = zoom => {
+      canvasNode.style.width=''; canvasNode.style.height=''; canvasNode.style.maxWidth=''; canvasNode.style.maxHeight='';canvasNode.style.flex='';
+      const fit=canvasNode.getBoundingClientRect(); officekitScreenshot.zoom=zoom;
+      if(zoom!==1){
+        canvasNode.style.width=`${fit.width*zoom}px`;canvasNode.style.height=`${fit.height*zoom}px`;
+        canvasNode.style.maxWidth='none';canvasNode.style.maxHeight='none';canvasNode.style.flex='none';
+      }
+      updateZoomReadout(); repositionLayers();
+    };
+    // ⌘+ / ⌘− step the zoom; ⌘0 and the Fit button return to the fitted view.
+    const zoomBy = factor => applyZoom(Math.max(.25,Math.min(4,officekitScreenshot.zoom*factor)));
+    element('screenshot-fit-view')?.addEventListener('click',()=>{applyZoom(1);element('screenshot-canvas-stage').scrollTo(0,0);});
+    const shortcuts = {v:'select',p:'freehand',a:'arrow',h:'highlight',t:'text',n:'stamp',e:'eraser',c:'crop',b:'blur',m:'mask',x:'pixelate',o:'circle',f:'frame'};
+    // Held arrows: the first press is a history step; repeats move the mark and the run is committed on keyup.
+    let nudging = false;
+    document.addEventListener('keydown', async event => {
+      // While the shortcut sheet is open its own Esc and Close handle the keys.
+      if (!officekitScreenshotVisible() || event.defaultPrevented || sheet?.open) return;
+      const state = officekitScreenshot, active = document.activeElement;
+      const editable = Boolean(active?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(active?.tagName));
+      if (event.metaKey || event.ctrlKey) {
+        // ⌘Z and ⇧⌘Z belong to the history listener in index.html; these are the editor's own combinations.
+        if (event.altKey) return;
+        const key = event.key.toLowerCase();
+        if (key === '=' || key === '+') { event.preventDefault(); zoomBy(1.2); }
+        else if (key === '-') { event.preventDefault(); zoomBy(1 / 1.2); }
+        else if (key === '0') { event.preventDefault(); element('screenshot-fit-view')?.click(); }
+        else if (key === 's') {
+          event.preventDefault();
+          // An open text box is committed first, so the save includes what was typed.
+          if (textEditor) textEditor.blur();
+          if (state.bitmap && !state.crop && typeof officekitExportScreenshot === 'function') void officekitExportScreenshot();
+        }
+        else if (key === 'c' && !editable && !globalThis.getSelection?.()?.toString() && state.bitmap && !state.crop && typeof officekitCopyEditedScreenshot === 'function') { event.preventDefault(); void officekitCopyEditedScreenshot(); }
+        return;
+      }
+      if (editable) return;
+      const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+      if (event.altKey && !arrows[event.key]) return;
+      if (event.key === '?') { event.preventDefault(); openSheet(); return; }
+      if (event.key === 'Escape') {
+        // An open menu (the Save formats, the image menu, a flyout, Outline or Border) closes first; a native details does not (QA-2).
+        const openMenu = ['screenshot-save-menu', 'screenshot-image-menu', 'screenshot-shape-picker', 'screenshot-stamp-picker', 'screenshot-strip-outline', 'screenshot-strip-border'].map(element).find(node => node?.open);
+        if (openMenu) { openMenu.open = false; return; }
+        if (state.crop) cancelCrop(); else select(-1);
+        return;
+      }
+      if (event.key === 'Enter') {
+        // A focused "Cancel crop" keeps its own Enter, so Enter cancels rather than applying (CR-17).
+        if (active?.id === 'screenshot-crop-cancel') return;
+        if (state.crop) { event.preventDefault(); await applyCrop(); return; }
+        // A focused button already handles Enter itself.
+        if (active && ['BUTTON', 'A', 'SUMMARY'].includes(active.tagName)) return;
+        // Decide and prevent synchronously; the mark is placed after the default is already cancelled.
+        if (!state.bitmap || !(BOX_MARKS.includes(state.tool) || PATH_MARKS.includes(state.tool))) return;
+        event.preventDefault();
+        await placeDefaultMark();
+        return;
+      }
+      if (event.code === 'Space' || event.key === ' ') {
+        // Space pans only from the canvas or the page. On a button, a menu or a summary it keeps its own activation.
+        if (active && active !== element('screenshot-canvas') && active !== document.body) return;
+        if (!state.bitmap) return;
+        event.preventDefault();
+        if (!event.repeat) beginSpacePan();
+        return;
+      }
+      if (['Delete','Backspace'].includes(event.key) && selected >= 0) { event.preventDefault(); await removeSelected(); return; }
+      if (state.tool === 'pan' && arrows[event.key]) {
+        event.preventDefault(); const [dx, dy] = arrows[event.key];
+        element('screenshot-canvas-stage').scrollBy(dx * 60, dy * 60);
+        return;
+      }
+      if (arrows[event.key] && selected >= 0 && selectedRef) {
+        // Arrows nudge 1 px; Shift nudges 10 px; Option resizes from the bottom-right corner by the same steps.
+        event.preventDefault();
+        const [dx, dy] = arrows[event.key], step = event.shiftKey ? 10 : 1, next = [...state.operations];
+        next[selected] = event.altKey
+          ? resizeObject(next, selected, 'br', dx * step, dy * step, state.bitmap.width, state.bitmap.height)
+          : moveObject(next, selected, dx * step, dy * step, state.bitmap.width, state.bitmap.height);
+        if (nudging && event.repeat) { state.operations = next; select(selected); return; }
+        nudging = true;
+        await commit(next, selected);
+        return;
+      }
+      if (event.key === '+' || event.key === '=') { zoomBy(1.2); return; }
+      if (event.key === '-') { zoomBy(1 / 1.2); return; }
+      if (event.key === '0') { element('screenshot-fit-view')?.click(); return; }
+      if (event.repeat) return;
+      // R cycles the shapes (Square, Rounded, Circle, Line); the other letters select their tool.
+      const letter = event.key.toLowerCase();
+      const tool = letter === 'r' ? SHAPE_CYCLE[(SHAPE_CYCLE.indexOf(state.tool) + 1) % SHAPE_CYCLE.length] : shortcuts[letter];
+      if (tool) { event.preventDefault(); officekitScreenshotSetTool(tool); select(-1); }
+    });
+    // Ends a held-arrow run: the exact render replaces the moved preview once.
+    const endNudge = async () => {
+      if (!nudging) return;
+      nudging = false;
+      await officekitRenderScreenshotPreview();
+      refreshSelection();
+    };
+    document.addEventListener('keyup', async event => {
+      if ((event.code === 'Space' || event.key === ' ') && officekitScreenshot.spaceRestore != null) endSpacePan();
+      if (String(event.key).startsWith('Arrow')) await endNudge();
+    });
+    // A window that loses focus while Space is held must not leave the editor panning or a nudge run open.
+    globalThis.addEventListener?.('blur', () => { endSpacePan(); void endNudge(); });
+    // Overlays follow the canvas and the stage: a size change (zoom, sidebar, a new frame) repositions them. Layers, the
+    // selection box and the text box live in the stage's scroll content, so a scroll moves them with the image and needs
+    // no work (CR-19).
+    const repositionAll = () => { repositionLayers(); updateZoomReadout(); textEditorLayout?.(); fitStrip(); placeOpenStripPopovers(); refreshSelection(); };
+    const stage = element('screenshot-canvas-stage');
+    if (typeof globalThis.ResizeObserver === 'function') {
+      const observer = new globalThis.ResizeObserver(repositionAll);
+      observer.observe(canvas);
+      if (stage) observer.observe(stage);
+      const bar = element('screenshot-options-bar');
+      if (bar) observer.observe(bar);
+    }
+    refreshSelection();
+  }
+
+  Object.assign(root, { officekitBindScreenshotObjects: bindObjects, officekitRefreshScreenshotObjectSelection: refreshSelection,
+    officekitSelectScreenshotObject: select,
+    officekitScreenshotObjectBounds: objectBounds, officekitScreenshotEraserRemovals: eraserRemovals, officekitHitScreenshotObject: hitObject,
+    officekitMoveScreenshotObject: moveObject, officekitResizeScreenshotObject: resizeObject, officekitScreenshotPathOperation: pathOperation,
+    officekitScreenshotPresetWidth, officekitScreenshotTextPreset, officekitScreenshotBlockPreset,
+    officekitScreenshotStampPreset, officekitScreenshotStampOperation: stampOperation,
+    officekitScreenshotStrip: STRIP, officekitScreenshotStripControls: STRIP_CONTROLS, officekitScreenshotDefaults: DEFAULT_SETTINGS,
+    officekitScreenshotToolStyle: inspectorStyle, officekitScreenshotFitText: fitText, officekitRenderScreenshotStrip: renderStrip,
+    officekitScreenshotToolTitle: toolTitle, officekitScreenshotToolName: type => TOOL_NAMES[type] || 'Select', officekitScreenshotOpenTextEditor: openTextEditor, officekitRepositionScreenshotLayers: repositionLayers,
+    officekitRenderScreenshotCrop: renderCropOverlay, officekitCancelScreenshotCrop: cancelCrop, officekitClearScreenshotCrop: clearPendingCrop,
+    officekitApplyScreenshotCrop: applyCrop, officekitSetScreenshotPendingCrop: setPendingCrop, officekitScreenshotCurrentImage: currentImage,
+    officekitApplyScreenshotCropRatio: applyCropRatio, officekitScreenshotPlaceMark: placeDefaultMark, officekitScreenshotCropRect: dragRect,
+    officekitEndScreenshotSpacePan: endSpacePan, officekitScreenshotCropRatioValue: cropRatio,
+    officekitShowScreenshotHint: showTransient });
+})();
+
+// Screenshot editor: Remove background (UI item 7).
+//
+// Last tool in the rail, shortcut Shift+R. Choosing it finds the foreground subjects of the current image
+// with Apple Vision on this Mac (src-tauri/src/remove_background.rs: no download, no upload). Click a subject
+// to keep or drop it, pick None, White or a colour for the background, then Remove background. The result
+// replaces the working image as ONE undoable step (officekitStepScreenshotHistory in index.html).
+// Saving as PNG keeps the transparency; JPEG uses the chosen colour because the cut-out is already flat.
+(() => {
+  'use strict';
+  const root = typeof globalThis !== 'undefined' ? globalThis : window;
+  const byId = id => document.getElementById(id);
+  const invoke = () => root.__TAURI__?.core?.invoke;
+  // officekitScreenshot is a top-level binding in index.html, shared by every classic script but not a window property.
+  const editorState = () => (typeof officekitScreenshot === 'undefined' ? null : officekitScreenshot);
+  // The editor's own limit, matching the engine and the native side.
+  const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+  const FILL_PATTERN = /^#[0-9a-f]{6}$/i;
+  const HINT_MS = 3_600_000;
+  // A "subject" covering at least this share of the image is the whole screenshot (Vision lifts a UI screenshot as one
+  // subject, with ragged half-clear edges). Then Panel is the tool that keeps one card or window.
+  const SCREENSHOT_SUBJECT_SHARE = 0.9;
+
+  const state = { active: false, busy: false, available: false, subjects: [], kept: new Set(), labels: null, labelWidth: 0, labelHeight: 0, fill: 'none', colour: '#287bdd', source: null, token: 0 };
+
+  function toBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('That image could not be read.'));
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+      reader.readAsDataURL(blob);
+    });
+  }
+  function fromBase64(text, type) {
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type });
+  }
+
+  function say(message, ms = HINT_MS) { root.officekitShowScreenshotHint?.(message, ms); }
+  function quiet() { root.officekitShowScreenshotHint?.(null); }
+
+  // The image as the editor shows it now, rendered fresh by the editor. The last saved file is not reused: it can
+  // carry the frame or JPEG/WebP loss, which would then be baked into the working image.
+  async function currentImage() {
+    if (typeof root.officekitScreenshotCurrentImage !== 'function') throw new Error('Choose an image first.');
+    return root.officekitScreenshotCurrentImage();
+  }
+
+  // ---- overlay: dims what will be removed, tints what is kept ----
+  function overlay() {
+    let canvas = byId('screenshot-subject-overlay');
+    const stage = byId('screenshot-canvas-stage');
+    if (!canvas && stage) {
+      canvas = document.createElement('canvas');
+      canvas.id = 'screenshot-subject-overlay';
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.style.cssText = 'position:absolute;pointer-events:none;z-index:5;';
+      stage.append(canvas);
+    }
+    return canvas;
+  }
+  function placeOverlay() {
+    const canvas = overlay(), image = byId('screenshot-canvas'), stage = byId('screenshot-canvas-stage');
+    if (!canvas || !image || !stage) return;
+    const box = image.getBoundingClientRect(), frame = stage.getBoundingClientRect();
+    canvas.style.left = `${box.left - frame.left + stage.scrollLeft}px`;
+    canvas.style.top = `${box.top - frame.top + stage.scrollTop}px`;
+    canvas.style.width = `${box.width}px`;
+    canvas.style.height = `${box.height}px`;
+  }
+  function drawOverlay() {
+    const canvas = overlay();
+    if (!canvas || !state.labels) return;
+    canvas.width = state.labelWidth;
+    canvas.height = state.labelHeight;
+    const context = canvas.getContext('2d');
+    const pixels = context.createImageData(state.labelWidth, state.labelHeight);
+    for (let index = 0; index < state.labels.length; index += 1) {
+      const id = state.labels[index];
+      const offset = index * 4;
+      if (id && state.kept.has(id)) { pixels.data[offset] = 40; pixels.data[offset + 1] = 123; pixels.data[offset + 2] = 221; pixels.data[offset + 3] = 46; }
+      else { pixels.data[offset] = 12; pixels.data[offset + 1] = 18; pixels.data[offset + 2] = 28; pixels.data[offset + 3] = 160; }
+    }
+    context.putImageData(pixels, 0, 0);
+    canvas.hidden = false;
+    placeOverlay();
+  }
+  function hideOverlay() { const canvas = byId('screenshot-subject-overlay'); if (canvas) canvas.hidden = true; }
+
+  // ---- chrome: rail state, strip, dock ----
+  function chrome(on) {
+    const button = byId('screenshot-tool-remove-bg');
+    button?.setAttribute('aria-pressed', String(on));
+    const bar = byId('screenshot-options-bar');
+    if (bar) for (const child of bar.children) {
+      if (child.id === 'screenshot-tool-description' || child.id === 'screenshot-tool-hint') continue;
+      if (child.id === 'screenshot-strip-background') child.hidden = !on;
+      else if (on) child.dataset.rbgHidden = child.hidden ? '1' : '0', child.hidden = true;
+      else if (child.dataset.rbgHidden !== undefined) { child.hidden = child.dataset.rbgHidden === '1'; delete child.dataset.rbgHidden; }
+    }
+    const description = byId('screenshot-tool-description');
+    if (on && description) description.textContent = 'Remove background';
+    byId('screenshot-subject-actions').hidden = !on;
+    for (const id of ['screenshot-copy-button', 'screenshot-save-group']) { const node = byId(id); if (node) node.hidden = on; }
+    if (!on) { root.officekitRefreshScreenshotObjectSelection?.(); }
+  }
+  function syncFillButtons() {
+    for (const button of document.querySelectorAll('[data-rbg-fill]')) {
+      const value = button.dataset.rbgFill;
+      const pressed = value === 'custom' ? !['none', '#FFFFFF'].includes(state.fill) : state.fill === value;
+      button.setAttribute('aria-pressed', String(pressed));
+    }
+    const label = byId('screenshot-rbg-colour')?.closest('label');
+    if (label) label.hidden = ['none', '#FFFFFF'].includes(state.fill);
+  }
+  function summary() {
+    const count = state.subjects.length;
+    const kept = state.kept.size;
+    return count === 1 ? '1 subject found · Remove background keeps it'
+      : `${count} subjects found, ${kept} kept · click a subject to keep or drop it`;
+  }
+
+  async function activate() {
+    const editor = editorState();
+    if (!state.available || state.busy || state.active || !editor?.bitmap) return;
+    root.officekitCancelScreenshotCrop?.();
+    if (root.officekitScreenshotCopyText?.state?.active) root.officekitScreenshotCopyText.deactivate();
+    state.busy = true;
+    const token = ++state.token;
+    state.active = true;
+    chrome(true);
+    say('Finding subjects…');
+    try {
+      const blob = await currentImage();
+      if (blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MiB.');
+      const analysis = await invoke()('remove_background_analyze', { image: await toBase64(blob) });
+      if (token !== state.token || !state.active) return;
+      const labels = fromBase64(analysis.labels, 'application/octet-stream');
+      state.labels = new Uint8Array(await labels.arrayBuffer());
+      state.labelWidth = analysis.labelWidth;
+      state.labelHeight = analysis.labelHeight;
+      if (state.labels.length !== state.labelWidth * state.labelHeight || !Array.isArray(analysis.subjects) || !analysis.subjects.length) throw new Error('No subject found.');
+      if (subjectShare(state.labels) >= SCREENSHOT_SUBJECT_SHARE) {
+        deactivate();
+        root.officekitScreenshotChoosePanel?.(true);
+        root.officekitScreenshotStatus?.('This looks like a screenshot, not a photo · Panel is on: click the card or window to keep', 8000);
+        return;
+      }
+      state.subjects = analysis.subjects;
+      state.kept = new Set(analysis.subjects);
+      state.source = blob;
+      syncFillButtons();
+      drawOverlay();
+      say(summary());
+    } catch (error) {
+      if (token === state.token) { deactivate(); root.officekitScreenshotStatus?.(typeof error === 'string' ? error : (error?.message || 'The background could not be removed. Your image is unchanged.'), 6000); }
+    } finally {
+      if (token === state.token) state.busy = false;
+    }
+  }
+
+  // The share of the subject map that the largest single subject covers. Several subjects are a photo to choose from.
+  function subjectShare(labels) {
+    if (!labels?.length) return 0;
+    const sizes = new Map();
+    for (const label of labels) if (label) sizes.set(label, (sizes.get(label) || 0) + 1);
+    return Math.max(0, ...sizes.values()) / labels.length;
+  }
+
+  function deactivate() {
+    state.token += 1;
+    state.active = false;
+    state.busy = false;
+    state.labels = null;
+    state.subjects = [];
+    state.kept = new Set();
+    state.source = null;
+    hideOverlay();
+    chrome(false);
+    quiet();
+  }
+
+  function toggleAt(event) {
+    const image = byId('screenshot-canvas');
+    if (!image || !state.labels) return;
+    const box = image.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom) return;
+    const x = Math.min(state.labelWidth - 1, Math.floor((event.clientX - box.left) / box.width * state.labelWidth));
+    const y = Math.min(state.labelHeight - 1, Math.floor((event.clientY - box.top) / box.height * state.labelHeight));
+    const id = state.labels[y * state.labelWidth + x];
+    if (!id) return say('That is background. Click a subject to keep or drop it.', 4000);
+    if (state.kept.has(id)) {
+      if (state.kept.size === 1) return say('Keep at least one subject.', 4000);
+      state.kept.delete(id);
+    } else state.kept.add(id);
+    drawOverlay();
+    say(summary());
+  }
+
+  async function apply() {
+    const editor = editorState();
+    if (!state.active || state.busy || !state.source || !editor?.original) return;
+    const fill = state.fill === 'none' ? 'none' : state.fill;
+    if (fill !== 'none' && !FILL_PATTERN.test(fill)) return say('Choose none, white or a colour for the background.', 4000);
+    state.busy = true;
+    const token = state.token;
+    const button = byId('screenshot-rbg-apply');
+    if (button) button.disabled = true;
+    say('Removing the background…');
+    try {
+      const result = await invoke()('remove_background_apply', { image: await toBase64(state.source), keep: [...state.kept], background: fill });
+      if (token !== state.token) return;
+      const cutout = fromBase64(result.image, 'image/png');
+      const name = `${(editor.original.name || 'image').replace(/\.[^.]+$/, '')}-cutout.png`;
+      const file = new File([cutout], name, { type: 'image/png' });
+      const bitmap = await createImageBitmap(cutout);
+      // One undoable step: the whole previous state (source, bitmap and marks) goes on the undo stack.
+      if (editor.undo.length >= 20) editor.undo.shift();
+      editor.undo.push({ snapshot: true, original: editor.original, bitmap: editor.bitmap, operations: editor.operations });
+      editor.redo = [];
+      editor.original = file;
+      editor.bitmap = bitmap;
+      editor.operations = [];
+      editor.lastExport = null;
+      deactivate();
+      await root.officekitRenderScreenshotPreview?.();
+      root.officekitScreenshotStatus?.('Background removed · Undo brings it back');
+    } catch (error) {
+      if (token === state.token) say(typeof error === 'string' ? error : (error?.message || 'The background could not be removed. Your image is unchanged.'), 6000);
+    } finally {
+      state.busy = false;
+      if (button) button.disabled = false;
+    }
+  }
+
+  function visible() { return !byId('tab-screenshot')?.classList.contains('hidden'); }
+
+  async function refreshAvailability() {
+    const button = byId('screenshot-tool-remove-bg');
+    if (!button) return;
+    let reason = 'Needs the OfficeKit app';
+    state.available = false;
+    if (typeof invoke() === 'function') {
+      try {
+        const status = await invoke()('remove_background_status');
+        state.available = status?.available === true;
+        reason = status?.reason || 'Needs macOS 14';
+      } catch (_) { reason = 'Needs macOS 14'; }
+    }
+    button.disabled = !state.available;
+    button.setAttribute('data-tip', state.available ? 'Remove background · ⇧R' : `Remove background · ${reason}`);
+    button.setAttribute('aria-label', state.available ? 'Remove background' : `Remove background, unavailable: ${reason}`);
+  }
+
+  function bind() {
+    const button = byId('screenshot-tool-remove-bg');
+    if (!button) return;
+    button.addEventListener('click', () => { if (state.active) deactivate(); else void activate(); });
+    byId('screenshot-rbg-apply')?.addEventListener('click', () => void apply());
+    byId('screenshot-rbg-cancel')?.addEventListener('click', deactivate);
+    for (const choice of document.querySelectorAll('[data-rbg-fill]')) {
+      choice.addEventListener('click', () => {
+        const value = choice.dataset.rbgFill;
+        state.fill = value === 'custom' ? (FILL_PATTERN.test(state.colour) ? state.colour.toUpperCase() : '#287BDD') : value;
+        syncFillButtons();
+      });
+    }
+    byId('screenshot-rbg-colour')?.addEventListener('input', event => {
+      if (FILL_PATTERN.test(event.target.value)) { state.colour = event.target.value; state.fill = event.target.value.toUpperCase(); syncFillButtons(); }
+    });
+    // Clicking a subject keeps or drops it. Capture phase, so the editor's own tools never see the click.
+    byId('screenshot-canvas-stage')?.addEventListener('pointerdown', event => {
+      if (!state.active || event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggleAt(event);
+    }, true);
+    // Choosing any other tool leaves Remove background; so does Esc, a new or cleared image and leaving the tool.
+    byId('screenshot-toolbar')?.addEventListener('click', event => {
+      if (state.active && event.target.closest('[data-screenshot-tool], #screenshot-shape-picker summary, #screenshot-stamp-picker summary')) deactivate();
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (!visible()) return;
+      const active = document.activeElement;
+      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      if (state.active && event.key === 'Escape' && !editable) { event.preventDefault(); event.stopImmediatePropagation(); deactivate(); return; }
+      if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'r' && !editable && editorState()?.bitmap) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (state.active) deactivate(); else void activate();
+      }
+    }, true);
+    document.addEventListener('officekit:tab-shown', () => { if (state.active && !visible()) deactivate(); });
+    const image = byId('screenshot-canvas');
+    if (typeof root.ResizeObserver === 'function') {
+      const observer = new root.ResizeObserver(() => { if (state.active) placeOverlay(); });
+      if (image) observer.observe(image);
+      const stage = byId('screenshot-canvas-stage');
+      if (stage) observer.observe(stage);
+    }
+    byId('screenshot-canvas-stage')?.addEventListener('scroll', () => { if (state.active) placeOverlay(); }, { passive: true });
+    // A different image (opened, pasted or cleared) ends the choice.
+    new MutationObserver(() => { if (state.active && !editorState()?.bitmap) deactivate(); }).observe(byId('screenshot-editor-shell') || document.body, { attributes: true, attributeFilter: ['hidden'] });
+    syncFillButtons();
+    void refreshAvailability();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+  root.officekitScreenshotRemoveBackground = { activate, deactivate, apply, state, refreshAvailability, subjectShare };
+})();
+
+// Screenshot editor: Frame (approved mock, 2026-12-12).
+//
+// A gradient backdrop around the whole image, with padding, round corners and a soft shadow. The frame is a
+// setting of the open image, not a mark: the canvas keeps the screenshot's own pixels, so every mark, crop and rotate
+// keeps its coordinates, and a backdrop element behind the canvas previews the frame. Copy and Save send it to the
+// engine as the last operation ({ type: 'frame', ... }, officekit/engines/engine_screenshot_editor.py).
+// None removes the frame. The last choice is remembered and applied when the Frame tool is opened on the next image.
+(() => {
+  'use strict';
+  const root = globalThis;
+  const byId = id => document.getElementById(id);
+  // officekitScreenshot is a top-level binding in index.html, shared by every classic script but not a window property.
+  const editorState = () => (typeof officekitScreenshot === 'undefined' ? null : officekitScreenshot);
+
+  // The engine's presets, as CSS for the swatches and the preview. Keep in step with FRAME_PRESETS in the engine.
+  const PRESETS = [
+    ['none', 'None', null],
+    ['sunset', 'Sunset', 'linear-gradient(135deg, #FF9A8B, #FF6A88 55%, #FF99AC)'],
+    ['ocean', 'Ocean', 'linear-gradient(135deg, #2193B0, #6DD5ED)'],
+    ['mint', 'Mint', 'linear-gradient(135deg, #43E97B, #38F9D7)'],
+    ['amber', 'Amber', 'linear-gradient(135deg, #F7971E, #FFD200)'],
+    ['sky', 'Sky', 'linear-gradient(135deg, #A1C4FD, #C2E9FB)'],
+    ['peach', 'Peach', 'linear-gradient(135deg, #FFECD2, #FCB69F)'],
+    ['graphite', 'Graphite', 'linear-gradient(135deg, #232526, #414345)'],
+    ['dusk', 'Dusk', 'linear-gradient(135deg, #667EEA, #764BA2)'],
+  ];
+  const GRADIENTS = Object.fromEntries(PRESETS.filter(([, , css]) => css).map(([id, , css]) => [id, css]));
+  const PADDING_SHARE = { S: 0.06, M: 0.1, L: 0.16 };
+  const CORNERS = [0, 12, 24];
+  const CORNER_REFERENCE_SIDE = 1440;
+  const NONE_SWATCH = 'repeating-conic-gradient(#D0D5DD 0 25%, #FFFFFF 0 50%) 0 0 / 8px 8px';
+  const STORAGE_KEY = 'officekit.screenshot.frame';
+  const DEFAULTS = Object.freeze({ preset: 'ocean', padding: 'M', corners: 12, shadow: true });
+
+  function clean(value) {
+    const source = value && typeof value === 'object' ? value : {};
+    return {
+      preset: source.preset === 'none' || Object.hasOwn(GRADIENTS, source.preset) ? source.preset : DEFAULTS.preset,
+      padding: Object.hasOwn(PADDING_SHARE, source.padding) ? source.padding : DEFAULTS.padding,
+      corners: CORNERS.includes(source.corners) ? source.corners : DEFAULTS.corners,
+      shadow: typeof source.shadow === 'boolean' ? source.shadow : DEFAULTS.shadow,
+    };
+  }
+  // The remembered choice is a per-viewer convenience: storage can be missing or refuse, and the editor still works.
+  function remembered() {
+    try { return clean(JSON.parse(root.localStorage?.getItem(STORAGE_KEY) || 'null')); } catch { return clean(null); }
+  }
+  function remember(settings) {
+    try { root.localStorage?.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* storage refused: not remembered */ }
+  }
+  let settings = remembered();
+
+  // Pixel geometry, the same rules as the engine: padding is a share of the longer side; corners are 1x points.
+  function padding(share, width, height) { return Math.round(PADDING_SHARE[share] * Math.max(width, height)); }
+  function cornerRadius(corners, width, height) {
+    const scale = Math.max(1, Math.max(width, height) / CORNER_REFERENCE_SIDE);
+    return Math.min(Math.round(corners * scale), Math.floor(Math.min(width, height) / 2));
+  }
+  function framedSize(frame, width, height) {
+    const pad = padding(frame.padding, width, height);
+    return { width: width + 2 * pad, height: height + 2 * pad };
+  }
+
+  // The operation Copy and Save append, or null without a frame.
+  function frameOperation() {
+    const frame = editorState()?.frame;
+    if (!frame || frame.preset === 'none') return null;
+    return { type: 'frame', preset: frame.preset, padding: frame.padding, corners: frame.corners, shadow: frame.shadow };
+  }
+
+  // ---- preview: a backdrop behind the canvas, sized from the canvas as it is shown ----
+  function backdrop() {
+    let node = byId('screenshot-frame-backdrop');
+    const stage = byId('screenshot-canvas-stage');
+    if (!node && stage) {
+      node = document.createElement('div');
+      node.id = 'screenshot-frame-backdrop';
+      node.setAttribute('aria-hidden', 'true');
+      Object.assign(node.style, { position: 'absolute', pointerEvents: 'none', zIndex: '-1' });
+      stage.append(node);
+    }
+    return node;
+  }
+  function place() {
+    const editor = editorState(), canvas = byId('screenshot-canvas'), stage = byId('screenshot-canvas-stage');
+    if (!canvas || !stage) return;
+    const frame = editor?.bitmap ? frameOperation() : null;
+    if (!frame) {
+      const node = byId('screenshot-frame-backdrop');
+      if (node) node.hidden = true;
+      Object.assign(canvas.style, { borderRadius: '', boxShadow: '', backgroundColor: '', borderColor: '' });
+      Object.assign(stage.style, { padding: '', isolation: '' });
+      return;
+    }
+    // Room for the backdrop in the fitted view: enough for the padding at any canvas shape the stage allows.
+    const share = PADDING_SHARE[frame.padding];
+    const room = 16 + Math.ceil(share / (1 + 2 * share) * Math.max(stage.clientWidth || 0, stage.clientHeight || 0));
+    // The stage becomes its own stacking context, so the backdrop (z-index -1) paints over its background, under the canvas.
+    // Written only when it changes: a new padding resizes the observed stage, which calls place() again.
+    if (stage.style.padding !== `${room}px`) stage.style.padding = `${room}px`;
+    if (stage.style.isolation !== 'isolate') stage.style.isolation = 'isolate';
+    const box = canvas.getBoundingClientRect(), frameBox = stage.getBoundingClientRect();
+    const left = box.left - frameBox.left - (stage.clientLeft || 0) + (stage.scrollLeft || 0);
+    const top = box.top - frameBox.top - (stage.clientTop || 0) + (stage.scrollTop || 0);
+    const scale = editor.width ? box.width / editor.width : 1;
+    const pad = padding(frame.padding, box.width, box.height);
+    const node = backdrop();
+    Object.assign(node.style, {
+      left: `${left - pad}px`, top: `${top - pad}px`, width: `${box.width + 2 * pad}px`, height: `${box.height + 2 * pad}px`,
+      background: GRADIENTS[frame.preset], borderRadius: '4px',
+    });
+    node.hidden = false;
+    // The canvas's own white panel and outline would show through a transparent capture's clear edges, which the
+    // saved file fills with the gradient, so they step aside while a frame shows.
+    Object.assign(canvas.style, {
+      backgroundColor: 'transparent', borderColor: 'transparent',
+      borderRadius: `${cornerRadius(frame.corners, editor.width || box.width, editor.height || box.height) * scale}px`,
+      boxShadow: frame.shadow ? `0 ${Math.round(pad * 0.12)}px ${Math.round(pad * 0.6)}px rgb(0 0 0 / 35%)` : 'none',
+    });
+  }
+
+  // ---- strip: swatches, padding, corners, shadow ----
+  function buildSwatches() {
+    const container = byId('screenshot-frame-swatches');
+    if (!container?.replaceChildren || container.dataset.built) return;
+    container.dataset.built = 'true';
+    container.replaceChildren(...PRESETS.map(([id, label, css]) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'ok-swatch';
+      swatch.setAttribute('role', 'radio');
+      swatch.setAttribute('aria-checked', 'false');
+      swatch.setAttribute('aria-label', id === 'none' ? 'No frame' : `${label} frame`);
+      swatch.title = id === 'none' ? 'None (no frame)' : label;
+      swatch.dataset.framePreset = id;
+      swatch.style.background = css || NONE_SWATCH;
+      swatch.addEventListener('click', () => choose({ preset: id }));
+      return swatch;
+    }));
+  }
+  function render() {
+    const editor = editorState();
+    const current = editor?.frame || { ...settings, preset: 'none' };
+    for (const swatch of document.querySelectorAll('[data-frame-preset]')) {
+      swatch.setAttribute('aria-checked', String(swatch.dataset.framePreset === current.preset));
+    }
+    for (const button of document.querySelectorAll('[data-frame-padding]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.framePadding === settings.padding));
+    }
+    for (const button of document.querySelectorAll('[data-frame-corners]')) {
+      button.setAttribute('aria-pressed', String(Number(button.dataset.frameCorners) === settings.corners));
+    }
+    const shadow = byId('screenshot-frame-shadow');
+    if (shadow) shadow.checked = settings.shadow;
+    // The file bar reads the saved size while a frame is on: "1440 × 900 · framed 1584 × 1044".
+    const dimensions = byId('screenshot-dimensions');
+    if (dimensions && editor?.bitmap && editor.width && editor.height) {
+      const frame = frameOperation();
+      const size = frame ? framedSize(frame, editor.width, editor.height) : null;
+      dimensions.textContent = size ? `${editor.width} × ${editor.height} · framed ${size.width} × ${size.height}` : `${editor.width} × ${editor.height}`;
+    }
+    place();
+  }
+
+  // A frame change is a setting of the image (not an undo step). A saved file made before it is now out of date.
+  function choose(patch) {
+    const editor = editorState();
+    if (!editor?.bitmap) return;
+    settings = clean({ ...settings, ...patch });
+    remember(settings);
+    editor.frame = settings.preset === 'none' ? null : { ...settings };
+    editor.lastExport = null;
+    if (editor.exportUrl) { URL.revokeObjectURL(editor.exportUrl); editor.exportUrl = null; }
+    const download = byId('screenshot-download-link');
+    if (download) { download.removeAttribute('href'); download.hidden = true; }
+    render();
+    root.officekitShowScreenshotHint?.(editor.frame ? `${PRESETS.find(([id]) => id === editor.frame.preset)[1]} frame` : 'No frame');
+  }
+
+  // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off).
+  function open() {
+    const editor = editorState();
+    if (!editor?.bitmap) return;
+    if (!editor.frame && settings.preset !== 'none') choose({});
+    else render();
+  }
+
+  // A new image, or a cleared editor, starts without a frame.
+  function reset() {
+    const editor = editorState();
+    if (editor) editor.frame = null;
+    render();
+  }
+
+  function bind() {
+    buildSwatches();
+    document.querySelectorAll('[data-frame-padding]').forEach(button => button.addEventListener('click', () => choose({ padding: button.dataset.framePadding })));
+    document.querySelectorAll('[data-frame-corners]').forEach(button => button.addEventListener('click', () => choose({ corners: Number(button.dataset.frameCorners) })));
+    byId('screenshot-frame-shadow')?.addEventListener('change', () => choose({ shadow: Boolean(byId('screenshot-frame-shadow').checked) }));
+    render();
+  }
+
+  Object.assign(root, {
+    officekitScreenshotFrameOperation: frameOperation,
+    officekitPlaceScreenshotFrame: place,
+    officekitRenderScreenshotFrame: render,
+    officekitOpenScreenshotFrame: open,
+    officekitResetScreenshotFrame: reset,
+    officekitChooseScreenshotFrame: choose,
+    officekitScreenshotFramePresets: PRESETS.map(([id, label]) => ({ id, label })),
+    officekitScreenshotFramedSize: framedSize,
+    officekitScreenshotFrameCornerRadius: cornerRadius,
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})();
+
+// Screenshot editor: Auto crop (approved mock `screenshot-auto-crop`, 2026-12-12).
+//
+// The Auto chip, first in the Crop strip (shortcut Shift+C), finds where the content starts and sets the pending
+// crop to it. Nothing is cut until Apply crop or Enter, so the box can be adjusted first. A border is what lies
+// between an edge and the content and is the same along a whole line: transparent pixels (the shadow around a
+// macOS window capture) or one plain colour (a solid desktop or margin). The scan runs here, on the image as it is
+// now (earlier crops, rotations and marks included); nothing leaves the Mac.
+//
+// Panel, beside Auto (shortcut Shift+P; approved mock `screenshot-panel-crop`, 2026-12-13), keeps one card, dialog or
+// window of a UI screenshot: with Panel on, a click in the Crop tool finds the panel under the pointer (its own
+// background colour, followed outward until a different colour stops it) and proposes that box as the pending crop.
+(() => {
+  'use strict';
+  const root = typeof globalThis !== 'undefined' ? globalThis : window;
+  const byId = id => document.getElementById(id);
+  // officekitScreenshot is a top-level binding in index.html, shared by every classic script but not a window property.
+  const editorState = () => (typeof officekitScreenshot === 'undefined' ? null : officekitScreenshot);
+
+  // A line is border when at least this share of its pixels match, so a stray cursor or a hairline does not stop it.
+  const AUTO_CROP_LINE_SHARE = 0.995;
+  // Largest per-channel difference from the border colour that still counts as that colour (JPEG noise, dithering).
+  const AUTO_CROP_COLOUR_TOLERANCE = 12;
+  // Pixels less opaque than this are border: fully clear edges and the soft shadow around a window capture.
+  const AUTO_CROP_CLEAR_ALPHA = 230;
+  // The scan reads at most this many pixels on the longer side; larger images are scanned scaled and the box is
+  // widened to whole image pixels, so content is never cut.
+  const AUTO_CROP_SCAN_SIDE = 4096;
+  // The content left after trimming must be at least this many pixels on each side, as a dragged crop must.
+  const AUTO_CROP_MIN_SIDE = 8;
+  const HINT_MS = 8000;
+  // Panel scans at most this many pixels on the longer side: the fill visits each pixel once, so this bounds the work.
+  const PANEL_SCAN_SIDE = 1600;
+  // Largest per-channel difference from the panel's background that still counts as that background.
+  const PANEL_COLOUR_TOLERANCE = 10;
+  // The panel's background is the commonest colour this many pixels around the click, so a click on text still works.
+  const PANEL_SEED_RADIUS = 12;
+  const PANEL_NEAR_RADIUS = 2;
+  // A region spanning at least this share of the width and the height is the page itself, not a panel on it.
+  const PANEL_WHOLE_SHARE = 0.97;
+  // A click that travels further than this (CSS px) is a dragged crop, not a Panel click.
+  const PANEL_CLICK_TRAVEL = 4;
+
+  const state = { busy: false, token: 0, panel: false };
+
+  // Reads one line (a row or a column) and says whether it is border for this side.
+  function lineReader(data, width) {
+    return function share(isRow, index, from, to, test) {
+      let matched = 0;
+      for (let step = from; step < to; step += 1) {
+        const offset = ((isRow ? index * width + step : step * width + index)) * 4;
+        if (test(data[offset], data[offset + 1], data[offset + 2], data[offset + 3])) matched += 1;
+      }
+      return to > from ? matched / (to - from) : 0;
+    };
+  }
+
+  // The most common opaque colour along a line, to 4 bits per channel, averaged within that bucket.
+  function dominantColour(data, width, isRow, index, from, to) {
+    const buckets = new Map();
+    for (let step = from; step < to; step += 1) {
+      const offset = ((isRow ? index * width + step : step * width + index)) * 4;
+      if (data[offset + 3] < AUTO_CROP_CLEAR_ALPHA) continue;
+      const key = ((data[offset] >> 4) << 8) | ((data[offset + 1] >> 4) << 4) | (data[offset + 2] >> 4);
+      const bucket = buckets.get(key) || { count: 0, r: 0, g: 0, b: 0 };
+      bucket.count += 1; bucket.r += data[offset]; bucket.g += data[offset + 1]; bucket.b += data[offset + 2];
+      buckets.set(key, bucket);
+    }
+    let best = null;
+    for (const bucket of buckets.values()) if (!best || bucket.count > best.count) best = bucket;
+    return best ? [best.r / best.count, best.g / best.count, best.b / best.count] : null;
+  }
+
+  // Decides what the outermost line of a side is made of: clear pixels, one plain colour, or content (null).
+  function borderTest(data, width, share, isRow, index, from, to) {
+    const clear = (r, g, b, a) => a < AUTO_CROP_CLEAR_ALPHA;
+    if (share(isRow, index, from, to, clear) >= AUTO_CROP_LINE_SHARE) return { kind: 'shadow', test: clear };
+    const colour = dominantColour(data, width, isRow, index, from, to);
+    if (!colour) return null;
+    const [cr, cg, cb] = colour, tolerance = AUTO_CROP_COLOUR_TOLERANCE;
+    const plain = (r, g, b, a) => a >= AUTO_CROP_CLEAR_ALPHA && Math.abs(r - cr) <= tolerance && Math.abs(g - cg) <= tolerance && Math.abs(b - cb) <= tolerance;
+    return share(isRow, index, from, to, plain) >= AUTO_CROP_LINE_SHARE ? { kind: 'border', test: plain, colour } : null;
+  }
+
+  const sameColour = (a, b) => a.every((value, channel) => Math.abs(value - b[channel]) <= AUTO_CROP_COLOUR_TOLERANCE);
+
+  // The content box of RGBA pixels, or null when there is nothing to trim (or nothing would be left).
+  // Returns { x, y, width, height, kind } where kind is 'shadow' when any side was clear, else 'border'.
+  function contentBox(data, width, height) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return null;
+    if (!data || data.length < width * height * 4) return null;
+    const share = lineReader(data, width);
+    // What each side's full outer line is made of. Clear edges are always border. A plain colour counts only when
+    // a neighbouring side's outer line is the same colour, because a margin wraps a corner; one flat strip of
+    // content that happens to touch a single edge (a title bar, a solid panel) is not a margin.
+    const outer = {
+      top: borderTest(data, width, share, true, 0, 0, width),
+      bottom: borderTest(data, width, share, true, height - 1, 0, width),
+      left: borderTest(data, width, share, false, 0, 0, height),
+      right: borderTest(data, width, share, false, width - 1, 0, height),
+    };
+    const neighbours = { top: ['left', 'right'], bottom: ['left', 'right'], left: ['top', 'bottom'], right: ['top', 'bottom'] };
+    const accepted = {};
+    for (const [name, border] of Object.entries(outer)) {
+      if (!border) continue;
+      if (border.kind === 'shadow' || neighbours[name].some(other => outer[other]?.kind === 'border' && sameColour(outer[other].colour, border.colour))) accepted[name] = border;
+    }
+    let top = 0, bottom = height, left = 0, right = width;
+    const kinds = new Set();
+    // Rows first across the full width, then columns between the trimmed rows.
+    const sides = [
+      { name: 'top', isRow: true, start: () => top, step: 1, inside: i => i < bottom, set: i => { top = i; }, from: () => 0, to: () => width },
+      { name: 'bottom', isRow: true, start: () => bottom - 1, step: -1, inside: i => i >= top, set: i => { bottom = i + 1; }, from: () => 0, to: () => width },
+      { name: 'left', isRow: false, start: () => left, step: 1, inside: i => i < right, set: i => { left = i; }, from: () => top, to: () => bottom },
+      { name: 'right', isRow: false, start: () => right - 1, step: -1, inside: i => i >= left, set: i => { right = i + 1; }, from: () => top, to: () => bottom },
+    ];
+    for (const side of sides) {
+      const first = side.start(), border = accepted[side.name];
+      if (!side.inside(first)) break;
+      if (!border) continue;
+      let index = first;
+      while (side.inside(index) && share(side.isRow, index, side.from(), side.to(), border.test) >= AUTO_CROP_LINE_SHARE) index += side.step;
+      side.set(side.step > 0 ? index : index - side.step - 1);
+      kinds.add(border.kind);
+    }
+    const box = { x: left, y: top, width: right - left, height: bottom - top };
+    if (box.width < AUTO_CROP_MIN_SIDE || box.height < AUTO_CROP_MIN_SIDE) return null;
+    if (box.x === 0 && box.y === 0 && box.width === width && box.height === height) return null;
+    return { ...box, kind: kinds.has('shadow') ? 'shadow' : 'border' };
+  }
+
+  // The panel under a point of RGBA pixels: { box } or { reason: 'none' | 'whole' | 'small' }.
+  function panelBox(data, width, height, px, py) {
+    const found = fillPanel(data, width, height, px, py, PANEL_SEED_RADIUS);
+    if (found.reason !== 'whole') return found;
+    // A click just inside a panel's corner sees mostly page around it: look again, closer. Only a box of some size
+    // counts, so a click on a line of the page's own text still finds nothing.
+    const near = fillPanel(data, width, height, px, py, PANEL_NEAR_RADIUS);
+    return near.box && Math.min(near.box.width, near.box.height) >= 2 * PANEL_SEED_RADIUS ? near : found;
+  }
+
+  function fillPanel(data, width, height, px, py, radius) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return { reason: 'none' };
+    if (!data || data.length < width * height * 4 || !Number.isFinite(px) || !Number.isFinite(py)) return { reason: 'none' };
+    const cx = Math.max(0, Math.min(width - 1, Math.floor(px))), cy = Math.max(0, Math.min(height - 1, Math.floor(py)));
+    const x0 = Math.max(0, cx - radius), x1 = Math.min(width - 1, cx + radius);
+    const y0 = Math.max(0, cy - radius), y1 = Math.min(height - 1, cy + radius);
+    const buckets = new Map();
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
+      const offset = (y * width + x) * 4;
+      if (data[offset + 3] < AUTO_CROP_CLEAR_ALPHA) continue;
+      const key = ((data[offset] >> 4) << 8) | ((data[offset + 1] >> 4) << 4) | (data[offset + 2] >> 4);
+      const bucket = buckets.get(key) || { count: 0, r: 0, g: 0, b: 0 };
+      bucket.count += 1; bucket.r += data[offset]; bucket.g += data[offset + 1]; bucket.b += data[offset + 2];
+      buckets.set(key, bucket);
+    }
+    let best = null;
+    for (const bucket of buckets.values()) if (!best || bucket.count > best.count) best = bucket;
+    if (!best) return { reason: 'none' };
+    const cr = best.r / best.count, cg = best.g / best.count, cb = best.b / best.count;
+    const matches = index => {
+      const offset = index * 4;
+      return data[offset + 3] >= AUTO_CROP_CLEAR_ALPHA && Math.abs(data[offset] - cr) <= PANEL_COLOUR_TOLERANCE
+        && Math.abs(data[offset + 1] - cg) <= PANEL_COLOUR_TOLERANCE && Math.abs(data[offset + 2] - cb) <= PANEL_COLOUR_TOLERANCE;
+    };
+    // The fill starts at the background pixel nearest the click.
+    let seed = -1, nearest = Infinity;
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
+      const distance = (x - cx) ** 2 + (y - cy) ** 2;
+      if (distance < nearest && matches(y * width + x)) { nearest = distance; seed = y * width + x; }
+    }
+    if (seed < 0) return { reason: 'none' };
+    const seen = new Uint8Array(width * height), queue = new Int32Array(width * height);
+    let head = 0, tail = 0, left = width, right = -1, top = height, bottom = -1;
+    seen[seed] = 1; queue[tail++] = seed;
+    while (head < tail) {
+      const index = queue[head++], x = index % width, y = (index - x) / width;
+      if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y;
+      const next = [x > 0 ? index - 1 : -1, x < width - 1 ? index + 1 : -1, y > 0 ? index - width : -1, y < height - 1 ? index + width : -1];
+      for (const neighbour of next) {
+        if (neighbour >= 0 && !seen[neighbour] && matches(neighbour)) { seen[neighbour] = 1; queue[tail++] = neighbour; }
+      }
+    }
+    const box = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+    if (box.width >= width * PANEL_WHOLE_SHARE && box.height >= height * PANEL_WHOLE_SHARE) return { reason: 'whole' };
+    if (box.width < AUTO_CROP_MIN_SIDE || box.height < AUTO_CROP_MIN_SIDE) return { reason: 'small' };
+    return { box };
+  }
+
+  // A box found on a scaled scan, widened to whole image pixels so no content is cut.
+  function toImageBox(box, scale, imageWidth, imageHeight) {
+    if (scale >= 1) return { x: box.x, y: box.y, width: box.width, height: box.height };
+    const x = Math.max(0, Math.floor(box.x / scale)), y = Math.max(0, Math.floor(box.y / scale));
+    const right = Math.min(imageWidth, Math.ceil((box.x + box.width) / scale)), bottom = Math.min(imageHeight, Math.ceil((box.y + box.height) / scale));
+    return { x, y, width: right - x, height: bottom - y };
+  }
+
+  function message(box, imageBox, imageWidth, imageHeight) {
+    if (box.kind === 'shadow') {
+      const trimmed = Math.max(imageBox.x, imageBox.y, imageWidth - imageBox.x - imageBox.width, imageHeight - imageBox.y - imageBox.height);
+      return `Found the edges · trimmed ${trimmed} px of shadow · Enter applies`;
+    }
+    return 'Found the edges · trimmed a plain border · Enter applies';
+  }
+
+  async function readPixels(blob, side = AUTO_CROP_SCAN_SIDE) {
+    const bitmap = await root.createImageBitmap(blob);
+    try {
+      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(bitmap, 0, 0, width, height);
+      return { data: context.getImageData(0, 0, width, height).data, width, height, scale };
+    } finally {
+      bitmap.close?.();
+    }
+  }
+
+  // One call: the status line is the dock hint once an image is open, and a second call would restart it at 3 s.
+  function say(text) { root.officekitScreenshotStatus?.(text, HINT_MS); }
+
+  // Finds the content box of the image as it is now and makes it the pending crop. Returns the crop, or null.
+  async function autoCrop() {
+    const editor = editorState();
+    if (!editor?.bitmap) { root.officekitScreenshotStatus?.('Choose an image first.'); return null; }
+    if (state.busy) return null;
+    if (root.officekitScreenshotRemoveBackground?.state?.active) root.officekitScreenshotRemoveBackground.deactivate();
+    if (editor.tool !== 'crop') root.officekitScreenshotSetTool?.('crop');
+    setPanel(false);
+    state.busy = true;
+    const token = ++state.token, original = editor.original, edits = editor.operations;
+    const button = byId('screenshot-crop-auto');
+    button?.setAttribute('aria-busy', 'true');
+    try {
+      const pixels = await readPixels(await root.officekitScreenshotCurrentImage());
+      // A different image, an undo or a new edit while scanning makes the result stale: drop it. Edits replace the
+      // operations array, so comparing the array is enough.
+      if (token !== state.token || editor.original !== original || editor.operations !== edits) return null;
+      const box = contentBox(pixels.data, pixels.width, pixels.height);
+      if (!box) { say('No plain border found · the image already fills its edges'); return null; }
+      const imageBox = toImageBox(box, pixels.scale, editor.width, editor.height);
+      const crop = root.officekitSetScreenshotPendingCrop(imageBox, true);
+      say(message(box, crop, editor.width, editor.height));
+      return crop;
+    } catch (error) {
+      if (token === state.token) root.officekitScreenshotStatus?.(error?.message || 'The edges could not be found. Your image is unchanged.');
+      return null;
+    } finally {
+      if (token === state.token) { state.busy = false; button?.removeAttribute('aria-busy'); }
+    }
+  }
+
+  // Panel on or off: the chip's pressed state and the strip's hint follow it.
+  function setPanel(on) {
+    state.panel = Boolean(on);
+    byId('screenshot-crop-panel')?.setAttribute('aria-pressed', String(state.panel));
+    const hint = byId('screenshot-crop-panel-hint');
+    if (hint) hint.hidden = !state.panel;
+  }
+
+  // Turns Panel on (switching to Crop) or off. Used by the chip, Shift+P and Remove background on a screenshot.
+  function choosePanel(on = !state.panel) {
+    const editor = editorState();
+    if (on && !editor?.bitmap) { root.officekitScreenshotStatus?.('Choose an image first.'); return false; }
+    if (on) {
+      if (root.officekitScreenshotRemoveBackground?.state?.active) root.officekitScreenshotRemoveBackground.deactivate();
+      if (editor.tool !== 'crop') root.officekitScreenshotSetTool?.('crop');
+    }
+    setPanel(on);
+    if (on) say('Panel · click a card, dialog or window to crop to it');
+    return state.panel;
+  }
+
+  // Finds the panel under an image point of the image as it is now and makes it the pending crop.
+  async function panelCrop(point) {
+    const editor = editorState();
+    if (!editor?.bitmap || state.busy) return null;
+    state.busy = true;
+    const token = ++state.token, original = editor.original, edits = editor.operations;
+    try {
+      const pixels = await readPixels(await root.officekitScreenshotCurrentImage(), PANEL_SCAN_SIDE);
+      if (token !== state.token || editor.original !== original || editor.operations !== edits) return null;
+      // Another tool picked, or Panel turned off, while the image was decoding: nothing is proposed.
+      if (editor.tool !== 'crop' || !state.panel) return null;
+      const found = panelBox(pixels.data, pixels.width, pixels.height, point.x * pixels.scale, point.y * pixels.scale);
+      if (!found.box) {
+        say(found.reason === 'whole' ? 'No separate panel here · click inside a card, dialog or window'
+          : found.reason === 'small' ? 'That area is too small · click inside a larger panel'
+            : 'No panel found there · click inside a card, dialog or window');
+        return null;
+      }
+      const crop = root.officekitSetScreenshotPendingCrop(toImageBox(found.box, pixels.scale, editor.width, editor.height));
+      say(`Found the panel · ${crop.width} × ${crop.height} px · Enter applies`);
+      return crop;
+    } catch (error) {
+      if (token === state.token) root.officekitScreenshotStatus?.(error?.message || 'The panel could not be found. Your image is unchanged.');
+      return null;
+    } finally {
+      if (token === state.token) state.busy = false;
+    }
+  }
+
+  function visible() { return !byId('tab-screenshot')?.classList.contains('hidden'); }
+
+  function bind() {
+    byId('screenshot-crop-auto')?.addEventListener('click', () => void autoCrop());
+    byId('screenshot-crop-panel')?.addEventListener('click', () => choosePanel());
+    // With Panel on, a click in the Crop tool (a press that does not travel) finds the panel under it; a drag still
+    // draws a crop as usual. The editor leaves a pending crop alone on such a click, so the two never compete.
+    const canvas = byId('screenshot-canvas');
+    let press = null;
+    canvas?.addEventListener('pointerdown', event => { press = event.button > 0 ? null : { x: event.clientX, y: event.clientY }; });
+    canvas?.addEventListener('pointerup', event => {
+      const start = press;
+      press = null;
+      const editor = editorState();
+      if (!start || !state.panel || editor?.tool !== 'crop' || !editor.bitmap) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > PANEL_CLICK_TRAVEL) return;
+      const point = root.officekitScreenshotCoordinates?.(event);
+      if (point) void panelCrop(point);
+    });
+    // Shift+C runs Auto and Shift+P turns Panel on, from any tool. Capture phase, so the editor's own C (the Crop
+    // tool) does not also fire.
+    document.addEventListener('keydown', event => {
+      if (!visible() || event.repeat) return;
+      const active = document.activeElement;
+      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || editable || !editorState()?.bitmap) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'c' && key !== 'p') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (key === 'c') void autoCrop(); else choosePanel(true);
+    }, true);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+  Object.assign(root, { officekitAutoCropScreenshot: autoCrop, officekitScreenshotContentBox: contentBox, officekitScreenshotAutoCropBox: toImageBox,
+    officekitScreenshotPanelBox: panelBox, officekitScreenshotPanelCrop: panelCrop, officekitScreenshotChoosePanel: choosePanel,
+    officekitScreenshotPanelOn: () => state.panel,
+    officekitScreenshotAutoCropLimits: { AUTO_CROP_LINE_SHARE, AUTO_CROP_COLOUR_TOLERANCE, AUTO_CROP_CLEAR_ALPHA, AUTO_CROP_SCAN_SIDE, AUTO_CROP_MIN_SIDE,
+      PANEL_SCAN_SIDE, PANEL_COLOUR_TOLERANCE, PANEL_SEED_RADIUS, PANEL_WHOLE_SHARE, PANEL_CLICK_TRAVEL } });
+})();
+
+// Screenshot editor: Copy text (OCR).
+//
+// Last tool in the rail, shortcut G. Choosing it reads the image as the editor shows it now (crop, blur and
+// mask applied, so masked text is never copied) through POST /api/image-texts, on this Mac, and outlines every
+// line found. With nothing chosen, Copy text copies all of it in reading order. Click a line to choose it,
+// ⇧-click to add or drop one, or drag a box to choose the lines it touches. ⌘C copies the chosen text while
+// the tool is on; Esc clears the choice, then leaves the tool. The image itself is never changed.
+(() => {
+  'use strict';
+  const root = typeof globalThis !== 'undefined' ? globalThis : window;
+  const byId = id => document.getElementById(id);
+  const editorState = () => (typeof officekitScreenshot === 'undefined' ? null : officekitScreenshot);
+  // A press that travels at most this many screen pixels is a click, not a box.
+  const CLICK_TRAVEL = 4;
+  const HINTS = {
+    none: 'Click lines or drag a box to choose · otherwise all text is copied',
+    some: '⇧-click adds or drops a line · Esc clears the choice',
+  };
+
+  const state = { active: false, busy: false, token: 0, result: null, chosen: new Set(), source: null, drag: null };
+
+  const client = () => root.officekitImageText;
+  // Clears any passing message, so the dock shows modeHint() (the editor asks for it while the tool is on).
+  function refreshDock() { root.officekitShowScreenshotHint?.(null); }
+  // What the dock says while Copy text is on; null when it is off.
+  function modeHint() {
+    if (!state.active) return null;
+    if (!state.result) return 'Reading text…';
+    const total = state.result.lines.length, count = state.chosen.size;
+    if (!total) return 'No text found in this image.';
+    return count ? `${count} of ${client().lineCount(total)} chosen` : `All ${client().lineCount(total)}`;
+  }
+  root.officekitScreenshotModeHint = modeHint;
+  // What the strip names while the tool is on; null when it is off.
+  root.officekitScreenshotModeName = () => (state.active ? 'Copy text' : null);
+  let paintFrame = 0;
+
+  // ---- geometry ----
+  // Image pixels of the read image for a point on screen; null outside the image.
+  function imagePoint(clientX, clientY) {
+    const image = byId('screenshot-canvas');
+    if (!image || !state.result) return null;
+    const box = image.getBoundingClientRect();
+    if (!box.width || !box.height || clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom) return null;
+    return { x: (clientX - box.left) / box.width * state.result.width, y: (clientY - box.top) / box.height * state.result.height };
+  }
+  function lineAt(point) {
+    if (!point) return -1;
+    return state.result.lines.findIndex(line => point.x >= line.x && point.x <= line.x + line.width && point.y >= line.y && point.y <= line.y + line.height);
+  }
+  function linesIn(a, b) {
+    const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x), top = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y);
+    const found = [];
+    state.result.lines.forEach((line, index) => {
+      if (line.x < right && line.x + line.width > left && line.y < bottom && line.y + line.height > top) found.push(index);
+    });
+    return found;
+  }
+
+  // ---- overlay: outlines every line, fills the chosen ones, shows the drag box ----
+  function overlay() {
+    let canvas = byId('screenshot-text-overlay');
+    const stage = byId('screenshot-canvas-stage');
+    if (!canvas && stage) {
+      canvas = document.createElement('canvas');
+      canvas.id = 'screenshot-text-overlay';
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.style.cssText = 'position:absolute;pointer-events:none;z-index:5;';
+      stage.append(canvas);
+    }
+    return canvas;
+  }
+  function placeOverlay() {
+    const canvas = byId('screenshot-text-overlay'), image = byId('screenshot-canvas'), stage = byId('screenshot-canvas-stage');
+    if (!canvas || !image || !stage) return;
+    const box = image.getBoundingClientRect(), frame = stage.getBoundingClientRect();
+    canvas.style.left = `${box.left - frame.left + stage.scrollLeft}px`;
+    canvas.style.top = `${box.top - frame.top + stage.scrollTop}px`;
+    canvas.style.width = `${box.width}px`;
+    canvas.style.height = `${box.height}px`;
+  }
+  // The theme's accent (it follows Glass and dark mode); the fallback is the light theme's.
+  function accentColour() {
+    const value = root.getComputedStyle?.(document.documentElement).getPropertyValue('--ok-accent').trim();
+    return value || 'rgb(47 111 223)';
+  }
+
+  // At most one paint a frame: a drag moves the pointer far more often than the screen refreshes.
+  function drawOverlay() {
+    if (typeof root.requestAnimationFrame !== 'function') { paintOverlay(); return; }
+    if (!paintFrame) paintFrame = root.requestAnimationFrame(() => { paintFrame = 0; paintOverlay(); });
+  }
+  function paintOverlay() {
+    const canvas = overlay();
+    if (!canvas || !state.result) return;
+    // Resizing a canvas reallocates it, so only when the image read is a different size.
+    if (canvas.width !== state.result.width) canvas.width = state.result.width;
+    if (canvas.height !== state.result.height) canvas.height = state.result.height;
+    const context = canvas.getContext('2d');
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const unit = Math.max(1, Math.round(Math.max(canvas.width, canvas.height) / 800));
+    const accent = accentColour();
+    const tint = share => `color-mix(in srgb, ${accent} ${share}%, transparent)`;
+    state.result.lines.forEach((line, index) => {
+      const on = state.chosen.has(index);
+      context.fillStyle = on ? tint(28) : tint(9);
+      context.fillRect(line.x, line.y, line.width, line.height);
+      context.lineWidth = on ? 1.5 * unit : unit;
+      context.strokeStyle = on ? accent : tint(45);
+      context.strokeRect(line.x, line.y, line.width, line.height);
+    });
+    if (state.drag?.moved) {
+      const { start, end } = state.drag;
+      context.setLineDash([4 * unit, 3 * unit]);
+      context.lineWidth = unit;
+      context.strokeStyle = accent;
+      context.strokeRect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y));
+      context.setLineDash([]);
+    }
+    canvas.hidden = false;
+    placeOverlay();
+  }
+  function hideOverlay() { const canvas = byId('screenshot-text-overlay'); if (canvas) canvas.hidden = true; }
+
+  // ---- chrome: rail, strip, dock ----
+  function chrome(on) {
+    byId('screenshot-tool-copy-text')?.setAttribute('aria-pressed', String(on));
+    // Only Copy text looks pressed while it is on; the drawing tool it set aside is pressed again after.
+    const rail = byId('screenshot-toolbar');
+    if (rail) for (const tool of rail.querySelectorAll('.screenshot-tool')) {
+      if (tool.id === 'screenshot-tool-copy-text') continue;
+      if (on && tool.getAttribute('aria-pressed') === 'true') { tool.dataset.textPressed = '1'; tool.setAttribute('aria-pressed', 'false'); }
+      else if (!on && tool.dataset.textPressed) { delete tool.dataset.textPressed; tool.setAttribute('aria-pressed', 'true'); }
+    }
+    const bar = byId('screenshot-options-bar');
+    if (bar) for (const child of bar.children) {
+      if (child.id === 'screenshot-tool-description' || child.id === 'screenshot-tool-hint') continue;
+      if (child.id === 'screenshot-strip-text') child.hidden = !on;
+      else if (on) child.dataset.textHidden = child.hidden ? '1' : '0', child.hidden = true;
+      else if (child.dataset.textHidden !== undefined) { child.hidden = child.dataset.textHidden === '1'; delete child.dataset.textHidden; }
+    }
+    const description = byId('screenshot-tool-description');
+    if (on && description) description.textContent = 'Copy text';
+    const toolHint = byId('screenshot-tool-hint');
+    if (on && toolHint) toolHint.textContent = '';
+    const group = byId('screenshot-text-actions');
+    if (group) group.hidden = !on;
+    // One primary action at a time: while Copy text is on, Save steps down to an outline button.
+    const save = byId('screenshot-export-button');
+    save?.classList.toggle('btn-primary', !on);
+    save?.classList.toggle('btn-outline', on);
+    if (!on) root.officekitRefreshScreenshotObjectSelection?.();
+  }
+  function syncChoice() {
+    const count = state.chosen.size, total = state.result?.lines.length || 0;
+    const button = byId('screenshot-copy-text-button');
+    if (button) {
+      button.textContent = count ? `Copy ${client().lineCount(count)}` : 'Copy text';
+      button.disabled = !total || state.busy;
+    }
+    const summary = byId('screenshot-text-summary');
+    if (summary) { summary.textContent = state.result ? client().summary(state.result) : 'Reading text…'; summary.hidden = !total && !state.busy && !state.result; }
+    const hint = byId('screenshot-text-hint');
+    if (hint) hint.textContent = !total ? '' : count ? HINTS.some : HINTS.none;
+    // Only while on: after a failed read the dock shows the failure, which this must not clear.
+    if (state.active) refreshDock();
+    drawOverlay();
+  }
+
+  // ---- read, choose, copy ----
+  async function activate() {
+    const editor = editorState();
+    if (state.busy || state.active || !editor?.bitmap || !client()) return;
+    root.officekitCancelScreenshotCrop?.();
+    if (root.officekitScreenshotRemoveBackground?.state?.active) root.officekitScreenshotRemoveBackground.deactivate();
+    state.busy = true;
+    const token = ++state.token;
+    state.active = true;
+    state.result = null;
+    state.chosen = new Set();
+    state.source = { original: editor.original, operations: editor.operations };
+    chrome(true);
+    syncChoice();
+    try {
+      const blob = await root.officekitScreenshotCurrentImage();
+      const result = await client().readImageText(blob);
+      if (token !== state.token || !state.active) return;
+      state.result = result;
+    } catch (error) {
+      if (token !== state.token) return;
+      const message = error?.message || client().FAILED;
+      deactivate();
+      root.officekitScreenshotStatus?.(message, 6000);
+    } finally {
+      if (token === state.token) { state.busy = false; syncChoice(); }
+    }
+  }
+
+  function deactivate() {
+    state.token += 1;
+    state.active = false;
+    state.busy = false;
+    state.result = null;
+    state.chosen = new Set();
+    state.source = null;
+    state.drag = null;
+    hideOverlay();
+    chrome(false);
+    refreshDock();
+  }
+
+  // The image changed under the tool (an undo, a new image): what was read no longer matches it.
+  function stale() {
+    const editor = editorState();
+    return !editor?.bitmap || !state.source || editor.original !== state.source.original || editor.operations !== state.source.operations;
+  }
+
+  async function copy() {
+    if (!state.active || state.busy || !state.result?.lines.length) return;
+    if (stale()) { deactivate(); await activate(); return; }
+    const text = client().chosenText(state.result, state.chosen);
+    const count = state.chosen.size || state.result.lines.length;
+    try {
+      if (typeof root.officekitCopyResultText !== 'function') throw new Error('Clipboard access failed.');
+      await root.officekitCopyResultText(text);
+      root.officekitScreenshotStatus?.(`Copied ${client().lineCount(count)} of text`, 4000);
+    } catch (error) {
+      root.officekitScreenshotStatus?.(error?.message || 'Clipboard access failed.', 6000);
+    }
+  }
+
+  function choose(indexes, add) {
+    if (!add) state.chosen = new Set(indexes);
+    else for (const index of indexes) { if (state.chosen.has(index)) state.chosen.delete(index); else state.chosen.add(index); }
+    syncChoice();
+  }
+
+  function pointerDown(event) {
+    if (!state.active || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = imagePoint(event.clientX, event.clientY);
+    if (!state.result || !point) return;
+    state.drag = { start: point, end: point, x: event.clientX, y: event.clientY, add: event.shiftKey, moved: false };
+    event.target.setPointerCapture?.(event.pointerId);
+  }
+  function pointerMove(event) {
+    if (!state.drag) return;
+    const image = byId('screenshot-canvas')?.getBoundingClientRect();
+    if (!image || !state.result) return;
+    const x = Math.min(image.right, Math.max(image.left, event.clientX)), y = Math.min(image.bottom, Math.max(image.top, event.clientY));
+    state.drag.end = imagePoint(x, y) || state.drag.end;
+    if (Math.hypot(event.clientX - state.drag.x, event.clientY - state.drag.y) > CLICK_TRAVEL) state.drag.moved = true;
+    if (state.drag.moved) drawOverlay();
+  }
+  function pointerUp(event) {
+    const drag = state.drag;
+    if (!drag) return;
+    state.drag = null;
+    if (drag.moved) return choose(linesIn(drag.start, drag.end), drag.add);
+    const index = lineAt(drag.start);
+    if (index < 0) { if (!drag.add) choose([], false); return; }
+    if (drag.add) return choose([index], true);
+    // A plain click on the only chosen line clears the choice; on any other line it chooses just that one.
+    choose(state.chosen.size === 1 && state.chosen.has(index) ? [] : [index], false);
+  }
+
+  function visible() { return !byId('tab-screenshot')?.classList.contains('hidden'); }
+
+  function bind() {
+    const button = byId('screenshot-tool-copy-text');
+    if (!button) return;
+    button.addEventListener('click', () => { if (state.active) deactivate(); else void activate(); });
+    byId('screenshot-copy-text-button')?.addEventListener('click', () => void copy());
+    // Capture phase, so the editor's own tools never see the press while Copy text is on.
+    const stage = byId('screenshot-canvas-stage');
+    stage?.addEventListener('pointerdown', pointerDown, true);
+    stage?.addEventListener('pointermove', pointerMove, true);
+    stage?.addEventListener('pointerup', pointerUp, true);
+    stage?.addEventListener('pointercancel', () => { state.drag = null; if (state.active) drawOverlay(); }, true);
+    // Choosing another tool ends Copy text through officekitScreenshotSetTool (index.html) and Remove background's
+    // activate; opening a picker in the rail ends it here.
+    byId('screenshot-toolbar')?.addEventListener('click', event => {
+      if (state.active && event.target.closest('#screenshot-shape-picker summary, #screenshot-stamp-picker summary')) deactivate();
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (!visible()) return;
+      const active = document.activeElement;
+      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      if (editable) return;
+      if (state.active && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (state.chosen.size) choose([], false); else deactivate();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (state.active && key === 'c' && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !root.getSelection?.()?.toString()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void copy();
+        return;
+      }
+      if (key === 'g' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && editorState()?.bitmap) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (state.active) deactivate(); else void activate();
+      }
+    }, true);
+    document.addEventListener('officekit:tab-shown', () => { if (state.active && !visible()) deactivate(); });
+    if (typeof root.ResizeObserver === 'function') {
+      const observer = new root.ResizeObserver(() => { if (state.active) placeOverlay(); });
+      const image = byId('screenshot-canvas');
+      if (image) observer.observe(image);
+      if (stage) observer.observe(stage);
+    }
+    stage?.addEventListener('scroll', () => { if (state.active) placeOverlay(); }, { passive: true });
+    new MutationObserver(() => { if (state.active && !editorState()?.bitmap) deactivate(); }).observe(byId('screenshot-editor-shell') || document.body, { attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+  root.officekitScreenshotCopyText = { activate, deactivate, copy, choose, state, lineAt, linesIn };
+})();
+
+// The shell's capture events and the shortcut choice are ui/wire/native.js's and Settings' now.
+bindScreenshotShortcut=async()=>{};
+bindScreenshotEditor();
+return Object.freeze({state:officekitScreenshot,load:officekitLoadScreenshot,setTool:officekitScreenshotSetTool,clear:clearScreenshotEditor,status:officekitScreenshotStatus,
+  busy:()=>officekitScreenshotLoads>0,readClipboard:()=>officekitReadScreenshotClipboardFile(),writeClipboard:blob=>officekitWriteScreenshotClipboardImage(blob)});
+};
 const TOOLS=[{"id":"bank_statement","n":"Bank Statement Extractor","c":"Finance & Documents","d":"Convert supported bank PDF & image statements into CSV or Excel spreadsheets (XLS/XLSX) with balance checks","free":false},{"id":"pdf_unlock","n":"PDF Password Remover","c":"PDF & Documents","d":"Remove passwords and decrypt locked bank statements","free":false},{"id":"pdf_protect","n":"PDF AES-256 Protector","c":"PDF & Documents","d":"Encrypt documents with an offline AES-256 password, or restrict printing, copying and editing","free":false},{"id":"pdf_merge","n":"Merge PDFs","c":"PDF & Documents","d":"Combine 2–20 selected PDFs in input order into a new PDF","free":false},{"id":"pdf_split","n":"Extract PDF Pages","c":"PDF & Documents","d":"Extract selected pages and ranges, or only odd or even pages, in requested order into one PDF","free":false},{"id":"pdf_compress","n":"Compress PDF","c":"PDF & Documents","d":"Lossless stream recompression; output may be larger, so compare actual sizes","free":false},{"id":"pdf_metadata_strip","n":"Remove PDF Metadata","c":"Privacy & Security","d":"Remove document-info and root XMP metadata; embedded identifiers may remain","free":false},{"id":"pdf_to_images","n":"PDF Pages to PNG / JPEG","c":"PDF & Documents","d":"Render every PDF page to ordered PNG or JPEG images in a DPI-controlled ZIP","free":false},{"id":"pdf_delete_pages","n":"Delete PDF Pages","c":"PDF & Documents","d":"Select page thumbnails or find blank pages to remove from a new PDF; preview first and keep at least one page","free":false},{"id":"pdf_reorder_pages","n":"Reorder PDF Pages","c":"PDF & Documents","d":"Reorder or reverse mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview","free":false},{"id":"pdf_editor","n":"Edit, Annotate & Sign PDF","c":"PDF & Documents","d":"Edit supported text and images, review scanned text with local OCR, annotate and sign with a certificate file or compatible USB DSC token","free":false},{"id":"pdf_table_extractor","n":"Extract PDF Tables","c":"PDF & Documents","d":"Preview selectable text tables in a PDF and export one table to CSV or Excel (legacy XLS/XLSX) without guessing cell types","free":false},{"id":"pdf_text_extract","n":"Extract PDF Text","c":"PDF & Documents","d":"Extract selectable PDF page text as plain text or Markdown; scanned image pages are reported without OCR","free":false},{"id":"image_converter","n":"Universal Image Converter","c":"Images","d":"Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF","free":false},{"id":"media_toolkit","n":"Media Toolkit","c":"Video & audio","d":"Convert and compress video and audio, and prepare PDF and Office files, with a shared batch workflow; image work is in Resize, convert & compress","free":false},{"id":"image_resize","n":"Resize Images","c":"Images","d":"Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling","free":false},{"id":"image_exif_strip","n":"Strip EXIF & GPS Metadata","c":"Privacy & Security","d":"Wipe camera, GPS coordinates, and device data from photos","free":false},{"id":"pii_redaction","n":"Find & Mask Personal Information","c":"Privacy & Security","d":"Review likely names, email addresses, phone numbers, IDs and other sensitive values in one local file, then create a separate masked copy","free":false},{"id":"screenshot_editor","n":"Image editor","c":"Images","d":"Paste or choose a screenshot or any image, crop it, blur sensitive details, add opaque masks, undo edits and export a metadata-free image","free":false},{"id":"data_converter","n":"Spreadsheet & Data Converter","c":"Developer & network","d":"Convert CSV/TXT, TSV, Excel, JSON and YAML; clean, profile, validate and chart a table; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL","free":true},{"id":"voice_transcription","n":"Voice Transcription","c":"Audio & Dictation","d":"Transcribe live speech or local audio files on this Mac, with optional English translation","free":false},{"id":"meeting_notes","n":"Meeting Notes","c":"Audio & Dictation","d":"Record or transcribe local audio, then review formatted meeting notes","free":false},{"id":"speech_coach","n":"Speech Coach","c":"Audio & Dictation","d":"Live pace and filler-word cues while you speak, with progress from sessions kept on this Mac","free":false},{"id":"loan_emi","n":"Loan & Mortgage EMI Calculator","c":"Calculators","d":"Monthly payment, total interest, and full amortization schedule","free":true},{"id":"compound_interest","n":"Compound Interest Simulator","c":"Calculators","d":"Future balance projections with monthly contributions","free":true},{"id":"vat_salestax","n":"VAT & Sales Tax Calculator","c":"Calculators","d":"Forward and reverse inclusive tax rate breakdowns","free":true},{"id":"freelance_rate","n":"Freelance Hourly Rate Planner","c":"Calculators","d":"Target income calculator with tax and sick leave overhead","free":true},{"id":"margin_markup","n":"Margin & Markup Calculator","c":"Calculators","d":"Calculate profit, gross margin over revenue and markup over cost; zero denominators are shown as undefined","free":true},{"id":"break_even","n":"Break-even Calculator","c":"Calculators","d":"Calculate required whole units and revenue from fixed costs, unit price and variable cost","free":true},{"id":"simple_interest","n":"Simple Interest Calculator","c":"Calculators","d":"Calculate simple interest and total amount for an explicit duration in years or months","free":true},{"id":"depreciation","n":"Straight-line Depreciation Calculator","c":"Calculators","d":"Build a cent-balanced annual depreciation schedule from asset cost, salvage value and useful life","free":true},{"id":"everyday_percentages","n":"Everyday Percentages","c":"Calculators","d":"Calculate a percentage of a value, percentage change, or discount savings and final price","free":true},{"id":"math_eval","n":"Scientific Calculator","c":"Calculators","d":"Evaluate bounded mathematical expressions with approved functions, constants, and radians or degrees","free":true},{"id":"units_convert","n":"Unit Converter","c":"Unit Converters","d":"Type a value with its unit, like 5 km or 72°F, and see every related unit at once across 15 categories","free":true},{"id":"batch_rename","n":"Rename files","c":"File Utilities","d":"Number, re-case, find and replace, add text or use the date taken, with a live old to new preview and undo","free":false},{"id":"dup_finder","n":"Find duplicate files","c":"Storage & Cleanup","d":"Exact copies in your files, in the storage results; one copy of each is always kept","free":false},{"id":"storage_analyzer","n":"Storage analyser & cleaner","c":"Storage & Cleanup","d":"Analyse local disks, caches and old downloads; review individual cleanup items","free":false},{"id":"applications","n":"Applications","c":"Storage & Cleanup","d":"Every app with its size and when you last used it; move apps you don't need, and their leftovers, to the Trash","free":false},{"id":"file_split_join","n":"Split & join","c":"File Utilities","d":"Break a big file into parts sized for a USB drive or email, then join the parts back and verify them with SHA-256 checksums","free":false},{"id":"folder_compare","n":"Compare","c":"File Utilities","d":"Two texts, JSON documents, files, folders or images: what differs, with JSON compared by structure","free":false},{"id":"file_hash","n":"File Checksum Generator","c":"File Utilities","d":"Calculate SHA-256 or SHA-512 checksums for selected local file copies","free":false},{"id":"file_type","n":"File Type Detector","c":"File Utilities","d":"Detect actual file types from content signatures and compare them with filename extensions","free":false},{"id":"archive_manager","n":"ZIP & archives","c":"File Utilities","d":"Make a ZIP, or look inside an archive and extract it into a new folder","free":false},{"id":"image_compress","n":"Compress Images","c":"Images","d":"Reduce photo and image file size with an adjustable quality setting; originals stay unchanged","free":false},{"id":"devtools_format","n":"JSON & YAML Formatter","c":"Developer & network","d":"Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away","free":true},{"id":"url_codec","n":"URL Encoder & Decoder","c":"Developer & network","d":"Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained","free":true},{"id":"jwt_inspector","n":"Offline JWT Inspector","c":"Developer & network","d":"Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked","free":true},{"id":"crypto_hashes","n":"Cryptographic Hash Generator","c":"Privacy & Security","d":"Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC","free":false},{"id":"password_generator","n":"Password & Passphrase Generator","c":"Privacy & Security","d":"Generate cryptographically random passwords and memorable passphrases; copy explicitly and keep secrets out of saved history","free":false},{"id":"similar_images","n":"Find similar photos","c":"Storage & Cleanup","d":"Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you","free":false},{"id":"color_converter","n":"Color Converter","c":"Unit Converters","d":"Paste any HEX, RGB, HSL or HSV color and see every format at once, pick a color from the screen and check WCAG contrast","free":true},{"id":"network_dns","n":"DNS Lookup","c":"Developer & network","d":"Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose","free":false},{"id":"network_ping","n":"Ping Diagnostics","c":"Developer & network","d":"Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records","free":false},{"id":"network_interfaces","n":"Network Interfaces","c":"Developer & network","d":"Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent","free":false},{"id":"system_info","n":"System Information","c":"System","d":"See this Mac's model, chip, memory, storage, macOS and uptime on the System overview; no serial number or user name","free":false},{"id":"system_resources","n":"CPU & Memory Overview","c":"System","d":"Live CPU, memory, disk and battery with what's using your Mac, on the System overview","free":false},{"id":"startup_items","n":"Startup items","c":"System","d":"Background helpers that start when you log in; switch one off or back on without deleting it","free":false},{"id":"security_check","n":"Security check","c":"System","d":"Checks that Firewall, FileVault, Gatekeeper, SIP, XProtect and security updates are on; read-only","free":false},{"id":"clipboard_manager","n":"Clipboard & Snippets Studio","c":"Developer & network","d":"Clipboard history with search, instant 1–9 paste, dynamic Espanso-style snippet expansion, and CopyQ transformations","free":false},{"id":"global_launcher","n":"Global Launcher","c":"Developer & network","d":"Find apps, OfficeKit tools and snippets from any app with one shortcut; choose what it lists and which quick results it computes","free":false},{"id":"ergonomics_break","n":"Break & Stretch Reminders","c":"Ergonomics","d":"Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours","free":false},{"id":"ergonomics_eyes","n":"Eye Rest Reminders","c":"Ergonomics","d":"Configurable look-away intervals and eye-rest durations with an animated desktop companion","free":false},{"id":"ergonomics_water","n":"Water Reminders","c":"Ergonomics","d":"Choose your water reminder interval and snooze with a funny bottle-opening companion","free":false},{"id":"ergonomics_posture","n":"AirPods Head-Angle Nudges","c":"Ergonomics","d":"Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown","free":false},{"id":"meeting_countdown","n":"Meeting Countdown","c":"Ergonomics","d":"Local macOS calendars with a 30-minute countdown and animated watch-checking companion","free":false},{"id":"weighted_average","n":"Average & Weighted Average","c":"Calculators","d":"Mean of a pasted list, with optional weights and a skip-or-reject rule for blank values","free":true},{"id":"fractions_ratios","n":"Fractions & Ratios","c":"Calculators","d":"Exact fraction simplification, addition, subtraction, multiplication and division with mixed-number and decimal forms","free":true},{"id":"roi","n":"Return on Investment (ROI)","c":"Calculators","d":"Net gain and ROI percentage from the amount invested, amount returned and optional fees; not annualised","free":true},{"id":"cagr","n":"Growth Rate (CAGR)","c":"Calculators","d":"Compound annual growth rate and growth multiple from a start value, end value and fractional years","free":true},{"id":"date_difference","n":"Date Difference Calculator","c":"Calculators","d":"Days between two calendar dates with a years, months and days breakdown; calendar dates only","free":true},{"id":"age_calculator","n":"Age Calculator","c":"Calculators","d":"Exact age on a chosen date in years, months and days, with the next birthday","free":true},{"id":"business_days","n":"Business Days Calculator","c":"Calculators","d":"Working days between two dates with weekend choices and your own holiday list","free":true},{"id":"work_hours","n":"Work Hours Calculator","c":"Calculators","d":"Hours worked per shift with breaks, overnight shifts, weekly totals and optional time-zone rules","free":true},{"id":"time_zone_converter","n":"Time Zone Converter","c":"Calculators","d":"Convert a local date and time between time zones using that date's daylight-saving rules","free":true},{"id":"quadratic_solver","n":"Quadratic Equation Solver","c":"Calculators","d":"Real, repeated or complex roots of ax² + bx + c with a residual check","free":true},{"id":"gcd_lcm","n":"GCD & LCM Calculator","c":"Calculators","d":"Greatest common divisor and least common multiple of two to one hundred whole numbers","free":true},{"id":"descriptive_statistics","n":"Descriptive Statistics","c":"Calculators","d":"Mean, median, modes, range, variance and standard deviation for a sample or whole population","free":true},{"id":"geometry","n":"Geometry Calculator","c":"Calculators","d":"Area, perimeter, volume and surface area for common 2D and 3D shapes in one length unit","free":true},{"id":"developer_utilities","n":"Developer utilities","c":"Developer & network","d":"JSON, Base64, URL, JWT, hash, time, text and UUID tools that answer as you type; nothing is saved or sent","free":true},{"id":"network_diagnostics","n":"Network diagnostics","c":"Developer & network","d":"Check whether a host is reachable and what its DNS says, and see this Mac's connection","free":false},{"id":"json_compare","n":"JSON Compare","c":"Developer & network","d":"Compare two JSON texts by structure; this is Compare, Text: key order is ignored and changes are listed by path","free":true},{"id":"text_diff","n":"Text Diff","c":"Developer & network","d":"Compare two texts line by line, side by side or as a patch; this is Compare, Text","free":true},{"id":"timestamp_converter","n":"Timestamp Converter","c":"Developer & network","d":"Developer utilities, Timestamp: any date or Unix time in, every format and up to eight time zones out","free":true},{"id":"uuid_generator","n":"UUID Generator","c":"Developer & network","d":"Developer utilities, UUID: v4, v7 or v5 in batches of up to 1,000, with copy and export","free":true},{"id":"qr_generator","n":"QR code","c":"Images","d":"Make a QR code for a link, Wi-Fi network, text, contact or email as you type; copy it or save a PNG or SVG; generated on this Mac","free":true},{"id":"text_metrics","n":"Text Metrics","c":"Developer & network","d":"Developer utilities, Text: count characters, words, lines and bytes as you type","free":true},{"id":"text_case","n":"Change Case","c":"Developer & network","d":"Developer utilities, Text: every case style at once, with a language setting for Turkish and Azeri","free":true},{"id":"data_clean_explore","n":"Clean & explore a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: see every row, fix columns with steps you can undo, then export; the original file never changes","free":true},{"id":"data_profile","n":"Profile table columns","c":"Developer & network","d":"Spreadsheet & Data Converter, Profile: type, blanks, distinct values, min, max and the most common value of every column","free":true},{"id":"data_duplicates","n":"Find duplicate rows","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: find rows that repeat on every column or chosen columns and remove them, keeping the first","free":true},{"id":"data_validate","n":"Validate table data","c":"Developer & network","d":"Spreadsheet & Data Converter, Rules: required, unique, number and date ranges, lists, email, URL, phone and patterns, with the failing rows","free":true},{"id":"data_chart","n":"Chart a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Chart: a bar or line chart of a column summed, counted or averaged by group; copy it or save SVG or PNG","free":true},{"id":"text_lines","n":"Sort & clean lines","c":"Developer & network","d":"Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle","free":true},{"id":"text_dedupe_lines","n":"Remove duplicate lines","c":"Developer & network","d":"Developer utilities, Lines: switched to remove repeated lines","free":true},{"id":"text_sort_lines","n":"Sort lines","c":"Developer & network","d":"Developer utilities, Lines: set to sort A to Z","free":true},{"id":"text_reverse_lines","n":"Reverse lines","c":"Developer & network","d":"Developer utilities, Lines: set to reverse the order","free":true},{"id":"text_shuffle_lines","n":"Shuffle lines","c":"Developer & network","d":"Developer utilities, Lines: set to shuffle","free":true},{"id":"text_trim_lines","n":"Trim spaces from lines","c":"Developer & network","d":"Developer utilities, Lines: switched to trim spaces","free":true},{"id":"text_remove_empty_lines","n":"Remove empty lines","c":"Developer & network","d":"Developer utilities, Lines: switched to drop empty lines","free":true},{"id":"text_find","n":"Find, replace & extract","c":"Developer & network","d":"Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag","free":true},{"id":"text_find_replace","n":"Find and replace","c":"Developer & network","d":"Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups","free":true},{"id":"text_extract_emails","n":"Extract email addresses","c":"Developer & network","d":"Developer utilities, Find: list every email address in a text, without duplicates","free":true},{"id":"text_extract_links","n":"Extract links","c":"Developer & network","d":"Developer utilities, Find: list every web link in a text, without duplicates","free":true},{"id":"text_extract_phones","n":"Extract phone numbers","c":"Developer & network","d":"Developer utilities, Find: list every phone number of 7 to 15 digits in a text","free":true},{"id":"text_slug","n":"Slug from text","c":"Developer & network","d":"Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name","free":true},{"id":"text_strip_html","n":"Remove HTML tags","c":"Developer & network","d":"Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run","free":true},{"id":"text_smart_quotes","n":"Smart & straight quotes","c":"Developer & network","d":"Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces","free":true},{"id":"text_placeholder","n":"Placeholder text","c":"Developer & network","d":"Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text","free":true},{"id":"markdown_editor","n":"Markdown editor","c":"Developer & network","d":"Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document","free":true},{"id":"markdown_to_html","n":"Markdown to HTML","c":"Developer & network","d":"Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page","free":true},{"id":"html_to_markdown","n":"HTML to Markdown","c":"Developer & network","d":"Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed","free":true},{"id":"markdown_toc","n":"Markdown table of contents","c":"Developer & network","d":"Developer utilities, Markdown: insert or update a linked table of contents from the headings","free":true},{"id":"file_inspector","n":"File inspector","c":"File Utilities","d":"Real type, size, dates, permissions and checksums for a file, with a check-against field","free":false},{"id":"find_files","n":"Find files","c":"File Utilities","d":"In one folder: files not opened for a while, empty files and folders, broken links, wrong extensions. Review only","free":false},{"id":"zip_create","n":"Create ZIP","c":"File Utilities","d":"Pack selected files and folders into a new ZIP. Originals stay unchanged","free":false},{"id":"zip_extract","n":"Extract ZIP","c":"File Utilities","d":"Extract selected entries from a ZIP or supported archive into a new folder. The archive is not changed","free":false},{"id":"archive_inspector","n":"Archive inspector","c":"File Utilities","d":"Browse the contents and sizes of a supported archive without extracting it","free":false},{"id":"file_info","n":"File info","c":"File Utilities","d":"See size, dates, permissions and hard-link counts for selected files. Links are shown, not followed","free":false},{"id":"file_compare","n":"Compare two files","c":"File Utilities","d":"Check whether two files are identical and see where they first differ, with a bounded text view","free":false},{"id":"file_age_finder","n":"File age finder","c":"File Utilities","d":"Find files whose modified or created date falls inside a range, using this Mac's time zone","free":false},{"id":"empty_file_finder","n":"Empty file finder","c":"File Utilities","d":"List zero-byte files for review. Nothing is removed","free":false},{"id":"empty_folder_finder","n":"Empty folder finder","c":"Storage & Cleanup","d":"Find empty folders from the deepest level up. Review only; nothing is removed","free":false},{"id":"symlink_inspector","n":"Symlink inspector","c":"File Utilities","d":"Find links in a folder and see where each one points, without following them","free":false},{"id":"trash_restore","n":"Restore from Trash","c":"Storage & Cleanup","d":"Put back files and folders that OfficeKit moved to Trash","free":false},{"id":"image_batch","n":"Resize, convert & compress","c":"Images","d":"Make a batch of photos smaller, another format, rotated, adjusted or bordered in one pass; presets for email, the web, Instagram and print","free":false},{"id":"image_collage_sheet","n":"Collage & contact sheet","c":"Images","d":"Put many images on one image, or on A4 or Letter pages as a PDF, with a live preview and drag to reorder","free":false},{"id":"image_rotate_flip","n":"Rotate & Flip Image","c":"Images","d":"Turn an image 90, 180 or 270 degrees clockwise and flip it horizontally or vertically; orientation is applied first and the EXIF tag is reset","free":false},{"id":"image_exif_view","n":"EXIF Viewer","c":"Images","d":"Read date, camera, exposure and location fields from a photo; GPS coordinates stay hidden until you choose to show them","free":false},{"id":"image_dpi","n":"Image DPI / PPI","c":"Images","d":"Set the print density tag of a photo in pixels per inch or centimetre without resampling its pixels","free":false},{"id":"image_grayscale","n":"Grayscale Image","c":"Images","d":"Make an image black and white using ITU-R 601 luma, keeping any transparency","free":false},{"id":"image_adjust","n":"Image Color Adjustments","c":"Images","d":"Adjust brightness, contrast and saturation from -100 to 100 with a live preview that matches the saved copy","free":false},{"id":"image_border","n":"Image Border & Rounded Corners","c":"Images","d":"Add a coloured border with optional rounded corners and opacity; works on single images or a batch","free":false},{"id":"image_palette","n":"Dominant Colors","c":"Images","d":"List the dominant colours of an image as HEX, RGB and share of pixels; transparent pixels are excluded","free":false},{"id":"image_data_uri","n":"Image ↔ Data URI","c":"Images","d":"Turn an image into a base64 data URI and back again; the round trip keeps every byte","free":false},{"id":"image_icon_pack","n":"App & web icons","c":"Images","d":"Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square","free":false},{"id":"image_collage","n":"Image Collage","c":"Images","d":"Arrange 2 to 50 images in a grid with set columns, cell size, gap, padding and background","free":false},{"id":"image_contact_sheet","n":"Contact Sheet","c":"Images","d":"Lay out many images on A4 or Letter pages as one document or a ZIP of page images, with optional file names","free":false},{"id":"image_text","n":"Image to text","c":"Images","d":"Read the text in a screenshot, photo or scan and copy it; read on this Mac (Apple Vision where available), nothing is uploaded","free":false},{"id":"image_compare","n":"Compare Images","c":"Images","d":"Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold","free":false},{"id":"pdf_rotate_pages","n":"Rotate PDF Pages","c":"PDF & Documents","d":"Turn selected pages 90, 180 or 270 degrees by setting the page rotation; page content is not redrawn","free":false},{"id":"pdf_from_images","n":"Images to PDF","c":"PDF & Documents","d":"Combine 1–200 ordered images into one PDF, one page per image, with page size, orientation, fit and margin","free":false},{"id":"pdf_metadata_view","n":"Inspect PDF","c":"Privacy & Security","d":"Read document properties, pages, fonts, attachments, permissions and JavaScript without changing the file","free":false},{"id":"pdf_watermark","n":"Watermark PDF","c":"PDF & Documents","d":"Stamp text or an image on selected pages of a new copy, with an engine-rendered preview","free":false},{"id":"pdf_page_numbers","n":"Add PDF Page Numbers","c":"PDF & Documents","d":"Number selected pages in a margin with optional roman numerals or a custom template, with an engine-rendered preview","free":false},{"id":"pdf_resize_pages","n":"Resize PDF Pages","c":"PDF & Documents","d":"Change page size to A4, Letter or a custom size, scaling content to fit or changing the canvas only","free":false},{"id":"pdf_grayscale","n":"Grayscale PDF","c":"PDF & Documents","d":"Convert colours to gray while keeping text selectable; refuses content it cannot convert unless you rasterize","free":false},{"id":"pdf_flatten","n":"Flatten PDF Forms & Annotations","c":"PDF & Documents","d":"Make form values and annotations part of the page so they can no longer be edited; this cannot be undone in the new copy","free":false},{"id":"pdf_n_up","n":"N-up PDF","c":"PDF & Documents","d":"Place 2, 4, 6 or 9 pages on each sheet, across or down, with sheet size, gap and borders","free":false},{"id":"pdf_booklet","n":"PDF Booklet","c":"PDF & Documents","d":"Impose pages two to a sheet for a folded booklet, padding with blank pages to a multiple of 4","free":false},{"id":"pdf_crop_margins","n":"Crop PDF Margins","c":"PDF & Documents","d":"Trim detected white space or fixed margins from the visible page area; hidden content stays in the file","free":false},{"id":"pdf_interleave","n":"Interleave PDFs","c":"PDF & Documents","d":"Alternate the pages of two PDFs, such as scanned fronts and reversed backs, into one PDF","free":false},{"id":"pdf_header_footer","n":"PDF Header & Footer","c":"PDF & Documents","d":"Add left, centre and right header and footer text with page number, page count, date and file name tokens","free":false},{"id":"pdf_bates","n":"Bates Numbering","c":"PDF & Documents","d":"Number every page across several PDFs in order with a prefix and digits, plus an index of each file's number range","free":false},{"id":"pdf_compare","n":"Compare PDFs","c":"PDF & Documents","d":"See text changes page by page or side by side, and save a report with changed areas highlighted","free":false},{"id":"pdf_from_documents","n":"Documents to PDF","c":"PDF & Documents","d":"Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents","free":false},{"id":"pdf_odd_even_pages","n":"Odd PDF Pages","c":"PDF & Documents","d":"Save the odd or even pages of a PDF as a new PDF","free":false},{"id":"pdf_even_pages","n":"Even PDF Pages","c":"PDF & Documents","d":"Save the even pages of a PDF as a new PDF","free":false},{"id":"pdf_delete_blank_pages","n":"Delete Blank PDF Pages","c":"PDF & Documents","d":"Find blank pages, review them and delete them from a new copy","free":false},{"id":"pdf_reverse_pages","n":"Reverse PDF Pages","c":"PDF & Documents","d":"Put the pages of a PDF in reverse order","free":false},{"id":"pdf_date_stamp","n":"Date Stamp PDF","c":"PDF & Documents","d":"Stamp today's date in the header of each page, in the date format you choose","free":false},{"id":"pdf_restrict_permissions","n":"Restrict PDF Permissions","c":"Privacy & Security","d":"Allow or block printing, copying, editing and comments with an owner password","free":false},{"id":"pdf_inspect","n":"PDF Fonts, Attachments & Security","c":"Privacy & Security","d":"List the fonts, attached files, permissions and JavaScript in a PDF without opening attachments","free":false},{"id":"invoice_manager","n":"Invoices","c":"Finance & Documents","d":"Create branded invoices, quotes, receipts, credit notes, purchase orders, packing slips and expense reports with business profiles, currencies, saved contacts and items, payments and folder-based data","free":false},{"id":"invoice_proforma","n":"Proforma invoice","c":"Finance & Documents","d":"Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice","free":false},{"id":"invoice_receipt","n":"Receipt","c":"Finance & Documents","d":"Start a cash-sale receipt in Invoices, or make one from a recorded payment","free":false},{"id":"invoice_credit_note","n":"Credit note","c":"Finance & Documents","d":"Credit part or all of an issued invoice, capped at its balance, with a printed reason","free":false},{"id":"invoice_purchase_order","n":"Purchase order","c":"Finance & Documents","d":"Start a purchase order to a supplier in Invoices, numbered PO-","free":false},{"id":"invoice_packing_slip","n":"Packing slip","c":"Finance & Documents","d":"Start a packing slip with ordered and shipped quantities and no prices","free":false},{"id":"invoice_expense_report","n":"Expense report","c":"Finance & Documents","d":"Start an expense report for a period with dated, categorised lines and subtotals","free":false},{"id":"invoice_amount_in_words","n":"Amount in words","c":"Finance & Documents","d":"Print the invoice total in words, in million and billion or lakh and crore","free":false},{"id":"color_reader","n":"Color Reader","c":"Unit Converters","d":"Hold anything to the top of the screen and read its color, camera off; or read the room’s light","free":true},{"id":"window_layouts","n":"Window Layouts","c":"System","d":"Snap any app’s windows to halves, thirds, corners or another display, by shortcut or by dragging","free":false}];
 const SEARCH={"infl":{"pdfs":"pdf","images":"image","photos":"photo","pictures":"picture","duplicates":"duplicate","files":"file","folders":"folder","directories":"directory","pages":"page","tables":"table","colors":"color","colours":"color","colour":"color","units":"unit","checksums":"checksum","passwords":"password","passphrases":"passphrase","statements":"statement","archives":"archive","interfaces":"interface","records":"record","addresses":"address","percentages":"percentage","converters":"converter","unlocked":"unlock","unlocking":"unlock","decrypting":"decrypt","unprotected":"unprotect","unprotecting":"unprotect","removal":"remove","locked":"lock","locking":"lock","encrypted":"encrypt","encrypting":"encrypt","merging":"merge","splitting":"split","compressing":"compress","resizing":"resize","transcription":"transcribe","transcribing":"transcribe","searching":"search","locating":"locate","finding":"find","detecting":"detect","identifying":"identify","inspecting":"inspect","examining":"examine","reviewing":"review","calculating":"calculate","computing":"compute","solving":"solve","generating":"generate","creating":"create","building":"build","deleting":"delete","erasing":"erase","stripping":"strip","wiping":"wipe","scaling":"scale","capturing":"capture","formatting":"format","validating":"validate","verifying":"verify","checking":"check","statistics":"statistic","stats":"statistic","utilization":"usage"},"syn":[["jpeg","jpg"],["excel","xls","xlsx"],["csv","spreadsheet","table"],["conversion","convert","converter"],["combine","join","merge"],["extract","separate","split"],["encrypt","protect","secure"],["decrypt","delete","erase","remove","reset","strip","unlock","unprotect","wipe"],["image","photo","picture"],["compress","reduce","shrink"],["exif","geolocation","gps","metadata"],["compare","comparison","diff"],["directory","folder"],["rename","renamer","renaming"],["find","locate","look","search"],["detect","identify","recognize"],["examine","inspect","review"],["calculate","compute","solve","workout"],["build","create","generate","make"],["dimension","resize","scale"],["dictate","dictation","transcribe","transcription"],["capture","screen","screenshot","snap"],["beautify","format","pretty"],["check","validate","verify"],["statistics","stats","usage","utilization"],["measure","monitor","track","watch"]],"stop":["a","an","and","for","from","into","of","the","to","with"],"ctx":{"pdf_to_images":["pdf"],"pdf_table_extractor":["pdf"],"pdf_text_extract":["pdf"]},"kw":{"bank_statement":["pdf to csv","pdf to excel","statement to spreadsheet","transactions"],"pdf_unlock":["decrypt","decrypt pdf","remove pdf password","remove password from pdf","password removal pdf","reset pdf password","reset password pdf","unlock document","unlock pdf","unprotect pdf","pdf password remover","known password pdf"],"pdf_protect":["encrypt","add pdf password","add password to pdf","secure document","protect pdf","protect document","lock pdf","locked pdf","pdf protector","password protect pdf","password protect document","set pdf password"],"pdf_merge":["merge pdf","combine pdf","join documents"],"pdf_split":["split pdf","split pdf pages","extract pdf pages","separate pages"],"pdf_compress":["shrink pdf","reduce pdf size"],"pdf_metadata_strip":["remove pdf metadata","anonymize document"],"pdf_to_images":["pdf to png","pdf to jpg","pdf to jpeg","pdf to image","pdf pages to images","render pdf pages"],"pdf_delete_pages":["delete pages from pdf","remove pdf pages","delete pdf page","remove pages from document"],"pdf_reorder_pages":["reorder pdf pages","rearrange pdf pages","move pdf pages","change pdf page order"],"pdf_editor":["edit pdf","pdf editor","annotate pdf","pdf annotation","sign pdf","digital signature","dsc","usb dsc token","p12","pfx","edit scanned pdf","ocr pdf"],"pdf_table_extractor":["pdf to csv","pdf to xls","pdf to xlsx","pdf to excel","extract pdf table","pdf table extractor","pdf table to spreadsheet","pdf table to csv","pdf table to excel"],"pdf_text_extract":["pdf to text","pdf to txt","pdf to markdown","pdf to md","extract text from pdf","copy pdf text","pdf text extractor"],"image_converter":["jpeg","jpg","photo","picture","png","webp","gif","tiff","bmp","ico","pdf","image conversion","image to pdf","compress image","compress photo","shrink image","reduce image size"],"media_toolkit":["media optimizer","media conversion","compress video","compress audio","optimize media","batch media","media preparation"],"image_resize":["resize photo","resize image","resize images","batch image resize","image dimensions","scale image","reduce image dimensions","fit image","image size pixels","compress image","compress photo","shrink image","reduce image size"],"image_exif_strip":["photo metadata","remove gps","geolocation"],"pii_redaction":["personal information","pii redaction","mask sensitive data","redact private values"],"screenshot_editor":["image editor","edit image","markup image","paste screenshot","clipboard screenshot","crop screenshot","blur screenshot","redact screenshot","mask screenshot","hide screenshot information","annotate screenshot","remove background","remove bg","cut out","cutout","transparent background","background remover"],"data_converter":["spreadsheet","excel","xlsx","xls","csv","tsv","txt","tab","json","yaml","sql","html","data format","csv to sql","csv to html","json to yaml","excel to html","table to yaml"],"voice_transcription":["transcribe audio","voice typing","speech to text","dictation","audio transcription","translate audio"],"meeting_notes":["meeting notes","meeting minutes","record meeting","action items from meeting"],"speech_coach":["speech coach","speaking coach","speaking pace","filler words","um uh","words per minute","public speaking","presentation practice"],"loan_emi":["loan payment","mortgage calculator","emi","amortization schedule","compute loan payment","calculate mortgage payment"],"compound_interest":["compound interest","future savings balance","investment contributions"],"vat_salestax":["sales tax","vat calculator","inclusive tax","reverse tax"],"freelance_rate":["freelance rate","hourly rate","target income","billable hours"],"margin_markup":["gross margin","markup","margin calculator","markup calculator","profit margin","selling price margin"],"break_even":["break even","break-even","break even point","breakeven units","contribution margin break even"],"simple_interest":["simple interest","interest calculator","interest without compounding","principal rate time"],"depreciation":["depreciation","straight line depreciation","asset depreciation","salvage value schedule"],"everyday_percentages":["percentage of","percent of","what is percent","percentage change","percent increase","percent decrease","discount","discount calculator","sale price","savings","percent off"],"math_eval":["scientific calculator","math evaluator","evaluate expression","calculator expression","sin cos tan","square root calculator","radians degrees calculator"],"units_convert":["unit converter","convert units","km to miles","kilometers to miles","celsius fahrenheit","bytes to megabytes","unit conversion"],"batch_rename":["rename files","batch rename","file naming","prefix suffix filenames","batch file renamer","number files","find and replace in file names","change case of file names","use date taken","rename photos by date","sequence numbering"],"dup_finder":["duplicate files","find exact duplicates","identical file scanner"],"storage_analyzer":["storage analyzer","storage analyser","disk cleaner","mac cleaner","disk space","largest files","folder sizes","docker cache","node cache","python cache","old downloads"],"applications":["applications","uninstall app","uninstaller","remove app","delete app","app leftovers","app sizes","unused apps","app cleaner"],"file_split_join":["split large file","split file into parts","join split files","restore split archive","checksum parts","checksummed parts","sha256 file parts","split & join files","split for usb","split for email","fat32 4gb limit","join parts","gmail attachment limit"],"folder_compare":["compare folders","folder diff","directory compare","compare directory contents","find changed files between folders","compare","compare two files","compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files","compare folder","compare text","compare json","text diff","json diff","compare images"],"file_hash":["file hash","checksum file","sha256 file","sha-256 file","sha512 file","sha-512 file","file digest","verify file checksum","compare checksum","verify checksum against digest"],"file_type":["file type","detect file type","identify file format","file signature","mime type","extension mismatch","check actual file format"],"archive_manager":["zip","zip files","zip folder","create zip","make zip","compress files","compress folder","pack files","archive files","unzip","extract zip","extract archive","open zip","browse archive","7z","unarchive","compress & extract zip","archive inspector","inspect archive","archive contents","list archive contents","new zip","pack zip","zip selected files","unpack zip"],"image_compress":["compress image","compress images","compress photo","compress photos","reduce image size","shrink image","shrink photo","smaller image","optimize image","reduce photo size","image file size"],"devtools_format":["json formatter","format json","pretty print json","validate json","json to yaml","yaml to json","yaml converter","structured text","minify json","json validator","base64","base64 encode","base64 decode"],"url_codec":["url encode","url decode","percent encode","percent decode","uri component","encode url parameter","decode url parameter","query string","query parameters"],"jwt_inspector":["jwt","jwt decoder","decode jwt","inspect token","token claims","json web token","jwt payload"],"crypto_hashes":["hash","hash generator","sha256","sha-256","sha512","sha-512","md5","sha1","sha-1","crc32","hmac","text digest"],"password_generator":["password","password generator","random password","secure password","strong password","passphrase","diceware","memorable password","generate password","password creator"],"similar_images":["similar image","similar images","find similar photos","burst photos","camera burst","photo burst","near duplicate photos","visually similar","almost identical images","group burst shots"],"color_converter":["color picker","eyedropper","pick color from screen","contrast checker","wcag contrast","swiftui color","color conversion","color converter","convert color","hex to rgb","hex to rgba","hex to hsl","hex to hsv","rgb to hex","rgba to hex","hsl to hex","hsv to rgb","css color","color code","transparent color","alpha color"],"network_dns":["dns","dns lookup","dns record","a record","aaaa record","mx record","txt record","nameserver","name server","domain records","network diagnostics","check a host"],"network_ping":["ping","ping test","ping host","packet loss","latency","jitter","icmp","network reachability","is host reachable","network diagnostics"],"network_interfaces":["network interface","network interfaces","ip address","local ip","wifi address","ethernet status","network adapter","router address","gateway","dns servers","this mac network"],"system_info":["system information","system overview","mac system report","mac information","system summary","hardware overview","computer specs","about this mac"],"system_resources":["cpu usage","cpu monitor","memory usage","ram usage","resource overview","system resources","available memory","monitor cpu usage","track ram usage","calculate cpu usage","battery health","what's slowing my mac","quit apps"],"startup_items":["startup items","login items","launch agents","launch at login","background items","startup programs","disable startup app"],"security_check":["security check","firewall","filevault","gatekeeper","system integrity protection","xprotect","security updates","malware protection"],"clipboard_manager":["clipboard","clipboard manager","clipboard history","snippets","text expansion","paste","copy paste","copyq","maccy","clipy","pastebar","espanso","templates"],"global_launcher":["launcher","spotlight","quick launch","find apps","open app","global search","run tool","alfred","raycast"],"ergonomics_break":["ergonomics","break reminder","stretch reminder","movement break","take a break","stand up reminder"],"ergonomics_eyes":["ergonomics","eye rest","eye strain","eye exercise","look away","screen break","20 20 20"],"ergonomics_water":["ergonomics","water reminder","drink water","hydration","water break","sip reminder"],"ergonomics_posture":["ergonomics","airpods","airpods pro","head angle","head tilt","posture reminder","posture"],"meeting_countdown":["meeting","calendar","meeting countdown","meeting reminder","upcoming meeting","mascot timer"],"weighted_average":["average","mean","weighted average","weights","pasted list"],"fractions_ratios":["fraction","ratio","simplify fraction","mixed number","rational"],"roi":["return on investment","roi","investment return","net gain","fees"],"cagr":["cagr","growth rate","compound annual growth","annual growth","growth multiple"],"date_difference":["days between","date difference","days until","number of days","date gap"],"age_calculator":["age","birthday","how old","next birthday","date of birth"],"business_days":["working days","business days","workdays","holidays","weekends"],"work_hours":["work hours","shift hours","timesheet","overnight shift","break minutes","hours worked"],"time_zone_converter":["time zone","timezone","convert time","daylight saving","dst","utc"],"quadratic_solver":["quadratic","quadratic equation","roots","discriminant","ax2"],"gcd_lcm":["gcd","lcm","greatest common divisor","least common multiple","hcf"],"descriptive_statistics":["statistics","mean median mode","standard deviation","variance","descriptive statistics"],"geometry":["area","perimeter","volume","surface area","circle area","triangle area","cylinder volume"],"developer_utilities":["developer tools","dev tools","developer utilities","json","yaml","base64","jwt","hash","timestamp","uuid","text counts","case converter","url encode"],"network_diagnostics":["network diagnostics","dns","ping","check a host","is host reachable","network interfaces","ip address","this mac network","dns lookup","traceroute"],"json_compare":["json diff","compare json","json compare","json difference","diff json","structural diff","json changes","compare two json"],"text_diff":["text diff","diff text","compare text","patch","unified diff","side by side diff","line diff","markdown diff","compare two texts"],"timestamp_converter":["timestamp","unix time","epoch converter","epoch to date","unix timestamp","time zone converter","convert timestamp","iso 8601","date to epoch"],"uuid_generator":["uuid","guid","uuid generator","uuid v4","uuid v7","uuid v5","random id","bulk uuid"],"qr_generator":["qr code","qr generator","make qr","qr png","qr svg","barcode","two dimensional code","wifi qr","wi-fi qr code","share wifi","link qr","contact qr","vcard qr"],"text_metrics":["word count","character count","grapheme count","line count","text statistics","count characters","utf-8 bytes","text metrics"],"text_case":["change case","uppercase","lowercase","title case","camel case","snake case","kebab case","sentence case","constant case","turkish case"],"data_clean_explore":["clean csv","clean data","explore csv","csv viewer","view csv","filter rows","sort csv","split column","merge columns","trim spaces","fill blanks","missing values","fill missing values"],"data_profile":["profile csv","column profile","data profile","column statistics","blank values","distinct values"],"data_duplicates":["duplicate rows","remove duplicates","dedupe csv","find duplicates","duplicate records"],"data_validate":["validate csv","data validation","check data","validation rules","invalid rows","check emails"],"data_chart":["chart csv","bar chart","line chart","graph data","plot csv","chart from spreadsheet"],"text_lines":["clean lines","natural sort","line tools"],"text_dedupe_lines":["remove duplicate lines","dedupe lines","unique lines"],"text_sort_lines":["sort lines","alphabetize lines","sort a list"],"text_reverse_lines":["reverse lines","flip line order"],"text_shuffle_lines":["shuffle lines","randomize lines"],"text_trim_lines":["trim lines","strip spaces from lines"],"text_remove_empty_lines":["remove empty lines","delete blank lines"],"text_find":["find text","regex tester","regular expression","find matches","extract from text","search text pattern","hashtags","extract hashtags"],"text_find_replace":["find and replace","replace text","regex replace","search and replace","replace all"],"text_extract_emails":["extract emails","email extractor","find email addresses","list emails"],"text_extract_links":["extract links","url extractor","find urls","list links"],"text_extract_phones":["extract phone numbers","phone number extractor","find phone numbers","list phone numbers"],"text_slug":["slug","slugify","url slug","text to slug","permalink"],"text_strip_html":["strip html","remove html tags","html to text","plain text from html"],"text_smart_quotes":["smart quotes","curly quotes","straight quotes","single spaces","remove double spaces"],"text_placeholder":["placeholder text","lorem ipsum","dummy text","filler text"],"markdown_editor":["markdown","markdown editor","markdown preview","md editor","write markdown","readme editor"],"markdown_to_html":["markdown to html","md to html","render markdown","convert markdown"],"html_to_markdown":["html to markdown","html to md","convert html to markdown"],"markdown_toc":["table of contents","markdown toc","toc generator","headings outline"],"file_inspector":["inspect file","file info","file information","file properties","file size","file details","file type","detect file type","real file type","extension mismatch","checksum","file checksum","sha256","sha-256","sha512","sha-512","md5","file hash","file digest","verify checksum","compare checksum","permissions","file dates","symlink","symbolic link","photo details","exif","photo metadata","camera info","gps in photo","dominant colors","dominant colours","photo colors"],"find_files":["find files","old files","files not opened","files older than","recent files","empty files","zero byte files","find empty files","empty folders","find empty folders","empty directories","broken links","dangling links","symlinks","wrong extension","files by date","modified between","date range files"],"zip_create":["new zip","pack zip","zip selected files"],"zip_extract":["unpack zip","zip extraction","extract files from zip"],"archive_inspector":["inspect archive","archive contents","list archive contents"],"file_info":["file information","file properties","file size","file details","file attributes","hard links","permissions"],"file_compare":["compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files"],"file_age_finder":["old files","files by date","modified date","created date","date range files","files older than","recent files"],"empty_file_finder":["zero byte","zero byte files","empty files","find empty files","0 byte files"],"empty_folder_finder":["empty folders","find empty folders","empty directories","blank folders","empty dirs"],"symlink_inspector":["symlinks","symbolic links","find links","broken links","dangling links","link checker","where links point"],"trash_restore":["restore","put back","undelete","recover from trash","restore from trash","undo trash","trash restore"],"image_batch":["resize convert compress","make photos smaller","photos for email","shrink photos","batch images","batch resize","batch convert","batch compress","convert image","convert images","resize photo","resize image","compress image","compress photo","reduce image size","heic to jpeg","heic to jpg","webp","image to webp","instagram size","print 300 dpi","rotate photos","black and white photos","photo border","image dpi","strip exif","remove location from photo"],"image_collage_sheet":["collage","photo collage","contact sheet","thumbnail sheet","image grid","combine images","photos on one page","photo index"],"image_rotate_flip":["rotate image","flip image","mirror image","turn photo","orientation","rotate photo","flip photo"],"image_exif_view":["exif","photo metadata","camera info","image details","gps in photo","photo date","view metadata"],"image_dpi":["dpi","ppi","image density","print resolution","pixels per inch","set dpi"],"image_grayscale":["grayscale","greyscale","black and white","black white image","monochrome photo"],"image_adjust":["brightness","contrast","saturation","color adjust","colour adjust","image levels"],"image_border":["image border","photo border","rounded corners","round image corners","add frame to image"],"image_palette":["dominant color","dominant colour","color palette","colour palette","image colors","swatches from image"],"image_data_uri":["base64 image","data uri","image base64","data url","image to base64","base64 to image"],"image_icon_pack":["favicon","app icon","iconset","ico file","apple touch icon","icon generator"],"image_collage":["photo collage","image grid","combine images","photo grid","merge images"],"image_contact_sheet":["thumbnail sheet","thumbnail grid","contact sheet document","photo index","image index sheet"],"image_text":["ocr","image to text","extract text","copy text from image","screenshot to text","text from photo","read text in image","text recognition","live text","scan text"],"image_compare":["diff images","image difference","pixel diff","compare photos","visual diff","overlay images"],"pdf_rotate_pages":["rotate pdf","rotate pdf pages","turn pdf pages","pdf page rotation"],"pdf_from_images":["images to pdf","photos to pdf","combine images pdf","image batch pdf"],"pdf_metadata_view":["pdf properties","view pdf metadata","pdf document info","inspect pdf","pdf info","pdf metadata"],"pdf_watermark":["watermark pdf","pdf watermark","stamp pdf","confidential stamp pdf","draft stamp pdf"],"pdf_page_numbers":["page numbers pdf","number pdf pages","add page numbers","pdf page numbering"],"pdf_resize_pages":["resize pdf","pdf page size","change pdf page size","a4 pdf"],"pdf_grayscale":["grayscale pdf","greyscale pdf","black and white pdf","desaturate pdf"],"pdf_flatten":["flatten pdf","flatten form","flatten annotations","remove form fields pdf","non editable pdf"],"pdf_n_up":["n-up pdf","n up pdf","pages per sheet","multiple pages per sheet","2 up pdf","4 up pdf"],"pdf_booklet":["pdf booklet","booklet print","saddle stitch","fold pages booklet","imposition"],"pdf_crop_margins":["crop pdf","crop margins","trim pdf margins","remove white margins","crop box"],"pdf_interleave":["interleave pdf","merge front and back scans","alternate pages","collate scans","duplex scan merge"],"pdf_header_footer":["pdf header","pdf footer","header and footer","add header pdf","add footer pdf"],"pdf_bates":["bates numbering","bates numbers","bates stamp","legal page numbering","number documents"],"pdf_compare":["compare pdf","pdf diff","pdf differences","compare two pdfs","document compare"],"pdf_from_documents":["markdown to pdf","md to pdf","text to pdf","html to pdf","document to pdf"],"pdf_odd_even_pages":["odd pages pdf","extract odd pages","odd even pages"],"pdf_even_pages":["even pages","even pages pdf","extract even pages"],"pdf_delete_blank_pages":["delete blank pages","remove blank pages","blank page removal","remove empty pages pdf"],"pdf_reverse_pages":["reverse pdf","reverse page order","flip page order","back to front pdf"],"pdf_date_stamp":["date stamp pdf","stamp date on pdf","add date to pdf","pdf date"],"pdf_restrict_permissions":["restrict pdf","pdf permissions","prevent printing pdf","prevent copying pdf","owner password"],"pdf_inspect":["pdf inspector","pdf fonts","embedded fonts","pdf attachments","pdf javascript","pdf security info"],"invoice_manager":["invoice","invoicing","quote","estimate","billing","business profile","payment","client","item catalogue","recurring invoice"],"invoice_proforma":["proforma","pro forma","proforma invoice","advance invoice"],"invoice_receipt":["receipt","cash sale","payment receipt","sales receipt"],"invoice_credit_note":["credit note","credit memo","refund","invoice correction"],"invoice_purchase_order":["purchase order","po","supplier order","vendor order"],"invoice_packing_slip":["packing slip","packing list","delivery note","shipping slip"],"invoice_expense_report":["expense report","expenses","expense claim","reimbursement"],"invoice_amount_in_words":["amount in words","number to words","rupees in words","cheque words","lakh crore"]},"icon":{"bank_statement":"fa-file-invoice-dollar","pdf_unlock":"fa-lock-open","pdf_protect":"fa-shield-halved","pdf_merge":"fa-object-group","pdf_split":"fa-scissors","pdf_compress":"fa-file-zipper","pdf_metadata_strip":"fa-user-secret","pdf_to_images":"fa-images","pdf_delete_pages":"fa-trash-can","pdf_reorder_pages":"fa-arrow-up-wide-short","pdf_editor":"fa-file-signature","pdf_table_extractor":"fa-table","pdf_text_extract":"fa-file-lines","image_converter":"fa-image","media_toolkit":"fa-photo-film","image_resize":"fa-expand","image_exif_strip":"fa-location-dot","pii_redaction":"fa-file-shield","screenshot_editor":"fa-crop-simple","data_converter":"fa-table","voice_transcription":"fa-microphone-lines","meeting_notes":"fa-clipboard-list","speech_coach":"fa-gauge-high","loan_emi":"fa-landmark","compound_interest":"fa-chart-line","vat_salestax":"fa-percent","freelance_rate":"fa-user-tie","margin_markup":"fa-chart-pie","break_even":"fa-scale-balanced","simple_interest":"fa-coins","depreciation":"fa-arrow-trend-down","everyday_percentages":"fa-percent","math_eval":"fa-calculator","units_convert":"fa-arrows-left-right","batch_rename":"fa-pen-to-square","dup_finder":"fa-clone","storage_analyzer":"fa-hard-drive","applications":"fa-table-cells-large","file_split_join":"fa-scissors","folder_compare":"fa-code-compare","file_hash":"fa-fingerprint","file_type":"fa-file-circle-question","archive_manager":"fa-file-zipper","image_compress":"fa-compress","devtools_format":"fa-code","url_codec":"fa-link","jwt_inspector":"fa-key","crypto_hashes":"fa-fingerprint","password_generator":"fa-key","similar_images":"fa-clone","color_converter":"fa-palette","network_dns":"fa-magnifying-glass-location","network_ping":"fa-satellite-dish","network_interfaces":"fa-ethernet","system_info":"fa-circle-info","system_resources":"fa-gauge-high","startup_items":"fa-power-off","security_check":"fa-shield-halved","clipboard_manager":"fa-clipboard-check","global_launcher":"fa-magnifying-glass","ergonomics_break":"fa-person-walking","ergonomics_eyes":"fa-eye","ergonomics_water":"fa-glass-water","ergonomics_posture":"fa-headphones","meeting_countdown":"fa-calendar","weighted_average":"fa-calculator","fractions_ratios":"fa-divide","roi":"fa-chart-pie","cagr":"fa-arrow-trend-up","date_difference":"fa-calendar-days","age_calculator":"fa-cake-candles","business_days":"fa-briefcase","work_hours":"fa-clock","time_zone_converter":"fa-globe","quadratic_solver":"fa-function","gcd_lcm":"fa-table-cells","descriptive_statistics":"fa-chart-column","geometry":"fa-shapes","developer_utilities":"fa-terminal","network_diagnostics":"fa-ethernet","json_compare":"fa-code-compare","text_diff":"fa-file-lines","timestamp_converter":"fa-clock","uuid_generator":"fa-hashtag","qr_generator":"fa-qrcode","text_metrics":"fa-ruler-combined","text_case":"fa-font","data_clean_explore":"fa-table","data_profile":"fa-table-list","data_duplicates":"fa-clone","data_validate":"fa-list-check","data_chart":"fa-chart-column","text_lines":"fa-arrow-down-a-z","text_dedupe_lines":"fa-clone","text_sort_lines":"fa-arrow-down-a-z","text_reverse_lines":"fa-arrow-up","text_shuffle_lines":"fa-shuffle","text_trim_lines":"fa-scissors","text_remove_empty_lines":"fa-minus","text_find":"fa-magnifying-glass","text_find_replace":"fa-right-left","text_extract_emails":"fa-at","text_extract_links":"fa-link","text_extract_phones":"fa-phone","text_slug":"fa-link-slash","text_strip_html":"fa-code","text_smart_quotes":"fa-quote-left","text_placeholder":"fa-paragraph","markdown_editor":"fa-pen-to-square","markdown_to_html":"fa-file-code","html_to_markdown":"fa-file-lines","markdown_toc":"fa-list-ol","file_inspector":"fa-circle-info","find_files":"fa-magnifying-glass","zip_create":"fa-file-zipper","zip_extract":"fa-file-zipper","archive_inspector":"fa-file-zipper","file_info":"fa-circle-info","file_compare":"fa-code-compare","file_age_finder":"fa-calendar-days","empty_file_finder":"fa-file","empty_folder_finder":"fa-folder-open","symlink_inspector":"fa-link","trash_restore":"fa-trash-arrow-up","image_batch":"fa-compress","image_collage_sheet":"fa-table-cells-large","image_rotate_flip":"fa-rotate","image_exif_view":"fa-camera","image_dpi":"fa-ruler-combined","image_grayscale":"fa-circle-half-stroke","image_adjust":"fa-sliders","image_border":"fa-vector-square","image_palette":"fa-palette","image_data_uri":"fa-code","image_icon_pack":"fa-icons","image_collage":"fa-table-cells-large","image_contact_sheet":"fa-table-cells","image_text":"ok-scan-text","image_compare":"fa-code-compare","pdf_rotate_pages":"fa-rotate-right","pdf_from_images":"fa-images","pdf_metadata_view":"fa-circle-info","pdf_watermark":"fa-droplet","pdf_page_numbers":"fa-hashtag","pdf_resize_pages":"fa-up-right-and-down-left-from-center","pdf_grayscale":"fa-circle-half-stroke","pdf_flatten":"fa-layer-group","pdf_n_up":"fa-table-cells","pdf_booklet":"fa-book-open","pdf_crop_margins":"fa-crop-simple","pdf_interleave":"fa-shuffle","pdf_header_footer":"fa-heading","pdf_bates":"fa-barcode","pdf_compare":"fa-code-compare","pdf_from_documents":"fa-file-arrow-up","pdf_odd_even_pages":"fa-scissors","pdf_even_pages":"fa-scissors","pdf_delete_blank_pages":"fa-trash-can","pdf_reverse_pages":"fa-arrow-up-wide-short","pdf_date_stamp":"fa-calendar-day","pdf_restrict_permissions":"fa-shield-halved","pdf_inspect":"fa-magnifying-glass","invoice_manager":"fa-file-invoice-dollar","invoice_proforma":"fa-file-invoice-dollar","invoice_receipt":"fa-file-invoice-dollar","invoice_credit_note":"fa-file-invoice-dollar","invoice_purchase_order":"fa-file-invoice-dollar","invoice_packing_slip":"fa-file-invoice-dollar","invoice_expense_report":"fa-file-invoice-dollar","invoice_amount_in_words":"fa-file-invoice-dollar"}};
 // ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
@@ -40536,6 +44133,8 @@ if(OfficeKitData.source==='real'){
   // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
+    // One image dropped on the empty Image editor opens in it (ui/wire/screenshot.js; 1.0.190 openDroppedImageInEditor).
+    if(source==='drop'&&typeof NB.dropImage==='function'&&await NB.dropImage(sel.id)) return;
     let set;
     try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,tool:sel.intakeTool,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
     catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }
@@ -40604,7 +44203,7 @@ if(OfficeKitData.source==='real'){
    Fixture mode and a browser without the shell are untouched. ── */
 // Native payloads kept for the screen that will show them: the Screenshot editor loads images in Phase H; the Media
 // Toolkit takes dropped selections when its page opens (ui/wire/media.js).
-const NB={image:null,media:null,shooting:false};
+const NB={image:null,media:null,shooting:false,editFile:null,shoot:null,dropImage:null,take:null,clipboardImage:null,mediaClipboard:null};
 const MBF={timer:null,busy:false};
 if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&typeof window.__TAURI__.event.listen==='function'){
   const T=window.__TAURI__, F=OfficeKitMenuFeed;
@@ -40636,7 +44235,9 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     catch(e){ toTool('screenshot_editor'); toast((e&&e.message)||(typeof e==='string'&&e!=='license_required'&&e)||'Screenshot capture could not start.'); }
     finally{ NB.shooting=false; }
   }
-  function editImage(img){ NB.image=img; front(); toTool('screenshot_editor'); }
+  // Already on the editor, the page is not drawn again, so it takes the image itself (NB.take, ui/wire/screenshot.js).
+  function editImage(img){ NB.image=img; front(); toTool('screenshot_editor'); if(typeof NB.take==='function') NB.take(); }
+  NB.shoot=shoot;
   async function transcribe(){
     try{ const s=await call('quick_access_transcribe'); window.officekitTrayRecording=s&&s.recording===true; await call('quick_access_recording',{recording:window.officekitTrayRecording}); }
     catch(e){ toast((e&&e.message)||'Transcription could not start. Open OfficeKit to check microphone/model setup.'); }
@@ -40698,6 +44299,8 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     reportDesktops:v=>{ front(); reportDialog({type:'Report a bug',title:`Desktops unavailable on macOS ${v}`,desc:`The Desktops menu-bar item could not read this Mac’s desktop list. macOS ${v}.`}); },
     notice:m=>toast(m), whatsNew:()=>{ front(); whatsNew(); },
     mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
+    // ⌃⇧C prepares the clipboard image (ui/wire/media.js, 1.0.190 runClipboardHotkey); the sample only opens the tool.
+    mediaClipboard:()=>{ if(typeof NB.mediaClipboard==='function') NB.mediaClipboard(); else toTool('media_toolkit'); },
     // ui/wire/audio.js owns the card in the real source; the sample has no recordings, so a press only opens the tool.
     meeting:x=>{ if(typeof window.OfficeKitMeetingAct==='function') window.OfficeKitMeetingAct(x); else if(x.action.startsWith('open-')) toTool('meeting_notes'); },
   });
@@ -43216,6 +46819,300 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
   },true);
 }
 
+/* ── Screenshot Editor (Phase H): 1.0.190's editor runs whole (OfficeKitScreenshotCode: its page code, preview render and
+   the five officekit-screenshot*.js modules) on its own markup ids, laid out as the prototype's editor (scene pose: head
+   row, tool rail, option strip, surface, bottom bar). Marks, crop (Auto ⇧C, Panel ⇧P), blur, mask, pixelate, stamps,
+   Frame, Remove background and Copy text (G, POST /api/image-texts) are 1.0.190's own code. The editor is kept in the
+   document while away (1.0.190 kept its tab) and is hidden then, so its key, paste and drop handlers act only here.
+   Choosing, pasting, dropping or capturing an image on a Mac that isn't activated asks to activate first: the preview
+   of every mark is drawn by the paid /api/screenshot/edit. Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
+  const SPEC=SPECS.screenshot_editor, T=()=>BYID.screenshot_editor||{id:'screenshot_editor',n:'Image editor',c:'Images',free:false};
+  const here=()=>st.view==='tool'&&st.spec===SPEC;
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const rail=(tool,key,label,icon,id)=>`<button type="button"${id?` id="screenshot-tool-${id}"`:''} data-screenshot-tool="${tool}" aria-label="${label}" aria-pressed="false" title="${label} · ${key}" data-k="${key}" class="screenshot-tool">${ico(icon)}</button>`;
+  const seg=(attr,label,items,on)=>`<span class="seg" role="group" aria-label="${label}">${items.map(([v,t,title])=>`<button type="button" class="screenshot-seg" ${attr}="${v}" aria-pressed="${v===on}" title="${title||t}">${t}</button>`).join('')}</span>`;
+  const swatch=(id,title,value)=>`<label class="ok-swatch ok-swatch--custom" title="${title}"><span class="sr-only">${title}</span><input id="${id}" type="color" value="${value}"></label>`;
+  const SM=[['S','S'],['M','M'],['L','L']], SMLX=[...SM,['XL','XL']];
+  const MARKUP=`<section id="tab-screenshot" class="screenshot-editor seed hidden" aria-labelledby="screenshot-heading">
+  <h1 id="screenshot-heading" class="sr-only">Image editor</h1>
+  <div data-access-banner="screen" data-access-text="Screenshot capture needs it. Choosing a file still works." hidden></div>
+  <div id="screenshot-source-actions" class="se-empty">
+    <div class="drop" data-drop>
+      <span class="di">${ico('img')}</span>
+      <div><b>Drop an image or screenshot</b><span>PNG, JPEG, WebP or TIFF · up to 64 MiB and 40 MP · <a href="#" id="screenshot-capture-button" class="link">Capture area</a><span id="screenshot-capture-separator" aria-hidden="true"> · </span><a href="#" id="screenshot-paste-button" class="link">Paste from clipboard ⌘V</a></span></div>
+      <button type="button" id="screenshot-select-button" class="btn">${ico('plus')}Choose image…</button>
+      <a href="#" id="screenshot-capture-bar-link" class="link se-cbset">Capture bar settings</a>
+      <p id="screenshot-status" role="status" aria-live="polite" class="seerr"></p>
+      <input id="screenshot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,.png,.jpg,.jpeg,.webp,.tif,.tiff" class="sr-only" aria-label="Choose a screenshot image">
+    </div>
+  </div>
+  <div id="screenshot-editor-shell" class="se-shell" hidden>
+    <div id="screenshot-filebar" class="sehead" hidden>
+      <b id="screenshot-file-name"></b><span id="screenshot-dimensions" class="faint mono">No image selected</span>
+      <details id="screenshot-image-menu" class="se-menu">
+        <summary class="link" aria-label="Image menu" title="Image menu: replace, rotate or clear">Image ▾</summary>
+        <div class="sepop se-list" role="menu">
+          <button type="button" id="screenshot-replace-image-button" role="menuitem" title="Replace image">Replace image…</button>
+          <button type="button" id="screenshot-rotate" role="menuitem" aria-label="Rotate 90° right" title="Rotate 90° right">Rotate 90° right</button>
+          <button type="button" id="screenshot-rotate-left" role="menuitem" aria-label="Rotate 90° left" title="Rotate 90° left">Rotate 90° left</button>
+          <button type="button" id="screenshot-capture-bar-menu-link" role="menuitem" title="Open Settings › Screenshots">Capture bar settings</button>
+          <button type="button" id="screenshot-clear-button" role="menuitem" class="se-bad" title="Clear image">Clear image</button>
+        </div>
+      </details>
+      <span class="se-head-end">
+        <button type="button" id="screenshot-undo-button" class="tbtn ok-history-button" disabled aria-label="Undo" title="Undo · ⌘Z">↶</button>
+        <button type="button" id="screenshot-redo-button" class="tbtn ok-history-button" disabled aria-label="Redo" title="Redo · ⇧⌘Z">↷</button>
+        <span id="screenshot-zoom-level" class="faint mono sezoom" aria-live="polite">100%</span>
+        <button type="button" id="screenshot-fit-view" class="link" aria-label="Fit image to view" title="Fit to view · ⌘0">Fit ⌘0</button>
+        <button type="button" id="screenshot-keys" class="link" aria-label="Keyboard shortcuts" title="Keyboard shortcuts · ?">?</button>
+      </span>
+    </div>
+    <div id="screenshot-workspace" class="se-work">
+      <nav id="screenshot-toolbar" aria-label="Annotation tools" class="toolrail" hidden>
+        ${rail('select','V','Select','dot','select')}${rail('freehand','P','Pen','rename','freehand')}
+        <details id="screenshot-shape-picker" class="se-menu">
+          <summary class="screenshot-tool" aria-label="Shapes" title="Shapes · R" data-k="R">${ico('crop')}</summary>
+          <div class="sepop se-list se-side" role="menu">
+            <button type="button" id="screenshot-tool-rectangle" data-screenshot-tool="rectangle" aria-label="Rectangle" title="Rectangle · R">Rectangle</button>
+            <button type="button" data-screenshot-tool="rounded_rectangle" aria-label="Rounded rectangle" title="Rounded rectangle · R">Rounded rectangle</button>
+            <button type="button" id="screenshot-tool-circle" data-screenshot-tool="circle" aria-label="Circle" title="Circle · R">Circle</button>
+            <button type="button" data-screenshot-tool="line" aria-label="Line" title="Line · R">Line</button>
+          </div>
+        </details>
+        ${rail('arrow','A','Arrow','chev','arrow')}${rail('highlight','H','Highlight','text','highlight')}${rail('text','T','Text','text','text')}
+        <details id="screenshot-stamp-picker" class="se-menu">
+          <summary class="screenshot-tool" aria-label="Stamps" title="Stamps · N" data-k="N">${ico('check')}</summary>
+          <div class="sepop se-stamps se-side">
+            <button type="button" data-stamp="check" title="Check stamp" aria-label="Check stamp" style="--c:#16a34a">✓</button>
+            <button type="button" data-stamp="question" title="Question stamp" aria-label="Question stamp" style="--c:#0284c7">?</button>
+            <button type="button" data-stamp="x" title="X stamp" aria-label="X stamp" style="--c:#e11d48">✕</button>
+            <button type="button" data-stamp="alert" title="Alert stamp" aria-label="Alert stamp" style="--c:#f59e0b">!</button>
+            <button type="button" data-stamp="heart" title="Heart stamp" aria-label="Heart stamp" style="--c:#ef4444">♥</button>
+          </div>
+        </details>
+        ${rail('eraser','E','Eraser','x','eraser')}<i class="sesep" aria-hidden="true"></i>
+        ${rail('crop','C','Crop','crop','crop')}${rail('blur','B','Blur','eye','blur')}${rail('mask','M','Mask','lock','mask')}${rail('pixelate','X','Pixelate','grid','pixelate')}
+        <button type="button" id="screenshot-tool-remove-bg" aria-label="Remove background" aria-pressed="false" title="Remove background · ⇧R" data-k="⇧R" class="screenshot-tool" disabled>${ico('img')}</button>
+        ${rail('frame','F','Frame','window','frame')}
+        <button type="button" id="screenshot-tool-copy-text" aria-label="Copy text" aria-pressed="false" title="Copy text · G" data-k="G" class="screenshot-tool">${ico('scan')}</button>
+      </nav>
+      <div class="se-main">
+        <div id="screenshot-options-bar" class="optstrip sestrip">
+          <b id="screenshot-tool-description">Select</b>
+          <span id="screenshot-strip-colour" class="ok-control-group" role="group" aria-label="Colour" hidden>
+            <span class="ok-control-label faint">Colour</span>
+            <span id="screenshot-swatches-draw" class="ok-swatches sesw" data-palette="draw"></span>
+            <span id="screenshot-swatches-mask" class="ok-swatches sesw" data-palette="mask" hidden></span>
+            ${swatch('screenshot-colour','Custom colour','#287bdd')}
+          </span>
+          <span id="screenshot-strip-fill" class="ok-control-group" role="group" aria-label="Fill" hidden>
+            <span class="ok-control-label faint">Fill</span>
+            <span id="screenshot-swatches-fill" class="ok-swatches sesw" data-palette="fill"></span>
+            ${swatch('screenshot-fill','Custom fill colour','#f1bc26')}
+          </span>
+          <details id="screenshot-strip-outline" class="se-menu" hidden>
+            <summary class="ok-control-group link" title="Outline colour and width">Outline <span id="screenshot-outline-swatch" class="sedot" aria-hidden="true"></span></summary>
+            <div class="sepop">
+              <div class="ok-control-group sepr"><span class="ok-control-label">Outline colour</span><span id="screenshot-swatches-outline" class="ok-swatches sesw" data-palette="outline"></span>${swatch('screenshot-outline-colour','Custom outline colour','#ffffff')}</div>
+              <label class="sepr">Outline width<input id="screenshot-outline-width" type="range" min="1" max="32" value="2" title="Outline width"></label>
+            </div>
+          </details>
+          <details id="screenshot-strip-border" class="se-menu" hidden>
+            <summary class="ok-control-group link" title="Border colour and width">Border <span id="screenshot-border-swatch" class="sedot" aria-hidden="true"></span></summary>
+            <div class="sepop">
+              <div class="ok-control-group sepr"><span class="ok-control-label">Border colour</span><span id="screenshot-swatches-border" class="ok-swatches sesw" data-palette="outline"></span>${swatch('screenshot-border-colour','Custom border colour','#ffffff')}</div>
+              <label class="sepr">Border width<input id="screenshot-border-width" type="range" min="1" max="32" value="2" title="Border width"></label>
+            </div>
+          </details>
+          <span id="screenshot-strip-width" class="se-group" hidden>
+            <span class="faint">Width</span>${seg('data-width-preset','Width preset',SMLX.map(([v,t])=>[v,t,`Width ${v}`]),'')}
+            <input id="screenshot-width-slider" type="range" min="1" max="32" value="3" title="Fine-tune width" class="serange">
+            <span id="screenshot-width-value" class="mono faint sepx">3 px</span>
+          </span>
+          <span id="screenshot-strip-size" class="se-group" hidden><span class="faint">Size</span>${seg('data-size-preset','Text size preset',SMLX.map(([v,t])=>[v,t,`Text size ${v}`]),'')}</span>
+          <span id="screenshot-strip-stampsize" class="se-group" hidden><span class="faint">Size</span>${seg('data-stamp-size','Stamp size',SM.map(([v,t])=>[v,t,`Stamp size ${v}`]),'M')}</span>
+          <span id="screenshot-strip-block" class="se-group" hidden><span class="faint">Block size</span>${seg('data-block-preset','Block size preset',SM.map(([v,t])=>[v,t,`Block size ${v}`]),'')}</span>
+          <span id="screenshot-strip-crop" class="se-group" hidden>
+            <span class="seg" role="group" aria-label="Auto crop"><button type="button" id="screenshot-crop-auto" class="screenshot-seg" data-crop-auto aria-pressed="false" title="Auto · find the content's edges · ⇧C">Auto</button><button type="button" id="screenshot-crop-panel" class="screenshot-seg" data-crop-panel aria-pressed="false" title="Panel · click a card, dialog or window to crop to it · ⇧P">Panel</button></span>
+            <span class="faint">Ratio</span>${seg('data-crop-ratio','Crop ratio',[['free','Free','Free ratio'],['original','Original','Original ratio'],['1:1','1:1','Square 1:1'],['16:9','16:9','Widescreen 16:9'],['4:3','4:3','Standard 4:3']],'free')}
+            <span class="faint">Size</span><span id="screenshot-crop-size" class="mono">Drag over the image</span>
+            <span id="screenshot-crop-panel-hint" class="faint" hidden>Click a card or window to crop to it</span>
+          </span>
+          <span id="screenshot-strip-background" class="se-group" hidden>
+            <span class="faint">Background</span>${seg('data-rbg-fill','Background after removal',[['none','None','Transparent background'],['#FFFFFF','White','White background'],['custom','Colour','Choose a background colour']],'none')}
+            ${swatch('screenshot-rbg-colour','Background colour','#287bdd')}
+          </span>
+          <span id="screenshot-strip-text" class="se-group" hidden><span id="screenshot-text-summary" class="chip-n" role="status">Reading text…</span><span id="screenshot-text-hint" class="faint se-trunc"></span></span>
+          <span id="screenshot-strip-frame" class="se-group" hidden>
+            <span id="screenshot-frame-swatches" class="ok-swatches sesw" role="radiogroup" aria-label="Frame backdrop"></span>
+            <span class="faint">Padding</span>${seg('data-frame-padding','Frame padding',[['S','S','Small padding'],['M','M','Medium padding'],['L','L','Large padding']],'M')}
+            <span class="faint">Corners</span>${seg('data-frame-corners','Frame corners',[['0','0','Square corners'],['12','12','Round corners'],['24','24','Rounder corners']],'12')}
+            <label class="se-check">Shadow<input id="screenshot-frame-shadow" type="checkbox" role="switch" title="Soft shadow under the screenshot" checked></label>
+          </span>
+          <span id="screenshot-strip-note" class="faint" hidden>Strong blur</span>
+          <span id="screenshot-tool-hint" class="faint se-trunc se-hint"></span>
+          <span id="screenshot-strip-marklinks" class="se-group se-marklinks" hidden>
+            <button type="button" id="screenshot-position-link" class="link" aria-expanded="false" aria-controls="screenshot-position-popover" title="Show the X, Y, width and height of this mark">Position…</button>
+            <span aria-hidden="true" class="faint">·</span>
+            <button type="button" id="screenshot-delete-link" class="link se-bad" title="Delete this mark (Delete key)">Delete</button>
+            <div id="screenshot-position-popover" role="group" aria-label="Position and size in image pixels" class="sepop se-pos" hidden>
+              <label for="screenshot-region-x">X<input id="screenshot-region-x" class="input mono" type="number" title="X position in image pixels" min="0" max="40000" value="0"></label>
+              <label for="screenshot-region-y">Y<input id="screenshot-region-y" class="input mono" type="number" title="Y position in image pixels" min="0" max="40000" value="0"></label>
+              <label for="screenshot-region-width">W<input id="screenshot-region-width" class="input mono" type="number" title="Width in image pixels" min="1" max="40000" value="100"></label>
+              <label for="screenshot-region-height">H<input id="screenshot-region-height" class="input mono" type="number" title="Height in image pixels" min="1" max="40000" value="100"></label>
+            </div>
+          </span>
+        </div>
+        <section class="wsurface" aria-label="Screenshot preview">
+          <div id="screenshot-canvas-stage" class="se-stage">
+            <canvas id="screenshot-canvas" aria-label="Screenshot editing canvas" tabindex="0" hidden></canvas>
+            <div id="screenshot-selection" aria-hidden="true" hidden><span data-handle="tl"></span><span data-handle="tr"></span><span data-handle="bl"></span><span data-handle="br"></span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <footer id="screenshot-action-dock" class="se-bar" aria-label="Screenshot image actions" hidden>
+    <p id="screenshot-dock-hint" class="status">Select · click a mark to edit it</p>
+    <a id="screenshot-download-link" class="link" download hidden></a>
+    <div class="se-bar-acts">
+      <div id="screenshot-text-actions" hidden><button type="button" id="screenshot-copy-text-button" class="btn primary" title="Copy the chosen text, or all of it (⌘C)" disabled>Copy text</button></div>
+      <button type="button" id="screenshot-copy-button" disabled class="btn">Copy</button>
+      <div id="screenshot-save-group" class="se-save">
+        <button type="button" id="screenshot-export-button" disabled class="btn primary" title="Save (⌘S) in the chosen format">Save</button>
+        <details id="screenshot-save-menu" class="se-menu">
+          <summary class="link" title="Choose the save format"><span id="screenshot-save-format-label">PNG</span><span aria-hidden="true"> ▾</span><span class="sr-only">Save format menu</span></summary>
+          <div class="sepop se-list se-up" role="menu" aria-label="Save format">
+            <button type="button" role="menuitemradio" aria-checked="true" data-save-format="png" title="Lossless PNG, the default">PNG · lossless</button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-save-format="png-optimized" title="Send the edited PNG to Media Toolkit to optimize">PNG · optimized</button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-save-format="jpeg" title="Smaller JPEG, metadata removed">JPEG</button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-save-format="webp" title="WebP, lossless for PNG sources">WebP</button>
+          </div>
+        </details>
+      </div>
+    </div>
+    <div id="screenshot-crop-actions" class="se-bar-acts" hidden>
+      <button type="button" id="screenshot-crop-cancel" class="link">Cancel</button>
+      <button type="button" id="screenshot-crop-apply" class="btn primary">Apply crop</button>
+    </div>
+    <div id="screenshot-subject-actions" class="se-bar-acts" hidden>
+      <button type="button" id="screenshot-rbg-cancel" class="link">Cancel</button>
+      <button type="button" id="screenshot-rbg-apply" class="btn primary">Remove background</button>
+    </div>
+  </footer>
+  <dialog id="screenshot-shortcuts" aria-labelledby="screenshot-shortcuts-title" class="se-keys">
+    <h2 id="screenshot-shortcuts-title">Keyboard shortcuts</h2>
+    <dl class="sekeys">
+      <dt><span class="kc">V</span><span class="kc">P</span><span class="kc">R</span><span class="kc">A</span><span class="kc">H</span><span class="kc">T</span><span class="kc">N</span><span class="kc">E</span><span class="kc">C</span><span class="kc">B</span><span class="kc">M</span><span class="kc">X</span><span class="kc">F</span></dt><dd>Select, Pen, Shapes (R again cycles), Arrow, Highlight, Text, Stamps, Eraser, Crop, Blur, Mask, Pixelate, Frame</dd>
+      <dt><span class="kc">⇧</span><span class="kc">R</span></dt><dd>Remove the background (click a subject to keep or drop it)</dd>
+      <dt><span class="kc">Enter</span></dt><dd>Place a mark in the centre, or apply a crop</dd>
+      <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
+      <dt><span class="kc">⇧</span><span class="kc">C</span></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
+      <dt><span class="kc">G</span></dt><dd>Copy text · click lines or drag a box to choose, ⌘C copies</dd>
+      <dt><span class="kc">⇧</span><span class="kc">P</span></dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies</dd>
+      <dt><span class="kc">Esc</span></dt><dd>Cancel a crop, or clear the selection</dd>
+      <dt><span class="kc">Space</span> (hold)</dt><dd>Pan the image</dd>
+      <dt><span class="kc">←</span><span class="kc">→</span><span class="kc">↑</span><span class="kc">↓</span></dt><dd>Move the selected mark · <span class="kc">⇧</span> moves 10 px · <span class="kc">⌥</span> resizes it</dd>
+      <dt><span class="kc">Delete</span></dt><dd>Remove the selected mark</dd>
+      <dt><span class="kc">⌘</span><span class="kc">Z</span> · <span class="kc">⇧⌘Z</span></dt><dd>Undo · redo</dd>
+      <dt><span class="kc">⌘+</span><span class="kc">⌘−</span><span class="kc">⌘0</span></dt><dd>Zoom in · zoom out · fit</dd>
+      <dt><span class="kc">⌘S</span> · <span class="kc">⌘C</span></dt><dd>Save · copy the edited image</dd>
+      <dt><span class="kc">?</span></dt><dd>Show this sheet</dd>
+    </dl>
+    <div class="acts"><button type="button" id="screenshot-shortcuts-close" class="link">Close</button></div>
+  </dialog>
+</section>`;
+
+  // Kept in the document while away, hidden, so 1.0.190's lookups by id always find it.
+  // Out of the document while away (OfficeKitScreenshotCode answers 1.0.190's lookups from the section itself).
+  const tpl=document.createElement('template'); tpl.innerHTML=MARKUP;
+  const section=document.importNode(tpl.content.firstElementChild,true), byId=id=>section.querySelector('#'+CSS.escape(id));
+  const openCaptureSettings=()=>{ st.sset='screenshots'; if(st.view==='settings') renderSettings('screenshots'); else navTo('settings'); };
+  window.officekitOpenCaptureBarSettings=openCaptureSettings;
+  const C=OfficeKitScreenshotCode({ root:section,
+    officekitApiUrl:p=>OfficeKitApi.url(p),
+    officekitOutcome:{show:(node,{text})=>{ node.textContent=text||''; }},
+    officekitDownloadResultBlob:(blob,name)=>resultSave(blob,name),
+    officekitDirectFetch:(p,init)=>window.fetch(OfficeKitApi.url(p),init),
+    // Only the "PNG · optimized" hand-off moves to another page (the Media Toolkit).
+    setConverterMode:()=>{}, switchTab:tab=>{ if(tab==='converter') openToolNav('media_toolkit'); return true; },
+    showAppFeedbackToast:message=>toast(message),
+    tauriInvoke:()=>native(),
+    officekitIsLicenseRequiredError:error=>error==='license_required'||(error&&error.code==='license_required'),
+    officekitReadLicenseState:()=>{},
+  });
+
+  // 1.0.190's clipboard image reader and writer, which the Media Toolkit's ⌃⇧C also used.
+  NB.clipboardImage=Object.freeze({read:()=>C.readClipboard(),write:blob=>C.writeClipboard(blob)});
+  // An image opens only on an activated Mac: the preview of every mark is drawn by the paid /api/screenshot/edit.
+  const ask=fn=>{ if(canRun(T())) return true; gate('Image editor',toolIcon(T()),()=>{ openTool(T().id,true); fn&&fn(); }); return false; };
+  const loadFile=async(file,tool,note)=>{ if(await C.load(file)){ if(tool) C.setTool(tool); if(note) C.status(note); return true; } return false; };
+  // The shell's capture and the capture bar's Edit / Crop and resize (NB.image, ui/wire/native.js), as 1.0.190's listeners did.
+  const fromNative=img=>{
+    if(!img||typeof img.image!=='string'||img.image.length>90*1024*1024) return C.status('The capture could not be opened.');
+    let bytes; try{ bytes=Uint8Array.from(atob(img.image),c=>c.charCodeAt(0)); }catch(_){ return C.status('The capture could not be opened.'); }
+    const type=['image/png','image/jpeg','image/webp','image/tiff'].includes(img.mime)?img.mime:'image/png';
+    return loadFile(new File([bytes],String(img.name||'Screenshot.png').slice(0,255),{type}),img.tool==='crop'?'crop':'rectangle').catch(e=>C.status((e&&e.message)||String(e)));
+  };
+  // A file another page hands over (Find & mask's "Annotate or mask manually"): {file, note}.
+  const fromPage=f=>loadFile(f.file,null,f.note).then(ok=>{ if(!ok&&f.back) f.back(); });
+  function take(){
+    if(NB.image){ const img=NB.image; NB.image=null; if(ask(()=>fromNative(img))) fromNative(img); }
+    if(NB.editFile){ const f=NB.editFile; NB.editFile=null; if(ask(()=>fromPage(f))) fromPage(f); }
+  }
+  NB.take=()=>{ if(here()) take(); };
+  // One image dropped on the empty editor opens in it (ui/wire/intake.js asks first; 1.0.190 openDroppedImageInEditor).
+  const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',tif:'image/tiff',tiff:'image/tiff'};
+  NB.dropImage=async id=>{
+    if(typeof window.officekitScreenshotAcceptsDrop!=='function'||!window.officekitScreenshotAcceptsDrop()||!canRun(T())) return false;
+    try{
+      const sel=encodeURIComponent(id), manifest=await OfficeKitApi.json(`/api/file-selections/${sel}?limit=30`), f=manifest&&Array.isArray(manifest.files)&&manifest.files[0];
+      const ext=f&&String(f.name).split('.').pop().toLowerCase();
+      if(!f||manifest.hasMore||manifest.files.length!==1||!TYPES[ext]||!(f.size_bytes<=64*1024*1024)) return false;
+      const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${sel}/files/${encodeURIComponent(f.id)}/content`));
+      if(!r.ok) return false;
+      await loadFile(new File([await r.blob()],f.name,{type:TYPES[ext]}));
+      window.fetch(OfficeKitApi.url(`/api/file-selections/${sel}`),{method:'DELETE'}).catch(()=>{});
+      return true;
+    }catch(_){ return false; }
+  };
+  NB.shootHere=()=>{ if(ask(()=>NB.shoot&&NB.shoot())&&NB.shoot) NB.shoot(); };
+
+  // Choosing, pasting, dropping or capturing on a Mac that isn't activated asks first (capture phase, before 1.0.190's handlers).
+  const stop=e=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+  section.addEventListener('click',e=>{
+    const t=e.target.closest&&e.target.closest('#screenshot-select-button,#screenshot-paste-button,#screenshot-replace-image-button,#screenshot-capture-button,#screenshot-capture-bar-link,#screenshot-capture-bar-menu-link,#screenshot-keys,#screenshot-shortcuts-close');
+    if(!t) return;
+    if(t.id==='screenshot-capture-bar-link'||t.id==='screenshot-capture-bar-menu-link'){ stop(e); byId('screenshot-image-menu').open=false; openCaptureSettings(); return; }
+    if(t.id==='screenshot-keys'){ stop(e); byId('screenshot-shortcuts').showModal(); return; }
+    if(t.id==='screenshot-shortcuts-close'){ stop(e); byId('screenshot-shortcuts').close(); return; }
+    if(t.id==='screenshot-capture-button'){ stop(e); NB.shootHere(); return; }
+    if(!canRun(T())){ stop(e); ask(()=>t.click()); }
+  },true);
+  const empty=()=>here()&&!C.state.bitmap&&!C.busy();
+  window.addEventListener('drop',e=>{ if(empty()&&[...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')&&!canRun(T())){ stop(e); ask(); } },true);
+  document.addEventListener('paste',e=>{
+    if(!here()||canRun(T())||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')) return;
+    if([...(e.clipboardData&&e.clipboardData.items||[])].some(i=>['image/png','image/jpeg'].includes(i.type))){ stop(e); ask(); }
+  },true);
+  // Without the shell there is no capture (1.0.190 hid the link too).
+  if(!native()){ byId('screenshot-capture-button').hidden=true; byId('screenshot-capture-separator').hidden=true; }
+
+  BESPOKE['screenshot-editor']=(spec,v)=>{
+    ['onclick','oninput','onchange','onkeydown','ondblclick','onpointerdown','ondragstart','ondragover','ondrop'].forEach(h=>{ v[h]=null; });
+    noBar(); v.replaceChildren(section); section.classList.remove('hidden');
+    // 1.0.190's Screen Recording banner, once macOS has said it is off (never claimed while unknown or locked).
+    const banner=section.querySelector('[data-access-banner]'), off=Boolean(native())&&['not-asked','denied'].includes(PG.perm.screen);
+    banner.hidden=!off; banner.innerHTML=off?pgBanner('screen',banner.dataset.accessText):'';
+    take();
+    requestAnimationFrame(()=>{ if(here()&&C.state.bitmap) window.officekitRepositionScreenshotLayers&&window.officekitRepositionScreenshotLayers(); });
+  };
+  // Leaving puts the editor back, hidden: 1.0.190's handlers check that it is shown. The image stays, as its tab kept it.
+  const leave_se=show;
+  show=function(view){ const r=leave_se.apply(this,arguments); if(!here()){ const keys=byId('screenshot-shortcuts'); if(keys&&keys.open) keys.close(); section.classList.add('hidden'); section.remove(); } return r; };
+}
+
 /* ── Images (Phase D4): the image pages run on 1.0.190's own flows, in the prototype's markup.
    Resize, convert & compress (and its nine entry names) and the Photo card read photos through the native file selection
    and the file-job API, as 1.0.190 did; the Image tools post the chosen files to the local multipart routes; Image to
@@ -43759,7 +47656,7 @@ if(OfficeKitData.source==='real'){
   const release=id=>{ if(id) api(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
 
   const R={caps:null,capsErr:'',loading:null,defaults:{},files:[],selections:[],kind:'image',opId:'',options:{},drafts:{},adv:false,panel:false,
-    link:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
+    link:null,staged:null,url:'',linkOpen:false,linkMsg:'',linkBad:false,checking:false,watermark:null,wmMsg:'',wmBad:false,
     running:false,jobId:null,items:[],retained:[],finished:false,saves:new Map(),status:'',tone:'',progress:'',latest:'',q:'',tab:'Prepare',pendingOp:'',dropOn:null};
   const ops=()=>M.operations(R.caps);
   const op=id=>M.operation(R.caps,id);
@@ -43871,6 +47768,75 @@ if(OfficeKitData.source==='real'){
     i.click();
   }
 
+  /* ── the Screenshot Editor's edited copy (1.0.190 addStagedImage / clearStagedImage): a one-job staging grant ── */
+  async function clearStaged(){
+    const g=R.staged; R.staged=null;
+    if(g){ const r=await window.fetch(OfficeKitApi.url(`/api/media-image-stagings/${encodeURIComponent(g.stagingId)}`),{method:'DELETE'}).catch(()=>null);
+      if(!r||(!r.ok&&r.status!==404)) say('The edited-image grant could not be cleared immediately; it expires automatically in five minutes.','bad'); }
+  }
+  window.officekitMediaToolkit=Object.freeze({async addStagedImage(g){
+    if(R.running||!g||!/^[0-9a-f-]{36}$/i.test(g.stagingId||'')||typeof g.filename!=='string'||!Number.isSafeInteger(g.sizeBytes)) return false;
+    await clearStaged(); await loadCaps(); R.staged=g; R.finished=false;
+    if(R.caps) selectKind('image');
+    say('Edited copy ready. Choose an image operation and prepare a new copy; the editor export remains unchanged.');
+    return true;
+  }});
+
+  /* ── ⌃⇧C (1.0.190 initClipboardHotkey / runClipboardHotkey / prepareClipboardImage): with the shortcut on (its saved
+     preference), a press prepares the clipboard image with the pinned clipboard pipeline, or Optimize, and puts the copy
+     back on the clipboard. The switch itself is on the Automations panel, which is still to come (Phase H ruling). ── */
+  const HOTKEY_KEY='officekit.media.clipboardHotkey';
+  let hotkeyBusy=false;
+  async function clipboardPipeline(){
+    const bindings=await (await api('/api/media-pipeline-triggers',undefined,'Saved media trigger settings could not be read.')).json();
+    const id=bindings&&bindings.clipboard; if(!id) return null;
+    const list=await (await api('/api/media-pipelines',undefined,'The pinned media pipeline could not be loaded.')).json();
+    const p=Array.isArray(list)?list.find(x=>x.id===id):null; await loadCaps();
+    if(!p||!Array.isArray(p.operations)||!p.operations.length||p.operations.some(s=>(op(s.operationId)||{}).available!==true)) throw Error('The pinned media pipeline is unavailable or has unsupported steps.');
+    if(p.media!=='image') throw Error('The pinned clipboard pipeline must contain image operations.');
+    return p;
+  }
+  async function prepareClipboardImage(file){
+    let stagingId=null;
+    try{
+      const p=await clipboardPipeline();
+      const body=new FormData(); body.append('file',file,file.name||'clipboard-image.png');
+      stagingId=(await (await api('/api/media-image-stagings',{method:'POST',body},'Clipboard image staging failed.')).json()).stagingId;
+      const operations=p?p.operations:[{operationId:'image-optimize',options:{quality:82,preserveMetadata:false}}];
+      const {id}=await (await api('/api/media-jobs',json('',{items:[{source:{kind:'staged-image',stagingId},operations,...(p&&p.outputNameTemplate?{outputNameTemplate:p.outputNameTemplate}:{})}]}),'Clipboard image preparation could not start.')).json();
+      stagingId=null;
+      let res;
+      for(let i=0;i<300;i++){ res=await (await api(`/api/media-jobs/${encodeURIComponent(id)}`,undefined,'Clipboard preparation status is unavailable.')).json();
+        if(['ready','partial','failed','cancelled'].includes(res.state)) break; await new Promise(r=>setTimeout(r,350)); }
+      const item=res&&res.items&&res.items[0];
+      if(!res||res.state!=='ready'||!item||item.state!=='ready'||!item.artifactId) throw Error((item&&item.errorCode)||'Clipboard image could not be prepared.');
+      const blob=await (await api(`/api/media-artifacts/${encodeURIComponent(item.artifactId)}`,undefined,'Prepared clipboard image is unavailable.')).blob();
+      await NB.clipboardImage.write(blob);
+      return {outputBytes:blob.size,outputName:item.outputName};
+    }catch(e){
+      if(stagingId) await window.fetch(OfficeKitApi.url(`/api/media-image-stagings/${encodeURIComponent(stagingId)}`),{method:'DELETE'}).catch(()=>null);
+      throw e;
+    }
+  }
+  async function runClipboardHotkey(){
+    if(hotkeyBusy){ toast('Clipboard preparation is already in progress.'); return; }
+    hotkeyBusy=true;
+    try{
+      const file=NB.clipboardImage&&await NB.clipboardImage.read();
+      if(!file){ toast('The clipboard does not contain a readable image; no content was changed.'); return; }
+      const r=await prepareClipboardImage(file);
+      toast(`Prepared ${r.outputName||'clipboard image'} · ${M.size(r.outputBytes)}. The prepared image is on the clipboard; the source file is unchanged.`);
+    }catch(e){
+      toast(/clipboard.*image|image.*clipboard|clipboard.*contain/i.test((e&&e.message)||'')||(e&&e.name)==='NotAllowedError'?'The clipboard does not contain a readable image; no content was changed.':(e&&e.message)||'Clipboard image preparation failed.');
+    }finally{ hotkeyBusy=false; }
+  }
+  // The press arrives through ui/wire/native.js (officekit-media-clipboard-hotkey); a shortcut left on is registered again.
+  NB.mediaClipboard=()=>{ void runClipboardHotkey(); };
+  { const inv=nativeInvoke(); let on=false; try{ on=localStorage.getItem(HOTKEY_KEY)==='true'; }catch(_){}
+    if(inv&&on) Promise.resolve(inv('media_clipboard_hotkey_set_enabled',{enabled:true}))
+      .then(r=>{ if(r!==true) throw Error('unconfirmed'); })
+      .catch(()=>{ try{ localStorage.setItem(HOTKEY_KEY,'false'); }catch(_){} }); }
+
   /* ── run, cancel, save (1.0.190 run / cancel / saveReady / saveOne) ── */
   // Jobs for Activity (Phase E): the operation, state, times and file count only (1.0.190 started its activity the same way).
   const RUNS=OfficeKitTasks.recorder();
@@ -43883,7 +47849,7 @@ if(OfficeKitData.source==='real'){
     return [{operationId:first.id,options:startOptions(first.id)}];
   }
   async function run({retryFileId=null}={}){
-    const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link)) return;
+    const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link&&!R.staged)) return;
     const why=M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
     remember();
     const files=R.files.filter(f=>retryFileId?f.id===retryFileId:f.checked!==false);
@@ -43892,6 +47858,8 @@ if(OfficeKitData.source==='real'){
       if(items.some(x=>x.operations.some(s=>!(op(s.operationId)||{}).available))) throw Error('One selected media type has no available operation. Review its settings.'); }
     catch(e){ say(e.message,'bad'); return; }
     if(!retryFileId&&R.link) items.push({source:{kind:'import',importId:R.link.importId},operations:[{operationId:R.opId,options:clone(R.options)}]});
+    try{ if(!retryFileId&&R.staged) items.push({source:{kind:'staged-image',stagingId:R.staged.stagingId},operations:operationsFor({name:R.staged.filename})}); }
+    catch(e){ say(e.message,'bad'); return; }
     if(!items.length){ say('Select at least one file to prepare.','bad'); return; }
     const overlay=items.some(x=>x.operations.some(s=>/watermark-overlay$/.test(s.operationId)));
     if(overlay&&!R.watermark){ say('Choose a logo before preparing watermark copies.','bad'); return; }
@@ -43903,6 +47871,7 @@ if(OfficeKitData.source==='real'){
     try{
       R.jobId=(await (await api('/api/media-jobs',json('',{items,...(overlay?{watermarkStagingId:R.watermark.stagingId}:{})}),'The media job could not be submitted.')).json()).id;
       if(overlay){ R.watermark=null; R.wmMsg='Logo submitted for this job. Choose it again for another run.'; R.wmBad=false; }
+      if(!retryFileId) R.staged=null;
       if(!retryFileId&&R.link){ R.link=null; R.url=''; R.linkMsg='One-use link grant submitted. The file is fetched only for this job.'; R.linkBad=false; }
       while(R.jobId){
         const res=await (await api(`/api/media-jobs/${encodeURIComponent(R.jobId)}`)).json();
@@ -43945,7 +47914,7 @@ if(OfficeKitData.source==='real'){
   }
   async function reset(){
     if(R.running){ say('Finish or cancel the current job before clearing its selection.','bad'); return; }
-    clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; }
+    clearSelections(); try{ await clearLogo(); }catch(e){ R.wmMsg=e.message; } await clearStaged();
     Object.assign(R,{files:[],items:[],retained:[],drafts:{},finished:false,link:null,url:'',linkMsg:'',panel:false}); R.saves.clear();
     if(R.caps) selectKind(R.kind,true); say('Selection cleared. Original files and prepared copies remain in place.');
   }
@@ -44005,11 +47974,11 @@ if(OfficeKitData.source==='real'){
       <p style="margin-top:12px;font-size:13px"><a class="link" data-fi="again">Change the tasks and run again</a> · <a class="link" data-fi="more">Prepare more ${esc(many)}</a></p></div>`;
   }
   function prepareHTML(){
-    const present=R.files.length||R.link;
+    const present=R.files.length||R.link||R.staged;
     const drop=`<div class="drop fi-tall" data-drop><span class="di">${ico('drop')}</span><div><b>Drop images, videos, PDFs or audio</b><span>Up to 30 files. Types can be mixed. Originals are never changed.</span></div><button class="btn" data-fi="choose">${ico('plus')}Choose files…</button></div>`;
     if(!present) return `${drop}${linkHTML()}`;
-    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link?1:0);
-    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:''].filter(Boolean).join(' · ');
+    const total=R.files.reduce((a,f)=>a+(Number.isSafeInteger(f.size_bytes)?f.size_bytes:0),0)+(R.link&&Number.isSafeInteger(R.link.sizeBytes)?R.link.sizeBytes:0)+(R.staged?R.staged.sizeBytes:0), left=R.files.length-checked().length, count=R.files.length+(R.link?1:0)+(R.staged?1:0);
+    const sum=[`${count} ${count===1?'file':'files'}`,total?M.size(total):'',left?`${left} left out`:'',R.link?`link from ${R.link.host}, fetched when you prepare`:'',R.staged?`${R.staged.filename} · edited copy · expires in ${Number(R.staged.expiresInSeconds)||0} seconds`:''].filter(Boolean).join(' · ');
     const strip=`<div class="mt-strip"><span class="mt-sum">${esc(sum)}</span><a class="link" data-fi="panel" aria-expanded="${R.panel}">${R.panel?'Done':'Add or remove'}</a></div>`;
     const panel=R.panel?`<div class="card mt-panel"><h2>Files</h2>${R.files.map((f,i)=>{ const k=kindOfFile(f);
       return `<div class="mt-frow${k===R.kind?' on':''}"><span class="ck" role="checkbox" aria-checked="${f.checked!==false}" tabindex="0" data-fi="tog" data-ix="${i}" aria-label="Prepare ${esc(f.name)}">${ico('check')}</span><span class="ftype ${ftype(f.name)}">${esc(ext(f.name))}</span><div class="fn"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${esc(M.size(f.size_bytes)||'Size unavailable')}</span></div>${k?`<a class="row-act" data-fi="fset" data-ix="${i}" aria-label="Settings for ${esc(f.name)}">Settings</a>`:''}<a class="row-act" data-fi="frm" data-ix="${i}" aria-label="Remove ${esc(f.name)} from this batch" title="Remove from this batch"${R.running?' aria-disabled="true"':''}>×</a></div>`; }).join('')}
@@ -44044,7 +48013,7 @@ if(OfficeKitData.source==='real'){
         if(missing) btns.push({l:`Retry ${(R.files.find(f=>f.id===missing.fileId)||missing).name}`,fn:paidOr(t,t.n,()=>run({retryFileId:missing.fileId}))});
         if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
-      const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0);
+      const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
       const lbl=M.runLabel(MC,total,batchKinds(),R.opId);
       ownBar(err?esc('Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
@@ -44239,7 +48208,7 @@ if(OfficeKitData.source==='real'){
           <p class="muted mf-hint"><b style="font-weight:600;color:var(--ink)">Language support: English only for now.</b> Scans are heuristic and can miss sensitive information; review the file before sharing. The selected file is processed only by OfficeKit on this computer.</p>${PI.file?'':'<p class="faint mf-hint">No file selected</p>'}</div>`;
         hydrate(v); return bar(); }
       if(PI.stage==='done'){ const img=PI.out.blob.type.startsWith('image/');
-        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${PI.out.how==='redact'?'Redacted':'Masked'} copy created</b><div class="m">${esc(PI.out.name)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-pback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img?`<div class="mf-imgprev" style="background:none"><img src="${esc(PI.outUrl)}" alt="Preview of ${esc(PI.out.name)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`:PI.outText?`<pre class="out">${esc(PI.outText)}</pre>`:''}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img?'<span class="faint">Annotate or mask manually opens image copies in Image editor once it moves to the new window.</span>':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
+        v.innerHTML=`<div class="tool" style="max-width:860px">${head()}<div class="rcard rise"><div class="rhead"><span class="ok">${ico('check')}</span><div><b>${PI.out.how==='redact'?'Redacted':'Masked'} copy created</b><div class="m">${esc(PI.out.name)} · The original file is unchanged.</div></div><span class="chip-ok" style="margin-left:auto">Ready</span><a class="link" data-pback>Review matches</a><a class="link" data-mfpick="file">Choose another file</a></div><div class="rbody">${img?`<div class="mf-imgprev" style="background:none"><img src="${esc(PI.outUrl)}" alt="Preview of ${esc(PI.out.name)}" style="max-width:100%;max-height:600px;object-fit:contain;display:block;margin:auto"></div>`:PI.outText?`<pre class="out">${esc(PI.outText)}</pre>`:''}</div><div class="rnote">${ico('info')}<span>PDFs are flattened to remove hidden text. Images are saved as PNG. The new file does not change the original. ${img?'<a class="link" data-pmanual>Annotate or mask manually</a>':'<span class="faint">Annotate or mask manually is for image copies only.</span>'}</span></div></div></div>`;
         hydrate(v); return bar(); }
       const M=PI.report.matches, det=M.filter(m=>m.confidence==='high'), pos=M.filter(m=>m.confidence!=='high');
       const li=m=>{ const ctx=m.label.endsWith(CONTEXT); return `<div class="checkrow" role="checkbox" aria-checked="${PI.chosen.has(m.id)}" data-pid="${esc(m.id)}"><span class="ck">${ico('check')}</span><span class="t">${esc(ctx?m.label.slice(0,-CONTEXT.length):m.label)}${ctx?' <span class="chip-warn">Context match · not selected</span>':''}<span class="mono">${esc(m.value)} · ${esc(m.location)}</span></span><span class="${m.confidence==='high'?'chip-ok':'chip-warn'}">${m.confidence==='high'?'High':'Review'}</span></div>`; };
@@ -44294,6 +48263,8 @@ if(OfficeKitData.source==='real'){
     PI.drop=(s,list)=>{ if(s===spec&&list.length){ piiAccept(list[0]); draw(); } };
     v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
       if(q('[data-mfpick]')){ choose(); return; }
+      // 1.0.190 officekitPiiOpenManualEditor: the image copy opens in the Image editor; the original and the copy stay unchanged.
+      if(q('[data-pmanual]')&&PI.out&&PI.out.blob.type.startsWith('image/')){ NB.editFile={file:new File([PI.out.blob],PI.out.name,{type:PI.out.blob.type}),note:'Editing the masked copy. Export creates another separate image; the original and masked copy stay unchanged.'}; openToolNav('screenshot_editor'); return; }
       if(q('[data-pback]')){ PI.stage='review'; PI.msg=''; PI.saved=null; draw(); return; }
       if(PI.busy) return;
       if((el=q('[data-pall]'))){ const list=PI.report.matches.filter(m=>(m.confidence==='high')===(el.dataset.pall==='high')), on=!list.every(m=>PI.chosen.has(m.id)); list.forEach(m=>on?PI.chosen.add(m.id):PI.chosen.delete(m.id)); draw(); return; }

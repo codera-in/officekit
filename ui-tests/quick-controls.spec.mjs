@@ -412,3 +412,37 @@ test('All settings opens the main window on Settings through the app', async ({ 
   await page.getByRole('link', { name: 'All settings ↗' }).click();
   await expect.poll(() => page.evaluate(() => window.__calls.includes('quick_controls_open_settings'))).toBe(true);
 });
+
+test('Quick controls wears the prototype look: its fonts and tokens, stroke icons, drawn switches, no Font Awesome (Phase H)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__TAURI__ = { core: { invoke: async (command) => {
+      if (command === 'quick_controls_status') return { speechToText: true, clipboardHistory: false, menuCpu: true, hasBattery: true, hudPosition: 'top_center' };
+      if (command.startsWith('dictation_') && command.endsWith('_permission')) return { permission: 'granted' };
+      throw new Error(`Unexpected command: ${command}`);
+    } } };
+  });
+  await page.setViewportSize(panel);
+  await page.goto('/quick-controls.html');
+  await expect(page.locator('[data-tool="speechToText"]')).toHaveAttribute('data-enabled', 'true');
+  await expect(page.locator('link[href*="fontawesome"], [class*="fa-"]')).toHaveCount(0);
+  const look = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    return {
+      font: getComputedStyle(document.body).fontFamily,
+      accent: css.getPropertyValue('--accent').trim(),
+      icons: [...document.querySelectorAll('.quick-control-icon')].every(node => node.querySelector('svg.i') && getComputedStyle(node.querySelector('svg.i')).fill === 'none'),
+      on: getComputedStyle(document.querySelector('[data-tool="speechToText"] .sw')).backgroundColor,
+      off: getComputedStyle(document.querySelector('[data-tool="clipboardHistory"] .sw')).backgroundColor,
+      app: !!document.querySelector('.quick-header svg.quick-app'),
+    };
+  });
+  expect(look.font).toMatch(/^"?Instrument Sans/);
+  expect(look.accent).toMatch(/^oklch\(/);
+  expect(look.icons).toBe(true);
+  expect(look.app).toBe(true);
+  expect(look.on).not.toBe(look.off);
+  // The HUD position and All settings share the one footer.
+  await expect(page.locator('.quick-footer').getByRole('combobox', { name: 'HUD position' })).toBeVisible();
+  await expect(page.locator('.quick-footer').getByRole('link', { name: 'All settings ↗' })).toBeVisible();
+  await expect(page.getByRole('button')).toHaveCount(0);
+});
