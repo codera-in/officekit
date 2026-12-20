@@ -8,7 +8,7 @@ const TOOLS = [rec('developer_utilities', 'Developer utilities', 'Developer & ne
   rec('text_find', 'Find, replace & extract', 'Developer & network'), rec('text_metrics', 'Text Metrics', 'Developer & network'),
   rec('uuid_generator', 'UUID Generator', 'Developer & network'), rec('timestamp_converter', 'Timestamp Converter', 'Developer & network'),
   rec('jwt_inspector', 'Offline JWT Inspector', 'Developer & network'), rec('json_compare', 'JSON Compare', 'Developer & network'),
-  rec('network_diagnostics', 'Network diagnostics', 'Developer & network')];
+  rec('network_diagnostics', 'Network diagnostics', 'Developer & network'), rec('url_codec', 'URL Encoder & Decoder', 'Developer & network')];
 
 async function start(page, { lic = 'active', routes = {}, tool } = {}) {
   await stubNativeLicense(page, lic);
@@ -223,4 +223,24 @@ test('This Mac on a Mac that is not activated reads nothing', async ({ page }) =
   await page.waitForTimeout(300);
   await expect(page.locator('#v-tool')).not.toContainText('192.168.1.42');
   expect(posts.filter(p => p.path.endsWith('/interfaces'))).toEqual([]);
+});
+
+for (const [tool, input] of [['developer_utilities', '#dvj-in'], ['url_codec', '#dvu-plain'], ['text_lines', '#dvl-in'], ['text_find', '#dvf-in']]) {
+  test(`${tool} opens empty, not on the prototype's sample text (1.0.190)`, async ({ page }) => {
+    const { posts } = await start(page, { tool });
+    await open(page, tool);
+    await expect(page.locator(input)).toHaveValue('');
+    await expect(page.locator('#v-tool')).not.toContainText(/Quarterly report|banana|dana\.reyes/);
+    expect(posts).toEqual([]);
+  });
+}
+
+test('Compare › Text opens empty and sends nothing until both sides are typed (1.0.190)', async ({ page }) => {
+  const { posts } = await start(page, { tool: 'json_compare', routes: { '/api/developer/text-diffs': { equal: true, rows: [], patch: '', stats: { deleted: 0, changed: 0, inserted: 0 } } } });
+  await open(page, 'json_compare');
+  await expect(page.locator('#ct-a')).toHaveValue('');
+  await expect(page.locator('#ct-b')).toHaveValue('');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#v-tool')).not.toContainText('Meeting moved');
+  expect(posts).toEqual([]);
 });

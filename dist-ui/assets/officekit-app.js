@@ -27208,6 +27208,8 @@ if(OfficeKitData.source==='real'){
 if(OfficeKitData.source==='real'){
   const DSL=OfficeKitDevCode.slice, DCORE=OfficeKitDevCode.core, DVW=OfficeKitDevCode.views, DD=window.OfficeKitDeveloper;
   const DEVX={copy:null,file:null};
+  // 1.0.190's views open empty (placeholders only); the prototype's sample texts stay with fixture mode.
+  DVS.json.text=''; DVS.url.plain=''; DVS.lines.text=''; DVS.find.text=''; CT.a=''; CT.b='';
   const u8=s=>new TextEncoder().encode(s).length;
   const n0=n=>Number(n).toLocaleString('en-US');
   const errLine=m=>m?`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`:'';
