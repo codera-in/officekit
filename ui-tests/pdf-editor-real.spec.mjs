@@ -89,6 +89,24 @@ test('a PDF from the intake opens by its selection, narrowed to that file, never
   expect(problems).toEqual([]);
 });
 
+test('opened from the intake, ⌘Z with focus on the bottom bar undoes in the editor and never leaves it', async ({ page }) => {
+  const { api } = await start(page, { open: false, queue: [{ id: 'sel-finder', intakeSource: 'launcher', intakeTool: 'pdf_editor' }],
+    selections: { 'sel-finder': [{ id: '11111111-1111-4111-8111-111111111111', name: 'Lease.pdf', size_bytes: 20 }] } });
+  await expect(page.locator('#status')).toContainText('PDF ready');
+  // Nothing to undo yet: ⌘Z is still the editor's, not the intake's Back.
+  await primary(page).focus();
+  await page.keyboard.press('Meta+z');
+  await expect(ed(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await placeByCoordinates(page);
+  await expect(page.locator('#status')).toContainText('Changes applied');
+  await idle(page);
+  await primary(page).focus();
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => lastRevision(api)).toEqual({ base_revision: 1, restore_revision: 0 });
+  await expect(ed(page)).toBeVisible();
+});
+
 test('no PDF open: Choose PDF… sits in the drop zone and the bottom bar has no action', async ({ page }) => {
   const { problems } = await start(page, { open: false });
   await expect(page.locator('#v-tool .drop').getByRole('button', { name: 'Choose PDF…' })).toBeVisible();

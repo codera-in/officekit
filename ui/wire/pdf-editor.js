@@ -471,10 +471,11 @@ if(OfficeKitData.source==='real'&&SPECS.pdf_editor){
     if(f) gated(()=>run(()=>openFile(f)))(); else status('Drop a PDF file.',true);
   },true);
   // ⌘Z / ⇧⌘Z, Delete, Esc and arrow nudges (not while typing in a field). The prototype's editor keys stand down here.
-  // As in 1.0.190 they act while focus is in the editor (or nowhere in particular); other keys go on to the app.
+  // As in 1.0.190 they act while focus is in the editor, its bottom bar (1.0.190's actions sat in its root) or nowhere in
+  // particular; other keys go on to the app. Without the bar, ⌘Z there was the intake's Back and left the editor.
   document.addEventListener('keydown',e=>{
     if(!here()||!S.document||!ui.root||$('#sheet').classList.contains('on')) return;
-    if(!(ui.root.contains(e.target)||e.target===document.body)||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.isComposing) return;
+    if(!(ui.root.contains(e.target)||e.target===document.body||(e.target.closest&&e.target.closest('#abar')))||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.isComposing) return;
     const stop=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){ stop(); if(!S.busy&&((e.shiftKey&&S.cursor<S.history.length-1)||(!e.shiftKey&&S.cursor>0))) run(()=>history(e.shiftKey?1:-1)); }
     else if((e.key==='Delete'||e.key==='Backspace')&&S.selected){ stop(); run(remove); }
