@@ -9,7 +9,7 @@ async function quitApp(pid,name){
 }
 ACT.doquit=el=>{ closeSheet(); const pid=+el.dataset.pid; if(OfficeKitData.source==='real'&&Number.isInteger(pid)&&pid>0) quitApp(pid,el.dataset.app); };
 // Old app's cadence (officekit-workspace.js:755): every 2 s while Start is on screen, apps every 5 s, nothing while hidden.
-const SYS={info:null,procs:null,energy:null,procsAt:0,storage:null,storageAt:0,busy:false};
+const SYS={raw:null,info:null,procs:null,energy:null,procsAt:0,storage:null,storageAt:0,busy:false};
 const sysHist=(arr,v)=>{ if(v==null) return; arr.push(v); if(arr.length>48) arr.shift(); };
 async function sysSample(){
   if(SYS.busy||document.visibilityState!=='visible'||st.view!=='start') return;
@@ -18,6 +18,7 @@ async function sysSample(){
     const now=Date.now(), get=p=>OfficeKitApi.json(p).catch(()=>null), invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
     const native=cmd=>invoke?Promise.resolve().then(()=>invoke(cmd)).catch(()=>null):null;
     const [metrics,sensors,hardware]=await Promise.all([get('/api/system/metrics'),native('system_sensor_metrics'),native('system_hardware_metrics')]);
+    if(metrics) SYS.raw={metrics,sensors,hardware,at:now}; // the menu-bar feed reuses these while Start is open (ui/wire/native.js)
     if(!SYS.info) SYS.info=await get('/api/system/info');
     if(now-SYS.procsAt>=5000){ SYS.procsAt=now; SYS.procs=await get('/api/system/processes?limit=8&sort_by=memory')||SYS.procs;
       if(M.batt!=null||SYS.energy==null) SYS.energy=await get('/api/system/processes?limit=3&sort_by=energy')||SYS.energy; }
