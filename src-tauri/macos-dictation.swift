@@ -176,10 +176,14 @@ func dictationOverlayShowsWarmingPill(shownText: String, dictationVisible: Bool,
     dictationVisible && !coachEnabled && shownText == dictationOverlayStartingText
 }
 
-/// The warming pill: a 220 × 40 pt glass capsule, fading in from 92% scale.
-let dictationOverlayPillSize = CGSize(width: 220, height: 40)
-/// The HUD's corner radius on glass (16 before the glass refresh, approved 2026-12-11).
+/// The warming pill: a 220 × 44 pt glass capsule (the prototype `.hud` pill height), fading in from 92% scale.
+let dictationOverlayPillSize = CGSize(width: 220, height: OfficeKitPanelSpec.HUD.height)
+/// The HUD's corner radius on glass: the prototype `.hud` (22; 16 before the glass refresh, approved 2026-12-11).
 let dictationOverlayCornerRadius: CGFloat = 22
+/// The prototype `.podot`: an 8 pt status dot.
+let dictationOverlayDotSize = CGFloat(OfficeKitPanelSpec.HUD.dot)
+/// The prototype `.pozone`: a 6 pt pace track with a 3 × 12 pt marker.
+let dictationCoachTrackHeight: CGFloat = 6
 let dictationOverlayPillStartScale: CGFloat = 0.92
 /// The panel grows from the pill to full size with a short spring.
 let dictationOverlayReadySpringSeconds: Double = 0.18
@@ -910,14 +914,15 @@ private final class OfficeKitDictationOverlay: NSObject {
         // The same capsule glass as the HUD (approved mock 2026-12-11).
         pill.addSubview(OfficeKitGlassBackground(cornerRadius: size.height / 2))
         pill.isHidden = true
-        let dotHolder = NSView(frame: NSRect(x: 14, y: (size.height - 12) / 2, width: 12, height: 12))
+        let dotSize = dictationOverlayDotSize
+        let dotHolder = NSView(frame: NSRect(x: 16, y: (size.height - dotSize) / 2, width: dotSize, height: dotSize))
         dotHolder.wantsLayer = true
         let dot = CALayer()
-        dot.frame = CGRect(x: 0, y: 0, width: 12, height: 12)
-        dot.cornerRadius = 6
+        dot.frame = CGRect(x: 0, y: 0, width: dotSize, height: dotSize)
+        dot.cornerRadius = dotSize / 2
         let ring = CALayer()
-        ring.frame = CGRect(x: -5, y: -5, width: 22, height: 22)
-        ring.cornerRadius = 11
+        ring.frame = CGRect(x: -5, y: -5, width: dotSize + 10, height: dotSize + 10)
+        ring.cornerRadius = (dotSize + 10) / 2
         ring.borderWidth = 2
         ring.opacity = 0
         dotHolder.layer?.addSublayer(ring)
@@ -925,7 +930,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         dotHolder.layer?.masksToBounds = false
         pill.addSubview(dotHolder)
         let text = NSTextField(labelWithString: dictationOverlayStartingText)
-        text.font = .systemFont(ofSize: 13, weight: .medium)
+        text.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.HUD.font), weight: .medium)
         text.textColor = OfficeKitGlassInk.primary
         text.sizeToFit()
         text.frame.origin = NSPoint(x: 36, y: (size.height - text.frame.height) / 2)
@@ -1006,10 +1011,11 @@ private final class OfficeKitDictationOverlay: NSObject {
                 targetMax: Int(targetMax),
                 trackWidth: Double(self.coachZoneTrack?.bounds.width ?? 190)
             ) else { return }
-            self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: geometry.lowWidth, height: 8)
-            self.coachZoneTarget?.frame = NSRect(x: geometry.lowWidth, y: 0, width: geometry.targetWidth, height: 8)
-            self.coachZoneHigh?.frame = NSRect(x: geometry.lowWidth + geometry.targetWidth, y: 0, width: geometry.highWidth, height: 8)
-            self.coachZoneMarker?.frame = NSRect(x: geometry.markerX - 1, y: -4, width: 2, height: 16)
+            let zone = dictationCoachTrackHeight
+            self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: geometry.lowWidth, height: zone)
+            self.coachZoneTarget?.frame = NSRect(x: geometry.lowWidth, y: 0, width: geometry.targetWidth, height: zone)
+            self.coachZoneHigh?.frame = NSRect(x: geometry.lowWidth + geometry.targetWidth, y: 0, width: geometry.highWidth, height: zone)
+            self.coachZoneMarker?.frame = NSRect(x: geometry.markerX - 1.5, y: -3, width: 3, height: 12)
             self.coachZoneMarker?.isHidden = false
             self.coachPaceValue?.stringValue = "\(paceWpm) WPM"
             self.coachHasPaceReading = true
@@ -1157,18 +1163,20 @@ private final class OfficeKitDictationOverlay: NSObject {
                 let label = NSTextField(labelWithString: dictationOverlayStartingText)
                 label.frame = NSRect(x: 16, y: 66, width: 328, height: 42)
                 label.textColor = OfficeKitGlassInk.primary
-                label.font = .systemFont(ofSize: 14, weight: .medium)
+                label.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.HUD.font), weight: .medium)
                 label.maximumNumberOfLines = 2
                 label.cell?.wraps = true
                 label.cell?.isScrollable = false
                 content.addSubview(label)
                 // The green dot beside "Listening — speak now": sound is coming in.
-                let readyDot = NSView(frame: NSRect(x: 16, y: 95, width: 10, height: 10))
+                // Prototype `.podot.live`: 8 pt, #33C759 with a soft glow.
+                let live = officeKitGlassColor(OfficeKitPanelSpec.HUD.live)
+                let readyDot = NSView(frame: NSRect(x: 17, y: 96, width: dictationOverlayDotSize, height: dictationOverlayDotSize))
                 readyDot.wantsLayer = true
-                readyDot.layer?.backgroundColor = NSColor(calibratedRed: 0.2, green: 0.78, blue: 0.35, alpha: 1).cgColor
-                readyDot.layer?.cornerRadius = 5
-                readyDot.layer?.shadowColor = NSColor(calibratedRed: 0.2, green: 0.78, blue: 0.35, alpha: 1).cgColor
-                readyDot.layer?.shadowRadius = 3
+                readyDot.layer?.backgroundColor = live.cgColor
+                readyDot.layer?.cornerRadius = dictationOverlayDotSize / 2
+                readyDot.layer?.shadowColor = live.cgColor
+                readyDot.layer?.shadowRadius = 4
                 readyDot.layer?.shadowOpacity = 0.6
                 readyDot.layer?.shadowOffset = .zero
                 readyDot.isHidden = true
@@ -1177,7 +1185,7 @@ private final class OfficeKitDictationOverlay: NSObject {
                 let coachLabel = NSTextField(labelWithString: "")
                 coachLabel.frame = NSRect(x: 16, y: 46, width: 328, height: 16)
                 coachLabel.textColor = OfficeKitGlassInk.accent
-                coachLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+                coachLabel.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.HUD.subFont), weight: .semibold)
                 content.addSubview(coachLabel)
                 self.coachLabel = coachLabel
                 let coachPitchLabel = NSTextField(labelWithString: "Pitch variation · descriptive only")
@@ -1192,9 +1200,9 @@ private final class OfficeKitDictationOverlay: NSObject {
                 coachPaceLabel.font = .systemFont(ofSize: 10, weight: .medium)
                 content.addSubview(coachPaceLabel)
                 self.coachPaceLabel = coachPaceLabel
-                let track = NSView(frame: NSRect(x: 104, y: 17, width: 190, height: 8))
+                let track = NSView(frame: NSRect(x: 104, y: 18, width: 190, height: dictationCoachTrackHeight))
                 track.wantsLayer = true
-                track.layer?.cornerRadius = 4
+                track.layer?.cornerRadius = dictationCoachTrackHeight / 2
                 track.layer?.masksToBounds = true
                 content.addSubview(track)
                 self.coachZoneTrack = track
@@ -1208,13 +1216,14 @@ private final class OfficeKitDictationOverlay: NSObject {
                 self.coachZoneLow = zoneSegment(color: NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.28, alpha: 1))
                 self.coachZoneTarget = zoneSegment(color: NSColor(calibratedRed: 0.22, green: 0.76, blue: 0.56, alpha: 1))
                 self.coachZoneHigh = zoneSegment(color: NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.28, alpha: 1))
-                self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: 190 * 50 / 180, height: 8)
-                self.coachZoneTarget?.frame = NSRect(x: 190 * 50 / 180, y: 0, width: 190 * 50 / 180, height: 8)
-                self.coachZoneHigh?.frame = NSRect(x: 190 * 100 / 180, y: 0, width: 190 * 80 / 180, height: 8)
-                let marker = NSView(frame: NSRect(x: 0, y: -4, width: 2, height: 16))
+                let zone = dictationCoachTrackHeight
+                self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: 190 * 50 / 180, height: zone)
+                self.coachZoneTarget?.frame = NSRect(x: 190 * 50 / 180, y: 0, width: 190 * 50 / 180, height: zone)
+                self.coachZoneHigh?.frame = NSRect(x: 190 * 100 / 180, y: 0, width: 190 * 80 / 180, height: zone)
+                let marker = NSView(frame: NSRect(x: 0, y: -3, width: 3, height: 12))
                 marker.wantsLayer = true
                 marker.layer?.backgroundColor = NSColor.white.cgColor
-                marker.layer?.cornerRadius = 1
+                marker.layer?.cornerRadius = 1.5
                 marker.layer?.shadowColor = NSColor.white.cgColor
                 marker.layer?.shadowRadius = 4
                 marker.layer?.shadowOpacity = 0.9
@@ -1225,13 +1234,18 @@ private final class OfficeKitDictationOverlay: NSObject {
                 paceValue.frame = NSRect(x: 298, y: 13, width: 52, height: 16)
                 paceValue.alignment = .right
                 paceValue.textColor = OfficeKitGlassInk.primary
-                paceValue.font = .monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+                paceValue.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
                 content.addSubview(paceValue)
                 self.coachPaceValue = paceValue
                 let cancel = PointerButton(title: "■", target: self, action: #selector(self.cancel))
                 cancel.frame = NSRect(x: 8, y: 6, width: 40, height: 40)
-                cancel.bezelStyle = .circular
-                cancel.contentTintColor = .systemPink
+                // Prototype `.pohstop`: a round button on a light fill with a small square.
+                cancel.isBordered = false
+                cancel.wantsLayer = true
+                cancel.layer?.cornerRadius = 12
+                cancel.attributedTitle = NSAttributedString(string: "■", attributes: [
+                    .font: NSFont.systemFont(ofSize: 9), .foregroundColor: OfficeKitGlassInk.primary,
+                ])
                 cancel.setAccessibilityLabel("Cancel dictation")
                 content.addSubview(cancel)
                 self.cancelButton = cancel
@@ -1263,10 +1277,12 @@ private final class OfficeKitDictationOverlay: NSObject {
                     for bar in levelBars {
                         bar.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.meter, in: view)
                     }
+                    cancel.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.clearFill, in: view)
                 }
                 let close = PointerButton(title: "✕", target: self, action: #selector(self.closeCoachPanel))
                 close.frame = NSRect(x: 328, y: 85, width: 24, height: 24)
-                close.bezelStyle = .circular
+                // Prototype `.pox`: a plain 22 pt close mark, no bezel.
+                close.isBordered = false
                 close.contentTintColor = OfficeKitGlassInk.secondary
                 close.setAccessibilityLabel("Hide Speech Coach")
                 close.toolTip = "Hide · a meeting keeps recording"
@@ -1336,6 +1352,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         coachCloseButton?.isHidden = !chrome.closeButton
         let layout = dictationCancelLayout(inCorner: chrome.cancelInCorner)
         cancelButton?.frame = layout.cancel
+        cancelButton?.layer?.cornerRadius = min(layout.cancel.width, layout.cancel.height) / 2
         escHint?.frame = layout.escHint
         escHint?.font = .systemFont(ofSize: chrome.cancelInCorner ? 10 : 12)
         // The ready state puts the green dot before the title.
