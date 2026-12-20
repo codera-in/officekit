@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { pdfClientSource } from '../scripts/build-app-ui.mjs';
+import { csvToTsvSource, pdfClientSource } from '../scripts/build-app-ui.mjs';
 
 // PDF tools (plan 2026-12-20-redesign-phase-d3-pdf): the 1.0.190 PDF client is cut out of legacy/index.html unchanged,
 // and ui/data/pdf.js turns the prototype's field values into the options 1.0.190 sent, with its rules, names and copy.
@@ -21,6 +21,15 @@ test('the 1.0.190 PDF client is cut out whole, and the build stops by name when 
   assert.throws(() => pdfClientSource(legacy.replace('async function officekitReadApiResponse(response) {', 'const officekitReadApiResponse = async response => {')), named);
   assert.throws(() => pdfClientSource(legacy.replace('function compactPdfPageNumbers(pages) {', 'function compactPages(pages) {')), named);
   assert.throws(() => pdfClientSource(legacy.replace("return 'PDF passwords must be at most 127 normalized UTF-8 bytes.';", "return '';")), named);
+});
+
+test('Copy table uses 1.0.190 csvToTsv, cut out whole, and the build stops by name when it moves', () => {
+  const results = fs.readFileSync(new URL('../assets/officekit-results.js', import.meta.url), 'utf8');
+  const toTsv = vm.runInNewContext(`${csvToTsvSource(results)};csvToTsv`);
+  assert.equal(toTsv('a,"b,c"\n=1,2\n'), "a\tb,c\n'=1\t2");
+  const named = /build-app-ui: csvToTsv could not be cut out of assets\/officekit-results\.js/;
+  assert.throws(() => csvToTsvSource(results.replace('function csvToTsv(csv) {', 'const csvToTsv = csv => {')), named);
+  assert.throws(() => csvToTsvSource(results.replace("if (typeof csv !== 'string'", 'if (undefinedName(csv) || typeof csv !== \'string\'')), named);
 });
 
 test('the cut client sends what 1.0.190 sent and keeps its bounds', async () => {
