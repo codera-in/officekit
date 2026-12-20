@@ -16511,6 +16511,538 @@ function dictationFailureRecord(kind, message, payload) {
         }
 return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
 })();
+// The 1.0.190 tour's auto-start rule (Phase G), in a private scope; ui/wire/setup.js asks it at launch.
+const OfficeKitTourCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const ls={getItem:k=>{ try{ return store().getItem(k); }catch(_){ return null; } },setItem(){},removeItem(){}};
+const doc={readyState:'loading',getElementById:id=>id==='app-build-version'?{textContent:'Version '+((globalThis.document.querySelector('meta[name="officekit-version"]')||{}).content||'')}:null,querySelector(){ return null; }};
+const win={get location(){ return globalThis.location; },addEventListener(){}};
+(function(window,document,navigator,localStorage){
+(function (global) {
+  'use strict';
+
+  const TOUR_SEEN_KEY = 'officekit.tour.seen_v1';
+  const TOUR_VERSION_KEY = 'officekit.tour.version';
+  const TOUR_DONT_SHOW_KEY = 'officekit.tour.dont_show';
+
+  function getAppVersion() {
+    try {
+      const el = document.getElementById('app-build-version');
+      if (el && el.textContent) {
+        const match = el.textContent.match(/\d+(?:\.\d+)+/);
+        if (match) return match[0];
+      }
+    } catch (_) {}
+    return '1.0.0';
+  }
+
+  // Patch releases ship on every merge, so only a new major.minor counts as an update worth a tour.
+  function tourEpoch(version) {
+    return String(version || '').split('.').slice(0, 2).join('.');
+  }
+
+  function shouldAutoStart(options = {}) {
+    if (options.force) return true;
+    try {
+      if (typeof window !== 'undefined') {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('tour') === 'auto') return true;
+        if (urlParams.get('tour') === 'off') return false;
+        if (window.OFFICEKIT_DISABLE_AUTO_TOUR) return false;
+        if (window.OFFICEKIT_ENABLE_AUTO_TOUR) return true;
+        // In Playwright/WebDriver automation, avoid interrupting other tests unless explicit
+        if (navigator.webdriver && !options.allowInTests) {
+          return false;
+        }
+      }
+
+      const seen = localStorage.getItem(TOUR_SEEN_KEY);
+      const dontShow = localStorage.getItem(TOUR_DONT_SHOW_KEY) === 'true';
+      const lastVersion = localStorage.getItem(TOUR_VERSION_KEY);
+      const currentVersion = getAppVersion();
+
+      // 1. User Preference: If "Don't show on start" was chosen and version hasn't changed, suppress auto-start
+      if (dontShow && tourEpoch(lastVersion) === tourEpoch(currentVersion)) {
+        return false;
+      }
+
+      // 2. Fresh Install: Tour has never been seen
+      if (!seen) {
+        return true;
+      }
+
+      // 3. Version Update: Seen on a previous version, but app version changed
+      if (lastVersion && tourEpoch(lastVersion) !== tourEpoch(currentVersion)) {
+        return true;
+      }
+
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  let autoStartExecuted = false;
+
+  function checkAutoStart(options = {}) {
+    if (autoStartExecuted && !options.force) return false;
+    if (!shouldAutoStart(options)) return false;
+    // First-run setup comes first; the tour starts when the setup dialog closes.
+    if (global.officekitSetup?.isOpen?.()) {
+      global.document.addEventListener('officekit:setup-closed', () => checkAutoStart(options), { once: true });
+      return false;
+    }
+    autoStartExecuted = true;
+    const delay = options.immediate ? 0 : 350;
+    setTimeout(() => {
+      if (!isOpen) {
+        start(0);
+      }
+    }, delay);
+    return true;
+  }
+
+  function resetTourPreferences() {
+    try {
+      localStorage.removeItem(TOUR_SEEN_KEY);
+      localStorage.removeItem(TOUR_VERSION_KEY);
+      localStorage.removeItem(TOUR_DONT_SHOW_KEY);
+    } catch (_) {}
+  }
+
+  const steps = [
+    {
+      tab: 'tools',
+      // The promise is in the top bar's search box ("everything runs on this Mac") and in the ? menu.
+      target: () => document.querySelector('.ok-topbar__search') || document.getElementById('officekit-topbar'),
+      badge: 'Step 1 of 7 · On-Device Privacy',
+      title: 'Your files stay on this Mac',
+      icon: 'fa-shield-halved text-emerald-500',
+      desc: 'Your files, PDFs, audio and calculations are processed on your Mac. OfficeKit goes online only for licence checks, updates and reports you choose to send.',
+    },
+    {
+      tab: 'tools',
+      target: () => document.getElementById('global-search-trigger') || document.getElementById('officekit-topbar'),
+      badge: 'Step 2 of 7 · Global Quick Search',
+      title: 'Spotlight Quick Search (⌘K)',
+      icon: 'fa-magnifying-glass text-sky-500',
+      desc: 'Press ⌘K anywhere in OfficeKit to instantly search and open any tool, format converter, or financial calculator with keyboard filtering.',
+    },
+    {
+      tab: 'dictate',
+      target: () => document.querySelector('#tab-dictate h1, #tab-dictate h2'),
+      badge: 'Step 3 of 7 · STT & System Rights',
+      title: 'Speech-to-Text & System Rights',
+      icon: 'fa-microphone text-rose-500',
+      desc: 'Local speech transcription powered by Whisper. Requires macOS Microphone and Accessibility rights to enable global Push-to-Talk (PTT) into any Mac app.',
+    },
+    {
+      tab: 'clipboard',
+      target: () => document.querySelector('#tab-clipboard h1, #tab-clipboard h2'),
+      badge: 'Step 4 of 7 · Clipboard & Snippets',
+      title: 'Clipboard History & Snippets Studio',
+      icon: 'fa-clipboard-check text-cyan-500',
+      desc: 'Local-first clipboard history (⌥V) with privacy filter concealing passwords, quick 1–9 paste, full item deletion, and reusable dynamic snippet templates.',
+    },
+    {
+      tab: 'settings',
+      // Window layouts live in Settings › Windows & desktops (they moved out of the top bar).
+      onEnter: () => { if (typeof window.officekitOpenSettings === 'function') window.officekitOpenSettings('windows'); },
+      target: () => document.getElementById('officekit-window-snap') || document.getElementById('tab-settings'),
+      badge: 'Step 5 of 7 · Window Arrangement & HUD',
+      title: 'Window Layouts & Menu Bar Telemetry',
+      icon: 'fa-window-restore text-indigo-500',
+      desc: 'Snap windows to halves and corners from Settings, Windows & desktops. The floating dictation overlay stays visible above other apps, and live system telemetry can sit in your macOS menu bar.',
+    },
+    {
+      tab: 'workspace',
+      target: () => document.querySelector('#tab-workspace h1, #tab-workspace h2') || document.getElementById('quick-volume'),
+      badge: 'Step 6 of 7 · Storage & Vault',
+      title: 'Storage Analyzer & Local Cleanup',
+      icon: 'fa-database text-amber-500',
+      desc: 'Analyze disk usage, find duplicate files, and strip sensitive metadata locally without compromising private documents.',
+    },
+    {
+      tab: 'activity',
+      target: () => document.querySelector('[data-sidebar-tab="activity"]'),
+      badge: 'Step 7 of 7 · Activity Monitor',
+      title: 'Live Activity Monitor',
+      icon: 'fa-list-check text-sky-500',
+      desc: 'Monitor background operations (PDF exports, duplicate scans, storage indexing) with live progress and cancel controls from Activity in the top bar.',
+    }
+  ];
+
+  let currentStep = 0;
+  let isOpen = false;
+  let modalEl = null;
+  let initialTab = null;
+
+  function ensureModal() {
+    if (modalEl) return modalEl;
+    modalEl = document.createElement('div');
+    modalEl.id = 'officekit-tour-modal';
+    modalEl.className = 'fixed inset-0 z-[100] overflow-hidden pointer-events-auto transition-opacity';
+    modalEl.setAttribute('role', 'dialog');
+    modalEl.setAttribute('aria-modal', 'true');
+    modalEl.setAttribute('aria-label', 'OfficeKit Tour');
+    modalEl.hidden = true;
+
+    modalEl.innerHTML = `
+      <div id="officekit-tour-spotlight" class="ok-tour-spotlight" style="opacity: 0;"></div>
+      <div id="officekit-tour-card" class="fixed z-[105] w-full max-w-sm rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl transition-all duration-300 pointer-events-auto">
+        <div id="officekit-tour-arrow" class="arrow-hidden"></div>
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/10 mb-3">
+          <span id="officekit-tour-badge" class="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider"></span>
+          <button type="button" id="officekit-tour-close" aria-label="Close tour" class="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 btn btn-ghost">
+            <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="flex items-start gap-3 mb-3">
+          <div id="officekit-tour-icon" class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center text-lg shrink-0"></div>
+          <div>
+            <h3 id="officekit-tour-title" class="text-base font-bold text-slate-900 dark:text-white"></h3>
+            <p id="officekit-tour-desc" class="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed"></p>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-white/10 mt-4">
+          <div id="officekit-tour-dots" class="flex items-center gap-1.5"></div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="officekit-tour-prev" class="btn btn-xs btn-ghost text-slate-500 dark:text-slate-400">Back</button>
+            <button type="button" id="officekit-tour-next" class="btn btn-xs btn-primary">Next</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400 mt-3 pt-2">
+          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" id="officekit-tour-dont-show" class="checkbox checkbox-xs checkbox-primary" />
+            <span>Don't show on start</span>
+          </label>
+          <span class="text-[10px]">Esc to close · ← →</span>
+        </div>
+      </div>
+    `;
+
+    document.body.append(modalEl);
+
+    modalEl.querySelector('#officekit-tour-close').addEventListener('click', close);
+    modalEl.querySelector('#officekit-tour-prev').addEventListener('click', () => navigate(-1));
+    modalEl.querySelector('#officekit-tour-next').addEventListener('click', () => navigate(1));
+    const dontShowInput = modalEl.querySelector('#officekit-tour-dont-show');
+    try {
+      if (dontShowInput) {
+        dontShowInput.checked = localStorage.getItem(TOUR_DONT_SHOW_KEY) === 'true';
+      }
+    } catch (_) {}
+
+    dontShowInput?.addEventListener('change', (e) => {
+      try {
+        if (e.target.checked) {
+          localStorage.setItem(TOUR_DONT_SHOW_KEY, 'true');
+          localStorage.setItem(TOUR_SEEN_KEY, 'true');
+          localStorage.setItem(TOUR_VERSION_KEY, getAppVersion());
+        } else {
+          localStorage.removeItem(TOUR_DONT_SHOW_KEY);
+        }
+      } catch (_) {}
+    });
+
+    modalEl.addEventListener('click', (e) => {
+      if (e.target === modalEl) close();
+    });
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', (e) => {
+        if (!isOpen) return;
+        if (e.key === 'Escape') close();
+        else if (e.key === 'ArrowRight') navigate(1);
+        else if (e.key === 'ArrowLeft') navigate(-1);
+      });
+
+      window.addEventListener('resize', () => {
+        if (isOpen) positionStep(currentStep);
+      }, { passive: true });
+
+      window.addEventListener('scroll', () => {
+        if (isOpen) positionStep(currentStep);
+      }, { passive: true });
+    }
+
+    return modalEl;
+  }
+
+  function positionStep(idx) {
+    if (!isOpen) return;
+    const step = steps[idx];
+    if (!step) return;
+
+    const modal = ensureModal();
+    const spotlight = modal.querySelector('#officekit-tour-spotlight');
+    const card = modal.querySelector('#officekit-tour-card');
+    const arrow = modal.querySelector('#officekit-tour-arrow');
+
+    let targetEl = null;
+    try {
+      targetEl = step.target?.();
+    } catch (_) {}
+
+    let rect = null;
+    if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
+      try {
+        rect = targetEl.getBoundingClientRect();
+        if (!rect || rect.width === 0 || rect.height === 0) {
+          rect = null;
+        }
+      } catch (_) {}
+    }
+
+    const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
+    const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 800;
+
+    if (rect && spotlight) {
+      const pad = 6;
+      const sTop = Math.max(0, rect.top - pad);
+      const sLeft = Math.max(0, rect.left - pad);
+      const sWidth = rect.width + pad * 2;
+      const sHeight = rect.height + pad * 2;
+
+      spotlight.style.top = `${sTop}px`;
+      spotlight.style.left = `${sLeft}px`;
+      spotlight.style.width = `${sWidth}px`;
+      spotlight.style.height = `${sHeight}px`;
+      spotlight.style.opacity = '1';
+
+      try {
+        const computed = window.getComputedStyle?.(targetEl);
+        const radius = computed?.borderRadius;
+        if (radius && radius !== '0px') {
+          spotlight.style.borderRadius = `${Math.min(24, parseInt(radius, 10) + 4)}px`;
+        } else {
+          spotlight.style.borderRadius = '14px';
+        }
+      } catch (_) {
+        spotlight.style.borderRadius = '14px';
+      }
+    } else if (spotlight) {
+      spotlight.style.opacity = '0';
+    }
+
+    if (card) {
+      const cardRect = card.getBoundingClientRect?.() || { width: 380, height: 240 };
+      const cardWidth = cardRect.width || 380;
+      const cardHeight = cardRect.height || 240;
+      const margin = 16;
+      const gap = 14;
+
+      let placement = 'center';
+      let cardTop = Math.max(margin, (vh - cardHeight) / 2);
+      let cardLeft = Math.max(margin, (vw - cardWidth) / 2);
+
+      if (rect) {
+        if (rect.left < vw * 0.35 && (vw - rect.right) >= (cardWidth + margin + gap)) {
+          placement = 'right';
+          cardLeft = rect.right + gap;
+          cardTop = Math.max(margin, Math.min(vh - cardHeight - margin, rect.top - 12));
+        } else if (rect.top < vh * 0.35 && (vh - rect.bottom) >= (cardHeight + margin + gap)) {
+          placement = 'bottom';
+          cardTop = rect.bottom + gap;
+          const idealLeft = rect.left + (rect.width - cardWidth) / 2;
+          cardLeft = Math.max(margin, Math.min(vw - cardWidth - margin, idealLeft));
+        } else if (rect.top >= (cardHeight + margin + gap)) {
+          placement = 'top';
+          cardTop = rect.top - cardHeight - gap;
+          const idealLeft = rect.left + (rect.width - cardWidth) / 2;
+          cardLeft = Math.max(margin, Math.min(vw - cardWidth - margin, idealLeft));
+        } else if ((vw - rect.right) >= (cardWidth + margin + gap)) {
+          placement = 'right';
+          cardLeft = rect.right + gap;
+          cardTop = Math.max(margin, Math.min(vh - cardHeight - margin, rect.top));
+        }
+      }
+
+      if (vw < 640) {
+        card.style.top = 'auto';
+        card.style.bottom = '16px';
+        card.style.left = '16px';
+        card.style.right = '16px';
+        card.style.width = 'auto';
+        card.style.transform = 'none';
+        if (arrow) arrow.className = 'arrow-hidden';
+      } else if (placement === 'center') {
+        card.style.top = '50%';
+        card.style.bottom = 'auto';
+        card.style.left = '50%';
+        card.style.right = 'auto';
+        card.style.width = '';
+        card.style.transform = 'translate(-50%, -50%)';
+        if (arrow) arrow.className = 'arrow-hidden';
+      } else {
+        card.style.top = `${cardTop}px`;
+        card.style.bottom = 'auto';
+        card.style.left = `${cardLeft}px`;
+        card.style.right = 'auto';
+        card.style.width = '';
+        card.style.transform = 'none';
+
+        if (arrow && rect) {
+          const arrowDir = placement === 'bottom' ? 'top' : placement === 'right' ? 'left' : placement === 'top' ? 'bottom' : 'right';
+          arrow.className = `arrow-${arrowDir}`;
+          if (placement === 'bottom' || placement === 'top') {
+            const arrowX = Math.max(20, Math.min(cardWidth - 20, (rect.left + rect.width / 2) - cardLeft));
+            arrow.style.left = `${arrowX}px`;
+            arrow.style.top = '';
+          } else {
+            const arrowY = Math.max(20, Math.min(cardHeight - 20, (rect.top + rect.height / 2) - cardTop));
+            arrow.style.top = `${arrowY}px`;
+            arrow.style.left = '';
+          }
+        } else if (arrow) {
+          arrow.className = 'arrow-hidden';
+        }
+      }
+    }
+  }
+
+  // While the app is locked (or still checking) a paid tab is not switched to: the guarded switchTab would
+  // open the activation modal over the tour. The step still shows and highlights its top bar entry.
+  function canSwitchTo(tab) {
+    if (typeof window === 'undefined' || typeof window.switchTab !== 'function') return false;
+    if (typeof window.officekitLicenseDecision === 'function' && window.officekitLicenseDecision({ tab }) !== 'allow') return false;
+    return true;
+  }
+
+  function renderStep(idx) {
+    if (!isOpen) return;
+    currentStep = idx;
+    const step = steps[idx];
+    const modal = ensureModal();
+
+    if (step.tab && canSwitchTo(step.tab)) {
+      try {
+        window.switchTab(step.tab);
+      } catch (_) {}
+      try { step.onEnter?.(); } catch (_) {}
+    }
+
+    document.querySelectorAll('.ok-tour-highlight').forEach(el => el.classList.remove('ok-tour-highlight'));
+
+    const targetEl = step.target?.();
+    if (targetEl && targetEl.classList) {
+      targetEl.classList.add('ok-tour-highlight');
+      try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+    }
+
+    modal.querySelector('#officekit-tour-badge').textContent = step.badge;
+    modal.querySelector('#officekit-tour-title').textContent = step.title;
+    modal.querySelector('#officekit-tour-desc').textContent = step.desc;
+
+    const iconBox = modal.querySelector('#officekit-tour-icon');
+    iconBox.innerHTML = `<i class="fa-solid ${step.icon}" aria-hidden="true"></i>`;
+
+    const dots = modal.querySelector('#officekit-tour-dots');
+    dots.innerHTML = steps.map((_, i) =>
+      `<span class="inline-block h-1.5 rounded-full transition-all ${i === idx ? 'w-5 bg-sky-500' : 'w-1.5 bg-slate-300 dark:bg-white/20'}"></span>`
+    ).join('');
+
+    const prevBtn = modal.querySelector('#officekit-tour-prev');
+    prevBtn.disabled = idx === 0;
+
+    const nextBtn = modal.querySelector('#officekit-tour-next');
+    if (idx === steps.length - 1) {
+      nextBtn.innerHTML = '<span>Get Started</span> <i class="fa-solid fa-check ml-1 text-[10px]" aria-hidden="true"></i>';
+      nextBtn.className = 'btn btn-xs btn-success text-white';
+    } else {
+      nextBtn.innerHTML = '<span>Next</span> <i class="fa-solid fa-arrow-right ml-1 text-[10px]" aria-hidden="true"></i>';
+      nextBtn.className = 'btn btn-xs btn-primary text-white';
+    }
+
+    positionStep(idx);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => positionStep(idx));
+    }
+  }
+
+  function navigate(delta) {
+    const nextIdx = currentStep + delta;
+    if (nextIdx >= 0 && nextIdx < steps.length) {
+      renderStep(nextIdx);
+    } else if (nextIdx >= steps.length) {
+      try {
+        localStorage.setItem(TOUR_SEEN_KEY, 'true');
+        localStorage.setItem(TOUR_VERSION_KEY, getAppVersion());
+      } catch (_) {}
+      close();
+    }
+  }
+
+  function start(stepIdx = 0) {
+    isOpen = true;
+    try {
+      const activeEl = document.querySelector('[data-sidebar-tab][aria-current="page"]');
+      initialTab = activeEl?.dataset?.sidebarTab || 'tools';
+    } catch (_) {
+      initialTab = 'tools';
+    }
+    const modal = ensureModal();
+    try {
+      const dontShowInput = modal.querySelector('#officekit-tour-dont-show');
+      if (dontShowInput) {
+        dontShowInput.checked = localStorage.getItem(TOUR_DONT_SHOW_KEY) === 'true';
+      }
+    } catch (_) {}
+    modal.hidden = false;
+    renderStep(stepIdx);
+  }
+
+  function close() {
+    isOpen = false;
+    if (modalEl) modalEl.hidden = true;
+    document.querySelectorAll('.ok-tour-highlight').forEach(el => el.classList.remove('ok-tour-highlight'));
+    try {
+      localStorage.setItem(TOUR_SEEN_KEY, 'true');
+      localStorage.setItem(TOUR_VERSION_KEY, getAppVersion());
+    } catch (_) {}
+    if (initialTab && canSwitchTo(initialTab)) {
+      try {
+        window.switchTab(initialTab);
+      } catch (_) {}
+    }
+  }
+
+  function isRunning() {
+    return isOpen;
+  }
+
+  function getSteps() {
+    return steps;
+  }
+
+  global.OfficeKitTour = {
+    start,
+    close,
+    navigate,
+    isRunning,
+    getSteps,
+    checkAutoStart,
+    shouldAutoStart,
+    getAppVersion,
+    resetTourPreferences,
+  };
+  global.startAppTour = start;
+
+  if (typeof window !== 'undefined') {
+    if (typeof document !== 'undefined' && document.readyState === 'complete') {
+      setTimeout(() => checkAutoStart(), 350);
+    } else if (typeof window.addEventListener === 'function') {
+      window.addEventListener('load', () => {
+        setTimeout(() => checkAutoStart(), 350);
+      });
+    }
+  }
+
+})(typeof window !== 'undefined' ? window : globalThis);
+
+})(win,doc,globalThis.navigator,ls);
+return Object.freeze({shouldAutoStart:()=>win.OfficeKitTour.shouldAutoStart(),KEYS:{"seen":"officekit.tour.seen_v1","version":"officekit.tour.version","dont":"officekit.tour.dont_show"}});
+})();
 // The 1.0.190 Settings models (Phase F), unchanged in a private scope: first-run setup's permissions, tools and speech
 // model, and the global desktop helpers. Their page halves find no document. ui/wire/settings.js uses them.
 // The settings list (assets/officekit-settings-index.js) for ⌘K and the launcher's open-at-a-row (ui/wire/settings.js).
@@ -38216,15 +38748,18 @@ document.addEventListener('click',e=>{
   if((el=q('[data-pgins]'))){ const txt=PG.tplFill?PG.tplFill():''; closeSheet(); toast(`Pasted “${txt.slice(0,40)}${txt.length>40?'…':''}”`); return; }
   if((el=q('[data-pgmkfold]'))){ const n=$('#pg-fname').value.trim(), m=$('#pg-fmsg'); if(!n){ m.className='amsg err'; m.textContent='Enter a folder name.'; return; } if(PG.folders.some(f=>f.toLowerCase()===n.toLowerCase())){ m.className='amsg err'; m.textContent='A folder with that name already exists.'; return; } PG.folders.push(n); closeSheet(); const ts=tstate(SPECS.clipboard_manager); ts.tab='Snippets'; ts.folder=n; ts.sel=0; PG.clipApi&&PG.clipApi.draw(); toast('Folder created'); return; }
 });
-window.addEventListener('keydown',e=>{
-  // Recording a shortcut in setup: the next key press is saved, Esc cancels (and does not close setup).
-  if(PG.recKey){ e.preventDefault(); e.stopImmediatePropagation(); const id=PG.recKey;
+/* Setup's shortcut recorder: the next key press becomes the row's key (the app saves it natively, ui/wire/setup.js). */
+function pgRecordKey(e){ const id=PG.recKey;
     if(e.key==='Escape'){ PG.recKey=null; setup(2); return; }
     if(id==='dictation'){ const k={AltLeft:'Left Option',AltRight:'Right Option',ControlLeft:'Left Control',ControlRight:'Right Control',MetaRight:'Right Command',ShiftRight:'Right Shift',Fn:'Fn'}[e.code]; if(!k) return; PG.keys.dictation=k; PG.recKey=null; setup(2); return; }
     if(['Meta','Control','Alt','Shift'].includes(e.key)) return;
     if(!/^(Key[A-Z]|Digit\d|F\d{1,2}|Space|Arrow(Left|Right|Up|Down))$/.test(e.code)){ PG.keyErr[id]='That key is not supported. Try a letter, number or F-key.'; PG.recKey=null; setup(2); return; }
     PG.keys[id]=[e.ctrlKey&&'⌃',e.altKey&&'⌥',e.shiftKey&&'⇧',e.metaKey&&'⌘'].filter(Boolean).join('')+(e.code==='Space'?'Space':{ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓'}[e.code]||e.code.replace(/^Key|^Digit/,''));
-    PG.recKey=null; setup(2); return; }
+    PG.recKey=null; setup(2);
+}
+window.addEventListener('keydown',e=>{
+  // Recording a shortcut in setup: the next key press is saved, Esc cancels (and does not close setup).
+  if(PG.recKey){ e.preventDefault(); e.stopImmediatePropagation(); pgRecordKey(e); return; }
   // Esc closes setup and marks it done, like today's app.
   if(e.key==='Escape'&&$('#setup').classList.contains('on')&&!$('#sheet').classList.contains('on')){ e.preventDefault(); e.stopImmediatePropagation(); st.setupDone=true; closeSetup(); return; }
   const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);
@@ -45811,6 +46346,7 @@ if(OfficeKitData.source==='real'){
       PG.perm[id]=s==='granted'?'granted':s==='unknown'?'unknown':(id==='microphone'||id==='calendar')&&s==='denied'?'denied':'not-asked'; }
   }
   // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
+  window.OfficeKitReadPerms=readPerms; // setup (ui/wire/setup.js) re-reads access while it is open
   pgAsk=async function(id){ try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
   function syncModel(){
     const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
@@ -45818,7 +46354,8 @@ if(OfficeKitData.source==='real'){
     PG.model.choice=m.model_id; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
     PG.model.pct=sum.fraction||0; PG.model.err=m.state==='failed'?m.message||'':'';
     PG.model.have=(SR.inventory||[]).filter(x=>x.removable!==false&&(x.state==='installed'||x.state==='ready')).map(x=>x.model_id);
-    const h=DXA.state.hotkey; PG.setupOn.dictation=!!h&&h.state!=='disabled'||wished();
+    // While setup is open its Speech to text switch is the person's choice, applied when they leave that step.
+    const h=DXA.state.hotkey; if(!$('#setup').classList.contains('on')) PG.setupOn.dictation=!!h&&h.state!=='disabled'||wished();
   }
   const wished=()=>{ try{ return localStorage.getItem('officekit.dictation.hotkey-enabled')==='true'; }catch(_){ return false; } };
   if(DXA) DXA.on(()=>{ syncModel(); if(st.view==='settings'&&st.sset==='dictation'&&!SR.rec) renderSettings('dictation'); });
@@ -47084,6 +47621,137 @@ if(OfficeKitData.source==='real'){
   setInterval(()=>{ if(allowsUpdates()) check(false); },6*60*60*1000);
   window.addEventListener('focus',()=>{ if(allowsUpdates()&&Date.now()-U.last>60*60*1000) check(false); });
   OfficeKitApi.json('/api/communications/banner').then(d=>{ U.comms=H.commsNotice(d); if(U.comms) notice(); }).catch(()=>{ /* nothing to say */ });
+}
+
+/* ── First-run setup and the tour (Phase G): 1.0.190's flow (assets/officekit-setup.js, officekit-tour.js) in the
+   prototype's dialog and tour tip. Setup opens at launch when this Mac's saved settings say it isn't done (never under
+   automation unless ?setup=auto). Its permission rows read macOS, its switches start from what is on now, leaving
+   the tools step applies them with global_desktop_configure and the dictation shortcut, its shortcut chips record
+   real keys, and Download fetches the chosen speech model. Finishing or Esc marks it done. A first run then leads to
+   Home, where the new-user page takes over. The tour starts by itself on 1.0.190's rule (a fresh install or a new
+   major.minor version, never after "Don't show on start" in the same one) and remembers it was seen.
+   Rulings: setup waits for an unlocked licence (every setup step is paid) and for Continue after activating; a launch
+   that shows the crash notice skips setup and the tour. ── */
+if(OfficeKitData.source==='real'){
+  const SU=OfficeKitSettingsCode.setup, DXA=window.OfficeKitDictation, TC=OfficeKitTourCode;
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const errText=(e,fallback)=>typeof e==='string'&&e?e:(e&&e.message)||fallback;
+  const isOn=()=>$('#setup').classList.contains('on');
+  const SS={decided:false,first:false,poll:0,dl:0,tourDue:false,tourDone:false};
+  const ls={ get:k=>{ try{ return localStorage.getItem(k); }catch(_){ return null; } }, set:(k,v)=>{ try{ localStorage.setItem(k,v); }catch(_){ /* not kept */ } },
+    del:k=>{ try{ localStorage.removeItem(k); }catch(_){ /* not kept */ } } };
+
+  /* ── the switches and keys: what is on now (1.0.190 syncTools) ── */
+  async function refreshKeys(){
+    const a=await SU.readTools();
+    for(const id of ['desktop','clipboard','windows','dictation']) PG.keys[id]=a.keys[id]||'Not set';
+    return a;
+  }
+  async function syncTools(){
+    const [a,saved]=await Promise.all([refreshKeys(),SU.readSaved()]), rerun=!!saved&&saved.setupDone===true;
+    for(const t of SU.TOOLS) PG.setupOn[t.id]=rerun?!!a.on[t.id]:(t.on||!!a.on[t.id]);
+  }
+  // 1.0.190 applyTools: a tool whose permission was skipped stays off; its page offers Allow later.
+  async function applyTools(){
+    const f=native(); if(!f) return;
+    const allowed=id=>{ const t=SU.TOOLS.find(x=>x.id===id); return !!PG.setupOn[id]&&(!t.needs||pgOk(t.needs)); };
+    try{ const s=await f('global_desktop_status');
+      await f('global_desktop_configure',{settings:{...s.settings,enabled:allowed('desktop'),windowsEnabled:allowed('windows'),openAtLogin:!!PG.setupOn.login}}); }
+    catch(_){ /* 1.0.190 moved on; Settings shows what is on */ }
+    await SU.setDictationShortcut(allowed('dictation'));
+  }
+
+  /* ── the dialog ── */
+  const setup0=setup;
+  setup=function(step){
+    const opening=!isOn(), from=setupStep;
+    setup0.apply(this,arguments);
+    if(opening) opened();
+    else if(from===2&&setupStep===3) applyTools();
+  };
+  async function opened(){
+    clearInterval(SS.poll);
+    const perms=()=>JSON.stringify(PG.perm);
+    await window.OfficeKitReadPerms(); await syncTools(); if(DXA) await DXA.refreshModel();
+    if(isOn()) setup(setupStep);
+    // Coming back from System Settings: re-read access so Allow turns into Allowed (1.0.190, every 1.5 s).
+    SS.poll=setInterval(async()=>{ if(!isOn()) return clearInterval(SS.poll); const was=perms(); await window.OfficeKitReadPerms(); if(isOn()&&perms()!==was&&!PG.recKey) setup(setupStep); },1500);
+  }
+  if(DXA) DXA.on(()=>{ if(isOn()&&setupStep===3) setup(3); });
+
+  // Recording a shortcut chip: the next key press is saved on this Mac (1.0.190 onRecordKey); a clash comes back as a
+  // sentence and shows under the row. The speech to text key is a held modifier.
+  pgRecordKey=async function(e){
+    const id=PG.recKey, f=native();
+    if(id==='dictation'){
+      const r=SU.dictationKeyFromEvent(e); if(r.pending) return;
+      PG.recKey=null; setup(2); if(r.cancel||!f) return;
+      try{ await f('dictation_hotkey_configure',{key:r.key}); PG.keyErr.dictation=''; if(DXA) await DXA.refreshHotkey(); }
+      catch(err){ PG.keyErr.dictation=errText(err,'That key could not be set. Nothing was changed.'); }
+      await refreshKeys(); if(isOn()) setup(2); return;
+    }
+    const r=SU.shortcutFromEvent(e,OfficeKitDictationCode.KEYCODES); if(r.pending) return;
+    PG.recKey=null;
+    if(r.error) PG.keyErr[id]=r.error;
+    setup(2); if(r.cancel||r.error||!f) return;
+    const action={desktop:'launcher.open',clipboard:'clipboard.history'}[id];
+    try{ const s=await f('global_desktop_status');
+      await f('global_desktop_configure',{settings:{...s.settings,shortcuts:{...s.settings.shortcuts,[action]:r.shortcut}}}); PG.keyErr[id]=''; }
+    catch(err){ PG.keyErr[id]=typeof err==='string'&&err?err:'That shortcut could not be saved. Nothing was changed.'; }
+    await refreshKeys(); if(isOn()) setup(2);
+  };
+
+  // Download: the chosen model is selected and kept, then prepared in the background (1.0.190 startDownload).
+  pgDownload=async function(){
+    const m=PG.model, f=native(); if(!f||['starting','downloading','ready'].includes(m.state)) return;
+    m.state='starting'; m.pct=0; m.err=''; pgRefresh();
+    try{ const cur=DXA&&DXA.state.model; if(!cur||cur.model_id!==m.choice) await f('dictation_model_select',{modelId:m.choice});
+      await SU.saveSettings({modelId:m.choice}); ls.set('officekit.dictation.model',m.choice); }
+    catch(err){ m.state='failed'; m.err=errText(err,'The model could not be chosen. Try again.'); pgRefresh(); return; }
+    if(DXA) DXA.state.model={...(DXA.state.model||{}),model_id:m.choice,state:'preparing',message:'Starting the download…',progress:null};
+    m.state='downloading'; pgRefresh();
+    f('dictation_prepare_model').catch(err=>{ clearTimeout(SS.dl); m.state='failed'; m.err=errText(err,'Download failed. Try again.'); pgRefresh(); });
+    clearTimeout(SS.dl);
+    const watch=()=>{ SS.dl=setTimeout(async()=>{ if(m.state==='failed'||!DXA) return; const s=SU.modelSummary(await DXA.refreshModel()); if(s.busy) watch(); },1000); };
+    watch();
+  };
+
+  // Finish or Esc marks setup done (1.0.190 markDone); a first run then leads to Home and the tour.
+  const close0=closeSetup;
+  closeSetup=function(){
+    const was=isOn(); close0.apply(this,arguments); if(!was) return;
+    clearInterval(SS.poll);
+    if(st.setupDone) SU.markDone();
+    if(SS.first){ SS.first=false; navTo('start'); }
+    tourLater();
+  };
+
+  /* ── the tour ── */
+  TR.seen=true; // the prototype's own after-setup start gives way to 1.0.190's rule below
+  TR.dont=ls.get(TC.KEYS.dont)==='true';
+  function tourLater(){ if(!SS.tourDue||SS.tourDone) return; SS.tourDone=true; setTimeout(()=>{ if(!isOn()&&!$('#sheet').classList.contains('on')&&!$('#win').classList.contains('away')) tour(); },350); }
+  const tourEnd0=tourEnd;
+  tourEnd=function(){ ls.set(TC.KEYS.seen,'true'); ls.set(TC.KEYS.version,OKV); return tourEnd0.apply(this,arguments); };
+  document.addEventListener('change',e=>{ const el=e.target.closest('[data-ok-tour="dont"]'); if(!el) return;
+    TR.dont=el.checked;
+    if(el.checked){ ls.set(TC.KEYS.dont,'true'); ls.set(TC.KEYS.seen,'true'); ls.set(TC.KEYS.version,OKV); } else ls.del(TC.KEYS.dont); });
+
+  /* ── at launch: once the licence is unlocked and any activation is continued from ── */
+  async function decide(){
+    if(SS.decided) return;
+    if(st.lic==='checking') return setTimeout(decide,250);
+    if(!unlocked()||st.view==='activate') return;
+    SS.decided=true; SS.tourDue=TC.shouldAutoStart();
+    if(await window.OfficeKitCrashCheck){ SS.tourDue=false; return; }
+    const forced=new URLSearchParams(location.search).get('setup')==='auto';
+    if(forced||(native()&&!navigator.webdriver&&!(await SU.isDone()))){ SS.first=true; setup(1); }
+    else tourLater();
+  }
+  const setLic_su=setLic;
+  setLic=function(){ const r=setLic_su.apply(this,arguments); if(!SS.decided&&unlocked()) setTimeout(decide,0); return r; };
+  const actContinue0=actContinue;
+  actContinue=function(){ const r=actContinue0.apply(this,arguments); setTimeout(decide,400); return r; };
+  decide();
 }
 
 });

@@ -794,15 +794,18 @@ document.addEventListener('click',e=>{
   if((el=q('[data-pgins]'))){ const txt=PG.tplFill?PG.tplFill():''; closeSheet(); toast(`Pasted “${txt.slice(0,40)}${txt.length>40?'…':''}”`); return; }
   if((el=q('[data-pgmkfold]'))){ const n=$('#pg-fname').value.trim(), m=$('#pg-fmsg'); if(!n){ m.className='amsg err'; m.textContent='Enter a folder name.'; return; } if(PG.folders.some(f=>f.toLowerCase()===n.toLowerCase())){ m.className='amsg err'; m.textContent='A folder with that name already exists.'; return; } PG.folders.push(n); closeSheet(); const ts=tstate(SPECS.clipboard_manager); ts.tab='Snippets'; ts.folder=n; ts.sel=0; PG.clipApi&&PG.clipApi.draw(); toast('Folder created'); return; }
 });
-window.addEventListener('keydown',e=>{
-  // Recording a shortcut in setup: the next key press is saved, Esc cancels (and does not close setup).
-  if(PG.recKey){ e.preventDefault(); e.stopImmediatePropagation(); const id=PG.recKey;
+/* Setup's shortcut recorder: the next key press becomes the row's key (the app saves it natively, ui/wire/setup.js). */
+function pgRecordKey(e){ const id=PG.recKey;
     if(e.key==='Escape'){ PG.recKey=null; setup(2); return; }
     if(id==='dictation'){ const k={AltLeft:'Left Option',AltRight:'Right Option',ControlLeft:'Left Control',ControlRight:'Right Control',MetaRight:'Right Command',ShiftRight:'Right Shift',Fn:'Fn'}[e.code]; if(!k) return; PG.keys.dictation=k; PG.recKey=null; setup(2); return; }
     if(['Meta','Control','Alt','Shift'].includes(e.key)) return;
     if(!/^(Key[A-Z]|Digit\d|F\d{1,2}|Space|Arrow(Left|Right|Up|Down))$/.test(e.code)){ PG.keyErr[id]='That key is not supported. Try a letter, number or F-key.'; PG.recKey=null; setup(2); return; }
     PG.keys[id]=[e.ctrlKey&&'⌃',e.altKey&&'⌥',e.shiftKey&&'⇧',e.metaKey&&'⌘'].filter(Boolean).join('')+(e.code==='Space'?'Space':{ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓'}[e.code]||e.code.replace(/^Key|^Digit/,''));
-    PG.recKey=null; setup(2); return; }
+    PG.recKey=null; setup(2);
+}
+window.addEventListener('keydown',e=>{
+  // Recording a shortcut in setup: the next key press is saved, Esc cancels (and does not close setup).
+  if(PG.recKey){ e.preventDefault(); e.stopImmediatePropagation(); pgRecordKey(e); return; }
   // Esc closes setup and marks it done, like today's app.
   if(e.key==='Escape'&&$('#setup').classList.contains('on')&&!$('#sheet').classList.contains('on')){ e.preventDefault(); e.stopImmediatePropagation(); st.setupDone=true; closeSetup(); return; }
   const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);

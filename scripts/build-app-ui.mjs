@@ -524,6 +524,30 @@ export function settingsCodeSource(setup, desktop, agents) {
   return { setup, desktop, agents };
 }
 
+// The 1.0.190 tour (Phase G) runs whole in a private scope for one answer: should it start by itself at launch (a fresh
+// install, a new major.minor version, never after "Don't show on start" in the same one, never under automation). Its
+// page half finds no page to draw on. Asked what 1.0.190 answered; a change stops the build by name.
+export const TOUR_KEYS = Object.freeze({ seen: 'officekit.tour.seen_v1', version: 'officekit.tour.version', dont: 'officekit.tour.dont_show' });
+export function tourCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 tour in assets/officekit-tour.js could not be used (${why}). Update tourCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const ask = (stored, { version = '1.0.190', search = '', webdriver = false } = {}) => {
+    const win = { location: { search }, addEventListener() {} };
+    const doc = { readyState: 'loading', getElementById: id => (id === 'app-build-version' ? { textContent: `Version ${version}` } : null), querySelector() { return null; } };
+    const ls = { getItem: k => (Object.hasOwn(stored, k) ? stored[k] : null), setItem() {}, removeItem() {} };
+    vm.runInNewContext(`(function(window,document,navigator,localStorage){${source}\n})(win,doc,nav,ls)`, { win, doc, nav: { webdriver }, ls, URLSearchParams, setTimeout() {} });
+    return win.OfficeKitTour.shouldAutoStart();
+  };
+  let ok = false;
+  try {
+    const K = TOUR_KEYS;
+    ok = ask({}) === true && ask({ [K.seen]: 'true', [K.version]: '1.0.180' }) === false && ask({ [K.seen]: 'true', [K.version]: '1.0.120' }, { version: '1.1.0' }) === true
+      && ask({ [K.dont]: 'true', [K.seen]: 'true', [K.version]: '1.0.1' }) === false && ask({}, { webdriver: true }) === false
+      && ask({ [K.seen]: 'true', [K.version]: '1.0.190' }, { search: '?tour=auto', webdriver: true }) === true && ask({}, { search: '?tour=off' }) === false;
+  } catch (error) { fail(`the file does not run: ${error.message}`); }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return source;
+}
+
 // The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
 // legacy/index.html; the audio tools' model (assets/officekit-audio-tools.js) and the saved-meeting card's driver
 // (assets/officekit-meeting-card.js) run whole, their page halves inert (no document). Each is run and asked what 1.0.190
@@ -600,7 +624,7 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js'].map(f => read('wire', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js', 'dictation.js', 'settings.js', 'invoices.js', 'activity.js', 'history.js', 'help.js', 'setup.js'].map(f => read('wire', f)))).join('\n');
   const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'help.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'activity.js', 'history.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
@@ -806,6 +830,17 @@ const window={get localStorage(){ try{ return globalThis.localStorage; }catch(_)
 let dictationSmartPreferencesStore=null;
 ${dictationCodeSource(legacyHtml)}
 return Object.freeze(${DICTATION_API});
+})();
+// The 1.0.190 tour's auto-start rule (Phase G), in a private scope; ui/wire/setup.js asks it at launch.
+const OfficeKitTourCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const ls={getItem:k=>{ try{ return store().getItem(k); }catch(_){ return null; } },setItem(){},removeItem(){}};
+const doc={readyState:'loading',getElementById:id=>id==='app-build-version'?{textContent:'Version '+((globalThis.document.querySelector('meta[name="officekit-version"]')||{}).content||'')}:null,querySelector(){ return null; }};
+const win={get location(){ return globalThis.location; },addEventListener(){}};
+(function(window,document,navigator,localStorage){
+${tourCodeSource(await asset('officekit-tour.js'))}
+})(win,doc,globalThis.navigator,ls);
+return Object.freeze({shouldAutoStart:()=>win.OfficeKitTour.shouldAutoStart(),KEYS:${jsJson(TOUR_KEYS)}});
 })();
 // The 1.0.190 Settings models (Phase F), unchanged in a private scope: first-run setup's permissions, tools and speech
 // model, and the global desktop helpers. Their page halves find no document. ui/wire/settings.js uses them.

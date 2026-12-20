@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { tourCodeSource } from '../scripts/build-app-ui.mjs';
 
 // Phase G (plan 2026-12-20-redesign-phase-g-setup-licence-help): what the licence, update, support and crash screens show,
 // mapped from the native answers as 1.0.190 mapped them.
@@ -89,4 +90,15 @@ test('the communications notice: active messages only, as short text', () => {
   assert.equal(n.message.length, 300);
   assert.deepEqual(Object.keys(n), ['tone', 'message']);
   assert.equal(H.commsNotice({ active: true, banner_type: 'info', message: 'Hi' }).tone, '');
+});
+
+// The tour (G6): 1.0.190's auto-start rule runs whole in the bundle; a change to it stops the build by name.
+test('the tour code is asked its auto-start rule, and a change stops the build by name', () => {
+  const tour = fs.readFileSync(new URL('../assets/officekit-tour.js', import.meta.url), 'utf8');
+  assert.equal(tourCodeSource(tour), tour);
+  const named = /assets\/officekit-tour\.js/;
+  const swap = (a, b) => { assert.ok(tour.includes(a), a); return tour.replace(a, b); };
+  assert.throws(() => tourCodeSource(swap(".slice(0, 2).join('.')", ".join('.')")), named); // every patch release would re-show it
+  assert.throws(() => tourCodeSource(swap("if (!seen) {\n        return true;", "if (!seen) {\n        return false;")), named);
+  assert.throws(() => tourCodeSource('syntax error ('), named);
 });

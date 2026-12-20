@@ -44,6 +44,7 @@ if(OfficeKitData.source==='real'){
       PG.perm[id]=s==='granted'?'granted':s==='unknown'?'unknown':(id==='microphone'||id==='calendar')&&s==='denied'?'denied':'not-asked'; }
   }
   // Allow: 1.0.190 requestAccess (the macOS prompt while it still asks, else System Settings), then read again.
+  window.OfficeKitReadPerms=readPerms; // setup (ui/wire/setup.js) re-reads access while it is open
   pgAsk=async function(id){ try{ await SU.requestAccess(id); }catch(_){ /* the row is read again below */ } await readPerms(); pgRefresh(); };
   function syncModel(){
     const m=DXA&&DXA.state.model; if(!m||!m.model_id) return;
@@ -51,7 +52,8 @@ if(OfficeKitData.source==='real'){
     PG.model.choice=m.model_id; PG.model.state=sum.ready?'ready':sum.busy?'downloading':m.state==='failed'?'failed':'none';
     PG.model.pct=sum.fraction||0; PG.model.err=m.state==='failed'?m.message||'':'';
     PG.model.have=(SR.inventory||[]).filter(x=>x.removable!==false&&(x.state==='installed'||x.state==='ready')).map(x=>x.model_id);
-    const h=DXA.state.hotkey; PG.setupOn.dictation=!!h&&h.state!=='disabled'||wished();
+    // While setup is open its Speech to text switch is the person's choice, applied when they leave that step.
+    const h=DXA.state.hotkey; if(!$('#setup').classList.contains('on')) PG.setupOn.dictation=!!h&&h.state!=='disabled'||wished();
   }
   const wished=()=>{ try{ return localStorage.getItem('officekit.dictation.hotkey-enabled')==='true'; }catch(_){ return false; } };
   if(DXA) DXA.on(()=>{ syncModel(); if(st.view==='settings'&&st.sset==='dictation'&&!SR.rec) renderSettings('dictation'); });

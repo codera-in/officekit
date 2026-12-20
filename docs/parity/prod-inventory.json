@@ -3523,18 +3523,20 @@
    "kind": "screen",
    "name": "First-run setup (tools, speech model, permissions)",
    "prod_source": "assets/officekit-setup.js:409",
-   "new_home": "scene:setup",
+   "new_home": "ui/wire/setup.js:40",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "1.0.190 flow: access read from macOS, switches from what is on, tools applied leaving step 2, real shortcut recording, model download, markDone; waits for an unlocked licence; a first run leads to Home"
   },
   {
    "id": "screen.tour",
    "kind": "screen",
    "name": "App tour (7 steps, auto after setup)",
    "prod_source": "assets/officekit-tour.js:456",
-   "new_home": "ui/proto/parity-fix-app.js:179",
+   "new_home": "ui/wire/setup.js:104",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "1.0.190 auto-start rule (assets/officekit-tour.js run in the bundle) and its seen/version/dont_show keys; the prototype's 7 steps"
   },
   {
    "id": "screen.shortcuts",
@@ -4142,7 +4144,8 @@
    "prod_source": "legacy/index.html:1031",
    "new_home": "ui/proto/parity-fix-app.js:13",
    "phase": "G",
-   "status": "sample"
+   "status": "real",
+   "note": "Opens the tour; ending it records it seen (ui/wire/setup.js)"
   },
   {
    "id": "menu.help.shortcuts",
