@@ -243,15 +243,10 @@ button.tile:hover{box-shadow:var(--shadow),0 0 0 1px var(--line-2)}
 .tray p{color:var(--ink-2);margin-top:4px;max-width:56ch}
 .tray .acts{margin-left:auto;display:flex;gap:12px;align-items:center;flex:none}
 .sugs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
-.tasks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.task{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 12px;border-radius:12px;background:var(--card);box-shadow:0 0 0 .5px var(--line-2),var(--shadow-sm);transition:background-color .15s var(--ease),transform .12s var(--ease);text-align:left}
-.task:hover{background:color-mix(in oklch,var(--card),var(--ink) 2.5%)}
 
-.task b{display:block;font-weight:500}
-.task div{min-width:0}.task div span{display:block;font-size:12px;line-height:16px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .well{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--raised);color:var(--ink-2);transition:color .15s var(--ease)}
 .well svg{width:18px;height:18px}
-.task:hover .well,.tl:hover .well{color:var(--accent-ink)}
+.tl:hover .well{color:var(--accent-ink)}
 .gh{display:flex;align-items:center;gap:8px;margin:22px 0 4px;padding:0 10px;font-size:13px;font-weight:600;color:var(--ink-2)}
 .gh svg{width:15px;height:15px;color:var(--ink-3)}
 .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 8px}

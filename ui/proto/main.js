@@ -11,15 +11,15 @@ function goRoute(r){
   if(r.view==='history'){ crumbs([['History']]); show('history'); renderHistory(); return; }
   if(r.view==='activate'){ if(unlocked()) return goRoute({view:'start'}); show('activate'); renderActivate(); return; }
   if(r.view==='unlock'){ crumbs([['Unlock every tool']]); show('unlock'); renderUnlock(); return; }
-  if(r.view==='intake'){ crumbs([['Start','start'],['Choose a tool']]); show('intake'); return; }
-  crumbs([[r.view==='start'?'Start':r.view==='tools'?'All tools':'Activity']]); show(r.view); render();
+  if(r.view==='intake'){ crumbs([['Home','start'],['Choose a tool']]); show('intake'); return; }
+  crumbs([[r.view==='start'?'Home':r.view==='tools'?'All tools':'Activity']]); show(r.view); render();
 }
 /* Go to a page. `card` is the tile that was clicked: only a card opening its own page grows to cover the content. */
 function nav(r,card){
   closeAll(); $('#intro').hidden=true; winAway(false);
   const cur=route(); if(sameRoute(cur,r)) return;
   hist.push(cur); if(hist.length>40) hist.shift(); backBtn();
-  const card2=card&&card.closest('.tl,.task,.tile');
+  const card2=card&&card.closest('.tl,.tile');
   if(r.view==='tool'&&card2){ growCover(card2,()=>goRoute(r)); return; }
   fadeSwap(()=>goRoute(r));
 }
@@ -223,7 +223,7 @@ document.addEventListener('drop',e=>{
   const z=e.target.closest('[data-drop],#tray'); if(!z) return; e.preventDefault(); z.classList.remove('hot');
   const files=[...e.dataTransfer.files].slice(0,50).map(f=>({name:f.name,meta:(f.size>1048576?(f.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(f.size/1024))+' KB')+' · stays on this Mac'}));
   if(!files.length) return;
-  if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Start','start'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
+  if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Home','start'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
   if(st.view==='tool'&&st.spec){ const ts=tstate(st.spec); ts.files=files; ts.done=false; ts.result=null; redrawInput(st.spec); }
 });
 
@@ -231,7 +231,7 @@ document.addEventListener('drop',e=>{
 addEventListener('message',e=>{
   const f=$('#intro'); if(e.source!==f.contentWindow||!e.data||e.data.type!=='officekit-intro-done') return;
   setLic(e.data.unlocked?'active':'locked',true); hist.length=0; backBtn();
-  crumbs([['Start']]); show('start'); renderStart(); winAway(false); setScene('start');
+  homeState(true); crumbs([['Home']]); show('start'); renderStart(); winAway(false); setScene('homefirst');
   const done=()=>{ f.hidden=true; f.removeAttribute('srcdoc'); };
   if(RM.matches){ done(); return; }
   $('#win').animate([{opacity:0,transform:'scale(.98)',filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:520,delay:300,easing:EASE_OUT,fill:'backwards'});
@@ -251,5 +251,7 @@ function clock(){ const d=new Date(); $('#clock').textContent=d.toLocaleDateStri
 Object.entries(CUSTOM_OVERRIDE).forEach(([id,c])=>{ if(SPECS[id]) SPECS[id].custom=c; });
 hydrate(document);
 $('#nav').innerHTML=navHTML();
-sig(); notice(); crumbs([['Start']]); show('start'); renderStart();
+sig(); notice(); crumbs([['Home']]); show('start'); renderStart();
+/* Sample data only (the look comparison): Home as a new user sees it. */
+if(OfficeKitData.source!=='real'&&location.hash==='#new-user') go('homefirst');
 clock(); setInterval(clock,15000); setInterval(tick,1000);

@@ -253,15 +253,10 @@ button.tile:hover{box-shadow:var(--shadow),0 0 0 1px var(--line-2)}
 .tray p{color:var(--ink-2);margin-top:4px;max-width:56ch}
 .tray .acts{margin-left:auto;display:flex;gap:12px;align-items:center;flex:none}
 .sugs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
-.tasks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.task{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 12px;border-radius:12px;background:var(--card);box-shadow:0 0 0 .5px var(--line-2),var(--shadow-sm);transition:background-color .15s var(--ease),transform .12s var(--ease);text-align:left}
-.task:hover{background:color-mix(in oklch,var(--card),var(--ink) 2.5%)}
 
-.task b{display:block;font-weight:500}
-.task div{min-width:0}.task div span{display:block;font-size:12px;line-height:16px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .well{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--raised);color:var(--ink-2);transition:color .15s var(--ease)}
 .well svg{width:18px;height:18px}
-.task:hover .well,.tl:hover .well{color:var(--accent-ink)}
+.tl:hover .well{color:var(--accent-ink)}
 .gh{display:flex;align-items:center;gap:8px;margin:22px 0 4px;padding:0 10px;font-size:13px;font-weight:600;color:var(--ink-2)}
 .gh svg{width:15px;height:15px;color:var(--ink-3)}
 .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 8px}
@@ -2811,6 +2806,48 @@ body:not(.rv-demo) :is(.pg-demo,.fi-demo,.mf-demo,.pcx-msgs,.proto-only){display
 .sig{position:relative;border-top:0}
 .sig::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--line);pointer-events:none}
 .ps-ro .mbw-grip{display:none}
+
+/* ── Home (was Start): favourites row, pick up where you left off, slim drop bar ── */
+.home-favs{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(172px,calc((100% - 32px) / 4.4),236px);gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:2px;padding:2px 2px 10px;margin:-2px -2px -8px;scrollbar-width:thin;
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.home-favs.at-end{-webkit-mask-image:none;mask-image:none}
+.home-favs>div{scroll-snap-align:start;min-width:0}
+.home-favs .tl,.home-recent .tl,.home-suggest .tl{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:10px;height:100%}
+.home-favs .tl:hover,.home-recent .tl:hover,.home-suggest .tl:hover{background:var(--card);box-shadow:0 0 0 1px var(--line-2),var(--shadow-sm)}
+.home-recent,.home-suggest{gap:8px}
+.home-suggest .ok-star{opacity:1}
+.home-pick{padding:4px 18px}
+.hp-row{display:flex;align-items:center;gap:14px;padding:11px 0;min-width:0}
+.hp-row+.hp-row{border-top:1px solid var(--line)}
+.hp-ic{width:22px;height:22px;display:grid;place-items:center;color:var(--ink-3);flex:none}
+.hp-ic svg{width:18px;height:18px}
+.hp-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.hp-tx>b{font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hp-tx>span:not(.prog){font-size:12.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hp-tx .prog{display:block;margin-top:6px;max-width:420px}
+.hp-warn{color:var(--warn)}
+.hp-acts{display:flex;gap:14px;flex:none}
+.home-drop{display:flex;align-items:center;gap:12px;margin-top:16px;min-height:48px;padding:0 16px;border-radius:12px;border:1.5px dashed var(--line-2);color:var(--ink-2);transition:background-color .15s var(--ease),border-color .15s var(--ease)}
+.home-drop.hot{border-color:var(--accent);background:color-mix(in oklch,var(--card),var(--accent) 8%)}
+.hd-ic{display:grid;place-items:center;color:var(--ink-3)}.hd-ic svg{width:18px;height:18px}
+.hd-t{font-weight:500;color:var(--ink)}.hd-t .link{font-size:inherit}
+.hd-s{font-size:12.5px;color:var(--ink-3);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-hi{margin-bottom:18px}
+.home-hi h1{font:600 26px/32px var(--display);letter-spacing:-.015em}
+.home-hi p{color:var(--ink-2);margin-top:4px;max-width:64ch}
+#v-start.enter>*{animation:rise .36s var(--ease) both}
+#v-start.enter>:nth-child(2){animation-delay:30ms}#v-start.enter>:nth-child(3){animation-delay:60ms}#v-start.enter>:nth-child(4){animation-delay:90ms}#v-start.enter>:nth-child(5){animation-delay:120ms}#v-start.enter>:nth-child(n+6){animation-delay:150ms}
+@media (prefers-reduced-motion:reduce){#v-start.enter>*{animation:none}}
+.home-favs .ok-tw{height:100%}
+.home-favs .ok-tw .tl{flex-direction:column;align-items:flex-start;gap:10px;padding:14px;min-height:0}
+.home-favs .tl .well{width:22px;height:22px}
+.home-favs .tl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:22px}
+.home-favs .ok-star{top:10px;right:8px;transform:none}
+.home-recent{grid-template-columns:repeat(3,minmax(0,1fr))}
+.home-recent .tl{min-height:54px}
+.home-recent .tl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-recent .tl div>span{-webkit-line-clamp:1}
+.home-favs .tl div{width:100%}
 
 </style>
 <script>
@@ -9493,8 +9530,7 @@ function catGroups(){ const g=[...CAT_ORDER]; TOOLS.forEach(t=>[t.c,...(t.also||
 const BYID=Object.fromEntries(TOOLS.map(t=>[t.id,t]));
 /* A tool is in a group through its category, or a second one (the catalogue's also_in). */
 const inCat=(t,g)=>grp(t.c)===g||(t.also||[]).some(c=>grp(c)===g);
-const st={lic:'locked',view:'start',tool:null,cat:null,recent:['loan_emi','pdf_merge','json_format'].filter(id=>BYID[id]),
-  pinned:['pdf_merge','image_batch','voice_transcription','storage_analyzer'].filter(id=>BYID[id]),
+const st={lic:'locked',view:'start',tool:null,cat:null,recent:['image_batch','pdf_compress','loan_emi','pdf_merge'].filter(id=>BYID[id]),
   favs:['loan_emi','pdf_editor','screenshot_editor','voice_transcription','storage_analyzer','system_resources','clipboard_manager'].filter(id=>BYID[id]),pending:null,devices:1,setupDone:false};
 const unlocked=()=>st.lic==='active';
 const isFree=t=>t&&t.free;
@@ -9602,9 +9638,10 @@ function show(view){
   $$('.ni').forEach(n=>n.removeAttribute('aria-current'));
   const cur=view==='tool'&&st.tool?$(`.ni[data-cat="${CSS.escape(grp(st.tool.c))}"]`):view==='group'?$(`.ni[data-cat="${CSS.escape(st.cat)}"]`):$(`.ni[data-nav="${view}"]`);
   if(cur) cur.setAttribute('aria-current','page');
+  if(view!=='start') st.homeNew=false; else { const h=$('#v-start'); h.classList.add('enter'); clearTimeout(homeT); homeT=setTimeout(()=>h.classList.remove('enter'),700); }
   $('#scroll').scrollTop=0; $('#scroll').classList.toggle('flush',view==='tool'&&st.spec&&st.spec.layout==='work');
   if(view!=='tool'){ bar(null); }
-  setScene(view==='settings'?'settings':view==='tools'?'tools':view==='activity'?'activity':view==='start'?'start':null);
+  setScene(view==='settings'?'settings':view==='tools'?'tools':view==='activity'?'activity':view==='start'?(st.homeFirst?'homefirst':'start'):null);
   countButtons();
 }
 function render(){
@@ -9620,17 +9657,56 @@ function render(){
 function tl(t){
   return `<button class="tl" data-tool="${t.id}"><span class="well">${ico(toolIcon(t))}</span><div><b>${esc(t.n)}</b><span>${esc(t.d)}</span></div></button>`;
 }
-function task(t){ return `<button class="task" data-tool="${t.id}"><span class="well">${ico(toolIcon(t))}</span><div><b>${esc(t.n)}</b><span>${esc(catName(grp(t.c)))}</span></div></button>`; }
+/* Home (was Start; owner, 2026-12-20). Someone using the app sees their favourites, where they left off, a slim drop
+   bar, recent tools and this Mac. A new user (nothing starred, opened or run yet) gets a welcome, the big drop area and
+   tools to star. */
+const HOME_SUGGEST=['pdf_merge','pdf_compress','pdf_editor','image_batch','voice_transcription','storage_analyzer'];
+/* The last results, from the same records Activity and History show. The app replaces these two with its own (ui/wire/home.js). */
+const HOME_DONE=[
+  {id:'pdf_compress',ic:'pdf',t:'Compressed Q4 board pack.pdf',m:'18.2 MB → 6.1 MB, 66% smaller',w:'Today 10:40',file:1},
+  {id:'loan_emi',ic:'calc',t:'Loan EMI · 40,00,000 at 8.5% for 20 years',m:'EMI ₹34,713',w:'Today 10:12',hist:'r1'},
+  {id:'image_batch',ic:'img',t:'Resized 11 of 12 photos',m:'IMG_0420.HEIC could not be read',w:'Today 09:31',file:1,warn:1},
+  {id:'meeting_notes',ic:'text',t:'Team sync notes.md',m:'2 action items · 1 decision',w:'Yesterday 15:40',file:1}].filter(x=>BYID[x.id]);
+function homeDone(){ return st.homeFirst?[]:HOME_DONE; }
+function homeNew(){ return !st.favs.length&&!st.recent.length&&!homeDone().length&&!homeRunning().length; }
+/* Review only: the new-user case empties the sample lists; Home puts them back. */
+const HOME_SAMPLE={favs:st.favs.slice(),recent:st.recent.slice(),run:null};
+function homeState(first){
+  if(first===!!st.homeFirst) return;
+  st.homeFirst=first; st.homeNew=false;
+  if(first){ st.favs=[]; st.recent=[]; HOME_SAMPLE.run=ACTV.run; ACTV.run=[]; } else { st.favs=HOME_SAMPLE.favs.slice(); st.recent=HOME_SAMPLE.recent.slice(); if(HOME_SAMPLE.run) ACTV.run=HOME_SAMPLE.run; }
+  actBadge();
+}
+function homeRunning(){ return ACTV.run.filter(x=>x.phase==='Working'||x.phase==='Stopping…'); }
+const homeCount=x=>`${Math.round(x.total*x.pct/100)} of ${x.total} ${x.unit}`;
+function homePick(){
+  const run=homeRunning();
+  return run.map(x=>{ const i=ACTV.run.indexOf(x); return `<div class="hp-row hp-run"><span class="hp-ic">${ico(toolIcon(BYID[x.id]))}</span><span class="hp-tx"><b>${esc(x.tool)} · ${esc(x.title)}</b><span><span data-hp-count="${i}">${homeCount(x)}</span> · ${x.phase==='Working'?'running':x.phase}</span><span class="prog" role="progressbar" aria-label="${esc(x.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(x.pct)}"><i data-hp-bar="${i}" style="width:${x.pct}%"></i></span></span><span class="hp-acts"><a class="link acc" data-ok-task="open" data-i="${i}">Open</a><a class="link" data-ok-task="cancel" data-i="${i}">Cancel</a></span></div>`; }).join('')
+   +homeDone().slice(0,run.length?3:4).map(x=>`<div class="hp-row"><span class="hp-ic">${ico(x.ic||toolIcon(BYID[x.id]))}</span><span class="hp-tx"><b>${esc(x.t)}</b><span>${x.warn?'<span class="hp-warn">Needs a look</span> · ':''}${[x.m,x.t===BYID[x.id].n?'':BYID[x.id].n,x.w].filter(Boolean).map(esc).join(' · ')}</span></span><span class="hp-acts"><a class="link acc" ${x.hist?`data-home-hist="${x.hist}"`:`data-tool="${x.id}"`}>Open</a>${x.file?'<a class="link" data-home-finder>Show in Finder</a>':''}</span></div>`).join('');
+}
+/* The favourites row fades at the edge only while there is more to scroll to. */
+const homeFade=f=>f.classList.toggle('at-end',f.scrollLeft+f.clientWidth>=f.scrollWidth-2);
+function homeKey(){ return homeRunning().map(x=>x.title+x.phase).join('|'); }
+let homeK='', homeT=0;
 function renderStart(){
-  const free=!unlocked();
-  const v=$('#v-start');
-  v.innerHTML=`
-  <div class="sechead"><h2>Work on files</h2></div>
+  /* The new-user page stays while it is open, so starring several tools doesn't move it; it is gone on the next visit. */
+  const free=!unlocked(), first=st.homeNew=!!st.homeNew||homeNew(), favs=st.favs.filter(id=>BYID[id]), pick=homePick(), sug=HOME_SUGGEST.filter(id=>BYID[id]);
+  const v=$('#v-start'), at=$('.home-favs',v), left=at?at.scrollLeft:0;
+  const top=first
+    ?`<div class="home-hi"><h1>Welcome to OfficeKit</h1><p>Everyday tools for PDFs, images, audio, numbers and your Mac. Everything runs on this Mac, and your files never leave it.</p></div>
   <div class="tray" id="tray"><div class="tray-in"><div class="stack"><i></i><i></i><i></i></div><div><h2>Drop files here</h2><p>PDFs, photos, recordings, spreadsheets or a folder. OfficeKit shows what it can do with them.</p></div><div class="acts"><button class="btn" data-act="choose">${ico('plus')}Choose files…</button><span class="faint" style="font-size:13px">or <span class="kc">⌘</span><span class="kc">O</span></span></div></div></div>
-  <div class="sechead"><h2>Your tools</h2><span>From what you picked when you set up</span></div>
-  <div class="tasks">${st.pinned.map(id=>task(BYID[id])).join('')}</div>
+  ${sug.length?`<div class="sechead"><h2>Suggested tools to star</h2><span>Starred tools stay at the top of Home</span><a class="link" data-nav="tools">All tools</a></div>
+  <div class="tools home-suggest">${sug.map(id=>tile(BYID[id])).join('')}</div>`:''}`
+    :`${favs.length?`<div class="sechead"><h2>Favorites</h2><span>${favs.length}</span><a class="link" data-nav-fav>View all</a></div>
+  <div class="home-favs" role="list" aria-label="Favorites">${favs.slice(0,12).map(id=>`<div role="listitem">${tile(BYID[id])}</div>`).join('')}</div>`:''}
+  ${pick?`<div class="sechead"><h2>Pick up where you left off</h2><a class="link" data-nav="history">View all</a></div>
+  <div class="card home-pick" id="home-pick">${pick}</div>`:''}
+  <div class="home-drop" id="tray"><span class="hd-ic">${ico('drop')}</span><span class="hd-t">Drop files or <a class="link" data-act="choose">choose…</a></span><span class="hd-s">PDFs, photos, recordings, spreadsheets or a folder</span><span class="kcs"><span class="kc">⌘</span><span class="kc">O</span></span></div>
+  ${st.recent.length?`<div class="sechead"><h2>Recent tools</h2></div>
+  <div class="tools home-recent">${st.recent.slice(0,3).map(id=>tile(BYID[id])).join('')}</div>`:''}`;
+  v.innerHTML=`${top}
   <div class="sechead"><h2>This Mac</h2><span class="mline"><b>MacBook Pro</b><span>Apple M3 Pro · 18 GB</span><span>Live, read on this Mac</span></span>${free?'':'<a class="link" data-tool="system_resources">Open System overview</a>'}</div>
-  <div class="dash slim rise">
+  <div class="dash slim">
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('cpu')}CPU<span class="r">${M.cores.length} cores</span></h3><div class="big" id="d-cpu"></div><div class="sub" id="d-cpus"></div><div class="chart"><svg class="spark" id="d-cpug" viewBox="0 0 200 44" preserveAspectRatio="none"></svg><span class="cap" id="d-cpucap"></span></div></button>
     <button class="tile" data-paid="tool" data-tool="system_resources"><h3>${ico('mem')}Memory<span class="r">GPU <span id="d-gpu"></span></span></h3><div class="big" id="d-mem"></div><div class="sub" id="d-mems"></div><div class="bar" id="d-memb"></div><div class="legend"><span><i style="background:var(--chart)"></i>Apps</span><span><i style="background:var(--chart-2)"></i>Wired</span><span><i style="background:var(--warn)"></i>Compressed</span></div></button>
     <button class="tile" data-paid="tool" data-tool="storage_analyzer"><h3>${ico('disk')}Storage<span class="r">Macintosh HD</span></h3><div class="big">${(M.disk.tot-M.disk.sys-M.disk.apps-M.disk.docs-M.disk.other).toFixed(1)}<small>GB free of ${Math.round(M.disk.tot)}</small></div><div class="bar"><i style="width:${M.disk.sys/M.disk.tot*100}%;background:var(--ink-3)"></i><i style="width:${M.disk.apps/M.disk.tot*100}%;background:var(--chart)"></i><i style="width:${M.disk.docs/M.disk.tot*100}%;background:var(--chart-2)"></i><i style="width:${(M.disk.other-152)/M.disk.tot*100}%;background:var(--warn)"></i></div><div class="sub" style="margin-top:8px"><b style="color:var(--ink);font-weight:600">${M.freeable.toFixed(1)} GB</b> can be freed now</div></button>
@@ -9642,11 +9718,21 @@ function renderStart(){
       <button type="button" class="fact" data-fact="bt" aria-haspopup="dialog"><span class="fl">${ico('bt')}Bluetooth</span><b>${MB_BT.length} devices</b><span class="fs">${(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })()}</span>${ico('chev','i fc')}</button>
       <button type="button" class="fact" data-fact="apps" aria-haspopup="dialog"><span class="fl">${ico('apps')}Using the most memory</span><b id="d-top"></b><span class="fs" id="d-tops"></span>${ico('chev','i fc')}</button>
     </div>
-  </div>
-  <div class="sechead"><h2>Recent</h2></div>
-  <div class="tools">${st.recent.slice(0,6).map(id=>tile(BYID[id])).join('')}</div>`;
+  </div>`;
+  const f=$('.home-favs',v); if(f){ f.scrollLeft=left; homeFade(f); } homeK=homeKey();
   paintDash();
 }
+document.addEventListener('scroll',e=>{ const f=e.target; if(f.classList&&f.classList.contains('home-favs')) homeFade(f); },true);
+addEventListener('resize',()=>{ const f=$('.home-favs'); if(f) homeFade(f); });
+/* Home's sections rise in; count the buttons again once they have (the count skips what is still transparent). */
+document.addEventListener('animationend',e=>{ if(e.target.parentElement&&e.target.parentElement.id==='v-start') countButtons(); });
+/* Running jobs on Home move in place; the list redraws only when a job starts or ends. */
+setInterval(()=>{ if(st.view!=='start') return;
+  if(homeKey()!==homeK){ const p=$('#home-pick'), h=homePick(); homeK=homeKey(); if(p&&h) p.innerHTML=h; else if(!st.homeNew) renderStart(); }
+  const p=$('#home-pick'); if(p) ACTV.run.forEach((x,i)=>{ const b=p.querySelector(`[data-hp-bar="${i}"]`), c=p.querySelector(`[data-hp-count="${i}"]`); if(b) b.style.width=x.pct+'%'; if(c) c.textContent=homeCount(x); }); },1000);
+document.addEventListener('click',e=>{ const q=s=>e.target.closest&&e.target.closest(s); let el;
+  if(q('[data-home-finder]')){ toast('Shown in Finder'); return; }
+  if((el=q('[data-home-hist]'))){ HX.open=el.dataset.homeHist; navTo('history'); } });
 function renderAll(){
   /* One row of controls (filter · All / Favorites / Recent · grid or list), favourites as quiet cards,
      then each category showing two rows with "Show all" to open the rest. Category chips were dropped:
@@ -9712,6 +9798,7 @@ const ACTV={run:[],done:[
   {tool:'Batch Image Processor',title:'12 photos',phase:'Could not complete',sum:'IMG_0420.HEIC could not be read. The other 11 were saved.',meta:'11 of 12 files',id:'image_batch'},
   {tool:'PDF to Images',title:'Lease-agreement.pdf',phase:'Cancelled',sum:'Stopped at page 4 of 12. Nothing was saved.',meta:'',id:'pdf_to_images'}]};
 ACTV.done.forEach(x=>{ if(BYID[x.id]) x.tool=BYID[x.id].n; });
+if(BYID.image_batch) ACTV.run.push({tool:BYID.image_batch.n,id:'image_batch',title:'Holiday photos',phase:'Working',pct:38,total:48,unit:'photos',rate:.25,bg:1});
 const PHASE={Working:'chip-n','Stopping…':'chip-n',Complete:'chip-ok',Cancelled:'chip-n','Could not complete':'chip-warn','Needs attention':'chip-warn'};
 function taskCard(x,i,live){
   const prog=live?`<div class="prog" role="progressbar" aria-label="${esc(x.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.pct}"><i style="width:${x.pct}%"></i></div><p class="faint ok-tmeta">${Math.round(x.total*x.pct/100).toLocaleString()} of ${x.total.toLocaleString()} ${x.unit} · ${Math.round(x.total*(100-x.pct)/100).toLocaleString()} remaining</p>`:x.meta?`<p class="faint ok-tmeta">${esc(x.meta)}</p>`:'';
@@ -9729,7 +9816,7 @@ function renderActivity(){
   ${pgDemo([['oktask','start a long task'],['okerr','show an operation error'],['okcrash','show “closed unexpectedly”'],['oksearch',st.searchDown?'tool search works again':'tool search unavailable'],['okupd','an update is ready']])}`;
 }
 function actBadge(){ const n=ACTV.run.length+(st.running?1:0), b=$('#actbadge'); if(!b) return; b.hidden=!n; b.textContent=n; b.setAttribute('aria-label',`${n} active task${n===1?'':'s'}`); }
-setInterval(()=>{ ACTV.run.forEach(x=>{ if(x.phase==='Working'&&x.pct<100) x.pct=Math.min(100,x.pct+2); });
+setInterval(()=>{ ACTV.run.forEach(x=>{ if(x.phase==='Working'&&x.pct<100) x.pct=Math.min(100,x.pct+(x.rate||2)); });
   const fin=ACTV.run.filter(x=>x.pct>=100||x.phase==='Cancelled');
   fin.forEach(x=>{ ACTV.done.unshift({...x,phase:x.phase==='Cancelled'?'Cancelled':'Complete',sum:x.phase==='Cancelled'?'Stopped. Nothing was removed.':'The result is ready in this tool.',meta:x.phase==='Cancelled'?'':`${x.total.toLocaleString()} ${x.unit} processed`}); });
   if(fin.length){ ACTV.run=ACTV.run.filter(x=>!fin.includes(x)); ACTV.done=ACTV.done.slice(0,20); }
@@ -9738,7 +9825,7 @@ setInterval(()=>{ ACTV.run.forEach(x=>{ if(x.phase==='Working'&&x.pct<100) x.pct
 /* The floating strip: up to 2 running tasks while you are on another page. */
 function okStrip(){
   let s=$('#ok-strip'); if(!s){ s=document.createElement('div'); s.id='ok-strip'; s.className='ok-strip'; s.setAttribute('role','status'); $('.content').appendChild(s); }
-  const run=ACTV.run.filter(x=>!x.bg).slice(0,2), show=run.length&&st.view!=='activity'&&!$('#win').classList.contains('away');
+  const run=ACTV.run.filter(x=>!x.bg).slice(0,2), show=run.length&&st.view!=='activity'&&st.view!=='start'&&!$('#win').classList.contains('away');
   s.hidden=!show; if(!show) return;
   s.innerHTML=run.map(x=>`<div><b>${esc(x.tool)} · ${esc(x.title)}</b><span class="faint">${x.phase} · ${x.pct}%</span><div class="prog"><i style="width:${x.pct}%"></i></div><span class="ok-tacts"><a class="link acc" data-nav="activity">Open Activity</a><span class="faint">·</span><a class="link" data-ok-task="cancel" data-i="${ACTV.run.indexOf(x)}">Cancel</a><span class="faint">·</span><a class="link" data-ok-task="bg" data-i="${ACTV.run.indexOf(x)}">Continue in background</a></span></div>`).join('');
 }
@@ -10220,16 +10307,19 @@ async function hudStop(cancel){
 }
 
 /* ── scenes (review chrome) ── */
-const SCENE_DESC={start:['Start','Free version: live readings from this Mac; actions ask to unlock'],tools:['All tools','Every tool, grouped; paid ones open so you can look around first'],activity:['Activity','Long jobs and saved results'],settings:['Settings','OfficeKit and Mac features'],setup:['Setup','Runs once after the intro, and again from Settings › General'],activate:['Activate','A page in the window, opened from any paid action; Continue carries on with that action'],licence:['License details','From Settings › General, or the ? menu'],launcher:['Launcher','⌃⌥Space in any app: apps, tools, snippets, quick answers'],clipboard:['Clipboard history','⌘⌥V in any app'],snippets:['Snippets','⌘⌥S in any app; placeholders ask for values'],qc:['Quick controls','Click the OfficeKit icon in the menu bar'],drawer:['Menu-bar stats','Click a meter in the menu bar'],capture:['Capture bar','Appears after ⌘⇧6; hover for Copy and Edit'],hud:['Speech to text','Hold Left Option, speak, let go'],desktop:['Desktop','OfficeKit in the background'],intro:['First open','The approved intro; plays once after install'],tool:['Tool','']};
+const SCENE_DESC={start:['Home','Returning user: favourites, where you left off, a slim drop bar, recent tools and this Mac'],homefirst:['Home (new user)','Just installed, not activated, nothing starred or run yet: a welcome, the big drop area and tools to star'],tools:['All tools','Every tool, grouped; paid ones open so you can look around first'],activity:['Activity','Long jobs and saved results'],settings:['Settings','OfficeKit and Mac features'],setup:['Setup','Runs once after the intro, and again from Settings › General'],activate:['Activate','A page in the window, opened from any paid action; Continue carries on with that action'],licence:['License details','From Settings › General, or the ? menu'],launcher:['Launcher','⌃⌥Space in any app: apps, tools, snippets, quick answers'],clipboard:['Clipboard history','⌘⌥V in any app'],snippets:['Snippets','⌘⌥S in any app; placeholders ask for values'],qc:['Quick controls','Click the OfficeKit icon in the menu bar'],drawer:['Menu-bar stats','Click a meter in the menu bar'],capture:['Capture bar','Appears after ⌘⇧6; hover for Copy and Edit'],hud:['Speech to text','Hold Left Option, speak, let go'],desktop:['Desktop','OfficeKit in the background'],intro:['First open','The approved intro; plays once after install'],tool:['Tool','']};
 function setScene(k){
   if(!k) return;
   $$('#scenes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===k));
   const d=SCENE_DESC[k]; if(d){ $('#caplbl').textContent=d[0]; $('#capdesc').textContent=d[1]; }
 }
 function go(k){
+  if(k==='start'||k==='homefirst'){ const was=!!st.homeFirst, now=k==='homefirst'; homeState(now); k='start';
+    /* A new user has not activated yet; Home puts back the licence that was chosen. */
+    if(now&&!was){ HOME_SAMPLE.lic=$('#lic').value; setLic('locked',true); } else if(was&&!now&&HOME_SAMPLE.lic) setLic(HOME_SAMPLE.lic,true); }
   closeAll(); hist.length=0; backBtn();
   $('#intro').hidden=k!=='intro';
-  if(['start','tools','activity','settings'].includes(k)){ winAway(false); if(k==='settings') renderSettings(st.sset); else { crumbs([[k==='start'?'Start':k==='tools'?'All tools':'Activity']]); show(k); render(); } return; }
+  if(['start','tools','activity','settings'].includes(k)){ winAway(false); if(k==='settings') renderSettings(st.sset); else { crumbs([[k==='start'?'Home':k==='tools'?'All tools':'Activity']]); show(k); render(); } return; }
   if(k==='intro'){ const f=$('#intro'); if(!f.src&&!f.srcdoc) f.srcdoc=INTRO_HTML; setScene('intro'); return; }
   if(k==='setup') return setup(1);
   if(k==='activate'){ if(unlocked()) setLic('locked',true); return activate(null); }
@@ -18149,7 +18239,7 @@ function renderNotes(){
   <div class="card"><h2>The free version: what it shows, and why</h2><ul>
     <li><b>Free for good, as today:</b> calculators, unit converters, developer and text tools, and QR codes. They work fully.</li>
     <li><b>Look, then unlock (new):</b> every paid tool opens and can be tried with the user’s own files. The last step (save, export, clean, quit an app) asks to activate. Once activated, that step carries on by itself. Today a locked tool shows the Activate dialog before the user sees anything.</li>
-    <li><b>This Mac, live on Start (new):</b> CPU load, memory and pressure, storage, network, battery, temperatures, uptime and the apps using the most memory. Quitting an app asks to activate.</li>
+    <li><b>This Mac, live on Home (new):</b> CPU load, memory and pressure, storage, network, battery, temperatures, uptime and the apps using the most memory. Quitting an app asks to activate.</li>
     <li><b>Show what can be gained (new):</b> the storage scan is free and shows “20.0 GB can be freed”. Cleaning is paid. Bank statements show the first rows and the balance check. Copying or exporting the table is paid. Personal-information scans show what was found. Making the masked copy is paid.</li>
     <li><b>Daily habits, partly free (new):</b> the launcher (⌃⌥Space) is free for apps, free tools and quick answers, Paid tools are listed without a lock badge and ask to activate when used. Clipboard history keeps the last 5 clips free. Full history, pins, search and snippets are paid.</li>
     <li><b>Links between places (new):</b> every Audio &amp; Dictation tool has a Dictation settings link in the toolbar (also Clipboard, Screenshots, Windows, Storage, Launcher and Ergonomics for their tools). Settings sections link back to the tools they configure, and tool pages end with the tools people often use next.</li>
@@ -18193,14 +18283,14 @@ function renderNotes(){
     <li>Setup: Esc closes it and marks it done; Launcher and Clipboard share one switch. The “Prototype:” links exist only to reach rare states in this review and are not part of the app; they are hidden unless Review shortcuts is ticked in the review bar.</li>
     <li>Navigation keeps a history like Finder: a Back button in the toolbar (⌘[ or Esc) returns to the page you came from. Breadcrumbs show only real parents (a tool's category), never an “All tools” page the user did not visit.</li>
     <li>Options are a settings list: the label and help sit on the left, and a compact control on the right. Short choices use a segmented control. Long or many choices use a pop-up sized to its text. Numbers use a small field with the unit. Long text stays a full-width field.</li>
-    <li>The redesign brings back a sidebar (Start, All tools, Activity, History, the categories, Settings). This reverses the 2026-12-04 decision to remove the rail, so please confirm it.</li>
+    <li>The redesign brings back a sidebar (Home, All tools, Activity, History, the categories, Settings). This reverses the 2026-12-04 decision to remove the rail, so please confirm it.</li>
     <li><b>Menu bar is customisable, like the Stats app.</b> Settings › Menu bar lists every stat with a live preview. Each item picks a style (Text, Compact, Graph, per-core Bars, Ring, or a battery glyph, only the ones that fit), label and icon on or off, and colour (Monochrome, Accent, or By load: green, amber past 60%, red past 85%). Drag rows or press ⌥↑ ⌥↓ to reorder. Each stat drawer has Customize… to jump to its row. Menu-bar stats are part of the full version: before activation the menu bar shows none, the Quick controls chips and drawers ask to activate, and Settings › Menu bar can be set up ahead with a note saying so. The drawer’s Apps / Cores switch now has centred labels and a sliding pill.</li>
     <li><b>Buttons show what they did.</b> Copy, Save, Download, Export, Send, Record and every other action button turns into “✓ Copied”, “✓ Saved”… for 2 s and then returns, so no button feels dead. In a sheet, the action shows its done state before the sheet closes, and the button that opened the sheet (“Download…”) shows it after. Refusals (“Paste a token first”) don’t trigger it.</li>
     <li>Licence: the sidebar line says how many of the 3 Macs are in use and opens Licence details, which lists each Mac (name, model, macOS, last check) and how to free one. The real app needs the licence service to return those names.</li>
     <li>Free version is view-only outside the free tools (changes from today’s app): the Mac-feature Settings pages (Clipboard & snippets, Launcher, Screenshots, Dictation, Windows & desktops, Ergonomics, Storage, Menu bar), Quick controls, the launcher, clipboard history, snippets, the capture bar and speech to text open and can be looked through, but any switch, choice, shortcut, field, drag or row action opens Activate with that feature named. Settings pages say so once at the top and their controls read as unavailable. Moving around stays free: tabs, filters, search fields, closing, What’s new and updates. General (theme, open at login, licence) and Permissions stay usable. One guard covers the whole app, so a new screen needs no check of its own. The free tools (calculators, converters, developer tools) run fully, Copy and Download included.</li>
     <li>⌘K search is fuzzy: typed words still rank first, then one typo for 4–6 letters and two for 7+ (a swapped, missing, extra or wrong letter: “comrpess”, “pdf mrege”, “watermrk”), skipped letters (“cmprs” → Compress), and initials (“itp” → Images to PDF). Settings and Mac features use the same matching. Short noise like “teh” finds nothing rather than something random.</li>
     <li>Row separators are straight hairlines inset to the text, never the border of a rounded row (which curves at its ends).</li>
-    <li>Start › This Mac: Battery, Temperature, uptime and Bluetooth sit as compact rows in one card beside “Using the most memory”. Each row opens a small panel with what’s behind it: battery health (charge held now against new, in mAh), cycles, temperature, power draw and the three apps using the most energy; each temperature sensor and the thermal state; when the Mac started; every Bluetooth device with its icon and battery (AirPods per earbud and case). Each panel ends with one line on what the numbers mean. The menu-bar Battery drawer uses the same view: one bar measured against the battery when new (charge now, then wear hatched), four tiles (health, cycles, temperature, power with volts and current) and the apps using the most energy. Our own layout; the Stats app was only a reference for which readings matter.</li>
+    <li>Home › This Mac: Battery, Temperature, uptime and Bluetooth sit as compact rows in one card beside “Using the most memory”. Each row opens a small panel with what’s behind it: battery health (charge held now against new, in mAh), cycles, temperature, power draw and the three apps using the most energy; each temperature sensor and the thermal state; when the Mac started; every Bluetooth device with its icon and battery (AirPods per earbud and case). Each panel ends with one line on what the numbers mean. The menu-bar Battery drawer uses the same view: one bar measured against the battery when new (charge now, then wear hatched), four tiles (health, cycles, temperature, power with volts and current) and the apps using the most energy. Our own layout; the Stats app was only a reference for which readings matter.</li>
   </ul></div>
   <div class="card"><h2>Found while mapping the real screens</h2><ul>
     <li>The bank statement page markup has 4 export buttons. Code hides 3 after a result, but the screen goes over the limit before that.</li>
@@ -18238,15 +18328,15 @@ function goRoute(r){
   if(r.view==='history'){ crumbs([['History']]); show('history'); renderHistory(); return; }
   if(r.view==='activate'){ if(unlocked()) return goRoute({view:'start'}); show('activate'); renderActivate(); return; }
   if(r.view==='unlock'){ crumbs([['Unlock every tool']]); show('unlock'); renderUnlock(); return; }
-  if(r.view==='intake'){ crumbs([['Start','start'],['Choose a tool']]); show('intake'); return; }
-  crumbs([[r.view==='start'?'Start':r.view==='tools'?'All tools':'Activity']]); show(r.view); render();
+  if(r.view==='intake'){ crumbs([['Home','start'],['Choose a tool']]); show('intake'); return; }
+  crumbs([[r.view==='start'?'Home':r.view==='tools'?'All tools':'Activity']]); show(r.view); render();
 }
 /* Go to a page. `card` is the tile that was clicked: only a card opening its own page grows to cover the content. */
 function nav(r,card){
   closeAll(); $('#intro').hidden=true; winAway(false);
   const cur=route(); if(sameRoute(cur,r)) return;
   hist.push(cur); if(hist.length>40) hist.shift(); backBtn();
-  const card2=card&&card.closest('.tl,.task,.tile');
+  const card2=card&&card.closest('.tl,.tile');
   if(r.view==='tool'&&card2){ growCover(card2,()=>goRoute(r)); return; }
   fadeSwap(()=>goRoute(r));
 }
@@ -18448,7 +18538,7 @@ document.addEventListener('drop',e=>{
   const z=e.target.closest('[data-drop],#tray'); if(!z) return; e.preventDefault(); z.classList.remove('hot');
   const files=[...e.dataTransfer.files].slice(0,50).map(f=>({name:f.name,meta:(f.size>1048576?(f.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(f.size/1024))+' KB')+' · stays on this Mac'}));
   if(!files.length) return;
-  if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Start','start'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
+  if(z.id==='tray'){ const e2=ftype(files[0].name), m={pdf:'pdf',img:'img',aud:'aud'}[e2]; st.intake={label:files.length+' file'+(files.length>1?'s':''),files:files.map(f=>({...f,ext:e2}))}; sampleIx=0; const set=st.intake; crumbs([['Home','start'],['Choose a tool']]); const ids=(INTAKE[m]||['pdf_merge','image_batch','file_inspector']).filter(id=>BYID[id]); $('#v-intake').innerHTML=`<div class="tool"><div class="pagehead"><div><h1>Choose a tool for your files</h1><p>${esc(set.label)} · nothing has been changed yet</p></div></div><div class="flist">${set.files.map(f=>`<div class="frow"><span class="ftype ${ftype(f.name)}">${ext(f.name)}</span><div class="fn"><b>${esc(f.name)}</b><span>${esc(f.meta)}</span></div></div>`).join('')}</div><div class="sechead"><h2>What do you want to do?</h2></div><div class="tools" style="grid-template-columns:1fr 1fr">${ids.map(id=>tl(BYID[id])).join('')}</div></div>`; show('intake'); return; }
   if(st.view==='tool'&&st.spec){ const ts=tstate(st.spec); ts.files=files; ts.done=false; ts.result=null; redrawInput(st.spec); }
 });
 
@@ -18456,7 +18546,7 @@ document.addEventListener('drop',e=>{
 addEventListener('message',e=>{
   const f=$('#intro'); if(e.source!==f.contentWindow||!e.data||e.data.type!=='officekit-intro-done') return;
   setLic(e.data.unlocked?'active':'locked',true); hist.length=0; backBtn();
-  crumbs([['Start']]); show('start'); renderStart(); winAway(false); setScene('start');
+  homeState(true); crumbs([['Home']]); show('start'); renderStart(); winAway(false); setScene('homefirst');
   const done=()=>{ f.hidden=true; f.removeAttribute('srcdoc'); };
   if(RM.matches){ done(); return; }
   $('#win').animate([{opacity:0,transform:'scale(.98)',filter:'blur(6px)'},{opacity:1,transform:'none',filter:'blur(0)'}],{duration:520,delay:300,easing:EASE_OUT,fill:'backwards'});
@@ -18476,7 +18566,8 @@ function clock(){ const d=new Date(); $('#clock').textContent=d.toLocaleDateStri
 Object.entries(CUSTOM_OVERRIDE).forEach(([id,c])=>{ if(SPECS[id]) SPECS[id].custom=c; });
 hydrate(document);
 $('#nav').innerHTML=navHTML();
-sig(); notice(); crumbs([['Start']]); show('start'); renderStart(); renderNotes();
+sig(); notice(); crumbs([['Home']]); show('start'); renderStart(); renderNotes();
+if(location.hash==='#new-user') go('homefirst');
 clock(); setInterval(clock,15000); setInterval(tick,1000);
 /* Review handle for scripted checks; the page does not use it. */
 window.__ok={openTool,setLic,go,st,TOOLS,SPEC,show,activate,doActivate:()=>doActivate(),agentSetup,openPanel,closeAll};
@@ -18516,7 +18607,8 @@ window.__ok={openTool,setLic,go,st,TOOLS,SPEC,show,activate,doActivate:()=>doAct
   </div>
   <nav class="scenes" id="scenes" aria-label="Jump to">
     <button data-go="intro" aria-pressed="false">First open</button>
-    <button data-go="start" aria-pressed="true">Start</button>
+    <button data-go="start" aria-pressed="true">Home</button>
+    <button data-go="homefirst" aria-pressed="false">Home (new user)</button>
     <button data-go="tools" aria-pressed="false">All tools</button>
     <button data-go="activity" aria-pressed="false">Activity</button>
     <button data-go="settings" aria-pressed="false">Settings</button>
@@ -18535,7 +18627,7 @@ window.__ok={openTool,setLic,go,st,TOOLS,SPEC,show,activate,doActivate:()=>doAct
 </header>
 
 <div class="frame" id="f-app">
-  <div class="cap"><span class="mock-label" id="caplbl">Start</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
+  <div class="cap"><span class="mock-label" id="caplbl">Home</span><span id="capdesc">Free version: live readings from this Mac; actions ask to unlock</span><span class="count" id="count">Buttons: 3/3</span></div>
   <div class="mac" id="mac">
     <div class="menubar" id="menubar">
       <b>OfficeKit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
@@ -18563,7 +18655,7 @@ window.__ok={openTool,setLic,go,st,TOOLS,SPEC,show,activate,doActivate:()=>doAct
         <div class="brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><use href="#icon"/></svg>OfficeKit</div>
         <div class="navscroll">
           <div style="height:10px"></div>
-          <button class="ni" data-nav="start"><i data-i="home"></i>Start</button>
+          <button class="ni" data-nav="start"><i data-i="home"></i>Home</button>
           <button class="ni" data-nav="tools"><i data-i="grid"></i>All tools</button>
           <button class="ni" data-nav="activity"><i data-i="activity"></i>Activity<span class="badge" id="actbadge" hidden>1</span></button>
           <button class="ni" data-nav="history"><i data-i="clock"></i>History</button>

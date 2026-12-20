@@ -115,7 +115,7 @@ for (const [width, height] of [[1100, 700], [1280, 800], [1512, 982], [1920, 108
     const sideways = () => page.evaluate(() => [document.documentElement, document.querySelector('#scroll')]
       .filter(el => el && el.scrollWidth > el.clientWidth + 1).map(el => el.id || el.tagName));
     expect(await sideways()).toEqual([]);
-    await page.locator('[data-nav="tools"]').click();
+    await page.locator('.ni[data-nav="tools"]').click();
     await page.locator('[data-tool="loan_emi"]:visible').first().click();
     await expect(page.locator('#v-tool')).toBeVisible();
     expect(await sideways()).toEqual([]);
