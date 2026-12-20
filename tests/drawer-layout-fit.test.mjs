@@ -20,7 +20,7 @@ test('an in-place refresh that changes the height resizes the host and the conte
   assert.match(fit, /popover\?\.contentSize = size/, 'the popover follows');
 });
 
-test('every drawer is 300 pt wide and stops at about 420 pt, scrolling the rest inside (UI item 10)', () => {
+test('every drawer is 300 pt wide and stops at about 540 pt (prototype), scrolling the rest inside (UI item 10)', () => {
   assert.match(drawers, /private let drawerContentWidth = CGFloat\(menuDrawerContentWidthValue\)/);
   assert.match(drawers, /stack\.widthAnchor\.constraint\(equalToConstant: CGFloat\(menuDrawerWidth\)\)\.isActive = true/);
   const build = drawers.match(/private func makeViewController\(_ model: MenuDrawerModel\) -> NSViewController \{[\s\S]*?\n    \}\n/)?.[0] || '';
@@ -32,7 +32,7 @@ test('every drawer is 300 pt wide and stops at about 420 pt, scrolling the rest 
 
 test('fact lines on glass: a primary semibold value with the tone as a dot, and the popover pinned to the system appearance', () => {
   const line = drawers.match(/private func lineView\([\s\S]*?\n    \}\n/)?.[0] || '';
-  assert.match(line, /let value = label\(line\.value, size: 11\.5, weight: \.semibold, color: OfficeKitGlassInk\.primary, digits: true\)/);
+  assert.match(line, /let value = label\(line\.value, size: 12\.5, weight: \.semibold, color: OfficeKitGlassInk\.primary, digits: true\)/);
   assert.match(line, /if !dot, let tint \{ views\.append\(DrawerDotView\(tint\)\) \}\s*views\.append\(value\)/, 'the tone dot sits before the value');
   assert.match(drawers, /popover\.appearance = NSAppearance\(named: officeKitGlassIsDark\(NSApp\.effectiveAppearance\) \? \.darkAqua : \.aqua\)/, 'glass and text resolve under the same appearance');
 });
@@ -54,4 +54,14 @@ test('the footer is one line of links as wide as the rows: no bordered buttons i
   const bezels = drawers.match(/bezelStyle = \.rounded/g) || [];
   assert.equal(bezels.length, 2, 'only Cancel and Quit in the quit confirmation are bordered buttons');
   assert.doesNotMatch(drawers, /Cloudflare Speed Test/, 'the approved Network footer is Check again, Settings and Activity Monitor');
+});
+
+test('drawers draw with the redesign prototype values (Phase I)', () => {
+
+  const meter = drawers.match(/private final class DrawerMeterView[\s\S]*?\n}\n/)?.[0] || '';
+  assert.match(meter, /let height = CGFloat\(spec\.trackHeight\)/, 'meters use the 4 pt prototype track');
+  assert.match(meter, /OfficeKitGlassInk\.track\.setFill\(\)/);
+  assert.match(meter, /drawerColor\(meter\.tone\) \?\? OfficeKitGlassInk\.accentFill/, 'an untoned meter takes the accent');
+  assert.match(drawers, /layer\?\.cornerRadius = CGFloat\(OfficeKitPanelSpec\.Drawer\.rowRadius\)/, 'rows get the 6 pt prototype corner');
+  assert.doesNotMatch(drawers, /systemBlue/, 'no system blue left: the accent is the prototype indigo');
 });

@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure rules for the compact menu-bar drawers (UI item 10, approved 2026-12-04), so the Swift test runner can
-// check them without AppKit. Every drawer is 300 pt wide and at most about 420 pt tall; the header carries the
+// check them without AppKit. Every drawer is 300 pt wide and at most about 540 pt tall (prototype); the header carries the
 // headline number; one row of up to three small labelled meters replaces the rings; lists are 26 pt rows with
 // Quit only on the hovered or focused row; actions are footer links; rows that only say "Unavailable" are hidden.
 
@@ -9,7 +9,7 @@ let menuDrawerWidth = 300.0
 let menuDrawerInset = 12.0
 let menuDrawerContentWidthValue = menuDrawerWidth - 2 * menuDrawerInset
 /// Taller content scrolls inside the drawer instead of growing past this.
-let menuDrawerMaxHeight = 420.0
+let menuDrawerMaxHeight = 540.0 // prototype .drawer max-height (Phase I; was 420)
 let menuDrawerRowHeight = 26.0
 let menuDrawerStripHeight = 34.0
 let menuDrawerMaxMeters = 3
