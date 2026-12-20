@@ -754,8 +754,8 @@
    "category": "Developer & network",
    "new_home": "tool:global_launcher",
    "phase": "F",
-   "status": "sample",
-   "note": "Phase D6 checked it: in 1.0.190 this entry opened Settings › Launcher (the launcher's hotkey and options), not a tool page, so it is finished with that pane in Phase F."
+   "status": "real",
+   "note": "Phase F: opens Settings › Launcher, as 1.0.190 did (ui/wire/settings.js BESPOKE.launcher)."
   },
   {
    "id": "tool.ergonomics_break",
@@ -2216,8 +2216,8 @@
    "prod_source": "legacy/index.html:1177",
    "new_home": "settings:clipboard",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: reads and writes through 1.0.190's commands (global_desktop_*, /api/clipboard/global-settings, capture_bar_settings*, window_snap*, screenshot_shortcut_configure); spec ui-tests/settings-mac-real.spec.mjs."
   },
   {
    "id": "settings.pane.launcher",
@@ -2226,8 +2226,8 @@
    "prod_source": "legacy/index.html:1259",
    "new_home": "settings:launcher",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: reads and writes through 1.0.190's commands (global_desktop_*, /api/clipboard/global-settings, capture_bar_settings*, window_snap*, screenshot_shortcut_configure); spec ui-tests/settings-mac-real.spec.mjs."
   },
   {
    "id": "settings.pane.screenshots",
@@ -2236,8 +2236,8 @@
    "prod_source": "legacy/index.html:1313",
    "new_home": "settings:screenshots",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: reads and writes through 1.0.190's commands (global_desktop_*, /api/clipboard/global-settings, capture_bar_settings*, window_snap*, screenshot_shortcut_configure); spec ui-tests/settings-mac-real.spec.mjs."
   },
   {
    "id": "settings.pane.dictation",
@@ -2256,8 +2256,8 @@
    "prod_source": "legacy/index.html:1472",
    "new_home": "settings:windows",
    "phase": "F",
-   "status": "sample",
-   "note": "Pane drawn from the prototype; reads/writes (app_settings_*, storage_settings_*, permissions, agent_*, global_desktop_*, capture_bar_settings*, dictation_*, window_snap*, ergonomics_*) are wired in Phase F."
+   "status": "real",
+   "note": "Phase F: reads and writes through 1.0.190's commands (global_desktop_*, /api/clipboard/global-settings, capture_bar_settings*, window_snap*, screenshot_shortcut_configure); spec ui-tests/settings-mac-real.spec.mjs."
   },
   {
    "id": "settings.pane.ergonomics",
@@ -2532,7 +2532,8 @@
    "prod_source": "assets/officekit-settings-index.js:57",
    "new_home": "settings:clipboard#Use OfficeKit from any app",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.history",
@@ -2541,7 +2542,8 @@
    "prod_source": "assets/officekit-settings-index.js:58",
    "new_home": "settings:clipboard#Save clipboard history",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.shortcut",
@@ -2550,7 +2552,8 @@
    "prod_source": "assets/officekit-settings-index.js:59",
    "new_home": "settings:clipboard#Clipboard history shortcut",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.pause",
@@ -2559,7 +2562,8 @@
    "prod_source": "assets/officekit-settings-index.js:60",
    "new_home": "settings:clipboard#Pause clipboard history",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.panel-filter",
@@ -2568,7 +2572,8 @@
    "prod_source": "assets/officekit-settings-index.js:61",
    "new_home": "settings:clipboard#Clipboard panel opens on",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.skip-apps",
@@ -2577,7 +2582,8 @@
    "prod_source": "assets/officekit-settings-index.js:62",
    "new_home": "settings:clipboard#Apps to skip",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.keep-clips",
@@ -2586,7 +2592,8 @@
    "prod_source": "assets/officekit-settings-index.js:63",
    "new_home": "settings:clipboard#Keep up to … clips",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.keep-days",
@@ -2595,7 +2602,8 @@
    "prod_source": "assets/officekit-settings-index.js:64",
    "new_home": "settings:clipboard#Keep clips for … days",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.trim",
@@ -2604,7 +2612,8 @@
    "prod_source": "assets/officekit-settings-index.js:65",
    "new_home": "settings:clipboard#Trim copied text",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.snippets-panel",
@@ -2613,7 +2622,8 @@
    "prod_source": "assets/officekit-settings-index.js:66",
    "new_home": "settings:clipboard#Snippets panel",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.snippets-shortcut",
@@ -2622,7 +2632,8 @@
    "prod_source": "assets/officekit-settings-index.js:67",
    "new_home": "settings:clipboard#Snippets shortcut",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.clipboard.expansion",
@@ -2631,7 +2642,8 @@
    "prod_source": "assets/officekit-settings-index.js:68",
    "new_home": "settings:clipboard#Expand snippet keywords while typing",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.any-app",
@@ -2640,7 +2652,8 @@
    "prod_source": "assets/officekit-settings-index.js:69",
    "new_home": "settings:launcher#Use OfficeKit from any app (Launcher)",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.enabled",
@@ -2649,7 +2662,8 @@
    "prod_source": "assets/officekit-settings-index.js:70",
    "new_home": "settings:launcher#Launcher",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.shortcut",
@@ -2658,7 +2672,8 @@
    "prod_source": "assets/officekit-settings-index.js:71",
    "new_home": "settings:launcher#Launcher shortcut",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.show",
@@ -2667,7 +2682,8 @@
    "prod_source": "assets/officekit-settings-index.js:72",
    "new_home": "settings:launcher#Show in launcher results",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.calculator",
@@ -2676,7 +2692,8 @@
    "prod_source": "assets/officekit-settings-index.js:73",
    "new_home": "settings:launcher#Launcher calculator",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.uuid",
@@ -2685,7 +2702,8 @@
    "prod_source": "assets/officekit-settings-index.js:74",
    "new_home": "settings:launcher#Launcher UUID generator",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.password",
@@ -2694,7 +2712,8 @@
    "prod_source": "assets/officekit-settings-index.js:75",
    "new_home": "settings:launcher#Launcher password generator",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.password-length",
@@ -2703,7 +2722,8 @@
    "prod_source": "assets/officekit-settings-index.js:76",
    "new_home": "settings:launcher#Password default length",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.password-symbols",
@@ -2712,7 +2732,8 @@
    "prod_source": "assets/officekit-settings-index.js:77",
    "new_home": "settings:launcher#Password special characters",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.launcher.filter-keys",
@@ -2721,7 +2742,8 @@
    "prod_source": "assets/officekit-settings-index.js:78",
    "new_home": "settings:launcher#Launcher filter keys",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.shortcut",
@@ -2730,7 +2752,8 @@
    "prod_source": "assets/officekit-settings-index.js:79",
    "new_home": "settings:screenshots#Screenshot shortcut",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.capture-bar",
@@ -2739,7 +2762,8 @@
    "prod_source": "assets/officekit-settings-index.js:80",
    "new_home": "settings:screenshots#Show the capture bar",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.macos",
@@ -2748,7 +2772,8 @@
    "prod_source": "assets/officekit-settings-index.js:81",
    "new_home": "settings:screenshots#Capture bar for macOS screenshots",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.officekit-shortcut",
@@ -2757,7 +2782,8 @@
    "prod_source": "assets/officekit-settings-index.js:82",
    "new_home": "settings:screenshots#Capture bar for the OfficeKit shortcut",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.clipboard",
@@ -2766,7 +2792,8 @@
    "prod_source": "assets/officekit-settings-index.js:83",
    "new_home": "settings:screenshots#Images copied to the clipboard",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.auto-compress",
@@ -2775,7 +2802,8 @@
    "prod_source": "assets/officekit-settings-index.js:84",
    "new_home": "settings:screenshots#Auto-compress screenshots",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.close-after",
@@ -2784,7 +2812,8 @@
    "prod_source": "assets/officekit-settings-index.js:85",
    "new_home": "settings:screenshots#Close the preview after",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.keep-originals",
@@ -2793,7 +2822,8 @@
    "prod_source": "assets/officekit-settings-index.js:86",
    "new_home": "settings:screenshots#Keep originals",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.mask-style",
@@ -2802,7 +2832,8 @@
    "prod_source": "assets/officekit-settings-index.js:87",
    "new_home": "settings:screenshots#Mask style",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.mask-faces",
@@ -2811,7 +2842,8 @@
    "prod_source": "assets/officekit-settings-index.js:88",
    "new_home": "settings:screenshots#Also mask faces",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.mask-barcodes",
@@ -2820,7 +2852,8 @@
    "prod_source": "assets/officekit-settings-index.js:89",
    "new_home": "settings:screenshots#Also mask QR codes and barcodes",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.mask-new",
@@ -2829,7 +2862,8 @@
    "prod_source": "assets/officekit-settings-index.js:90",
    "new_home": "settings:screenshots#Mask every new screenshot",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.screenshots.corner",
@@ -2838,7 +2872,8 @@
    "prod_source": "assets/officekit-settings-index.js:91",
    "new_home": "settings:screenshots#Capture bar corner",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.dictation.shortcut",
@@ -3077,7 +3112,8 @@
    "prod_source": "assets/officekit-settings-index.js:115",
    "new_home": "settings:windows#Window layouts",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.windows.desktops",
@@ -3086,7 +3122,8 @@
    "prod_source": "assets/officekit-settings-index.js:116",
    "new_home": "settings:windows#Desktops in the menu bar",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.windows.layout",
@@ -3095,7 +3132,8 @@
    "prod_source": "assets/officekit-settings-index.js:117",
    "new_home": "settings:windows#Window layout",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.windows.snap-drag",
@@ -3104,7 +3142,8 @@
    "prod_source": "assets/officekit-settings-index.js:118",
    "new_home": "settings:windows#Snap while dragging",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.windows.every-app",
@@ -3113,7 +3152,8 @@
    "prod_source": "assets/officekit-settings-index.js:119",
    "new_home": "settings:windows#Window shortcuts work in every app",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.windows.edge-drag",
@@ -3122,7 +3162,8 @@
    "prod_source": "assets/officekit-settings-index.js:120",
    "new_home": "settings:windows#Snap by dragging to a screen edge",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.windows.gap",
@@ -3131,7 +3172,8 @@
    "prod_source": "assets/officekit-settings-index.js:121",
    "new_home": "settings:windows#Gap between windows",
    "phase": "F",
-   "status": "sample"
+   "status": "real",
+   "note": "Phase F: reads and writes this Mac's value through 1.0.190's command or store, with its checks and messages (ui/wire/settings.js)."
   },
   {
    "id": "setting.ergonomics.pause",
@@ -4991,9 +5033,8 @@
    "prod_source": "src-tauri/src/lib.rs:777",
    "new_home": "settings:windows#Snap while dragging",
    "phase": "F",
-   "status": "sample",
-   "regressed_now": true,
-   "note": "BROKEN NOW: native emits window-snap-preview; the 1.0.190 page handled it and the new shell does not listen."
+   "status": "real",
+   "note": "Phase F: the window-snap-preview event fills the \"Pause to snap …\" line in Settings › Windows, as 1.0.190 did."
   },
   {
    "id": "action.media-file-drop",

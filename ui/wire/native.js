@@ -49,7 +49,7 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     F.load();
   }
   const setLic_nb=setLic;
-  setLic=function(v){ const was=st.lic, r=setLic_nb.apply(this,arguments); if(v==='active'&&was!=='active') applyNative(); return r; };
+  setLic=function(v){ const was=unlocked(), r=setLic_nb.apply(this,arguments); if(!was&&unlocked()) applyNative(); return r; };
 
   /* The menu-bar meters (legacy officekitRefreshQuickStats): with none on, one reading every 10 s keeps the drawers'
      history graphs; with any on, every 5 s, or every 2 s while Start is on screen, reusing Start's own readings. */
@@ -100,5 +100,5 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     // ui/wire/audio.js owns the card in the real source; the sample has no recordings, so a press only opens the tool.
     meeting:x=>{ if(typeof window.OfficeKitMeetingAct==='function') window.OfficeKitMeetingAct(x); else if(x.action.startsWith('open-')) toTool('meeting_notes'); },
   });
-  applyNative();
+  if(unlocked()) applyNative(); // they are paid commands: a locked or still-checking Mac sends neither
 }

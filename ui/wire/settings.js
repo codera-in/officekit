@@ -310,6 +310,242 @@ if(OfficeKitData.source==='real'){
     if(key.startsWith('coach.')){ coachSet(key.slice(6),x.value); return; }
   }
 
+  /* ── Shared: the global desktop (global_desktop_*), the clipboard store (/api/clipboard/global-settings) and the capture
+     bar (capture_bar_settings*), as 1.0.190's officekit-global-desktop.js and officekit-capture-bar.js read and saved them ── */
+  const CBA=OfficeKitClipboard;
+  async function readDesk(){ const f=native(); if(!f) return; try{ SR.desk=await f('global_desktop_status'); }catch(_){ SR.desk=null; } }
+  async function readPy(){ const r=await CBA.call('GET','/api/clipboard/global-settings'); SR.py=r.ok&&r.data&&r.data.settings?r.data.settings:null; if(!r.ok) SR.pyErr='Global clipboard settings could not be loaded.'; else SR.pyErr=''; }
+  async function readCb(){ SR.cb=await call('capture_bar_settings'); }
+  async function readQuick(){ SR.quick=await call('quick_controls_status'); }
+  async function saveDesk(sec,change){
+    const f=native(); if(!f||!SR.desk) return false; let ok=false;
+    try{ SR.desk=await f('global_desktop_configure',{settings:{...SR.desk.settings,...change}}); ok=true;
+      say(sec,(SR.desk.registrationFailures||[]).length?'macOS refused a shortcut. Pick a different combination.':''); }
+    catch(e){ say(sec,errText(e,'That setting could not be saved.'),true); }
+    readFeatures().then(()=>redraw(sec)); redraw(sec); return ok;
+  }
+  async function savePy(sec,change){
+    const r=await CBA.call('POST','/api/clipboard/global-settings',change);
+    if(r.ok&&r.data&&r.data.settings){ SR.py=r.data.settings; say(sec,''); call('global_desktop_refresh'); }
+    else say(sec,r.detail||'The local clipboard store rejected that setting.',true);
+    redraw(sec); return r.ok;
+  }
+  // 1.0.190 capture bar change(): the new value shows at once and the saved settings come back; a refusal puts it back.
+  async function saveCb(sec,update){
+    const f=native(); if(!f||!SR.cb) return; const prev=SR.cb;
+    SR.cb={...prev,...update,sources:{...prev.sources,...(update.sources||{})},privacy:{...(prev.privacy||{}),...(update.privacy||{})}}; redraw(sec);
+    try{ const saved=await f('capture_bar_settings_save',{update}); if(saved) SR.cb=saved; say(sec,''); }
+    catch(e){ SR.cb=prev; say(sec,errText(e,'That change could not be saved. Nothing was changed.'),true); }
+    readFeatures().then(()=>redraw(sec)); redraw(sec);
+  }
+  const ds=()=>SR.desk&&SR.desk.settings||null;
+  const keyParts=sc=>sc?GD.shortcutParts(sc):null;
+  const skipSummary=ids=>ids.length?`${ids.length} app${ids.length===1?'':'s'}: ${ids.slice(0,2).map(esc).join(', ')}${ids.length>2?'…':''}`:'No apps skipped';
+  const chips=(key,ids,addLabel)=>`<span class="pchips">${ids.map(n=>`<span class="pchip mono">${esc(n)}<a class="px" data-sk="${key}.rm" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">×</a></span>`).join('')}<span class="pnone"${ids.length?' hidden':''}>None</span>${SR.adding===key?`<input class="ptext mono" type="text" maxlength="200" placeholder="com.example.app" aria-label="App bundle id" data-sk="${key}.new"><a class="link acc" data-sk="${key}.add">Add</a>`:`<a class="link acc" data-sk="${key}.open">${esc(addLabel)}</a>`}</span>`;
+  const listRow=(r,key,ids)=>`<div class="srow plist"><span class="t"><b>${r[1]}</b><span>${r[2]}</span></span>${chips(key,ids,r[4])}</div>`;
+  const expandRow=(r,sum)=>{ const open=!!PS.open[r[2]]; return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${sum}</span></span><a class="link acc" data-ps-exp="${r[2]}" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp">${r[3].map(srow).join('')}</div>`:''}`; };
+
+  /* ── Clipboard & snippets ── */
+  const PAUSE=[['off','Off'],['15m','15 min'],['1h','1 hour'],['until_resume','Until I resume']];
+  const PANEL=[['all','All'],['text','Text'],['images','Images'],['links','Links'],['pinned','Pinned']];
+  PANE.clipboard={
+    load:async()=>{ await Promise.all([readPerms(),readDesk(),readPy(),readCb(),readRecent()]); },
+    row(r){
+      const [k,l]=r, d=ds(), py=SR.py;
+      if(k==='tg'&&l==='Use OfficeKit from any app') return R.tg(r,d&&d.enabled,'desk.enabled');
+      if(k==='cpause'){ if(!py||!py.capture_paused) return '';
+        return `<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>${esc(GD.pauseBannerText(py))}</b><small>Pausing never deletes history.</small></span><a class="link acc" data-sk="py.resume">Resume</a></div>`; }
+      if(k==='tg'&&l==='Capture clipboard history') return R.tg(r,py&&py.capture_enabled,'py.capture_enabled');
+      if(k==='seg'&&l==='Pause capture') return R.seg(r,PAUSE,optIdx(PAUSE,py&&py.capture_pause||'off'),'py.capture_pause');
+      if(k==='seg'&&l==='Panel opens on') return R.seg(r,PANEL,optIdx(PANEL,py&&PANEL.some(o=>o[0]===py.panel_default_filter)?py.panel_default_filter:'text'),'py.panel_default_filter');
+      if(k==='keys'&&l==='Clipboard history shortcut') return R.keys(r,SR.rec==='sc.clipboard.history'?['…']:keyParts(d&&d.shortcuts['clipboard.history']),'sc.clipboard.history');
+      if(k==='keys'&&l==='Snippets shortcut') return R.keys(r,SR.rec==='sc.snippets.panel'?['…']:keyParts(d&&d.shortcuts['snippets.panel']),'sc.snippets.panel');
+      if(k==='expand'&&r[2]==='apps') return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[]));
+      if(k==='note'&&/^Nothing copied in these apps/.test(l)) return R.note(l);
+      if(k==='list'&&l==='Apps skipped') return listRow(r,'py.skip',py?py.skip_bundle_ids||[]:[]);
+      if(k==='num'&&l==='Keep up to') return R.num(r,py?py.retention_clips:r[3],'py.retention');
+      if(k==='num'&&l==='Keep for') return R.num(r,py?py.retention_days:r[3],'py.retention');
+      if(k==='tg'&&l==='Trim copied text') return SR.cb?R.tg(r,SR.cb.trimCopiedText,'cb.trimCopiedText'):'';
+      if(k==='tg'&&l==='Snippets panel') return R.tg(r,d&&d.snippetsEnabled,'desk.snippetsEnabled');
+      if(k==='tg'&&l==='Expand snippet keywords while typing') return R.tg(r,py&&py.expansion_enabled,'py.expansion_enabled');
+      if(k==='items'&&r[2]==='copy') return (SR.clips||[]).length?SR.clips.map((c,i)=>`<div class="srow pitem"><span class="pic">${ico(c.content_type==='image'?'img':c.content_type==='link'?'globe':'text')}</span><span class="t"><b>${esc(String(c.content_type==='image'?'Image':c.text_content||'').split('\n')[0].slice(0,120))}</b><span>${esc([c.content_type==='image'?'Image':c.content_type==='link'?'Link':'Text',c.source_app,CBA.relativeTime(c.created_at)].filter(Boolean).join(' · '))}</span></span>${c.content_type==='image'?'':`<a class="link" data-sk="clip.copy" data-ix="${i}">Copy</a>`}</div>`).join(''):R.note('Nothing copied yet.');
+      if(k==='links'&&/Show all/.test(r[1][0][0])) return R.links([[(SR.clipTotal?`Show all ${SR.clipTotal} clips`:'Open clipboard history'),'data-tool="clipboard_manager"']]);
+      if(k==='items'&&r[2]==='edit') return (SR.snips||[]).slice(0,3).map(x=>`<div class="srow pitem"><span class="pic">${ico('text')}</span><span class="t"><b>${esc(x.trigger_key||x.title||'Snippet')}</b><span>${esc(x.title||'')}</span></span><a class="link" data-tool="clipboard_manager">Edit</a></div>`).join('')||R.note('No snippets yet.');
+      if(k==='note'&&/^and \d+ more/.test(l)) return (SR.snips||[]).length>3?R.note(`and ${SR.snips.length-3} more in the snippet editor`):'';
+      if(k==='links'&&r[1][0][0]==='Add a snippet') return R.links([['Open the snippet editor','data-tool="clipboard_manager"']]);
+    }};
+  async function readRecent(){
+    const [h,sn]=await Promise.all([CBA.call('GET',CBA.historyPath({})),CBA.call('GET',CBA.snippetsPath({}))]);
+    const items=h.ok&&h.data?(Array.isArray(h.data.items)?h.data.items:Array.isArray(h.data)?h.data:[]):[];
+    SR.clips=items.slice(0,3); SR.clipTotal=h.ok&&h.data&&Number.isInteger(h.data.total)?h.data.total:items.length;
+    SR.snips=sn.ok&&sn.data?(Array.isArray(sn.data.items)?sn.data.items:Array.isArray(sn.data)?sn.data:[]):[];
+  }
+
+  /* ── Launcher ── */
+  const FILTERS=[['all','All'],['app','Apps'],['tool','Tools'],['snippet','Snippets']];
+  const FILTER_DEFAULT={all:['⌃','1'],app:['⌃','2'],tool:['⌃','3'],snippet:['⌃','4']};
+  PANE.launcher={
+    load:async()=>{ await Promise.all([readPerms(),readDesk()]); },
+    row(r){
+      const [k,l]=r, d=ds();
+      if(k==='tg'&&l==='Use OfficeKit from any app'){ const keys=d?['launcher.open','clipboard.history'].map(a=>d.shortcuts[a]).filter(Boolean).map(GD.shortcutLabel).join(' · '):'';
+        return R.tg(r,d&&d.enabled,'desk.enabled',`Turns on the launcher, clipboard history and snippets${keys?' · '+esc(keys):''}`); }
+      if(k==='tg'&&l==='Launcher') return R.tg(r,d&&d.launcherEnabled,'desk.launcherEnabled');
+      if(k==='keys'&&l==='Shortcut') return R.keys(r,SR.rec==='sc.launcher.open'?['…']:keyParts(d&&d.shortcuts['launcher.open']),'sc.launcher.open');
+      if(k==='checks') return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${r[2]}</span></span><span class="pchecks">${[['Apps','launcherShowApps'],['Tools','launcherShowTools'],['Snippets','launcherShowSnippets']].map(([n,f])=>`<span class="pck" role="checkbox" tabindex="0" data-sk="desk.${f}" aria-checked="${!!(d&&d[f])}"><span class="ck">${ico('check')}</span>${n}</span>`).join('')}</span></div>`;
+      if(k==='tg'&&l==='Calculator') return R.tg(r,d&&d.quickCalculator,'desk.quickCalculator');
+      if(k==='tg'&&l==='UUID generator') return R.tg(r,d&&d.quickUuid,'desk.quickUuid');
+      if(k==='tg'&&l==='Password generator') return R.tg(r,d&&d.quickPassword,'desk.quickPassword');
+      if(k==='num'&&l==='Default length') return R.num(r,d?d.quickPasswordLength??20:20,'desk.quickPasswordLength');
+      if(k==='text'&&l==='Allowed special characters') return R.text(r,d?d.quickPasswordSymbols??'!@#$%&*?-_+=':'!@#$%&*?-_+=','desk.quickPasswordSymbols');
+      if(k==='kgrid') return `<div class="pkgrid">${FILTERS.map(([f,n])=>{ const sc=d&&(d.launcherFilters||{})[f]; const key='sc.'+'launcher.filter.'+f;
+        return `<div class="pk"><span>${n}</span><span class="keys" tabindex="0" data-sk="${key}">${KC(SR.rec===key?['…']:sc?GD.shortcutParts(sc):FILTER_DEFAULT[f])}</span></div>`; }).join('')}</div>`;
+      if(k==='links'&&/Reset to default keys/.test(r[1][0][0])) return R.links([['Reset to default keys','data-sk="desk.filters.reset"']]);
+    }};
+  PS_RANGE['Default length']='Choose a whole number from 8 to 128 characters.';
+
+  /* ── Windows & desktops ── */
+  // The OfficeKit window's own layouts (1.0.190 WINDOW_SNAP_ACTIONS): ⌃⌥ + a letter or arrow, ⌃⌥⇧ for the screens.
+  const SNAP=[['left-half','Left half','ArrowLeft'],['right-half','Right half','ArrowRight'],['top-half','Top half','ArrowUp'],['bottom-half','Bottom half','ArrowDown'],['top-left','Top-left','u'],['top-right','Top-right','i'],['bottom-left','Bottom-left','j'],['bottom-right','Bottom-right','k'],['center','Center','c'],['maximize','Maximize','Enter'],['restore','Restore','Backspace'],['toggle-fullscreen','Fullscreen','f'],['move-previous-monitor','Previous screen','ArrowLeft',1],['move-next-monitor','Next screen','ArrowRight',1]];
+  const SNAP_KEY='officekit.window-snap-shortcuts', SNAP_KEYS=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Backspace',...'abcdefghijklmnopqrstuvwxyz'];
+  function snapKeys(){
+    const out=Object.fromEntries(SNAP.map(a=>[a[0],a[2]]));
+    try{ const saved=JSON.parse(localStorage.getItem(SNAP_KEY)||'null');
+      if(saved&&typeof saved==='object'&&!Array.isArray(saved)&&Object.keys(saved).every(k=>SNAP.some(a=>a[0]===k))&&Object.values(saved).every(v=>typeof v==='string'&&SNAP_KEYS.includes(v))){
+        const used=new Set(), combo=(a,k)=>`${!!a[3]}:${k}`;
+        for(const a of SNAP){ let key=saved[a[0]]||a[2]; if(used.has(combo(a,key))) key=SNAP_KEYS.find(c=>!used.has(combo(a,c))); out[a[0]]=key; used.add(combo(a,key)); } } }catch(_){ /* the defaults */ }
+    return out;
+  }
+  const snapLabel=(key,shift)=>['⌃','⌥',...(shift?['⇧']:[]),({ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Enter:'↩',Backspace:'⌫'})[key]||key.toUpperCase()];
+  async function applySnap(action){ const f=native(); if(!f) return; try{ await f('window_snap',{action}); say('windows',''); }catch(e){ say('windows',errText(e,'Could not apply that window layout.'),true); } }
+  // In the OfficeKit window, ⌃⌥ + the layout's key applies it (1.0.190 handleWindowSnapKeydown).
+  window.addEventListener('keydown',e=>{
+    if(SR.rec||!(e.ctrlKey&&e.altKey)||e.metaKey) return;
+    const t=e.target; if(t&&(t.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(t.tagName))) return;
+    const key=e.key.length===1?e.key.toLowerCase():e.key, keys=snapKeys(), m=SNAP.find(a=>keys[a[0]]===key&&!!a[3]===e.shiftKey);
+    if(!m||!unlocked()) return; e.preventDefault(); applySnap(m[0]);
+  });
+  const edgeLocal=()=>{ try{ const v=localStorage.getItem('officekit.window-snap-edge-enabled'); return v==='true'||v==='false'?v==='true':true; }catch(_){ return true; } };
+  // While dragging the OfficeKit window, the native side names the layout a pause would snap to (1.0.190 window-snap-preview).
+  (async()=>{ const listen=window.__TAURI__&&window.__TAURI__.event&&window.__TAURI__.event.listen; if(typeof listen!=='function') return;
+    try{ await listen('window-snap-preview',ev=>{ const a=ev&&ev.payload&&ev.payload.action!==undefined?ev.payload.action:ev&&ev.payload; const m=SNAP.find(x=>x[0]===a);
+      SR.snapPreview=m?`Pause to snap ${m[1].toLowerCase()}`:''; const el=$('#v-settings .sk-snap'); if(el){ el.textContent=SR.snapPreview; el.hidden=!SR.snapPreview; } }); }catch(_){ /* no preview line */ } })();
+  const WIN_GROUPS=()=>GD.windowLayoutGroups;
+  PANE.windows={
+    load:async()=>{ await Promise.all([readPerms(),readDesk(),readQuick()]); },
+    row(r){
+      const [k,l]=r, d=ds();
+      if(k==='kgrid'&&r[2]==='apply'){ const keys=snapKeys();
+        return `<div class="pkgrid">${SNAP.map(a=>{ const sk='snap.'+a[0]; return `<div class="pk"><a class="link" data-sk="snap.apply" data-v="${a[0]}">${a[1]}</a><span class="keys" tabindex="0" data-sk="${sk}">${KC(SR.rec===sk?['…']:snapLabel(keys[a[0]],a[3]))}</span></div>`; }).join('')}</div>${SR.snapHint?`<p class="snote ps-warn" role="status">${esc(SR.snapHint)}</p>`:''}`; }
+      if(k==='tg'&&l==='Snap while dragging'){ const edge=!!(d&&d.edgeDrag);
+        return R.tg(r,!edge&&edgeLocal(),'snap.edge')+`<p class="snote sk-snap" role="status" aria-live="polite"${SR.snapPreview?'':' hidden'}>${esc(SR.snapPreview||'')}</p>`; }
+      if(k==='links'&&r[1][0][0]==='Reset to default shortcuts'&&!SR.inShortcuts) return R.links([['Reset to default shortcuts','data-sk="snap.reset"']]);
+      if(k==='tg'&&l==='Window shortcuts work in every app') return R.tg(r,d&&d.windowsEnabled,'desk.windowsEnabled');
+      if(k==='tg'&&l==='Snap by dragging to a screen edge') return R.tg(r,d&&d.edgeDrag,'desk.edgeDrag');
+      if(k==='num'&&l==='Gap between windows') return R.num(r,d?d.windowGap??0:0,'desk.windowGap');
+      if(k==='expand'&&r[2]==='apps0') return expandRow(r,skipSummary(d?d.windowSkipApps||[]:[]));
+      if(k==='list'&&l==='Apps to leave alone') return listRow(r,'desk.wskip',d?d.windowSkipApps||[]:[]);
+      if(k==='expand'&&r[2]==='wshort'){ const open=!!PS.open.wshort, sc=d?d.shortcuts:{}, n=GD.windowLayouts.length, set=GD.windowLayouts.filter(([id])=>sc&&sc['window.'+id]).length;
+        return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${n} layouts · ${set} with a key</span></span><a class="link acc" data-ps-exp="wshort" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp"><p class="snote">Click a shortcut to record a new one.</p>${WIN_GROUPS().map(g=>`<div class="ssub">${esc(g.label||g.title||g[0]||'')}</div><div class="pkgrid">${(g.layouts||g.items||g[1]||[]).map(id=>{ id=Array.isArray(id)?id[0]:id; const key='sc.window.'+id, s=sc&&sc['window.'+id];
+          return `<div class="pk"><span>${esc(GD.windowLayouts.find(x=>x[0]===id)?.[1]||id)}</span><span class="keys" tabindex="0" data-sk="${key}">${SR.rec===key?KC(['…']):s?KC(GD.shortcutParts(s)):'<span class="faint ps-unset">Not set</span>'}</span></div>`; }).join('')}</div>`).join('')}${R.links([['Reset to default shortcuts','data-sk="desk.wreset"']])}</div>`:''}`; }
+      if(k==='tg'&&l==='Desktops in the menu bar') return SR.quick&&typeof SR.quick.desktops==='boolean'?R.tg(r,SR.quick.desktops,'quick.desktops'):'';
+    }};
+
+  /* ── Screenshots ── */
+  const SHOT=[['1','⌘⇧6'],['2','⌃⇧S'],['0','Off']];
+  const AUTO=()=>[['compress','Compress, keep format'],...[['jpeg','JPEG'],['webp','WebP'],['avif','AVIF'],['heic','HEIC']].map(([f,n])=>[`convert:${f}`,`Compress and convert to ${n}`]),...(SR.pipes||[]).map(p=>[`pipeline:${p.id}`,`Run pipeline: ${p.name}`]),['off','Off — just show the preview']];
+  const autoValue=a=>a&&a.kind==='convert'?`convert:${a.format}`:a&&a.kind==='pipeline'?`pipeline:${a.pipelineId}`:a&&a.kind||'compress';
+  const autoFrom=v=>v.startsWith('convert:')?{kind:'convert',format:v.slice(8)}:v.startsWith('pipeline:')?{kind:'pipeline',pipelineId:v.slice(9)}:{kind:v};
+  const CLOSE=[[30,'30 seconds'],[60,'1 minute'],[120,'2 minutes'],[300,'5 minutes'],[0,'Never — until dismissed']], KEEP=[[7,'7 days'],[1,'1 day'],[30,'30 days']];
+  const MASK=[['partial','Partial (p•••@acme.com)'],['box','Black box'],['pixelate','Pixelate'],['blur','Blur']], CORNERS=['top-left','top-right','bottom-left','bottom-right'];
+  const priv=c=>({maskStyle:'partial',maskFaces:true,maskBarcodes:true,maskNew:false,...(c&&c.privacy||{})});
+  PANE.screenshots={
+    load:async()=>{ const [,folder]=await Promise.all([readCb(),call('capture_bar_screenshot_folder')]); SR.folder=folder&&typeof folder.displayPath==='string'&&folder.displayPath?folder.displayPath:'your screenshot folder';
+      const r=await OfficeKitClipboard.call('GET','/api/media-pipelines'); SR.pipes=r.ok&&Array.isArray(r.data)?r.data.filter(p=>p&&p.media==='image'&&typeof p.id==='string').map(p=>({id:p.id,name:String(p.name||'Untitled')})):[]; },
+    row(r){
+      const [k,l]=r, c=SR.cb;
+      if(k==='sel'&&l==='Take a screenshot from any app'){ let v='1'; try{ v=localStorage.getItem('officekit.screenshot-shortcut')||'1'; }catch(_){ v='1'; } return R.sel(r,SHOT,optIdx(SHOT,v),'shot.shortcut'); }
+      if(!c) return k==='tg'||k==='sel'||k==='corner'||k==='sub'?'':undefined;
+      const on=!!c.enabled;
+      if(k==='tg'&&l==='Show the capture bar') return R.tg(r,on,'cb.enabled');
+      if(!on&&(k==='tg'||k==='sel'||k==='corner'||k==='sub')) return '';
+      const shot=SHOT.find(x=>x[0]===(localStorage.getItem('officekit.screenshot-shortcut')||'1'));
+      if(k==='tg'&&/^macOS screenshots/.test(l)) return R.tg(r,c.sources.folder,'cb.folder',`Watches ${esc(SR.folder||'your screenshot folder')} (from Screenshot.app › Options › Save to)`);
+      if(k==='tg'&&l==='OfficeKit capture shortcut') return R.tg(r,c.sources.shortcut,'cb.shortcut',shot&&shot[0]!=='0'?`${shot[1]} opens the preview instead of the main window`:'Your capture shortcut opens the preview instead of the main window');
+      if(k==='tg'&&l==='Images copied to the clipboard') return R.tg(r,c.sources.clipboard,'cb.clipboard');
+      if(k==='sel'&&l==='Auto-compress'){ const o=AUTO(), v=autoValue(c.autoAction); if(!o.some(x=>x[0]===v)) o.splice(o.length-1,0,[v,v.startsWith('pipeline:')?'Run pipeline: saved pipeline':`Compress and convert to ${v.slice(8).toUpperCase()}`]); return R.sel(r,o,optIdx(o,v),'cb.autoAction'); }
+      if(k==='sel'&&l==='Close the preview after') return R.sel(r,CLOSE,optIdx(CLOSE,c.closeAfterSeconds),'cb.closeAfterSeconds');
+      if(k==='sel'&&l==='Keep originals') return R.sel(r,KEEP,optIdx(KEEP,c.keepOriginalsDays),'cb.keepOriginalsDays');
+      if(k==='corner'){ const i=Math.max(0,CORNERS.indexOf(c.corner)); return srow0(['corner',l,'',i]).replace(/<i role="radio"/g,(m=>{ let j=0; return ()=>`<i role="radio" data-sk="cb.corner" data-v="${CORNERS[j++]}"`; })()); }
+      if(k==='sel'&&l==='Mask style'){ return R.sel(r,MASK,optIdx(MASK,priv(c).maskStyle),'cb.maskStyle'); }
+      if(k==='tg'&&l==='Also mask faces') return R.tg(r,priv(c).maskFaces,'cb.maskFaces');
+      if(k==='tg'&&l==='Also mask QR codes and barcodes') return R.tg(r,priv(c).maskBarcodes,'cb.maskBarcodes');
+      if(k==='tg'&&l==='Mask every new screenshot') return R.tg(r,priv(c).maskNew,'cb.maskNew');
+    }};
+
+  /* ── Their actions ── */
+  async function macAct(key,el){
+    const sec=st.sset, on=el.getAttribute('aria-checked')!=='true', f=native();
+    if(key.startsWith('desk.')&&['enabled','snippetsEnabled','launcherEnabled','quickCalculator','quickUuid','quickPassword','windowsEnabled','edgeDrag','launcherShowApps','launcherShowTools','launcherShowSnippets'].includes(key.slice(5))){
+      // From the stored value: parity-settings.js has already flipped a .pck box's aria-checked by now.
+      const ok=await saveDesk(sec,{[key.slice(5)]:!(ds()&&ds()[key.slice(5)])}); if(ok&&key==='desk.edgeDrag') syncEdge(); return; }
+    if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
+    if(key==='desk.wreset'){ try{ const def=await f('global_desktop_default_shortcuts'), sc={...ds().shortcuts};
+        for(const a of Object.keys(sc)) if(a.startsWith('window.')) delete sc[a]; for(const [a,v] of Object.entries(def)) if(a.startsWith('window.')) sc[a]=v; await saveDesk(sec,{shortcuts:sc}); }
+      catch(_){ say(sec,'The default shortcuts could not be restored.',true); } return; }
+    if(key.startsWith('py.')&&['capture_enabled','expansion_enabled'].includes(key.slice(3))){ savePy(sec,{[key.slice(3)]:on}); return; }
+    if(key==='py.resume'){ savePy(sec,{capture_pause:'off'}); return; }
+    if(key==='py.capture_pause'||key==='py.panel_default_filter'){ savePy(sec,{[key.slice(3)]:el.dataset.sv}); return; }
+    if(/^(py\.skip|desk\.wskip)\.(open|add|rm)$/.test(key)){ const py=key.startsWith('py.'), cur=py?(SR.py&&SR.py.skip_bundle_ids)||[]:(ds()&&ds().windowSkipApps)||[], base=key.replace(/\.(open|add|rm)$/,'');
+      if(key.endsWith('.open')){ SR.adding=base; redraw(sec); const i=$(`#v-settings [data-sk="${base}.new"]`); i&&i.focus(); return; }
+      const next=key.endsWith('.rm')?cur.filter(x=>x!==el.dataset.v):[...cur,($(`#v-settings [data-sk="${base}.new"]`)||{}).value||''];
+      const parsed=GD.parseSkipList(next.join('\n')); if(parsed.error){ say(sec,parsed.error,true); return; }
+      SR.adding=null; if(py) savePy(sec,{skip_bundle_ids:parsed.ids}); else saveDesk(sec,{windowSkipApps:parsed.ids}); return; }
+    if(key.startsWith('sc.')){ SR.rec=key; say(sec,'Press the combination to use. It needs a modifier key.'); redraw(sec); return; }
+    if(key==='cb.enabled'){ const s=SR.cb.sources||{}; const u={enabled:on}; if(on&&!s.shortcut&&!s.folder&&!s.clipboard) u.sources={folder:true}; saveCb(sec,u); return; }
+    if(['cb.folder','cb.shortcut','cb.clipboard'].includes(key)){ saveCb(sec,{sources:{[key.slice(3)]:on}}); return; }
+    if(key==='cb.trimCopiedText'){ saveCb(sec,{trimCopiedText:on}); return; }
+    if(['cb.maskFaces','cb.maskBarcodes','cb.maskNew'].includes(key)){ saveCb(sec,{privacy:{[key.slice(3)]:on}}); return; }
+    if(key==='cb.corner'){ saveCb(sec,{corner:el.dataset.v}); return; }
+    if(key==='quick.desktops'){ try{ await f('quick_controls_set_tool',{tool:'desktops',enabled:on}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } await readQuick(); redraw(sec); return; }
+    if(key==='snap.apply'){ applySnap(el.dataset.v); return; }
+    if(key==='snap.reset'){ try{ localStorage.removeItem(SNAP_KEY); }catch(_){ /* defaults already */ } SR.snapHint=''; redraw(sec); return; }
+    if(key==='snap.edge'){ if(ds()&&ds().edgeDrag) return; const want=on; try{ localStorage.setItem('officekit.window-snap-edge-enabled',String(want)); }catch(_){ /* in force below */ }
+      try{ await f('window_snap_set_edge_enabled',{enabled:want}); say(sec,''); }catch(e){ say(sec,String(e&&e.message||e).includes('license_required')?'Edge snapping turns on once OfficeKit is activated.':errText(e,'Could not update edge snapping.'),true); }
+      redraw(sec); return; }
+    if(key.startsWith('snap.')){ SR.rec=key; SR.snapHint=`Press a letter or arrow to use with ${snapLabel('',SNAP.find(a=>'snap.'+a[0]===key)[3]).slice(0,-1).join('')} · Esc cancels.`; redraw(sec); return; }
+    if(key==='clip.copy'){ const c=(SR.clips||[])[Number(el.dataset.ix)]; if(c) try{ await resultCopy(String(c.text_content||'')); toast('Copied'); }catch(_){ toast('Could not copy to clipboard.'); } return; }
+  }
+  // 1.0.190 syncLocalEdgeSnap: OfficeKit-only snapping is off while edge dragging covers every window.
+  function syncEdge(){ const edge=!!(ds()&&ds().edgeDrag); call('window_snap_set_edge_enabled',{enabled:edge?false:edgeLocal()}); }
+  async function macChange(key,x){
+    const sec=st.sset;
+    if(key==='py.retention'){ const a=$('#v-settings [aria-label="Keep up to"]'), b=$('#v-settings [aria-label="Keep for"]'), r=GD.parseRetention(a.value,b.value); if(r.error) return; savePy(sec,{retention_clips:r.clips,retention_days:r.days}); return; }
+    if(key==='desk.quickPasswordLength'){ const n=x.valueAsNumber; if(!Number.isInteger(n)||n<8||n>128) return; saveDesk(sec,{quickPasswordLength:n}); return; }
+    if(key==='desk.quickPasswordSymbols'){ const v=x.value, ok=[...v].every(ch=>{ const c=ch.codePointAt(0); return (c>=33&&c<=47)||(c>=58&&c<=64)||(c>=91&&c<=96)||(c>=123&&c<=126); });
+      if(v.length>32||!ok||new Set(v).size!==v.length){ say(sec,'Use up to 32 unique ASCII punctuation characters.',true); return; } saveDesk(sec,{quickPasswordSymbols:v}); return; }
+    if(key==='desk.windowGap'){ const n=Number(x.value); if(!Number.isInteger(n)||n<0||n>64) return; saveDesk(sec,{windowGap:n}); return; }
+    if(key==='shot.shortcut'){ try{ await native()('screenshot_shortcut_configure',{choice:Number(x.value)}); localStorage.setItem('officekit.screenshot-shortcut',x.value); say(sec,''); }
+      catch(e){ say(sec,errText(e,'That change could not be saved. Nothing was changed.'),true); } redraw(sec); return; }
+    if(key==='cb.autoAction'){ saveCb(sec,{autoAction:autoFrom(x.value)}); return; }
+    if(key==='cb.closeAfterSeconds'||key==='cb.keepOriginalsDays'){ saveCb(sec,{[key.slice(3)]:Number(x.value)}); return; }
+    if(key==='cb.maskStyle'){ saveCb(sec,{privacy:{maskStyle:x.value}}); return; }
+  }
+  // Recording a global shortcut (1.0.190 onCaptureKey) or the OfficeKit window's layout key (handleWindowSnapKeydown).
+  async function recordKey(e){
+    const key=SR.rec, sec=st.sset;
+    if(key.startsWith('snap.')){
+      if(e.metaKey) return; const k=e.key.length===1?e.key.toLowerCase():e.key; if(!SNAP_KEYS.includes(k)) return;
+      const a=SNAP.find(x=>'snap.'+x[0]===key), keys=snapKeys(), owner=SNAP.find(x=>x!==a&&keys[x[0]]===k&&!!x[3]===!!a[3]);
+      if(owner){ SR.snapHint=`${snapLabel(k,owner[3]).join('')} is ${owner[1]}’s shortcut. Press another key, or Esc to keep ${snapLabel(keys[a[0]],a[3]).join('')}.`; redraw(sec); return; }
+      keys[a[0]]=k; try{ localStorage.setItem(SNAP_KEY,JSON.stringify(keys)); }catch(_){ /* this session only */ } SR.rec=null; SR.snapHint=''; redraw(sec); return; }
+    const codes=OfficeKitDictationCode.KEYCODES, keyCode=codes[e.code]; SR.rec=null;
+    if(!Number.isInteger(keyCode)){ say(sec,'That key is not supported. Try a letter, number or F-key.'); redraw(sec); return; }
+    const sc={keyCode,modifierMask:(e.ctrlKey?1:0)|(e.altKey?2:0)|(e.shiftKey?4:0)|(e.metaKey?8:0)}, action=key.slice(3);
+    if(action.startsWith('launcher.filter.')) await saveDesk(sec,{launcherFilters:{...(ds().launcherFilters||{}),[action.slice(16)]:sc}});
+    else await saveDesk(sec,{shortcuts:{...ds().shortcuts,[action]:sc}});
+  }
+
   /* ══ Drawing: values before, tags and the status line after ══ */
   function paintStatus(sec){
     const pane=$('#v-settings .settings > div:last-child'); if(!pane) return;
@@ -333,24 +569,27 @@ if(OfficeKitData.source==='real'){
   const show_f=show; show=function(v){ if(v!=='settings'&&st.view==='settings') SR.loaded={}; return show_f.apply(this,arguments); };
   window.addEventListener('focus',()=>{ readPerms().then(()=>{ if(st.view==='settings'&&!SR.rec){ SR.loaded[st.sset]=false; renderSettings(st.sset); } }); });
 
+  // 1.0.190's Global Launcher entry opened Settings › Launcher; the prototype's toast named a shortcut the user may have changed.
+  BESPOKE.launcher=()=>renderSettings('launcher');
+
   /* ══ One handler for the tagged controls ══ */
   window.addEventListener('click',e=>{
     const el=e.target.closest&&e.target.closest('#v-settings [data-sk]'); if(!el||el.matches('select,input')) return;
     if(!can(st.sset)) return; // polish.js asks to activate
     e.preventDefault(); const key=el.dataset.sk;
-    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el);
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictAct(key,el); else macAct(key,el);
   },true);
   document.addEventListener('change',e=>{
     const x=e.target; if(!x.closest||!x.closest('#v-settings')||!x.dataset||!x.dataset.sk) return;
     if(!can(st.sset)) return;
     const key=x.dataset.sk;
-    if(key.startsWith('dict.')||key.startsWith('coach.')) dictChange(key,x);
+    if(key.startsWith('dict.')||key.startsWith('coach.')) dictChange(key,x); else macChange(key,x);
   });
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
-    if(e.key==='Escape'){ SR.rec=null; say(st.sset,'Shortcut capture cancelled.'); redraw(); return; }
+    if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; SR.snapHint=''; say(st.sset,was.startsWith('snap.')?'':was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }
     if(e.repeat||['Alt','Control','Meta','Shift','Fn'].includes(e.key)) return;
-    if(SR.rec==='dict.custom') captureKey(e);
+    if(SR.rec==='dict.custom') captureKey(e); else recordKey(e);
   },true);
   // A retry of the dictation events (1.0.190 retryNativeDictationEvents).
   window.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('#v-settings [data-ps-retry]')&&DXA) DXA.start(); },true);
