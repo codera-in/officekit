@@ -335,7 +335,8 @@ func globalShortcutLabel(keyCode: Int, modifierMask: Int) -> String {
 }
 
 let globalLauncherMaxRows = 8
-let globalLauncherRowHeight = 48
+/// Rows in every picker panel (prototype `.prow2`, min-height 46).
+let globalLauncherRowHeight = 46
 private let globalLauncherChromeHeight = 144
 private let globalLauncherMinHeight = 220
 private let globalStandardPanelHeight = 464
@@ -390,6 +391,13 @@ private let globalToolSymbols: [String: String] = [
     "fa-table": "tablecells.fill", "fa-trash-can": "trash.fill", "fa-user-secret": "person.fill.questionmark",
     "fa-user-tie": "person.crop.square.fill",
 ]
+
+/// The outline form of an SF Symbol name (prototype: flat stroke icons): "doc.text.fill" → "doc.text",
+/// "person.badge.shield.checkmark.fill" → "person.badge.shield.checkmark". Names without a fill part are unchanged.
+func globalOutlineSymbol(_ name: String) -> String {
+    let parts = name.split(separator: ".").filter { $0 != "fill" }
+    return parts.isEmpty ? name : parts.joined(separator: ".")
+}
 
 /// SF Symbol and colour family for a launcher tool row. `icon` is "tool" or
 /// "tool|<catalog icon>|<category>"; anything unknown keeps the wrench in the category colour.

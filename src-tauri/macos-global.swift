@@ -537,6 +537,18 @@ private final class GlobalPickerPanel: NSPanel {
     }
 }
 
+/// Prototype `.prow2[aria-selected]`: the selected row is a 10 pt rounded accent wash, not the system highlight.
+private final class PickerRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard selectionHighlightStyle != .none else { return }
+        let radius = CGFloat(OfficeKitPanelSpec.Picker.rowRadius)
+        OfficeKitGlassInk.accentSoft.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 0), xRadius: radius, yRadius: radius).fill()
+    }
+
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
 private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
     static let shared = GlobalPickerController()
 
@@ -600,7 +612,8 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
     private var showsDropNotice: Bool { !dropNotice.isHidden }
 
     private var isLauncher: Bool { content.style == "launcher" }
-    private var panelWidth: CGFloat { isLauncher ? 720 : 520 }
+    /// Prototype `.panel`: the launcher, Clipboard and Snippets share one width.
+    private var panelWidth: CGFloat { CGFloat(OfficeKitPanelSpec.Picker.width) }
 
     private var selectedChip: String {
         let index = chipControl.selectedSegment
@@ -680,9 +693,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             chipControl.setLabel(label, forSegment: index)
             chipControl.setWidth(0, forSegment: index)
         }
-        table.rowHeight = isLauncher ? CGFloat(globalLauncherRowHeight) : 34
-        // Every panel shares the launcher's large, square search field.
-        search.font = .systemFont(ofSize: 24)
+        table.rowHeight = CGFloat(globalLauncherRowHeight)
+        // Every panel shares the launcher's large, square search field (prototype `.panel .q input`, 19 pt).
+        search.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.searchFont))
         (search.cell as? NSSearchFieldCell)?.bezelStyle = .squareBezel
         footer.stringValue = newContent.drop != nil
             ? "↵ open in OfficeKit   ⌘1–9 pick row   type to filter   esc clear files"
@@ -725,7 +738,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 16
+        effect.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.radius)
         effect.layer?.masksToBounds = true
 
         appIcon.image = NSApp.applicationIconImage
@@ -739,7 +752,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         effect.addSubview(titleLabel)
 
         search.delegate = self
-        search.font = .systemFont(ofSize: 15)
+        search.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.searchFont))
         effect.addSubview(search)
 
         chipControl.segmentStyle = .rounded
@@ -751,7 +764,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
         table.addTableColumn(column)
         table.headerView = nil
-        table.rowHeight = 34
+        table.rowHeight = CGFloat(globalLauncherRowHeight)
+        table.style = .plain
+        table.intercellSpacing = NSSize(width: 0, height: 2)
         table.backgroundColor = .clear
         table.dataSource = self
         table.delegate = self
@@ -762,13 +777,13 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         scroll.hasVerticalScroller = true
         effect.addSubview(scroll)
 
-        footer.font = .systemFont(ofSize: 11)
+        footer.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.footerFont))
         footer.textColor = .secondaryLabelColor
         effect.addSubview(footer)
 
         // The drop line: names on the left, type · count · size and a Clear text link on the right.
         dropLine.wantsLayer = true
-        dropLine.layer?.cornerRadius = 8
+        dropLine.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.wellRadius)
         dropLine.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
         dropNames.font = .systemFont(ofSize: 13)
         dropNames.lineBreakMode = .byTruncatingTail
@@ -776,9 +791,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         dropMeta.textColor = .secondaryLabelColor
         dropMeta.alignment = .right
         dropClear.isBordered = false
-        dropClear.contentTintColor = .controlAccentColor
+        dropClear.contentTintColor = OfficeKitGlassInk.link
         dropClear.attributedTitle = NSAttributedString(string: "Clear", attributes: [
-            .foregroundColor: NSColor.controlAccentColor, .font: NSFont.systemFont(ofSize: 12),
+            .foregroundColor: OfficeKitGlassInk.link, .font: NSFont.systemFont(ofSize: 12.5),
         ])
         dropClear.target = self
         dropClear.action = #selector(clearDrop)
@@ -788,7 +803,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         effect.addSubview(dropLine)
 
         dropNotice.font = .systemFont(ofSize: 12)
-        dropNotice.textColor = .systemOrange
+        dropNotice.textColor = OfficeKitGlassInk.warn
         dropNotice.lineBreakMode = .byTruncatingTail
         dropNotice.isHidden = true
         effect.addSubview(dropNotice)
@@ -797,7 +812,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         previewPane.wantsLayer = true
         previewPane.layer?.borderWidth = 1
         previewPane.layer?.borderColor = NSColor.separatorColor.cgColor
-        previewPane.layer?.cornerRadius = 8
+        previewPane.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.wellRadius)
         previewImage.imageScaling = .scaleProportionallyDown
         previewImage.setAccessibilityLabel("Preview of the selected image")
         previewCaption.font = .systemFont(ofSize: 11)
@@ -811,7 +826,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         // The larger view: Space shows the selected image over the panel; Space or Esc closes it.
         largeView.wantsLayer = true
         largeView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
-        largeView.layer?.cornerRadius = 16
+        largeView.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Picker.radius)
         largeImage.imageScaling = .scaleProportionallyUpOrDown
         largeImage.setAccessibilityLabel("Larger view of the selected image")
         largeHint.font = .systemFont(ofSize: 11)
@@ -1036,63 +1051,57 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
 
     func numberOfRows(in tableView: NSTableView) -> Int { visible.count }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PickerRowView() }
+
     /// Rounded colored square with a symbol, used for OfficeKit tools and snippets.
     private func glyphIcon(_ name: String) -> NSImage {
         if let cached = iconCache["glyph:\(name)"] { return cached }
-        let (symbol, color): (String, NSColor)
+        let symbol: String
         switch name {
-        case "snippet": (symbol, color) = ("text.quote", .systemTeal)
-        case "quick-calc": (symbol, color) = ("equal", .systemGreen)
-        case "quick-uuid": (symbol, color) = ("number", .systemGreen)
-        case "quick-password": (symbol, color) = ("key.fill", .systemGreen)
-        case "command-open-trash": (symbol, color) = ("trash", .systemGray)
-        case "command-empty-trash": (symbol, color) = ("trash.fill", .systemRed)
-        case "command-desktop": (symbol, color) = ("display", .systemBlue)
-        case "finder-selection": (symbol, color) = ("doc.on.doc.fill", .systemBlue)
-        default: (symbol, color) = ("wrench.and.screwdriver.fill", .systemIndigo)
+        case "snippet": symbol = "text.quote"
+        case "quick-calc": symbol = "equal"
+        case "quick-uuid": symbol = "number"
+        case "quick-password": symbol = "key"
+        case "command-open-trash": symbol = "trash"
+        case "command-empty-trash": symbol = "trash.slash"
+        case "command-desktop": symbol = "display"
+        case "finder-selection": symbol = "folder"
+        default: symbol = "wrench.and.screwdriver"
         }
-        let image = squareIcon(symbol: symbol, color: color)
+        let image = wellIcon(symbol: symbol)
         iconCache["glyph:\(name)"] = image
         return image
     }
 
-    /// OfficeKit tool row icon: the tool's own symbol on a softened square in its category colour.
+    /// OfficeKit tool row icon: the tool's own symbol, as an outline, in a plain well (prototype `.prow2 .well`).
     private func toolIcon(_ icon: String) -> NSImage {
         if let cached = iconCache["tool:\(icon)"] { return cached }
         let glyph = globalToolGlyph(fromIcon: icon)
-        let base: NSColor
-        switch glyph.tint {
-        case "red": base = .systemRed
-        case "orange": base = .systemOrange
-        case "green": base = .systemGreen
-        case "blue": base = .systemBlue
-        case "purple": base = .systemPurple
-        case "pink": base = .systemPink
-        case "yellow": base = .systemYellow
-        case "teal": base = .systemTeal
-        case "gray": base = .systemGray
-        default: base = .systemIndigo
-        }
-        // Less intense than the raw system colours: lower saturation, slightly darker.
-        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-        (base.usingColorSpace(.deviceRGB) ?? base).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        let soft = NSColor(hue: hue, saturation: saturation * 0.62, brightness: brightness * 0.86, alpha: 1)
-        var symbol = glyph.symbol
-        if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { symbol = "wrench.and.screwdriver.fill" }
-        let image = squareIcon(symbol: symbol, color: soft)
+        var symbol = globalOutlineSymbol(glyph.symbol)
+        if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { symbol = glyph.symbol }
+        if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { symbol = "wrench.and.screwdriver" }
+        let image = wellIcon(symbol: symbol)
         iconCache["tool:\(icon)"] = image
         return image
     }
 
-    private func squareIcon(symbol: String, color: NSColor) -> NSImage {
-        NSImage(size: NSSize(width: 30, height: 30), flipped: false) { rect in
-            color.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+    /// A 30 pt well (8 pt corners, the card colour with a hairline) holding a 16 pt outline glyph in the secondary ink.
+    /// Drawn when shown, so it follows the light or dark appearance.
+    private func wellIcon(symbol: String) -> NSImage {
+        let spec = OfficeKitPanelSpec.Picker.self
+        return NSImage(size: NSSize(width: spec.well, height: spec.well), flipped: false) { rect in
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let well = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: CGFloat(spec.wellRadius), yRadius: CGFloat(spec.wellRadius))
+            (dark ? NSColor(srgbRed: 0x1C / 255, green: 0x1D / 255, blue: 0x20 / 255, alpha: 1) : NSColor.white).setFill()
+            well.fill()
+            OfficeKitGlassInk.hairline.setStroke()
+            well.lineWidth = 0.5
+            well.stroke()
             if let glyph = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)) {
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: CGFloat(spec.wellGlyph) - 2, weight: .regular)) {
                 let tinted = glyph.copy() as! NSImage
                 tinted.lockFocus()
-                NSColor.white.set()
+                OfficeKitGlassInk.secondary.set()
                 NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop)
                 tinted.unlockFocus()
                 tinted.draw(in: NSRect(x: (rect.width - tinted.size.width) / 2, y: (rect.height - tinted.size.height) / 2,
@@ -1123,10 +1132,10 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         iconView.image = icon(for: item)
         iconView.imageScaling = .scaleProportionallyUpOrDown
         let name = NSTextField(labelWithString: item.title)
-        name.font = .systemFont(ofSize: 15)
+        name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.titleFont), weight: .medium)
         name.lineBreakMode = .byTruncatingTail
         let detail = NSTextField(labelWithString: item.subtitle)
-        detail.font = .systemFont(ofSize: 11)
+        detail.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.subtitleFont))
         detail.textColor = .secondaryLabelColor
         detail.lineBreakMode = .byTruncatingMiddle
         let texts = NSStackView(views: [name, detail])
@@ -1143,9 +1152,9 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         if !openable {
             // Dimmed: this tool cannot take these files; the second line says why.
             cell.alphaValue = 0.45
-            detail.font = NSFontManager.shared.convert(.systemFont(ofSize: 11), toHaveTrait: .italicFontMask)
+            detail.font = NSFontManager.shared.convert(.systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.subtitleFont)), toHaveTrait: .italicFontMask)
         }
-        badge.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        badge.font = .monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.shortcutFont), weight: .regular)
         badge.textColor = .secondaryLabelColor
         badge.alignment = .right
         for view in [iconView, texts, kind, badge] { view.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(view) }
@@ -1177,11 +1186,25 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
         if item.preview, let meta = imageMeta[item.id] { parts.append(globalPickerPixelLabel(width: meta.width, height: meta.height)) }
         if !item.subtitle.isEmpty { parts.append(item.subtitle) }
         if !item.badge.isEmpty { parts.append(item.badge) }
-        let label = NSTextField(labelWithString: parts.joined(separator: "   "))
-        label.lineBreakMode = .byTruncatingTail
-        label.font = .systemFont(ofSize: 13)
+        // Prototype `.prow2 .tx`: the clip's text on the first line (14 pt), its size, app and age under it (12.5 pt).
+        let title = NSTextField(labelWithString: parts[0])
+        title.lineBreakMode = .byTruncatingTail
+        title.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.titleFont))
+        let meta = NSTextField(labelWithString: parts.dropFirst().joined(separator: " · "))
+        meta.lineBreakMode = .byTruncatingTail
+        meta.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.subtitleFont))
+        meta.textColor = .secondaryLabelColor
+        meta.isHidden = parts.count < 2
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        meta.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let label = NSStackView(views: [title, meta])
+        label.orientation = .vertical
+        label.alignment = .leading
+        label.spacing = 1
+        label.setAccessibilityElement(true)
+        label.setAccessibilityRole(.staticText)
+        label.setAccessibilityLabel(parts.joined(separator: ", "))
         let canPin = !readOnlySelected && globalPickerCanPin(kind: item.kind)
-        guard row < 9 || canPin || item.preview else { return label }
         let cell = NSView()
         var views: [NSView] = [label]
         var constraints: [NSLayoutConstraint] = [label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)]
@@ -1201,7 +1224,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             pin.action = #selector(pinRowClicked(_:))
             views.append(pin)
             constraints += [
-                pin.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+                pin.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
                 pin.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 pin.widthAnchor.constraint(equalToConstant: 22),
                 pin.heightAnchor.constraint(equalToConstant: 22),
@@ -1213,7 +1236,7 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             thumb.imageScaling = .scaleAxesIndependently
             thumb.image = thumbnails[item.id]
             thumb.wantsLayer = true
-            thumb.layer?.cornerRadius = 4
+            thumb.layer?.cornerRadius = 5
             thumb.layer?.masksToBounds = true
             thumb.layer?.borderWidth = 1
             thumb.layer?.borderColor = NSColor.separatorColor.cgColor
@@ -1221,31 +1244,31 @@ private final class GlobalPickerController: NSObject, NSSearchFieldDelegate, NST
             thumb.setAccessibilityLabel("Image thumbnail")
             views.append(thumb)
             constraints += [
-                thumb.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+                thumb.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
                 thumb.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                thumb.widthAnchor.constraint(equalToConstant: 34),
-                thumb.heightAnchor.constraint(equalToConstant: 24),
+                thumb.widthAnchor.constraint(equalToConstant: 46),
+                thumb.heightAnchor.constraint(equalToConstant: 30),
                 label.leadingAnchor.constraint(equalTo: thumb.trailingAnchor, constant: 8),
             ]
             if thumbnails[item.id] == nil { requestImage(item.id) }
         } else {
-            constraints.append(label.leadingAnchor.constraint(equalTo: cell.leadingAnchor))
+            constraints.append(label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14))
         }
         // The first nine rows paste with Command-1 to Command-9, shown at the right edge.
         if row < 9 {
             let badge = NSTextField(labelWithString: "⌘\(row + 1)")
-            badge.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            badge.font = .monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Picker.shortcutFont), weight: .regular)
             badge.textColor = .secondaryLabelColor
             badge.alignment = .right
             views.append(badge)
             constraints += [
-                badge.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+                badge.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -12),
                 badge.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                 badge.widthAnchor.constraint(equalToConstant: 30),
                 label.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -8),
             ]
         } else {
-            constraints.append(label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6))
+            constraints.append(label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -12))
         }
         for view in views { view.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(view) }
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
