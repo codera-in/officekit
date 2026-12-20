@@ -1529,6 +1529,347 @@
   });
 })(window);
 
+// The 1.0.190 developer and network clients (Phase D2), moved unchanged from legacy/index.html: the
+// /api/devtools/process and /api/crypto/hashes clients (12204-12298), the network request and answer checks
+// (7669-7836), the DNS explanations (7838-) and the API error reader (3830). Only the wrapper is new.
+(function (window) {
+  'use strict';
+  const officekitApiUrl = path => window.OfficeKitApi.url(path);
+  const fetch = (...args) => window.fetch(...args);
+async function officekitReadApiResponse(response) {
+    if (response.ok) return response.status === 204 ? null : response.json();
+    let detail = `OfficeKit request failed (${response.status})`;
+    try {
+        const payload = await response.json();
+        if (typeof payload.detail === 'string' && payload.detail) detail = payload.detail;
+        // Typed refusals ({code, message}) carry fixed copy; only the message is shown.
+        else if (payload.detail && typeof payload.detail.code === 'string' && typeof payload.detail.message === 'string' && payload.detail.message) detail = payload.detail.message;
+        else if (payload.error && typeof payload.error.message === 'string' && payload.error.message) detail = payload.error.message;
+    } catch (_) { /* Keep the safe status-based message for non-JSON failures. */ }
+    throw new Error(detail);
+}
+const OFFICEKIT_NETWORK_STATUSES = Object.freeze({
+    dns: new Set(['success', 'nxdomain', 'no_records', 'timed_out', 'resolver_error']),
+    ping: new Set(['reachable', 'partial_loss', 'no_reply', 'incomplete', 'permission_denied', 'timed_out'])
+});
+const OFFICEKIT_DNS_RECORD_TYPES = Object.freeze(['A', 'AAAA', 'CNAME', 'NS', 'MX', 'TXT']);
+// SPF and DKIM are TXT lookups at fixed names; "All record types" stays the six plain ones.
+const OFFICEKIT_DNS_SELECTABLE_TYPES = Object.freeze([...OFFICEKIT_DNS_RECORD_TYPES, 'SPF', 'DKIM']);
+const OFFICEKIT_DKIM_SELECTOR = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?)*$/i;
+
+function officekitNetworkExactKeys(value, keys) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function officekitNetworkFinite(value, min, max) {
+    return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function officekitNetworkValidIp(value) {
+    if (typeof value !== 'string' || value.length > 45) return false;
+    const ipv4 = value.split('.');
+    if (ipv4.length === 4 && ipv4.every(part => /^(0|[1-9][0-9]{0,2})$/.test(part) && Number(part) <= 255)) return true;
+    if (!value.includes(':') || value.includes('%')) return false;
+    try { return new URL(`http://[${value}]/`).hostname.toLowerCase() === `[${value.toLowerCase()}]`; } catch (_) { return false; }
+}
+
+function officekitNetworkAddressMatchesFamily(value, family, allowScope = false) {
+    if (typeof value !== 'string' || value.length > 128) return false;
+    const [address, scope, extra] = value.split('%');
+    if (extra !== undefined || (scope !== undefined && (!allowScope || family !== 'IPv6' || !/^[A-Za-z0-9_.-]{1,64}$/.test(scope)))) return false;
+    if (!officekitNetworkValidIp(address)) return false;
+    return family === 'IPv4' ? !address.includes(':') : family === 'IPv6' && address.includes(':');
+}
+
+function officekitNetworkValidRequest(kind, payload) {
+    if (kind === 'dns') {
+        const keys = Object.keys(payload || {});
+        const required = ['hostname', 'record_type', 'timeout_seconds'];
+        const optional = ['nameserver', 'selector'];
+        return required.every(key => keys.includes(key)) && keys.every(key => required.includes(key) || optional.includes(key)) &&
+            typeof payload.hostname === 'string' && payload.hostname.length > 0 && payload.hostname.length <= 253 && payload.hostname === payload.hostname.trim() &&
+            [...OFFICEKIT_DNS_SELECTABLE_TYPES, 'ALL'].includes(payload.record_type) && officekitNetworkFinite(payload.timeout_seconds, 0.2, 5) &&
+            (!keys.includes('nameserver') || officekitNetworkValidIp(payload.nameserver)) &&
+            (payload.record_type === 'DKIM' ? typeof payload.selector === 'string' && payload.selector.length <= 63 && OFFICEKIT_DKIM_SELECTOR.test(payload.selector) : !keys.includes('selector'));
+    }
+    if (kind === 'ping') return officekitNetworkExactKeys(payload, ['target', 'count', 'timeout_seconds']) && typeof payload.target === 'string' && payload.target.length > 0 && payload.target.length <= 253 && payload.target === payload.target.trim() && !/[\s/:?#@]/.test(payload.target) && Number.isInteger(payload.count) && payload.count >= 1 && payload.count <= 10 && officekitNetworkFinite(payload.timeout_seconds, 0.1, 10);
+    if (kind === 'interfaces') return officekitNetworkExactKeys(payload, ['include_addresses']) && typeof payload.include_addresses === 'boolean';
+    return false;
+}
+
+async function officekitNetworkRequest(kind, payload, fetchImpl = fetch) {
+    const paths = { dns: '/api/network/dns', ping: '/api/network/ping', interfaces: '/api/network/interfaces' };
+    if (!Object.hasOwn(paths, kind)) throw new Error('Choose a supported network diagnostic.');
+    if (!officekitNetworkValidRequest(kind, payload)) throw new Error('Network diagnostic inputs are invalid or out of range.');
+    const response = await fetchImpl(officekitApiUrl(paths[kind]), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    const result = await officekitReadApiResponse(response);
+    if (!officekitValidateNetworkResponse(kind, result, payload)) throw new Error('OfficeKit received an incomplete or inconsistent network result.');
+    return result;
+}
+
+async function officekitNetworkQueryDns({ hostname, recordType, nameserver, selector, timeoutSeconds }, requestImpl = officekitNetworkRequest) {
+    if (typeof hostname !== 'string' || !hostname.trim() || hostname.length > 253 || !['ALL', ...OFFICEKIT_DNS_SELECTABLE_TYPES].includes(recordType) || !officekitNetworkFinite(timeoutSeconds, 0.2, 5) || (nameserver && !officekitNetworkValidIp(nameserver)) ||
+        (recordType === 'DKIM' && !(typeof selector === 'string' && selector.trim().length <= 63 && OFFICEKIT_DKIM_SELECTOR.test(selector.trim())))) {
+        throw new Error(recordType === 'DKIM' ? 'Enter the DKIM selector from your mail provider (for example google or selector1).' : 'Network diagnostic inputs are invalid or out of range.');
+    }
+    const recordTypes = recordType === 'ALL' ? OFFICEKIT_DNS_RECORD_TYPES : [recordType];
+    const basePayload = { hostname: hostname.trim(), timeout_seconds: timeoutSeconds };
+    if (nameserver) basePayload.nameserver = nameserver;
+    return Promise.allSettled(recordTypes.map(type => requestImpl('dns', { ...basePayload, record_type: type, ...(type === 'DKIM' ? { selector: selector.trim().toLowerCase() } : {}) })));
+}
+
+function officekitValidateNetworkResponse(kind, result, request) {
+    if (kind === 'dns') {
+        if (!officekitNetworkExactKeys(result, ['hostname', 'record_type', 'status', 'records', 'truncated', 'nameserver', 'duration_ms']) ||
+            typeof result.hostname !== 'string' || result.hostname.length > 253 || result.record_type !== request.record_type ||
+            !OFFICEKIT_NETWORK_STATUSES.dns.has(result.status) || !Array.isArray(result.records) || result.records.length > 100 ||
+            typeof result.truncated !== 'boolean' || !(result.nameserver === null || (typeof result.nameserver === 'string' && officekitNetworkValidIp(result.nameserver))) ||
+            !officekitNetworkFinite(result.duration_ms, 0, 10_000)) return false;
+        if (request.nameserver ? result.nameserver === null : result.nameserver !== null) return false;
+        const validRecords = result.records.every(record => {
+            if (request.record_type === 'MX') return officekitNetworkExactKeys(record, ['preference', 'exchange']) && Number.isInteger(record.preference) && record.preference >= 0 && record.preference <= 65535 && typeof record.exchange === 'string' && record.exchange.length > 0 && record.exchange.length <= 253;
+            return typeof record === 'string' && record.length > 0 && record.length <= 65_536 && (request.record_type === 'A' ? officekitNetworkAddressMatchesFamily(record, 'IPv4') : request.record_type === 'AAAA' ? officekitNetworkAddressMatchesFamily(record, 'IPv6') : true);
+        });
+        if (!validRecords) return false;
+        return result.status === 'success' ? result.records.length > 0 : ['nxdomain', 'no_records', 'timed_out', 'resolver_error'].includes(result.status) && result.records.length === 0;
+    }
+    if (kind === 'ping') {
+        if (!officekitNetworkExactKeys(result, ['target', 'status', 'packets_sent', 'packets_received', 'packet_loss_percent', 'latency_ms']) ||
+            result.target !== request.target || !OFFICEKIT_NETWORK_STATUSES.ping.has(result.status)) return false;
+        const allNull = result.packets_sent === null && result.packets_received === null && result.packet_loss_percent === null && result.latency_ms === null;
+        if (['incomplete', 'permission_denied', 'timed_out'].includes(result.status)) return allNull;
+        if (!Number.isInteger(result.packets_sent) || result.packets_sent !== request.count || !Number.isInteger(result.packets_received) || result.packets_received < 0 || result.packets_received > result.packets_sent || !officekitNetworkFinite(result.packet_loss_percent, 0, 100)) return false;
+        if (result.status === 'reachable' && (result.packets_received !== result.packets_sent || result.packet_loss_percent !== 0)) return false;
+        if (result.status === 'no_reply' && (result.packets_received !== 0 || result.packet_loss_percent !== 100)) return false;
+        if (result.status === 'partial_loss' && (result.packets_received <= 0 || result.packets_received >= result.packets_sent || Math.abs(result.packet_loss_percent - (100 * (result.packets_sent - result.packets_received) / result.packets_sent)) > 0.01)) return false;
+        if (result.latency_ms === null) return true;
+        const latencyKeys = Object.hasOwn(result.latency_ms || {}, 'stddev') ? ['min', 'avg', 'max', 'stddev'] : ['min', 'avg', 'max'];
+        if (latencyKeys.length === 4 && result.latency_ms.stddev !== null && !officekitNetworkFinite(result.latency_ms.stddev, 0, 1_000_000)) return false;
+        return officekitNetworkExactKeys(result.latency_ms, latencyKeys) && officekitNetworkFinite(result.latency_ms.min, 0, 1_000_000) && officekitNetworkFinite(result.latency_ms.avg, result.latency_ms.min, 1_000_000) && officekitNetworkFinite(result.latency_ms.max, result.latency_ms.avg, 1_000_000) && result.packets_received > 0;
+    }
+    if (kind === 'interfaces') {
+        const interfaceKeys = Object.hasOwn(result || {}, 'active') ? ['include_addresses', 'privacy_notice', 'interfaces', 'truncated', 'active'] : ['include_addresses', 'privacy_notice', 'interfaces', 'truncated'];
+        if (result?.active != null && !(officekitNetworkExactKeys(result.active, ['interface', 'link_type', 'router', 'dns_servers']) && typeof result.active.interface === 'string' && result.active.interface.length > 0 && result.active.interface.length <= 128 &&
+            ['wifi', 'wired', 'unknown'].includes(result.active.link_type) && (result.active.router === null || officekitNetworkValidIp(result.active.router)) &&
+            Array.isArray(result.active.dns_servers) && result.active.dns_servers.length <= 8 && result.active.dns_servers.every(officekitNetworkValidIp) &&
+            (request.include_addresses || (result.active.router === null && result.active.dns_servers.length === 0)))) return false;
+        if (!officekitNetworkExactKeys(result, interfaceKeys) || result.include_addresses !== request.include_addresses || typeof result.privacy_notice !== 'string' || result.privacy_notice.length > 160 || !Array.isArray(result.interfaces) || result.interfaces.length > 64 || typeof result.truncated !== 'boolean') return false;
+        return result.interfaces.every(item => officekitNetworkExactKeys(item, ['name', 'is_up', 'address_count', 'addresses_hidden', 'addresses']) && typeof item.name === 'string' && item.name.length > 0 && item.name.length <= 128 && (item.is_up === null || typeof item.is_up === 'boolean') && Number.isInteger(item.address_count) && item.address_count >= 0 && item.address_count <= 2048 && typeof item.addresses_hidden === 'boolean' && item.addresses_hidden === (!request.include_addresses && item.address_count > 0) && Array.isArray(item.addresses) && item.addresses.length <= 32 && item.addresses.length <= item.address_count && (request.include_addresses || item.addresses.length === 0) && item.addresses.every(address => officekitNetworkExactKeys(address, ['family', 'address', 'netmask', 'broadcast']) && ['IPv4', 'IPv6'].includes(address.family) && officekitNetworkAddressMatchesFamily(address.address, address.family, true) && (address.netmask === null || (typeof address.netmask === 'string' && address.netmask.length <= 128)) && (address.broadcast === null || (typeof address.broadcast === 'string' && address.broadcast.length <= 128))));
+    }
+    return false;
+}
+
+function officekitNetworkRenderText(parent, text, tag = 'p', className = '') {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    if (className) element.className = className;
+    parent.append(element);
+    return element;
+}
+
+function officekitNetworkStatusLabel(kind, status) {
+    const labels = {
+        success: 'Records found', nxdomain: 'Domain does not exist', no_records: 'No records found', timed_out: 'Lookup timed out', resolver_error: 'Resolver error',
+        reachable: 'Reachable', partial_loss: 'Partial packet loss', no_reply: 'No replies received', incomplete: 'Incomplete ping result', permission_denied: 'macOS denied ping permission',
+    };
+    if (status === 'timed_out' && kind === 'ping') return 'Ping timed out';
+    return labels[status] || 'Check could not be completed';
+    globalThis.officekitActiveToolId = tab === 'dictate' ? 'voice_transcription' : null;
+}
+
+/** Plain-language reading of a DNS result: { intro, points }, or null when a record type has nothing to explain. */
+function officekitDnsExplain(type, result) {
+    const records = Array.isArray(result?.records) ? result.records.filter(record => typeof record === 'string') : [];
+    const txtKinds = [
+        { prefix: 'google-site-verification=', name: 'Google site verification', meaning: 'proves to Google (Search Console, Workspace or another Google service) that you control this domain. It is safe to keep and only matters while that service is in use.' },
+        { prefix: 'ms=', name: 'Microsoft verification', meaning: 'proves to Microsoft 365 or Azure that you control this domain.' },
+        { prefix: 'facebook-domain-verification=', name: 'Facebook domain verification', meaning: 'proves to Meta that you own this domain, for ads or Business settings.' },
+        { prefix: 'apple-domain-verification=', name: 'Apple domain verification', meaning: 'proves to Apple that you own this domain.' },
+        { prefix: 'atlassian-domain-verification=', name: 'Atlassian domain verification', meaning: 'proves to Atlassian that you own this domain.' },
+        { prefix: 'docusign=', name: 'DocuSign domain verification', meaning: 'proves to DocuSign that you own this domain.' },
+        { prefix: 'stripe-verification=', name: 'Stripe domain verification', meaning: 'proves to Stripe that you own this domain.' },
+        { prefix: 'amazonses:', name: 'Amazon SES verification', meaning: 'proves to Amazon SES that you own this domain so it can send email for it.' },
+        { prefix: 'zoom-domain-verification=', name: 'Zoom domain verification', meaning: 'proves to Zoom that you own this domain.' },
+        { prefix: 'openai-domain-verification=', name: 'OpenAI domain verification', meaning: 'proves to OpenAI that you own this domain.' },
+        { prefix: 'onetrust-domain-verification=', name: 'OneTrust domain verification', meaning: 'proves to OneTrust that you own this domain.' },
+        { prefix: 'globalsign-domain-verification=', name: 'GlobalSign domain verification', meaning: 'proves to GlobalSign that you own this domain, for issuing certificates.' },
+    ];
+    const spfTerms = record => {
+        const points = [];
+        for (const term of record.trim().split(/\s+/).slice(1)) {
+            const lower = term.toLowerCase();
+            const qualifier = /^[+\-~?]/.test(lower) ? lower[0] : '';
+            const body = qualifier ? lower.slice(1) : lower;
+            if (body.startsWith('include:')) points.push(`${term}: also allows the servers that ${term.slice(term.indexOf(':') + 1)} lists (usually a mail provider).`);
+            else if (body.startsWith('ip4:') || body.startsWith('ip6:')) points.push(`${term}: allows this address or range.`);
+            else if (body === 'a' || body.startsWith('a:') || body.startsWith('a/')) points.push(`${term}: allows the servers behind the domain's own address.`);
+            else if (body === 'mx' || body.startsWith('mx:') || body.startsWith('mx/')) points.push(`${term}: allows the domain's mail servers.`);
+            else if (body.startsWith('redirect=')) points.push(`${term}: uses the SPF record of ${term.slice(term.indexOf('=') + 1)} instead.`);
+            else if (body === 'all') points.push({ '-': `${term}: everything else is rejected (strict, recommended).`, '~': `${term}: everything else is accepted but marked suspicious (soft fail).`, '?': `${term}: no opinion about other senders (neutral).`, '+': `${term}: anyone may send as this domain. This protects nothing.`, '': `${term}: anyone may send as this domain. This protects nothing.` }[qualifier]);
+        }
+        return points;
+    };
+    const dkimReading = keyRecords => {
+        const intro = 'DKIM publishes a public key. The sending mail server signs each message, and receivers use this key to check the message was not altered and really came from this domain.';
+        if (!keyRecords.length) return { intro, points: ['No DKIM key was found for this selector. Check the selector with your mail provider; common ones are google, selector1, selector2, s1 and default.'] };
+        const tags = new Map(keyRecords.join('').split(';').map(part => part.trim()).filter(Boolean).map(part => { const at = part.indexOf('='); return at < 0 ? [part.toLowerCase(), ''] : [part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).replace(/\s+/g, '')]; }));
+        const points = [];
+        if (!tags.has('p')) points.push('The key (p=) is missing, so this record cannot verify any signature.');
+        else if (!tags.get('p')) points.push('The key (p=) is empty. This selector has been revoked, so mail signed with it will fail.');
+        else points.push(`A public key is published (${tags.get('p').length} characters). Keys of 1024 bits or more are expected, and 2048 bits is recommended.`);
+        points.push(tags.has('k') ? `Key type k=${tags.get('k')}.` : 'Key type is not stated, so it defaults to RSA.');
+        if ((tags.get('t') || '').split(':').includes('y')) points.push('t=y: the domain is testing DKIM, so receivers should not treat a failure as a reason to reject.');
+        if (tags.has('v') && tags.get('v').toUpperCase() !== 'DKIM1') points.push('The version (v=) should be DKIM1.');
+        return { intro, points };
+    };
+    if (type === 'SPF') {
+        const intro = 'SPF lists the servers allowed to send email for this domain. Receiving servers check it and may reject or flag mail from anywhere else.';
+        if (!records.length) return { intro, points: ['No SPF record was found, so anyone can claim to send email from this domain and receivers have nothing to check.'] };
+        const points = [];
+        if (records.length > 1) points.push('More than one SPF record was found. Receivers treat that as an error, so keep a single record and merge the rest into it.');
+        points.push(...spfTerms(records[0]));
+        return { intro, points };
+    }
+    if (type === 'DKIM') {
+        return dkimReading(records);
+    }
+    if (type === 'TXT') {
+        if (!records.length) return null;
+        const points = [];
+        const spfCount = records.filter(record => /^v=spf1(\s|$)/i.test(record.trim())).length;
+        for (const record of records) {
+            const text = record.trim();
+            const lower = text.toLowerCase();
+            const known = txtKinds.find(kind => lower.startsWith(kind.prefix));
+            if (/^v=spf1(\s|$)/i.test(text)) {
+                points.push(`SPF record: lists the servers allowed to send email for this domain.${spfCount > 1 ? ' There is more than one, which receivers treat as an error.' : ''}`);
+                points.push(...spfTerms(text).map(term => `SPF · ${term}`));
+            } else if (/^v=dkim1\b/i.test(text)) points.push('DKIM key: the public key receivers use to check signed email.');
+            else if (/^v=dmarc1\b/i.test(text)) points.push('DMARC policy: tells receivers what to do with email that fails SPF and DKIM, and where to send reports.');
+            else if (known) points.push(`${known.name}: ${known.meaning}`);
+            else points.push(`"${text.length > 48 ? `${text.slice(0, 48)}…` : text}": free text. No standard meaning was recognised, so it is probably a note or a check for a service that is not listed here.`);
+        }
+        return { intro: 'TXT records hold free text that other services read. Here is what each record here is for.', points };
+    }
+    if (type === 'MX') {
+        const mx = (Array.isArray(result?.records) ? result.records : []).filter(record => record && typeof record === 'object' && typeof record.exchange === 'string');
+        if (!mx.length) return null;
+        const providers = [[/(^|\.)(aspmx\.l\.google\.com|googlemail\.com|google\.com)$/, 'Google Workspace (Gmail)'], [/mail\.protection\.outlook\.com$/, 'Microsoft 365'], [/(^|\.)zoho\.(com|eu|in)$/, 'Zoho Mail'], [/(^|\.)protonmail\.ch$/, 'Proton Mail'], [/(^|\.)messagingengine\.com$/, 'Fastmail'], [/(^|\.)mail\.icloud\.com$/, 'iCloud Mail'], [/(^|\.)mimecast\.com$/, 'Mimecast'], [/(^|\.)mailgun\.org$/, 'Mailgun'], [/(^|\.)improvmx\.com$/, 'ImprovMX forwarding']];
+        const points = mx.map((record, index) => {
+            const provider = providers.find(([pattern]) => pattern.test(record.exchange.toLowerCase()));
+            const role = index === 0 ? 'tried first' : record.preference === mx[index - 1].preference ? 'same priority as the one above, so mail is shared between them' : 'backup, used when the servers above do not answer';
+            return `${record.preference} · ${record.exchange}: ${role}${provider ? `. This is ${provider[1]}.` : '.'}`;
+        });
+        return { intro: 'MX records say which servers receive email for this domain. Senders try the lowest number first and fall back to the higher ones if it is down.', points };
+    }
+    if (type === 'NS') return records.length ? { intro: 'NS records name the servers that hold this domain\'s DNS records. Every lookup for the domain is ultimately answered by one of them.', points: [] } : null;
+    if (type === 'CNAME') return records.length ? { intro: 'A CNAME makes this name an alias of the name shown. Lookups for it are answered with the target\'s records.', points: [] } : null;
+    return null;
+}
+/* DEVELOPER UTILITIES CLIENT START */
+function officekitHasValidUnicode(value) {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code >= 0xD800 && code <= 0xDBFF) {
+            const next = value.charCodeAt(index + 1);
+            if (!(next >= 0xDC00 && next <= 0xDFFF)) return false;
+            index += 1;
+        } else if (code >= 0xDC00 && code <= 0xDFFF) return false;
+    }
+    return true;
+}
+
+async function officekitProcessDeveloperText(operation, content, fetchImpl = fetch) {
+    const operations = new Set(['format_json', 'json_to_yaml', 'yaml_to_json', 'base64_encode', 'base64_decode', 'decode_jwt']);
+    if (!operations.has(operation)) throw new Error('Choose a supported developer-tool operation.');
+    if (typeof content !== 'string') throw new Error('Enter text to process.');
+    if (!officekitHasValidUnicode(content)) throw new Error('Text must contain valid Unicode.');
+    const inputBytes = new TextEncoder().encode(content).length;
+    if (inputBytes > 1_048_576) throw new Error('Input must not exceed 1 MiB UTF-8.');
+    if (operation === 'format_json' || operation === 'json_to_yaml') {
+        try { JSON.parse(content); }
+        catch {
+            const error = new Error('This JSON is not valid. Check commas, brackets and quoted property names, then format again.');
+            error.jsonSyntax = true;
+            error.inputError = true;
+            throw error;
+        }
+    }
+    const response = await fetchImpl(officekitApiUrl('/api/devtools/process'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: operation === 'decode_jwt' ? 'jwt_decode' : operation, content }), cache: 'no-store',
+    });
+    let data;
+    try { data = await response.json(); } catch { throw new Error('OfficeKit returned an invalid developer-tool response.'); }
+    if (!response.ok) {
+        if (response.status === 422) {
+            const messages = {
+                yaml_to_json: 'This YAML is not valid. Check indentation and punctuation, then try again.',
+                base64_decode: 'Use valid Base64 that decodes to UTF-8 text. Check the characters and padding, then try again.',
+                decode_jwt: 'Enter a three-part JWT in header.payload.signature form, then try again.',
+            };
+            const error = new Error(messages[operation] || 'Check the input and try again.');
+            error.inputError = true;
+            throw error;
+        }
+        throw new Error('Input could not be processed locally. Check the selected operation and input.');
+    }
+    const ownKeys = value => value && typeof value === 'object' && !Array.isArray(value) && Object.prototype.toString.call(value) === '[object Object]';
+    if (operation === 'decode_jwt') {
+        const keys = ['header', 'payload', 'is_verified', 'notice'];
+        if (!ownKeys(data) || Object.keys(data).length !== keys.length || Object.keys(data).some(key => !keys.includes(key)) ||
+            !ownKeys(data.header) || !ownKeys(data.payload) || data.is_verified !== false ||
+            typeof data.notice !== 'string' || data.notice.length < 1 || data.notice.length > 500) {
+            throw new Error('OfficeKit returned an invalid developer-tool response.');
+        }
+        return data;
+    }
+    if (!ownKeys(data) || Object.keys(data).length !== 1 || typeof data.result !== 'string' ||
+        new TextEncoder().encode(data.result).length > 4_194_304) {
+        throw new Error('OfficeKit returned an invalid developer-tool response.');
+    }
+    return data.result;
+}
+
+async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
+    if (typeof text !== 'string' || (secret !== undefined && typeof secret !== 'string')) throw new Error('Enter valid text and an optional HMAC key.');
+    if (!officekitHasValidUnicode(text) || (secret !== undefined && !officekitHasValidUnicode(secret))) throw new Error('Text and HMAC key must contain valid Unicode.');
+    if (new TextEncoder().encode(text).length > 1_048_576) throw new Error('Text must not exceed 1 MiB UTF-8.');
+    if (secret !== undefined && new TextEncoder().encode(secret).length > 4_096) {
+        const error = new Error(`Shorten the HMAC key to 4,096 UTF-8 bytes or fewer, then try again. Current key: ${new TextEncoder().encode(secret).length.toLocaleString()} bytes.`);
+        error.validationField = 'developer-tools-secret';
+        error.validationGuidance = 'developer-tools-secret-error';
+        throw error;
+    }
+    const body = { text };
+    if (secret !== undefined && secret.length > 0) body.secret = secret;
+    const response = await fetchImpl(officekitApiUrl('/api/crypto/hashes'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
+    });
+    let data;
+    try { data = await response.json(); } catch { throw new Error('OfficeKit returned an invalid hash response.'); }
+    if (!response.ok) throw new Error('Hash calculation failed. Check the text and HMAC key length.');
+    const expected = ['md5', 'sha1', 'sha256', 'sha512', 'crc32'];
+    const validHex = (value, size) => typeof value === 'string' && value.length === size && /^[0-9a-f]+$/.test(value);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || Object.prototype.toString.call(data) !== '[object Object]' ||
+        Object.keys(data).some(key => ![...expected, 'hmac_sha256'].includes(key)) ||
+        expected.some(key => !validHex(data[key], { md5: 32, sha1: 40, sha256: 64, sha512: 128, crc32: 8 }[key])) ||
+        (Object.hasOwn(data, 'hmac_sha256') && !validHex(data.hmac_sha256, 64)) ||
+        ((secret !== undefined && secret.length > 0) !== Object.hasOwn(data, 'hmac_sha256'))) {
+        throw new Error('OfficeKit returned an invalid hash response.');
+    }
+    return data;
+}
+  window.OfficeKitDeveloper = Object.freeze({
+    hasValidUnicode: officekitHasValidUnicode, process: officekitProcessDeveloperText, hashes: officekitProcessHashes,
+    validIp: officekitNetworkValidIp, validRequest: officekitNetworkValidRequest, validResponse: officekitValidateNetworkResponse,
+    request: officekitNetworkRequest, queryDns: officekitNetworkQueryDns, statusLabel: officekitNetworkStatusLabel, explain: officekitDnsExplain,
+    RECORD_TYPES: OFFICEKIT_DNS_RECORD_TYPES,
+  });
+})(window);
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -3124,6 +3465,3474 @@ return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenu
 })(typeof window !== 'undefined' ? window : globalThis);
 
 })(undefined);
+// The 1.0.190 developer code (Phase D2), unchanged in a private scope: request builders, response checks, the JSON,
+// URL and JWT helpers and the view helpers. Their page bindings find no document and stay inert.
+const OfficeKitDevCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const window={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis.OfficeKitApi.url(p),atob:s=>globalThis.atob(s),crypto:globalThis.crypto,
+  navigator:globalThis.navigator,URL:globalThis.URL,Blob:globalThis.Blob,setTimeout:(...a)=>globalThis.setTimeout(...a),clearTimeout:(...a)=>globalThis.clearTimeout(...a),
+  get localStorage(){ return store(); },OfficeKitExtensions:{register(){}},document:{addEventListener(){},getElementById(){ return null; }}};
+// Developer slice (D04, D10–D11, D15–D17). Keep this register() call first. List destinations one
+// `id: { tab: '…', … },` line each: tests/ui-search-routing.test.mjs parses them against the live catalogue.
+window.OfficeKitExtensions.register({
+  slice: 'developer',
+  destinations: {
+    developer_utilities: { tab: 'converter', converterMode: 'json_formatter', focusId: 'devlive-json-input' },
+    json_compare: { tab: 'workspace', sliceView: 'compare-json' },
+    text_diff: { tab: 'workspace', sliceView: 'compare-text' },
+    uuid_generator: { tab: 'converter', converterMode: 'dev_uuid', focusId: 'devlive-uuid-list' },
+    qr_generator: { tab: 'developer', sliceView: 'qr' },
+    text_metrics: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
+    text_case: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input' },
+    timestamp_converter: { tab: 'converter', converterMode: 'dev_timestamp', focusId: 'devlive-timestamp-input' },
+    data_clean_explore: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'table' } },
+    data_profile: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'profile' } },
+    data_duplicates: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'table', highlight: 'duplicates' } },
+    data_validate: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'rules' } },
+    data_chart: { tab: 'converter', converterMode: 'data_convert', focusId: 'devlive-data-input', preset: { mode: 'explore', view: 'chart' } },
+    // Tools batch 1 (TB-8, TB-11): Lines and Find, and search entries that open a view with a preset.
+    text_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input' },
+    text_dedupe_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { dedupe: true } },
+    text_sort_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { sort: 'asc' } },
+    text_reverse_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { then: 'reverse' } },
+    text_shuffle_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { then: 'shuffle' } },
+    text_trim_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { trim: true } },
+    text_remove_empty_lines: { tab: 'converter', converterMode: 'dev_lines', focusId: 'devlive-lines-input', preset: { removeEmpty: true } },
+    text_find: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input' },
+    text_find_replace: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-query', preset: { mode: 'replace' } },
+    text_extract_emails: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'emails' } },
+    text_extract_links: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'links' } },
+    text_extract_phones: { tab: 'converter', converterMode: 'dev_find', focusId: 'devlive-find-input', preset: { mode: 'extract', kind: 'phones' } },
+    text_slug: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input', preset: { row: 'slug' } },
+    text_strip_html: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input', preset: { row: 'strip_html' } },
+    text_smart_quotes: { tab: 'converter', converterMode: 'dev_text', focusId: 'devlive-text-input', preset: { row: 'smart_quotes' } },
+    text_placeholder: { tab: 'converter', converterMode: 'dev_text', preset: { placeholder: true } },
+    markdown_editor: { tab: 'converter', converterMode: 'dev_markdown', focusId: 'devlive-md-input' },
+    markdown_to_html: { tab: 'converter', converterMode: 'dev_markdown', preset: { view: 'html' } },
+    html_to_markdown: { tab: 'converter', converterMode: 'dev_markdown', preset: { paste: true } },
+    markdown_toc: { tab: 'converter', converterMode: 'dev_markdown', preset: { view: 'outline' } },
+  },
+  tabs: ['developer'],
+  openView: view => window.OfficeKitDeveloperSlice?.openView(view),
+});
+
+// Developer slice logic. Every dynamic value reaches the DOM through textContent or
+// setAttribute (P-011); the server never sends markup and the UI never builds HTML strings.
+(function developerSlice(win) {
+  'use strict';
+
+  const LIMITS = Object.freeze({ text: 1048576, uuidBatch: 1000, uuidName: 1024, zones: 8, qrPayload: 2953, qrSizeMin: 128, qrSizeMax: 2048, compactWidth: 600 });
+  const QR_CAPACITY = Object.freeze({ L: 2953, M: 2331, Q: 1663, H: 1273 });
+  const PATHS = Object.freeze({
+    jsonDiff: '/api/developer/json-diffs',
+    textDiff: '/api/developer/text-diffs',
+    textCase: '/api/developer/text-case-conversions',
+    textAnalysis: '/api/developer/text-analyses',
+    timestamp: '/api/developer/timestamp-conversions',
+    timeZones: '/api/developer/time-zones',
+    uuids: '/api/developer/uuids',
+    qr: '/api/developer/qr-codes',
+    textTransform: '/api/developer/text-transformations',
+    lineOperations: '/api/developer/line-operations',
+    textReplace: '/api/developer/text-replacements',
+    textExtract: '/api/developer/text-extractions',
+  });
+  const MESSAGES = Object.freeze({
+    json: 'JSON comparison input is invalid or exceeds supported limits.',
+    jsonOriginal: 'Original: JSON comparison input is invalid or exceeds supported limits.',
+    jsonChanged: 'Changed: JSON comparison input is invalid or exceeds supported limits.',
+    text: 'Text comparison input is invalid, too different, or exceeds supported limits.',
+    textInput: 'Text input is invalid or exceeds supported limits.',
+    timestamp: 'Timestamp input is invalid, ambiguous or out of range.',
+    uuid: 'UUID request is invalid or exceeds the batch limit.',
+    qr: 'QR payload is empty, invalid or too long for this error-correction level.',
+    empty: 'Enter text to process.',
+    gap: 'That local time does not exist in the chosen zone. Nothing is shifted automatically.',
+    zones: 'Choose up to eight target zones.',
+    tooLarge: 'Input is too large for this operation.',
+    network: 'OfficeKit could not reach its local service. Restart OfficeKit and try again.',
+    invalidResponse: 'OfficeKit returned an invalid response.',
+    copied: 'Copied to the clipboard.',
+    copyDenied: 'Copy was denied. Select the text to copy it manually.',
+    compared: 'Comparison complete. Nothing is saved.',
+    findEmpty: 'Type what to find.',
+    patternEmpty: 'Type a pattern to extract.',
+    patternTimeout: 'The pattern took too long. Simplify it and try again.',
+  });
+  // Tools batch 1 (TB-8): text transformations, Lines and Find.
+  const TEXT_TRANSFORMS = Object.freeze(['slug', 'strip_html', 'straight_quotes', 'smart_quotes', 'single_spaces']);
+  const LINE_SORTS = Object.freeze(['none', 'asc', 'desc', 'natural', 'length']);
+  const LINE_THENS = Object.freeze(['keep', 'reverse', 'shuffle']);
+  const EXTRACT_KINDS = Object.freeze(['emails', 'links', 'phones', 'numbers', 'tags', 'pattern']);
+  const MAX_PATTERN_CHARS = 4096;
+  const patternInvalidMessage = position => `The pattern is not valid near character ${Number(position) + 1}.`;
+  const TIMESTAMP_INPUTS = Object.freeze(['unix_seconds', 'unix_milliseconds', 'unix_microseconds', 'iso_8601', 'local_datetime']);
+  const CASE_STYLES = Object.freeze(['lower', 'upper', 'title', 'sentence', 'camel', 'pascal', 'snake', 'kebab', 'constant']);
+  const CASE_LOCALES = Object.freeze(['root', 'tr', 'az']);
+  const UUID_NAMESPACES = Object.freeze(['dns', 'url', 'oid', 'x500']);
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+  const SLICE_OPERATIONS = new Set(['text_metrics', 'text_case', 'timestamp_convert']);
+
+  // ---- pure helpers -------------------------------------------------------
+
+  const codePointLength = text => Array.from(text).length;
+  const utf8Length = text => new TextEncoder().encode(text).length;
+
+  function oneOf(value, allowed, message) {
+    if (!allowed.includes(value)) throw new Error(message);
+    return value;
+  }
+
+  function requireText(value, limit, message) {
+    // The contract limit is UTF-8 bytes (ARCH-2, PM-6): the same unit the server enforces.
+    if (typeof value !== 'string' || utf8Length(value) > limit) throw new Error(message);
+    return value;
+  }
+
+  // The side is named when its text is not JSON, so the user knows which input to fix (UX-13).
+  function requireJson(value, message, fieldId) {
+    requireText(value, LIMITS.text, message);
+    try { JSON.parse(value); } catch {
+      const error = new Error(message);
+      error.inputError = true;
+      error.validationField = fieldId;
+      error.validationMessage = 'This JSON is incomplete or invalid. Check its property names, commas and brackets, then compare again.';
+      throw error;
+    }
+    return value;
+  }
+
+  function jsonDiffRequest({ original, changed, arrayOrder = 'ordered', numeric = 'value' } = {}) {
+    return {
+      path: PATHS.jsonDiff,
+      body: {
+        original: requireJson(original, MESSAGES.jsonOriginal, 'developer-compare-original'),
+        changed: requireJson(changed, MESSAGES.jsonChanged, 'developer-compare-changed'),
+        array_order: oneOf(arrayOrder, ['ordered', 'unordered'], MESSAGES.json),
+        numeric: oneOf(numeric, ['value', 'lexical'], MESSAGES.json),
+      },
+    };
+  }
+
+  function textDiffRequest({ original, changed, whitespace = 'exact', lineEndings = 'normalize', unicodeNfc = false } = {}) {
+    return {
+      path: PATHS.textDiff,
+      body: {
+        original: requireText(original, LIMITS.text, MESSAGES.text),
+        changed: requireText(changed, LIMITS.text, MESSAGES.text),
+        whitespace: oneOf(whitespace, ['exact', 'ignore_trailing', 'ignore_all'], MESSAGES.text),
+        line_endings: oneOf(lineEndings, ['normalize', 'exact'], MESSAGES.text),
+        unicode_nfc: Boolean(unicodeNfc),
+      },
+    };
+  }
+
+  function textCaseRequest({ text, style, locale = 'root' } = {}) {
+    return {
+      path: PATHS.textCase,
+      body: {
+        text: requireText(text, LIMITS.text, MESSAGES.textInput),
+        style: oneOf(style, CASE_STYLES, MESSAGES.textInput),
+        locale: oneOf(locale, CASE_LOCALES, MESSAGES.textInput),
+      },
+    };
+  }
+
+  function textAnalysisRequest(text) {
+    if (text === '') throw new Error(MESSAGES.empty);
+    return { path: PATHS.textAnalysis, body: { text: requireText(text, LIMITS.text, MESSAGES.textInput) } };
+  }
+
+  function textTransformRequest({ text, transform } = {}) {
+    return { path: PATHS.textTransform, body: { text: requireText(text, LIMITS.text, MESSAGES.textInput), transform: oneOf(transform, TEXT_TRANSFORMS, MESSAGES.textInput) } };
+  }
+
+  function lineOperationsRequest({ text, trim = false, removeEmpty = false, dedupe = false, ignoreCase = false, sort = 'none', then = 'keep' } = {}) {
+    return {
+      path: PATHS.lineOperations,
+      body: {
+        text: requireText(text, LIMITS.text, MESSAGES.textInput),
+        trim: Boolean(trim),
+        remove_empty: Boolean(removeEmpty),
+        dedupe: Boolean(dedupe),
+        ignore_case: Boolean(ignoreCase),
+        sort: oneOf(sort, LINE_SORTS, MESSAGES.textInput),
+        then: oneOf(then, LINE_THENS, MESSAGES.textInput),
+      },
+    };
+  }
+
+  function requirePattern(value, emptyMessage) {
+    if (typeof value !== 'string' || value === '') throw new Error(emptyMessage);
+    if (codePointLength(value) > MAX_PATTERN_CHARS) throw new Error(MESSAGES.textInput);
+    return value;
+  }
+
+  function textReplaceRequest({ text, find, replace = '', pattern = false, matchCase = false, wholeWords = false } = {}) {
+    if (typeof replace !== 'string' || codePointLength(replace) > MAX_PATTERN_CHARS) throw new Error(MESSAGES.textInput);
+    return {
+      path: PATHS.textReplace,
+      body: {
+        text: requireText(text, LIMITS.text, MESSAGES.textInput),
+        find: requirePattern(find, MESSAGES.findEmpty),
+        replace,
+        pattern: Boolean(pattern),
+        match_case: Boolean(matchCase),
+        whole_words: Boolean(wholeWords),
+      },
+    };
+  }
+
+  function textExtractRequest({ text, kind, pattern = '', unique = true, sort = false } = {}) {
+    const body = { text: requireText(text, LIMITS.text, MESSAGES.textInput), kind: oneOf(kind, EXTRACT_KINDS, MESSAGES.textInput) };
+    if (kind === 'pattern') body.pattern = requirePattern(pattern, MESSAGES.patternEmpty);
+    body.unique = Boolean(unique);
+    body.sort = Boolean(sort);
+    return { path: PATHS.textExtract, body };
+  }
+
+  const isCount = value => Number.isSafeInteger(value) && value >= 0;
+  function expectSpans(spans) {
+    if (!Array.isArray(spans) || !spans.every(span => span && isCount(span.start) && isCount(span.end) && span.end >= span.start)) throw new Error(MESSAGES.invalidResponse);
+    return spans;
+  }
+
+  function expectTextTransform(data) {
+    const body = expectObject(data);
+    if (typeof body.result !== 'string') throw new Error(MESSAGES.invalidResponse);
+    return body;
+  }
+
+  function expectLineOperations(data) {
+    const body = expectObject(data);
+    if (typeof body.result !== 'string' || !['lines_in', 'lines_out', 'removed_empty', 'removed_duplicates'].every(key => isCount(body[key]))) throw new Error(MESSAGES.invalidResponse);
+    return body;
+  }
+
+  function expectTextReplace(data) {
+    const body = expectObject(data);
+    if (typeof body.result !== 'string' || !isCount(body.matches) || !isCount(body.lines_with_matches) || typeof body.spans_truncated !== 'boolean') throw new Error(MESSAGES.invalidResponse);
+    expectSpans(body.spans);
+    return body;
+  }
+
+  function expectTextExtract(data) {
+    const body = expectObject(data);
+    if (!Array.isArray(body.items) || !body.items.every(item => typeof item === 'string') || !isCount(body.total) || !isCount(body.unique_count) || typeof body.spans_truncated !== 'boolean') throw new Error(MESSAGES.invalidResponse);
+    expectSpans(body.spans);
+    return body;
+  }
+
+  function timestampRequest({ value, inputType, sourceZone = '', fold = 'reject', targetZones = [] } = {}) {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (trimmed === '' || codePointLength(trimmed) > 64) throw new Error(MESSAGES.timestamp);
+    const zones = [...new Set((Array.isArray(targetZones) ? targetZones : []).map(zone => String(zone).trim()).filter(Boolean))];
+    if (zones.length < 1 || zones.length > LIMITS.zones) throw new Error(MESSAGES.timestamp);
+    const body = { value: trimmed, input_type: oneOf(inputType, TIMESTAMP_INPUTS, MESSAGES.timestamp), target_zones: zones };
+    if (inputType === 'local_datetime') {
+      const zone = String(sourceZone).trim();
+      if (zone === '') throw new Error(MESSAGES.timestamp);
+      body.source_zone = zone;
+      body.fold = oneOf(fold, ['reject', 'earlier', 'later'], MESSAGES.timestamp);
+    }
+    return { path: PATHS.timestamp, body };
+  }
+
+  function uuidRequest({ version, count = 1, namespace, name, letters = 'lower', style = 'canonical' } = {}) {
+    const caseValue = oneOf(letters, ['lower', 'upper'], MESSAGES.uuid);
+    const styleValue = oneOf(style, ['canonical', 'braces', 'urn', 'compact'], MESSAGES.uuid);
+    if (!Number.isInteger(count) || count < 1 || count > LIMITS.uuidBatch) throw new Error(MESSAGES.uuid);
+    if (version === 5) {
+      if (count !== 1) throw new Error(MESSAGES.uuid);
+      const ns = typeof namespace === 'string' ? namespace.trim().toLowerCase() : '';
+      if (!UUID_NAMESPACES.includes(ns) && !UUID_PATTERN.test(ns)) throw new Error(MESSAGES.uuid);
+      if (typeof name !== 'string' || name === '' || utf8Length(name) > LIMITS.uuidName) throw new Error(MESSAGES.uuid);
+      return { path: PATHS.uuids, body: { version: 5, count: 1, namespace: ns, name, case: caseValue, style: styleValue } };
+    }
+    oneOf(version, [4, 7], MESSAGES.uuid);
+    return { path: PATHS.uuids, body: { version, count, case: caseValue, style: styleValue } };
+  }
+
+  function qrRequest({ payload, errorCorrection = 'M', sizePx = 512, format = 'png' } = {}) {
+    if (typeof payload !== 'string' || payload === '' || codePointLength(payload) > LIMITS.qrPayload) throw new Error(MESSAGES.qr);
+    const ecc = oneOf(errorCorrection, ['L', 'M', 'Q', 'H'], MESSAGES.qr);
+    if (utf8Length(payload) > QR_CAPACITY[ecc]) throw new Error(MESSAGES.qr);
+    if (!Number.isInteger(sizePx) || sizePx < LIMITS.qrSizeMin || sizePx > LIMITS.qrSizeMax) throw new Error(MESSAGES.qr);
+    return {
+      path: PATHS.qr,
+      body: { payload, error_correction: ecc, size_px: sizePx, format: oneOf(format, ['png', 'svg'], MESSAGES.qr) },
+    };
+  }
+
+  function qrCapacity(payload, errorCorrection) {
+    const limit = QR_CAPACITY[errorCorrection] || QR_CAPACITY.M;
+    return { used: utf8Length(payload), limit };
+  }
+
+  function expectObject(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(MESSAGES.invalidResponse);
+    return value;
+  }
+
+  function parseJsonDiffResponse(data) {
+    const body = expectObject(data);
+    if (typeof body.equal !== 'boolean' || !Array.isArray(body.changes) || typeof body.truncated !== 'boolean') throw new Error(MESSAGES.invalidResponse);
+    expectObject(body.counts);
+    return body;
+  }
+
+  function parseTextDiffResponse(data) {
+    const body = expectObject(data);
+    if (typeof body.equal !== 'boolean' || !Array.isArray(body.rows) || typeof body.patch !== 'string') throw new Error(MESSAGES.invalidResponse);
+    expectObject(body.stats);
+    return body;
+  }
+
+  function parseQrResponse(data) {
+    const body = expectObject(data);
+    if (typeof body.data !== 'string' || (body.format === 'png' && !BASE64_PATTERN.test(body.data))) throw new Error(MESSAGES.invalidResponse);
+    if (body.format !== 'png' && body.format !== 'svg') throw new Error(MESSAGES.invalidResponse);
+    return body;
+  }
+
+  function parseUuidResponse(data) {
+    const body = expectObject(data);
+    if (!Array.isArray(body.uuids) || !body.uuids.every(item => typeof item === 'string')) throw new Error(MESSAGES.invalidResponse);
+    return body;
+  }
+
+  function uuidExport(uuids, kind) {
+    if (kind === 'csv') return ['uuid', ...uuids].join('\n') + '\n';
+    return uuids.join('\n') + '\n';
+  }
+
+  function analysisLines(data) {
+    const body = expectObject(data);
+    return [
+      `Graphemes: ${body.graphemes}`,
+      `Code points: ${body.code_points}`,
+      `UTF-8 bytes: ${body.utf8_bytes}`,
+      `UTF-16 units: ${body.utf16_units}`,
+      `Words: ${body.words}`,
+      `Lines: ${body.lines}`,
+      `Blank lines: ${body.blank_lines}`,
+      `Whitespace characters: ${body.whitespace}`,
+      `Longest line (graphemes): ${body.longest_line_graphemes}`,
+    ].join('\n');
+  }
+
+  function timestampLines(data) {
+    const body = expectObject(data);
+    const lines = [
+      `Instant (UTC): ${body.instant_utc}`,
+      `Unix seconds: ${body.unix_seconds}`,
+      `Unix milliseconds: ${body.unix_milliseconds}`,
+      `Unix microseconds: ${body.unix_microseconds}`,
+    ];
+    for (const zone of body.conversions) {
+      lines.push(`${zone.zone}: ${zone.local_iso} ${zone.abbreviation} (${zone.offset})${zone.is_dst ? ' daylight saving' : ''}, ${zone.weekday}`);
+    }
+    for (const warning of body.warnings || []) lines.push(`Warning: ${warning}`);
+    return lines.join('\n');
+  }
+
+  // ---- DOM helpers (textContent and setAttribute only) -------------------
+
+  const doc = () => win.document;
+  const byId = id => doc().getElementById(id);
+
+  function el(tag, props = {}, ...children) {
+    const node = doc().createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key === 'text') node.textContent = String(value);
+      else if (key === 'className') node.className = String(value);
+      else node.setAttribute(key, value === true ? '' : String(value));
+    }
+    for (const child of children.flat()) {
+      if (child === undefined || child === null || child === false) continue;
+      node.append(typeof child === 'object' ? child : doc().createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  function setStatus(node, message, isError = false) {
+    if (!node) return;
+    node.className = isError ? 'ok-action-dock__status ok-dev-error' : 'ok-action-dock__status';
+    node.textContent = message;
+  }
+
+  function toast(message, state) {
+    if (typeof win.showAppFeedbackToast === 'function') win.showAppFeedbackToast(message, state);
+  }
+
+  function spanNodes(text, spans, markClass) {
+    if (!Array.isArray(spans) || spans.length === 0) return [text];
+    const chars = Array.from(text);
+    const out = [];
+    let cursor = 0;
+    for (const span of spans) {
+      const start = Math.max(cursor, Math.min(span.start, chars.length));
+      const end = Math.max(start, Math.min(span.end, chars.length));
+      if (start > cursor) out.push(chars.slice(cursor, start).join(''));
+      if (end > start) out.push(el('mark', { className: markClass, text: chars.slice(start, end).join('') }));
+      cursor = end;
+    }
+    if (cursor < chars.length) out.push(chars.slice(cursor).join(''));
+    return out;
+  }
+
+  // One table row per change: Path, Change (badge) and Original → Changed.
+  function jsonChangeNodes(data) {
+    const kind = { added: ['ok-dev-badge-add', 'added'], removed: ['ok-dev-badge-rem', 'removed'], changed: ['ok-dev-badge-chg', 'changed'], type_changed: ['ok-dev-badge-type', 'type changed'] };
+    const missing = value => value === null || value === undefined;
+    return data.changes.map(change => {
+      const [badgeClass, badgeText] = kind[change.kind] || ['ok-dev-badge-chg', 'changed'];
+      const before = missing(change.before) ? '' : change.before;
+      const after = missing(change.after) ? '(missing)' : change.after;
+      return el('tr', {},
+        el('td', { className: 'font-mono break-all', text: change.path === '' ? '(root)' : change.path }),
+        el('td', {}, el('span', { className: `ok-dev-badge ${badgeClass}`, text: badgeText })),
+        el('td', { className: 'font-mono break-all', text: `${before} → ${after}`.trim() }));
+    });
+  }
+
+  function textRowNodes(rows, layout) {
+    if (layout === 'unified') {
+      const lines = [];
+      for (const row of rows) {
+        if (row.op === 'equal') lines.push(el('div', { className: 'whitespace-pre-wrap font-mono text-xs', text: ` ${row.left ?? ''}` }));
+        if (row.op === 'delete' || row.op === 'change') lines.push(el('div', { className: 'whitespace-pre-wrap font-mono text-xs ok-dev-error', text: `-${row.left ?? ''}` }));
+        if (row.op === 'insert' || row.op === 'change') lines.push(el('div', { className: 'whitespace-pre-wrap font-mono text-xs ok-dev-success', text: `+${row.right ?? ''}` }));
+      }
+      return lines;
+    }
+    return rows.map(row => el('div', { role: 'row', className: 'grid grid-cols-[3rem_1fr_3rem_1fr] gap-2 border-b ok-dev-line py-1 text-xs' },
+      el('span', { className: 'text-right ok-dev-muted', text: row.left_no ?? '' }),
+      el('div', { className: 'whitespace-pre-wrap break-all font-mono' + (row.op === 'delete' || row.op === 'change' ? ' ok-dev-del' : '') },
+        spanNodes(row.left ?? '', row.left_spans, 'ok-dev-mark-del ')),
+      el('span', { className: 'text-right ok-dev-muted', text: row.right_no ?? '' }),
+      el('div', { className: 'whitespace-pre-wrap break-all font-mono' + (row.op === 'insert' || row.op === 'change' ? ' ok-dev-ins' : '') },
+        spanNodes(row.right ?? '', row.right_spans, 'ok-dev-mark-ins '))));
+  }
+
+  // ---- transport ----------------------------------------------------------
+
+  async function postJson(path, body, errorMessage, fetchImpl = win.fetch) {
+    let response;
+    try {
+      response = await fetchImpl(win.officekitApiUrl(path), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
+      });
+    } catch {
+      throw new Error(MESSAGES.network);
+    }
+    if (response.status === 413) throw new Error(MESSAGES.tooLarge);
+    if (response.status === 422) {
+      // Pattern errors carry a stable code and a position; the pattern itself never comes back.
+      let detail = null;
+      try { detail = await response.json(); } catch { detail = null; }
+      if (detail?.code === 'pattern_invalid') throw Object.assign(new Error(patternInvalidMessage(isCount(detail.position) ? detail.position : 0)), { code: detail.code, position: isCount(detail.position) ? detail.position : 0 });
+      if (detail?.code === 'pattern_timeout') throw Object.assign(new Error(MESSAGES.patternTimeout), { code: detail.code });
+    }
+    if (!response.ok) throw new Error(errorMessage);
+    try {
+      return await response.json();
+    } catch {
+      throw new Error(MESSAGES.invalidResponse);
+    }
+  }
+
+  async function getJson(path, fetchImpl = win.fetch) {
+    const response = await fetchImpl(win.officekitApiUrl(path), { cache: 'no-store' });
+    if (!response.ok) throw new Error(MESSAGES.invalidResponse);
+    return response.json();
+  }
+
+  async function copyText(text, statusNode) {
+    try {
+      if (!win.navigator?.clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
+      await win.navigator.clipboard.writeText(text);
+      setStatus(statusNode, MESSAGES.copied);
+      toast(MESSAGES.copied, 'success');
+    } catch {
+      setStatus(statusNode, MESSAGES.copyDenied, true);
+      toast(MESSAGES.copyDenied, 'error');
+    }
+  }
+
+  function saveBlob(content, type, filename) {
+    const url = win.URL.createObjectURL(new win.Blob([content], { type }));
+    const link = doc().createElement('a');
+    link.href = url;
+    link.download = filename;
+    // Browsers need the anchor in the document before click() starts the download (CR-9).
+    doc().body.append(link);
+    link.click();
+    link.remove();
+    win.setTimeout(() => win.URL.revokeObjectURL(url), 30_000);
+  }
+
+  // ---- developer select integration (text metrics, change case, timestamp) --
+
+  const fieldState = { zonesLoaded: false };
+
+  function ensureFields() {
+    const host = byId('developer-slice-fields');
+    if (!host || host.dataset.ready === 'true') return host;
+    host.dataset.ready = 'true';
+    host.append(
+      el('div', { id: 'developer-slice-case-fields', className: 'grid gap-4 md:grid-cols-2', hidden: true },
+        el('div', {}, el('label', { for: 'developer-slice-case-style', className: 'block text-sm font-semibold ok-dev-text', text: 'Case style' }),
+          selectNode('developer-slice-case-style', [['lower', 'lower case'], ['upper', 'UPPER CASE'], ['title', 'Title Case'], ['sentence', 'Sentence case'], ['camel', 'camelCase'], ['pascal', 'PascalCase'], ['snake', 'snake_case'], ['kebab', 'kebab-case'], ['constant', 'CONSTANT_CASE']])),
+        el('div', {}, el('label', { for: 'developer-slice-case-locale', className: 'block text-sm font-semibold ok-dev-text', text: 'Language rules' }),
+          selectNode('developer-slice-case-locale', [['root', 'Standard Unicode'], ['tr', 'Turkish (i → İ)'], ['az', 'Azerbaijani (i → İ)']]))),
+      el('div', { id: 'developer-slice-time-fields', className: 'grid gap-4 md:grid-cols-3', hidden: true },
+        el('div', {}, el('label', { for: 'developer-slice-ts-type', className: 'block text-sm font-semibold ok-dev-text', text: 'Input is' }),
+          selectNode('developer-slice-ts-type', [['unix_seconds', 'Unix seconds'], ['unix_milliseconds', 'Unix milliseconds'], ['unix_microseconds', 'Unix microseconds'], ['iso_8601', 'ISO 8601 with offset'], ['local_datetime', 'Local date and time in a zone']])),
+        el('div', {},
+          el('div', { className: 'flex items-baseline justify-between gap-2' },
+            el('label', { for: 'developer-slice-ts-value', className: 'block text-sm font-semibold ok-dev-text', text: 'Value' }),
+            el('button', { id: 'developer-slice-ts-now', type: 'button', className: 'ok-text-link', text: 'Use now' })),
+          el('input', { id: 'developer-slice-ts-value', type: 'text', className: 'mt-1 block w-full rounded-lg border ok-dev-control-line ok-dev-surface px-3 py-2 font-mono text-sm', placeholder: 'Unix value, ISO 8601 text, or local date and time', autocomplete: 'off', spellcheck: 'false' }),
+          el('p', { id: 'developer-slice-ts-gap-guidance', className: 'mt-1 text-sm ok-calc-error', role: 'alert', 'data-officekit-no-bug-report': 'true', hidden: true })),
+        el('div', {}, el('label', { for: 'developer-slice-ts-source', className: 'block text-sm font-semibold ok-dev-text', text: 'Source zone (local date and time only)' }),
+          el('input', { id: 'developer-slice-ts-source', type: 'text', list: 'developer-slice-zones', className: 'mt-1 block w-full rounded-lg border ok-dev-control-line ok-dev-surface px-3 py-2 font-mono text-sm', placeholder: 'America/New_York', disabled: true, autocomplete: 'off' })),
+        el('div', { className: 'md:col-span-3' },
+          el('div', { className: 'flex items-baseline justify-between gap-2' },
+            el('span', { className: 'block text-sm font-semibold ok-dev-text', text: 'Show in' }),
+            el('button', { id: 'developer-slice-ts-add', type: 'button', className: 'ok-text-link', text: '+ Add zone' })),
+          el('div', { id: 'developer-slice-ts-zones', className: 'mt-2 flex flex-wrap gap-2' }),
+          el('input', { id: 'developer-slice-ts-zone-input', type: 'text', list: 'developer-slice-zones', hidden: true, placeholder: 'Zone name, for example Asia/Tokyo', autocomplete: 'off', className: 'mt-2 block w-full rounded-lg border ok-dev-control-line ok-dev-surface px-3 py-2 font-mono text-sm' }),
+          el('p', { className: 'hint ok-dev-muted text-xs', text: 'Unix seconds 1700000000 · milliseconds 1700000000000 · microseconds 1700000000000000' }))),
+      el('datalist', { id: 'developer-slice-zones' }),
+    );
+    byId('developer-slice-ts-type').addEventListener('change', syncTimeFields);
+    byId('developer-slice-ts-value').addEventListener('input', clearTimestampGapGuidance);
+    byId('developer-slice-ts-now').addEventListener('click', fillNow);
+    byId('developer-slice-ts-add').addEventListener('click', showZoneInput);
+    byId('developer-slice-ts-zone-input').addEventListener('change', commitZoneInput);
+    return host;
+  }
+
+  function selectNode(id, options) {
+    return el('select', { id, className: 'mt-1 w-full rounded-lg border ok-dev-control-line ok-dev-surface px-3 py-2 text-sm' },
+      options.map(([value, label]) => el('option', { value, text: label })));
+  }
+
+  function syncTimeFields() {
+    clearTimestampGapGuidance();
+    const isLocal = byId('developer-slice-ts-type').value === 'local_datetime';
+    byId('developer-slice-ts-source').disabled = !isLocal;
+    if (isLocal && !byId('developer-slice-ts-source').value) byId('developer-slice-ts-source').value = localZone();
+    if (!fieldState.zonesLoaded) loadZones();
+  }
+
+  // ---- timestamp zones, fold and result ------------------------------------
+
+  const tsState = { zones: [], fold: 'reject', value: '', ambiguousFor: null };
+
+  function localZone() {
+    const zone = typeof win.officekitLocalTimeZone === 'function' ? win.officekitLocalTimeZone() : Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone || 'UTC';
+  }
+
+  function renderZoneChips() {
+    byId('developer-slice-ts-zones').replaceChildren(...tsState.zones.map(zone => {
+      const remove = el('button', { type: 'button', className: 'ok-row-action', 'aria-label': `Remove ${zone}`, text: '×' });
+      remove.addEventListener('click', () => removeZone(zone));
+      return el('span', { className: 'ok-chip' }, zone === localZone() && zone !== 'UTC' ? `${zone} (this Mac)` : zone, remove);
+    }));
+  }
+
+  // The default list is UTC and this Mac's zone; Add zone appends one more (up to eight).
+  function resetZones() {
+    tsState.zones = localZone() === 'UTC' ? ['UTC'] : ['UTC', localZone()];
+    renderZoneChips();
+  }
+
+  function removeZone(zone) {
+    tsState.zones = tsState.zones.filter(item => item !== zone);
+    renderZoneChips();
+  }
+
+  function showZoneInput() {
+    const input = byId('developer-slice-ts-zone-input');
+    input.hidden = false;
+    input.value = '';
+    input.focus?.();
+  }
+
+  function commitZoneInput() {
+    const input = byId('developer-slice-ts-zone-input');
+    const zone = input.value.trim();
+    input.hidden = true;
+    input.value = '';
+    if (!zone || tsState.zones.includes(zone)) return;
+    if (tsState.zones.length >= LIMITS.zones) {
+      setStatus(byId('developer-tools-status'), MESSAGES.zones, true);
+      return;
+    }
+    tsState.zones = [...tsState.zones, zone];
+    renderZoneChips();
+  }
+
+  const alertNode = (kind, ...children) => el('div', { role: 'alert', className: `ok-dev-alert ok-dev-alert-${kind}` }, ...children);
+
+  function timestampTable(data) {
+    return el('table', { className: 'ok-dev-table', 'aria-label': 'Converted times' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'Zone' }), el('th', { text: 'Date and time' }), el('th', { text: 'Offset' }), el('th', { text: 'Note' }))),
+      el('tbody', {}, data.conversions.map(zone => el('tr', {},
+        el('td', { text: zone.zone }),
+        el('td', { className: 'font-mono break-all', text: zone.local_iso }),
+        el('td', { className: 'font-mono', text: zone.abbreviation === 'UTC' ? zone.offset : `${zone.abbreviation} ${zone.offset}` }),
+        el('td', { text: zone.abbreviation === 'UTC' ? zone.weekday : `${zone.weekday} · ${zone.is_dst ? 'daylight' : 'standard'} time` })))));
+  }
+
+  function foldGroup(earlierOffset, laterOffset) {
+    const group = el('div', { role: 'group', 'aria-label': 'Which occurrence', className: 'mt-2 inline-flex rounded-lg border ok-dev-control-line p-0.5' });
+    for (const [fold, label, offset] of [['earlier', 'Earlier', earlierOffset], ['later', 'Later', laterOffset]]) {
+      const button = el('button', { type: 'button', className: 'ok-segment rounded-md px-3 py-1.5 text-sm font-semibold', 'aria-pressed': String(tsState.fold === fold), text: offset ? `${label} (${offset})` : label });
+      button.addEventListener('click', () => chooseFold(fold));
+      group.append(button);
+    }
+    return group;
+  }
+
+  function offsetOf(data) {
+    const zone = byId('developer-slice-ts-source').value;
+    return data.conversions.find(item => item.zone === zone)?.offset;
+  }
+
+  function renderTimestamp(data, value, ambiguous) {
+    const inputType = byId('developer-slice-ts-type').value;
+    const nodes = [];
+    if (ambiguous) {
+      const zone = byId('developer-slice-ts-source').value;
+      nodes.push(alertNode('warn', `${value.split('T').pop()} happens twice in ${zone}. Choose which one you mean.`));
+      nodes.push(foldGroup(ambiguous.earlier, ambiguous.later));
+    }
+    for (const warning of data.warnings || []) {
+      if (warning === 'magnitude_suggests_milliseconds' && inputType === 'unix_seconds') {
+        nodes.push(alertNode('warn', `${value} read as Unix seconds is ${data.instant_utc}. This looks like milliseconds. `,
+          readAsAction('Read as milliseconds', 'unix_milliseconds')));
+      } else if (warning === 'magnitude_suggests_seconds' && inputType === 'unix_milliseconds') {
+        nodes.push(alertNode('warn', `${value} read as Unix milliseconds is ${data.instant_utc}. This looks like seconds. `,
+          readAsAction('Read as seconds', 'unix_seconds')));
+      }
+    }
+    nodes.push(timestampTable(data));
+    showSliceResult(el('div', {}, nodes));
+  }
+
+  function readAsAction(label, type) {
+    const action = el('button', { type: 'button', className: 'ok-text-link', text: label });
+    action.addEventListener('click', () => {
+      byId('developer-slice-ts-type').value = type;
+      syncTimeFields();
+      convertFromUi();
+    });
+    return action;
+  }
+
+  function renderGap(value, zone) {
+    const field = byId('developer-slice-ts-value');
+    const guidance = byId('developer-slice-ts-gap-guidance');
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', guidance.id);
+    guidance.hidden = false;
+    guidance.textContent = `This local time does not exist in ${zone} because clocks move forward. Choose a later time.`;
+  }
+
+  function clearTimestampGapGuidance() {
+    const field = byId('developer-slice-ts-value');
+    const guidance = byId('developer-slice-ts-gap-guidance');
+    if (!field || !guidance || guidance.hidden) return;
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-describedby');
+    guidance.hidden = true;
+    guidance.textContent = '';
+  }
+
+  async function requestTimestamp(value, fold) {
+    const request = timestampRequest({
+      value,
+      inputType: byId('developer-slice-ts-type').value,
+      sourceZone: byId('developer-slice-ts-source').value,
+      fold,
+      targetZones: tsState.zones,
+    });
+    return expectObject(await postJson(request.path, request.body, MESSAGES.timestamp));
+  }
+
+  async function tryTimestamp(value, fold) {
+    try { return await requestTimestamp(value, fold); } catch { return null; }
+  }
+
+  // A local time that reject refuses is either ambiguous (both folds convert) or a DST gap (neither does).
+  async function convertTimestamp(value) {
+    tsState.value = value;
+    const fold = tsState.ambiguousFor === value ? tsState.fold : 'reject';
+    // Validation errors surface before any probe, so they never read as a DST gap.
+    timestampRequest({ value, inputType: byId('developer-slice-ts-type').value, sourceZone: byId('developer-slice-ts-source').value, fold, targetZones: tsState.zones });
+    try {
+      const data = await requestTimestamp(value, fold);
+      renderTimestamp(data, value, fold === 'reject' ? null : tsState.offsets);
+      return timestampLines(data);
+    } catch (error) {
+      if (fold !== 'reject' || byId('developer-slice-ts-type').value !== 'local_datetime' || error.message !== MESSAGES.timestamp) throw error;
+      const earlier = await tryTimestamp(value, 'earlier');
+      const later = await tryTimestamp(value, 'later');
+      if (earlier && later) {
+        tsState.ambiguousFor = value;
+        tsState.fold = 'earlier';
+        tsState.offsets = { earlier: offsetOf(earlier), later: offsetOf(later) };
+        renderTimestamp(earlier, value, tsState.offsets);
+        return timestampLines(earlier);
+      }
+      tsState.ambiguousFor = null;
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value.trim())) {
+        renderGap(value.trim(), byId('developer-slice-ts-source').value);
+        const error = new Error(MESSAGES.gap);
+        error.inputError = true;
+        error.validationField = 'developer-slice-ts-value';
+        error.validationGuidance = 'developer-slice-ts-gap-guidance';
+        throw error;
+      }
+      throw error;
+    }
+  }
+
+  async function chooseFold(fold) {
+    tsState.fold = fold;
+    await convertFromUi();
+  }
+
+  async function convertFromUi() {
+    const status = byId('developer-tools-status');
+    try {
+      await convertTimestamp(byId('developer-slice-ts-value').value);
+      setStatus(status, 'Converted locally.');
+    } catch (error) {
+      setStatus(status, error.message, true);
+    }
+  }
+
+  async function loadZones() {
+    fieldState.zonesLoaded = true;
+    try {
+      const data = await getJson(PATHS.timeZones);
+      const list = byId('developer-slice-zones');
+      if (!list || !Array.isArray(data.zones)) return;
+      list.replaceChildren(...data.zones.map(zone => el('option', { value: zone })));
+    } catch {
+      fieldState.zonesLoaded = false;
+    }
+  }
+
+  function fillNow() {
+    clearTimestampGapGuidance();
+    const type = byId('developer-slice-ts-type').value;
+    const now = Date.now();
+    const values = {
+      unix_seconds: String(Math.floor(now / 1000)),
+      unix_milliseconds: String(now),
+      unix_microseconds: String(now * 1000),
+      iso_8601: new Date(now).toISOString(),
+      local_datetime: new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 16),
+    };
+    byId('developer-slice-ts-value').value = values[type] || '';
+  }
+
+  // The slice result (stat grid, timestamp table) sits under the input. Text metrics replaces the text result.
+  function clearSliceResult() {
+    const result = byId('developer-slice-result');
+    if (!result) return;
+    const outputLabel = byId('developer-tools-output-label');
+    if (result.parentNode && outputLabel?.parentNode === result.parentNode) result.parentNode.insertBefore(result, outputLabel);
+    result.replaceChildren();
+    result.hidden = true;
+  }
+
+  // Clear empties the slice result and resets the timestamp value, the fold choice and the zone chips.
+  // Run uses clearSliceResult only, so a failed run never leaves a stale table or grid behind (UX-18).
+  function clearSlice() {
+    clearSliceResult();
+    clearTimestampGapGuidance();
+    tsState.value = '';
+    tsState.ambiguousFor = null;
+    tsState.fold = 'reject';
+    const value = byId('developer-slice-ts-value');
+    if (value) value.value = '';
+    if (byId('developer-slice-ts-zones')) resetZones();
+  }
+
+  // The approved Convert timestamp frame shows Run locally and Copy result only, so its result is not offered as a download (UX-20).
+  function offersDownload(operation) {
+    return operation !== 'timestamp_convert';
+  }
+
+  function showSliceResult(node) {
+    const result = byId('developer-slice-result');
+    result.replaceChildren(node);
+    result.hidden = false;
+  }
+
+  function showMetricsResult(node) {
+    showSliceResult(node);
+    const result = byId('developer-slice-result');
+    const inputLabel = byId('developer-tools-input-label');
+    if (result.parentNode && inputLabel?.parentNode?.parentNode === result.parentNode) result.parentNode.insertBefore(result, inputLabel.parentNode);
+    result.scrollIntoView?.({ block: 'start' });
+  }
+
+  const METRIC_TILES = Object.freeze([
+    ['graphemes', 'Characters you see (graphemes)'],
+    ['code_points', 'Unicode code points'],
+    ['utf8_bytes', 'UTF-8 bytes'],
+    ['words', 'Words'],
+    ['lines', 'Lines'],
+    ['blank_lines', 'Blank lines'],
+  ]);
+  const METRIC_RULES = 'Graphemes follow Unicode extended grapheme clusters, so 👩‍👩‍👧 counts as 1. Words are whitespace-separated runs that contain a letter or number; text without spaces, such as Chinese or Japanese, counts as one word per run. Lines split on LF, CRLF, CR, U+2028 and U+2029, and a final line break does not add a line.';
+
+  function metricsNodes(data) {
+    const body = expectObject(data);
+    return el('div', {},
+      el('div', { className: 'grid grid-cols-2 gap-2 sm:grid-cols-3', 'aria-label': 'Text metrics' },
+        METRIC_TILES.map(([key, label]) => el('div', { className: 'ok-dev-stat' }, el('b', { text: String(body[key]) }), el('span', { text: label })))),
+      el('details', { className: 'ok-dev-details' }, el('summary', { text: 'How these are counted' }), el('p', { className: 'ok-dev-muted text-xs', text: METRIC_RULES })));
+  }
+
+  function syncOperation(operation) {
+    const host = ensureFields();
+    if (!host) return;
+    const isSlice = SLICE_OPERATIONS.has(operation);
+    host.hidden = !isSlice;
+    clearSliceResult();
+    // Text metrics and Convert timestamp show their own result, so the text result and the Input are not drawn.
+    const ownResult = operation === 'text_metrics' || operation === 'timestamp_convert';
+    byId('developer-tools-output').hidden = ownResult;
+    byId('developer-tools-output-label').hidden = ownResult;
+    byId('developer-tools-input').hidden = operation === 'timestamp_convert';
+    byId('developer-tools-input-label').hidden = operation === 'timestamp_convert';
+    if (operation === 'text_case') byId('developer-tools-hint').textContent = 'Some characters change length, for example ß becomes SS.';
+    byId('developer-slice-case-fields').hidden = operation !== 'text_case';
+    byId('developer-slice-time-fields').hidden = operation !== 'timestamp_convert';
+    if (operation === 'timestamp_convert') {
+      syncTimeFields();
+      if (tsState.zones.length === 0) resetZones();
+    }
+  }
+
+  // The value the slice reads from its own field instead of the shared Input (Convert timestamp).
+  function inputFor(operation) {
+    return operation === 'timestamp_convert' ? byId('developer-slice-ts-value').value : undefined;
+  }
+
+  async function runSliceOperation(operation, input) {
+    ensureFields();
+    if (operation === 'text_metrics') {
+      const request = textAnalysisRequest(input);
+      const data = await postJson(request.path, request.body, MESSAGES.textInput);
+      showMetricsResult(metricsNodes(data));
+      return analysisLines(data);
+    }
+    if (operation === 'text_case') {
+      const request = textCaseRequest({ text: input, style: byId('developer-slice-case-style').value, locale: byId('developer-slice-case-locale').value });
+      const data = await postJson(request.path, request.body, MESSAGES.textInput);
+      return expectObject(data).result;
+    }
+    if (operation === 'timestamp_convert') return convertTimestamp(input);
+    throw new Error('Choose a supported developer-tool operation.');
+  }
+
+  // ---- compare, UUID and QR screens ---------------------------------------
+  // The old Compare, UUID and QR panels were folded into Compare > Text (assets/officekit-compare-text.js),
+  // Developer utilities > UUID (assets/officekit-dev-views.js) and QR code in Images (assets/officekit-qr.js) (UI item 21).
+
+  // Below the compact width the text diff is unified only, and Side by side is not offered (UX-9).
+  function layoutFor(width, requested) {
+    if (width <= LIMITS.compactWidth) return 'unified';
+    return requested === 'unified' ? 'unified' : 'side';
+  }
+
+  // Markdown wraps the patch in a fence longer than any backtick run inside it.
+  function markdownFence(patch) {
+    const longest = Math.max(0, ...(patch.match(/`+/g) || []).map(run => run.length));
+    const fence = '`'.repeat(Math.max(3, longest + 1));
+    return `${fence}diff\n${patch}${fence}\n`;
+  }
+
+  // ---- views and public surface -----------------------------------------
+
+  // The old names open the merged tools: Compare > Text, and QR code in Images (UI item 21). UUID is a converter mode.
+  function openView(view) {
+    if (view === 'compare-json' || view === 'compare-text') return win.officekitFileTools?.open('compare', 'text') ?? false;
+    if (view === 'qr') {
+      const root = byId('tab-developer');
+      if (!root || !win.OfficeKitQr) return false;
+      win.OfficeKitQr.open(root);
+      return true;
+    }
+    return false;
+  }
+
+  win.OfficeKitDeveloperSlice = Object.freeze({
+    openView,
+    markdownFence,
+    postJson,
+    getJson,
+    copyText,
+    saveBlob,
+    expectObject,
+    syncOperation,
+    clear: clearSlice,
+    clearResult: clearSliceResult,
+    offersDownload,
+    handles: operation => SLICE_OPERATIONS.has(operation),
+    inputFor,
+    run: (operation, input) => runSliceOperation(operation, input),
+    // Pure helpers, exported for the Node unit tests.
+    jsonDiffRequest,
+    parseJsonDiffResponse,
+    textDiffRequest,
+    parseTextDiffResponse,
+    textCaseRequest,
+    textAnalysisRequest,
+    textTransformRequest,
+    lineOperationsRequest,
+    textReplaceRequest,
+    textExtractRequest,
+    expectTextTransform,
+    expectLineOperations,
+    expectTextReplace,
+    expectTextExtract,
+    TEXT_TRANSFORMS,
+    EXTRACT_KINDS,
+    timestampRequest,
+    uuidRequest,
+    parseUuidResponse,
+    qrRequest,
+    parseQrResponse,
+    qrCapacity,
+    uuidExport,
+    analysisLines,
+    timestampLines,
+    jsonChangeNodes,
+    textRowNodes,
+    spanNodes,
+    layoutFor,
+    el,
+    LIMITS,
+    QR_CAPACITY,
+    MESSAGES,
+  });
+})(window);
+
+// ---- Live developer views: pure helpers (approved mock developer-tools, 2026-12-04) ----------------
+// JSON analysis and formatting, URL encoding, JWT decoding, data-format detection and network wording.
+// No DOM access here, so tests/developer-live-ui.test.mjs can call every helper directly.
+(function developerLiveCore(win) {
+  'use strict';
+
+  const LIVE_DEBOUNCE_MS = 150;
+  const MAX_TEXT_BYTES = 1048576;
+  const MAX_JSON_DEPTH = 128;
+  const MAX_JSON_NODES = 100000;
+  const HIGHLIGHT_LIMIT_CHARS = 200000;
+  const PREVIEW_LIMIT_CHARS = 200000;
+  const PREVIEW_ROWS = 200;
+  const TIME_CLAIMS = Object.freeze(['exp', 'nbf', 'iat', 'auth_time', 'updated_at']);
+
+  const utf8Bytes = text => new TextEncoder().encode(text).length;
+
+  function lineColumn(text, offset) {
+    let line = 1;
+    let lineStart = 0;
+    for (let index = 0; index < offset && index < text.length; index += 1) {
+      if (text.charCodeAt(index) === 10) { line += 1; lineStart = index + 1; }
+    }
+    return { line, column: offset - lineStart + 1 };
+  }
+
+  // ---- JSON: a strict parser that keeps key order and number text, with plain-language errors ----
+
+  class JsonProblem extends Error {
+    constructor(kind, offset, detail = {}) {
+      super(kind);
+      this.kind = kind;
+      this.offset = offset;
+      this.detail = detail;
+    }
+  }
+
+  const ERROR_TEXT = Object.freeze({
+    trailing_comma: d => [`trailing comma`, `JSON doesn't allow a comma before a closing ${d.closer === ']' ? 'bracket' : 'brace'}.`],
+    single_quotes: () => ['single quotes', 'JSON strings and keys need double quotes.'],
+    unquoted_key: d => [`unquoted key${d.word ? ` ${d.word}` : ''}`, 'JSON keys must be in double quotes.'],
+    missing_comma: () => ['missing comma', 'Put a comma between two items.'],
+    missing_colon: () => ['missing colon', 'A key needs a colon before its value.'],
+    unexpected_end: () => ['the text ends too early', 'Something is not closed. Check for a missing }, ] or ".'],
+    unexpected: d => [`unexpected ${d.char ? `"${d.char}"` : 'character'}`, 'This character cannot appear here in JSON.'],
+    comment: () => ['comment', "JSON doesn't allow comments. Remove the // or /* */ text."],
+    bad_string: () => ['line break or control character in a string', 'Write line breaks as \\n inside a string.'],
+    bad_escape: () => ['invalid escape', 'Only \\" \\\\ \\/ \\b \\f \\n \\r \\t and \\uXXXX are allowed in a string.'],
+    bad_number: () => ['invalid number', 'Numbers cannot have leading zeros, a trailing dot, or NaN and Infinity.'],
+    bad_word: d => [`"${d.word}" is not a JSON value`, 'Use true, false, null, a number, or a string in double quotes.'],
+    duplicate_key: d => [`key "${d.key}" appears twice`, 'Each key may appear only once in an object.'],
+    trailing_text: () => ['extra text after the JSON', 'Only one JSON value is allowed. Wrap several values in [ ].'],
+    too_deep: () => ['nested too deeply', `More than ${MAX_JSON_DEPTH} levels of nesting are not supported.`],
+    too_many_nodes: () => ['too many values', `More than ${MAX_JSON_NODES.toLocaleString('en-US')} values are not supported.`],
+  });
+
+  const FIXES = Object.freeze({ trailing_comma: 'Remove it', single_quotes: 'Use double quotes', unquoted_key: 'Quote the keys' });
+
+  function parseJson(text) {
+    let index = 0;
+    let nodes = 0;
+    const length = text.length;
+    const ws = () => {
+      while (index < length) {
+        const code = text.charCodeAt(index);
+        if (code === 32 || code === 9 || code === 10 || code === 13) index += 1;
+        else if (code === 47 && (text[index + 1] === '/' || text[index + 1] === '*')) throw new JsonProblem('comment', index);
+        else break;
+      }
+    };
+    const count = () => { nodes += 1; if (nodes > MAX_JSON_NODES) throw new JsonProblem('too_many_nodes', index); };
+    const readString = () => {
+      const start = index;
+      index += 1;
+      while (index < length) {
+        const char = text[index];
+        if (char === '"') { index += 1; return text.slice(start, index); }
+        if (char === '\\') {
+          const next = text[index + 1];
+          if (next === 'u') {
+            if (!/^[0-9a-fA-F]{4}$/.test(text.slice(index + 2, index + 6))) throw new JsonProblem('bad_escape', index);
+            index += 6;
+            continue;
+          }
+          if (next === undefined) throw new JsonProblem('unexpected_end', length);
+          if (!'"\\/bfnrt'.includes(next)) throw new JsonProblem('bad_escape', index);
+          index += 2;
+          continue;
+        }
+        if (text.charCodeAt(index) < 32) throw new JsonProblem('bad_string', index);
+        index += 1;
+      }
+      throw new JsonProblem('unexpected_end', length);
+    };
+    const readWord = () => {
+      const start = index;
+      while (index < length && /[A-Za-z0-9_$+\-.]/.test(text[index])) index += 1;
+      return text.slice(start, index) || text[start];
+    };
+    const readNumber = () => {
+      const start = index;
+      const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(index, index + 400));
+      if (!match) {
+        const word = readWord();
+        throw new JsonProblem(/^-?(?:NaN|Infinity)$/.test(word) ? 'bad_number' : 'bad_number', start, { word });
+      }
+      index += match[0].length;
+      if (index < length && /[0-9.A-Za-z_]/.test(text[index])) throw new JsonProblem('bad_number', start);
+      return match[0];
+    };
+    const value = depth => {
+      ws();
+      if (index >= length) throw new JsonProblem('unexpected_end', length);
+      const char = text[index];
+      count();
+      if ((char === '{' || char === '[') && depth >= MAX_JSON_DEPTH) throw new JsonProblem('too_deep', index);
+      if (char === '{') return object(depth + 1);
+      if (char === '[') return array(depth + 1);
+      if (char === '"') return { type: 'string', raw: readString() };
+      if (char === "'") throw new JsonProblem('single_quotes', index);
+      if (char === '-' || (char >= '0' && char <= '9')) return { type: 'number', raw: readNumber() };
+      const start = index;
+      const word = readWord();
+      if (word === 'true' || word === 'false') return { type: 'boolean', raw: word };
+      if (word === 'null') return { type: 'null', raw: word };
+      if (/^(?:NaN|Infinity)$/.test(word)) throw new JsonProblem('bad_number', start, { word });
+      if (/^[A-Za-z_$][\w$]*$/.test(word)) throw new JsonProblem('bad_word', start, { word });
+      throw new JsonProblem('unexpected', start, { char: text[start] });
+    };
+    const object = depth => {
+      const open = index;
+      index += 1;
+      const entries = [];
+      const seen = new Set();
+      ws();
+      if (text[index] === '}') { index += 1; return { type: 'object', entries }; }
+      for (;;) {
+        ws();
+        if (index >= length) throw new JsonProblem('unexpected_end', length, { open });
+        const char = text[index];
+        if (char === "'") throw new JsonProblem('single_quotes', index);
+        if (char === '}' && entries.length) throw new JsonProblem('trailing_comma', index - 1, { closer: '}' });
+        if (char !== '"') {
+          if (/[A-Za-z_$]/.test(char)) {
+            const start = index;
+            const word = readWord();
+            throw new JsonProblem('unquoted_key', start, { word });
+          }
+          throw new JsonProblem('unexpected', index, { char });
+        }
+        const keyStart = index;
+        const key = readString();
+        let decoded;
+        try { decoded = JSON.parse(key); } catch { decoded = key; }
+        if (seen.has(decoded)) throw new JsonProblem('duplicate_key', keyStart, { key: decoded.length > 40 ? `${decoded.slice(0, 40)}…` : decoded });
+        seen.add(decoded);
+        ws();
+        if (text[index] !== ':') throw new JsonProblem(index >= length ? 'unexpected_end' : 'missing_colon', index);
+        index += 1;
+        entries.push({ key, value: value(depth) });
+        ws();
+        if (text[index] === ',') {
+          const comma = index;
+          index += 1;
+          ws();
+          if (text[index] === '}') throw new JsonProblem('trailing_comma', comma, { closer: '}' });
+          continue;
+        }
+        if (text[index] === '}') { index += 1; return { type: 'object', entries }; }
+        if (index >= length) throw new JsonProblem('unexpected_end', length);
+        throw new JsonProblem(text[index] === '"' ? 'missing_comma' : 'unexpected', index, { char: text[index] });
+      }
+    };
+    const array = depth => {
+      index += 1;
+      const items = [];
+      ws();
+      if (text[index] === ']') { index += 1; return { type: 'array', items }; }
+      for (;;) {
+        items.push(value(depth));
+        ws();
+        if (text[index] === ',') {
+          const comma = index;
+          index += 1;
+          ws();
+          if (text[index] === ']') throw new JsonProblem('trailing_comma', comma, { closer: ']' });
+          continue;
+        }
+        if (text[index] === ']') { index += 1; return { type: 'array', items }; }
+        if (index >= length) throw new JsonProblem('unexpected_end', length);
+        throw new JsonProblem(/["{[0-9tfn-]/.test(text[index]) ? 'missing_comma' : 'unexpected', index, { char: text[index] });
+      }
+    };
+    const root = value(0);
+    ws();
+    if (index < length) throw new JsonProblem('trailing_text', index);
+    return { root, nodes };
+  }
+
+  /** Validates JSON text. Returns { ok: true, root } or { ok: false, error: { kind, line, column, title, explain, fix, fixLabel } }. */
+  function analyzeJson(text) {
+    if (typeof text !== 'string') return { ok: false, error: describeJsonError(new JsonProblem('unexpected_end', 0), '') };
+    try {
+      const { root, nodes } = parseJson(text);
+      return { ok: true, root, nodes };
+    } catch (problem) {
+      if (!(problem instanceof JsonProblem)) throw problem;
+      return { ok: false, error: describeJsonError(problem, text) };
+    }
+  }
+
+  function describeJsonError(problem, text) {
+    const offset = Math.max(0, Math.min(problem.offset, text.length));
+    const { line, column } = lineColumn(text, offset);
+    const [title, explain] = (ERROR_TEXT[problem.kind] || ERROR_TEXT.unexpected)(problem.detail || {});
+    const fix = FIXES[problem.kind] ? problem.kind : null;
+    return { kind: problem.kind, offset, line, column, title, explain, fix, fixLabel: fix ? FIXES[fix] : null };
+  }
+
+  function formatJsonNode(root, { indent = '  ', minify = false } = {}) {
+    const out = [];
+    const nl = minify ? '' : '\n';
+    const colon = minify ? ':' : ': ';
+    // An explicit stack keeps 128-level documents off the call stack.
+    const stack = [{ node: root, depth: 0, phase: 0 }];
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const { node, depth } = frame;
+      const pad = minify ? '' : indent.repeat(depth);
+      const childPad = minify ? '' : indent.repeat(depth + 1);
+      if (node.type === 'object' || node.type === 'array') {
+        const list = node.type === 'object' ? node.entries : node.items;
+        const [open, close] = node.type === 'object' ? ['{', '}'] : ['[', ']'];
+        if (frame.phase === 0) {
+          if (!list.length) { out.push(open + close); stack.pop(); continue; }
+          out.push(open);
+        }
+        if (frame.phase < list.length) {
+          const item = list[frame.phase];
+          out.push(`${frame.phase ? ',' : ''}${nl}${childPad}`);
+          if (node.type === 'object') out.push(item.key + colon);
+          frame.phase += 1;
+          stack.push({ node: node.type === 'object' ? item.value : item, depth: depth + 1, phase: 0 });
+          continue;
+        }
+        out.push(`${nl}${pad}${close}`);
+        stack.pop();
+        continue;
+      }
+      out.push(node.raw);
+      stack.pop();
+    }
+    return out.join('');
+  }
+
+  /** Formats valid JSON text, keeping key order and the exact number text. Throws on invalid JSON. */
+  function formatJson(text, { indent = 2, minify = false } = {}) {
+    const result = analyzeJson(text);
+    if (!result.ok) throw Object.assign(new Error(result.error.title), { jsonError: result.error });
+    const unit = indent === 'tab' ? '\t' : ' '.repeat(Math.max(0, Math.min(8, Number(indent) || 2)));
+    return formatJsonNode(result.root, { indent: unit, minify });
+  }
+
+  // A forgiving tokenizer used only by the one-click fixes: strings (either quote), punctuation, words, whitespace.
+  function lenientTokens(text) {
+    const tokens = [];
+    let index = 0;
+    while (index < text.length) {
+      const char = text[index];
+      if (/\s/.test(char)) {
+        const start = index;
+        while (index < text.length && /\s/.test(text[index])) index += 1;
+        tokens.push({ type: 'ws', text: text.slice(start, index) });
+      } else if (char === '"' || char === "'") {
+        const start = index;
+        index += 1;
+        while (index < text.length && text[index] !== char) index += text[index] === '\\' ? 2 : 1;
+        index = Math.min(text.length, index + 1);
+        tokens.push({ type: 'str', quote: char, text: text.slice(start, index) });
+      } else if ('{}[],:'.includes(char)) {
+        tokens.push({ type: 'punct', text: char });
+        index += 1;
+      } else {
+        const start = index;
+        while (index < text.length && !/[\s{}[\],:"']/.test(text[index])) index += 1;
+        if (index === start) index += 1;
+        tokens.push({ type: 'word', text: text.slice(start, index) });
+      }
+    }
+    return tokens;
+  }
+
+  function singleToDouble(literal) {
+    const inner = literal.slice(1, literal.endsWith("'") && literal.length > 1 ? -1 : undefined);
+    let out = '';
+    for (let index = 0; index < inner.length; index += 1) {
+      const char = inner[index];
+      if (char === '\\' && inner[index + 1] === "'") { out += "'"; index += 1; }
+      else if (char === '\\') { out += char + (inner[index + 1] ?? ''); index += 1; }
+      else if (char === '"') out += '\\"';
+      else out += char;
+    }
+    return `"${out}"`;
+  }
+
+  /** Applies one safe fix everywhere it applies: trailing_comma, single_quotes or unquoted_key. */
+  function fixJson(text, kind) {
+    const tokens = lenientTokens(text);
+    const nextSolid = from => { for (let i = from + 1; i < tokens.length; i += 1) if (tokens[i].type !== 'ws') return tokens[i]; return null; };
+    const prevSolid = from => { for (let i = from - 1; i >= 0; i -= 1) if (tokens[i].type !== 'ws') return tokens[i]; return null; };
+    return tokens.map((token, index) => {
+      if (kind === 'trailing_comma' && token.type === 'punct' && token.text === ',') {
+        const next = nextSolid(index);
+        return next && next.type === 'punct' && (next.text === '}' || next.text === ']') ? '' : token.text;
+      }
+      if (kind === 'single_quotes' && token.type === 'str' && token.quote === "'") return singleToDouble(token.text);
+      if (kind === 'unquoted_key' && token.type === 'word' && /^[A-Za-z_$][\w$-]*$/.test(token.text)) {
+        const prev = prevSolid(index);
+        const next = nextSolid(index);
+        if (prev && prev.type === 'punct' && (prev.text === '{' || prev.text === ',') && next && next.type === 'punct' && next.text === ':') return `"${token.text}"`;
+      }
+      return token.text;
+    }).join('');
+  }
+
+  /** Splits formatted JSON into [text, class] pieces for colouring: k key, s string, n number, p true/false/null. */
+  function highlightJson(text) {
+    if (text.length > HIGHLIGHT_LIMIT_CHARS) return [[text, '']];
+    const pieces = [];
+    const pattern = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+    let last = 0;
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      if (match.index > last) pieces.push([text.slice(last, match.index), '']);
+      if (match[1]) {
+        pieces.push([match[1], match[2] ? 'k' : 's']);
+        if (match[2]) pieces.push([match[2], '']);
+      } else if (match[3]) pieces.push([match[3], 'n']);
+      else pieces.push([match[4], 'p']);
+      last = pattern.lastIndex;
+    }
+    if (last < text.length) pieces.push([text.slice(last), '']);
+    return pieces;
+  }
+
+  /** JSON when the text starts like a JSON document or parses as JSON; otherwise YAML. */
+  function detectStructured(text) {
+    const trimmed = text.trimStart();
+    if (!trimmed) return 'empty';
+    if (/^[{[]/.test(trimmed)) return 'json';
+    return analyzeJson(text).ok ? 'json' : 'yaml';
+  }
+
+  function lineNumbers(text, errorLine = 0) {
+    const count = Math.max(1, (text.match(/\n/g) || []).length + 1);
+    const lines = [];
+    for (let line = 1; line <= Math.min(count, 100000); line += 1) lines.push(line === errorLine ? [`${line}`, 'mark'] : [`${line}`, '']);
+    return lines;
+  }
+
+  // ---- URL ----
+
+  function validUnicode(text) {
+    for (let index = 0; index < text.length; index += 1) {
+      const code = text.charCodeAt(index);
+      if (code >= 0xD800 && code <= 0xDBFF) {
+        const next = text.charCodeAt(index + 1);
+        if (!(next >= 0xDC00 && next <= 0xDFFF)) return false;
+        index += 1;
+      } else if (code >= 0xDC00 && code <= 0xDFFF) return false;
+    }
+    return true;
+  }
+
+  function urlLimit(text) {
+    if (typeof text !== 'string') throw new Error('Enter text.');
+    if (text.length > MAX_TEXT_BYTES || utf8Bytes(text) > MAX_TEXT_BYTES) throw new Error('Text must not exceed 1 MiB.');
+  }
+
+  /** Encodes like the API did (Python quote with safe=""), or keeps URL structure in "url" mode. */
+  function urlEncode(text, mode = 'component') {
+    urlLimit(text);
+    if (!validUnicode(text)) throw new Error('Text must contain valid Unicode.');
+    if (mode === 'url') return encodeURI(text);
+    return encodeURIComponent(text).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  }
+
+  function urlDecode(text, mode = 'component') {
+    urlLimit(text);
+    const bad = /%(?![0-9A-Fa-f]{2})/.exec(text);
+    if (bad) {
+      const sample = text.slice(bad.index, bad.index + 3);
+      throw new Error(`"${sample}" at character ${bad.index + 1} is not a valid escape. A % must be followed by two hex digits.`);
+    }
+    try { return mode === 'url' ? decodeURI(text) : decodeURIComponent(text); }
+    catch { throw new Error("These escapes don't spell valid UTF-8 text. Check the %XX bytes."); }
+  }
+
+  /** Rows for the Parts table: scheme, host and path of a full URL, then each query parameter. */
+  function urlParts(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 65536) return null;
+    const trimmed = text.trim();
+    const rows = [];
+    let query = '';
+    let full = false;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+      let parsed;
+      try { parsed = new URL(trimmed); } catch { return null; }
+      full = true;
+      rows.push(['Scheme', parsed.protocol.replace(/:$/, '')], ['Host', parsed.host]);
+      if (parsed.pathname && parsed.pathname !== '/') rows.push(['Path', safeDecode(parsed.pathname)]);
+      query = parsed.search;
+      if (parsed.hash) rows.push(['Fragment', safeDecode(parsed.hash.slice(1))]);
+    } else if (/^\??[^=&\s]+=/.test(trimmed)) query = trimmed;
+    else return null;
+    const params = new URLSearchParams(query.replace(/^\?/, ''));
+    let count = 0;
+    for (const [name, value] of params) {
+      if (count >= 100) break;
+      rows.push([name, value, 'param']);
+      count += 1;
+    }
+    return rows.length ? { full, rows } : null;
+  }
+
+  function safeDecode(text) { try { return decodeURIComponent(text); } catch { return text; } }
+
+  // ---- JWT ----
+
+  function base64UrlBytes(segment, label) {
+    if (!segment || segment.length % 4 === 1 || /[^A-Za-z0-9_-]/.test(segment)) throw new Error(`The ${label} is not valid Base64URL.`);
+    const padded = segment.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (segment.length % 4)) % 4);
+    let binary;
+    try { binary = win.atob(padded); } catch { throw new Error(`The ${label} is not valid Base64URL.`); }
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  }
+
+  function jsonSegment(segment, label) {
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(base64UrlBytes(segment, label)); }
+    catch (error) { throw new Error(error.message.includes('Base64URL') ? error.message : `The ${label} is not UTF-8 text.`); }
+    let value;
+    try { value = JSON.parse(text); } catch { throw new Error(`The ${label} is not JSON.`); }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`The ${label} must be a JSON object.`);
+    return value;
+  }
+
+  /** Decodes header and payload locally. Accepts a leading "Bearer ". Never checks the signature. */
+  function decodeJwt(input) {
+    if (typeof input !== 'string') throw new Error('Paste a token.');
+    if (utf8Bytes(input) > MAX_TEXT_BYTES) throw new Error('The token must not exceed 1 MiB.');
+    const token = input.trim().replace(/^Bearer\s+/i, '');
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new Error(`A JWT has three parts separated by dots (header.payload.signature); this has ${parts.length}.`);
+    const header = jsonSegment(parts[0], 'header');
+    const payload = jsonSegment(parts[1], 'payload');
+    if (parts[2]) base64UrlBytes(parts[2], 'signature');
+    return { token, parts, header, payload };
+  }
+
+  function relative(seconds) {
+    const total = Math.max(0, Math.round(Math.abs(seconds)));
+    if (total < 60) return `${total} s`;
+    const minutes = Math.floor(total / 60);
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 48) return `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+    const days = Math.floor(hours / 24);
+    return `${days} days${hours % 24 ? ` ${hours % 24} h` : ''}`;
+  }
+
+  function readableTime(epochSeconds, nowMs = Date.now()) {
+    const date = new Date(epochSeconds * 1000);
+    if (!Number.isFinite(date.getTime())) return '';
+    const now = new Date(nowMs);
+    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const dayDiff = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    if (dayDiff === 0) return `${time} today`;
+    if (dayDiff === 1) return `${time} tomorrow`;
+    if (dayDiff === -1) return `${time} yesterday`;
+    return date.toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  const isTime = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 1e11;
+
+  /** The headline: valid until, expired, not yet valid, or no expiry. */
+  function jwtTiming(payload, nowMs = Date.now()) {
+    const now = nowMs / 1000;
+    if (Object.hasOwn(payload, 'nbf') && isTime(payload.nbf) && payload.nbf > now) {
+      return { state: 'not_yet', tone: 'warn', headline: `Not valid yet · valid from ${readableTime(payload.nbf, nowMs)}`, detail: `· starts in ${relative(payload.nbf - now)}` };
+    }
+    if (!Object.hasOwn(payload, 'exp')) return { state: 'no_exp', tone: 'muted', headline: 'No expiry date', detail: "· this token has no exp claim, so it doesn't expire on its own" };
+    if (!isTime(payload.exp)) return { state: 'invalid_exp', tone: 'bad', headline: 'Expiry date is not a valid time', detail: '· exp must be seconds since 1970' };
+    if (payload.exp <= now) return { state: 'expired', tone: 'bad', headline: `Expired ${readableTime(payload.exp, nowMs)}`, detail: `· ${relative(now - payload.exp)} ago` };
+    return { state: 'valid', tone: 'ok', headline: `Valid until ${readableTime(payload.exp, nowMs)}`, detail: `· expires in ${relative(payload.exp - now)}` };
+  }
+
+  /** Claim rows: [name, value text, readable date or ''] for header alg/typ/kid and every payload claim. */
+  function jwtRows(decoded, nowMs = Date.now()) {
+    const rows = [];
+    if (typeof decoded.header.alg === 'string') rows.push(['Algorithm', decoded.header.alg, '']);
+    for (const key of ['typ', 'kid']) if (Object.hasOwn(decoded.header, key)) rows.push([`Header ${key}`, JSON.stringify(decoded.header[key]), '']);
+    for (const [key, value] of Object.entries(decoded.payload)) {
+      const text = JSON.stringify(value);
+      rows.push([key, text.length > 400 ? `${text.slice(0, 400)}…` : text, TIME_CLAIMS.includes(key) && isTime(value) ? readableTime(value, nowMs) : '']);
+    }
+    return rows;
+  }
+
+  const JWT_ALGORITHMS = Object.freeze({
+    HS256: { kind: 'hmac', hash: 'SHA-256' }, HS384: { kind: 'hmac', hash: 'SHA-384' }, HS512: { kind: 'hmac', hash: 'SHA-512' },
+    RS256: { kind: 'rsa', hash: 'SHA-256' }, RS384: { kind: 'rsa', hash: 'SHA-384' }, RS512: { kind: 'rsa', hash: 'SHA-512' },
+    PS256: { kind: 'pss', hash: 'SHA-256', salt: 32 }, PS384: { kind: 'pss', hash: 'SHA-384', salt: 48 }, PS512: { kind: 'pss', hash: 'SHA-512', salt: 64 },
+    ES256: { kind: 'ec', hash: 'SHA-256', curve: 'P-256' }, ES384: { kind: 'ec', hash: 'SHA-384', curve: 'P-384' },
+  });
+
+  function pemBytes(pem) {
+    const match = /-----BEGIN PUBLIC KEY-----([\s\S]+?)-----END PUBLIC KEY-----/.exec(pem);
+    if (!match) throw new Error('Paste the public key in PEM form (-----BEGIN PUBLIC KEY-----).');
+    const binary = win.atob(match[1].replace(/\s+/g, ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  }
+
+  /** Checks the signature with the Web Crypto API. Returns { ok, message }; the key is used once and not kept. */
+  async function verifyJwt(decoded, key, subtle = win.crypto?.subtle) {
+    const algorithm = JWT_ALGORITHMS[decoded.header.alg];
+    if (!algorithm) return { ok: false, message: `${String(decoded.header.alg || 'This algorithm')} can't be checked here.` };
+    if (!subtle) return { ok: false, message: 'Signature checking is not available in this window.' };
+    if (typeof key !== 'string' || !key.trim()) return { ok: false, message: 'Enter the secret or public key.' };
+    const data = new TextEncoder().encode(`${decoded.parts[0]}.${decoded.parts[1]}`);
+    const signature = base64UrlBytes(decoded.parts[2], 'signature');
+    try {
+      let cryptoKey;
+      let params;
+      if (algorithm.kind === 'hmac') {
+        cryptoKey = await subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: algorithm.hash }, false, ['verify']);
+        params = { name: 'HMAC' };
+      } else if (algorithm.kind === 'rsa') {
+        cryptoKey = await subtle.importKey('spki', pemBytes(key), { name: 'RSASSA-PKCS1-v1_5', hash: algorithm.hash }, false, ['verify']);
+        params = { name: 'RSASSA-PKCS1-v1_5' };
+      } else if (algorithm.kind === 'pss') {
+        cryptoKey = await subtle.importKey('spki', pemBytes(key), { name: 'RSA-PSS', hash: algorithm.hash }, false, ['verify']);
+        params = { name: 'RSA-PSS', saltLength: algorithm.salt };
+      } else {
+        cryptoKey = await subtle.importKey('spki', pemBytes(key), { name: 'ECDSA', namedCurve: algorithm.curve }, false, ['verify']);
+        params = { name: 'ECDSA', hash: algorithm.hash };
+      }
+      const ok = await subtle.verify(params, cryptoKey, signature, data);
+      return ok ? { ok: true, message: `Signature verified with this key (${decoded.header.alg}).` } : { ok: false, message: "Signature doesn't match this key." };
+    } catch (error) {
+      return { ok: false, message: error?.message?.startsWith('Paste the public key') ? error.message : "This key can't be used for that algorithm." };
+    }
+  }
+
+  // ---- Data converter ----
+
+  const DATA_TEXT_TARGETS = Object.freeze(['csv', 'tsv', 'json', 'yaml', 'html', 'sql']);
+
+  function detectDataFormat(text) {
+    const trimmed = text.trimStart();
+    if (!trimmed) return null;
+    if (/^[{[]/.test(trimmed)) return 'json';
+    const firstLine = trimmed.split(/\r?\n/, 1)[0];
+    if (firstLine.includes('\t')) return 'tsv';
+    if (/^(?:---\s*$|- |[\w"' -]+:\s)/m.test(trimmed) && !firstLine.includes(',')) return 'yaml';
+    return 'csv';
+  }
+
+  /** Splits delimited text into rows (RFC 4180 quoting), stopping after maxRows. */
+  function parseDelimited(text, delimiter = ',', maxRows = PREVIEW_ROWS) {
+    const rows = [];
+    let row = [];
+    let field = '';
+    let quoted = false;
+    for (let index = 0; index < text.length; index += 1) {
+      const char = text[index];
+      if (quoted) {
+        if (char === '"' && text[index + 1] === '"') { field += '"'; index += 1; }
+        else if (char === '"') quoted = false;
+        else field += char;
+      } else if (char === '"' && field === '') quoted = true;
+      else if (char === delimiter) { row.push(field); field = ''; }
+      else if (char === '\n' || char === '\r') {
+        if (char === '\r' && text[index + 1] === '\n') index += 1;
+        row.push(field); rows.push(row); row = []; field = '';
+        if (rows.length >= maxRows) return { rows, truncated: index < text.length - 1 };
+      } else field += char;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return { rows, truncated: false };
+  }
+
+  // ---- Network ----
+
+  /** Normalises what someone types: "https://example.com/path" becomes example.com. Returns null when invalid. */
+  function normalizeHost(input) {
+    if (typeof input !== 'string') return null;
+    let value = input.trim();
+    if (!value) return null;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+      try { value = new URL(value).hostname; } catch { return null; }
+    }
+    value = value.replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '');
+    if (!value || value.length > 253 || /[\s/?#@]/.test(value)) return null;
+    if (value.includes(':')) return /^[0-9a-f:.]+$/i.test(value) ? value : null;
+    return /^[A-Za-z0-9_.-]+$/.test(value) ? value.toLowerCase() : null;
+  }
+
+  const isIpAddress = value => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) || (value.includes(':') && /^[0-9a-f:.]+$/i.test(value));
+
+  /** Why a DNS answer stops the ping, in plain words; null when ping should go ahead. */
+  function dnsStopReason(host, outcomes) {
+    const values = outcomes.filter(item => item.status === 'fulfilled').map(item => item.value);
+    if (!values.length) return `The DNS lookup for ${host} could not be completed. Check your connection, or choose another resolver in Options.`;
+    if (values.some(value => value.status === 'nxdomain')) return `${host} doesn't exist. Check the spelling.`;
+    if (values.every(value => value.status === 'timed_out')) return `The DNS lookup for ${host} timed out. Check your connection, or choose another resolver in Options.`;
+    if (values.every(value => ['resolver_error', 'timed_out'].includes(value.status))) return `The resolver couldn't answer for ${host}. Try again, or choose another resolver in Options.`;
+    return null;
+  }
+
+  const PING_WORDS = Object.freeze({
+    reachable: ['Reachable', 'ok'],
+    partial_loss: ['Reachable, with packet loss', 'warn'],
+    no_reply: ['No replies', 'bad'],
+    timed_out: ['Ping timed out', 'bad'],
+    permission_denied: ['macOS did not allow ping', 'bad'],
+    incomplete: ['Ping result incomplete', 'muted'],
+  });
+
+  function pingSummary(result) {
+    const [headline, tone] = PING_WORDS[result.status] || ['Ping could not be completed', 'muted'];
+    const parts = [];
+    if (Number.isInteger(result.packets_sent)) parts.push(`${result.packets_received} of ${result.packets_sent} replies`, `${result.packet_loss_percent}% loss`);
+    const note = result.status === 'no_reply' ? 'The host may be down, or it may block ping while still working.' :
+      result.status === 'permission_denied' ? 'Ping needs permission to send network packets on this Mac.' :
+      result.status === 'timed_out' ? 'No answer arrived before the timeout. Try a longer timeout in Options.' : '';
+    return { headline, tone, detail: parts.join(' · '), note };
+  }
+
+  const ms = value => (typeof value === 'number' && Number.isFinite(value) ? `${value < 10 ? value.toFixed(2) : value.toFixed(1)} ms` : '—');
+
+  function reportText({ host, checkedAt, dns, ping, stopReason, resolver }) {
+    const lines = [`Network check · ${host}`, `Checked ${checkedAt}`];
+    if (ping) {
+      const summary = pingSummary(ping);
+      lines.push('', `Ping: ${summary.headline}${summary.detail ? ` · ${summary.detail}` : ''}`);
+      if (ping.latency_ms) lines.push(`Min ${ms(ping.latency_ms.min)} · Average ${ms(ping.latency_ms.avg)} · Max ${ms(ping.latency_ms.max)} · Jitter ${ms(ping.latency_ms.stddev)}`);
+    } else if (stopReason) lines.push('', `Ping skipped: ${stopReason}`);
+    if (dns && dns.length) {
+      lines.push('', `DNS · ${resolver}`);
+      for (const item of dns) {
+        if (item.status !== 'fulfilled') { lines.push(`${item.type}: lookup failed`); continue; }
+        const records = item.value.records.map(record => (typeof record === 'string' ? record : `${record.preference} ${record.exchange}`));
+        lines.push(`${item.value.record_type}: ${records.length ? records.join(', ') : '—'}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  /** The active connection first, then everything else, from the interfaces response. */
+  function macSummary(result) {
+    const interfaces = Array.isArray(result?.interfaces) ? result.interfaces : [];
+    const active = result?.active || null;
+    const activeInterface = active ? interfaces.find(item => item.name === active.interface) : null;
+    const v4 = activeInterface?.addresses.find(address => address.family === 'IPv4')?.address || null;
+    const v6List = activeInterface?.addresses.filter(address => address.family === 'IPv6').map(address => address.address) || [];
+    const v6 = v6List.find(address => !/^fe80:/i.test(address)) || v6List[0] || null;
+    const connection = active ? (active.link_type === 'wifi' ? 'Wi-Fi' : active.link_type === 'wired' ? 'Ethernet' : 'Network') : null;
+    const rows = [];
+    if (v4) rows.push(['IPv4', v4]);
+    if (active?.router) rows.push(['Router', active.router]);
+    if (active?.dns_servers?.length) rows.push(['DNS servers', active.dns_servers.join(', ')]);
+    if (v6) rows.push(['IPv6', v6.replace(/%.*$/, '')]);
+    const others = interfaces.filter(item => item.name !== active?.interface && item.name !== 'lo0');
+    const inactive = others.filter(item => item.is_up !== true || !item.address_count);
+    const names = list => `${list.slice(0, 4).map(item => item.name).join(', ')}${list.length > 4 ? ', …' : ''}`;
+    const othersLabel = !others.length ? '' : inactive.length === others.length
+      ? `· ${inactive.length} inactive (${names(inactive)})`
+      : `· ${others.length} (${inactive.length} inactive)`;
+    return { connection, interfaceName: active?.interface || null, rows, others, inactiveCount: inactive.length, othersLabel };
+  }
+
+  function macText(summary, interfaces) {
+    const lines = [summary.connection ? `Online via ${summary.connection} · ${summary.interfaceName}` : 'No active connection'];
+    for (const [label, value] of summary.rows) lines.push(`${label}: ${value}`);
+    if (interfaces?.length) {
+      lines.push('', 'Interfaces');
+      for (const item of interfaces) {
+        const state = item.is_up === null ? 'state unknown' : item.is_up ? 'up' : 'inactive';
+        const addresses = item.addresses.map(address => address.address).join(', ');
+        lines.push(`${item.name} · ${state}${addresses ? ` · ${addresses}` : ''}`);
+      }
+    }
+    return lines.join('\n');
+  }
+
+  win.OfficeKitDevLiveCore = Object.freeze({
+    LIVE_DEBOUNCE_MS, MAX_TEXT_BYTES, PREVIEW_LIMIT_CHARS, PREVIEW_ROWS, DATA_TEXT_TARGETS,
+    analyzeJson, formatJson, fixJson, highlightJson, detectStructured, lineNumbers, lineColumn,
+    urlEncode, urlDecode, urlParts, validUnicode,
+    decodeJwt, jwtTiming, jwtRows, verifyJwt, readableTime, relative,
+    detectDataFormat, parseDelimited,
+    normalizeHost, isIpAddress, dnsStopReason, pingSummary, reportText, macSummary, macText, ms,
+  });
+})(window);
+
+// ---- Live developer views: page logic (JSON & YAML, URL, JWT, Spreadsheet & Data) ------------------
+// Results update as you type (150 ms debounce). Copy is the main action. Inputs live only in this page.
+(function developerLiveViews(win) {
+  'use strict';
+
+  const core = win.OfficeKitDevLiveCore;
+  const doc = win.document;
+  if (!core || !doc || typeof doc.addEventListener !== 'function' || typeof doc.querySelector !== 'function') return;
+  const byId = id => doc.getElementById(id);
+  const text = (tag, value, className) => { const node = doc.createElement(tag); node.textContent = value; if (className) node.className = className; return node; };
+
+  function setStatus(node, message, tone = '') {
+    if (!node) return;
+    node.textContent = message;
+    if (tone) node.dataset.devliveTone = tone; else delete node.dataset.devliveTone;
+  }
+
+  async function copyText(value, statusNode, label = 'Copied.') {
+    try {
+      if (typeof win.officekitCopyResultText === 'function') await win.officekitCopyResultText(value);
+      else if (win.navigator?.clipboard?.writeText) await win.navigator.clipboard.writeText(value);
+      else throw new Error('Clipboard access is unavailable.');
+      if (win.officekitOutcome?.toast) win.officekitOutcome.toast(label);
+      setStatus(statusNode, label, 'ok');
+      return true;
+    } catch (error) {
+      setStatus(statusNode, error?.message || 'Copy failed. Select the text and copy it yourself.', 'bad');
+      return false;
+    }
+  }
+
+  async function download(blob, name, statusNode) {
+    try {
+      const outcome = typeof win.officekitDownloadResultBlob === 'function' ? await win.officekitDownloadResultBlob(blob, name) : null;
+      if (outcome?.state === 'cancelled') return;
+      setStatus(statusNode, outcome?.state === 'saved' ? `Saved ${outcome.name}.` : `Download started: ${name}.`, 'ok');
+    } catch (error) {
+      setStatus(statusNode, error?.message || 'The file could not be saved.', 'bad');
+    }
+  }
+
+  function debounce(fn) {
+    let timer = null;
+    return (...args) => { win.clearTimeout(timer); timer = win.setTimeout(() => fn(...args), core.LIVE_DEBOUNCE_MS); };
+  }
+
+  function selectTab(buttons, chosen) {
+    for (const button of buttons) {
+      const on = button === chosen;
+      button.setAttribute('aria-selected', String(on));
+      button.tabIndex = on ? 0 : -1;
+    }
+  }
+
+  async function apiProcess(operation, content) {
+    const response = await win.fetch(win.officekitApiUrl('/api/devtools/process'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation, content }), cache: 'no-store',
+    });
+    let data = null;
+    try { data = await response.json(); } catch { /* reported below */ }
+    if (!response.ok) throw Object.assign(new Error(operation === 'yaml_to_json' ? 'Not valid JSON or YAML. Check the indentation and punctuation.' : 'This input could not be converted.'), { inputError: response.status === 422 });
+    if (!data || typeof data.result !== 'string') throw new Error('OfficeKit returned an invalid response.');
+    return data.result;
+  }
+
+  function fillLines(gutter, source, errorLine = 0) {
+    gutter.replaceChildren();
+    const lines = core.lineNumbers(source, errorLine);
+    let chunk = [];
+    for (const [number, mark] of lines) {
+      if (mark) {
+        if (chunk.length) gutter.append(doc.createTextNode(`${chunk.join('\n')}\n`));
+        chunk = [];
+        gutter.append(text('mark', number));
+        gutter.append(doc.createTextNode('\n'));
+      } else chunk.push(number);
+    }
+    if (chunk.length) gutter.append(doc.createTextNode(chunk.join('\n')));
+  }
+
+  // ---- JSON & YAML Formatter ----
+
+  const json = { view: 'pretty', output: '', format: 'json', seq: 0, fileName: 'formatted', bound: false };
+
+  function jsonIndent() { const value = byId('devlive-json-indent')?.value; return value === 'tab' ? 'tab' : Number(value) || 2; }
+
+  function renderJsonOutput(output) {
+    const out = byId('devlive-json-output');
+    out.replaceChildren();
+    for (const [piece, className] of json.view === 'yaml' ? [[output, '']] : core.highlightJson(output)) out.append(className ? text('span', piece, className) : doc.createTextNode(piece));
+    fillLines(byId('devlive-json-out-gutter'), output);
+  }
+
+  function showJsonError(error, source) {
+    const box = byId('devlive-json-error');
+    box.replaceChildren();
+    box.append(text('b', error.line ? `Line ${error.line}, column ${error.column}: ${error.title}` : error.title), text('p', error.explain));
+    if (error.fix) {
+      const fix = text('button', error.fixLabel, 'ok-text-link');
+      fix.type = 'button';
+      fix.dataset.jsonFix = error.fix;
+      box.append(fix);
+    }
+    if (error.line) {
+      const go = text('button', `Go to line ${error.line}`, 'ok-text-link');
+      go.type = 'button';
+      go.dataset.jsonGoto = String(error.offset);
+      box.append(go);
+    }
+    box.hidden = false;
+    byId('devlive-json-out').hidden = true;
+    const band = byId('devlive-json-band');
+    if (error.line) {
+      band.hidden = false;
+      band.style.top = `calc(10px + ${(error.line - 1)} * 12px * 1.6 - ${byId('devlive-json-input').scrollTop}px)`;
+      band.dataset.line = String(error.line);
+    } else band.hidden = true;
+    fillLines(byId('devlive-json-gutter'), source, error.line);
+  }
+
+  function clearJsonError(source) {
+    byId('devlive-json-error').hidden = true;
+    byId('devlive-json-out').hidden = false;
+    byId('devlive-json-band').hidden = true;
+    fillLines(byId('devlive-json-gutter'), source);
+  }
+
+  function setJsonActions(enabled) {
+    byId('devlive-json-copy').disabled = !enabled;
+    const downloadButton = byId('devlive-json-download');
+    downloadButton.disabled = !enabled;
+    downloadButton.textContent = json.view === 'yaml' ? 'Download .yaml' : 'Download .json';
+  }
+
+  async function runJson() {
+    const input = byId('devlive-json-input');
+    const source = input.value;
+    const seq = ++json.seq;
+    const detected = byId('devlive-json-detected');
+    const valid = byId('devlive-json-valid');
+    const status = byId('devlive-json-status');
+    const bytes = new TextEncoder().encode(source).length;
+    const size = bytes < 10240 ? `${bytes.toLocaleString()} B` : `${(bytes / 1024).toFixed(1)} KB`;
+    json.output = '';
+    input.removeAttribute('aria-invalid');
+    if (!source.trim()) {
+      clearJsonError(source);
+      renderJsonOutput('');
+      detected.textContent = '';
+      valid.textContent = '';
+      valid.className = '';
+      setStatus(status, '');
+      setJsonActions(false);
+      return;
+    }
+    if (bytes > core.MAX_TEXT_BYTES) {
+      showJsonError({ title: 'Input is larger than 1 MiB', explain: 'Paste or open a smaller document.' }, source);
+      setStatus(status, '✕ Too large', 'bad');
+      setJsonActions(false);
+      return;
+    }
+    const kind = core.detectStructured(source);
+    json.format = kind;
+    try {
+      let jsonText = source;
+      if (kind === 'yaml') {
+        detected.textContent = `YAML detected · ${size}`;
+        jsonText = await apiProcess('yaml_to_json', source);
+        if (seq !== json.seq) return;
+      }
+      const analysis = core.analyzeJson(jsonText);
+      if (!analysis.ok) {
+        if (seq !== json.seq) return;
+        detected.textContent = 'JSON · 1 error';
+        valid.textContent = '✕ Not valid JSON';
+        valid.className = 'ok-devlive-bad';
+        input.setAttribute('aria-invalid', 'true');
+        showJsonError(analysis.error, source);
+        setStatus(status, '✕ 1 error', 'bad');
+        setJsonActions(false);
+        return;
+      }
+      if (kind === 'json') detected.textContent = `JSON detected · ${size}`;
+      let output;
+      if (json.view === 'yaml') output = await apiProcess('json_to_yaml', jsonText);
+      else output = core.formatJson(jsonText, { indent: jsonIndent(), minify: json.view === 'minify' });
+      if (seq !== json.seq) return;
+      json.output = output;
+      clearJsonError(source);
+      renderJsonOutput(output);
+      valid.textContent = kind === 'yaml' ? '✓ Valid YAML' : '✓ Valid JSON';
+      valid.className = 'ok-devlive-ok';
+      setStatus(status, '✓ Formatted as you type', 'ok');
+      setJsonActions(true);
+    } catch (error) {
+      if (seq !== json.seq) return;
+      detected.textContent = kind === 'yaml' ? 'YAML · 1 error' : detected.textContent;
+      valid.textContent = '✕ Not valid';
+      valid.className = 'ok-devlive-bad';
+      showJsonError({ title: error?.message || 'This input could not be formatted.', explain: kind === 'yaml' ? 'JSON starts with { or [. Anything else is read as YAML.' : '' }, source);
+      setStatus(status, '✕ 1 error', 'bad');
+      setJsonActions(false);
+    }
+  }
+
+  const scheduleJson = debounce(runJson);
+
+  function bindJson() {
+    const input = byId('devlive-json-input');
+    if (!input) return;
+    input.addEventListener('input', scheduleJson);
+    input.addEventListener('scroll', () => {
+      byId('devlive-json-gutter').scrollTop = input.scrollTop;
+      const band = byId('devlive-json-band');
+      if (!band.hidden) band.style.top = `calc(10px + ${(Number(band.dataset.line) - 1)} * 12px * 1.6 - ${input.scrollTop}px)`;
+    });
+    const tabs = [...doc.querySelectorAll('[data-json-view]')];
+    for (const tab of tabs) tab.addEventListener('click', () => { json.view = tab.dataset.jsonView; selectTab(tabs, tab); byId('devlive-json-indent').disabled = json.view !== 'pretty'; runJson(); });
+    byId('devlive-json-indent').addEventListener('change', runJson);
+    byId('devlive-json-error').addEventListener('click', event => {
+      const fix = event.target.closest?.('[data-json-fix]');
+      if (fix) { input.value = core.fixJson(input.value, fix.dataset.jsonFix); runJson(); input.focus(); return; }
+      const go = event.target.closest?.('[data-json-goto]');
+      if (go) {
+        const offset = Number(go.dataset.jsonGoto);
+        const lineStart = input.value.lastIndexOf('\n', offset - 1) + 1;
+        const lineEnd = input.value.indexOf('\n', offset);
+        input.focus();
+        input.setSelectionRange(lineStart, lineEnd < 0 ? input.value.length : lineEnd);
+      }
+    });
+    byId('devlive-json-copy').addEventListener('click', () => { if (json.output) copyText(json.output, byId('devlive-json-status')); });
+    byId('devlive-json-download').addEventListener('click', () => {
+      if (!json.output) return;
+      const yaml = json.view === 'yaml';
+      download(new Blob([json.output], { type: yaml ? 'text/yaml;charset=utf-8' : 'application/json' }), `${json.fileName}.${yaml ? 'yaml' : 'json'}`, byId('devlive-json-status'));
+    });
+    bindFile('devlive-json-open', 'devlive-json-file', async file => {
+      if (file.size > core.MAX_TEXT_BYTES) { setStatus(byId('devlive-json-status'), 'That file is larger than 1 MiB.', 'bad'); return; }
+      input.value = await file.text();
+      json.fileName = file.name.replace(/\.[^.]+$/, '') || 'formatted';
+      runJson();
+    });
+  }
+
+  function bindFile(linkId, inputId, onFile) {
+    const link = byId(linkId);
+    const picker = byId(inputId);
+    if (!link || !picker) return;
+    link.addEventListener('click', () => picker.click());
+    picker.addEventListener('change', async () => {
+      const file = picker.files?.[0];
+      picker.value = '';
+      if (file) await onFile(file);
+    });
+  }
+
+  // ---- URL Encoder & Decoder ----
+
+  const url = { mode: 'component', edited: 'plain' };
+
+  function renderUrlParts(source) {
+    const card = byId('devlive-url-parts');
+    const body = byId('devlive-url-parts-body');
+    const parts = core.urlParts(source);
+    body.replaceChildren();
+    if (!parts) { card.hidden = true; return; }
+    byId('devlive-url-parts-note').textContent = parts.full ? '· from the full URL' : '· query parameters';
+    for (const [name, value] of parts.rows) {
+      const row = doc.createElement('tr');
+      row.append(text('td', name, 'key'), text('td', value, 'mono'));
+      body.append(row);
+    }
+    card.hidden = false;
+  }
+
+  function runUrl(from) {
+    const plain = byId('devlive-url-plain');
+    const encoded = byId('devlive-url-encoded');
+    const error = byId('devlive-url-error');
+    url.edited = from;
+    error.hidden = true;
+    plain.removeAttribute('aria-invalid');
+    encoded.removeAttribute('aria-invalid');
+    try {
+      if (from === 'plain') encoded.value = plain.value ? core.urlEncode(plain.value, url.mode) : '';
+      else plain.value = encoded.value ? core.urlDecode(encoded.value, url.mode) : '';
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+      (from === 'plain' ? plain : encoded).setAttribute('aria-invalid', 'true');
+    }
+    const copy = byId('devlive-url-copy');
+    copy.textContent = from === 'plain' ? 'Copy encoded' : 'Copy plain text';
+    copy.disabled = !error.hidden || !(from === 'plain' ? encoded.value : plain.value);
+    renderUrlParts(error.hidden ? plain.value : '');
+    setStatus(byId('devlive-url-status'), "Copies the side you didn't type in");
+  }
+
+  function bindUrl() {
+    const plain = byId('devlive-url-plain');
+    if (!plain) return;
+    // One timer for both fields: only the side typed last drives the other, so a quick switch never overwrites it.
+    const run = debounce(side => runUrl(side));
+    plain.addEventListener('input', () => run('plain'));
+    byId('devlive-url-encoded').addEventListener('input', () => run('encoded'));
+    const tabs = [...doc.querySelectorAll('[data-url-mode]')];
+    for (const tab of tabs) tab.addEventListener('click', () => { url.mode = tab.dataset.urlMode; selectTab(tabs, tab); runUrl(url.edited); });
+    byId('devlive-url-copy').addEventListener('click', () => {
+      const value = url.edited === 'plain' ? byId('devlive-url-encoded').value : plain.value;
+      if (value) copyText(value, byId('devlive-url-status'), url.edited === 'plain' ? 'Encoded text copied.' : 'Plain text copied.');
+    });
+  }
+
+  // ---- Offline JWT Inspector ----
+
+  const jwt = { decoded: null, seq: 0 };
+
+  function renderJwt() {
+    const input = byId('devlive-jwt-input');
+    const error = byId('devlive-jwt-error');
+    const colored = byId('devlive-jwt-colored');
+    const card = byId('devlive-jwt-card');
+    const signature = byId('devlive-jwt-signature');
+    const copy = byId('devlive-jwt-copy');
+    jwt.decoded = null;
+    error.hidden = true;
+    input.removeAttribute('aria-invalid');
+    byId('devlive-jwt-sig-state').textContent = 'Signature not checked.';
+    if (!input.value.trim()) {
+      colored.hidden = true; card.hidden = true; signature.hidden = true; copy.disabled = true;
+      setStatus(byId('devlive-jwt-status'), 'Decoded on this Mac');
+      return;
+    }
+    let decoded;
+    try { decoded = core.decodeJwt(input.value); }
+    catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+      input.setAttribute('aria-invalid', 'true');
+      colored.hidden = true; card.hidden = true; signature.hidden = true; copy.disabled = true;
+      setStatus(byId('devlive-jwt-status'), "✕ Can't decode this token", 'bad');
+      return;
+    }
+    jwt.decoded = decoded;
+    colored.replaceChildren(text('span', decoded.parts[0], 'ok-jwt-h'), doc.createTextNode('.'), text('span', decoded.parts[1], 'ok-jwt-p'), doc.createTextNode('.'), text('span', decoded.parts[2], 'ok-jwt-s'));
+    colored.hidden = false;
+    const timing = core.jwtTiming(decoded.payload);
+    byId('devlive-jwt-dot').dataset.tone = timing.tone;
+    byId('devlive-jwt-headline').textContent = timing.headline;
+    byId('devlive-jwt-detail').textContent = timing.detail;
+    const body = byId('devlive-jwt-claims');
+    body.replaceChildren();
+    for (const [name, value, readable] of core.jwtRows(decoded)) {
+      const row = doc.createElement('tr');
+      const cell = text('td', value, 'mono');
+      if (readable) cell.append(text('span', ` · ${readable}`, 'ok-devlive-hint'));
+      row.append(text('td', name, 'key'), cell);
+      body.append(row);
+    }
+    card.hidden = false;
+    signature.hidden = false;
+    copy.disabled = false;
+    setStatus(byId('devlive-jwt-status'), 'Decoded on this Mac');
+    const key = byId('devlive-jwt-key-input');
+    if (!byId('devlive-jwt-key').hidden && key.value.trim()) checkJwt();
+  }
+
+  async function checkJwt() {
+    if (!jwt.decoded) return;
+    const seq = ++jwt.seq;
+    const result = await core.verifyJwt(jwt.decoded, byId('devlive-jwt-key-input').value);
+    if (seq !== jwt.seq) return;
+    const state = byId('devlive-jwt-sig-state');
+    state.textContent = result.ok ? `✓ ${result.message}` : result.message;
+    state.className = result.ok ? 'ok-devlive-ok' : 'ok-devlive-bad';
+  }
+
+  function bindJwt() {
+    const input = byId('devlive-jwt-input');
+    if (!input) return;
+    input.addEventListener('input', debounce(renderJwt));
+    byId('devlive-jwt-check').addEventListener('click', () => {
+      const box = byId('devlive-jwt-key');
+      box.hidden = !box.hidden;
+      if (!box.hidden) byId('devlive-jwt-key-input').focus();
+    });
+    byId('devlive-jwt-key-input').addEventListener('input', debounce(checkJwt));
+    byId('devlive-jwt-copy').addEventListener('click', () => {
+      if (jwt.decoded) copyText(JSON.stringify(jwt.decoded.payload, null, 2), byId('devlive-jwt-status'), 'Payload copied.');
+    });
+  }
+
+  function forgetJwt() {
+    const input = byId('devlive-jwt-input');
+    const key = byId('devlive-jwt-key-input');
+    if (input) input.value = '';
+    if (key) key.value = '';
+    if (byId('devlive-jwt-key')) byId('devlive-jwt-key').hidden = true;
+    jwt.decoded = null;
+    if (input) renderJwt();
+  }
+
+  // ---- Spreadsheet & Data Converter ----
+
+  const data = { file: null, sheets: [], blob: null, text: '', seq: 0, baseName: 'converted' };
+
+  function dataSource() {
+    if (data.file) {
+      const ext = data.file.name.split('.').pop().toLowerCase();
+      return { blob: data.file, name: data.file.name, ext: ext === 'yml' ? 'yaml' : ext === 'tab' || ext === 'txt' ? (ext === 'tab' ? 'tsv' : 'csv') : ext };
+    }
+    const source = byId('devlive-data-input').value;
+    if (!source.trim()) return null;
+    const chosen = byId('devlive-data-from').value;
+    const ext = chosen === 'auto' ? core.detectDataFormat(source) : chosen;
+    return { blob: new Blob([source], { type: 'text/plain' }), name: `pasted.${ext}`, ext };
+  }
+
+  function syncDataMenus(sourceExt) {
+    const to = byId('devlive-data-to');
+    for (const option of to.options) option.disabled = option.value === sourceExt;
+    if (to.value === sourceExt) to.value = [...to.options].find(option => !option.disabled).value;
+    const from = byId('devlive-data-from');
+    for (const option of from.options) if (['xlsx', 'xls'].includes(option.value)) option.disabled = !data.file;
+  }
+
+  function renderDataPreview(target, output, note = '') {
+    const preview = byId('devlive-data-preview');
+    preview.replaceChildren();
+    if (['csv', 'tsv'].includes(target) && typeof output === 'string') {
+      const { rows, truncated } = core.parseDelimited(output, target === 'tsv' ? '\t' : ',');
+      const table = doc.createElement('table');
+      table.className = 'ok-data-table';
+      rows.forEach((cells, index) => {
+        const row = doc.createElement('tr');
+        for (const cell of cells) row.append(text(index === 0 ? 'th' : 'td', cell));
+        table.append(row);
+      });
+      preview.append(table);
+      if (truncated) preview.append(text('p', `Showing the first ${core.PREVIEW_ROWS} rows. Download for the rest.`, 'ok-devlive-empty'));
+    } else {
+      const shown = output.length > core.PREVIEW_LIMIT_CHARS ? `${output.slice(0, core.PREVIEW_LIMIT_CHARS)}\n…` : output;
+      preview.append(text('pre', shown, 'ok-devlive-code'));
+    }
+    if (note) preview.prepend(text('p', note, 'ok-devlive-empty'));
+  }
+
+  async function convertBlob(source, target) {
+    const body = new FormData();
+    body.append('target_format', target);
+    if (source.ext === 'xlsx') body.append('sheet_name', byId('devlive-data-sheet').value);
+    body.append('file', source.blob, source.name);
+    const response = await win.fetch(win.officekitApiUrl('/api/convert/data'), { method: 'POST', body });
+    if (!response.ok) {
+      let detail = '';
+      try { detail = (await response.json())?.detail; } catch { /* keep the generic message */ }
+      throw Object.assign(new Error(typeof detail === 'string' && detail ? detail : 'This data could not be converted.'), { inputError: response.status < 500 });
+    }
+    return response.blob();
+  }
+
+  async function loadSheets(file) {
+    const select = byId('devlive-data-sheet');
+    select.replaceChildren();
+    select.hidden = true;
+    if (!/\.xlsx$/i.test(file.name)) return;
+    const body = new FormData();
+    body.append('file', file, file.name);
+    const response = await win.fetch(win.officekitApiUrl('/api/convert/data/sheets'), { method: 'POST', body });
+    const result = response.ok ? await response.json().catch(() => null) : null;
+    const sheets = Array.isArray(result?.sheets) ? result.sheets.filter(name => typeof name === 'string').slice(0, 256) : [];
+    for (const name of sheets) { const option = doc.createElement('option'); option.value = name; option.textContent = name; select.append(option); }
+    select.hidden = sheets.length < 2;
+  }
+
+  async function runData() {
+    // Clean & explore (assets/officekit-data-workbench.js) owns the panel while it is on.
+    if (win.OfficeKitDataWorkbench?.isActive?.()) { ++data.seq; win.OfficeKitDataWorkbench.sourceChanged(dataSource()); return; }
+    const seq = ++data.seq;
+    const status = byId('devlive-data-status');
+    const valid = byId('devlive-data-valid');
+    const target = byId('devlive-data-to').value;
+    const source = dataSource();
+    data.blob = null; data.text = '';
+    byId('devlive-data-download').disabled = true;
+    byId('devlive-data-copy').disabled = true;
+    if (!source) {
+      byId('devlive-data-detected').textContent = '';
+      valid.textContent = '';
+      byId('devlive-data-preview').replaceChildren(text('p', 'The converted result appears here.', 'ok-devlive-empty'));
+      setStatus(status, '');
+      return;
+    }
+    syncDataMenus(source.ext);
+    const finalTarget = byId('devlive-data-to').value;
+    byId('devlive-data-detected').textContent = data.file ? `${source.ext.toUpperCase()} file` : `${source.ext.toUpperCase()}${byId('devlive-data-from').value === 'auto' ? ' detected' : ''}`;
+    if (source.blob.size > core.MAX_TEXT_BYTES * 64) { setStatus(status, 'That file is larger than 64 MiB.', 'bad'); return; }
+    valid.textContent = 'Converting…';
+    valid.className = '';
+    try {
+      const blob = await convertBlob(source, finalTarget);
+      if (seq !== data.seq) return;
+      data.blob = blob;
+      if (finalTarget === 'xlsx') {
+        const csv = await (await convertBlob(source, 'csv')).text();
+        if (seq !== data.seq) return;
+        renderDataPreview('csv', csv, `Excel workbook · ${blob.size.toLocaleString()} bytes. The table it holds:`);
+      } else {
+        data.text = await blob.text();
+        if (seq !== data.seq) return;
+        renderDataPreview(finalTarget, data.text);
+      }
+      valid.textContent = `✓ ${finalTarget.toUpperCase()}`;
+      valid.className = 'ok-devlive-ok';
+      byId('devlive-data-download').disabled = false;
+      byId('devlive-data-download').textContent = `Download .${finalTarget}`;
+      byId('devlive-data-copy').disabled = !data.text;
+      setStatus(status, '✓ Converted as you type', 'ok');
+    } catch (error) {
+      if (seq !== data.seq) return;
+      valid.textContent = '✕ Not converted';
+      valid.className = 'ok-devlive-bad';
+      byId('devlive-data-preview').replaceChildren(text('p', error?.message || 'This data could not be converted.', 'ok-devlive-empty ok-devlive-bad'));
+      setStatus(status, '✕ Check the input and the From menu', 'bad');
+    }
+  }
+
+  async function useDataFile(file) {
+    data.file = file;
+    data.baseName = file.name.replace(/\.[^.]+$/, '') || 'converted';
+    byId('devlive-data-file-name').textContent = `${file.name} · ${file.size.toLocaleString()} bytes`;
+    byId('devlive-data-file-row').hidden = false;
+    byId('devlive-data-input').hidden = true;
+    const ext = file.name.split('.').pop().toLowerCase();
+    const from = byId('devlive-data-from');
+    from.value = [...from.options].some(option => option.value === ext) ? ext : 'auto';
+    syncDataMenus(ext);
+    try { await loadSheets(file); } catch { /* one sheet is used */ }
+    runData();
+  }
+
+  function bindData() {
+    const input = byId('devlive-data-input');
+    if (!input) return;
+    const schedule = debounce(runData);
+    input.addEventListener('input', () => { data.baseName = 'converted'; schedule(); });
+    for (const id of ['devlive-data-from', 'devlive-data-to', 'devlive-data-sheet']) byId(id).addEventListener('change', runData);
+    bindFile('devlive-data-open', 'devlive-data-file', useDataFile);
+    byId('devlive-data-clear-file').addEventListener('click', () => {
+      data.file = null;
+      byId('devlive-data-file-row').hidden = true;
+      input.hidden = false;
+      byId('devlive-data-from').value = 'auto';
+      input.focus();
+      runData();
+    });
+    const drop = byId('devlive-data-drop');
+    drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('is-dragover'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('is-dragover'));
+    drop.addEventListener('drop', event => {
+      event.preventDefault();
+      drop.classList.remove('is-dragover');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) useDataFile(file);
+    });
+    byId('devlive-data-download').addEventListener('click', () => {
+      const target = byId('devlive-data-to').value;
+      if (data.blob) download(data.blob, `${data.baseName}.${target}`, byId('devlive-data-status'));
+    });
+    byId('devlive-data-copy').addEventListener('click', () => { if (data.text) copyText(data.text, byId('devlive-data-status')); });
+  }
+
+  // ---- shared: open, keyboard, leaving ----
+
+  const FOCUS = { json_formatter: 'devlive-json-input', url_codec: 'devlive-url-plain', jwt_inspector: 'devlive-jwt-input', data_convert: 'devlive-data-input' };
+  const COPY = { json_formatter: 'devlive-json-copy', url_codec: 'devlive-url-copy', jwt_inspector: 'devlive-jwt-copy', data_convert: 'devlive-data-copy' };
+  const OPEN = { json_formatter: 'devlive-json-file', data_convert: 'devlive-data-file' };
+  let current = null;
+
+  function open(mode) {
+    if (current === 'jwt_inspector' && mode !== 'jwt_inspector') forgetJwt();
+    current = mode;
+  }
+
+  function onKey(event) {
+    if (!current || !(event.metaKey || event.ctrlKey)) return;
+    const panel = byId(`devlive-${current.replaceAll('_', '-')}-panel`);
+    if (!panel || panel.hidden || byId('tab-converter')?.classList.contains('hidden')) return;
+    const key = event.key.toLowerCase();
+    if (key === 'enter') {
+      const copy = byId(COPY[current]);
+      if (copy && !copy.disabled) { event.preventDefault(); copy.click(); }
+    } else if (key === 'o' && OPEN[current]) {
+      event.preventDefault();
+      byId(OPEN[current])?.click();
+    } else if (key === 'l') {
+      event.preventDefault();
+      byId(FOCUS[current])?.focus();
+    }
+  }
+
+  function onTabShown() {
+    // The JWT is cleared once the converter page is left, so the token never lingers.
+    const converter = byId('tab-converter');
+    if (converter && converter.classList.contains('hidden') && current === 'jwt_inspector') forgetJwt();
+  }
+
+  function bindUtilitiesLink() {
+    doc.addEventListener('click', event => {
+      const link = event.target.closest?.('[data-devlive-utilities]');
+      if (!link || typeof win.setConverterMode !== 'function') return;
+      link.closest('details')?.removeAttribute('open');
+      win.setConverterMode('developer_tools');
+      const select = byId('developer-tools-operation');
+      if (select) { select.value = link.dataset.devliveUtilities; if (typeof win.updateDeveloperToolsMode === 'function') win.updateDeveloperToolsMode(); }
+      byId('developer-tools-input')?.focus();
+    });
+  }
+
+  function bind() {
+    if (doc.documentElement?.dataset.devliveBound === 'true') return;
+    if (doc.documentElement) doc.documentElement.dataset.devliveBound = 'true';
+    bindJson(); bindUrl(); bindJwt(); bindData(); bindUtilitiesLink();
+    doc.addEventListener('keydown', onKey);
+    doc.addEventListener('officekit:tab-shown', onTabShown);
+  }
+
+  win.OfficeKitDevLive = Object.freeze({ open, runJson, runUrl, renderJwt, runData, forgetJwt, dataSource });
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})(window);
+
+// ---- Network diagnostics page (approved mock developer-tools, 2026-12-04) -------------------------
+// "Check a host": one field; Enter runs DNS, then a ping unless DNS already says the host can't be reached.
+// "This Mac": loads on open and re-reads while visible. One button in the bar: Copy report / Copy all.
+// Requests and response validation reuse officekitNetworkQueryDns / officekitNetworkRequest from index.html.
+(function networkDiagnosticsPage(win) {
+  'use strict';
+
+  const core = win.OfficeKitDevLiveCore;
+  const doc = win.document;
+  if (!core || !doc || typeof doc.addEventListener !== 'function' || typeof doc.querySelector !== 'function') return;
+  const MAC_REFRESH_MS = 10000;
+  const RECENT_LIMIT = 5;
+  const FIRST_USE_KEY = 'officekit.network.whatLeaves.v1';
+  const byId = id => doc.getElementById(id);
+  const text = (tag, value, className) => { const node = doc.createElement(tag); node.textContent = value; if (className) node.className = className; return node; };
+  const timeNow = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  // Recent hosts stay in memory for this session only; nothing is written to disk.
+  const state = { section: 'host', seq: 0, report: '', hostStatus: null, macText: '', macSignature: '', macTimer: null, lastMac: null, recent: [], showOthers: false };
+
+  function setStatus(message, tone = '') {
+    const node = byId('network-status');
+    if (!node) return;
+    node.textContent = message;
+    if (tone) node.dataset.devliveTone = tone; else delete node.dataset.devliveTone;
+  }
+
+  function syncCopy() {
+    const button = byId('network-copy');
+    if (!button) return;
+    button.textContent = state.section === 'mac' ? 'Copy all' : 'Copy report';
+    button.disabled = !(state.section === 'mac' ? state.macText : state.report);
+  }
+
+  function copyAction(label, value) {
+    // A row action, styled as a text link: no icon, and not counted toward the button limit.
+    const button = text('button', 'Copy', 'ok-row-action ok-text-link');
+    button.type = 'button';
+    button.dataset.networkCopy = value;
+    button.setAttribute('aria-label', `Copy ${label}`);
+    return button;
+  }
+
+  function card(title, smallText, tone) {
+    const box = doc.createElement('section');
+    box.className = 'ok-devlive-card';
+    const heading = doc.createElement('h3');
+    if (tone) { const dot = text('span', '●', 'ok-devlive-dot'); dot.dataset.tone = tone; dot.setAttribute('aria-hidden', 'true'); heading.append(dot); }
+    heading.append(text('span', title));
+    if (smallText) heading.append(text('small', smallText));
+    box.append(heading);
+    return box;
+  }
+
+  function options() {
+    const recordType = byId('network-dns-record-type').value;
+    const nameserver = byId('network-dns-nameserver').value.trim();
+    const timeout = Number(byId('network-timeout').value);
+    const count = Number(byId('network-ping-count').value);
+    return { recordType, nameserver, selector: byId('network-dns-selector').value.trim(), timeout, count };
+  }
+
+  function validOptions(opts) {
+    if (!Number.isInteger(opts.count) || opts.count < 1 || opts.count > 10) return 'Ping count must be a whole number from 1 to 10.';
+    if (!(opts.timeout >= 0.2 && opts.timeout <= 5)) return 'Timeout must be from 0.2 to 5 seconds.';
+    if (opts.nameserver && !win.officekitNetworkValidIp?.(opts.nameserver)) return 'The DNS server must be an IPv4 or IPv6 address.';
+    return null;
+  }
+
+  function renderPing(result) {
+    const summary = core.pingSummary(result);
+    const box = card(summary.headline, summary.detail ? `· ${summary.detail}` : '', summary.tone);
+    box.dataset.networkCard = 'ping';
+    const latency = result.latency_ms;
+    if (latency) {
+      const scale = Math.max(latency.max * 1.15, 1);
+      const range = doc.createElement('div');
+      range.className = 'ok-net-range';
+      range.setAttribute('role', 'img');
+      range.setAttribute('aria-label', `Round trip from ${core.ms(latency.min)} to ${core.ms(latency.max)}, average ${core.ms(latency.avg)}`);
+      const span = doc.createElement('i');
+      span.style.left = `${(latency.min / scale) * 100}%`;
+      span.style.width = `${Math.max(1, ((latency.max - latency.min) / scale) * 100)}%`;
+      const mark = doc.createElement('b');
+      mark.style.left = `${(latency.avg / scale) * 100}%`;
+      range.append(span, mark);
+      const stats = doc.createElement('div');
+      stats.className = 'ok-net-stats';
+      for (const [label, value] of [['Min', latency.min], ['Average', latency.avg], ['Max', latency.max], ['Jitter', latency.stddev]]) {
+        const cell = doc.createElement('div');
+        cell.append(text('small', label), text('b', core.ms(value)));
+        stats.append(cell);
+      }
+      box.append(range, stats);
+    }
+    if (summary.note) box.append(text('p', summary.note, 'ok-devlive-hint'));
+    return box;
+  }
+
+  function renderDns(items, resolver, duration) {
+    const box = card('DNS', `· ${resolver} · ${duration} ms`);
+    box.dataset.networkCard = 'dns';
+    const table = doc.createElement('table');
+    table.className = 'ok-devlive-table';
+    const head = doc.createElement('tr');
+    head.append(text('th', 'Type'), text('th', 'Value'), text('th', ''));
+    table.append(head);
+    const explanations = [];
+    for (const item of items) {
+      if (item.status !== 'fulfilled') {
+        const row = doc.createElement('tr');
+        row.append(text('td', item.type), text('td', 'Lookup failed', 'mono'), text('td', ''));
+        table.append(row);
+        continue;
+      }
+      const value = item.value;
+      const records = value.records.map(record => (typeof record === 'string' ? record : `${record.preference} ${record.exchange}`));
+      if (!records.length) {
+        const row = doc.createElement('tr');
+        row.append(text('td', value.record_type), text('td', '—', 'mono'), text('td', ''));
+        table.append(row);
+      }
+      for (const record of records) {
+        const row = doc.createElement('tr');
+        const action = doc.createElement('td');
+        action.className = 'act';
+        action.append(copyAction(`${value.record_type} record`, record));
+        row.append(text('td', value.record_type), text('td', record, 'mono'), action);
+        table.append(row);
+      }
+      if (value.truncated) explanations.push({ intro: `Only the first 100 ${value.record_type} records are shown.`, points: [] });
+      const explanation = ['success', 'no_records'].includes(value.status) && typeof win.officekitDnsExplain === 'function' ? win.officekitDnsExplain(value.record_type, value) : null;
+      if (explanation && (explanation.points.length || ['SPF', 'DKIM', 'TXT', 'MX'].includes(value.record_type))) explanations.push(explanation);
+    }
+    box.append(table);
+    if (explanations.length) {
+      const details = doc.createElement('details');
+      details.append(text('summary', 'What these records mean', 'ok-text-link'));
+      for (const explanation of explanations) {
+        details.append(text('p', explanation.intro, 'ok-net-explain-intro'));
+        if (explanation.points.length) {
+          const list = doc.createElement('ul');
+          list.className = 'ok-net-explain';
+          for (const point of explanation.points) list.append(text('li', point));
+          details.append(list);
+        }
+      }
+      box.append(details);
+    }
+    return box;
+  }
+
+  function rememberHost(host) {
+    state.recent = [host, ...state.recent.filter(item => item !== host)].slice(0, RECENT_LIMIT);
+    const holder = byId('network-recent');
+    holder.replaceChildren();
+    holder.className = 'ok-net-recent';
+    for (const item of state.recent) {
+      const link = text('button', item, 'ok-text-link');
+      link.type = 'button';
+      link.dataset.networkHost = item;
+      holder.append(link);
+    }
+    byId('network-recent-wrap').hidden = state.recent.length === 0;
+  }
+
+  function showFirstUseNote() {
+    let seen = false;
+    try { seen = win.localStorage?.getItem(FIRST_USE_KEY) === 'seen'; } catch { seen = false; }
+    if (seen) return;
+    byId('network-first-use').hidden = false;
+    try { win.localStorage?.setItem(FIRST_USE_KEY, 'seen'); } catch { /* shown again next time */ }
+  }
+
+  async function checkHost(raw) {
+    const host = core.normalizeHost(raw);
+    const result = byId('network-host-result');
+    if (!host) {
+      setStatus('Enter a host name such as example.com, or an IP address.', 'bad');
+      byId('network-host-input').setAttribute('aria-invalid', 'true');
+      return;
+    }
+    byId('network-host-input').removeAttribute('aria-invalid');
+    const opts = options();
+    const problem = validOptions(opts);
+    if (problem) { setStatus(problem, 'bad'); byId('network-options').open = true; return; }
+    if (opts.recordType === 'DKIM' && !opts.selector) { setStatus('Enter the DKIM selector in Options.', 'bad'); byId('network-options').open = true; return; }
+    showFirstUseNote();
+    byId('network-options').open = false;
+    const seq = ++state.seq;
+    state.report = '';
+    syncCopy();
+    rememberHost(host);
+    setStatus(`Checking ${host}…`);
+    result.replaceChildren(text('p', `Checking ${host}…`, 'ok-net-empty'));
+    const resolver = opts.nameserver ? `resolver ${opts.nameserver}` : 'system resolver';
+    let dnsItems = [];
+    let stopReason = null;
+    let duration = 0;
+    if (!core.isIpAddress(host)) {
+      let outcomes;
+      try {
+        outcomes = await win.officekitNetworkQueryDns({ hostname: host, recordType: opts.recordType, nameserver: opts.nameserver, selector: opts.selector, timeoutSeconds: opts.timeout });
+      } catch (error) {
+        if (seq !== state.seq) return;
+        result.replaceChildren(text('p', error?.message || 'The DNS lookup could not start.', 'ok-net-empty ok-devlive-bad'));
+        setStatus('✕ Check could not run', 'bad');
+        return;
+      }
+      if (seq !== state.seq) return;
+      const types = opts.recordType === 'ALL' ? ['A', 'AAAA', 'CNAME', 'NS', 'MX', 'TXT'] : [opts.recordType];
+      dnsItems = outcomes.map((item, index) => ({ ...item, type: types[index] }));
+      duration = Math.max(0, ...outcomes.filter(item => item.status === 'fulfilled').map(item => item.value.duration_ms));
+      stopReason = core.dnsStopReason(host, outcomes);
+    }
+    const cards = [];
+    let ping = null;
+    if (stopReason) {
+      const box = card(`Can't reach ${host}`, '· ping skipped', 'bad');
+      box.dataset.networkCard = 'stop';
+      box.append(text('p', stopReason, 'ok-devlive-hint'));
+      cards.push(box);
+    } else {
+      setStatus(`Pinging ${host}…`);
+      try {
+        ping = await win.officekitNetworkRequest('ping', { target: host, count: opts.count, timeout_seconds: Math.min(10, opts.count + opts.timeout) });
+        if (seq !== state.seq) return;
+        cards.push(renderPing(ping));
+      } catch (error) {
+        if (seq !== state.seq) return;
+        const box = card('Ping could not run', '', 'muted');
+        box.dataset.networkCard = 'ping';
+        box.append(text('p', error?.message || 'Ping is available on macOS.', 'ok-devlive-hint'));
+        cards.push(box);
+      }
+    }
+    // When DNS stopped the check and found nothing, the reason card says it all; an empty table adds nothing.
+    const anyRecords = dnsItems.some(item => item.status === 'fulfilled' && item.value.records.length);
+    if (dnsItems.length && (!stopReason || anyRecords)) cards.push(renderDns(dnsItems, resolver, duration));
+    else if (!stopReason) {
+      const box = card('DNS', '· an IP address needs no lookup');
+      box.dataset.networkCard = 'dns';
+      cards.push(box);
+    }
+    result.replaceChildren(...cards);
+    const checkedAt = timeNow();
+    state.report = core.reportText({ host, checkedAt, dns: dnsItems, ping, stopReason, resolver });
+    syncCopy();
+    // Results stay out of History on purpose: the hosts someone checks can be private.
+    state.hostStatus = stopReason ? [`✕ Checked ${checkedAt} · ping skipped`, 'bad'] : [`✓ Checked ${checkedAt} · ${dnsItems.length ? 'DNS and ping' : 'ping'}`, 'ok'];
+    setStatus(...state.hostStatus);
+  }
+
+  function renderMac(result) {
+    const summary = core.macSummary(result);
+    const holder = byId('network-mac-result');
+    const main = summary.connection
+      ? card(`Online via ${summary.connection}`, `· ${summary.interfaceName}`, 'ok')
+      : card('No active connection', '· connect to Wi-Fi or Ethernet', 'bad');
+    main.dataset.networkCard = 'mac';
+    if (summary.rows.length) {
+      const table = doc.createElement('table');
+      table.className = 'ok-devlive-table';
+      for (const [label, value] of summary.rows) {
+        const row = doc.createElement('tr');
+        const action = doc.createElement('td');
+        action.className = 'act';
+        action.append(copyAction(label, value));
+        row.append(text('td', label, 'key'), text('td', value, 'mono'), action);
+        table.append(row);
+      }
+      main.append(table);
+    }
+    const others = card('Other interfaces', summary.othersLabel);
+    others.dataset.networkCard = 'others';
+    const toggle = text('button', state.showOthers ? 'Hide' : 'Show', 'ok-text-link');
+    toggle.type = 'button';
+    toggle.dataset.networkOthers = 'toggle';
+    toggle.setAttribute('aria-expanded', String(state.showOthers));
+    others.querySelector('h3').append(toggle);
+    if (state.showOthers) {
+      const table = doc.createElement('table');
+      table.className = 'ok-devlive-table';
+      for (const item of summary.others) {
+        const row = doc.createElement('tr');
+        const stateText = item.is_up === null ? 'State unknown' : item.is_up ? 'Up' : 'Inactive';
+        row.append(text('td', item.name, 'key'), text('td', stateText), text('td', item.addresses.map(address => address.address).join(', ') || '—', 'mono'));
+        table.append(row);
+      }
+      others.append(table);
+    }
+    if (!summary.others.length) others.hidden = true;
+    holder.replaceChildren(main, others);
+    state.macText = core.macText(summary, result.interfaces);
+    syncCopy();
+    setStatus(`Read from this Mac at ${timeNow()} · nothing sent`);
+  }
+
+  async function loadMac({ quiet = false } = {}) {
+    try {
+      const result = await win.officekitNetworkRequest('interfaces', { include_addresses: true });
+      const signature = JSON.stringify([result.active, result.interfaces]);
+      if (quiet && signature === state.macSignature) return;
+      state.macSignature = signature;
+      state.lastMac = result;
+      if (state.section === 'mac') renderMac(result);
+      else { state.macText = core.macText(core.macSummary(result), result.interfaces); }
+    } catch (error) {
+      if (quiet) return;
+      byId('network-mac-result').replaceChildren(text('p', error?.message || "This Mac's network details could not be read.", 'ok-net-empty ok-devlive-bad'));
+      if (state.section === 'mac') setStatus("✕ Couldn't read this Mac's network", 'bad');
+    }
+  }
+
+  const pageVisible = () => { const page = byId('tab-network'); return Boolean(page && !page.classList.contains('hidden')); };
+
+  function scheduleMac() {
+    win.clearInterval(state.macTimer);
+    state.macTimer = null;
+    if (state.section !== 'mac' || !pageVisible()) return;
+    state.macTimer = win.setInterval(() => { if (!pageVisible() || state.section !== 'mac') { win.clearInterval(state.macTimer); state.macTimer = null; return; } loadMac({ quiet: true }); }, MAC_REFRESH_MS);
+  }
+
+  function selectSection(name) {
+    const section = name === 'mac' || name === 'interfaces' ? 'mac' : ['host', 'dns', 'ping'].includes(name) ? 'host' : null;
+    if (!section) return false;
+    state.section = section;
+    for (const tab of doc.querySelectorAll('[data-network-section]')) {
+      const on = tab.dataset.networkSection === section;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+    }
+    byId('network-panel-host').hidden = section !== 'host';
+    byId('network-panel-mac').hidden = section !== 'mac';
+    if (section === 'mac') {
+      if (state.lastMac) renderMac(state.lastMac);
+      loadMac();
+    } else {
+      setStatus(...(state.hostStatus || ['']));
+    }
+    scheduleMac();
+    syncCopy();
+    const toolId = section === 'mac' ? 'network_interfaces' : name === 'ping' ? 'network_ping' : 'network_dns';
+    win.officekitActiveToolId = toolId;
+    const tools = typeof allToolsCache !== 'undefined' && Array.isArray(allToolsCache) ? allToolsCache : [];
+    win.officekitActiveToolTitle = tools.find(tool => tool.id === toolId)?.name || 'Network diagnostics';
+    win.OfficeKitToolActions?.refresh?.();
+    return true;
+  }
+
+  function sectionFor(focusId) { return focusId === 'network-tab-mac' ? 'mac' : 'host'; }
+
+  function bind() {
+    const page = byId('tab-network');
+    if (!page || page.dataset.bound === 'true') return;
+    page.dataset.bound = 'true';
+    byId('network-sections').addEventListener('click', event => {
+      const tab = event.target.closest?.('[data-network-section]');
+      if (tab) selectSection(tab.dataset.networkSection);
+    });
+    byId('network-sections').addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const next = state.section === 'host' ? 'mac' : 'host';
+      selectSection(next);
+      byId(`network-tab-${next}`).focus();
+      event.preventDefault();
+    });
+    byId('network-host-form').addEventListener('submit', event => { event.preventDefault(); checkHost(byId('network-host-input').value); });
+    const dnsType = byId('network-dns-record-type');
+    dnsType.addEventListener('change', () => { byId('network-dns-selector-field').hidden = dnsType.value !== 'DKIM'; });
+    const preset = byId('network-dns-resolver-preset');
+    const server = byId('network-dns-nameserver');
+    // A preset only fills the IP box; typing another address switches the preset to "Other".
+    preset.addEventListener('change', () => { if (preset.value !== 'custom') server.value = preset.value; else server.focus(); });
+    server.addEventListener('input', () => { const match = [...preset.options].find(option => option.value === server.value.trim() && option.value !== 'custom'); preset.value = match ? match.value : server.value.trim() ? 'custom' : ''; });
+    page.addEventListener('click', event => {
+      const host = event.target.closest?.('[data-network-host]');
+      if (host) { byId('network-host-input').value = host.dataset.networkHost; checkHost(host.dataset.networkHost); return; }
+      const copy = event.target.closest?.('[data-network-copy]');
+      if (copy) { copyValue(copy.dataset.networkCopy, 'Copied.'); return; }
+      if (event.target.closest?.('[data-network-others]')) { state.showOthers = !state.showOthers; if (state.lastMac) renderMac(state.lastMac); }
+    });
+    byId('network-copy').addEventListener('click', () => {
+      const value = state.section === 'mac' ? state.macText : state.report;
+      if (value) copyValue(value, state.section === 'mac' ? 'Network details copied.' : 'Report copied.');
+    });
+    // This Mac is read on open (it is local), so "This Mac" and Copy all are ready without a button.
+    doc.addEventListener('officekit:tab-shown', () => { if (pageVisible()) loadMac({ quiet: state.section !== 'mac' }); scheduleMac(); });
+    win.addEventListener?.('online', () => { if (pageVisible() && state.section === 'mac') loadMac(); });
+    win.addEventListener?.('offline', () => { if (pageVisible() && state.section === 'mac') loadMac(); });
+  }
+
+  async function copyValue(value, label) {
+    try {
+      if (typeof win.officekitCopyResultText === 'function') await win.officekitCopyResultText(value);
+      else if (win.navigator?.clipboard?.writeText) await win.navigator.clipboard.writeText(value);
+      else throw new Error('Clipboard access is unavailable.');
+      win.officekitOutcome?.toast?.(label);
+      setStatus(label, 'ok');
+    } catch (error) {
+      setStatus(error?.message || 'Copy failed.', 'bad');
+    }
+  }
+
+  win.officekitSelectNetworkSection = selectSection;
+  win.officekitNetworkSectionFor = sectionFor;
+  win.OfficeKitNetworkPage = Object.freeze({ checkHost, loadMac, selectSection, state });
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})(window);
+
+/* Developer utilities: the Timestamp, Text and UUID views and the strip that moves between all of its views (UI item 21).
+   Timestamp replaces Timestamp Converter, Text replaces Text Metrics and Change Case, UUID replaces UUID Generator. The engines
+   are the existing /api/developer routes; every result reaches the page through textContent. Time zones the person adds are
+   remembered on this Mac (zone names only). UUIDs and typed text are never stored. */
+(function (global) {
+  'use strict';
+
+  const doc = global.document;
+  const ZONES_KEY = 'officekit.timestamp.zones.v1';
+  const MAX_ZONES = 8;
+  const ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/;
+  const DEBOUNCE_MS = 150;
+  const UUID_COUNTS = Object.freeze([1, 5, 10, 20, 100, 1000]);
+  const UUID_DOWNLOAD_OVER = 20;
+  const UUID_NAMESPACES = Object.freeze([['dns', 'DNS name'], ['url', 'URL'], ['oid', 'OID'], ['x500', 'X.500 name']]);
+  const CASES = Object.freeze([['lower', 'lowercase'], ['upper', 'UPPERCASE'], ['title', 'Title Case'], ['sentence', 'Sentence case'], ['camel', 'camelCase'], ['pascal', 'PascalCase'], ['snake', 'snake_case'], ['kebab', 'kebab-case'], ['constant', 'CONSTANT_CASE']]);
+  const LOCALES = Object.freeze([['root', 'Standard'], ['tr', 'Turkish'], ['az', 'Azeri']]);
+  // The views of the workbench, in order. `mode` is a converter mode; Base64 and Hash live in the older operation page.
+  const VIEWS = Object.freeze([
+    { key: 'json', label: 'JSON & YAML', mode: 'json_formatter' },
+    { key: 'base64', label: 'Base64', mode: 'developer_tools', operation: 'base64_encode' },
+    { key: 'url', label: 'URL', mode: 'url_codec' },
+    { key: 'jwt', label: 'JWT', mode: 'jwt_inspector' },
+    { key: 'hash', label: 'Hash', mode: 'developer_tools', operation: 'hashes' },
+    { key: 'timestamp', label: 'Timestamp', mode: 'dev_timestamp', tool: 'timestamp_converter' },
+    { key: 'text', label: 'Text', mode: 'dev_text', tool: 'text_metrics' },
+    { key: 'lines', label: 'Lines', mode: 'dev_lines', tool: 'text_lines' },
+    { key: 'find', label: 'Find', mode: 'dev_find', tool: 'text_find' },
+    { key: 'markdown', label: 'Markdown', mode: 'dev_markdown', tool: 'markdown_editor' },
+    { key: 'uuid', label: 'UUID', mode: 'dev_uuid', tool: 'uuid_generator' },
+  ]);
+  const MODE_PANEL = Object.freeze({ json_formatter: 'devlive-json-formatter-panel', url_codec: 'devlive-url-codec-panel', jwt_inspector: 'devlive-jwt-inspector-panel', developer_tools: 'developer-tools-panel',
+    dev_timestamp: 'devlive-dev-timestamp-panel', dev_text: 'devlive-dev-text-panel', dev_uuid: 'devlive-dev-uuid-panel', dev_lines: 'devlive-dev-lines-panel', dev_find: 'devlive-dev-find-panel', dev_markdown: 'devlive-dev-markdown-panel' });
+  // Tools batch 1 (TB-8): the Text view's transformation rows, Lines and Find.
+  const TRANSFORM_ROWS = Object.freeze([['slug', 'Slug'], ['strip_html', 'Without HTML tags'], ['straight_quotes', 'Straight quotes'], ['smart_quotes', 'Smart quotes'], ['single_spaces', 'Single spaces']]);
+  const PLACEHOLDER_COUNTS = Object.freeze([1, 3, 5, 10]);
+  const PLACEHOLDER_DEFAULT = 3;
+  const PLACEHOLDER_BASE = Object.freeze([
+    'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.',
+    'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.',
+    'Curabitur pretium tincidunt lacus. Nulla gravida orci a odio. Nullam varius, turpis et commodo pharetra, est eros bibendum elit, nec luctus magna felis sollicitudin mauris. Integer in mauris eu nibh euismod gravida.',
+    'Praesent dapibus, neque id cursus faucibus, tortor neque egestas augue, eu vulputate magna eros eu erat. Aliquam erat volutpat. Nam dui mi, tincidunt quis, accumsan porttitor, facilisis luctus, metus.',
+    'Phasellus ultrices nulla quis nibh. Quisque a lectus. Donec consectetuer ligula vulputate sem tristique cursus. Nam nulla quam, gravida non, commodo a, sodales sit amet, nisi.',
+  ]);
+  // Ten fixed paragraphs, so the same choice always inserts the same text.
+  const PLACEHOLDER_PARAGRAPHS = Object.freeze(Array.from({ length: 10 }, (_, index) => PLACEHOLDER_BASE[index % PLACEHOLDER_BASE.length]));
+  const LINE_SORTS = Object.freeze([['none', 'Off'], ['asc', 'A to Z'], ['desc', 'Z to A'], ['natural', 'Natural'], ['length', 'By length']]);
+  const LINE_THENS = Object.freeze([['keep', 'Keep'], ['reverse', 'Reverse'], ['shuffle', 'Shuffle']]);
+  const EXTRACT_KINDS = Object.freeze([['emails', 'Emails'], ['links', 'Links'], ['phones', 'Phone numbers'], ['numbers', 'Numbers'], ['tags', 'Hashtags & mentions'], ['pattern', 'My pattern']]);
+  // Highlighting the matches is skipped above this size; the result and the count still show.
+  const MAX_HIGHLIGHT_CHARS = 200000;
+
+  const slice = () => global.OfficeKitDeveloperSlice;
+  const byId = id => doc.getElementById(id);
+  const el = (tag, className, text) => {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  };
+  const button = (text, id, className = 'btn btn-primary') => { const node = el('button', className, text); node.type = 'button'; if (id) node.id = id; return node; };
+  const link = (text, id, onclick) => { const node = el('button', 'ok-text-link', text); node.type = 'button'; if (id) node.id = id; if (onclick) node.onclick = onclick; return node; };
+  const debounce = fn => { let timer = 0; return (...args) => { global.clearTimeout(timer); timer = global.setTimeout(() => fn(...args), DEBOUNCE_MS); }; };
+  const allowed = view => !view.tool || typeof global.officekitReleaseAllowsTool !== 'function' || global.officekitReleaseAllowsTool(view.tool);
+
+  // ---------------------------------------------------------------- pure helpers
+  // What kind of timestamp was typed: a number (seconds, milliseconds or microseconds by size), an ISO date with an
+  // offset, or a local date and time. Returns null when it is none of these.
+  function detectTimestamp(raw) {
+    const value = String(raw ?? '').trim();
+    if (!value) return null;
+    if (/^[+-]?\d+(\.\d+)?$/.test(value)) {
+      const digits = value.replace(/^[+-]/, '').split('.')[0].length;
+      const inputType = digits >= 15 ? 'unix_microseconds' : digits >= 12 ? 'unix_milliseconds' : 'unix_seconds';
+      return { value, inputType, unit: { unix_seconds: 'seconds', unix_milliseconds: 'milliseconds', unix_microseconds: 'microseconds' }[inputType] };
+    }
+    const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2}(?:\.\d{1,6})?)?\s*(Z|[+-]\d{2}:?\d{2})$/i.exec(value);
+    if (iso) {
+      const offset = iso[4].toUpperCase() === 'Z' ? 'Z' : iso[4].replace(/^([+-]\d{2}):?(\d{2})$/, '$1:$2');
+      return { value: `${iso[1]}T${iso[2]}${iso[3] || ':00'}${offset}`, inputType: 'iso_8601', unit: 'date' };
+    }
+    if (/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/.test(value)) {
+      const full = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value.replace(' ', 'T');
+      return { value: full, inputType: 'local_datetime', unit: 'your time' };
+    }
+    return null;
+  }
+  function loadZones(storage = global.localStorage) {
+    try {
+      const parsed = JSON.parse(storage.getItem(ZONES_KEY) || '[]');
+      if (!Array.isArray(parsed)) return [];
+      return [...new Set(parsed.filter(zone => typeof zone === 'string' && ZONE_PATTERN.test(zone)))].slice(0, MAX_ZONES);
+    } catch (_) { return []; }
+  }
+  function saveZones(zones, storage = global.localStorage) {
+    try { storage.setItem(ZONES_KEY, JSON.stringify(zones.slice(0, MAX_ZONES))); } catch (_) { /* private window: not remembered */ }
+  }
+  // Chunks of at most eight zones, because one request converts to eight at most.
+  const zoneChunks = zones => { const out = []; for (let i = 0; i < zones.length; i += MAX_ZONES) out.push(zones.slice(i, i + MAX_ZONES)); return out; };
+  function relativeText(targetMs, nowMs) {
+    const seconds = Math.round((targetMs - nowMs) / 1000);
+    const abs = Math.abs(seconds);
+    if (abs < 5) return 'now';
+    const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
+    const parts = [];
+    let rest = abs;
+    for (const [name, size] of units) {
+      const n = Math.floor(rest / size);
+      if (n >= 1) { parts.push(`${n} ${name}${n === 1 ? '' : 's'}`); rest -= n * size; }
+      if (parts.length === 2) break;
+    }
+    return seconds > 0 ? `in ${parts.join(' ')}` : `${parts.join(' ')} ago`;
+  }
+  function zoneRowText(zone) {
+    return `${zone.weekday ? `${String(zone.weekday).slice(0, 3)} ` : ''}${String(zone.local_iso).replace('T', ' ').replace(/([+-]\d{2}:\d{2}|Z)$/, '')} ${zone.abbreviation || ''}`.trim();
+  }
+  function uuidOptions({ version, count, namespace, name, letters }) {
+    return version === 5 ? { version: 5, count: 1, namespace, name, letters } : { version, count, letters };
+  }
+  function uuidFile(uuids, kind) { return slice().uuidExport(uuids, kind); }
+  function caseRows(results) { return CASES.map(([style, label]) => [style, label, results[style] ?? '']); }
+  function countRows(data) {
+    return [['Characters', data.graphemes], ['Words', data.words], ['Lines', data.lines], ['UTF-8 bytes', data.utf8_bytes], ['Code points', data.code_points], ['Blank lines', data.blank_lines]]
+      .map(([label, value]) => [label, Number(value).toLocaleString('en-US')]);
+  }
+
+  // ---------------------------------------------------------------- shared pieces
+  const tabHost = () => byId('tab-converter');
+  function ensurePanel(id, mode, build) {
+    let panel = byId(id);
+    if (panel) return panel;
+    const host = tabHost();
+    if (!host) return null;
+    panel = el('section', 'ok-devlive'); panel.id = id; panel.hidden = true; panel.dataset.devlive = mode;
+    build(panel);
+    host.append(panel);
+    return panel;
+  }
+  function head(title, id, about) {
+    const wrap = el('div', 'ok-devlive-head');
+    const h1 = el('h1', '', title); h1.id = id;
+    const details = el('details', 'ok-devlive-about');
+    const summary = el('summary', '', 'i'); summary.setAttribute('aria-label', `About ${title}`);
+    const pop = el('div', 'ok-devlive-pop'); pop.setAttribute('role', 'note');
+    for (const part of about) pop.append(part);
+    details.append(summary, pop); wrap.append(h1, details);
+    return wrap;
+  }
+  const note = text => el('p', '', text);
+  function dock(label, statusId, controls) {
+    const bar = el('footer', 'ok-action-dock'); bar.setAttribute('aria-label', label);
+    const status = el('p', 'ok-action-dock__status'); status.id = statusId; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+    const box = el('div', 'ok-action-dock__controls'); box.append(...controls);
+    bar.append(status, box);
+    return bar;
+  }
+  const setStatus = (id, text, bad = false) => { const node = byId(id); if (!node) return; node.textContent = text || ''; if (bad) node.dataset.devliveTone = 'bad'; else delete node.dataset.devliveTone; };
+  async function copy(text, statusId, done = 'Copied.') {
+    try { await global.officekitCopyResultText(text); setStatus(statusId, done); }
+    catch (_) { setStatus(statusId, 'Could not access the clipboard.', true); }
+  }
+  async function saveFile(blob, name, statusId) {
+    try { await global.officekitDownloadResultBlob(blob, name); setStatus(statusId, `Saved ${name}.`); }
+    catch (error) { setStatus(statusId, error?.message || 'The file could not be saved.', true); }
+  }
+  function select(id, options, label, className = 'ok-devlive-select') {
+    const node = el('select', className); node.id = id; node.setAttribute('aria-label', label);
+    for (const [value, text] of options) { const option = el('option', '', text); option.value = String(value); node.append(option); }
+    return node;
+  }
+  function showError(id, message) { const node = byId(id); if (!node) return; node.hidden = !message; node.textContent = message || ''; }
+
+  // The shared pieces other view files build with, so every view has the same head, dock and status line.
+  const parts = Object.freeze({ el, button, link, head, note, dock, setStatus, copy, saveFile, select, showError, errorLine: id => errorLine(id) });
+
+  // ---------------------------------------------------------------- the strip
+  // The converter mode lives in index.html; setConverterMode tells this file through open().
+  let currentMode = '';
+  function currentViewKey() {
+    const mode = currentMode;
+    if (mode === 'developer_tools') return /^base64/.test(byId('developer-tools-operation')?.value || '') ? 'base64' : 'hash';
+    return VIEWS.find(view => view.mode === mode)?.key || '';
+  }
+  function openViewByKey(key) {
+    const view = VIEWS.find(item => item.key === key);
+    if (!view || typeof global.setConverterMode !== 'function') return;
+    global.setConverterMode(view.mode);
+    if (view.operation) {
+      const operation = byId('developer-tools-operation');
+      if (operation) { operation.value = view.operation; global.updateDeveloperToolsMode?.(); }
+      byId('developer-tools-input')?.focus();
+    }
+    syncStrip();
+    const focus = { json: 'devlive-json-input', url: 'devlive-url-plain', jwt: 'devlive-jwt-input', timestamp: 'devlive-timestamp-input', text: 'devlive-text-input', lines: 'devlive-lines-input', find: 'devlive-find-input', markdown: 'devlive-md-input' }[key];
+    if (focus) byId(focus)?.focus();
+  }
+  function buildStrip() {
+    const strip = el('div', 'ok-segmented ok-devlive-seg ok-dev-strip'); strip.setAttribute('role', 'tablist'); strip.setAttribute('aria-label', 'Developer utilities views');
+    for (const view of VIEWS) {
+      if (!allowed(view)) continue;
+      const tab = el('button', 'ok-segment', view.label); tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.dataset.devView = view.key;
+      tab.onclick = () => openViewByKey(view.key);
+      strip.append(tab);
+    }
+    strip.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      const tabs = [...strip.querySelectorAll('[role="tab"]')];
+      const index = tabs.indexOf(doc.activeElement);
+      if (index < 0) return;
+      event.preventDefault();
+      const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus(); next.click();
+    });
+    return strip;
+  }
+  // Puts the strip under the heading row of the panel that shows now, and marks the open view.
+  function syncStrip() {
+    const mode = currentMode;
+    const panelId = MODE_PANEL[mode];
+    const panel = panelId ? byId(panelId) : null;
+    for (const old of doc.querySelectorAll('.ok-dev-strip')) if (!panel || !panel.contains(old)) old.remove();
+    if (!panel) return;
+    let strip = panel.querySelector(':scope > .ok-dev-strip');
+    if (!strip) {
+      strip = buildStrip();
+      const anchor = panel.querySelector(':scope > .ok-devlive-head');
+      if (anchor) anchor.after(strip); else panel.prepend(strip);
+    }
+    const key = currentViewKey();
+    for (const tab of strip.querySelectorAll('[role="tab"]')) {
+      const on = tab.dataset.devView === key;
+      tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
+    }
+  }
+
+  // ---------------------------------------------------------------- Timestamp
+  const ts = { zones: loadZones(), known: [], local: '', data: null, token: 0, parsed: null };
+  const localZone = () => ts.local || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  function buildTimestamp(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-timestamp-title');
+    const input = el('input', 'ok-devlive-ts-input'); input.id = 'devlive-timestamp-input'; input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false; input.maxLength = 64;
+    input.setAttribute('aria-label', 'Time to convert'); input.placeholder = 'Seconds, milliseconds, microseconds or a date';
+    const unit = el('span', 'ok-devlive-hint'); unit.id = 'devlive-timestamp-unit';
+    const bar = el('div', 'ok-dev-ts-line'); bar.append(input, unit, link('Now', 'devlive-timestamp-now', fillNow));
+    const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = 'devlive-timestamp-error'; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
+    const card = el('div', 'ok-devlive-card'); card.id = 'devlive-timestamp-card'; card.hidden = true;
+    const table = el('table', 'ok-devlive-table'); const body = el('tbody'); body.id = 'devlive-timestamp-rows'; table.append(body); card.append(table);
+    const adder = el('div', 'ok-dev-ts-add'); adder.id = 'devlive-timestamp-adder';
+    const zoneInput = el('input', 'ok-devlive-select'); zoneInput.id = 'devlive-timestamp-zone'; zoneInput.type = 'text'; zoneInput.hidden = true; zoneInput.setAttribute('list', 'devlive-timestamp-zones'); zoneInput.setAttribute('aria-label', 'Time zone name'); zoneInput.placeholder = 'For example Asia/Tokyo';
+    const list = el('datalist'); list.id = 'devlive-timestamp-zones';
+    const addLink = link('+ Add time zone', 'devlive-timestamp-add', () => { zoneInput.hidden = false; addLink.hidden = true; zoneInput.focus(); });
+    zoneInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); commitZone(); }
+      else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeZoneInput(); }
+    });
+    zoneInput.addEventListener('blur', () => { if (!zoneInput.value.trim()) closeZoneInput(); });
+    adder.append(addLink, zoneInput, list);
+    const aboutNote = note('Any format in, every format out. The time zones you add are remembered on this Mac. What you type is never saved.');
+    const body2 = el('div', 'ok-devlive-body'); body2.append(bar, err, card, adder);
+    panel.append(head('Developer utilities', 'devlive-timestamp-title', [aboutNote]), body2,
+      dock('Timestamp actions', 'devlive-timestamp-status', [Object.assign(button('Copy UTC', 'devlive-timestamp-copy'), { disabled: true, onclick: () => ts.data && copy(ts.data.instant_utc, 'devlive-timestamp-status', 'UTC time copied.') })]));
+    input.addEventListener('input', debounce(runTimestamp));
+    loadKnownZones();
+  }
+  function closeZoneInput() { const input = byId('devlive-timestamp-zone'); input.hidden = true; input.value = ''; byId('devlive-timestamp-add').hidden = ts.zones.length >= MAX_ZONES; byId('devlive-timestamp-add').focus?.(); }
+  async function loadKnownZones() {
+    try {
+      const data = await slice().getJson('/api/developer/time-zones');
+      if (Array.isArray(data.zones)) ts.known = data.zones;
+      if (typeof data.local_zone === 'string') ts.local = data.local_zone;
+      const list = byId('devlive-timestamp-zones'); if (list) { list.replaceChildren(); for (const zone of ts.known) { const option = el('option'); option.value = zone; list.append(option); } }
+      if (ts.parsed) runTimestamp();
+    } catch (_) { /* the list is only a convenience; typed names are still checked by the engine */ }
+  }
+  function commitZone() {
+    const input = byId('devlive-timestamp-zone');
+    const zone = input.value.trim();
+    if (!zone) { closeZoneInput(); return; }
+    const canonical = ts.known.find(name => name.toLowerCase() === zone.toLowerCase()) || zone;
+    if (!ZONE_PATTERN.test(canonical) || (ts.known.length && !ts.known.includes(canonical))) { setStatus('devlive-timestamp-status', `"${zone}" is not a time zone name. Try a city such as Asia/Tokyo.`, true); return; }
+    if (canonical === localZone() || canonical === 'UTC' || ts.zones.includes(canonical)) { setStatus('devlive-timestamp-status', 'That time zone is already shown.'); closeZoneInput(); return; }
+    if (ts.zones.length >= MAX_ZONES) { setStatus('devlive-timestamp-status', `Up to ${MAX_ZONES} time zones.`, true); return; }
+    ts.zones.push(canonical); saveZones(ts.zones); closeZoneInput(); runTimestamp();
+  }
+  function removeZone(zone) { ts.zones = ts.zones.filter(name => name !== zone); saveZones(ts.zones); byId('devlive-timestamp-add').hidden = false; runTimestamp(); }
+  function fillNow() { const input = byId('devlive-timestamp-input'); input.value = String(Math.floor(Date.now() / 1000)); runTimestamp(); input.focus(); }
+  function tsRow(label, value, copyable, removeName) {
+    const tr = el('tr'); tr.append(el('td', 'key', label), el('td', 'mono', value));
+    const act = el('td', 'act');
+    if (copyable) { const copyLink = el('button', 'ok-row-action', 'Copy'); copyLink.type = 'button'; copyLink.setAttribute('aria-label', `Copy ${label}`); copyLink.onclick = () => copy(value, 'devlive-timestamp-status', `${label} copied.`); act.append(copyLink); }
+    if (removeName) { const rm = el('button', 'ok-row-action', 'Remove'); rm.type = 'button'; rm.setAttribute('aria-label', `Remove ${removeName}`); rm.onclick = () => removeZone(removeName); act.append(rm); }
+    tr.append(act);
+    return tr;
+  }
+  async function runTimestamp() {
+    const token = ++ts.token;
+    const raw = byId('devlive-timestamp-input').value;
+    const card = byId('devlive-timestamp-card'); const copyButton = byId('devlive-timestamp-copy');
+    ts.data = null; ts.parsed = null; copyButton.disabled = true;
+    byId('devlive-timestamp-unit').textContent = '';
+    if (!raw.trim()) { card.hidden = true; showError('devlive-timestamp-error', ''); setStatus('devlive-timestamp-status', ''); return; }
+    const parsed = detectTimestamp(raw);
+    if (!parsed) { card.hidden = true; showError('devlive-timestamp-error', 'This is not a time OfficeKit can read. Try seconds like 1733307200, or a date like 2026-12-04 15:00.'); return; }
+    ts.parsed = parsed;
+    byId('devlive-timestamp-unit').textContent = `· ${parsed.unit}`;
+    const local = localZone();
+    const targets = [...new Set([local, ...ts.zones])];
+    try {
+      const results = await Promise.all(zoneChunks(targets).map(chunk => {
+        const request = slice().timestampRequest({ value: parsed.value, inputType: parsed.inputType, sourceZone: local, fold: 'earlier', targetZones: chunk });
+        return slice().postJson(request.path, request.body, slice().MESSAGES.timestamp).then(slice().expectObject);
+      }));
+      if (token !== ts.token) return;
+      const data = results[0];
+      data.conversions = results.flatMap(item => item.conversions);
+      ts.data = data;
+      showError('devlive-timestamp-error', '');
+      renderTimestamp(data, local);
+      copyButton.disabled = false;
+      setStatus('devlive-timestamp-status', 'Converted on this Mac');
+    } catch (error) {
+      if (token !== ts.token) return;
+      card.hidden = true;
+      showError('devlive-timestamp-error', error?.message || slice().MESSAGES.timestamp);
+    }
+  }
+  function renderTimestamp(data, local) {
+    const body = byId('devlive-timestamp-rows'); body.replaceChildren();
+    const byZone = new Map(data.conversions.map(item => [item.zone, item]));
+    const mine = byZone.get(local);
+    if (mine) body.append(tsRow(`Your time (${mine.abbreviation})`, zoneRowText(mine), true));
+    body.append(tsRow('UTC', data.instant_utc, true));
+    for (const zone of ts.zones) { const item = byZone.get(zone); if (item) body.append(tsRow(zone.split('/').pop().replaceAll('_', ' '), zoneRowText(item), true, zone)); }
+    body.append(tsRow('Milliseconds', data.unix_milliseconds, true));
+    body.append(tsRow('Relative', relativeText(Date.parse(data.instant_utc), Date.now()), false));
+    byId('devlive-timestamp-card').hidden = false;
+    byId('devlive-timestamp-add').hidden = ts.zones.length >= MAX_ZONES;
+  }
+
+  // ---------------------------------------------------------------- Text
+  const tx = { token: 0, counts: null, cases: {}, transforms: {}, highlight: '', locale: 'root' };
+  function buildText(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-text-title');
+    const locale = select('devlive-text-locale', LOCALES, 'Language for casing', 'ok-devlive-select');
+    locale.onchange = () => { tx.locale = locale.value; runText(); };
+    const label = el('label', 'ok-devlive-hint', 'Language for casing '); label.append(locale);
+    const about = [note('Counts and every case style update as you type, on this Mac. Text is never saved.'), label, note('Turkish and Azeri change how i and I are cased.')];
+    const area = el('textarea'); area.id = 'devlive-text-input'; area.spellcheck = false; area.maxLength = 1048576; area.placeholder = 'Type or paste text';
+    const field = el('div', 'ok-devlive-field'); const fl = el('label', '', 'Text'); fl.setAttribute('for', 'devlive-text-input'); field.append(fl, area);
+    const counts = el('div', 'ok-devlive-card'); counts.id = 'devlive-text-counts'; counts.hidden = true;
+    const ct = el('table', 'ok-devlive-table'); const cb = el('tbody'); cb.id = 'devlive-text-count-rows'; ct.append(cb); counts.append(ct);
+    const cases = el('div', 'ok-devlive-card'); cases.id = 'devlive-text-cases'; cases.hidden = true;
+    const kt = el('table', 'ok-devlive-table'); const kb = el('tbody'); kb.id = 'devlive-text-case-rows'; kt.append(kb); cases.append(kt);
+    const transforms = el('div', 'ok-devlive-card'); transforms.id = 'devlive-text-transforms'; transforms.hidden = true;
+    const tt = el('table', 'ok-devlive-table'); const tb = el('tbody'); tb.id = 'devlive-text-transform-rows'; tt.append(tb); transforms.append(tt);
+    const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = 'devlive-text-error'; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
+    // Empty state: placeholder text is a fixed string in this file, so nothing is requested.
+    const empty = el('p', 'ok-devlive-hint'); empty.id = 'devlive-text-placeholder';
+    const paragraphs = select('devlive-text-paragraphs', PLACEHOLDER_COUNTS.map(n => [n, n === 1 ? '1 paragraph' : `${n} paragraphs`]), 'How many paragraphs'); paragraphs.value = String(PLACEHOLDER_DEFAULT);
+    empty.append(link('Insert placeholder text', 'devlive-text-insert-placeholder', insertPlaceholder), el('span', '', ' '), paragraphs);
+    field.append(empty);
+    const pane = el('div', 'ok-devlive-body'); pane.append(counts, cases, transforms);
+    const split = el('div', 'ok-dev-text-split'); split.append(field, pane);
+    const body = el('div', 'ok-devlive-body'); body.append(split, err);
+    panel.append(head('Developer utilities', 'devlive-text-title', about), body,
+      dock('Text actions', 'devlive-text-status', [Object.assign(button('Copy counts', 'devlive-text-copy'), { disabled: true, onclick: () => tx.counts && copy(slice().analysisLines(tx.counts), 'devlive-text-status', 'Counts copied.') })]));
+    area.addEventListener('input', debounce(runText));
+  }
+  function insertPlaceholder() {
+    const area = byId('devlive-text-input');
+    if (!area) return;
+    const count = Number(byId('devlive-text-paragraphs')?.value) || PLACEHOLDER_DEFAULT;
+    area.value = PLACEHOLDER_PARAGRAPHS.slice(0, count).join('\n\n');
+    area.focus();
+    runText();
+  }
+  async function runText() {
+    const token = ++tx.token;
+    const text = byId('devlive-text-input').value;
+    const copyButton = byId('devlive-text-copy');
+    byId('devlive-text-placeholder').hidden = Boolean(text);
+    if (!text) { tx.counts = null; byId('devlive-text-counts').hidden = true; byId('devlive-text-cases').hidden = true; byId('devlive-text-transforms').hidden = true; copyButton.disabled = true; showError('devlive-text-error', ''); setStatus('devlive-text-status', ''); return; }
+    try {
+      const analysisRequest = slice().textAnalysisRequest(text);
+      const requests = CASES.map(([style]) => { const r = slice().textCaseRequest({ text, style, locale: tx.locale }); return slice().postJson(r.path, r.body, slice().MESSAGES.textInput).then(data => [style, String(slice().expectObject(data).result ?? '')]); });
+      const transformRequests = TRANSFORM_ROWS.map(([kind]) => { const r = slice().textTransformRequest({ text, transform: kind }); return slice().postJson(r.path, r.body, slice().MESSAGES.textInput).then(data => [kind, slice().expectTextTransform(data).result]); });
+      const [analysis, ...pairs] = await Promise.all([slice().postJson(analysisRequest.path, analysisRequest.body, slice().MESSAGES.textInput), ...requests, ...transformRequests]);
+      if (token !== tx.token) return;
+      tx.counts = slice().expectObject(analysis);
+      tx.cases = Object.fromEntries(pairs.slice(0, CASES.length));
+      tx.transforms = Object.fromEntries(pairs.slice(CASES.length));
+      showError('devlive-text-error', '');
+      renderText();
+      copyButton.disabled = false;
+      setStatus('devlive-text-status', 'Counted on this Mac');
+    } catch (error) {
+      if (token !== tx.token) return;
+      showError('devlive-text-error', error?.message || slice().MESSAGES.textInput);
+    }
+  }
+  function valueRow(label, value, key) {
+    const flat = value.replace(/\s*\n\s*/g, ' ↵ ');
+    const tr = el('tr'); const preview = el('td', 'mono ok-dev-case-val', flat.length > 120 ? `${flat.slice(0, 120)}…` : flat);
+    const act = el('td', 'act'); const copyLink = el('button', 'ok-row-action', 'Copy'); copyLink.type = 'button'; copyLink.setAttribute('aria-label', `Copy ${label}`);
+    copyLink.onclick = () => copy(value, 'devlive-text-status', `${label} copied.`); act.append(copyLink);
+    tr.append(el('td', 'key', label), preview, act);
+    if (key) tr.dataset.transform = key;
+    if (key && key === tx.highlight) tr.dataset.highlight = 'true';
+    return tr;
+  }
+  function renderText() {
+    const cb = byId('devlive-text-count-rows'); cb.replaceChildren();
+    for (const [label, value] of countRows(tx.counts)) { const tr = el('tr'); tr.append(el('td', 'key', label), el('td', 'mono', value)); cb.append(tr); }
+    const kb = byId('devlive-text-case-rows'); kb.replaceChildren();
+    for (const [, label, value] of caseRows(tx.cases)) kb.append(valueRow(label, value));
+    const tb = byId('devlive-text-transform-rows'); tb.replaceChildren();
+    for (const [key, label] of TRANSFORM_ROWS) tb.append(valueRow(label, String(tx.transforms?.[key] ?? ''), key));
+    byId('devlive-text-counts').hidden = false; byId('devlive-text-cases').hidden = false; byId('devlive-text-transforms').hidden = false;
+  }
+  // A launcher preset marks one transformation row; it stays marked until another preset arrives.
+  function highlightTransform(key) {
+    if (!TRANSFORM_ROWS.some(([name]) => name === key)) return;
+    tx.highlight = key;
+    for (const row of byId('devlive-text-transform-rows')?.querySelectorAll('tr') || []) {
+      if (row.dataset.transform === key) { row.dataset.highlight = 'true'; row.scrollIntoView?.({ block: 'nearest' }); } else delete row.dataset.highlight;
+    }
+  }
+
+  // ---------------------------------------------------------------- Lines
+  const ln = { token: 0, data: null };
+  function lineOptions() {
+    return {
+      trim: Boolean(byId('devlive-lines-trim')?.checked),
+      removeEmpty: Boolean(byId('devlive-lines-empty')?.checked),
+      dedupe: Boolean(byId('devlive-lines-dedupe')?.checked),
+      ignoreCase: Boolean(byId('devlive-lines-ignore-case')?.checked),
+      sort: byId('devlive-lines-sort')?.value || 'none',
+      then: byId('devlive-lines-then')?.value || 'keep',
+    };
+  }
+  // The engine always applies the steps in this order; the line says so in words.
+  function appliedSteps(options) {
+    const steps = [];
+    if (options.trim) steps.push('trim');
+    if (options.removeEmpty) steps.push('remove empty');
+    if (options.dedupe) steps.push(options.ignoreCase ? 'remove duplicates (ignore case)' : 'remove duplicates');
+    const sortWords = { asc: 'sort A to Z', desc: 'sort Z to A', natural: 'sort naturally', length: 'sort by length' };
+    if (sortWords[options.sort]) steps.push(sortWords[options.sort]);
+    if (options.then === 'reverse' || options.then === 'shuffle') steps.push(options.then);
+    return steps.length ? `Applied: ${steps.join(' → ')}` : 'Nothing applied yet. Choose an option.';
+  }
+  function checkbox(id, label, onchange, checked = false) {
+    const wrap = el('label', 'ok-devlive-hint ok-dev-check');
+    const box = el('input'); box.type = 'checkbox'; box.id = id; box.checked = checked;
+    box.addEventListener('change', onchange);
+    wrap.append(box, el('span', '', ` ${label}`));
+    return wrap;
+  }
+  function textField(id, label, placeholder) {
+    const area = el('textarea'); area.id = id; area.spellcheck = false; area.maxLength = 1048576; area.placeholder = placeholder;
+    const field = el('div', 'ok-devlive-field'); const fl = el('label', '', label); fl.setAttribute('for', id); field.append(fl, area);
+    return [field, area];
+  }
+  function errorLine(id) {
+    const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = id; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
+    return err;
+  }
+  function buildLines(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-lines-title');
+    const run = debounce(runLines);
+    const rerun = () => { syncLineOptions(); runLines(); };
+    const options = el('div', 'ok-devlive-head ok-dev-lines-options');
+    const ignore = checkbox('devlive-lines-ignore-case', 'ignore case', rerun); ignore.id = 'devlive-lines-ignore-case-wrap'; ignore.querySelector('input').disabled = true;
+    const sortWrap = el('label', 'ok-devlive-hint', 'Sort '); const sort = select('devlive-lines-sort', LINE_SORTS, 'Sort lines'); sort.addEventListener('change', rerun); sortWrap.append(sort);
+    const thenWrap = el('label', 'ok-devlive-hint', 'then '); const then = select('devlive-lines-then', LINE_THENS, 'Then'); then.addEventListener('change', rerun); thenWrap.append(then);
+    options.append(checkbox('devlive-lines-trim', 'Trim spaces', rerun), checkbox('devlive-lines-empty', 'Remove empty lines', rerun), checkbox('devlive-lines-dedupe', 'Remove duplicates', rerun), ignore, sortWrap, thenWrap);
+    const applied = el('p', 'ok-devlive-hint'); applied.id = 'devlive-lines-applied'; applied.textContent = appliedSteps(lineOptions());
+    const [field, area] = textField('devlive-lines-input', 'Lines', 'Type or paste lines');
+    const result = el('pre', 'ok-devlive-code ok-dev-lines-result'); result.id = 'devlive-lines-result'; result.tabIndex = 0; result.setAttribute('aria-label', 'Result');
+    const resultField = el('div', 'ok-devlive-field'); resultField.append(el('p', 'ok-devlive-hint', 'Result'), result);
+    const split = el('div', 'ok-dev-text-split'); split.append(field, resultField);
+    const body = el('div', 'ok-devlive-body'); body.append(applied, split, errorLine('devlive-lines-error'));
+    const download = Object.assign(button('Download .txt', 'devlive-lines-download', 'btn btn-secondary'), { disabled: true, onclick: () => ln.data && saveFile(new Blob([`${ln.data.result}\n`], { type: 'text/plain;charset=utf-8' }), 'lines.txt', 'devlive-lines-status') });
+    const copyButton = Object.assign(button('Copy result', 'devlive-lines-copy'), { disabled: true, onclick: () => ln.data && copy(ln.data.result, 'devlive-lines-status', 'Result copied.') });
+    panel.append(head('Developer utilities', 'devlive-lines-title', [note('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved.')]), options, body,
+      dock('Lines actions', 'devlive-lines-status', [download, copyButton]));
+    area.addEventListener('input', run);
+  }
+  function syncLineOptions() {
+    // Disabled, not hidden, so the controls after it stay where they are.
+    const ignore = byId('devlive-lines-ignore-case');
+    if (ignore) ignore.disabled = !byId('devlive-lines-dedupe')?.checked && (byId('devlive-lines-sort')?.value || 'none') === 'none';
+    const applied = byId('devlive-lines-applied');
+    if (applied) applied.textContent = appliedSteps(lineOptions());
+  }
+  async function runLines() {
+    const token = ++ln.token;
+    const text = byId('devlive-lines-input').value;
+    const result = byId('devlive-lines-result');
+    ln.data = null; byId('devlive-lines-copy').disabled = true; byId('devlive-lines-download').disabled = true;
+    if (!text) { result.textContent = ''; showError('devlive-lines-error', ''); setStatus('devlive-lines-status', ''); return; }
+    try {
+      const request = slice().lineOperationsRequest({ text, ...lineOptions() });
+      const data = slice().expectLineOperations(await slice().postJson(request.path, request.body, slice().MESSAGES.textInput));
+      if (token !== ln.token) return;
+      ln.data = data; result.textContent = data.result;
+      showError('devlive-lines-error', '');
+      byId('devlive-lines-copy').disabled = false; byId('devlive-lines-download').disabled = false;
+      const removed = [data.removed_empty ? `${data.removed_empty.toLocaleString('en-US')} empty` : '', data.removed_duplicates ? `${data.removed_duplicates.toLocaleString('en-US')} duplicate${data.removed_duplicates === 1 ? '' : 's'}` : ''].filter(Boolean);
+      setStatus('devlive-lines-status', `${data.lines_in.toLocaleString('en-US')} lines in, ${data.lines_out.toLocaleString('en-US')} out${removed.length ? ` · removed ${removed.join(' and ')}` : ''}`);
+    } catch (error) {
+      if (token !== ln.token) return;
+      result.textContent = '';
+      showError('devlive-lines-error', error?.message || slice().MESSAGES.textInput);
+    }
+  }
+
+  // ---------------------------------------------------------------- Find
+  const fd = { token: 0, mode: 'replace', replaced: null, extracted: null };
+  function findTab(mode, label) {
+    const tab = el('button', 'ok-segment', label); tab.type = 'button'; tab.id = `devlive-find-mode-${mode}`; tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(mode === fd.mode));
+    tab.onclick = () => setFindMode(mode);
+    return tab;
+  }
+  function buildFind(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-find-title');
+    const run = debounce(runFind);
+    const tabs = el('div', 'ok-segmented ok-devlive-seg'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Find mode');
+    tabs.append(findTab('replace', 'Replace'), findTab('extract', 'Extract'));
+    const query = el('input', 'ok-devlive-select'); query.id = 'devlive-find-query'; query.type = 'text'; query.autocomplete = 'off'; query.spellcheck = false; query.maxLength = 4096; query.placeholder = 'Find'; query.setAttribute('aria-label', 'Find');
+    const replacement = el('input', 'ok-devlive-select'); replacement.id = 'devlive-find-replacement'; replacement.type = 'text'; replacement.autocomplete = 'off'; replacement.spellcheck = false; replacement.maxLength = 4096; replacement.placeholder = 'Replace with ($1 for a group)'; replacement.setAttribute('aria-label', 'Replace with');
+    query.addEventListener('input', run); replacement.addEventListener('input', run);
+    const replaceRow = el('div', 'ok-devlive-head ok-dev-find-row'); replaceRow.id = 'devlive-find-replace-options';
+    replaceRow.append(query, replacement, checkbox('devlive-find-pattern-toggle', 'Pattern', runFind), checkbox('devlive-find-match-case', 'Match case', runFind), checkbox('devlive-find-whole-words', 'Whole words', runFind));
+    const kind = select('devlive-find-kind', EXTRACT_KINDS, 'What to extract'); kind.addEventListener('change', () => { syncFindFields(); runFind(); });
+    const pattern = el('input', 'ok-devlive-select'); pattern.id = 'devlive-find-pattern'; pattern.type = 'text'; pattern.autocomplete = 'off'; pattern.spellcheck = false; pattern.maxLength = 4096; pattern.placeholder = 'Pattern, for example \\d{4}'; pattern.setAttribute('aria-label', 'Pattern'); pattern.hidden = true;
+    pattern.addEventListener('input', run);
+    const extractRow = el('div', 'ok-devlive-head ok-dev-find-row'); extractRow.id = 'devlive-find-extract-options'; extractRow.hidden = true;
+    // The pattern field comes last: showing it moves nothing else.
+    extractRow.append(kind, checkbox('devlive-find-unique', 'Remove duplicates', runFind, true), checkbox('devlive-find-sort', 'Sort', runFind), pattern);
+    const fieldError = errorLine('devlive-find-error');
+    const [field, area] = textField('devlive-find-input', 'Text', 'Type or paste text');
+    area.addEventListener('input', run);
+    const count = el('p', 'ok-devlive-hint'); count.id = 'devlive-find-count';
+    const marks = el('pre', 'ok-devlive-code ok-dev-find-marks'); marks.id = 'devlive-find-marks'; marks.setAttribute('aria-label', 'Matches');
+    const result = el('pre', 'ok-devlive-code'); result.id = 'devlive-find-result'; result.tabIndex = 0; result.setAttribute('aria-label', 'Result');
+    const replaceOut = el('div', 'ok-devlive-body'); replaceOut.id = 'devlive-find-replace-out'; replaceOut.append(el('p', 'ok-devlive-hint', 'Matches'), marks, el('p', 'ok-devlive-hint', 'Result'), result);
+    const list = el('pre', 'ok-devlive-code'); list.id = 'devlive-find-list'; list.tabIndex = 0; list.setAttribute('aria-label', 'Found items');
+    const extractOut = el('div', 'ok-devlive-body'); extractOut.id = 'devlive-find-extract-out'; extractOut.hidden = true; extractOut.append(list);
+    const out = el('div', 'ok-devlive-field'); out.append(count, replaceOut, extractOut);
+    const split = el('div', 'ok-dev-text-split'); split.append(field, out);
+    const hint = el('p', 'ok-devlive-hint', 'Patterns stop after 1 second; text up to 1 MiB.');
+    const body = el('div', 'ok-devlive-body'); body.append(tabs, replaceRow, extractRow, fieldError, split, hint);
+    const download = Object.assign(button('Download .txt', 'devlive-find-download', 'btn btn-secondary'), { disabled: true, onclick: () => { const text = findOutput(); if (text !== null) saveFile(new Blob([`${text}\n`], { type: 'text/plain;charset=utf-8' }), fd.mode === 'replace' ? 'replaced.txt' : 'extracted.txt', 'devlive-find-status'); } });
+    const copyButton = Object.assign(button('Copy result', 'devlive-find-copy'), { disabled: true, onclick: () => { const text = findOutput(); if (text !== null) copy(text, 'devlive-find-status', fd.mode === 'replace' ? 'Result copied.' : 'List copied.'); } });
+    panel.append(head('Developer utilities', 'devlive-find-title', [note('Replace words or a pattern, or list every email, link, phone number, number or tag in a text. Runs on this Mac; nothing is saved.')]), body,
+      dock('Find actions', 'devlive-find-status', [download, copyButton]));
+  }
+  function findOutput() {
+    if (fd.mode === 'replace') return fd.replaced ? fd.replaced.result : null;
+    return fd.extracted ? fd.extracted.items.join('\n') : null;
+  }
+  function setFindMode(mode) {
+    if (mode !== 'replace' && mode !== 'extract') return;
+    fd.mode = mode;
+    for (const key of ['replace', 'extract']) byId(`devlive-find-mode-${key}`)?.setAttribute('aria-selected', String(key === mode));
+    syncFindFields();
+    runFind();
+  }
+  function syncFindFields() {
+    const replace = fd.mode === 'replace';
+    byId('devlive-find-replace-options').hidden = !replace; byId('devlive-find-replace-out').hidden = !replace;
+    byId('devlive-find-extract-options').hidden = replace; byId('devlive-find-extract-out').hidden = replace;
+    byId('devlive-find-pattern').hidden = byId('devlive-find-kind').value !== 'pattern';
+    byId('devlive-find-copy').textContent = replace ? 'Copy result' : 'Copy list';
+  }
+  // The matched parts of the text as <mark> elements, built from code-point offsets with textContent only.
+  function markNodes(text, spans) {
+    const points = Array.from(text);
+    const nodes = [];
+    let cursor = 0;
+    for (const span of spans) {
+      if (span.start < cursor || span.end > points.length) break;
+      if (span.start > cursor) nodes.push(doc.createTextNode(points.slice(cursor, span.start).join('')));
+      nodes.push(el('mark', 'ok-dev-find-mark', points.slice(span.start, span.end).join('')));
+      cursor = span.end;
+    }
+    if (cursor < points.length) nodes.push(doc.createTextNode(points.slice(cursor).join('')));
+    return nodes;
+  }
+  function clearFind() {
+    fd.replaced = null; fd.extracted = null;
+    byId('devlive-find-copy').disabled = true; byId('devlive-find-download').disabled = true;
+    byId('devlive-find-result').textContent = ''; byId('devlive-find-marks').textContent = ''; byId('devlive-find-list').textContent = ''; byId('devlive-find-count').textContent = '';
+  }
+  async function runFind() {
+    const token = ++fd.token;
+    const text = byId('devlive-find-input').value;
+    clearFind();
+    showError('devlive-find-error', '');
+    if (!text) { setStatus('devlive-find-status', ''); return; }
+    try {
+      if (fd.mode === 'replace') {
+        const find = byId('devlive-find-query').value;
+        if (!find) { setStatus('devlive-find-status', ''); return; }
+        const request = slice().textReplaceRequest({ text, find, replace: byId('devlive-find-replacement').value, pattern: byId('devlive-find-pattern-toggle').checked, matchCase: byId('devlive-find-match-case').checked, wholeWords: byId('devlive-find-whole-words').checked });
+        const data = slice().expectTextReplace(await slice().postJson(request.path, request.body, slice().MESSAGES.textInput));
+        if (token !== fd.token) return;
+        fd.replaced = data;
+        byId('devlive-find-result').textContent = data.result;
+        if (text.length <= MAX_HIGHLIGHT_CHARS) byId('devlive-find-marks').replaceChildren(...markNodes(text, data.spans));
+        byId('devlive-find-count').textContent = `${data.matches.toLocaleString('en-US')} match${data.matches === 1 ? '' : 'es'} on ${data.lines_with_matches.toLocaleString('en-US')} line${data.lines_with_matches === 1 ? '' : 's'}${data.spans_truncated ? ' · the first 10,000 are highlighted' : ''}`;
+      } else {
+        const kind = byId('devlive-find-kind').value;
+        if (kind === 'pattern' && !byId('devlive-find-pattern').value) { setStatus('devlive-find-status', ''); return; }
+        const request = slice().textExtractRequest({ text, kind, pattern: byId('devlive-find-pattern').value, unique: byId('devlive-find-unique').checked, sort: byId('devlive-find-sort').checked });
+        const data = slice().expectTextExtract(await slice().postJson(request.path, request.body, slice().MESSAGES.textInput));
+        if (token !== fd.token) return;
+        fd.extracted = data;
+        byId('devlive-find-list').textContent = data.items.join('\n');
+        byId('devlive-find-count').textContent = `${data.total.toLocaleString('en-US')} found, ${data.unique_count.toLocaleString('en-US')} unique`;
+      }
+      byId('devlive-find-copy').disabled = false; byId('devlive-find-download').disabled = false;
+      setStatus('devlive-find-status', 'Done on this Mac');
+    } catch (error) {
+      if (token !== fd.token) return;
+      showError('devlive-find-error', error?.message || slice().MESSAGES.textInput);
+    }
+  }
+
+  // ---------------------------------------------------------------- launcher presets (TB-11)
+  function applyLinePreset(preset) {
+    // Each search entry does exactly what it names: start from the defaults, then apply the preset.
+    for (const id of ['devlive-lines-trim', 'devlive-lines-empty', 'devlive-lines-dedupe']) byId(id).checked = false;
+    byId('devlive-lines-sort').value = 'none';
+    byId('devlive-lines-then').value = 'keep';
+    for (const [key, id] of [['trim', 'devlive-lines-trim'], ['removeEmpty', 'devlive-lines-empty'], ['dedupe', 'devlive-lines-dedupe']]) {
+      if (preset[key] === true) byId(id).checked = true;
+    }
+    if (LINE_SORTS.some(([value]) => value === preset.sort)) byId('devlive-lines-sort').value = preset.sort;
+    if (LINE_THENS.some(([value]) => value === preset.then)) byId('devlive-lines-then').value = preset.then;
+    syncLineOptions(); runLines();
+  }
+  // The shell sends {toolId, slice, converterMode, preset} after it opens a view; only the keys a view knows are applied.
+  function applyPreset(preset) {
+    if (!preset || typeof preset !== 'object') return;
+    if (currentMode === 'dev_find' && byId('devlive-dev-find-panel')) {
+      if (preset.kind && EXTRACT_KINDS.some(([value]) => value === preset.kind)) byId('devlive-find-kind').value = preset.kind;
+      if (preset.mode === 'replace' || preset.mode === 'extract') setFindMode(preset.mode);
+      else if (preset.kind) { syncFindFields(); runFind(); }
+    }
+    if (currentMode === 'dev_text' && byId('devlive-dev-text-panel')) {
+      if (typeof preset.row === 'string') highlightTransform(preset.row);
+      if (preset.placeholder === true) byId('devlive-text-insert-placeholder')?.focus();
+    }
+    if (currentMode === 'dev_lines' && byId('devlive-dev-lines-panel')) applyLinePreset(preset);
+    if (currentMode === 'dev_markdown') global.OfficeKitMarkdownView?.applyPreset(preset);
+  }
+  // Only presets for one of these views (by the destination's converterMode) are ours.
+  global.addEventListener?.('officekit:tool-preset', event => {
+    const detail = event?.detail;
+    if (VIEWS.some(view => view.mode === detail?.converterMode)) applyPreset(detail.preset);
+  });
+
+  // ---------------------------------------------------------------- UUID
+  const uu = { version: 4, count: 5, uuids: [], token: 0 };
+  function buildUuid(panel) {
+    panel.setAttribute('aria-labelledby', 'devlive-uuid-title');
+    const seg = el('div', 'ok-segmented ok-devlive-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'UUID version');
+    for (const [version, label] of [[4, 'v4 random'], [7, 'v7 time-ordered'], [5, 'v5 from a name']]) {
+      const b = el('button', 'ok-segment', label); b.type = 'button'; b.dataset.version = String(version); b.setAttribute('aria-pressed', String(version === uu.version));
+      b.onclick = () => { uu.version = version; for (const x of seg.children) x.setAttribute('aria-pressed', String(x === b)); syncUuidFields(); generateUuids(); };
+      seg.append(b);
+    }
+    const countWrap = el('label', 'ok-devlive-hint', 'How many '); countWrap.id = 'devlive-uuid-count-wrap';
+    const count = select('devlive-uuid-count', UUID_COUNTS.map(n => [n, n.toLocaleString('en-US')]), 'How many UUIDs'); count.value = String(uu.count); count.onchange = () => { uu.count = Number(count.value); generateUuids(); }; countWrap.append(count);
+    const letters = select('devlive-uuid-case', [['lower', 'lowercase'], ['upper', 'UPPERCASE']], 'Letter case'); letters.onchange = generateUuids;
+    const row = el('div', 'ok-devlive-head ok-dev-uuid-options'); row.append(seg, countWrap, letters);
+    const v5 = el('div', 'ok-dev-uuid-v5'); v5.id = 'devlive-uuid-v5'; v5.hidden = true;
+    const ns = select('devlive-uuid-namespace', UUID_NAMESPACES, 'Namespace'); ns.onchange = generateUuids;
+    const name = el('input', 'ok-devlive-select'); name.id = 'devlive-uuid-name'; name.type = 'text'; name.maxLength = 1024; name.placeholder = 'Name, for example example.com'; name.setAttribute('aria-label', 'Name'); name.autocomplete = 'off';
+    name.addEventListener('input', debounce(generateUuids)); v5.append(ns, name);
+    const list = el('pre', 'ok-devlive-code ok-dev-uuid-list'); list.id = 'devlive-uuid-list'; list.tabIndex = 0; list.setAttribute('aria-label', 'Generated UUIDs');
+    const err = el('p', 'ok-devlive-bad ok-devlive-hint'); err.id = 'devlive-uuid-error'; err.hidden = true; err.setAttribute('role', 'alert'); err.setAttribute('data-officekit-no-bug-report', 'true');
+    const downloads = el('p', 'ok-devlive-hint'); downloads.id = 'devlive-uuid-downloads'; downloads.hidden = true;
+    downloads.append(el('span', '', 'More than 20: '), link('Download .txt', 'devlive-uuid-txt', () => saveFile(new Blob([uuidFile(uu.uuids, 'txt')], { type: 'text/plain;charset=utf-8' }), 'uuids.txt', 'devlive-uuid-status')), el('span', '', ' · '), link('Download .csv', 'devlive-uuid-csv', () => saveFile(new Blob([uuidFile(uu.uuids, 'csv')], { type: 'text/csv;charset=utf-8' }), 'uuids.csv', 'devlive-uuid-status')));
+    const hint = el('p', 'ok-devlive-hint', 'New ones each time you open this view or press ⌘R. Up to 1,000. Made on this Mac and never saved.');
+    const body = el('div', 'ok-devlive-body'); body.append(v5, list, err, downloads, hint);
+    panel.append(head('Developer utilities', 'devlive-uuid-title', [note('Generated on this Mac with the same engine as before. A name-based v5 UUID is always the same for the same namespace and name.')]), row, body,
+      dock('UUID actions', 'devlive-uuid-status', [Object.assign(button('Copy UUIDs', 'devlive-uuid-copy'), { disabled: true, onclick: () => uu.uuids.length && copy(`${uu.uuids.join('\n')}\n`, 'devlive-uuid-status', `Copied ${uu.uuids.length === 1 ? '1 UUID' : `${uu.uuids.length.toLocaleString('en-US')} UUIDs`}.`) })]));
+  }
+  function syncUuidFields() {
+    const v5 = uu.version === 5;
+    byId('devlive-uuid-v5').hidden = !v5; byId('devlive-uuid-count-wrap').hidden = v5;
+  }
+  async function generateUuids() {
+    const token = ++uu.token;
+    const list = byId('devlive-uuid-list'); const copyButton = byId('devlive-uuid-copy');
+    const letters = byId('devlive-uuid-case').value;
+    try {
+      if (uu.version === 5 && !byId('devlive-uuid-name').value) { uu.uuids = []; list.textContent = ''; copyButton.disabled = true; copyButton.textContent = 'Copy UUID'; byId('devlive-uuid-downloads').hidden = true; showError('devlive-uuid-error', 'Type a name to make a v5 UUID.'); return; }
+      const options = uuidOptions({ version: uu.version, count: uu.count, namespace: byId('devlive-uuid-namespace').value, name: byId('devlive-uuid-name').value, letters });
+      const request = slice().uuidRequest(options);
+      const data = slice().parseUuidResponse(await slice().postJson(request.path, request.body, slice().MESSAGES.uuid));
+      if (token !== uu.token) return;
+      uu.uuids = data.uuids; list.textContent = data.uuids.join('\n');
+      showError('devlive-uuid-error', '');
+      copyButton.disabled = false; copyButton.textContent = data.uuids.length === 1 ? 'Copy UUID' : `Copy ${data.uuids.length.toLocaleString('en-US')} UUIDs`;
+      byId('devlive-uuid-downloads').hidden = data.uuids.length <= UUID_DOWNLOAD_OVER;
+      setStatus('devlive-uuid-status', 'Made on this Mac');
+    } catch (error) {
+      if (token !== uu.token) return;
+      showError('devlive-uuid-error', error?.message || slice().MESSAGES.uuid);
+    }
+  }
+
+  // ---------------------------------------------------------------- opening
+  const PANELS = { dev_timestamp: ['devlive-dev-timestamp-panel', buildTimestamp], dev_text: ['devlive-dev-text-panel', buildText], dev_uuid: ['devlive-dev-uuid-panel', buildUuid],
+    dev_lines: ['devlive-dev-lines-panel', buildLines], dev_find: ['devlive-dev-find-panel', buildFind],
+    // The Markdown view is its own file (assets/officekit-markdown-view.js), looked up when the view opens.
+    dev_markdown: ['devlive-dev-markdown-panel', panel => global.OfficeKitMarkdownView?.build(panel, parts)] };
+  function open(mode) {
+    currentMode = mode;
+    hideOthers(mode);
+    const entry = PANELS[mode];
+    if (entry) {
+      const panel = ensurePanel(entry[0], mode, entry[1]);
+      if (panel) panel.hidden = false;
+      if (mode === 'dev_uuid') { syncUuidFields(); generateUuids(); }
+      if (mode === 'dev_timestamp' && byId('devlive-timestamp-input') && !byId('devlive-timestamp-input').value) { byId('devlive-timestamp-input').value = String(Math.floor(Date.now() / 1000)); runTimestamp(); }
+    }
+    syncStrip();
+  }
+  // Hides these views when another converter mode shows.
+  function hideOthers(mode) { for (const [key, [id]] of Object.entries(PANELS)) { const panel = byId(id); if (panel && key !== mode) panel.hidden = true; } }
+  doc.addEventListener('keydown', event => {
+    if (currentMode !== 'dev_uuid' || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'r') return;
+    const panel = byId('devlive-dev-uuid-panel');
+    if (!panel || panel.hidden || byId('tab-converter')?.classList.contains('hidden')) return;
+    event.preventDefault(); generateUuids();
+  });
+
+  global.OfficeKitDevViews = Object.freeze({ open, hideOthers, syncStrip, VIEWS, detectTimestamp, loadZones, saveZones, zoneChunks, relativeText, zoneRowText, uuidOptions, caseRows, countRows, MAX_ZONES, ZONES_KEY,
+    appliedSteps, applyPreset, PLACEHOLDER_PARAGRAPHS, TRANSFORM_ROWS });
+})(window);
+
+return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKitDevLiveCore,views:window.OfficeKitDevViews});
+})();
 const TOOLS=[{"id":"bank_statement","n":"Bank Statement Extractor","c":"Finance & Documents","d":"Convert supported bank PDF & image statements into CSV or Excel spreadsheets (XLS/XLSX) with balance checks","free":false},{"id":"pdf_unlock","n":"PDF Password Remover","c":"PDF & Documents","d":"Remove passwords and decrypt locked bank statements","free":false},{"id":"pdf_protect","n":"PDF AES-256 Protector","c":"PDF & Documents","d":"Encrypt documents with an offline AES-256 password, or restrict printing, copying and editing","free":false},{"id":"pdf_merge","n":"Merge PDFs","c":"PDF & Documents","d":"Combine 2–20 selected PDFs in input order into a new PDF","free":false},{"id":"pdf_split","n":"Extract PDF Pages","c":"PDF & Documents","d":"Extract selected pages and ranges, or only odd or even pages, in requested order into one PDF","free":false},{"id":"pdf_compress","n":"Compress PDF","c":"PDF & Documents","d":"Lossless stream recompression; output may be larger, so compare actual sizes","free":false},{"id":"pdf_metadata_strip","n":"Remove PDF Metadata","c":"Privacy & Security","d":"Remove document-info and root XMP metadata; embedded identifiers may remain","free":false},{"id":"pdf_to_images","n":"PDF Pages to PNG / JPEG","c":"PDF & Documents","d":"Render every PDF page to ordered PNG or JPEG images in a DPI-controlled ZIP","free":false},{"id":"pdf_delete_pages","n":"Delete PDF Pages","c":"PDF & Documents","d":"Select page thumbnails or find blank pages to remove from a new PDF; preview first and keep at least one page","free":false},{"id":"pdf_reorder_pages","n":"Reorder PDF Pages","c":"PDF & Documents","d":"Reorder or reverse mixed-size PDF pages with thumbnails, drag and drop, keyboard and preview","free":false},{"id":"pdf_editor","n":"Edit, Annotate & Sign PDF","c":"PDF & Documents","d":"Edit supported text and images, review scanned text with local OCR, annotate and sign with a certificate file or compatible USB DSC token","free":false},{"id":"pdf_table_extractor","n":"Extract PDF Tables","c":"PDF & Documents","d":"Preview selectable text tables in a PDF and export one table to CSV or Excel (legacy XLS/XLSX) without guessing cell types","free":false},{"id":"pdf_text_extract","n":"Extract PDF Text","c":"PDF & Documents","d":"Extract selectable PDF page text as plain text or Markdown; scanned image pages are reported without OCR","free":false},{"id":"image_converter","n":"Universal Image Converter","c":"Images","d":"Convert SVG, PNG/JPG, WebP, BMP, GIF, TIFF and ICO images to PNG/JPEG, WebP, BMP, TIFF, ICO or PDF","free":false},{"id":"media_toolkit","n":"Media Toolkit","c":"Video & audio","d":"Convert and compress video and audio, and prepare PDF and Office files, with a shared batch workflow; image work is in Resize, convert & compress","free":false},{"id":"image_resize","n":"Resize Images","c":"Images","d":"Resize one image or a batch to fit maximum pixel dimensions while preserving proportions and never upscaling","free":false},{"id":"image_exif_strip","n":"Strip EXIF & GPS Metadata","c":"Privacy & Security","d":"Wipe camera, GPS coordinates, and device data from photos","free":false},{"id":"pii_redaction","n":"Find & Mask Personal Information","c":"Privacy & Security","d":"Review likely names, email addresses, phone numbers, IDs and other sensitive values in one local file, then create a separate masked copy","free":false},{"id":"screenshot_editor","n":"Image editor","c":"Images","d":"Paste or choose a screenshot or any image, crop it, blur sensitive details, add opaque masks, undo edits and export a metadata-free image","free":false},{"id":"data_converter","n":"Spreadsheet & Data Converter","c":"Developer & network","d":"Convert CSV/TXT, TSV, Excel, JSON and YAML; clean, profile, validate and chart a table; export CSV, TSV, XLSX, JSON, YAML, HTML or SQL","free":true},{"id":"voice_transcription","n":"Voice Transcription","c":"Audio & Dictation","d":"Transcribe live speech or local audio files on this Mac, with optional English translation","free":false},{"id":"meeting_notes","n":"Meeting Notes","c":"Audio & Dictation","d":"Record or transcribe local audio, then review formatted meeting notes","free":false},{"id":"speech_coach","n":"Speech Coach","c":"Audio & Dictation","d":"Live pace and filler-word cues while you speak, with progress from sessions kept on this Mac","free":false},{"id":"loan_emi","n":"Loan & Mortgage EMI Calculator","c":"Calculators","d":"Monthly payment, total interest, and full amortization schedule","free":true},{"id":"compound_interest","n":"Compound Interest Simulator","c":"Calculators","d":"Future balance projections with monthly contributions","free":true},{"id":"vat_salestax","n":"VAT & Sales Tax Calculator","c":"Calculators","d":"Forward and reverse inclusive tax rate breakdowns","free":true},{"id":"freelance_rate","n":"Freelance Hourly Rate Planner","c":"Calculators","d":"Target income calculator with tax and sick leave overhead","free":true},{"id":"margin_markup","n":"Margin & Markup Calculator","c":"Calculators","d":"Calculate profit, gross margin over revenue and markup over cost; zero denominators are shown as undefined","free":true},{"id":"break_even","n":"Break-even Calculator","c":"Calculators","d":"Calculate required whole units and revenue from fixed costs, unit price and variable cost","free":true},{"id":"simple_interest","n":"Simple Interest Calculator","c":"Calculators","d":"Calculate simple interest and total amount for an explicit duration in years or months","free":true},{"id":"depreciation","n":"Straight-line Depreciation Calculator","c":"Calculators","d":"Build a cent-balanced annual depreciation schedule from asset cost, salvage value and useful life","free":true},{"id":"everyday_percentages","n":"Everyday Percentages","c":"Calculators","d":"Calculate a percentage of a value, percentage change, or discount savings and final price","free":true},{"id":"math_eval","n":"Scientific Calculator","c":"Calculators","d":"Evaluate bounded mathematical expressions with approved functions, constants, and radians or degrees","free":true},{"id":"units_convert","n":"Unit Converter","c":"Unit Converters","d":"Type a value with its unit, like 5 km or 72°F, and see every related unit at once across 15 categories","free":true},{"id":"batch_rename","n":"Rename files","c":"File Utilities","d":"Number, re-case, find and replace, add text or use the date taken, with a live old to new preview and undo","free":false},{"id":"dup_finder","n":"Find duplicate files","c":"Storage & Cleanup","d":"Exact copies in your files, in the storage results; one copy of each is always kept","free":false},{"id":"storage_analyzer","n":"Storage analyser & cleaner","c":"Storage & Cleanup","d":"Analyse local disks, caches and old downloads; review individual cleanup items","free":false},{"id":"applications","n":"Applications","c":"Storage & Cleanup","d":"Every app with its size and when you last used it; move apps you don't need, and their leftovers, to the Trash","free":false},{"id":"file_split_join","n":"Split & join","c":"File Utilities","d":"Break a big file into parts sized for a USB drive or email, then join the parts back and verify them with SHA-256 checksums","free":false},{"id":"folder_compare","n":"Compare","c":"File Utilities","d":"Two texts, JSON documents, files, folders or images: what differs, with JSON compared by structure","free":false},{"id":"file_hash","n":"File Checksum Generator","c":"File Utilities","d":"Calculate SHA-256 or SHA-512 checksums for selected local file copies","free":false},{"id":"file_type","n":"File Type Detector","c":"File Utilities","d":"Detect actual file types from content signatures and compare them with filename extensions","free":false},{"id":"archive_manager","n":"ZIP & archives","c":"File Utilities","d":"Make a ZIP, or look inside an archive and extract it into a new folder","free":false},{"id":"image_compress","n":"Compress Images","c":"Images","d":"Reduce photo and image file size with an adjustable quality setting; originals stay unchanged","free":false},{"id":"devtools_format","n":"JSON & YAML Formatter","c":"Developer & network","d":"Format, minify and validate JSON or YAML as you type, convert to YAML, and fix common errors in one click; Base64 is one link away","free":true},{"id":"url_codec","n":"URL Encoder & Decoder","c":"Developer & network","d":"Two linked fields that encode and decode URL text as you type, with a table of query parameters; malformed escapes are explained","free":true},{"id":"jwt_inspector","n":"Offline JWT Inspector","c":"Developer & network","d":"Decode a token on this Mac as you paste: coloured parts, when it expires, and readable dates; signatures are not checked","free":true},{"id":"crypto_hashes","n":"Cryptographic Hash Generator","c":"Privacy & Security","d":"Compute MD5, SHA-1, SHA-256, SHA-512, CRC32, HMAC","free":false},{"id":"password_generator","n":"Password & Passphrase Generator","c":"Privacy & Security","d":"Generate cryptographically random passwords and memorable passphrases; copy explicitly and keep secrets out of saved history","free":false},{"id":"similar_images","n":"Find similar photos","c":"Storage & Cleanup","d":"Bursts and near-copies in Pictures, Desktop and Downloads, in the storage results; never selected for you","free":false},{"id":"color_converter","n":"Color Converter","c":"Unit Converters","d":"Paste any HEX, RGB, HSL or HSV color and see every format at once, pick a color from the screen and check WCAG contrast","free":true},{"id":"network_dns","n":"DNS Lookup","c":"Developer & network","d":"Network diagnostics: check a host's A, AAAA, CNAME, NS, MX, TXT, SPF or DKIM records together with a ping, with plain-language explanations, using the system resolver or a DNS server you choose","free":false},{"id":"network_ping","n":"Ping Diagnostics","c":"Developer & network","d":"Network diagnostics: check whether a host is reachable, with packet loss, latency and jitter, alongside its DNS records","free":false},{"id":"network_interfaces","n":"Network Interfaces","c":"Developer & network","d":"Network diagnostics, This Mac: the active connection, its addresses, router and DNS servers, read on open; nothing is sent","free":false},{"id":"system_info","n":"System Information","c":"System","d":"See this Mac's model, chip, memory, storage, macOS and uptime on the System overview; no serial number or user name","free":false},{"id":"system_resources","n":"CPU & Memory Overview","c":"System","d":"Live CPU, memory, disk and battery with what's using your Mac, on the System overview","free":false},{"id":"startup_items","n":"Startup items","c":"System","d":"Background helpers that start when you log in; switch one off or back on without deleting it","free":false},{"id":"security_check","n":"Security check","c":"System","d":"Checks that Firewall, FileVault, Gatekeeper, SIP, XProtect and security updates are on; read-only","free":false},{"id":"clipboard_manager","n":"Clipboard & Snippets Studio","c":"Developer & network","d":"Clipboard history with search, instant 1–9 paste, dynamic Espanso-style snippet expansion, and CopyQ transformations","free":false},{"id":"global_launcher","n":"Global Launcher","c":"Developer & network","d":"Find apps, OfficeKit tools and snippets from any app with one shortcut; choose what it lists and which quick results it computes","free":false},{"id":"ergonomics_break","n":"Break & Stretch Reminders","c":"Ergonomics","d":"Configurable movement breaks with a playful animated desktop companion, snooze and quiet hours","free":false},{"id":"ergonomics_eyes","n":"Eye Rest Reminders","c":"Ergonomics","d":"Configurable look-away intervals and eye-rest durations with an animated desktop companion","free":false},{"id":"ergonomics_water","n":"Water Reminders","c":"Ergonomics","d":"Choose your water reminder interval and snooze with a funny bottle-opening companion","free":false},{"id":"ergonomics_posture","n":"AirPods Head-Angle Nudges","c":"Ergonomics","d":"Optional calibrated AirPods Pro head-tilt reminders on supported Macs; adjustable dwell and cooldown","free":false},{"id":"meeting_countdown","n":"Meeting Countdown","c":"Ergonomics","d":"Local macOS calendars with a 30-minute countdown and animated watch-checking companion","free":false},{"id":"weighted_average","n":"Average & Weighted Average","c":"Calculators","d":"Mean of a pasted list, with optional weights and a skip-or-reject rule for blank values","free":true},{"id":"fractions_ratios","n":"Fractions & Ratios","c":"Calculators","d":"Exact fraction simplification, addition, subtraction, multiplication and division with mixed-number and decimal forms","free":true},{"id":"roi","n":"Return on Investment (ROI)","c":"Calculators","d":"Net gain and ROI percentage from the amount invested, amount returned and optional fees; not annualised","free":true},{"id":"cagr","n":"Growth Rate (CAGR)","c":"Calculators","d":"Compound annual growth rate and growth multiple from a start value, end value and fractional years","free":true},{"id":"date_difference","n":"Date Difference Calculator","c":"Calculators","d":"Days between two calendar dates with a years, months and days breakdown; calendar dates only","free":true},{"id":"age_calculator","n":"Age Calculator","c":"Calculators","d":"Exact age on a chosen date in years, months and days, with the next birthday","free":true},{"id":"business_days","n":"Business Days Calculator","c":"Calculators","d":"Working days between two dates with weekend choices and your own holiday list","free":true},{"id":"work_hours","n":"Work Hours Calculator","c":"Calculators","d":"Hours worked per shift with breaks, overnight shifts, weekly totals and optional time-zone rules","free":true},{"id":"time_zone_converter","n":"Time Zone Converter","c":"Calculators","d":"Convert a local date and time between time zones using that date's daylight-saving rules","free":true},{"id":"quadratic_solver","n":"Quadratic Equation Solver","c":"Calculators","d":"Real, repeated or complex roots of ax² + bx + c with a residual check","free":true},{"id":"gcd_lcm","n":"GCD & LCM Calculator","c":"Calculators","d":"Greatest common divisor and least common multiple of two to one hundred whole numbers","free":true},{"id":"descriptive_statistics","n":"Descriptive Statistics","c":"Calculators","d":"Mean, median, modes, range, variance and standard deviation for a sample or whole population","free":true},{"id":"geometry","n":"Geometry Calculator","c":"Calculators","d":"Area, perimeter, volume and surface area for common 2D and 3D shapes in one length unit","free":true},{"id":"developer_utilities","n":"Developer utilities","c":"Developer & network","d":"JSON, Base64, URL, JWT, hash, time, text and UUID tools that answer as you type; nothing is saved or sent","free":true},{"id":"network_diagnostics","n":"Network diagnostics","c":"Developer & network","d":"Check whether a host is reachable and what its DNS says, and see this Mac's connection","free":false},{"id":"json_compare","n":"JSON Compare","c":"Developer & network","d":"Compare two JSON texts by structure; this is Compare, Text: key order is ignored and changes are listed by path","free":true},{"id":"text_diff","n":"Text Diff","c":"Developer & network","d":"Compare two texts line by line, side by side or as a patch; this is Compare, Text","free":true},{"id":"timestamp_converter","n":"Timestamp Converter","c":"Developer & network","d":"Developer utilities, Timestamp: any date or Unix time in, every format and up to eight time zones out","free":true},{"id":"uuid_generator","n":"UUID Generator","c":"Developer & network","d":"Developer utilities, UUID: v4, v7 or v5 in batches of up to 1,000, with copy and export","free":true},{"id":"qr_generator","n":"QR code","c":"Images","d":"Make a QR code for a link, Wi-Fi network, text, contact or email as you type; copy it or save a PNG or SVG; generated on this Mac","free":true},{"id":"text_metrics","n":"Text Metrics","c":"Developer & network","d":"Developer utilities, Text: count characters, words, lines and bytes as you type","free":true},{"id":"text_case","n":"Change Case","c":"Developer & network","d":"Developer utilities, Text: every case style at once, with a language setting for Turkish and Azeri","free":true},{"id":"data_clean_explore","n":"Clean & explore a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: see every row, fix columns with steps you can undo, then export; the original file never changes","free":true},{"id":"data_profile","n":"Profile table columns","c":"Developer & network","d":"Spreadsheet & Data Converter, Profile: type, blanks, distinct values, min, max and the most common value of every column","free":true},{"id":"data_duplicates","n":"Find duplicate rows","c":"Developer & network","d":"Spreadsheet & Data Converter, Clean & explore: find rows that repeat on every column or chosen columns and remove them, keeping the first","free":true},{"id":"data_validate","n":"Validate table data","c":"Developer & network","d":"Spreadsheet & Data Converter, Rules: required, unique, number and date ranges, lists, email, URL, phone and patterns, with the failing rows","free":true},{"id":"data_chart","n":"Chart a table","c":"Developer & network","d":"Spreadsheet & Data Converter, Chart: a bar or line chart of a column summed, counted or averaged by group; copy it or save SVG or PNG","free":true},{"id":"text_lines","n":"Sort & clean lines","c":"Developer & network","d":"Developer utilities, Lines: trim, remove empty lines and duplicates, sort A to Z, naturally or by length, reverse or shuffle","free":true},{"id":"text_dedupe_lines","n":"Remove duplicate lines","c":"Developer & network","d":"Developer utilities, Lines: switched to remove repeated lines","free":true},{"id":"text_sort_lines","n":"Sort lines","c":"Developer & network","d":"Developer utilities, Lines: set to sort A to Z","free":true},{"id":"text_reverse_lines","n":"Reverse lines","c":"Developer & network","d":"Developer utilities, Lines: set to reverse the order","free":true},{"id":"text_shuffle_lines","n":"Shuffle lines","c":"Developer & network","d":"Developer utilities, Lines: set to shuffle","free":true},{"id":"text_trim_lines","n":"Trim spaces from lines","c":"Developer & network","d":"Developer utilities, Lines: switched to trim spaces","free":true},{"id":"text_remove_empty_lines","n":"Remove empty lines","c":"Developer & network","d":"Developer utilities, Lines: switched to drop empty lines","free":true},{"id":"text_find","n":"Find, replace & extract","c":"Developer & network","d":"Developer utilities, Find: replace text or a pattern with groups, or list every email, link, phone number, number or tag","free":true},{"id":"text_find_replace","n":"Find and replace","c":"Developer & network","d":"Developer utilities, Find: replace words or a pattern, with match case, whole words and $1 groups","free":true},{"id":"text_extract_emails","n":"Extract email addresses","c":"Developer & network","d":"Developer utilities, Find: list every email address in a text, without duplicates","free":true},{"id":"text_extract_links","n":"Extract links","c":"Developer & network","d":"Developer utilities, Find: list every web link in a text, without duplicates","free":true},{"id":"text_extract_phones","n":"Extract phone numbers","c":"Developer & network","d":"Developer utilities, Find: list every phone number of 7 to 15 digits in a text","free":true},{"id":"text_slug","n":"Slug from text","c":"Developer & network","d":"Developer utilities, Text: turn a title into a lowercase, hyphenated slug for a link or file name","free":true},{"id":"text_strip_html","n":"Remove HTML tags","c":"Developer & network","d":"Developer utilities, Text: the plain text of HTML, with entities decoded; nothing is loaded or run","free":true},{"id":"text_smart_quotes","n":"Smart & straight quotes","c":"Developer & network","d":"Developer utilities, Text: switch between curly and straight quotes, and collapse repeated spaces","free":true},{"id":"text_placeholder","n":"Placeholder text","c":"Developer & network","d":"Developer utilities, Text: insert 1, 3, 5 or 10 paragraphs of placeholder text","free":true},{"id":"markdown_editor","n":"Markdown editor","c":"Developer & network","d":"Developer utilities, Markdown: write with a live preview, outline and table of contents; save .md, or download it as a web page or a printable document","free":true},{"id":"markdown_to_html","n":"Markdown to HTML","c":"Developer & network","d":"Developer utilities, Markdown: the escaped HTML of a Markdown document, to copy or download as a page","free":true},{"id":"html_to_markdown","n":"HTML to Markdown","c":"Developer & network","d":"Developer utilities, Markdown: paste HTML and get Markdown; scripts, styles, forms and comments are removed","free":true},{"id":"markdown_toc","n":"Markdown table of contents","c":"Developer & network","d":"Developer utilities, Markdown: insert or update a linked table of contents from the headings","free":true},{"id":"file_inspector","n":"File inspector","c":"File Utilities","d":"Real type, size, dates, permissions and checksums for a file, with a check-against field","free":false},{"id":"find_files","n":"Find files","c":"File Utilities","d":"In one folder: files not opened for a while, empty files and folders, broken links, wrong extensions. Review only","free":false},{"id":"zip_create","n":"Create ZIP","c":"File Utilities","d":"Pack selected files and folders into a new ZIP. Originals stay unchanged","free":false},{"id":"zip_extract","n":"Extract ZIP","c":"File Utilities","d":"Extract selected entries from a ZIP or supported archive into a new folder. The archive is not changed","free":false},{"id":"archive_inspector","n":"Archive inspector","c":"File Utilities","d":"Browse the contents and sizes of a supported archive without extracting it","free":false},{"id":"file_info","n":"File info","c":"File Utilities","d":"See size, dates, permissions and hard-link counts for selected files. Links are shown, not followed","free":false},{"id":"file_compare","n":"Compare two files","c":"File Utilities","d":"Check whether two files are identical and see where they first differ, with a bounded text view","free":false},{"id":"file_age_finder","n":"File age finder","c":"File Utilities","d":"Find files whose modified or created date falls inside a range, using this Mac's time zone","free":false},{"id":"empty_file_finder","n":"Empty file finder","c":"File Utilities","d":"List zero-byte files for review. Nothing is removed","free":false},{"id":"empty_folder_finder","n":"Empty folder finder","c":"Storage & Cleanup","d":"Find empty folders from the deepest level up. Review only; nothing is removed","free":false},{"id":"symlink_inspector","n":"Symlink inspector","c":"File Utilities","d":"Find links in a folder and see where each one points, without following them","free":false},{"id":"trash_restore","n":"Restore from Trash","c":"Storage & Cleanup","d":"Put back files and folders that OfficeKit moved to Trash","free":false},{"id":"image_batch","n":"Resize, convert & compress","c":"Images","d":"Make a batch of photos smaller, another format, rotated, adjusted or bordered in one pass; presets for email, the web, Instagram and print","free":false},{"id":"image_collage_sheet","n":"Collage & contact sheet","c":"Images","d":"Put many images on one image, or on A4 or Letter pages as a PDF, with a live preview and drag to reorder","free":false},{"id":"image_rotate_flip","n":"Rotate & Flip Image","c":"Images","d":"Turn an image 90, 180 or 270 degrees clockwise and flip it horizontally or vertically; orientation is applied first and the EXIF tag is reset","free":false},{"id":"image_exif_view","n":"EXIF Viewer","c":"Images","d":"Read date, camera, exposure and location fields from a photo; GPS coordinates stay hidden until you choose to show them","free":false},{"id":"image_dpi","n":"Image DPI / PPI","c":"Images","d":"Set the print density tag of a photo in pixels per inch or centimetre without resampling its pixels","free":false},{"id":"image_grayscale","n":"Grayscale Image","c":"Images","d":"Make an image black and white using ITU-R 601 luma, keeping any transparency","free":false},{"id":"image_adjust","n":"Image Color Adjustments","c":"Images","d":"Adjust brightness, contrast and saturation from -100 to 100 with a live preview that matches the saved copy","free":false},{"id":"image_border","n":"Image Border & Rounded Corners","c":"Images","d":"Add a coloured border with optional rounded corners and opacity; works on single images or a batch","free":false},{"id":"image_palette","n":"Dominant Colors","c":"Images","d":"List the dominant colours of an image as HEX, RGB and share of pixels; transparent pixels are excluded","free":false},{"id":"image_data_uri","n":"Image ↔ Data URI","c":"Images","d":"Turn an image into a base64 data URI and back again; the round trip keeps every byte","free":false},{"id":"image_icon_pack","n":"App & web icons","c":"Images","d":"Build web favicons, Windows .ico and macOS .iconset sizes in one ZIP, padded or centre-cropped to a square","free":false},{"id":"image_collage","n":"Image Collage","c":"Images","d":"Arrange 2 to 50 images in a grid with set columns, cell size, gap, padding and background","free":false},{"id":"image_contact_sheet","n":"Contact Sheet","c":"Images","d":"Lay out many images on A4 or Letter pages as one document or a ZIP of page images, with optional file names","free":false},{"id":"image_text","n":"Image to text","c":"Images","d":"Read the text in a screenshot, photo or scan and copy it; read on this Mac (Apple Vision where available), nothing is uploaded","free":false},{"id":"image_compare","n":"Compare Images","c":"Images","d":"Compare two images side by side, as an overlay or as a difference map with pixel counts at a stated threshold","free":false},{"id":"pdf_rotate_pages","n":"Rotate PDF Pages","c":"PDF & Documents","d":"Turn selected pages 90, 180 or 270 degrees by setting the page rotation; page content is not redrawn","free":false},{"id":"pdf_from_images","n":"Images to PDF","c":"PDF & Documents","d":"Combine 1–200 ordered images into one PDF, one page per image, with page size, orientation, fit and margin","free":false},{"id":"pdf_metadata_view","n":"Inspect PDF","c":"Privacy & Security","d":"Read document properties, pages, fonts, attachments, permissions and JavaScript without changing the file","free":false},{"id":"pdf_watermark","n":"Watermark PDF","c":"PDF & Documents","d":"Stamp text or an image on selected pages of a new copy, with an engine-rendered preview","free":false},{"id":"pdf_page_numbers","n":"Add PDF Page Numbers","c":"PDF & Documents","d":"Number selected pages in a margin with optional roman numerals or a custom template, with an engine-rendered preview","free":false},{"id":"pdf_resize_pages","n":"Resize PDF Pages","c":"PDF & Documents","d":"Change page size to A4, Letter or a custom size, scaling content to fit or changing the canvas only","free":false},{"id":"pdf_grayscale","n":"Grayscale PDF","c":"PDF & Documents","d":"Convert colours to gray while keeping text selectable; refuses content it cannot convert unless you rasterize","free":false},{"id":"pdf_flatten","n":"Flatten PDF Forms & Annotations","c":"PDF & Documents","d":"Make form values and annotations part of the page so they can no longer be edited; this cannot be undone in the new copy","free":false},{"id":"pdf_n_up","n":"N-up PDF","c":"PDF & Documents","d":"Place 2, 4, 6 or 9 pages on each sheet, across or down, with sheet size, gap and borders","free":false},{"id":"pdf_booklet","n":"PDF Booklet","c":"PDF & Documents","d":"Impose pages two to a sheet for a folded booklet, padding with blank pages to a multiple of 4","free":false},{"id":"pdf_crop_margins","n":"Crop PDF Margins","c":"PDF & Documents","d":"Trim detected white space or fixed margins from the visible page area; hidden content stays in the file","free":false},{"id":"pdf_interleave","n":"Interleave PDFs","c":"PDF & Documents","d":"Alternate the pages of two PDFs, such as scanned fronts and reversed backs, into one PDF","free":false},{"id":"pdf_header_footer","n":"PDF Header & Footer","c":"PDF & Documents","d":"Add left, centre and right header and footer text with page number, page count, date and file name tokens","free":false},{"id":"pdf_bates","n":"Bates Numbering","c":"PDF & Documents","d":"Number every page across several PDFs in order with a prefix and digits, plus an index of each file's number range","free":false},{"id":"pdf_compare","n":"Compare PDFs","c":"PDF & Documents","d":"See text changes page by page or side by side, and save a report with changed areas highlighted","free":false},{"id":"pdf_from_documents","n":"Documents to PDF","c":"PDF & Documents","d":"Turn a Markdown, text or HTML document into a PDF with page size, margins, page numbers and contents","free":false},{"id":"pdf_odd_even_pages","n":"Odd PDF Pages","c":"PDF & Documents","d":"Save the odd or even pages of a PDF as a new PDF","free":false},{"id":"pdf_even_pages","n":"Even PDF Pages","c":"PDF & Documents","d":"Save the even pages of a PDF as a new PDF","free":false},{"id":"pdf_delete_blank_pages","n":"Delete Blank PDF Pages","c":"PDF & Documents","d":"Find blank pages, review them and delete them from a new copy","free":false},{"id":"pdf_reverse_pages","n":"Reverse PDF Pages","c":"PDF & Documents","d":"Put the pages of a PDF in reverse order","free":false},{"id":"pdf_date_stamp","n":"Date Stamp PDF","c":"PDF & Documents","d":"Stamp today's date in the header of each page, in the date format you choose","free":false},{"id":"pdf_restrict_permissions","n":"Restrict PDF Permissions","c":"Privacy & Security","d":"Allow or block printing, copying, editing and comments with an owner password","free":false},{"id":"pdf_inspect","n":"PDF Fonts, Attachments & Security","c":"Privacy & Security","d":"List the fonts, attached files, permissions and JavaScript in a PDF without opening attachments","free":false},{"id":"invoice_manager","n":"Invoices","c":"Finance & Documents","d":"Create branded invoices, quotes, receipts, credit notes, purchase orders, packing slips and expense reports with business profiles, currencies, saved contacts and items, payments and folder-based data","free":false},{"id":"invoice_proforma","n":"Proforma invoice","c":"Finance & Documents","d":"Start a proforma invoice in Invoices, numbered PRO- and convertible to an invoice","free":false},{"id":"invoice_receipt","n":"Receipt","c":"Finance & Documents","d":"Start a cash-sale receipt in Invoices, or make one from a recorded payment","free":false},{"id":"invoice_credit_note","n":"Credit note","c":"Finance & Documents","d":"Credit part or all of an issued invoice, capped at its balance, with a printed reason","free":false},{"id":"invoice_purchase_order","n":"Purchase order","c":"Finance & Documents","d":"Start a purchase order to a supplier in Invoices, numbered PO-","free":false},{"id":"invoice_packing_slip","n":"Packing slip","c":"Finance & Documents","d":"Start a packing slip with ordered and shipped quantities and no prices","free":false},{"id":"invoice_expense_report","n":"Expense report","c":"Finance & Documents","d":"Start an expense report for a period with dated, categorised lines and subtotals","free":false},{"id":"invoice_amount_in_words","n":"Amount in words","c":"Finance & Documents","d":"Print the invoice total in words, in million and billion or lakh and crore","free":false},{"id":"color_reader","n":"Color Reader","c":"Unit Converters","d":"Hold anything to the top of the screen and read its color, camera off; or read the room’s light","free":true},{"id":"window_layouts","n":"Window Layouts","c":"System","d":"Snap any app’s windows to halves, thirds, corners or another display, by shortcut or by dragging","free":false}];
 const SEARCH={"infl":{"pdfs":"pdf","images":"image","photos":"photo","pictures":"picture","duplicates":"duplicate","files":"file","folders":"folder","directories":"directory","pages":"page","tables":"table","colors":"color","colours":"color","colour":"color","units":"unit","checksums":"checksum","passwords":"password","passphrases":"passphrase","statements":"statement","archives":"archive","interfaces":"interface","records":"record","addresses":"address","percentages":"percentage","converters":"converter","unlocked":"unlock","unlocking":"unlock","decrypting":"decrypt","unprotected":"unprotect","unprotecting":"unprotect","removal":"remove","locked":"lock","locking":"lock","encrypted":"encrypt","encrypting":"encrypt","merging":"merge","splitting":"split","compressing":"compress","resizing":"resize","transcription":"transcribe","transcribing":"transcribe","searching":"search","locating":"locate","finding":"find","detecting":"detect","identifying":"identify","inspecting":"inspect","examining":"examine","reviewing":"review","calculating":"calculate","computing":"compute","solving":"solve","generating":"generate","creating":"create","building":"build","deleting":"delete","erasing":"erase","stripping":"strip","wiping":"wipe","scaling":"scale","capturing":"capture","formatting":"format","validating":"validate","verifying":"verify","checking":"check","statistics":"statistic","stats":"statistic","utilization":"usage"},"syn":[["jpeg","jpg"],["excel","xls","xlsx"],["csv","spreadsheet","table"],["conversion","convert","converter"],["combine","join","merge"],["extract","separate","split"],["encrypt","protect","secure"],["decrypt","delete","erase","remove","reset","strip","unlock","unprotect","wipe"],["image","photo","picture"],["compress","reduce","shrink"],["exif","geolocation","gps","metadata"],["compare","comparison","diff"],["directory","folder"],["rename","renamer","renaming"],["find","locate","look","search"],["detect","identify","recognize"],["examine","inspect","review"],["calculate","compute","solve","workout"],["build","create","generate","make"],["dimension","resize","scale"],["dictate","dictation","transcribe","transcription"],["capture","screen","screenshot","snap"],["beautify","format","pretty"],["check","validate","verify"],["statistics","stats","usage","utilization"],["measure","monitor","track","watch"]],"stop":["a","an","and","for","from","into","of","the","to","with"],"ctx":{"pdf_to_images":["pdf"],"pdf_table_extractor":["pdf"],"pdf_text_extract":["pdf"]},"kw":{"bank_statement":["pdf to csv","pdf to excel","statement to spreadsheet","transactions"],"pdf_unlock":["decrypt","decrypt pdf","remove pdf password","remove password from pdf","password removal pdf","reset pdf password","reset password pdf","unlock document","unlock pdf","unprotect pdf","pdf password remover","known password pdf"],"pdf_protect":["encrypt","add pdf password","add password to pdf","secure document","protect pdf","protect document","lock pdf","locked pdf","pdf protector","password protect pdf","password protect document","set pdf password"],"pdf_merge":["merge pdf","combine pdf","join documents"],"pdf_split":["split pdf","split pdf pages","extract pdf pages","separate pages"],"pdf_compress":["shrink pdf","reduce pdf size"],"pdf_metadata_strip":["remove pdf metadata","anonymize document"],"pdf_to_images":["pdf to png","pdf to jpg","pdf to jpeg","pdf to image","pdf pages to images","render pdf pages"],"pdf_delete_pages":["delete pages from pdf","remove pdf pages","delete pdf page","remove pages from document"],"pdf_reorder_pages":["reorder pdf pages","rearrange pdf pages","move pdf pages","change pdf page order"],"pdf_editor":["edit pdf","pdf editor","annotate pdf","pdf annotation","sign pdf","digital signature","dsc","usb dsc token","p12","pfx","edit scanned pdf","ocr pdf"],"pdf_table_extractor":["pdf to csv","pdf to xls","pdf to xlsx","pdf to excel","extract pdf table","pdf table extractor","pdf table to spreadsheet","pdf table to csv","pdf table to excel"],"pdf_text_extract":["pdf to text","pdf to txt","pdf to markdown","pdf to md","extract text from pdf","copy pdf text","pdf text extractor"],"image_converter":["jpeg","jpg","photo","picture","png","webp","gif","tiff","bmp","ico","pdf","image conversion","image to pdf","compress image","compress photo","shrink image","reduce image size"],"media_toolkit":["media optimizer","media conversion","compress video","compress audio","optimize media","batch media","media preparation"],"image_resize":["resize photo","resize image","resize images","batch image resize","image dimensions","scale image","reduce image dimensions","fit image","image size pixels","compress image","compress photo","shrink image","reduce image size"],"image_exif_strip":["photo metadata","remove gps","geolocation"],"pii_redaction":["personal information","pii redaction","mask sensitive data","redact private values"],"screenshot_editor":["image editor","edit image","markup image","paste screenshot","clipboard screenshot","crop screenshot","blur screenshot","redact screenshot","mask screenshot","hide screenshot information","annotate screenshot","remove background","remove bg","cut out","cutout","transparent background","background remover"],"data_converter":["spreadsheet","excel","xlsx","xls","csv","tsv","txt","tab","json","yaml","sql","html","data format","csv to sql","csv to html","json to yaml","excel to html","table to yaml"],"voice_transcription":["transcribe audio","voice typing","speech to text","dictation","audio transcription","translate audio"],"meeting_notes":["meeting notes","meeting minutes","record meeting","action items from meeting"],"speech_coach":["speech coach","speaking coach","speaking pace","filler words","um uh","words per minute","public speaking","presentation practice"],"loan_emi":["loan payment","mortgage calculator","emi","amortization schedule","compute loan payment","calculate mortgage payment"],"compound_interest":["compound interest","future savings balance","investment contributions"],"vat_salestax":["sales tax","vat calculator","inclusive tax","reverse tax"],"freelance_rate":["freelance rate","hourly rate","target income","billable hours"],"margin_markup":["gross margin","markup","margin calculator","markup calculator","profit margin","selling price margin"],"break_even":["break even","break-even","break even point","breakeven units","contribution margin break even"],"simple_interest":["simple interest","interest calculator","interest without compounding","principal rate time"],"depreciation":["depreciation","straight line depreciation","asset depreciation","salvage value schedule"],"everyday_percentages":["percentage of","percent of","what is percent","percentage change","percent increase","percent decrease","discount","discount calculator","sale price","savings","percent off"],"math_eval":["scientific calculator","math evaluator","evaluate expression","calculator expression","sin cos tan","square root calculator","radians degrees calculator"],"units_convert":["unit converter","convert units","km to miles","kilometers to miles","celsius fahrenheit","bytes to megabytes","unit conversion"],"batch_rename":["rename files","batch rename","file naming","prefix suffix filenames","batch file renamer","number files","find and replace in file names","change case of file names","use date taken","rename photos by date","sequence numbering"],"dup_finder":["duplicate files","find exact duplicates","identical file scanner"],"storage_analyzer":["storage analyzer","storage analyser","disk cleaner","mac cleaner","disk space","largest files","folder sizes","docker cache","node cache","python cache","old downloads"],"applications":["applications","uninstall app","uninstaller","remove app","delete app","app leftovers","app sizes","unused apps","app cleaner"],"file_split_join":["split large file","split file into parts","join split files","restore split archive","checksum parts","checksummed parts","sha256 file parts","split & join files","split for usb","split for email","fat32 4gb limit","join parts","gmail attachment limit"],"folder_compare":["compare folders","folder diff","directory compare","compare directory contents","find changed files between folders","compare","compare two files","compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files","compare folder","compare text","compare json","text diff","json diff","compare images"],"file_hash":["file hash","checksum file","sha256 file","sha-256 file","sha512 file","sha-512 file","file digest","verify file checksum","compare checksum","verify checksum against digest"],"file_type":["file type","detect file type","identify file format","file signature","mime type","extension mismatch","check actual file format"],"archive_manager":["zip","zip files","zip folder","create zip","make zip","compress files","compress folder","pack files","archive files","unzip","extract zip","extract archive","open zip","browse archive","7z","unarchive","compress & extract zip","archive inspector","inspect archive","archive contents","list archive contents","new zip","pack zip","zip selected files","unpack zip"],"image_compress":["compress image","compress images","compress photo","compress photos","reduce image size","shrink image","shrink photo","smaller image","optimize image","reduce photo size","image file size"],"devtools_format":["json formatter","format json","pretty print json","validate json","json to yaml","yaml to json","yaml converter","structured text","minify json","json validator","base64","base64 encode","base64 decode"],"url_codec":["url encode","url decode","percent encode","percent decode","uri component","encode url parameter","decode url parameter","query string","query parameters"],"jwt_inspector":["jwt","jwt decoder","decode jwt","inspect token","token claims","json web token","jwt payload"],"crypto_hashes":["hash","hash generator","sha256","sha-256","sha512","sha-512","md5","sha1","sha-1","crc32","hmac","text digest"],"password_generator":["password","password generator","random password","secure password","strong password","passphrase","diceware","memorable password","generate password","password creator"],"similar_images":["similar image","similar images","find similar photos","burst photos","camera burst","photo burst","near duplicate photos","visually similar","almost identical images","group burst shots"],"color_converter":["color picker","eyedropper","pick color from screen","contrast checker","wcag contrast","swiftui color","color conversion","color converter","convert color","hex to rgb","hex to rgba","hex to hsl","hex to hsv","rgb to hex","rgba to hex","hsl to hex","hsv to rgb","css color","color code","transparent color","alpha color"],"network_dns":["dns","dns lookup","dns record","a record","aaaa record","mx record","txt record","nameserver","name server","domain records","network diagnostics","check a host"],"network_ping":["ping","ping test","ping host","packet loss","latency","jitter","icmp","network reachability","is host reachable","network diagnostics"],"network_interfaces":["network interface","network interfaces","ip address","local ip","wifi address","ethernet status","network adapter","router address","gateway","dns servers","this mac network"],"system_info":["system information","system overview","mac system report","mac information","system summary","hardware overview","computer specs","about this mac"],"system_resources":["cpu usage","cpu monitor","memory usage","ram usage","resource overview","system resources","available memory","monitor cpu usage","track ram usage","calculate cpu usage","battery health","what's slowing my mac","quit apps"],"startup_items":["startup items","login items","launch agents","launch at login","background items","startup programs","disable startup app"],"security_check":["security check","firewall","filevault","gatekeeper","system integrity protection","xprotect","security updates","malware protection"],"clipboard_manager":["clipboard","clipboard manager","clipboard history","snippets","text expansion","paste","copy paste","copyq","maccy","clipy","pastebar","espanso","templates"],"global_launcher":["launcher","spotlight","quick launch","find apps","open app","global search","run tool","alfred","raycast"],"ergonomics_break":["ergonomics","break reminder","stretch reminder","movement break","take a break","stand up reminder"],"ergonomics_eyes":["ergonomics","eye rest","eye strain","eye exercise","look away","screen break","20 20 20"],"ergonomics_water":["ergonomics","water reminder","drink water","hydration","water break","sip reminder"],"ergonomics_posture":["ergonomics","airpods","airpods pro","head angle","head tilt","posture reminder","posture"],"meeting_countdown":["meeting","calendar","meeting countdown","meeting reminder","upcoming meeting","mascot timer"],"weighted_average":["average","mean","weighted average","weights","pasted list"],"fractions_ratios":["fraction","ratio","simplify fraction","mixed number","rational"],"roi":["return on investment","roi","investment return","net gain","fees"],"cagr":["cagr","growth rate","compound annual growth","annual growth","growth multiple"],"date_difference":["days between","date difference","days until","number of days","date gap"],"age_calculator":["age","birthday","how old","next birthday","date of birth"],"business_days":["working days","business days","workdays","holidays","weekends"],"work_hours":["work hours","shift hours","timesheet","overnight shift","break minutes","hours worked"],"time_zone_converter":["time zone","timezone","convert time","daylight saving","dst","utc"],"quadratic_solver":["quadratic","quadratic equation","roots","discriminant","ax2"],"gcd_lcm":["gcd","lcm","greatest common divisor","least common multiple","hcf"],"descriptive_statistics":["statistics","mean median mode","standard deviation","variance","descriptive statistics"],"geometry":["area","perimeter","volume","surface area","circle area","triangle area","cylinder volume"],"developer_utilities":["developer tools","dev tools","developer utilities","json","yaml","base64","jwt","hash","timestamp","uuid","text counts","case converter","url encode"],"network_diagnostics":["network diagnostics","dns","ping","check a host","is host reachable","network interfaces","ip address","this mac network","dns lookup","traceroute"],"json_compare":["json diff","compare json","json compare","json difference","diff json","structural diff","json changes","compare two json"],"text_diff":["text diff","diff text","compare text","patch","unified diff","side by side diff","line diff","markdown diff","compare two texts"],"timestamp_converter":["timestamp","unix time","epoch converter","epoch to date","unix timestamp","time zone converter","convert timestamp","iso 8601","date to epoch"],"uuid_generator":["uuid","guid","uuid generator","uuid v4","uuid v7","uuid v5","random id","bulk uuid"],"qr_generator":["qr code","qr generator","make qr","qr png","qr svg","barcode","two dimensional code","wifi qr","wi-fi qr code","share wifi","link qr","contact qr","vcard qr"],"text_metrics":["word count","character count","grapheme count","line count","text statistics","count characters","utf-8 bytes","text metrics"],"text_case":["change case","uppercase","lowercase","title case","camel case","snake case","kebab case","sentence case","constant case","turkish case"],"data_clean_explore":["clean csv","clean data","explore csv","csv viewer","view csv","filter rows","sort csv","split column","merge columns","trim spaces","fill blanks","missing values","fill missing values"],"data_profile":["profile csv","column profile","data profile","column statistics","blank values","distinct values"],"data_duplicates":["duplicate rows","remove duplicates","dedupe csv","find duplicates","duplicate records"],"data_validate":["validate csv","data validation","check data","validation rules","invalid rows","check emails"],"data_chart":["chart csv","bar chart","line chart","graph data","plot csv","chart from spreadsheet"],"text_lines":["clean lines","natural sort","line tools"],"text_dedupe_lines":["remove duplicate lines","dedupe lines","unique lines"],"text_sort_lines":["sort lines","alphabetize lines","sort a list"],"text_reverse_lines":["reverse lines","flip line order"],"text_shuffle_lines":["shuffle lines","randomize lines"],"text_trim_lines":["trim lines","strip spaces from lines"],"text_remove_empty_lines":["remove empty lines","delete blank lines"],"text_find":["find text","regex tester","regular expression","find matches","extract from text","search text pattern","hashtags","extract hashtags"],"text_find_replace":["find and replace","replace text","regex replace","search and replace","replace all"],"text_extract_emails":["extract emails","email extractor","find email addresses","list emails"],"text_extract_links":["extract links","url extractor","find urls","list links"],"text_extract_phones":["extract phone numbers","phone number extractor","find phone numbers","list phone numbers"],"text_slug":["slug","slugify","url slug","text to slug","permalink"],"text_strip_html":["strip html","remove html tags","html to text","plain text from html"],"text_smart_quotes":["smart quotes","curly quotes","straight quotes","single spaces","remove double spaces"],"text_placeholder":["placeholder text","lorem ipsum","dummy text","filler text"],"markdown_editor":["markdown","markdown editor","markdown preview","md editor","write markdown","readme editor"],"markdown_to_html":["markdown to html","md to html","render markdown","convert markdown"],"html_to_markdown":["html to markdown","html to md","convert html to markdown"],"markdown_toc":["table of contents","markdown toc","toc generator","headings outline"],"file_inspector":["inspect file","file info","file information","file properties","file size","file details","file type","detect file type","real file type","extension mismatch","checksum","file checksum","sha256","sha-256","sha512","sha-512","md5","file hash","file digest","verify checksum","compare checksum","permissions","file dates","symlink","symbolic link","photo details","exif","photo metadata","camera info","gps in photo","dominant colors","dominant colours","photo colors"],"find_files":["find files","old files","files not opened","files older than","recent files","empty files","zero byte files","find empty files","empty folders","find empty folders","empty directories","broken links","dangling links","symlinks","wrong extension","files by date","modified between","date range files"],"zip_create":["new zip","pack zip","zip selected files"],"zip_extract":["unpack zip","zip extraction","extract files from zip"],"archive_inspector":["inspect archive","archive contents","list archive contents"],"file_info":["file information","file properties","file size","file details","file attributes","hard links","permissions"],"file_compare":["compare files","file diff","binary compare","byte compare","identical files","file difference","diff two files"],"file_age_finder":["old files","files by date","modified date","created date","date range files","files older than","recent files"],"empty_file_finder":["zero byte","zero byte files","empty files","find empty files","0 byte files"],"empty_folder_finder":["empty folders","find empty folders","empty directories","blank folders","empty dirs"],"symlink_inspector":["symlinks","symbolic links","find links","broken links","dangling links","link checker","where links point"],"trash_restore":["restore","put back","undelete","recover from trash","restore from trash","undo trash","trash restore"],"image_batch":["resize convert compress","make photos smaller","photos for email","shrink photos","batch images","batch resize","batch convert","batch compress","convert image","convert images","resize photo","resize image","compress image","compress photo","reduce image size","heic to jpeg","heic to jpg","webp","image to webp","instagram size","print 300 dpi","rotate photos","black and white photos","photo border","image dpi","strip exif","remove location from photo"],"image_collage_sheet":["collage","photo collage","contact sheet","thumbnail sheet","image grid","combine images","photos on one page","photo index"],"image_rotate_flip":["rotate image","flip image","mirror image","turn photo","orientation","rotate photo","flip photo"],"image_exif_view":["exif","photo metadata","camera info","image details","gps in photo","photo date","view metadata"],"image_dpi":["dpi","ppi","image density","print resolution","pixels per inch","set dpi"],"image_grayscale":["grayscale","greyscale","black and white","black white image","monochrome photo"],"image_adjust":["brightness","contrast","saturation","color adjust","colour adjust","image levels"],"image_border":["image border","photo border","rounded corners","round image corners","add frame to image"],"image_palette":["dominant color","dominant colour","color palette","colour palette","image colors","swatches from image"],"image_data_uri":["base64 image","data uri","image base64","data url","image to base64","base64 to image"],"image_icon_pack":["favicon","app icon","iconset","ico file","apple touch icon","icon generator"],"image_collage":["photo collage","image grid","combine images","photo grid","merge images"],"image_contact_sheet":["thumbnail sheet","thumbnail grid","contact sheet document","photo index","image index sheet"],"image_text":["ocr","image to text","extract text","copy text from image","screenshot to text","text from photo","read text in image","text recognition","live text","scan text"],"image_compare":["diff images","image difference","pixel diff","compare photos","visual diff","overlay images"],"pdf_rotate_pages":["rotate pdf","rotate pdf pages","turn pdf pages","pdf page rotation"],"pdf_from_images":["images to pdf","photos to pdf","combine images pdf","image batch pdf"],"pdf_metadata_view":["pdf properties","view pdf metadata","pdf document info","inspect pdf","pdf info","pdf metadata"],"pdf_watermark":["watermark pdf","pdf watermark","stamp pdf","confidential stamp pdf","draft stamp pdf"],"pdf_page_numbers":["page numbers pdf","number pdf pages","add page numbers","pdf page numbering"],"pdf_resize_pages":["resize pdf","pdf page size","change pdf page size","a4 pdf"],"pdf_grayscale":["grayscale pdf","greyscale pdf","black and white pdf","desaturate pdf"],"pdf_flatten":["flatten pdf","flatten form","flatten annotations","remove form fields pdf","non editable pdf"],"pdf_n_up":["n-up pdf","n up pdf","pages per sheet","multiple pages per sheet","2 up pdf","4 up pdf"],"pdf_booklet":["pdf booklet","booklet print","saddle stitch","fold pages booklet","imposition"],"pdf_crop_margins":["crop pdf","crop margins","trim pdf margins","remove white margins","crop box"],"pdf_interleave":["interleave pdf","merge front and back scans","alternate pages","collate scans","duplex scan merge"],"pdf_header_footer":["pdf header","pdf footer","header and footer","add header pdf","add footer pdf"],"pdf_bates":["bates numbering","bates numbers","bates stamp","legal page numbering","number documents"],"pdf_compare":["compare pdf","pdf diff","pdf differences","compare two pdfs","document compare"],"pdf_from_documents":["markdown to pdf","md to pdf","text to pdf","html to pdf","document to pdf"],"pdf_odd_even_pages":["odd pages pdf","extract odd pages","odd even pages"],"pdf_even_pages":["even pages","even pages pdf","extract even pages"],"pdf_delete_blank_pages":["delete blank pages","remove blank pages","blank page removal","remove empty pages pdf"],"pdf_reverse_pages":["reverse pdf","reverse page order","flip page order","back to front pdf"],"pdf_date_stamp":["date stamp pdf","stamp date on pdf","add date to pdf","pdf date"],"pdf_restrict_permissions":["restrict pdf","pdf permissions","prevent printing pdf","prevent copying pdf","owner password"],"pdf_inspect":["pdf inspector","pdf fonts","embedded fonts","pdf attachments","pdf javascript","pdf security info"],"invoice_manager":["invoice","invoicing","quote","estimate","billing","business profile","payment","client","item catalogue","recurring invoice"],"invoice_proforma":["proforma","pro forma","proforma invoice","advance invoice"],"invoice_receipt":["receipt","cash sale","payment receipt","sales receipt"],"invoice_credit_note":["credit note","credit memo","refund","invoice correction"],"invoice_purchase_order":["purchase order","po","supplier order","vendor order"],"invoice_packing_slip":["packing slip","packing list","delivery note","shipping slip"],"invoice_expense_report":["expense report","expenses","expense claim","reimbursement"],"invoice_amount_in_words":["amount in words","number to words","rupees in words","cheque words","lakh crore"]},"icon":{"bank_statement":"fa-file-invoice-dollar","pdf_unlock":"fa-lock-open","pdf_protect":"fa-shield-halved","pdf_merge":"fa-object-group","pdf_split":"fa-scissors","pdf_compress":"fa-file-zipper","pdf_metadata_strip":"fa-user-secret","pdf_to_images":"fa-images","pdf_delete_pages":"fa-trash-can","pdf_reorder_pages":"fa-arrow-up-wide-short","pdf_editor":"fa-file-signature","pdf_table_extractor":"fa-table","pdf_text_extract":"fa-file-lines","image_converter":"fa-image","media_toolkit":"fa-photo-film","image_resize":"fa-expand","image_exif_strip":"fa-location-dot","pii_redaction":"fa-file-shield","screenshot_editor":"fa-crop-simple","data_converter":"fa-table","voice_transcription":"fa-microphone-lines","meeting_notes":"fa-clipboard-list","speech_coach":"fa-gauge-high","loan_emi":"fa-landmark","compound_interest":"fa-chart-line","vat_salestax":"fa-percent","freelance_rate":"fa-user-tie","margin_markup":"fa-chart-pie","break_even":"fa-scale-balanced","simple_interest":"fa-coins","depreciation":"fa-arrow-trend-down","everyday_percentages":"fa-percent","math_eval":"fa-calculator","units_convert":"fa-arrows-left-right","batch_rename":"fa-pen-to-square","dup_finder":"fa-clone","storage_analyzer":"fa-hard-drive","applications":"fa-table-cells-large","file_split_join":"fa-scissors","folder_compare":"fa-code-compare","file_hash":"fa-fingerprint","file_type":"fa-file-circle-question","archive_manager":"fa-file-zipper","image_compress":"fa-compress","devtools_format":"fa-code","url_codec":"fa-link","jwt_inspector":"fa-key","crypto_hashes":"fa-fingerprint","password_generator":"fa-key","similar_images":"fa-clone","color_converter":"fa-palette","network_dns":"fa-magnifying-glass-location","network_ping":"fa-satellite-dish","network_interfaces":"fa-ethernet","system_info":"fa-circle-info","system_resources":"fa-gauge-high","startup_items":"fa-power-off","security_check":"fa-shield-halved","clipboard_manager":"fa-clipboard-check","global_launcher":"fa-magnifying-glass","ergonomics_break":"fa-person-walking","ergonomics_eyes":"fa-eye","ergonomics_water":"fa-glass-water","ergonomics_posture":"fa-headphones","meeting_countdown":"fa-calendar","weighted_average":"fa-calculator","fractions_ratios":"fa-divide","roi":"fa-chart-pie","cagr":"fa-arrow-trend-up","date_difference":"fa-calendar-days","age_calculator":"fa-cake-candles","business_days":"fa-briefcase","work_hours":"fa-clock","time_zone_converter":"fa-globe","quadratic_solver":"fa-function","gcd_lcm":"fa-table-cells","descriptive_statistics":"fa-chart-column","geometry":"fa-shapes","developer_utilities":"fa-terminal","network_diagnostics":"fa-ethernet","json_compare":"fa-code-compare","text_diff":"fa-file-lines","timestamp_converter":"fa-clock","uuid_generator":"fa-hashtag","qr_generator":"fa-qrcode","text_metrics":"fa-ruler-combined","text_case":"fa-font","data_clean_explore":"fa-table","data_profile":"fa-table-list","data_duplicates":"fa-clone","data_validate":"fa-list-check","data_chart":"fa-chart-column","text_lines":"fa-arrow-down-a-z","text_dedupe_lines":"fa-clone","text_sort_lines":"fa-arrow-down-a-z","text_reverse_lines":"fa-arrow-up","text_shuffle_lines":"fa-shuffle","text_trim_lines":"fa-scissors","text_remove_empty_lines":"fa-minus","text_find":"fa-magnifying-glass","text_find_replace":"fa-right-left","text_extract_emails":"fa-at","text_extract_links":"fa-link","text_extract_phones":"fa-phone","text_slug":"fa-link-slash","text_strip_html":"fa-code","text_smart_quotes":"fa-quote-left","text_placeholder":"fa-paragraph","markdown_editor":"fa-pen-to-square","markdown_to_html":"fa-file-code","html_to_markdown":"fa-file-lines","markdown_toc":"fa-list-ol","file_inspector":"fa-circle-info","find_files":"fa-magnifying-glass","zip_create":"fa-file-zipper","zip_extract":"fa-file-zipper","archive_inspector":"fa-file-zipper","file_info":"fa-circle-info","file_compare":"fa-code-compare","file_age_finder":"fa-calendar-days","empty_file_finder":"fa-file","empty_folder_finder":"fa-folder-open","symlink_inspector":"fa-link","trash_restore":"fa-trash-arrow-up","image_batch":"fa-compress","image_collage_sheet":"fa-table-cells-large","image_rotate_flip":"fa-rotate","image_exif_view":"fa-camera","image_dpi":"fa-ruler-combined","image_grayscale":"fa-circle-half-stroke","image_adjust":"fa-sliders","image_border":"fa-vector-square","image_palette":"fa-palette","image_data_uri":"fa-code","image_icon_pack":"fa-icons","image_collage":"fa-table-cells-large","image_contact_sheet":"fa-table-cells","image_text":"ok-scan-text","image_compare":"fa-code-compare","pdf_rotate_pages":"fa-rotate-right","pdf_from_images":"fa-images","pdf_metadata_view":"fa-circle-info","pdf_watermark":"fa-droplet","pdf_page_numbers":"fa-hashtag","pdf_resize_pages":"fa-up-right-and-down-left-from-center","pdf_grayscale":"fa-circle-half-stroke","pdf_flatten":"fa-layer-group","pdf_n_up":"fa-table-cells","pdf_booklet":"fa-book-open","pdf_crop_margins":"fa-crop-simple","pdf_interleave":"fa-shuffle","pdf_header_footer":"fa-heading","pdf_bates":"fa-barcode","pdf_compare":"fa-code-compare","pdf_from_documents":"fa-file-arrow-up","pdf_odd_even_pages":"fa-scissors","pdf_even_pages":"fa-scissors","pdf_delete_blank_pages":"fa-trash-can","pdf_reverse_pages":"fa-arrow-up-wide-short","pdf_date_stamp":"fa-calendar-day","pdf_restrict_permissions":"fa-shield-halved","pdf_inspect":"fa-magnifying-glass","invoice_manager":"fa-file-invoice-dollar","invoice_proforma":"fa-file-invoice-dollar","invoice_receipt":"fa-file-invoice-dollar","invoice_credit_note":"fa-file-invoice-dollar","invoice_purchase_order":"fa-file-invoice-dollar","invoice_packing_slip":"fa-file-invoice-dollar","invoice_expense_report":"fa-file-invoice-dollar","invoice_amount_in_words":"fa-file-invoice-dollar"}};
 // ponytail: the first-open intro arrives in Phase J; until then its scene is unreachable.
@@ -19314,6 +23123,439 @@ if(OfficeKitData.source==='real'){
       ts.fmt=Object.keys(COLOR_FMT).find(k=>COLOR_FMT[k]===f)||'HEX'; }
     return colorOpen.apply(this,arguments);
   };
+}
+
+/* ── Developer & network (Phase D2): the workbench views, Compare › Text and Network diagnostics run on the 1.0.190
+   code (OfficeKitDevCode, bundled unchanged) and the local API. Each view keeps the prototype's markup; fixture mode keeps
+   the prototype's own sample answers. Nothing typed here is stored, logged or put in History. ── */
+if(OfficeKitData.source==='real'){
+  const DSL=OfficeKitDevCode.slice, DCORE=OfficeKitDevCode.core, DVW=OfficeKitDevCode.views, DD=window.OfficeKitDeveloper;
+  const DEVX={copy:null,file:null};
+  const u8=s=>new TextEncoder().encode(s).length;
+  const n0=n=>Number(n).toLocaleString('en-US');
+  const errLine=m=>m?`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`:'';
+  // A view's async answer: latest request wins (the 1.0.190 token per view).
+  const ask=()=>{ let seq=0; return fn=>{ const mine=++seq; return Promise.resolve().then(fn).then(v=>({ok:mine===seq,v}),e=>({ok:mine===seq,e})); }; };
+
+  /* Copy and Download act on the result on screen (the prototype only said so). */
+  const dvCopied_proto=dvCopied;
+  dvCopied=function(msg){
+    const text=DEVX.copy&&DEVX.copy(msg); if(typeof text!=='string'||!text) return;
+    resultCopy(text).then(()=>dvCopied_proto(msg),()=>{ toast(DSL.MESSAGES.copyDenied); const s=$('#status'); if(s) s.textContent=DSL.MESSAGES.copyDenied; });
+  };
+  dvSaved=function(name){
+    const f=DEVX.file&&DEVX.file(name); if(!f||!f.text) return;
+    resultSave(new Blob([f.text],{type:f.type||'text/plain;charset=utf-8'}),f.name||name)
+      .then(o=>{ if(o.state!=='cancelled') toast(o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`); },e=>toast(e.message));
+  };
+  const copyNow=(text,msg)=>{ DEVX.copy=()=>text; dvCopied(msg); };
+
+  /* ── JSON & YAML: the 1.0.190 parser and formatter; YAML goes to /api/devtools/process ── */
+  const JX={key:null,res:null,pending:null,ask:ask(),file:'formatted'};
+  const devProcess=async(operation,content)=>{
+    const {status,body}=await resultPost('/api/devtools/process',{operation,content});
+    if(status<200||status>=300) throw Error(operation==='yaml_to_json'?'Not valid JSON or YAML. Check the indentation and punctuation.':'This input could not be converted.');
+    if(!body||typeof body.result!=='string') throw Error(DSL.MESSAGES.invalidResponse);
+    return body.result;
+  };
+  dvJsonFix=kind=>{ DVS.json.text=DCORE.fixJson(DVS.json.text,kind); };
+  dvJsonRun=function(){
+    const S=DVS.json, src=S.text;
+    if(!src.trim()) return {empty:true};
+    if(u8(src)>DCORE.MAX_TEXT_BYTES) return {big:true};
+    const kind=DCORE.detectStructured(src), indent=S.indent==='Tabs'?'tab':S.indent==='4 spaces'?4:2, minify=S.view==='Minify';
+    if(kind==='json'){
+      const a=DCORE.analyzeJson(src);
+      if(!a.ok) return {kind:'JSON',err:{...a.error,kind:a.error.fix||a.error.kind,fix:a.error.fixLabel}};
+      if(S.view!=='To YAML') return {kind:'JSON',out:DCORE.formatJson(src,{indent,minify})};
+    }
+    const key=JSON.stringify([kind,S.view,indent,src]);
+    if(JX.key===key) return JX.res;
+    if(JX.pending!==key){ JX.pending=key;
+      JX.ask(async()=>{ let j=src; if(kind==='yaml') j=await devProcess('yaml_to_json',src);
+        const a=DCORE.analyzeJson(j); if(!a.ok) return {kind:'JSON',err:{...a.error,kind:a.error.fix||a.error.kind,fix:a.error.fixLabel}};
+        return {kind:kind==='yaml'?'YAML':'JSON',out:S.view==='To YAML'?await devProcess('json_to_yaml',j):DCORE.formatJson(j,{indent,minify})}; })
+      .then(({ok,v,e})=>{ if(!ok) return; JX.key=key; JX.pending=null; JX.res=v||{kind:kind==='yaml'?'YAML':'JSON',yerr:true,msg:e&&e.message};
+        if(DV.paint) DV.paint(); const b=$('#dvj-err .dv-ecard b'); if(JX.res.msg&&b) b.textContent=JX.res.msg; });
+    }
+    return JX.res&&JX.res.out?JX.res:{empty:true};
+  };
+  dvJsonOpen=function(){
+    const i=document.createElement('input'); i.type='file'; i.accept='.json,.yaml,.yml,application/json,text/yaml';
+    i.onchange=async()=>{ const f=i.files&&i.files[0]; if(!f) return;
+      if(f.size>DCORE.MAX_TEXT_BYTES){ const s=$('#status'); if(s){ s.className='status bad'; s.textContent='That file is larger than 1 MiB.'; } return; }
+      DVS.json.text=await f.text(); DVS.json.file=f.name; JX.file=f.name.replace(/\.[^.]+$/,'')||'formatted';
+      const inp=$('#dvj-in'); if(inp){ inp.value=DVS.json.text; DV.paint&&DV.paint(); } };
+    i.click();
+  };
+
+  /* ── Base64, Hash and the other operations: /api/devtools/process and /api/crypto/hashes (1.0.190 clients) ── */
+  const B64_OP={'Format JSON':'format_json','JSON to YAML':'json_to_yaml','YAML to JSON':'yaml_to_json','Encode Base64':'base64_encode','Decode Base64':'base64_decode','Inspect JWT (unverified)':'decode_jwt','Calculate hashes':'hashes'};
+  dvB64Run=async function(){
+    const S=DVS.b64, op=B64_OP[S.op];
+    if(op==='hashes'){
+      try{ return JSON.stringify(await DD.hashes(S.text,S.key||undefined),null,2); }
+      catch(e){ throw Object.assign(Error(e.message),{key:e.validationField==='developer-tools-secret'}); }
+    }
+    const r=await DD.process(op,S.text);
+    return typeof r==='string'?r:JSON.stringify(r,null,2);
+  };
+
+  /* ── URL and JWT: the 1.0.190 helpers ── */
+  dvUrlEnc=(s,whole)=>DCORE.urlEncode(s,whole?'url':'component');
+  dvUrlDec=s=>DCORE.urlDecode(s,DVS.url.mode==='Whole URL'?'url':'component');
+  dvUrlParts=p=>{ const r=DCORE.urlParts(p); return r&&{head:r.full?'from the full URL':'query parameters',rows:r.rows}; };
+  dvJwtDecode=raw=>{ if(!String(raw).trim()) return null; try{ const d=DCORE.decodeJwt(raw); return {h:d.header,p:d.payload,parts:d.parts}; }catch(e){ return {err:e.message}; } };
+  dvJwtVerify=async(d,key)=>{ const r=await DCORE.verifyJwt({header:d.h,payload:d.p,parts:d.parts},key); return r.ok?`✓ ${r.message}`:r.message; };
+  dvWhen=s=>DCORE.readableTime(s);
+
+  /* ── Timestamp: /api/developer/timestamp-conversions; zones remembered under the 1.0.190 key ── */
+  const TSX={ask:ask(),data:null,known:[],local:null,loaded:false,zonesLoaded:false};
+  const tsLocal=()=>TSX.local||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+  dvTsView=function(v){
+    const S=DVS.ts; if(!TSX.zonesLoaded){ TSX.zonesLoaded=true; S.zones=DVW.loadZones(); }
+    if(!S.text) S.text=String(Math.floor(Date.now()/1000));
+    if(!TSX.loaded){ TSX.loaded=true; DSL.getJson('/api/developer/time-zones').then(d=>{ if(Array.isArray(d.zones)) TSX.known=d.zones.filter(z=>typeof z==='string'); if(typeof d.local_zone==='string') TSX.local=d.local_zone; if(st.spec&&dvViewOf(st.spec)==='Timestamp') paint(); },()=>{ TSX.loaded=false; }); }
+    const rows=()=>{ const d=TSX.data, local=tsLocal(), by=new Map(d.conversions.map(x=>[x.zone,x])), out=[], mine=by.get(local);
+      if(mine) out.push([`Your time (${mine.abbreviation})`,DVW.zoneRowText(mine),true]);
+      out.push(['UTC',d.instant_utc,true]);
+      S.zones.forEach(z=>{ const x=by.get(z); if(x) out.push([z.split('/').pop().replaceAll('_',' '),DVW.zoneRowText(x),true,z]); });
+      out.push(['Milliseconds',String(d.unix_milliseconds),true],['Relative',DVW.relativeText(Date.parse(d.instant_utc),Date.now()),false]);
+      return out; };
+    const draw=(err)=>{ const out=$('#dvt-out'); if(!out) return; const ok=!!TSX.data&&!err;
+      out.innerHTML=err?errLine(err):!ok?'':`<div class="card"><table class="tb dv-rows"><tbody>${rows().map(x=>`<tr><td class="faint">${esc(x[0])}</td><td class="mono dv-wrap">${esc(x[1])}</td><td class="dv-acts">${x[2]?`<button class="row-act" data-dvt-copy="${esc(x[0])}" data-val="${esc(x[1])}">Copy</button>`:''}${x[3]?`<button class="row-act" data-dvt-rm="${esc(x[3])}">Remove</button>`:''}</td></tr>`).join('')}</tbody></table>
+        <div class="dv-addz">${S.adding?`<div class="input dv-zin"><input id="dvt-zone" list="dvt-zl" placeholder="For example Asia/Tokyo" autocomplete="off" spellcheck="false"></div><datalist id="dvt-zl">${TSX.known.map(z=>`<option value="${esc(z)}">`).join('')}</datalist>${S.zerr?`<span class="dv-bad">${esc(S.zerr)}</span>`:''}`:S.zones.length>=DVW.MAX_ZONES?'':`<a class="link" data-dvt="add">+ Add time zone</a>`}</div></div>`;
+      const z=$('#dvt-zone'); if(z){ z.focus(); z.onkeydown=e=>{ if(e.key==='Escape'){ e.stopPropagation(); S.adding=false; S.zerr=''; draw(); } if(e.key==='Enter') commit(z.value); }; }
+      ownBar(ok?'Converted on this Mac':'',[{l:'Copy UTC',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('UTC time copied.')}],ok?'ok':''); };
+    const commit=raw=>{ const zone=raw.trim(); if(!zone){ S.adding=false; draw(); return; }
+      const canon=TSX.known.find(n=>n.toLowerCase()===zone.toLowerCase())||zone;
+      if(!/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(canon)||(TSX.known.length&&!TSX.known.includes(canon))){ S.zerr=`"${zone}" is not a time zone name. Try a city such as Asia/Tokyo.`; draw(); return; }
+      if(canon===tsLocal()||canon==='UTC'||S.zones.includes(canon)){ S.adding=false; S.zerr=''; draw(); const s=$('#status'); if(s) s.textContent='That time zone is already shown.'; return; }
+      if(S.zones.length>=DVW.MAX_ZONES){ S.zerr=`Up to ${DVW.MAX_ZONES} time zones.`; draw(); return; }
+      S.zones.push(canon); DVW.saveZones(S.zones); S.adding=false; S.zerr=''; paint(); };
+    const paint=()=>{ const raw=S.text; TSX.data=null; const unit=$('#dvt-unit');
+      if(!raw.trim()){ if(unit) unit.textContent=''; draw(); return; }
+      const p=DVW.detectTimestamp(raw); if(unit) unit.textContent=p?`· ${p.unit}`:'';
+      if(!p){ draw('This is not a time OfficeKit can read. Try seconds like 1733307200, or a date like 2026-12-04 15:00.'); return; }
+      const targets=[...new Set([tsLocal(),...S.zones])];
+      TSX.ask(async()=>{ const rs=await Promise.all(DVW.zoneChunks(targets).map(chunk=>{ const r=DSL.timestampRequest({value:p.value,inputType:p.inputType,sourceZone:tsLocal(),fold:'earlier',targetZones:chunk}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.timestamp).then(DSL.expectObject); }));
+        const d=rs[0]; d.conversions=rs.flatMap(x=>x.conversions); return d; })
+      .then(({ok,v,e})=>{ if(!ok) return; TSX.data=v||null; draw(e&&(e.message||DSL.MESSAGES.timestamp)); }); };
+    v.innerHTML=`<div class="tool">${dvStrip('Timestamp')}<div class="card"><div class="fld"><div class="dv-lrow"><label for="dvt-in">Time to convert <span class="faint" id="dvt-unit"></span></label><a class="link" data-dvt="now">Now</a></div><div class="input"><input id="dvt-in" maxlength="64" value="${esc(S.text)}" placeholder="Seconds, milliseconds, microseconds or a date" spellcheck="false" autocomplete="off"></div></div></div><div id="dvt-out" style="margin-top:12px"></div></div>`;
+    hydrate(v);
+    let tm; $('#dvt-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-dvt]'))){ if(el.dataset.dvt==='now'){ S.text=String(Math.floor(Date.now()/1000)); $('#dvt-in').value=S.text; paint(); } else { S.adding=true; S.zerr=''; draw(); } return; }
+      if((el=q('[data-dvt-copy]'))){ copyNow(el.dataset.val,`${el.dataset.dvtCopy} copied.`); return; }
+      if((el=q('[data-dvt-rm]'))){ S.zones=S.zones.filter(z=>z!==el.dataset.dvtRm); DVW.saveZones(S.zones); paint(); return; }
+      dvClick(e); };
+    dvTip('Any format in, every format out. The time zones you add are remembered on this Mac. What you type is never saved. Numbers with fewer than 12 digits are seconds, 12–14 milliseconds and 15 or more microseconds. Times from year 0001 to 9999; up to 8 time zones.');
+    DEVX.copy=()=>TSX.data&&TSX.data.instant_utc; DV.copy=()=>dvCopied('UTC time copied.');
+    paint();
+  };
+
+  /* ── Text: counts, nine cases and five transformations from /api/developer (1.0.190 runText) ── */
+  const TXX={ask:ask(),counts:null,cases:{},transforms:{}};
+  const TX_ROWS=[['slug','Slug'],['strip_html','Without HTML tags'],['straight_quotes','Straight quotes'],['smart_quotes','Smart quotes'],['single_spaces','Single spaces']];
+  dvTextView=function(v){
+    const S=DVS.text, locale={Standard:'root',Turkish:'tr',Azeri:'az'};
+    const cut=s=>{ s=String(s).replace(/\s*\n\s*/g,' ↵ '); return s.length>120?s.slice(0,120)+'…':s; };
+    const row=(k,val,hl)=>`<tr class="${hl?'dv-hl':''}"><td class="faint">${esc(k)}</td><td class="mono dv-wrap">${esc(cut(val))}</td><td class="dv-acts"><button class="row-act" data-dvx-copy="${esc(k)}">Copy</button></td></tr>`;
+    const rowsOf=()=>[...DVW.caseRows(TXX.cases).map(([,l,x])=>[l,x,'case']),...TX_ROWS.map(([k,l])=>[l,String(TXX.transforms[k]??''),'tr'])];
+    const draw=err=>{ const out=$('#dvx-out'); if(!out) return;
+      if(!S.text){ out.innerHTML=`<div class="card dv-emptycard"><p class="muted">Counts, every case style and five transformations appear here as you type.</p><p><a class="link acc" data-dvx="ph" id="dvx-ph">Insert placeholder text</a> ${dvSel('paras',['1 paragraph','3 paragraphs','5 paragraphs','10 paragraphs'],S.paras,'How many paragraphs')}</p></div>`; ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}]); return; }
+      if(err){ out.innerHTML=errLine(err); ownBar('',[{l:'Copy counts',p:1,dis:1,kc:['⌘','↩']}],'bad'); return; }
+      if(!TXX.counts) return;
+      const rs=rowsOf();
+      out.innerHTML=`<div class="card"><h2>Counts</h2><div class="stats dv-stats">${DVW.countRows(TXX.counts).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>
+        <div class="card"><div class="dv-ph"><h2 style="margin:0">Case</h2><label class="dv-inl faint">Language for casing ${dvSel('locale',['Standard','Turkish','Azeri'],S.locale,'Language for casing')}</label></div><table class="tb"><tbody>${rs.filter(x=>x[2]==='case').map(x=>row(x[0],x[1],false)).join('')}</tbody></table></div>
+        <div class="card"><h2>Transformations</h2><table class="tb"><tbody>${rs.filter(x=>x[2]==='tr').map(x=>row(x[0],x[1],S.hl===x[0])).join('')}</tbody></table></div>`;
+      ownBar('Counted on this Mac',[{l:'Copy counts',p:1,kc:['⌘','↩'],fn:()=>dvCopied('Counts copied.')}],'ok'); };
+    const paint=()=>{ const text=S.text; TXX.counts=null; if(!text){ draw(); return; }
+      TXX.ask(async()=>{ const lc=locale[S.locale]||'root', a=DSL.textAnalysisRequest(text);
+        const cases=DVW.caseRows({}).map(([style])=>{ const r=DSL.textCaseRequest({text,style,locale:lc}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput).then(d=>[style,String(DSL.expectObject(d).result??'')]); });
+        const trs=TX_ROWS.map(([k])=>{ const r=DSL.textTransformRequest({text,transform:k}); return DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput).then(d=>[k,DSL.expectTextTransform(d).result]); });
+        const [an,...pairs]=await Promise.all([DSL.postJson(a.path,a.body,DSL.MESSAGES.textInput),...cases,...trs]);
+        return {counts:DSL.expectObject(an),cases:Object.fromEntries(pairs.slice(0,cases.length)),transforms:Object.fromEntries(pairs.slice(cases.length))}; })
+      .then(({ok,v,e})=>{ if(!ok) return; if(v) Object.assign(TXX,v); draw(e&&(e.message||DSL.MESSAGES.textInput)); }); };
+    v.innerHTML=`<div class="tool">${dvStrip('Text')}<div class="fld"><label for="dvx-in">Text</label><textarea class="ta" id="dvx-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div><div id="dvx-out" style="margin-top:12px"></div></div>`;
+    hydrate(v);
+    let tm; $('#dvx-in').oninput=e=>{ const was=!S.text; S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,was?0:150); };
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if(q('[data-dvx="ph"]')){ S.text=DVW.PLACEHOLDER_PARAGRAPHS.slice(0,parseInt(S.paras,10)||3).join('\n\n'); $('#dvx-in').value=S.text; paint(); return; }
+      if((el=q('[data-dvx-copy]'))){ const x=rowsOf().find(r=>r[0]===el.dataset.dvxCopy); if(x) copyNow(x[1],`${x[0]} copied.`); return; }
+      dvClick(e); };
+    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k==='paras') S.paras=e.target.value; if(k==='locale'){ S.locale=e.target.value; paint(); } };
+    dvTip('Counts and every case style update as you type, on this Mac. Text is never saved. Characters are Unicode grapheme clusters; words are runs with a letter or number; a final line break adds no line. Turkish and Azeri change how i and I are cased.');
+    DEVX.copy=()=>TXX.counts&&DSL.analysisLines(TXX.counts); DV.copy=()=>dvCopied('Counts copied.');
+    paint();
+    if(S.focusPh){ S.focusPh=false; const l=$('#dvx-ph'); if(l){ l.setAttribute('tabindex','0'); l.focus(); } }
+  };
+
+  /* ── Lines: /api/developer/line-operations ── */
+  const LNX={ask:ask(),data:null};
+  const LN_SORT={Off:'none','A to Z':'asc','Z to A':'desc',Natural:'natural','By length':'length'}, LN_THEN={Keep:'keep',Reverse:'reverse',Shuffle:'shuffle'};
+  dvLinesView=function(v){
+    const S=DVS.lines;
+    const opts=()=>({trim:S.trim,removeEmpty:S.removeEmpty,dedupe:S.dedupe,ignoreCase:S.ignoreCase,sort:LN_SORT[S.sort]||'none',then:LN_THEN[S.then]||'keep'});
+    const paint=()=>{ const out=$('#dvl-out'); if(!out) return;
+      const ig=$('[data-dvck="ignoreCase"]',v); if(ig) ig.setAttribute('aria-disabled',String(!(S.dedupe||S.sort!=='Off')));
+      $('#dvl-applied').textContent=DVW.appliedSteps(opts()); LNX.data=null;
+      const bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved('lines.txt')},{l:'Copy result',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied('Result copied.')}],cls||'');
+      if(!S.text){ out.value=''; $('#dvl-err').innerHTML=''; bar('',false); return; }
+      LNX.ask(async()=>{ const r=DSL.lineOperationsRequest({text:S.text,...opts()}); return DSL.expectLineOperations(await DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput)); })
+      .then(({ok,v:d,e})=>{ if(!ok||!$('#dvl-out')) return;
+        if(e){ out.value=''; $('#dvl-err').innerHTML=errLine(e.message||DSL.MESSAGES.textInput); bar('',false,'bad'); return; }
+        LNX.data=d; out.value=d.result; $('#dvl-err').innerHTML='';
+        const removed=[d.removed_empty?`${n0(d.removed_empty)} empty`:'',d.removed_duplicates?`${n0(d.removed_duplicates)} duplicate${d.removed_duplicates===1?'':'s'}`:''].filter(Boolean);
+        bar(`${n0(d.lines_in)} lines in, ${n0(d.lines_out)} out${removed.length?` · removed ${removed.join(' and ')}`:''}`,true); }); };
+    v.innerHTML=`<div class="tool dv-wide">${dvStrip('Lines')}
+      <div class="card dv-opts">${dvCk('trim','Trim spaces',S.trim)}${dvCk('removeEmpty','Remove empty lines',S.removeEmpty)}${dvCk('dedupe','Remove duplicates',S.dedupe)}${dvCk('ignoreCase','ignore case',S.ignoreCase,!(S.dedupe||S.sort!=='Off'))}
+        <label class="dv-inl">Sort ${dvSel('sort',['Off','A to Z','Z to A','Natural','By length'],S.sort,'Sort')}</label><label class="dv-inl">then ${dvSel('then',['Keep','Reverse','Shuffle'],S.then,'then')}</label>
+        <p class="faint dv-applied" id="dvl-applied"></p></div>
+      <div class="dv-panes"><div class="fld"><label for="dvl-in">Lines</label><textarea class="ta dv-code dv-tall" id="dvl-in" maxlength="1048576" spellcheck="false" placeholder="Type or paste lines">${esc(S.text)}</textarea></div>
+      <div class="fld"><label for="dvl-out">Result</label><textarea class="ta dv-code dv-tall" id="dvl-out" readonly></textarea></div></div><div id="dvl-err"></div></div>`;
+    hydrate(v);
+    let tm; $('#dvl-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+    v.onclick=e=>{ const el=e.target.closest('[data-dvck]'); if(el){ if(el.getAttribute('aria-disabled')==='true') return; const k=el.dataset.dvck; S[k]=!S[k]; el.setAttribute('aria-checked',S[k]); paint(); return; } dvClick(e); };
+    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k){ S[k]=e.target.value; paint(); } };
+    dvTip('Trim, remove empty lines and duplicates, sort, then reverse or shuffle, always in that order. Runs on this Mac; nothing is saved. Up to 200,000 lines and 1 MiB.');
+    DEVX.copy=()=>LNX.data&&LNX.data.result; DEVX.file=()=>LNX.data&&{name:'lines.txt',text:`${LNX.data.result}\n`}; DV.copy=()=>dvCopied('Result copied.');
+    paint();
+  };
+
+  /* ── Find: /api/developer/text-replacements and text-extractions ── */
+  const FDX={ask:ask(),data:null};
+  const FD_KIND={Emails:'emails',Links:'links','Phone numbers':'phones',Numbers:'numbers','Hashtags & mentions':'tags','My pattern':'pattern'};
+  dvFindView=function(v){
+    const S=DVS.find;
+    const paint=()=>{ const m=$('#dvf-m'), out=$('#dvf-out'); if(!out) return; FDX.data=null;
+      const rep=S.mode==='Replace', bar=(msg,ok,cls)=>ownBar(msg,[{l:'Download .txt',dis:!ok,fn:()=>dvSaved(rep?'replaced.txt':'extracted.txt')},{l:rep?'Copy result':'Copy list',p:1,dis:!ok,kc:['⌘','↩'],fn:()=>dvCopied(rep?'Result copied.':'List copied.')}],cls||'');
+      const reset=msg=>{ out.value=''; if(m) m.innerHTML=esc(S.text.slice(0,200000))||'<span class="faint">Matches are highlighted here.</span>'; $('#dvf-msg').innerHTML=''; bar(msg||'',false); };
+      if(!S.text) return reset();
+      if(rep&&!S.find) return reset(DSL.MESSAGES.findEmpty);
+      if(!rep&&S.kind==='My pattern'&&!S.userPattern) return reset(DSL.MESSAGES.patternEmpty);
+      FDX.ask(async()=>{ if(rep){ const r=DSL.textReplaceRequest({text:S.text,find:S.find,replace:S.replace,pattern:S.pattern,matchCase:S.matchCase,wholeWords:S.wholeWords}); return DSL.expectTextReplace(await DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput)); }
+        const r=DSL.textExtractRequest({text:S.text,kind:FD_KIND[S.kind],pattern:S.userPattern,unique:S.unique,sort:S.sort}); return DSL.expectTextExtract(await DSL.postJson(r.path,r.body,DSL.MESSAGES.textInput)); })
+      .then(({ok,v:d,e})=>{ if(!ok||!$('#dvf-out')) return;
+        if(e){ out.value=''; $('#dvf-msg').innerHTML=errLine(e.message||DSL.MESSAGES.textInput); bar('',false,'bad'); return; }
+        FDX.data=d; $('#dvf-msg').innerHTML='';
+        if(rep){ out.value=d.result;
+          if(m){ const t=S.text; if(t.length<=200000){ let last=0; const parts=[]; for(const sp of d.spans){ parts.push(esc(t.slice(last,sp.start)),`<mark>${esc(t.slice(sp.start,sp.end))}</mark>`); last=sp.end; } parts.push(esc(t.slice(last))); m.innerHTML=parts.join(''); } else m.innerHTML=''; }
+          bar(`${esc(`${n0(d.matches)} match${d.matches===1?'':'es'} on ${n0(d.lines_with_matches)} line${d.lines_with_matches===1?'':'s'}${d.spans_truncated?' · the first 10,000 are highlighted':''}`)} · Done on this Mac`,true); }
+        else { out.value=d.items.join('\n'); bar(`${esc(`${n0(d.total)} found, ${n0(d.unique_count)} unique`)} · Done on this Mac`,true); } }); };
+    const draw=()=>{
+      v.innerHTML=`<div class="tool dv-wide">${dvStrip('Find')}
+        <div class="card"><div class="ttabs dv-sub" role="tablist">${['Replace','Extract'].map(x=>`<button role="tab" aria-selected="${x===S.mode}" data-dvf-mode="${x}">${x}</button>`).join('')}</div>
+        ${S.mode==='Replace'?`<div class="fields two"><div class="fld"><label for="dvf-find">Find</label><div class="input"><input id="dvf-find" data-dvf="find" maxlength="4096" value="${esc(S.find)}" spellcheck="false" autocomplete="off"></div></div>
+          <div class="fld"><label for="dvf-rep">Replace with</label><div class="input"><input id="dvf-rep" data-dvf="replace" maxlength="4096" value="${esc(S.replace)}" placeholder="Replace with ($1 for a group)" spellcheck="false" autocomplete="off"></div></div></div>
+          <div class="dv-opts dv-flat">${dvCk('pattern','Pattern',S.pattern)}${dvCk('matchCase','Match case',S.matchCase)}${dvCk('wholeWords','Whole words',S.wholeWords)}</div>`
+        :`<div class="dv-opts dv-flat"><label class="dv-inl">What to extract ${dvSel('kind',Object.keys(FD_KIND),S.kind,'What to extract')}</label>
+          ${S.kind==='My pattern'?`<div class="input dv-pat"><input data-dvf="userPattern" value="${esc(S.userPattern)}" placeholder="Pattern, for example \\d{4}" aria-label="Pattern" spellcheck="false" autocomplete="off"></div>`:''}${dvCk('unique','Remove duplicates',S.unique)}${dvCk('sort','Sort',S.sort)}</div>`}
+        <p class="faint dv-hint">Patterns stop after 1 second; text up to 1 MiB.</p><div id="dvf-msg"></div></div>
+        <div class="dv-panes"><div class="fld"><label for="dvf-in">Text</label><textarea class="ta dv-tall" id="dvf-in" maxlength="1048576" placeholder="Type or paste text">${esc(S.text)}</textarea></div>
+        <div class="fld">${S.mode==='Replace'?`<label>Matches</label><div class="dv-matches" id="dvf-m"></div><label for="dvf-out" style="margin-top:10px">Result</label><textarea class="ta dv-short" id="dvf-out" readonly></textarea>`:`<label for="dvf-out">Found</label><textarea class="ta dv-code dv-tall" id="dvf-out" readonly></textarea>`}</div></div></div>`;
+      hydrate(v);
+      let tm; $('#dvf-in').oninput=e=>{ S.text=e.target.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+      $$('[data-dvf]',v).forEach(i=>i.oninput=()=>{ S[i.dataset.dvf]=i.value; clearTimeout(tm); tm=setTimeout(paint,150); });
+      paint(); };
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-dvf-mode]'))){ S.mode=el.dataset.dvfMode; draw(); return; }
+      if((el=q('[data-dvck]'))){ const k=el.dataset.dvck; S[k]=!S[k]; el.setAttribute('aria-checked',S[k]); paint(); return; }
+      dvClick(e); };
+    v.onchange=e=>{ if(e.target.dataset.dvsel==='kind'){ S.kind=e.target.value; draw(); } };
+    dvTip('Replace text or a pattern with groups, or list every email, link, phone number, number or tag. Done on this Mac; nothing is saved. Patterns stop after 1 second.');
+    const txt=()=>FDX.data&&(S.mode==='Replace'?FDX.data.result:FDX.data.items&&FDX.data.items.join('\n'));
+    DV.copy=()=>dvCopied(S.mode==='Replace'?'Result copied.':'List copied.'); DEVX.copy=txt; DEVX.file=name=>{ const t=txt(); return t!=null&&t!==''&&{name,text:`${t}\n`}; };
+    draw();
+    if(S.focusFind){ S.focusFind=false; const f=$('#dvf-find'); if(f) f.focus(); }
+  };
+
+  /* ── UUID: /api/developer/uuids; never stored ── */
+  const UUX={ask:ask(),list:[]};
+  dvUuidView=function(v){
+    const S=DVS.uuid, NS={'DNS name':'dns',URL:'url',OID:'oid','X.500 name':'x500'};
+    const gen=()=>{ const v5=S.version==='v5 from a name';
+      if(v5&&!S.name){ UUX.list=[]; S.err='Type a name to make a v5 UUID.'; show(); return; }
+      const o=DVW.uuidOptions({version:v5?5:S.version.startsWith('v7')?7:4,count:parseInt(String(S.count).replace(/,/g,''),10)||1,namespace:NS[S.namespace],name:S.name,letters:S.letters==='UPPERCASE'?'upper':'lower'});
+      UUX.ask(async()=>{ const r=DSL.uuidRequest(o); return DSL.parseUuidResponse(await DSL.postJson(r.path,r.body,DSL.MESSAGES.uuid)); })
+      .then(({ok,v:d,e})=>{ if(!ok) return; if(e){ S.err=e.message||DSL.MESSAGES.uuid; } else { S.err=''; UUX.list=d.uuids; } show(); }); };
+    const show=()=>{ const out=$('#dvq-out'); if(!out) return; out.textContent=S.err?'':UUX.list.join('\n');
+      const e=$('#dvq-err'); if(e) e.textContent=S.err||''; const dl=$('#dvq-dl'); if(dl) dl.hidden=S.err||UUX.list.length<=20; bar(); };
+    const bar=()=>{ const n=S.err?0:UUX.list.length; ownBar(n?'Made on this Mac':'',[{l:n===1?'Copy UUID':`Copy ${dvFmt(n)} UUIDs`,p:1,dis:!n,kc:['⌘','↩'],fn:()=>dvCopied(n===1?'Copied 1 UUID.':`Copied ${dvFmt(n)} UUIDs.`)}],n?'ok':''); };
+    const draw=()=>{ const v5=S.version==='v5 from a name';
+      v.innerHTML=`<div class="tool">${dvStrip('UUID')}<div class="card"><div class="dv-opts dv-flat"><div class="seg" role="group" aria-label="UUID version">${['v4 random','v7 time-ordered','v5 from a name'].map(x=>`<button aria-pressed="${x===S.version}" data-dvu5="${x}">${x}</button>`).join('')}</div>
+        ${v5?'':`<label class="dv-inl">How many ${dvSel('count',['1','5','10','20','100','1,000'],S.count,'How many')}</label>`}<label class="dv-inl">Letter case ${dvSel('letters',['lowercase','UPPERCASE'],S.letters,'Letter case')}</label></div>
+        ${v5?`<div class="fields two" style="margin-top:12px"><div class="fld"><label>Namespace</label>${dvSel('namespace',Object.keys(NS),S.namespace,'Namespace')}</div><div class="fld"><label for="dvq-name">Name</label><div class="input"><input id="dvq-name" maxlength="1024" value="${esc(S.name)}" placeholder="Name, for example example.com" spellcheck="false" autocomplete="off"></div></div></div>`:''}</div>
+        <div class="card"><pre class="out dv-code" id="dvq-out"></pre><p class="faint" id="dvq-err" style="margin-top:8px"></p>
+        <p class="dv-dl" id="dvq-dl" hidden><a class="link" data-dvq="txt">Download .txt</a> · <a class="link" data-dvq="csv">Download .csv</a></p>
+        <p class="faint dv-hint">New ones each time you open this view or press ⌘R. Up to 1,000. Made on this Mac and never saved.</p></div></div>`;
+      hydrate(v);
+      let tm; const nm=$('#dvq-name'); if(nm) nm.oninput=()=>{ S.name=nm.value; clearTimeout(tm); tm=setTimeout(gen,150); };
+      show(); };
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-dvu5]'))){ S.version=el.dataset.dvu5; draw(); gen(); return; }
+      if((el=q('[data-dvq]'))){ const k=el.dataset.dvq; resultSave(new Blob([DSL.uuidExport(UUX.list,k)],{type:k==='csv'?'text/csv;charset=utf-8':'text/plain;charset=utf-8'}),`uuids.${k}`).then(o=>{ if(o.state!=='cancelled') toast(o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`); },er=>toast(er.message)); return; }
+      dvClick(e); };
+    v.onchange=e=>{ const k=e.target.dataset.dvsel; if(k){ S[k]=e.target.value; draw(); gen(); } };
+    dvTip('UUIDs made on this Mac: random v4, time-ordered v7, or v5 from a name. New ones each time you open this view or press ⌘R. Up to 1,000. Never saved.');
+    DEVX.copy=()=>UUX.list.length&&!S.err?`${UUX.list.join('\n')}\n`:null;
+    DV.regen=gen; DV.copy=()=>{ const n=UUX.list.length; if(n&&!S.err) dvCopied(n===1?'Copied 1 UUID.':`Copied ${dvFmt(n)} UUIDs.`); };
+    UUX.list=[]; draw(); gen();
+  };
+
+  /* Each view names what its Copy and Download hold. */
+  const devutil_proto=BESPOKE.devutil;
+  BESPOKE.devutil=function(spec,v,t){
+    DEVX.copy=null; DEVX.file=null;
+    const r=devutil_proto.apply(this,arguments), view=dvViewOf(spec);
+    if(view==='JSON & YAML'){ DEVX.copy=()=>{ const x=dvJsonRun(); return x.out&&!x.err&&!x.yerr?x.out:null; };
+      DEVX.file=name=>{ const x=dvJsonRun(); if(!x.out) return null; const y=DVS.json.view==='To YAML'; return {name:`${JX.file}.${y?'yaml':'json'}`,text:x.out,type:y?'text/yaml;charset=utf-8':'application/json'}; }; }
+    else if(view==='Base64'||view==='Hash'){ DEVX.copy=()=>DVS.b64.out; DEVX.file=name=>({name,text:DVS.b64.out}); }
+    else if(view==='URL'){ DEVX.copy=()=>{ const S=DVS.url; return S.err?null:S.last==='plain'?S.enc:S.plain; }; }
+    else if(view==='JWT'){ DEVX.copy=()=>{ const d=dvJwtDecode(DVS.jwt.token); return d&&!d.err?JSON.stringify(d.p,null,2):null; }; }
+    return r;
+  };
+
+  /* ── Compare › Text: /api/developer/text-diffs and json-diffs (1.0.190 officekit-compare-text.js) ── */
+  const CTX={ask:ask(),json:null,text:null,err:'',jsonMode:false,big:false};
+  const ctWhere=c=>c.path===''||c.path===undefined?'(root)':c.path;
+  const ctChange=c=>{ const s=x=>x===null||x===undefined?'':String(x); return c.kind==='added'?`added ${s(c.after)}`.trim():c.kind==='removed'?'removed':`${s(c.before)} → ${s(c.after)}`.trim(); };
+  const ctIsJson=s=>{ if(typeof s!=='string'||!s.trim()) return false; try{ JSON.parse(s); return true; }catch(_){ return false; } };
+  const ctExport=()=>{ if(CTX.jsonMode&&CTX.json&&CT.view==='Changes'){ if(!CTX.json.changes.length) return '';
+      if(CT.copyAs==='Markdown'){ const cell=x=>String(x).replaceAll('|','\\|').replaceAll('\n',' '); return `| Where | Change |\n| --- | --- |\n${CTX.json.changes.map(c=>`| ${cell(ctWhere(c))} | ${cell(ctChange(c))} |`).join('\n')}\n`; }
+      return `${CTX.json.changes.map(c=>`${ctWhere(c)}: ${ctChange(c)}`).join('\n')}\n`; }
+    if(!CTX.text||!CTX.text.patch) return ''; return CT.copyAs==='Markdown'?DSL.markdownFence(CTX.text.patch):CTX.text.patch; };
+  const ctCount=()=>CTX.jsonMode&&CTX.json?CTX.json.changes.length:CTX.text&&CTX.text.stats?Number(CTX.text.stats.deleted)+Number(CTX.text.stats.changed)+Number(CTX.text.stats.inserted):0;
+  function ctRender(){
+    const out=$('#ct-out'); if(!out) return; const a=CT.a, b=CT.b, none=[{l:'Copy changes',p:1,dis:1}];
+    $('#ct-view').hidden=!(a||b);
+    if(CTX.big){ out.innerHTML=errLine('Each side can be up to 1 MiB of text. Shorten it, or compare the files instead.'); ownBar('Too large to compare here',none,'bad'); return; }
+    if(!a&&!b){ out.innerHTML='<p class="faint">Paste two texts to see what changed. JSON is noticed and compared by structure.</p>'; ownBar('Updates as you type',none); return; }
+    if(CTX.err&&!CTX.json){ out.innerHTML=errLine(CTX.err); ownBar(esc(CTX.err),none,'bad'); return; }
+    if(!CTX.json&&!CTX.text) return;
+    const n=ctCount(), cb=$('[data-ct-view="Changes"]'); if(cb) cb.textContent=`Changes ${n}`;
+    const note=CTX.jsonMode?'Both are JSON · compared by structure, key order ignored':a&&b?'Compared line by line':'Paste the other text to compare';
+    let html='';
+    if(CTX.jsonMode?CTX.json&&CTX.json.equal:CTX.text&&CTX.text.equal){ html=`<p class="muted">${CTX.jsonMode?'No differences. The two JSON texts are equal; key order is ignored.':'No differences. The two texts are the same.'}</p>`; out.innerHTML=`<p class="faint dv-hint">${esc(note)}</p>${html}`; ownBar('Same',none); return; }
+    if(CTX.jsonMode&&CT.view==='Changes'&&CTX.json){
+      html=`<p class="faint dv-hint">${n} ${n===1?'change':'changes'}</p><table class="tb"><thead><tr><th>Where</th><th>Change</th></tr></thead><tbody>${CTX.json.changes.map(c=>`<tr><td class="mono">${esc(ctWhere(c))}</td><td class="mono dv-wrap">${esc(ctChange(c))}</td></tr>`).join('')}</tbody></table>${CTX.json.truncated?'<p class="faint dv-hint">Only the first 10,000 changes are shown.</p>':''}<p class="faint dv-hint">Key order can differ without counting as a change.</p>`;
+    } else if(CTX.text){ const s=CTX.text.stats, head=`<p class="faint dv-hint">${s.deleted} removed · ${s.changed} changed · ${s.inserted} added</p>`;
+      if(!CTX.jsonMode&&CT.view==='As plain text') html=`<pre class="out dv-code">${esc(CTX.text.patch)}</pre>`;
+      else if(CT.view==='Side by side'){ const cell=(no,t,cls)=>`<td class="faint r">${no??''}</td><td class="${cls}">${esc(t??'')}</td>`;
+        html=`${head}<div class="dv-tablewrap"><table class="tb ct-side mono">${CTX.text.rows.map(r=>`<tr>${cell(r.left_no,r.left,r.op==='delete'||r.op==='change'?'ct-d':'ct-s')}${cell(r.right_no,r.right,r.op==='insert'||r.op==='change'?'ct-a':'ct-s')}</tr>`).join('')}</table></div>`; }
+      else html=`${head}<div class="diff">${CTX.text.rows.flatMap(r=>[...(r.op==='equal'?[['s',r.left]]:[]),...(r.op==='delete'||r.op==='change'?[['d',r.left]]:[]),...(r.op==='insert'||r.op==='change'?[['a',r.right]]:[])]).map(([c,t])=>`<div class="${c}">${esc(t??'')}</div>`).join('')}</div>`; }
+    else html=errLine(CTX.err||DSL.MESSAGES.text);
+    out.innerHTML=`<p class="faint dv-hint">${esc(note)}</p>${html}`;
+    ownBar(`${n} ${n===1?'change':'changes'} · updates as you type`,[{l:'Copy changes',p:1,dis:!ctExport(),fn:()=>dvCopied(CT.copyAs==='Patch'?'Changes copied as a patch':'Changes copied as Markdown')}]);
+  }
+  function ctRun(){
+    const a=CT.a, b=CT.b; CTX.json=null; CTX.text=null; CTX.err=''; CTX.big=false;
+    if(!a&&!b){ CTX.jsonMode=false; CTX.ask(()=>null); ctRender(); return; }
+    if(u8(a)>1048576||u8(b)>1048576){ CTX.big=true; CTX.ask(()=>null); ctRender(); return; }
+    const jm=ctIsJson(a)&&ctIsJson(b);
+    CTX.ask(async()=>{ const res={json:null,text:null,err:''}, rq=[];
+      if(jm){ const r=DSL.jsonDiffRequest({original:a,changed:b}); rq.push(DSL.postJson(r.path,r.body,DSL.MESSAGES.json).then(DSL.parseJsonDiffResponse).then(d=>{ res.json=d; })); }
+      const t=DSL.textDiffRequest({original:a,changed:b}); rq.push(DSL.postJson(t.path,t.body,DSL.MESSAGES.text).then(DSL.parseTextDiffResponse).then(d=>{ res.text=d; }).catch(e=>{ if(!jm) throw e; res.err=e.message; }));
+      await Promise.all(rq); return res; })
+    .then(({ok,v,e})=>{ if(!ok) return; CTX.jsonMode=jm; if(v) Object.assign(CTX,v); else { CTX.err=e&&e.message||DSL.MESSAGES.text; } ctRender(); });
+  }
+  const cmptext_proto=BESPOKE.cmptext;
+  BESPOKE.cmptext=function(spec,v,t){
+    cmptext_proto.apply(this,arguments);
+    let tm; ['a','b'].forEach(k=>{ $('#ct-'+k).oninput=e=>{ CT[k]=e.target.value; clearTimeout(tm); tm=setTimeout(ctRun,150); }; });
+    const click=v.onclick;
+    v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-ct-clear]'))){ CT[el.dataset.ctClear]=''; $('#ct-'+el.dataset.ctClear).value=''; ctRun(); return; }
+      if((el=q('[data-ct-view]'))){ CT.view=el.dataset.ctView; $$('[data-ct-view]',v).forEach(x=>x.setAttribute('aria-pressed',x===el)); ctRender(); return; }
+      return click&&click(e); };
+    DEVX.copy=ctExport;
+    $('#ct-out').innerHTML=''; ctRun();
+  };
+
+  /* ── Network diagnostics: /api/network/dns, ping and interfaces with the 1.0.190 checks and words ── */
+  const NWX={seq:0,mac:null,macErr:'',macText:'',sig:null};
+  const NW_FIRST='officekit.network.whatLeaves.v1';
+  const nwRecordType=label=>label==='All record types'?'ALL':label.split(' ')[0];
+  nwValidate=function(h){ const o=NW.o;
+    if(!h) return 'Enter a host name such as example.com, or an IP address.';
+    const count=Number(o.count), timeout=Number(o.timeout), ns=String(o.server||'').trim();
+    if(!Number.isInteger(count)||count<1||count>10) return 'Ping count must be a whole number from 1 to 10.';
+    if(!(timeout>=0.2&&timeout<=5)) return 'Timeout must be from 0.2 to 5 seconds.';
+    if(ns&&!DD.validIp(ns)) return 'The DNS server must be an IPv4 or IPv6 address.';
+    if(nwRecordType(o.type)==='DKIM'&&!o.selector.trim()) return 'Enter the DKIM selector in Options.';
+    return ''; };
+  nwExplain=function(){ const r=NW.checked; if(!r||!r.items) return [];
+    return r.items.filter(i=>i.status==='fulfilled').flatMap(i=>{ const x=DD.explain(i.value.record_type,i.value); return x?[[i.value.record_type,x.intro],...x.points.map(p=>['',p])]:[]; }); };
+  nwRun=async function(t,draw){
+    NWX.draw=draw;
+    const host=DCORE.normalizeHost(NW.host); NW.err=nwValidate(host); if(NW.err){ draw(); return; }
+    NW.host=host;
+    if(!gate('Network diagnostics','net',()=>openTool(t.id,true))) return;
+    let seen=false; try{ seen=localStorage.getItem(NW_FIRST)==='seen'; }catch(_){ /* shown again next time */ }
+    if(!seen){ NW.showFirst=true; try{ localStorage.setItem(NW_FIRST,'seen'); }catch(_){ /* shown again next time */ } }
+    NW.opt=false; NW.recent=[host,...NW.recent.filter(x=>x!==host)].slice(0,5);
+    const o=NW.o, seq=++NWX.seq, type=nwRecordType(o.type), ns=String(o.server||'').trim(), count=Number(o.count), timeout=Number(o.timeout);
+    const resolver=ns?`resolver ${ns}`:'system resolver';
+    NW.checked=null; NW.busy=`Checking ${host}…`; draw();
+    let items=[], stop=null, ms=0; const ip=DCORE.isIpAddress(host);
+    if(!ip){
+      let outs;
+      try{ outs=await DD.queryDns({hostname:host,recordType:type,nameserver:ns,selector:o.selector.trim(),timeoutSeconds:timeout}); }
+      catch(e){ if(seq!==NWX.seq) return; NW.busy=''; NW.err=e&&e.message||'The DNS lookup could not start.'; draw(); return; }
+      if(seq!==NWX.seq) return;
+      const types=type==='ALL'?DD.RECORD_TYPES:[type];
+      items=outs.map((x,i)=>({...x,type:types[i]}));
+      ms=Math.max(0,...outs.filter(x=>x.status==='fulfilled').map(x=>x.value.duration_ms));
+      stop=DCORE.dnsStopReason(host,outs);
+    }
+    let ping=null, pingCard=null;
+    if(!stop){ NW.busy=`Pinging ${host}…`; if(st.spec&&st.spec.custom==='network') draw();
+      try{ ping=await DD.request('ping',{target:host,count,timeout_seconds:Math.min(10,count+timeout)}); if(seq!==NWX.seq) return;
+        const s=DCORE.pingSummary(ping), L=ping.latency_ms;
+        pingCard={head:s.headline,sub:s.detail,...(L?{stats:[['Min',DCORE.ms(L.min)],['Average',DCORE.ms(L.avg)],['Max',DCORE.ms(L.max)],['Jitter',DCORE.ms(L.stddev)]]}:{note:s.note||'—'})}; }
+      catch(e){ if(seq!==NWX.seq) return; pingCard={head:'Ping could not run',sub:'',note:e&&e.message||'Ping is available on macOS.'}; } }
+    const at=nwClock();
+    const dns=items.length?items.map(i=>[i.type,i.status==='fulfilled'?i.value.records.map(x=>typeof x==='string'?x:`${x.preference} ${x.exchange}`):[DD.statusLabel('dns','lookup_failed')]]):null;
+    NW.busy=''; NW.explain=false;
+    NW.checked={host,at,ip,stop,dns,ms,items,ping:pingCard,report:DCORE.reportText({host,checkedAt:at,dns:items,ping,stopReason:stop,resolver})};
+    if(st.spec&&st.spec.custom==='network') draw();
+  };
+  // This Mac: read on open and every 10 s while shown (1.0.190 MAC_REFRESH_MS), quietly when nothing changed.
+  nwReadMac=async function(draw,quiet){
+    NWX.draw=draw;
+    // Network diagnostics is part of the full version: a Mac that isn't activated looks around without reading anything.
+    if(st.spec&&BYID[st.spec.id]&&!canRun(BYID[st.spec.id])){ NWX.mac=null; NWX.macErr=''; NW.busy=''; if(!quiet) draw(); return; }
+    if(!quiet){ NW.busy='read'; draw(); }
+    try{ const r=await DD.request('interfaces',{include_addresses:true}), sig=JSON.stringify([r.active,r.interfaces]);
+      NWX.macErr=''; if(quiet&&sig===NWX.sig){ NW.busy=''; return; } NWX.sig=sig; NWX.mac=r; NWX.macText=DCORE.macText(DCORE.macSummary(r),r.interfaces); }
+    catch(e){ if(quiet){ NW.busy=''; return; } NWX.mac=null; NWX.macErr=e&&e.message||"This Mac's network details could not be read."; }
+    NW.busy=''; if(st.spec&&st.spec.custom==='network'&&NW.tab==='This Mac') draw();
+  };
+  const network_proto=BESPOKE.network;
+  BESPOKE.network=function(spec,v,t){
+    network_proto.apply(this,arguments);
+    clearInterval(NW.tick);
+    NW.tick=setInterval(()=>{ if(st.spec===spec&&NW.tab==='This Mac'&&!$('#win').classList.contains('away')&&!NW.busy&&NWX.draw) nwReadMac(NWX.draw,true); },10000);
+    DEVX.copy=()=>NW.tab==='This Mac'?NWX.macText:NW.checked&&NW.checked.report;
+  };
+  // The prototype's This Mac card is a sample: the real one is drawn from the interfaces answer over it.
+  const nwMacHtml=()=>{
+    if(NWX.macErr) return `<div class="card"><p class="muted">${esc(NWX.macErr)}</p></div>`;
+    if(!NWX.mac) return '';
+    const s=DCORE.macSummary(NWX.mac);
+    return `<div class="card"><h2>${s.connection?`Online via ${esc(s.connection)} · ${esc(s.interfaceName)}`:'No active connection · connect to Wi-Fi or Ethernet'}</h2><div class="kv nw-mac">${s.rows.map(x=>`<div class="row"><span>${esc(x[0])}</span><b class="mono">${esc(x[1])}</b><button class="row-act" data-nw-copy="${esc(x[0])}" data-val="${esc(x[1])}">Copy</button></div>`).join('')}</div></div>
+      ${s.others.length?`<div class="card"><div class="dv-ph"><h2 style="margin:0">Other interfaces ${esc(s.othersLabel)}</h2><a class="link" data-nw="others">${NW.others?'Hide':'Show'}</a></div>${NW.others?`<table class="tb"><tbody>${s.others.map(x=>`<tr><td class="mono">${esc(x.name)}</td><td>${x.is_up===null?'State unknown':x.is_up?'Up':'Inactive'}</td><td class="mono dv-wrap">${esc(x.addresses.map(a=>a.address).join(', ')||'—')}</td></tr>`).join('')}</tbody></table>`:''}</div>`:''}`;
+  };
+  new MutationObserver(()=>{ const spec=st.spec; if(!spec||spec.custom!=='network'||st.view!=='tool'||NW.tab!=='This Mac'||NW.busy) return;
+    const tool=$('#v-tool .tool'); if(!tool||tool.dataset.real) return;
+    $$('#v-tool .tool > .card').forEach(c=>c.remove()); tool.insertAdjacentHTML('beforeend',nwMacHtml()); tool.dataset.real='1'; hydrate(tool);
+    if(NWX.macErr){ const s=$('#status'); if(s){ s.className='status bad'; s.textContent="✕ Couldn't read this Mac's network"; } } })
+    .observe($('#v-tool'),{childList:true});
+  // Row Copy links copy the row's own value (network rows); ⌘↵ and the bar buttons go through dvCopied.
+  window.addEventListener('click',e=>{ const el=e.target.closest&&e.target.closest('#v-tool [data-nw-copy]'); if(!el) return;
+    const cell=el.closest('tr,.row'), val=el.dataset.val??(cell&&cell.querySelector('.mono')||{}).textContent;
+    e.preventDefault(); e.stopImmediatePropagation(); if(val) copyNow(val,`${el.dataset.nwCopy} copied.`); },true);
 }
 
 });

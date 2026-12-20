@@ -27,8 +27,8 @@ export async function writeAppBundle({ root, outDir }) {
   const specs = (await Promise.all(specFiles.map(f => read('specs', f)))).join('\n');
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
-  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js'].map(f => read('data', f)))).join('\n');
+  const wire = (await Promise.all(['licence.js', 'system.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js'].map(f => read('wire', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'native.js', 'results.js', 'calculators.js', 'developer.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   // The 1.0.190 menu-bar code, unchanged, in a private scope: the Swift drawers get the model they were built for, and
   // the old tests keep covering it. Its page refresh gives way to the new window's feed (ui/wire/native.js).
@@ -47,7 +47,18 @@ ${await asset('officekit-release-feed.js')}
 // The 1.0.190 Color converter model (Phase D1), without its old page binding (it stops where no document exists).
 (function(document){
 ${await asset('officekit-color.js')}
-})(undefined);`;
+})(undefined);
+// The 1.0.190 developer code (Phase D2), unchanged in a private scope: request builders, response checks, the JSON,
+// URL and JWT helpers and the view helpers. Their page bindings find no document and stay inert.
+const OfficeKitDevCode=(()=>{
+const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
+const window={fetch:(...a)=>globalThis.fetch(...a),officekitApiUrl:p=>globalThis.OfficeKitApi.url(p),atob:s=>globalThis.atob(s),crypto:globalThis.crypto,
+  navigator:globalThis.navigator,URL:globalThis.URL,Blob:globalThis.Blob,setTimeout:(...a)=>globalThis.setTimeout(...a),clearTimeout:(...a)=>globalThis.clearTimeout(...a),
+  get localStorage(){ return store(); },OfficeKitExtensions:{register(){}},document:{addEventListener(){},getElementById(){ return null; }}};
+${await asset('officekit-slice-developer.js')}
+${await asset('officekit-dev-views.js')}
+return Object.freeze({slice:window.OfficeKitDeveloperSlice,core:window.OfficeKitDevLiveCore,views:window.OfficeKitDevViews});
+})();`;
   const js = `'use strict';
 ${data}
 ${menuFeed}
