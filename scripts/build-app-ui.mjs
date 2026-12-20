@@ -298,6 +298,46 @@ export function fileToolsCodeSource(source) {
   return code;
 }
 
+// The 1.0.190 Storage & cleanup pages (Phase D5b) run whole, flows included: the storage analyser (with its Space map),
+// Applications (on its own copy of the system-tools helpers) and the Files shell that holds Restore from Trash. Their
+// page-drawing functions are re-pointed at the new window's hooks in the bundle. Each file is run and asked what 1.0.190
+// answered; a change stops the build by name.
+const STORAGE_FILES = {
+  'officekit-storage.js': s => s.officekitStoragePlanLimit === 200 && s.officekitStorageChunks(Array.from({ length: 450 }, (_, i) => i)).length === 3
+    && s.officekitStorageActionLabel([{ method: 'delete', sizeBytes: 2e9, group: 'xcode' }]) === 'Free 2 GB'
+    && s.officekitStorageActionLabel([{ method: 'trash', sizeBytes: 2e9, group: 'duplicates' }]) === 'Move 2 GB to Trash'
+    && s.officekitStorageActionLabel([{ method: 'delete', sizeBytes: 1e9, group: 'xcode' }, { method: 'trash', sizeBytes: 1e9, group: 'duplicates' }]) === 'Clean up 2 GB'
+    && s.officekitStorageConfirmCopy([{ method: 'trash', sizeBytes: 1, group: 'duplicates' }]) === null
+    && s.officekitStorageConfirmCopy([{ method: 'delete', sizeBytes: 1e9, group: 'xcode' }]).title === 'Delete 1 GB of caches?'
+    && s.officekitStorageConfirmCopy([{ method: 'delete', sizeBytes: 1e9, group: 'xcode' }]).warning === 'Deleted caches can’t be put back.'
+    && s.officekitStorageInUseKept('Deleted · 4 files in use kept · 2 changed today kept') === 4 && s.officekitStorageFreshKept('Deleted · 2 changed today kept') === 2
+    && s.officekitStorageKeeper([{ path: '/a', createdAt: 2, modifiedAt: 2 }, { path: '/b', createdAt: 1, modifiedAt: 1 }]).path === '/b'
+    && s.officekitStorageWarnings([{ group: 'claude-history', sizeBytes: 1 }])[0].text.startsWith('Past Claude sessions can’t be resumed'),
+  'officekit-storage-map.js': s => { const r = s.officekitStorageSquarify([4, 1], 16, 9); return Math.abs(r.reduce((a, x) => a + x.w * x.h, 0) - 144) < 1e-6 && typeof s.officekitStorageMapTrail === 'function'; },
+  'officekit-applications.js': s => s.officekitAppsPlanApps === 50 && s.officekitAppsPlanOrphans === 200 && s.officekitAppsStaleSeconds === 1500
+    && s.officekitAppsPrimaryLabel({ apps: [1, 2], orphans: [] }) === 'Move 2 apps to Trash' && s.officekitAppsPrimaryLabel({ apps: [], orphans: [1] }) === 'Move leftovers to Trash'
+    && s.officekitAppsConfirmCopy({ apps: [{ name: 'A' }], orphans: [] }).title === 'Move A to the Trash?' && !s.officekitAppsSelectable({ removable: true, apple: false, uninstaller: true }),
+  'officekit-files.js': s => s.officekitTrashStates.restorable[0] === 'Restorable' && s.officekitTrashMaxRecords === 10000 && s.officekitTrashPageSize === 200
+    && s.officekitTrashMessage({ status: 403 }, 'f') === 'Choose the items again.' && s.officekitTrashMessage({ status: 500 }, 'f') === 'f'
+    && s.officekitInspectBytes(2048) === '2.0 KB' && s.officekitTrashReasons['name-taken'] === 'Name taken. Nothing was replaced.',
+};
+const STORAGE_HELPERS = { 'officekit-storage-map.js': 'officekit-storage.js', 'officekit-applications.js': 'officekit-system-tools.js' };
+export function storageCodeSource(file, source) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 storage code in assets/${file} could not be used (${why}). Update storageCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const check = STORAGE_FILES[file];
+  if (!check) fail('it is not one of the storage files the build knows');
+  const helpers = STORAGE_HELPERS[file] ? readFileSync(new URL(`../assets/${STORAGE_HELPERS[file]}`, import.meta.url), 'utf8') : '';
+  let scope;
+  try {
+    scope = vm.runInNewContext(`${helpers}\n${source}\n({${[...source.matchAll(/^(?:async )?(?:function|const|let) (\w+)/gm)].map(m => m[1]).join(',')}})`,
+      { Intl, Object, Number, Array, Set, Map, Error, JSON, Math, String, Date, Promise, window: {}, globalThis: {} });
+  } catch (error) { fail(`the file does not run: ${error.message}`); }
+  let ok = false;
+  try { ok = check(scope); } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return source;
+}
+
 let systemToolsCache = null;
 const readSystemTools = () => (systemToolsCache ??= readFileSync(new URL('../assets/officekit-system-tools.js', import.meta.url), 'utf8'));
 
@@ -324,6 +364,9 @@ export async function writeAppBundle({ root, outDir }) {
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
 const hooks={refresh:()=>{}};
+// 1.0.190's quit guard asks while a file operation runs (officekitDirectFilesState.busy): the File utilities' running job
+// or an app removal (ui/wire/files.js OfficeKitFilesBusy).
+const officekitDirectFilesState={get busy(){ return typeof globalThis.OfficeKitFilesBusy==='function'&&globalThis.OfficeKitFilesBusy()===true; }};
 ${await asset('officekit-workspace.js')}
 officekitRefreshQuickStats=async()=>hooks.refresh();
 return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenuStats,any:officekitMenuStatsAny,build:officekitBuildDrawers,
@@ -419,6 +462,67 @@ ${csvFormulaGuardSource(await asset('officekit-results.js'))}
 const global={officekitCsvFormulaGuard:csvFormulaGuard};
 ${fileToolsCodeSource(await asset('officekit-file-tools.js'))}
 return Object.freeze({${FILE_TOOL_NAMES}});
+})();
+// The 1.0.190 Storage analyser and Space map (Phase D5b), unchanged in a private scope, flows included. Only its page
+// drawing is re-pointed: render, the status line and the early-pass tick go to the new window's hooks, and its
+// OfficeKitActivity calls to the hook that records runs. Requests use the window's (authenticated) fetch; native
+// commands the shell's invoke.
+const OfficeKitStorageCode=(()=>{
+const hooks={render(){},status(){},tick(){},activity:null};
+const tauriInvoke=()=>globalThis.__TAURI__.core.invoke;
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+const fetch=(...a)=>globalThis.fetch(...a);
+const window={get __TAURI__(){ return globalThis.__TAURI__; },get OfficeKitActivity(){ return hooks.activity; }};
+${storageCodeSource('officekit-storage.js', await asset('officekit-storage.js'))}
+${storageCodeSource('officekit-storage-map.js', await asset('officekit-storage-map.js'))}
+officekitStorageRender=()=>hooks.render();
+officekitStorageSetStatus=(text,error=false)=>hooks.status(text,error);
+officekitStorageEarlyTick=()=>hooks.tick();
+officekitStorageFooter=()=>hooks.render();
+return Object.freeze({hooks,state:officekitStorage,copy:officekitStorageGroupCopy,legend:officekitStorageLegend,deviceGroups:officekitStorageDeviceGroups,simulatorGroups:officekitStorageSimulatorGroups,
+  bytes:officekitStorageBytes,count:officekitStorageCount,sum:officekitStorageSum,ago:officekitStorageAgo,age:officekitStorageAge,elapsed:officekitStorageElapsed,list:officekitStorageList,
+  validateScan:officekitStorageValidateScan,request:officekitStorageRequest,hasNative:officekitStorageHasNative,native:()=>officekitStorageNative(),
+  loadLatest:officekitStorageLoadLatest,load:officekitStorageLoad,showResult:officekitStorageShowResult,focus:officekitStorageFocus,check:officekitStorageCheck,poll:officekitStoragePoll,stop:officekitStorageStop,
+  groups:officekitStorageGroups,totals:officekitStorageTotals,sectionHint:officekitStorageSectionHint,systemSummary:officekitStorageSystemSummary,systemLabel:officekitStorageSystemLabel,
+  warnings:officekitStorageWarnings,selected:officekitStorageSelectedItems,actionLabel:officekitStorageActionLabel,canClean:officekitStorageCanClean,setSelection:officekitStorageSetSelection,
+  checkState:officekitStorageCheckState,keepers:officekitStorageKeepers,sets:officekitStorageSets,dropKept:officekitStorageDropKept,created:officekitStorageCreated,folderOf:officekitStorageFolderOf,
+  unitDetail:officekitStorageUnitDetail,groupHint:officekitStorageGroupHint,toolName:officekitStorageToolName,isSimulator:officekitStorageIsSimulator,isPermanent:officekitStorageIsPermanent,
+  names:officekitStorageNames,volumeName:officekitStorageVolumeName,estimate:officekitStorageEstimate,foundSafe:officekitStorageFoundSafe,earlyText:officekitStorageEarlyText,
+  confirmCopy:officekitStorageConfirmCopy,move:officekitStorageMove,doneStatus:officekitStorageDoneStatus,doneRowText:officekitStorageDoneRowText,emptyTrash:officekitStorageEmptyTrash,
+  reveal:officekitStorageReveal,revealFolder:officekitStorageRevealFolder,thumbnail:officekitStorageThumbnail,
+  mapTrail:officekitStorageMapTrail,mapName:officekitStorageMapName,mapLabel:officekitStorageMapLabel});
+})();
+// The 1.0.190 Applications page (Phase D5b), unchanged in a private scope on its own copy of the system-tools helpers.
+// Its render and status line go to the new window's hooks; officekitDirectFilesState is the removal flag 1.0.190's quit
+// guard reads (ui/wire/files.js folds it into OfficeKitFilesBusy).
+const OfficeKitAppsCode=(()=>{
+const hooks={render(){},status(){}};
+const tauriInvoke=()=>globalThis.__TAURI__.core.invoke;
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+const fetch=(...a)=>globalThis.fetch(...a);
+const officekitDirectFilesState={busy:false};
+${await asset('officekit-system-tools.js')}
+${storageCodeSource('officekit-applications.js', await asset('officekit-applications.js'))}
+officekitAppsRender=()=>hooks.render();
+officekitSysStatus=(node,text,error=false)=>hooks.status(text,error);
+return Object.freeze({hooks,state:officekitApps,filesState:officekitDirectFilesState,check:officekitAppsCheck,move:officekitAppsMove,reveal:officekitAppsReveal,uninstaller:officekitAppsUninstaller,
+  selectable:officekitAppsSelectable,sorted:officekitAppsSorted,selection:officekitAppsSelection,primaryLabel:officekitAppsPrimaryLabel,statusText:officekitAppsStatusText,confirmCopy:officekitAppsConfirmCopy,
+  toggle:officekitAppsToggle,orphanName:officekitAppsOrphanName,kinds:officekitAppsKinds,home:officekitAppsHome,initials:officekitAppsInitials,sub:officekitAppsSub,
+  bytes:officekitSysBytes,count:officekitSysCount,ago:officekitSysAgo,hue:officekitSysHue,hasNative:officekitSysHasNative,
+  planApps:officekitAppsPlanApps,planOrphans:officekitAppsPlanOrphans,staleSeconds:officekitAppsStaleSeconds,sorts:officekitAppsSorts,description:officekitAppsDescription});
+})();
+// The 1.0.190 Files shell's Restore from Trash (Phase D5b), unchanged in a private scope: the paged list, the native
+// confirm/apply, Restore to…, Forget, reveal and the disclosure copy. Its render and in-place sync go to the hooks.
+const OfficeKitTrashCode=(()=>{
+const hooks={render(){}};
+const tauriInvoke=()=>globalThis.__TAURI__.core.invoke;
+const officekitApiUrl=p=>globalThis.OfficeKitApi.url(p);
+const fetch=(...a)=>globalThis.fetch(...a);
+${storageCodeSource('officekit-files.js', await asset('officekit-files.js'))}
+officekitTrashRender=()=>hooks.render();
+officekitTrashSync=()=>hooks.render();
+return Object.freeze({hooks,state:officekitTrashState,copy:officekitTrashCopy,states:officekitTrashStates,load:officekitTrashLoad,restoreSelected:officekitTrashRestoreSelected,
+  restoreTo:officekitTrashRestoreTo,forget:officekitTrashForget,reveal:officekitTrashReveal,done:officekitTrashDone,bytes:officekitInspectBytes,when:officekitTrashWhen,count:officekitTrashCount});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
