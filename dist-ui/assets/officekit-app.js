@@ -588,8 +588,9 @@
     'launcher-open-tool': (h, x) => typeof x.toolId === 'string' && /^[a-z0-9_-]{1,128}$/i.test(x.toolId) && h.tool(x.toolId),
     'launcher-open-setting': (h, x) => typeof x.settingId === 'string' && /^[a-z0-9.-]{1,80}$/.test(x.settingId) && h.setting(x.settingId),
     'global-desktop-notice': (h, x) => h.notice(message(x.message, 'OfficeKit could not finish that.')),
-    // Copy, retry and close act on a recording this window made (assets/officekit-meeting-card.js act()).
-    'meeting-result-action': (h, x) => /^open-(notes|transcript|coaching|recorder)$/.test(x.action) && h.tool('meeting_notes'),
+    // A press on the meeting card goes back to the card that made it (assets/officekit-meeting-card.js act()).
+    'meeting-result-action': (h, x) => typeof x.id === 'string' && x.id.length <= 128 && /^(open-(notes|transcript|coaching|recorder)|copy|retry|close)$/.test(x.action)
+      && h.meeting({ id: x.id, action: x.action }),
     'release-feed-open': h => h.whatsNew(),
     'officekit-media-file-drop': (h, x) => typeof x.id === 'string' && x.id && h.mediaDrop(x),
     'officekit-media-file-drop-error': (h, x) => h.notice(message(x.message, 'The dropped files could not be authorized.')),
@@ -2541,6 +2542,43 @@ async function officekitProcessHashes(text, secret, fetchImpl = fetch) {
   });
 })();
 
+// Invoices' pure half (Phase D6b): the launcher preset each Invoices entry opens with (read from 1.0.190's own slice
+// destinations, OfficeKitInvoiceCode.destinations) and the deps 1.0.190's workbench is created with, as its open() built
+// them: the local API through the page's fetch, the shell's invoke (refused outside the desktop app with 1.0.190's
+// message), Download through the app's save, localStorage, timers and object URLs. No DOM, no network of its own;
+// invoice records pass through and are never kept or logged here.
+(function (window) {
+  'use strict';
+  function presetFor(id, destinations) {
+    const preset = destinations && Object.hasOwn(destinations, id) && destinations[id].preset;
+    return preset ? JSON.parse(JSON.stringify(preset)) : null;
+  }
+  function deps(o = {}) {
+    const invoke = o.invoke;
+    return {
+      document: o.document,
+      fetch: (...args) => o.fetch(...args),
+      apiUrl: path => o.apiUrl(path),
+      invoke: async (command, args) => {
+        if (typeof invoke !== 'function') throw new Error('Folder access requires the OfficeKit desktop app.');
+        return invoke(command, args);
+      },
+      download: (blob, name) => o.save(blob, name),
+      uuid: () => (o.uuid ? o.uuid() : globalThis.crypto.randomUUID()),
+      storage: o.storage,
+      now: () => (o.today ? o.today() : new Date().toLocaleDateString('en-CA')),
+      clock: () => Date.now(),
+      objectUrl: blob => URL.createObjectURL(blob),
+      revokeUrl: url => URL.revokeObjectURL(url),
+      openEmail: url => o.openEmail(url),
+      setTimer: (callback, delay) => setTimeout(callback, delay),
+      clearTimer: id => clearTimeout(id),
+      goToTools: () => o.goToTools(),
+    };
+  }
+  window.OfficeKitInvoiceData = Object.freeze({ presetFor, deps });
+})(window);
+
 const OfficeKitMenuFeed=(()=>{
 const tauriInvoke=()=>window.__TAURI__.core.invoke;
 const officekitApiUrl=p=>window.OfficeKitApi.url(p);
@@ -2548,6 +2586,8 @@ const hooks={refresh:()=>{}};
 // 1.0.190's quit guard asks while a file operation runs (officekitDirectFilesState.busy): the File utilities' running job
 // or an app removal (ui/wire/files.js OfficeKitFilesBusy).
 const officekitDirectFilesState={get busy(){ return typeof globalThis.OfficeKitFilesBusy==='function'&&globalThis.OfficeKitFilesBusy()===true; }};
+// …and while a Voice Transcription or Meeting Notes recording runs (1.0.190 meetingRecordingActive; ui/wire/audio.js sets it).
+let meetingRecordingActive=false;
 /* Shared shell behavior. Tool drafts and jobs remain owned by their existing adapters. */
 function officekitInitWorkspaceUX() {
   // Navigation is the top bar (assets/officekit-chrome.js); Alt+R and Alt+F open Tools at Recent and Favorites.
@@ -3509,7 +3549,7 @@ officekitRefreshQuickStats=async()=>hooks.refresh();
 return Object.freeze({hooks,load:officekitLoadMenuStats,apply:officekitApplyMenuStats,any:officekitMenuStatsAny,build:officekitBuildDrawers,
   record:officekitRecordStatSample,update:officekitUpdateDrawers,quit:officekitRunMenuDrawerQuit,cancelQuit:officekitCancelMenuDrawerQuit,
   networkCheck:officekitRunMenuNetworkHealthCheck,quitWarning:officekitQuitWarning,
-  setLatest:data=>{ officekitLatestMetrics=data; },setCadence:seconds=>{ officekitDrawerCadenceSeconds=seconds; }});
+  setLatest:data=>{ officekitLatestMetrics=data; },setCadence:seconds=>{ officekitDrawerCadenceSeconds=seconds; },setRecording:on=>{ meetingRecordingActive=on===true; }});
 })();
 /* What's new (approved 2026-12-05, item 6). The feed comes from Rust (release_feed_fetch) as text. This file checks
    its shape with the same limits the publisher uses (scripts/release-notes.mjs), keeps only the versions newer than
@@ -13806,6 +13846,3611 @@ officekitTrashRender=()=>hooks.render();
 officekitTrashSync=()=>hooks.render();
 return Object.freeze({hooks,state:officekitTrashState,copy:officekitTrashCopy,states:officekitTrashStates,load:officekitTrashLoad,restoreSelected:officekitTrashRestoreSelected,
   restoreTo:officekitTrashRestoreTo,forget:officekitTrashForget,reveal:officekitTrashReveal,done:officekitTrashDone,bytes:officekitInspectBytes,when:officekitTrashWhen,count:officekitTrashCount});
+})();
+// The 1.0.190 Settings › Ergonomics model (Phase D6), unchanged in a private scope: its page half finds no root and
+// stays inert. The Ergonomics page (ui/wire/ergonomics.js) calls the same native commands with it.
+const OfficeKitErgoCode=(()=>{
+const window={};
+(function(window,document){
+(function (global) {
+  'use strict';
+  // Settings › Ergonomics (UI item 18, approved 2026-12-04): one autosaving page. A status line with the next
+  // reminders, Pause ▾ and Try one now; one row per reminder with a switch and a sentence holding its timing as
+  // step menus; quiet hours; the companion. The stored settings and the native commands are unchanged.
+  const kinds = ['break', 'eyes', 'water', 'posture', 'meeting'];
+  const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  const defaults = () => ({version:1, corner:'bottom-right', reducedMotion:false,
+    quietHours:{enabled:true,startMinutes:1320,endMinutes:480},
+    breaks:{enabled:false,intervalMinutes:50,durationSeconds:120,snoozeMinutes:5},
+    eyes:{enabled:false,intervalMinutes:20,durationSeconds:20,snoozeMinutes:5},
+    water:{enabled:false,intervalMinutes:60,durationSeconds:0,snoozeMinutes:5},
+    posture:{enabled:false,dwellSeconds:20,cooldownMinutes:5,snoozeMinutes:5},
+    meetings:{enabled:false,allCalendars:true,calendarIds:[],offerRecording:false}});
+  const clone = value => JSON.parse(JSON.stringify(value));
+  function validate(settings) {
+    if (!settings || settings.version !== 1 || !corners.includes(settings.corner) || typeof settings.reducedMotion !== 'boolean') return false;
+    const integer = (value,min,max) => Number.isInteger(value) && value >= min && value <= max;
+    const quiet = settings.quietHours;
+    if (!quiet || typeof quiet.enabled !== 'boolean' || !integer(quiet.startMinutes,0,1439) || !integer(quiet.endMinutes,0,1439) || quiet.startMinutes === quiet.endMinutes) return false;
+    for (const [key,max,minDuration,maxDuration] of [['breaks',180,20,900],['eyes',120,10,120],['water',240,0,0]]) {
+      const item = settings[key];
+      if (!item || typeof item.enabled !== 'boolean' || !integer(item.intervalMinutes,5,max) || !integer(item.durationSeconds,minDuration,maxDuration) || !integer(item.snoozeMinutes,1,60)) return false;
+    }
+    if (settings.quickControlsPaused !== undefined && typeof settings.quickControlsPaused !== 'boolean') return false;
+    const posture = settings.posture;
+    const meetings = settings.meetings;
+    if (meetings && (typeof meetings.enabled !== 'boolean' || typeof meetings.allCalendars !== 'boolean' || typeof meetings.offerRecording !== 'boolean' || !Array.isArray(meetings.calendarIds) || meetings.calendarIds.length > 256 || new Set(meetings.calendarIds).size !== meetings.calendarIds.length || meetings.calendarIds.some(id=>typeof id !== 'string' || !id || new TextEncoder().encode(id).length > 2048))) return false;
+    return !!posture && typeof posture.enabled === 'boolean' && integer(posture.dwellSeconds,5,120) && integer(posture.cooldownMinutes,1,60) && integer(posture.snoozeMinutes,1,60);
+  }
+  const time = minutes => `${String(Math.floor(minutes/60)).padStart(2,'0')}:${String(minutes%60).padStart(2,'0')}`;
+  const minutes = value => /^\d{2}:\d{2}$/.test(value) ? Number(value.slice(0,2))*60 + Number(value.slice(3)) : NaN;
+  const motionText = {
+    disabled:'Turning on asks you to sit comfortably for a few seconds while your baseline is measured.', 'permission-needed':'Motion access is needed. Turn this on to request it.',
+    denied:'Motion access was denied. Allow OfficeKit motion access in System Settings, then try again.',
+    unavailable:'Needs AirPods Pro. Compatible AirPods motion is unavailable on this Mac.', calibrating:'Sit comfortably while your baseline is measured.',
+    ready:'Calibrated ·', disconnected:'AirPods disconnected. Sensing is paused.',
+    stale:'Motion readings are stale. Sensing is paused until fresh readings arrive.', error:'Motion sensing could not continue. Reconnect your AirPods and try again.'
+  };
+
+  // Step menus. Every value is inside the native bounds above, so a step can never fail validation; a stored value
+  // off the list (from an earlier version) is kept and shown as "Custom: …".
+  const formatMinutes = value => {
+    if (value < 60) return `${value} min`;
+    const hours = Math.floor(value/60), rest = value % 60;
+    return rest ? `${hours} h ${rest} min` : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  };
+  const formatSeconds = value => {
+    if (value < 60) return `${value} s`;
+    const whole = Math.floor(value/60), rest = value % 60;
+    return rest ? `${whole} min ${rest} s` : `${whole} min`;
+  };
+  // 12-hour clock without locale lookups, so the labels are the same everywhere ("10:00 PM").
+  const clockLabel = value => {
+    const hours = Math.floor(value/60), mins = value % 60;
+    return `${hours % 12 || 12}:${String(mins).padStart(2,'0')} ${hours < 12 ? 'AM' : 'PM'}`;
+  };
+  const STEPS = Object.freeze({
+    'eyes.intervalMinutes': {values:[10,15,20,30,45,60,90,120], format:formatMinutes},
+    'eyes.durationSeconds': {values:[10,20,30,45,60,90,120], format:formatSeconds},
+    'breaks.intervalMinutes': {values:[25,30,45,50,60,90,120,180], format:formatMinutes},
+    'breaks.durationSeconds': {values:[30,60,120,180,300,600,900], format:formatSeconds},
+    'water.intervalMinutes': {values:[30,45,60,90,120,180,240], format:formatMinutes},
+    'posture.dwellSeconds': {values:[10,20,30,45,60,90,120], format:formatSeconds},
+    quiet: {values:Array.from({length:48},(_,index)=>index*30), format:clockLabel},
+  });
+  function stepOptions(key,value) {
+    const step = STEPS[key];
+    const options = step.values.map(item=>({value:item,label:step.format(item)}));
+    if (Number.isInteger(value) && !step.values.includes(value)) {
+      options.push({value,label:`Custom: ${step.format(value)}`,custom:true});
+      options.sort((a,b)=>a.value-b.value);
+    }
+    return options;
+  }
+  // "Until tomorrow" resumes at the end of quiet hours (8:00 AM when quiet hours are off), the next time it comes.
+  function nextMorning(nowMs,settings) {
+    const morning = settings?.quietHours?.enabled ? settings.quietHours.endMinutes : 480;
+    const date = new Date(nowMs);
+    date.setHours(Math.floor(morning/60), morning % 60, 0, 0);
+    if (date.getTime() <= nowMs) date.setDate(date.getDate() + 1);
+    return date.getTime();
+  }
+  const REMINDER_LABELS = [['eyes','Rest your eyes','eyes'],['break','Move & stretch','breaks'],['water','Have some water','water']];
+  // The status line: what's on and when the next reminders are, or why nothing will come. The minutes are active
+  // minutes (keyboard, mouse, trackpad or dictation): while the person is away they hold still (approved mock
+  // design/mocks/ergonomics-active-time.html, 2026-12-10).
+  function summary(next,resumeAt,nowMs = Date.now()) {
+    const settings = next?.settings;
+    if (!settings) return {on:false,paused:false,text:'Checking reminders…'};
+    if (settings.quickControlsPaused) {
+      if (Number.isFinite(resumeAt) && resumeAt > nowMs) {
+        const when = new Date(resumeAt), today = new Date(nowMs);
+        const day = when.toDateString() === today.toDateString() ? 'today' : 'tomorrow';
+        return {on:false,paused:true,text:`Paused until ${clockLabel(when.getHours()*60 + when.getMinutes())} ${day}`};
+      }
+      return {on:false,paused:true,text:'Paused until you turn reminders back on'};
+    }
+    if (next.pausedRemainingSeconds !== null && next.pausedRemainingSeconds !== undefined) {
+      return {on:false,paused:true,text:`Paused · back in ${formatMinutes(Math.max(1,Math.ceil(next.pausedRemainingSeconds/60)))}`};
+    }
+    const anyOn = ['breaks','eyes','water','posture'].some(key=>settings[key]?.enabled) || !!settings.meetings?.enabled;
+    if (!anyOn) return {on:false,paused:false,text:'Off · switch on a reminder below'};
+    const parts = [];
+    for (const [kind,label,key] of REMINDER_LABELS) {
+      if (!settings[key].enabled) continue;
+      const due = next.nextDue?.find(item=>item.kind === kind);
+      if (Number.isFinite(due?.seconds)) parts.push(`${label} in ${formatMinutes(Math.max(1,Math.ceil(due.seconds/60)))}`);
+    }
+    const timed = parts.length > 0;
+    if (settings.posture.enabled) parts.push('Head angle on');
+    if (settings.meetings?.enabled) parts.push('Meeting countdown on');
+    if (timed && next.away === true) return {on:true,paused:false,away:true,text:`Paused while you're away · ${parts.join(' · ')}`};
+    const waiting = REMINDER_LABELS.some(([,,key])=>settings[key].enabled) && !timed;
+    const lead = waiting ? 'waiting for quiet hours to end or for you to be back · ' : timed && next.naturalBreak === true ? 'Break taken while you were away · ' : '';
+    const tail = timed ? ' · active time only' : '';
+    return {on:true,paused:false,away:false,text:`On · ${lead}${parts.join(' · ')}`.replace(/ · $/,'') + tail};
+  }
+  const invoke = (command,args = {}) => global.__TAURI__?.core?.invoke(command,args);
+  global.OfficeKitErgonomicsCore = {defaults,validate,time,minutes,motionText,STEPS,stepOptions,formatMinutes,formatSeconds,clockLabel,nextMorning,summary};
+
+  const RESUME_KEY = 'officekit.ergonomics.resumeAt';
+  const ROWS = Object.freeze({break:'#ergonomics-row-break',eyes:'#ergonomics-row-eyes',water:'#ergonomics-row-water',posture:'#ergonomics-row-posture',meeting:'#ergonomics-row-meeting'});
+  const CORNER_TEXT = Object.freeze({'top-left':'Top-left','top-right':'Top-right','bottom-left':'Bottom-left','bottom-right':'Bottom-right'});
+  const SAVED_MESSAGE_MS = 2500;
+  let root, form, state, busy = false, available = false, saving = false, pending = null, calendarSignature = '', savedTimer = null;
+  const el = id => document.getElementById(`ergonomics-${id}`);
+  const message = (text, state = 'info', recovery = '') => officekitOutcome.show(el('status'), { state, text, recovery });
+  // Background state problems (the reminder poll and the state event) are not something the person just did, so they
+  // appear inline in the availability line, never in the error dialog.
+  const backgroundError = text => officekitOutcome.show(el('availability'), { state: 'error', text });
+  const readResumeAt = () => { try { const value = Number(global.localStorage.getItem(RESUME_KEY)); return value > 0 ? value : null; } catch (_) { return null; } };
+  const writeResumeAt = value => { try { if (value) global.localStorage.setItem(RESUME_KEY, String(value)); else global.localStorage.removeItem(RESUME_KEY); } catch (_) { /* only a convenience */ } };
+
+  const step = (key,label) => `<select class="ergonomics-step" data-setting="${key}" data-step="${key}" aria-label="${label}"></select>`;
+  const quietStep = (key,label) => `<select class="ergonomics-step" data-time="${key}" aria-label="${label}"></select>`;
+  function row(id,icon,title,body,control,extra = '') {
+    return `<div class="ergonomics-row" id="ergonomics-row-${id}" role="group" aria-labelledby="ergonomics-${id}-title" data-settings-row>${icon ? `<span class="ergonomics-row__icon ergonomics-row__icon--${id}" aria-hidden="true"><i class="fa-solid ${icon}"></i></span>` : ''}<span class="ergonomics-row__text"><b id="ergonomics-${id}-title">${title}</b><small>${body}</small>${extra}</span>${control}</div>`;
+  }
+  const toggle = (setting,label) => `<input class="toggle toggle-primary toggle-sm ergonomics-switch" type="checkbox" role="switch" data-setting="${setting}" aria-label="${label}">`;
+  function renderMarkup() {
+    const cornerPicker = `<span class="ergonomics-corners" role="radiogroup" aria-label="Companion corner">${corners.map(corner=>`<label class="ergonomics-corner" title="${corner.replace('-',' ')}"><input type="radio" name="ergonomics-corner" value="${corner}" data-corner aria-label="${corner.replace('-',' ')}"><i aria-hidden="true"></i></label>`).join('')}</span>`;
+    root.innerHTML = `<div class="ergonomics-page">
+      <div class="ergonomics-now" id="ergonomics-now" data-settings-row>
+        <span class="ergonomics-now__dot" id="ergonomics-now-dot" aria-hidden="true"></span>
+        <span class="ergonomics-now__text" id="ergonomics-now-text" role="status" aria-live="polite">Checking reminders…</span>
+        <span id="ergonomics-status" class="ergonomics-save-status" role="status" aria-live="polite"></span>
+        <span class="ergonomics-now__links">
+          <span class="ergonomics-menu-wrap"><button type="button" class="ok-text-link ergonomics-link" id="ergonomics-pause" aria-haspopup="menu" aria-expanded="false" aria-controls="ergonomics-pause-menu">Pause ▾</button>
+            <span class="ergonomics-menu" id="ergonomics-pause-menu" role="menu" aria-label="Pause reminders" hidden>
+              <button type="button" role="menuitem" class="ok-text-link ergonomics-menu__item" data-pause="hour">For 1 hour</button>
+              <button type="button" role="menuitem" class="ok-text-link ergonomics-menu__item" data-pause="tomorrow">Until tomorrow</button>
+              <button type="button" role="menuitem" class="ok-text-link ergonomics-menu__item" data-pause="off">Until I turn it back on</button>
+            </span></span>
+          <button type="button" class="ok-text-link ergonomics-link" id="ergonomics-resume" hidden>Resume</button>
+          <button type="button" class="ok-text-link ergonomics-link" id="ergonomics-try">Try one now</button>
+        </span>
+      </div>
+      <p id="ergonomics-availability" class="ergonomics-note" role="status"></p>
+      <form id="ergonomics-form" class="ergonomics-form" novalidate>
+        <section class="ergonomics-section" aria-labelledby="ergonomics-reminders-heading"><h3 class="ergonomics-section__title" id="ergonomics-reminders-heading">Reminders</h3>
+          <div class="ergonomics-group">
+            ${row('eyes','fa-eye','Rest your eyes',`Every ${step('eyes.intervalMinutes','Eye rest interval')}, look away for ${step('eyes.durationSeconds','Eye rest duration')} · the 20-20-20 rule`,toggle('eyes.enabled','Rest your eyes reminders'))}
+            ${row('break','fa-person-walking','Move &amp; stretch',`Every ${step('breaks.intervalMinutes','Break interval')}, a ${step('breaks.durationSeconds','Break duration')} break with a stretch to follow`,toggle('breaks.enabled','Move & stretch reminders'))}
+            ${row('water','fa-droplet','Have some water',`Every ${step('water.intervalMinutes','Water interval')}`,toggle('water.enabled','Have some water reminders'))}
+            ${row('posture','fa-headphones','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${step('posture.dwellSeconds','Head tilt dwell')}.`,`<input class="toggle toggle-primary toggle-sm ergonomics-switch" type="checkbox" role="switch" id="ergonomics-posture-toggle" aria-label="Head-angle nudges">`,`<small class="ergonomics-row__state"><span id="ergonomics-motion-status" role="status"></span> <button type="button" class="ok-text-link ergonomics-link" data-motion="calibrate" id="ergonomics-recalibrate" hidden>Recalibrate</button></small>`)}
+            ${row('meeting','fa-calendar-days','Meeting countdown',`A countdown 30 min before meetings in <select class="ergonomics-step" data-calendar-scope aria-label="Which calendars"><option value="all">All calendars</option><option value="chosen">Chosen calendars</option></select> · <label class="ergonomics-inline-check"><input type="checkbox" class="checkbox checkbox-xs" data-setting="meetings.offerRecording" aria-label="Offer to record calls"> offer to record calls</label>`,toggle('meetings.enabled','Meeting countdowns'),`<small class="ergonomics-row__state" id="ergonomics-calendar-line"><span id="ergonomics-calendar-status" role="status"></span> <button type="button" class="ok-text-link ergonomics-link" data-calendar="permission" hidden>Allow calendar access</button><button type="button" class="ok-text-link ergonomics-link" data-calendar="privacy" hidden>Open Privacy settings</button></small><div id="ergonomics-calendar-loading" class="ergonomics-loading-line" hidden><span class="ergonomics-spinner" aria-hidden="true"></span><span>Loading your calendars…</span></div><div class="ergonomics-calendars-head" id="ergonomics-calendar-head" hidden><span>Calendars</span><span id="ergonomics-calendar-count"></span></div><div id="ergonomics-calendar-list" class="ergonomics-calendar-list" role="group" aria-label="Calendars" hidden></div>`)}
+          </div>
+          <p class="ergonomics-note">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p>
+        </section>
+        <section class="ergonomics-section" aria-labelledby="ergonomics-quiet-heading"><h3 class="ergonomics-section__title" id="ergonomics-quiet-heading">When not to remind me</h3>
+          <div class="ergonomics-group">
+            ${row('quiet','','Quiet hours',`From ${quietStep('startMinutes','Quiet hours start')} to ${quietStep('endMinutes','Quiet hours end')}`,toggle('quietHours.enabled','Quiet hours'))}
+            ${row('away','','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','<span class="ergonomics-row__fixed">Always</span>')}
+          </div>
+        </section>
+        <section class="ergonomics-section" aria-labelledby="ergonomics-companion-heading"><h3 class="ergonomics-section__title" id="ergonomics-companion-heading">Companion</h3>
+          <div class="ergonomics-group">
+            ${row('corner','','Where it appears','<span id="ergonomics-corner-text">Bottom-right corner of the screen</span>',cornerPicker)}
+            ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',toggle('reducedMotion','Reduce companion motion'))}
+          </div>
+        </section>
+      </form>
+    </div>`;
+    form = el('form');
+  }
+  function setStep(select,key,value) {
+    const options = stepOptions(key,value);
+    const signature = options.map(option=>option.value).join(',');
+    if (select.dataset.options !== signature) {
+      select.replaceChildren(...options.map(option=>{ const node = document.createElement('option'); node.value = String(option.value); node.textContent = option.label; return node; }));
+      select.dataset.options = signature;
+    }
+    select.value = String(value);
+  }
+  const lookup = (settings,path) => path.split('.').reduce((item,key)=>item?.[key],settings);
+  function fill(settings) {
+    settings = {...settings,meetings:settings.meetings || defaults().meetings};
+    for (const field of form.querySelectorAll('[data-setting]')) {
+      const value = lookup(settings,field.dataset.setting);
+      if (field.type === 'checkbox') field.checked = !!value;
+      else if (field.dataset.step) setStep(field,field.dataset.step,value);
+    }
+    for (const field of form.querySelectorAll('[data-time]')) setStep(field,'quiet',settings.quietHours[field.dataset.time]);
+    for (const radio of form.querySelectorAll('[data-corner]')) radio.checked = radio.value === settings.corner;
+    el('corner-text').textContent = `${CORNER_TEXT[settings.corner]} corner of the screen`;
+    el('posture-toggle').checked = !!settings.posture.enabled;
+    form.querySelector('[data-calendar-scope]').value = settings.meetings.allCalendars ? 'all' : 'chosen';
+    for (const [id,key] of [['eyes','eyes'],['break','breaks'],['water','water'],['posture','posture'],['meeting','meetings'],['quiet','quietHours'],['motion','reducedMotion']]) {
+      const on = key === 'reducedMotion' ? settings.reducedMotion : !!settings[key]?.enabled;
+      el(`row-${id}`)?.classList.toggle('off', !on);
+    }
+  }
+  function read() {
+    const settings = clone(state?.settings || defaults());
+    settings.meetings ||= defaults().meetings;
+    for (const field of form.querySelectorAll('[data-setting]')) {
+      const keys = field.dataset.setting.split('.'), last = keys.pop();
+      const target = keys.reduce((item,key)=>item[key],settings);
+      target[last] = field.type === 'checkbox' ? field.checked : (field.value === '' ? NaN : Number(field.value));
+    }
+    for (const field of form.querySelectorAll('[data-time]')) settings.quietHours[field.dataset.time] = field.value === '' ? NaN : Number(field.value);
+    const corner = form.querySelector('[data-corner]:checked');
+    if (corner) settings.corner = corner.value;
+    const scope = form.querySelector('[data-calendar-scope]').value;
+    settings.meetings.allCalendars = scope === 'all';
+    const calendars = [...form.querySelectorAll('[data-calendar-id]')];
+    if (scope === 'chosen' && calendars.length) settings.meetings.calendarIds = calendars.filter(field=>field.checked).map(field=>field.dataset.calendarId);
+    return settings;
+  }
+  function calendarStatus(next) {
+    const calendar = next.calendar;
+    const meetingsOn = !!next.settings.meetings?.enabled;
+    const messages = {disabled:'',refreshing:'Refreshing local calendars…',allowed:'Calendar access allowed.', 'permission-needed':'Calendar access is needed to see upcoming meetings.',requesting:'Waiting for your calendar permission choice…',denied:'Calendar access is off.',restricted:'Calendar access is restricted by this Mac.',unavailable:'Meeting countdowns are supported on macOS only.',error:'Could not read calendars. Your settings are preserved; try again.',preview:'Showing a sample meeting countdown.'};
+    const status = calendar?.status || (next.activitySupported === false ? 'unavailable' : 'disabled');
+    let text = messages[status] ?? messages.error;
+    if (status === 'allowed') {
+      if (!calendar.calendars?.length) text = 'No calendars available. Add an account in macOS Calendar.';
+      else if (!calendar.selectedEvent) text = 'No meeting in the next 30 minutes.';
+    }
+    officekitOutcome.show(el('calendar-status'), { state: status === 'error' ? 'error' : 'info', text });
+    el('calendar-line').hidden = !text && status !== 'permission-needed';
+    root.querySelector('[data-calendar="permission"]').hidden = !(meetingsOn && ['permission-needed','requesting'].includes(status));
+    root.querySelector('[data-calendar="privacy"]').hidden = !['denied','restricted'].includes(status);
+    const chosen = form.querySelector('[data-calendar-scope]').value === 'chosen';
+    const loading = chosen && (status === 'refreshing' || (status === 'allowed' && !Array.isArray(calendar?.calendars)));
+    el('calendar-loading').hidden = !loading;
+    const list = el('calendar-list');
+    if (!saving && calendar && status !== 'preview') {
+      const signature = JSON.stringify([calendar.calendars,next.settings.meetings]);
+      if (calendarSignature !== signature) {
+        list.replaceChildren(); calendarSignature = signature;
+        const settings = next.settings.meetings || defaults().meetings;
+        for (const item of calendar.calendars || []) {
+          const line = document.createElement('div'); line.className='ergonomics-calendar';
+          const label = document.createElement('label');
+          const input = document.createElement('input'); input.type='checkbox'; input.className='checkbox checkbox-xs'; input.dataset.calendarId=item.id;
+          input.checked = settings.allCalendars || settings.calendarIds.includes(item.id);
+          const name = document.createElement('span'); name.textContent = item.title; name.title = item.title;
+          label.append(input,name);
+          const open = document.createElement('button'); open.type='button'; open.className='ergonomics-open ok-row-action'; open.dataset.calendar='open'; open.textContent='↗';
+          open.title = open.ariaLabel = `Open ${item.title} in Calendar`;
+          line.append(label,open); list.append(line);
+        }
+      }
+    }
+    list.hidden = !chosen || !list.children.length;
+    calendarCount();
+  }
+  function calendarCount() {
+    const boxes = [...form.querySelectorAll('[data-calendar-id]')];
+    el('calendar-head').hidden = el('calendar-list').hidden || !boxes.length;
+    el('calendar-count').textContent = `${boxes.filter(box=>box.checked).length} of ${boxes.length} selected`;
+  }
+  function renderStatus() {
+    const info = summary(state,readResumeAt());
+    el('now-text').textContent = info.text;
+    // Away keeps the controls (reminders are still on) but the dot turns grey: the timers are holding still.
+    el('now-dot').classList.toggle('on', info.on && !info.away);
+    el('now-dot').classList.toggle('away', !!info.away);
+    el('now-dot').classList.toggle('paused', info.paused);
+    el('pause').hidden = !info.on;
+    el('resume').hidden = !info.paused;
+    if (!info.on) closeMenu(false);
+  }
+  function update(next) {
+    if (!next || !validate(next.settings)) { backgroundError('Could not read reminder settings. Try reopening Settings.'); return; }
+    state = next;
+    if (!saving) fill(next.settings);
+    calendarStatus(next);
+    if (next.activitySupported === false) officekitOutcome.show(el('availability'), { state: 'info', text: 'Automatic reminders are supported on macOS only. Try one now still works here.' });
+    else if (next.error) backgroundError('Reminders need attention. Your settings are preserved; try again.');
+    else officekitOutcome.clear(el('availability'));
+    const motion = next.motion?.status;
+    officekitOutcome.show(el('motion-status'), { state: motion === 'error' ? 'error' : 'info', text: motionText[motion] || motionText.error });
+    el('recalibrate').hidden = !(next.settings.posture.enabled && motion === 'ready');
+    renderStatus();
+    checkResume();
+    global.document.dispatchEvent(new CustomEvent('officekit:settings-rendered', { detail: { category: 'ergonomics' } }));
+  }
+  async function call(command,args,success) {
+    if (!available || busy) { if (state && !saving) fill(state.settings); return; }
+    busy = true; setDisabled();
+    try { const next = await invoke(command,args); if (next?.settings) update(next); if (success) message(success, 'success'); return next; }
+    catch (error) {
+      // A locked app rejects every native command with license_required: not a fault, so no message.
+      if (!global.officekitOutcome?.isLicenseRequired?.(error)) message('Could not complete that action.', 'error', 'Your settings are preserved. Try again.');
+      if (state) fill(state.settings);
+    }
+    finally { busy = false; setDisabled(); }
+  }
+  // Autosave: each change is checked with the same schema the native side uses, then saved at once. Changes made
+  // while a save is in flight are saved right after it, newest last; a failed save puts the saved values back.
+  async function save(mutate) {
+    if (!available) return;
+    const settings = read();
+    mutate?.(settings);
+    if (!validate(settings)) {
+      const quiet = settings.quietHours.startMinutes === settings.quietHours.endMinutes;
+      message(quiet ? 'Quiet hours need different start and end times.' : 'That value is out of range.', 'error');
+      if (state) fill(state.settings);
+      return;
+    }
+    pending = settings;
+    if (saving) return;
+    saving = true;
+    let next = null;
+    try {
+      while (pending) {
+        const settingsToSave = pending; pending = null;
+        message('Saving…', 'working');
+        next = await invoke('ergonomics_update_settings',{settings:settingsToSave});
+        if (next?.settings) state = next;
+      }
+      message('Saved.', 'success');
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(()=>{ if (el('status')?.dataset.state === 'success') officekitOutcome.clear(el('status')); }, SAVED_MESSAGE_MS);
+    } catch (error) {
+      pending = null;
+      if (!global.officekitOutcome?.isLicenseRequired?.(error)) message('Could not save that change.', 'error', 'Your other settings are unchanged. Try again.');
+    } finally {
+      saving = false;
+      if (state) update(state);
+    }
+    return next;
+  }
+  function setDisabled() {
+    for (const node of root.querySelectorAll('button, input, select')) node.disabled = !available || (busy && !node.matches('[data-setting], [data-time], [data-corner], [data-calendar-scope], [data-calendar-id]'));
+  }
+  function checkResume() {
+    const resumeAt = readResumeAt();
+    if (!resumeAt || !state) return;
+    if (!state.settings.quickControlsPaused) { writeResumeAt(null); return; }
+    if (Date.now() >= resumeAt) { writeResumeAt(null); void save(settings=>{ settings.quickControlsPaused = false; }); }
+  }
+  function menuItems() { return [...el('pause-menu').querySelectorAll('[role="menuitem"]')]; }
+  function openMenu() { el('pause-menu').hidden = false; el('pause').setAttribute('aria-expanded','true'); menuItems()[0]?.focus(); }
+  function closeMenu(focus = true) {
+    const menu = el('pause-menu'); if (!menu || menu.hidden) return;
+    menu.hidden = true; el('pause').setAttribute('aria-expanded','false');
+    if (focus) el('pause').focus();
+  }
+  async function pause(kind) {
+    closeMenu();
+    if (kind === 'hour') return call('ergonomics_reminder_action',{reminderId:'',action:'pause'});
+    writeResumeAt(kind === 'tomorrow' ? nextMorning(Date.now(),state?.settings) : null);
+    return save(settings=>{ settings.quickControlsPaused = true; });
+  }
+  async function resume() {
+    writeResumeAt(null);
+    if (state?.settings?.quickControlsPaused) await save(settings=>{ settings.quickControlsPaused = false; });
+    if (state?.pausedRemainingSeconds !== null && state?.pausedRemainingSeconds !== undefined) await call('ergonomics_reminder_action',{reminderId:'',action:'resume'});
+  }
+  function tryKind() {
+    const settings = state?.settings || defaults();
+    return [['eyes','eyes'],['break','breaks'],['water','water']].find(([,key])=>settings[key].enabled)?.[0] || 'eyes';
+  }
+  async function onChange(event) {
+    const target = event.target;
+    if (target.dataset.calendarId) calendarCount();
+    if (target.id === 'ergonomics-posture-toggle') { void call('ergonomics_motion_action',{action:target.checked ? 'enable' : 'disable'}); return; }
+    // Show or hide the calendar list at once; the boxes keep their ticks, so "chosen" starts from what was on.
+    if (target.matches('[data-calendar-scope]') && state) calendarStatus(state);
+    const turningOnMeetings = target.dataset.setting === 'meetings.enabled' && target.checked;
+    const next = await save();
+    // Switching meeting countdowns on asks macOS for calendar access when it has not been asked yet.
+    if (turningOnMeetings && next?.calendar?.status === 'permission-needed') void call('ergonomics_calendar_action',{action:'permission'});
+  }
+  async function start() {
+    // Settings › Ergonomics since the Settings regroup (2026-12-04); the old tab id is the fallback.
+    root = document.getElementById('settings-ergonomics-root') || document.getElementById('tab-ergonomics'); if (!root) return;
+    renderMarkup(); fill(defaults());
+    available = typeof global.__TAURI__?.core?.invoke === 'function'; setDisabled();
+    if (!available) el('availability').textContent = 'Desktop only. Open OfficeKit desktop to turn reminders on.';
+    form.addEventListener('change', event=>{ void onChange(event); });
+    form.addEventListener('submit', event=>event.preventDefault());
+    root.addEventListener('click',event=>{
+      const control = event.target.closest('button'); if (!control || control.disabled) return;
+      if (control === el('pause')) { if (el('pause-menu').hidden) openMenu(); else closeMenu(); return; }
+      if (control.dataset.pause) { void pause(control.dataset.pause); return; }
+      if (control === el('resume')) { void resume(); return; }
+      if (control === el('try')) { void call('ergonomics_preview',{kind:tryKind()},'Showing a sample reminder.'); return; }
+      if (control.dataset.motion) { void call('ergonomics_motion_action',{action:control.dataset.motion}); return; }
+      if (control.dataset.calendar) void call('ergonomics_calendar_action',{action:control.dataset.calendar});
+    });
+    el('pause-menu').addEventListener('keydown',event=>{
+      const items = menuItems(), index = items.indexOf(document.activeElement);
+      if (event.key === 'Escape') { event.preventDefault(); closeMenu(); }
+      else if (event.key === 'ArrowDown') { event.preventDefault(); items[(index + 1) % items.length].focus(); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); items[(index - 1 + items.length) % items.length].focus(); }
+    });
+    document.addEventListener('click',event=>{ if (!event.target.closest?.('.ergonomics-menu-wrap')) closeMenu(false); });
+    if (!available) return;
+    setInterval(checkResume, 30000);
+    // The first state read runs at app start on every page, so a failure is a background error (inline), not call()'s message.
+    try { await global.__TAURI__?.event?.listen('ergonomics:state',event=>update(event.payload)); const next = await invoke('ergonomics_get_state',{}); if (next?.settings) update(next); setDisabled(); }
+    catch (error) { if (!global.officekitOutcome?.isLicenseRequired?.(error)) backgroundError('Could not connect to desktop reminders. Reopen Settings to try again.'); }
+  }
+  // Catalogue and search entries open Settings › Ergonomics at the reminder's own row.
+  global.OfficeKitErgonomics = {ROWS, open(kind) {
+    const selector = ROWS[kinds.includes(kind) ? kind : 'break'];
+    if (typeof global.officekitOpenSettings === 'function') return global.officekitOpenSettings('ergonomics', selector);
+    const row = document.querySelector(selector); row?.scrollIntoView({block:'nearest'}); row?.querySelector('input')?.focus({preventScroll:true});
+    return !!row;
+  }};
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',start,{once:true}); else void start();
+})(window);
+
+})(window,{readyState:'complete',getElementById(){ return null; },addEventListener(){}});
+return Object.freeze(window.OfficeKitErgonomicsCore);
+})();
+// The 1.0.190 audio code (Phase D6), unchanged in a private scope: the transcript History store and the "How it was
+// made" helpers cut from legacy/index.html, the audio tools' model and the saved-meeting card's driver (their page halves
+// find no document). The pages (ui/wire/audio.js) drive the same native commands and events with them.
+const OfficeKitAudioCode=(()=>{
+function createOfficeKitDictationHistory(storage, createId = () => crypto.randomUUID(), now = () => new Date().toISOString()) {
+            const KEY = 'officekit.dictation.history.v1';
+            const RETENTION_KEY = 'officekit.dictation.history.retention.v1';
+            const MAX_ENTRIES = 25;
+            const MAX_TRANSCRIPT_LENGTH = 262144;
+            const RETENTION_DAYS = [7, 30, 90];
+            let cached = null;
+
+            // The steps record how a push-to-talk transcript was made. Anything malformed is dropped
+            // (the transcript itself stays), so a bad record can never hide the history.
+            const isText = (value, limit = MAX_TRANSCRIPT_LENGTH) => typeof value === 'string' && value.length <= limit;
+            const isNumber = value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) < 1e6;
+            const FAILURE_KINDS = ['no-speech', 'capture-error', 'model-error', 'cleanup-failed', 'cancelled'];
+            const NO_TEXT_OUTCOMES = ['no-speech', 'capture-error', 'model-error'];
+            function cleanSteps(steps) {
+                if (!steps || typeof steps !== 'object') return undefined;
+                const failure = steps.failure;
+                const failed = failure && FAILURE_KINDS.includes(failure.kind) && isText(failure.message, 400);
+                // A failed attempt may have no text at all; a finished one needs the raw and cleaned text.
+                if (!failed && (!isText(steps.heard) || !isText(steps.rulesText))) return undefined;
+                if (steps.heard !== undefined && !isText(steps.heard)) return undefined;
+                const clean = { heard: steps.heard || '', rulesText: isText(steps.rulesText) ? steps.rulesText : null, polished: steps.polished === true };
+                if (failed) clean.failure = { kind: failure.kind, message: failure.message };
+                if (isText(steps.translated)) clean.translated = steps.translated;
+                if (isText(steps.model, 80) && steps.model) clean.model = steps.model;
+                if (Array.isArray(steps.pieces)) clean.pieces = steps.pieces.filter(piece => isText(piece)).slice(0, 50);
+                clean.afterSmart = isText(steps.afterSmart) ? steps.afterSmart : null;
+                clean.dictionaryChanges = (Array.isArray(steps.dictionaryChanges) ? steps.dictionaryChanges : [])
+                    .filter(change => change && isText(change.from, 1000) && isText(change.to, 128))
+                    .slice(0, 50).map(change => ({ from: change.from, to: change.to }));
+                // Present only when Fix grammar ran; an empty list means it ran and found nothing it was sure of.
+                if (isText(steps.grammarText)) {
+                    clean.grammarText = steps.grammarText;
+                    clean.grammarFixes = (Array.isArray(steps.grammarFixes) ? steps.grammarFixes : [])
+                        .filter(fix => fix && isText(fix.from, 200) && isText(fix.to, 200) && isText(fix.hint, 400))
+                        .slice(0, 10).map(fix => ({ from: fix.from, to: fix.to, hint: fix.hint }));
+                }
+                clean.delivery = isText(steps.delivery, 80) ? steps.delivery : '';
+                const capture = steps.capture;
+                if (capture && isNumber(capture.recordedSeconds) && isNumber(capture.speechSeconds) && typeof capture.hadSpeech === 'boolean') {
+                    clean.capture = { recordedSeconds: capture.recordedSeconds, speechSeconds: capture.speechSeconds,
+                        hadSpeech: capture.hadSpeech, levelDb: isNumber(capture.levelDb) ? capture.levelDb : null };
+                    // A unix time in seconds, so it is outside isNumber's bound for durations.
+                    if (Number.isSafeInteger(capture.rawAudioExpiresAt) && capture.rawAudioExpiresAt > 0 && capture.rawAudioExpiresAt < 1e11) clean.capture.rawAudioExpiresAt = capture.rawAudioExpiresAt;
+                }
+                const settings = steps.settings;
+                if (settings && typeof settings === 'object') {
+                    clean.settings = { smartCleanup: settings.smartCleanup === true, fasterResults: settings.fasterResults === true,
+                        appContext: settings.appContext === true, fixGrammar: settings.fixGrammar === true };
+                }
+                return clean;
+            }
+
+            function validate(entries) {
+                if (!Array.isArray(entries) || entries.length > MAX_ENTRIES) throw new Error('Transcript history is invalid.');
+                return entries.map(entry => {
+                    const steps = entry && entry.steps !== undefined ? cleanSteps(entry.steps) : undefined;
+                    if (!entry || typeof entry.id !== 'string' || entry.id.length > 80 || typeof entry.text !== 'string' ||
+                        !textAllowed(entry.text, steps) || entry.text.length > MAX_TRANSCRIPT_LENGTH ||
+                        !['push-to-talk', 'meeting', 'audio-file'].includes(entry.source) || typeof entry.createdAt !== 'string' ||
+                        !Number.isFinite(Date.parse(entry.createdAt))) throw new Error('Transcript history is invalid.');
+                    const valid = { id: entry.id, text: entry.text, source: entry.source, createdAt: entry.createdAt };
+                    if (steps) valid.steps = steps;
+                    // Optional: a recording made in Voice Transcription (source "meeting"). Older builds drop it and read a meeting.
+                    if (entry.tool === 'voice' && entry.source === 'meeting') valid.tool = 'voice';
+                    return valid;
+                });
+            }
+
+            // Only an attempt that produced no text (no speech, capture or model error) may be saved empty.
+            function textAllowed(text, steps) {
+                if (text.trim()) return true;
+                return text === '' && !!steps?.failure && NO_TEXT_OUTCOMES.includes(steps.failure.kind);
+            }
+
+            function retention() {
+                let raw;
+                try { raw = storage.getItem(RETENTION_KEY); }
+                catch (_) { throw new Error('Transcript history settings could not be read.'); }
+                if (raw === null) return { enabled: false, days: 30 };
+                try {
+                    const value = JSON.parse(raw);
+                    if (!value || typeof value.enabled !== 'boolean' || !RETENTION_DAYS.includes(value.days)) throw new Error();
+                    return { enabled: value.enabled, days: value.days };
+                } catch (_) { throw new Error('Transcript history settings could not be read.'); }
+            }
+
+            function readEntries() {
+                if (cached) return cached.map(entry => ({ ...entry }));
+                let raw;
+                try { raw = storage.getItem(KEY); } catch (_) { throw new Error('Transcript history could not be read.'); }
+                if (raw === null) cached = [];
+                else {
+                    try { cached = validate(JSON.parse(raw)); }
+                    catch (_) { throw new Error('Transcript history could not be read.'); }
+                }
+                return cached.map(entry => ({ ...entry }));
+            }
+
+            function write(entries) {
+                const validated = validate(entries);
+                try { storage.setItem(KEY, JSON.stringify(validated)); }
+                catch (_) { throw new Error('Transcript history could not be saved.'); }
+                cached = validated;
+                return list();
+            }
+
+            // Returns the list with the new entry first; `extra.tool` may mark a Voice Transcription recording.
+            function add(text, source, steps, extra) {
+                const kept = steps === undefined ? undefined : cleanSteps(steps);
+                if (typeof text !== 'string' || !textAllowed(text, kept) || text.length > MAX_TRANSCRIPT_LENGTH ||
+                    !['push-to-talk', 'meeting', 'audio-file'].includes(source)) throw new Error('Transcript cannot be saved to history.');
+                const entry = { id: createId(), text, source, createdAt: now() };
+                if (kept) entry.steps = kept;
+                if (extra?.tool === 'voice' && source === 'meeting') entry.tool = 'voice';
+                const entries=[entry, ...list()].slice(0, MAX_ENTRIES);
+                while(entries.length>1&&JSON.stringify(entries).length>2_000_000)entries.pop();
+                return write(entries);
+            }
+
+            function list() {
+                const entries = readEntries();
+                let policy;
+                try { policy = retention(); }
+                catch (_) { return entries; }
+                if (!policy.enabled) return entries;
+                const cutoff = Date.parse(now()) - policy.days * 24 * 60 * 60 * 1000;
+                const retained = entries.filter(entry => Date.parse(entry.createdAt) > cutoff);
+                return retained.length === entries.length ? entries : write(retained);
+            }
+
+            function configureRetention(enabled, days) {
+                if (typeof enabled !== 'boolean' || !RETENTION_DAYS.includes(days)) throw new Error('Choose a supported transcript retention period.');
+                try { storage.setItem(RETENTION_KEY, JSON.stringify({ enabled, days })); }
+                catch (_) { throw new Error('Transcript history settings could not be saved.'); }
+                cached = null;
+                return { ...retention(), removed: enabled ? readEntries().length - list().length : 0 };
+            }
+
+            function remove(id) {
+                const entries = list();
+                if (!entries.some(entry => entry.id === id)) throw new Error('Transcript was not found in history.');
+                return write(entries.filter(entry => entry.id !== id));
+            }
+
+            function clear() { return write([]); }
+            return Object.freeze({ list, add, remove, clear, retention, configureRetention });
+        }
+
+function dictationHistoryWhen(date) {
+            if (Number.isNaN(date.getTime())) return 'Saved';
+            const clock = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000);
+            if (days === 0) return `Today, ${clock}`;
+            if (days === 1) return `Yesterday, ${clock}`;
+            return date.toLocaleString();
+        }
+function dictationWordDiff(before, after) {
+            const a = before.split(/\s+/).filter(Boolean);
+            const b = after.split(/\s+/).filter(Boolean);
+            if (a.length * b.length > 4_000_000) return null;
+            const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+            for (let i = a.length - 1; i >= 0; i--) {
+                for (let j = b.length - 1; j >= 0; j--) {
+                    table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+                }
+            }
+            const tokens = [];
+            let i = 0, j = 0;
+            while (i < a.length || j < b.length) {
+                if (i < a.length && j < b.length && a[i] === b[j]) { tokens.push({ word: a[i], kind: 'same' }); i++; j++; }
+                else if (j < b.length && (i === a.length || table[i][j + 1] >= table[i + 1][j])) { tokens.push({ word: b[j], kind: 'added' }); j++; }
+                else { tokens.push({ word: a[i], kind: 'removed' }); i++; }
+            }
+            return tokens;
+        }
+const DICTATION_DELIVERY_LABELS = Object.freeze({
+            'paste-requested-clipboard-retained': 'Pasted',
+            'target-changed-clipboard-retained': 'Target app changed; copied to the clipboard',
+            'permission-required-transcript-retained': 'Needs Accessibility permission; kept here',
+            'paste-failed-transcript-retained': 'Paste failed; kept here',
+        });
+const DICTATION_LOSS_RATIO = 0.7;
+        const DICTATION_LOSS_MIN_WORDS = 5;
+        const DICTATION_FAILURE_LABELS = Object.freeze({
+            'no-speech': 'No speech heard',
+            'capture-error': 'Capture error',
+            'model-error': 'Speech model error',
+            'cleanup-failed': 'Cleanup failed',
+            'cancelled': 'Cancelled',
+        });
+
+        function dictationWordCount(text) {
+            const trimmed = typeof text === 'string' ? text.trim() : '';
+            return trimmed ? trimmed.split(/\s+/).length : 0;
+        }
+
+        // A level "loses words" when it keeps less than 70% of at least five words.
+        function dictationLostWords(before, after) {
+            const from = dictationWordCount(before);
+            const to = dictationWordCount(after);
+            return from >= DICTATION_LOSS_MIN_WORDS && to <= from * DICTATION_LOSS_RATIO ? { from, to, percent: Math.round((1 - to / from) * 100) } : null;
+        }
+
+        // The levels after the speech model, each with the text it started from and the text it left.
+        function dictationLevels(entry) {
+            const steps = entry.steps || {};
+            const start = steps.translated ?? steps.heard ?? '';
+            const smart = steps.afterSmart === null || steps.afterSmart === undefined ? null : { key: 'smart', before: start, after: steps.afterSmart };
+            const afterSmart = smart ? smart.after : start;
+            const tidy = typeof steps.rulesText === 'string' ? { key: 'tidy', before: afterSmart, after: steps.rulesText } : null;
+            const grammar = typeof steps.grammarText === 'string' ? { key: 'grammar', before: tidy ? tidy.after : afterSmart, after: steps.grammarText } : null;
+            const polish = steps.polished && tidy ? { key: 'polish', before: grammar ? grammar.after : tidy.after, after: entry.text } : null;
+            return { smart, tidy, grammar, polish };
+        }
+
+        // Which level lost words, or null; shown as a tag on the history row.
+        function dictationLossLevel(entry) {
+            if (!entry.steps || entry.steps.failure) return null;
+            const levels = dictationLevels(entry);
+            for (const level of [levels.smart, levels.tidy, levels.polish]) {
+                if (level && dictationLostWords(level.before, level.after)) return level.key;
+            }
+            return null;
+        }
+
+        function dictationFailureSummary(entry) {
+            const steps = entry.steps || {};
+            const failure = steps.failure;
+            if (!failure) return '';
+            const capture = steps.capture;
+            const seconds = capture ? `${capture.recordedSeconds.toFixed(1)} s` : '';
+            const level = capture ? (capture.levelDb === null ? 'silent' : `${capture.levelDb} dB`) : '';
+            if (failure.kind === 'no-speech') return capture ? `Nothing was transcribed. Recorded ${seconds}, loudest level ${level}.` : 'Nothing was transcribed.';
+            if (failure.kind === 'model-error') return `The speech model failed${capture ? ` after ${seconds} of audio` : ''}. Nothing was pasted.`;
+            if (failure.kind === 'cleanup-failed') return 'Cleanup failed. The raw text was kept here and not pasted.';
+            if (failure.kind === 'cancelled') return 'Cancelled. Nothing was pasted.';
+            return failure.message;
+        }
+
+const dictationHotkeyLabels = Object.freeze({
+            fn: 'Fn', left_option: 'Left Option', right_option: 'Right Option',
+            left_control: 'Left Control', right_control: 'Right Control',
+            left_command: 'Left Command', right_command: 'Right Command',
+            left_shift: 'Left Shift', right_shift: 'Right Shift', custom: 'Custom shortcut',
+        });
+function dictationHotkeyLabel(key, customBinding = null) {
+            if (key === 'custom' && customBinding && typeof customBinding.label === 'string') return customBinding.label;
+            return dictationHotkeyLabels[key] || dictationHotkeyLabels.left_option;
+        }
+const audio={}, card={};
+(function(window,globalThis){
+(function (global) {
+  'use strict';
+
+  // Voice Transcription, Meeting Notes and Speech Coach as three tools on one page shell (approved mock
+  // voice-transcription-revamp, 2026-12-04). Hold-a-key dictation setup lives in Settings › Dictation; each tool
+  // shows one status line, its own tabs, the work area and a Related line to its two siblings. The recording,
+  // transcription, notes and coach logic stay in index.html; this module owns the layout and what is shown.
+  // Nothing here logs or sends transcript text anywhere.
+
+  const VIEWS = Object.freeze({
+    voice: Object.freeze({
+      toolId: 'voice_transcription', title: 'Voice Transcription',
+      description: 'Turn speech into text on this Mac. Audio is never uploaded.',
+      panels: Object.freeze([['record', 'Record'], ['file', 'Transcribe a file'], ['history', 'History']]),
+    }),
+    meeting: Object.freeze({
+      toolId: 'meeting_notes', title: 'Meeting Notes',
+      description: 'Record or import a meeting and get the transcript, decisions and action items. Nothing leaves this Mac.',
+      panels: Object.freeze([['record', 'Record'], ['import', 'Import a recording'], ['saved', 'Saved meetings']]),
+    }),
+    coach: Object.freeze({
+      toolId: 'speech_coach', title: 'Speech Coach',
+      description: 'Pace and filler-word cues while you speak, and how you’re improving. Measured on this Mac.',
+      panels: Object.freeze([['overview', 'Overview'], ['sessions', 'Sessions']]),
+    }),
+  });
+  const VIEW_BY_TOOL = Object.freeze({ voice_transcription: 'voice', meeting_notes: 'meeting', speech_coach: 'coach' });
+  const TOOL_NAMES = Object.freeze({ voice_transcription: 'Voice Transcription', meeting_notes: 'Meeting Notes', speech_coach: 'Speech Coach' });
+  // A few words on what each sibling is for, seen from the current tool. Names come from the tool catalogue.
+  const RELATED = Object.freeze({
+    voice: Object.freeze({ meeting_notes: 'record a call and get decisions and action items', speech_coach: 'see how you’re pacing' }),
+    meeting: Object.freeze({ voice_transcription: 'dictate or transcribe a short note', speech_coach: 'your pace in meetings' }),
+    coach: Object.freeze({ voice_transcription: 'read back what you said', meeting_notes: 'coach a whole meeting' }),
+  });
+  const RELATED_LIMIT = 3;
+  const COPIED_MS = 1500;
+  const EDIT_SAVE_MS = 700;
+  const SETUP_POLL_MS = 2000;
+  const TREND_SESSIONS = 10;
+  const COACH_CONTEXTS = Object.freeze({ casual: 'Conversation', practice: 'Practice session', presentation: 'Presentation', interview: 'Interview', dictation: 'Dictation' });
+
+  const state = {
+    view: 'voice',
+    panels: { voice: 'record', meeting: 'record', coach: 'overview' },
+    result: null,
+    resultTab: null,
+    owner: null,
+    seconds: 0,
+    native: null,
+    calendar: null,
+    practice: false,
+    poll: null,
+    copiedTimer: null,
+    reading: false,
+    // The coach note of the meeting being shown, and one just saved by a meeting that stopped.
+    coaching: null,
+    coachingLoading: null,
+    pendingCoach: null,
+  };
+  // A stop's coach note belongs to the result shown for that stop: older than this, it is someone else's.
+  const PENDING_COACH_MS = 10 * 60 * 1000;
+
+  const doc = () => global.document;
+  const byId = id => doc().getElementById(id);
+  const invoke = () => (typeof global.__TAURI__?.core?.invoke === 'function' ? global.__TAURI__.core.invoke : null);
+  const recordingActive = () => typeof global.officekitMeetingRecordingActive === 'function' && global.officekitMeetingRecordingActive() === true;
+
+  // ---------- Pure helpers (unit-tested in tests/audio-tools.test.mjs) ----------
+
+  function viewFor(value) {
+    if (Object.hasOwn(VIEWS, value)) return value;
+    return VIEW_BY_TOOL[value] || 'voice';
+  }
+
+  function panelFor(view, panel) {
+    const panels = VIEWS[viewFor(view)].panels.map(([id]) => id);
+    return panels.includes(panel) ? panel : panels[0];
+  }
+
+  const modelReady = native => ['ready', 'installed'].includes(native?.model?.state);
+
+  /** The setup steps a panel needs before it can run. Empty outside the desktop app (nothing can be set up there). */
+  function setupSteps(view, panel, native) {
+    if (!native?.desktop || view === 'coach' || !['record', 'file', 'import'].includes(panel)) return [];
+    const steps = [{ id: 'model', done: modelReady(native), required: true }];
+    if (panel !== 'record') return steps;
+    steps.push({ id: 'microphone', done: native.microphone === 'granted', required: true });
+    if (view === 'meeting' && native.source === 'dual') steps.push({ id: 'screen', done: native.screen === 'granted', required: true });
+    if (view === 'voice') steps.push({ id: 'accessibility', done: native.accessibility === 'granted', required: false });
+    return steps;
+  }
+
+  const missingSteps = steps => steps.filter(step => step.required && !step.done).length;
+
+  /** The one-line status: { tone, parts, link } where link is { label, selector } for Settings › Dictation. */
+  function readyLine(view, panel, native, context = {}) {
+    const dictation = { label: 'Dictation settings', selector: null };
+    if (context.recording) {
+      return { tone: 'rec', parts: ['Recording', context.source === 'dual' ? 'Microphone + Mac audio' : 'Microphone'], link: null };
+    }
+    if (view === 'coach') {
+      const coach = native?.coach;
+      const text = !native?.desktop ? 'Live cues work in the OfficeKit desktop app'
+        : !coach ? 'Checking Speech Coach…'
+          : !coach.enabled ? 'Live cues are off'
+            : coach.paused ? 'Live cues are paused' : 'Live cues are on in every app';
+      return { tone: coach?.enabled && !coach.paused ? 'ok' : 'off', parts: [text], link: { label: 'Coach settings', selector: '#speech-coach-enabled' } };
+    }
+    if (!native?.desktop) return { tone: 'off', parts: ['Recording and transcription work in the OfficeKit desktop app'], link: dictation };
+    if (!native.model) return { tone: 'off', parts: ['Checking speech setup…'], link: dictation };
+    const parts = ['Ready', native.model.model || 'Speech model'];
+    if (view === 'voice') parts.push(context.language || 'Auto-detect');
+    if (view === 'meeting') parts.push(native.source === 'dual' ? 'Microphone + Mac audio' : 'Microphone only');
+    else if (panel === 'record') parts.push('Microphone');
+    return { tone: 'ok', parts, link: dictation };
+  }
+
+  /** At most three sibling links, named from the tool catalogue (the list search uses). */
+  function relatedLinks(view, catalogue, allows = () => true) {
+    const blurbs = RELATED[viewFor(view)] || {};
+    const known = Array.isArray(catalogue) && catalogue.length ? new Map(catalogue.map(tool => [tool?.id, tool])) : null;
+    return Object.entries(blurbs)
+      .filter(([id]) => (!known || known.has(id)) && allows(id))
+      .slice(0, RELATED_LIMIT)
+      .map(([id, blurb]) => ({ id, name: (known?.get(id)?.name) || TOOL_NAMES[id], blurb }));
+  }
+
+  /** History badge: what made the transcript. */
+  function historyKind(entry) {
+    if (entry?.source === 'audio-file') return 'FILE';
+    if (entry?.source === 'meeting') return entry.tool === 'voice' ? 'RECORDING' : 'MEETING';
+    return 'DICTATION';
+  }
+
+  function durationText(seconds) {
+    const value = Math.max(0, Math.floor(Number(seconds) || 0));
+    if (value < 60) return `${value} s`;
+    if (value < 3600) return `${Math.round(value / 60)} min`;
+    return `${Math.floor(value / 3600)} h ${Math.round((value % 3600) / 60)} min`;
+  }
+
+  function clockText(seconds) {
+    const value = Math.max(0, Math.floor(Number(seconds) || 0));
+    const hours = Math.floor(value / 3600);
+    const rest = `${String(Math.floor((value % 3600) / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+    return hours ? `${hours}:${rest}` : rest;
+  }
+
+  const fillerRate = session => {
+    const words = Number(session?.recognizedWords) || 0;
+    return words > 0 ? ((Number(session?.fillerWords) || 0) * 100) / words : null;
+  };
+
+  /** Filler words per 100 words over the last sessions, as SVG polyline points in a 300×60 box (higher = more fillers). */
+  function trendPoints(sessions, width = 300, height = 60) {
+    const rates = (Array.isArray(sessions) ? sessions : []).map(fillerRate).filter(rate => rate !== null).slice(-TREND_SESSIONS);
+    if (rates.length < 2) return '';
+    const max = Math.max(...rates, 1);
+    const step = width / (rates.length - 1);
+    return rates.map((rate, index) => `${Math.round(index * step)},${Math.round(height - 4 - (rate / max) * (height - 8))}`).join(' ');
+  }
+
+  /** The change in fillers per 100 words between the last five sessions and the five before; null without both. */
+  function fillerChange(sessions) {
+    const list = Array.isArray(sessions) ? sessions : [];
+    const average = group => {
+      const words = group.reduce((sum, item) => sum + (Number(item.recognizedWords) || 0), 0);
+      return words ? group.reduce((sum, item) => sum + (Number(item.fillerWords) || 0), 0) * 100 / words : null;
+    };
+    if (list.length < 2) return null;
+    const half = Math.min(5, Math.floor(list.length / 2));
+    const recent = average(list.slice(-half));
+    const before = average(list.slice(-half * 2, -half));
+    return recent === null || before === null ? null : recent - before;
+  }
+
+  function paceNote(pace, settings) {
+    const min = Number(settings?.targetPaceMin) || 110;
+    const max = Number(settings?.targetPaceMax) || 160;
+    if (!Number.isFinite(Number(pace)) || pace === '—' || pace === null) return { text: `Your range: ${min}–${max}`, tone: '' };
+    const value = Number(pace);
+    return value >= min && value <= max ? { text: `In range (${min}–${max})`, tone: 'ok' } : { text: `Outside your range (${min}–${max})`, tone: 'warn' };
+  }
+
+  function sessionRow(session) {
+    const context = Object.hasOwn(COACH_CONTEXTS, session?.context) ? session.context : 'casual';
+    const date = new Date(session?.startedAt || '');
+    const when = Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const rate = fillerRate(session);
+    const meta = [when, durationText(session?.durationSeconds || session?.speechSeconds || 0),
+      Number.isFinite(session?.paceWpm) ? `${session.paceWpm} wpm` : '',
+      rate === null ? '' : `${rate.toFixed(1)} fillers per 100 words`].filter(Boolean).join(' · ');
+    if (session?.meeting) return { kind: 'MEETING', title: 'Meeting', meta };
+    return { kind: context === 'practice' ? 'PRACTICE' : context === 'dictation' ? 'DICTATION' : context.toUpperCase(), title: COACH_CONTEXTS[context], meta };
+  }
+
+  // A coached meeting's corrections (approved mock meeting-coaching, 2026-12-16): "you said → better" in the order
+  // said, then filler words as one row. Private to this Mac; never part of the notes or their Copy and Download.
+  function coachingRows(session) {
+    const corrections = Array.isArray(session?.corrections) ? session.corrections : [];
+    const rows = corrections
+      .filter(item => typeof item?.said === 'string' && typeof item?.better === 'string')
+      .map(item => ({ said: item.said, better: item.better, why: String(item.why || ''), times: Number(item.times) > 1 ? Number(item.times) : 0, filler: false }));
+    const fillers = Number(session?.fillerWords) || 0;
+    if (fillers > 0) rows.push({ said: 'um, uh, erm', better: 'pause instead', why: 'Filler words', times: fillers, filler: true });
+    return rows;
+  }
+
+  function coachingSummary(session) {
+    const rows = coachingRows(session);
+    const corrections = rows.filter(row => !row.filler);
+    const words = Number(session?.recognizedWords) || 0;
+    const fillers = Number(session?.fillerWords) || 0;
+    return {
+      pace: Number.isFinite(session?.paceWpm) ? session.paceWpm : null,
+      fillers,
+      fillerRate: words > 0 ? Math.round(fillers * 100 / words) : null,
+      corrections: corrections.length,
+      repeats: corrections.reduce((sum, row) => sum + Math.max(0, row.times - 1), 0),
+      tips: rows.length,
+    };
+  }
+
+  /** The Coaching tab as plain text, for its Copy and Download. */
+  function coachingText(session, title) {
+    const rows = coachingRows(session);
+    const summary = coachingSummary(session);
+    const lines = [`Coaching · ${title || 'Meeting'}`, ''];
+    if (summary.pace !== null) lines.push(`Pace: ${summary.pace} words/min`);
+    lines.push(`Filler words: ${summary.fillers}${summary.fillerRate === null ? '' : ` (${summary.fillerRate} per 100 words)`}`);
+    lines.push(`Corrections: ${summary.corrections}`, '');
+    for (const row of rows) lines.push(`${row.said}${row.times ? ` ×${row.times}` : ''} → ${row.better}${row.why ? ` (${row.why})` : ''}`);
+    return lines.join('\n').trimEnd();
+  }
+
+  // ---------- DOM ----------
+
+  function make(tag, className, text) {
+    const node = doc().createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function textLink(label, onClick, className = '') {
+    const link = make('a', `ok-text-link ${className}`.trim(), label);
+    link.href = '#';
+    link.addEventListener('click', event => { event.preventDefault(); onClick(); });
+    return link;
+  }
+
+  function show(node, visible) {
+    if (node) node.hidden = !visible;
+  }
+
+  function language() {
+    const select = byId('dictation-spoken-language');
+    const option = select?.selectedOptions?.[0];
+    return option && option.value !== 'auto' ? option.textContent : 'Auto-detect';
+  }
+
+  function source() {
+    return doc().querySelector('input[name="meeting-audio-source"]:checked')?.value === 'microphone' ? 'microphone' : 'dual';
+  }
+
+  function openSettings(selector) {
+    if (typeof global.officekitOpenSettings === 'function') global.officekitOpenSettings('dictation', selector || undefined);
+  }
+
+  function renderTabs(view, panel) {
+    const tabs = byId('audio-panel-tabs');
+    if (!tabs) return;
+    tabs.setAttribute('aria-label', VIEWS[view].title);
+    const wanted = VIEWS[view].panels.map(([id]) => id).join(',');
+    if (tabs.dataset.panels !== wanted) {
+      tabs.dataset.panels = wanted;
+      tabs.replaceChildren(...VIEWS[view].panels.map(([id, label]) => {
+        const button = make('button', 'ok-segment', label);
+        button.type = 'button';
+        button.setAttribute('role', 'tab');
+        button.dataset.audioPanel = id;
+        button.addEventListener('click', () => setPanel(id));
+        return button;
+      }));
+    }
+    for (const button of tabs.querySelectorAll('[data-audio-panel]')) {
+      const active = button.dataset.audioPanel === panel;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    }
+  }
+
+  function renderReady(view, panel, setupShown) {
+    const line = byId('audio-ready');
+    if (!line) return;
+    const owner = state.owner;
+    const recording = recordingActive() && owner === view;
+    const info = readyLine(view, panel, state.native, { recording, language: language(), source: owner === 'meeting' ? state.recordSource : 'microphone' });
+    line.hidden = setupShown && !recording;
+    line.dataset.tone = info.tone;
+    const text = byId('audio-ready-text');
+    text.replaceChildren();
+    info.parts.forEach((part, index) => {
+      if (index) text.append(make('span', 'ok-audio-sep', ' · '));
+      text.append(doc().createTextNode(part));
+    });
+    const link = byId('audio-ready-link');
+    show(link, !!info.link);
+    if (info.link) {
+      link.textContent = info.link.label;
+      link.dataset.selector = info.link.selector || '';
+    }
+  }
+
+  function renderSetup(view, panel) {
+    const steps = setupSteps(view, panel, state.native);
+    const missing = missingSteps(steps);
+    const box = byId('audio-setup');
+    const shown = missing > 0 && !recordingActive();
+    show(box, shown);
+    if (!box) return shown;
+    const title = byId('audio-setup-title');
+    if (title) title.textContent = `${missing} ${missing === 1 ? 'step' : 'steps'} before you can ${panel === 'record' ? 'record' : 'transcribe'}`;
+    let number = 0;
+    for (const row of box.querySelectorAll('[data-audio-step]')) {
+      const step = steps.find(item => item.id === row.dataset.audioStep);
+      show(row, !!step);
+      if (!step) continue;
+      if (step.done) row.dataset.done = 'true'; else delete row.dataset.done;
+      const mark = row.querySelector('.ok-audio-n');
+      if (mark) mark.textContent = step.done ? '✓' : String(++number);
+    }
+    return shown;
+  }
+
+  function renderRelated(view) {
+    const line = byId('audio-related');
+    if (!line) return;
+    const catalogue = typeof global.allToolsCache !== 'undefined' ? global.allToolsCache : (typeof allToolsCache !== 'undefined' ? allToolsCache : null); // eslint-disable-line no-undef
+    const allows = id => typeof global.officekitReleaseAllowsTool !== 'function' || global.officekitReleaseAllowsTool(id) !== false;
+    const links = relatedLinks(view, catalogue, allows);
+    line.replaceChildren();
+    if (!links.length || recordingActive()) { line.hidden = true; return; }
+    line.hidden = false;
+    line.append('Related: ');
+    links.forEach((item, index) => {
+      if (index) line.append(' · ');
+      const link = textLink(item.name, () => openTool(item.id));
+      link.dataset.relatedTool = item.id;
+      line.append(link, ` — ${item.blurb}`);
+    });
+  }
+
+  function openTool(toolId) {
+    if (typeof global.selectSearchTool === 'function') global.selectSearchTool(toolId);
+    else setView(VIEW_BY_TOOL[toolId]);
+  }
+
+  function renderRecorder(view, panel, setupShown) {
+    const recording = recordingActive();
+    const mine = recording && state.owner === view;
+    const showRecord = panel === 'record' && !state.result && (!setupShown || mine);
+    show(byId('audio-record'), showRecord);
+    show(byId('meeting-source'), view === 'meeting' && !mine);
+    show(byId('audio-mic'), !mine);
+    show(byId('audio-live'), mine);
+    const toggle = byId('meeting-record-toggle');
+    const label = byId('meeting-record-btn-text');
+    if (label) label.textContent = mine ? 'Stop' : 'Start recording';
+    if (toggle) {
+      toggle.classList.toggle('btn-error', mine);
+      toggle.classList.toggle('btn-primary', !mine);
+      toggle.disabled = toggle.dataset.busy === 'true' || (!mine && (recording || !state.native?.desktop || setupShown));
+    }
+    const title = byId('audio-mic-title');
+    if (title) title.textContent = recording && !mine ? `Recording in ${VIEWS[state.owner]?.title || 'another tool'}` : view === 'meeting' ? 'Start the meeting recording' : 'Start recording';
+    const hint = byId('audio-mic-hint');
+    if (hint) hint.replaceChildren(...micHint(view, recording && !mine));
+    const timer = byId('meeting-timer');
+    if (timer && !mine) timer.textContent = '00:00';
+  }
+
+  function micHint(view, elsewhere) {
+    if (elsewhere) return [doc().createTextNode('Stop that recording first.')];
+    if (view === 'meeting') {
+      const event = state.calendar;
+      if (event?.title) {
+        const at = Number.isFinite(event.start) ? new Date(event.start * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+        const name = make('b', '', event.title);
+        return [doc().createTextNode('Your calendar meeting: '), name, doc().createTextNode(`${at ? ` at ${at}` : ''}. Its title is used as the note’s name.`)];
+      }
+      return [doc().createTextNode('Notes are made when you stop. Decisions and action items are picked out of the transcript.')];
+    }
+    const hotkey = state.native?.hotkey;
+    if (hotkey?.on) return [doc().createTextNode(`Or hold ${hotkey.label} in any app to dictate where you type`)];
+    return [doc().createTextNode('To dictate into any app, turn on '), textLink('Hold a key to dictate', () => openSettings('input[data-gs-tool="dictation"]')), doc().createTextNode(' in Settings.')];
+  }
+
+  function renderResult(view) {
+    const result = state.result && state.result.view === view ? state.result : null;
+    show(byId('audio-result'), !!result);
+    if (!result) return;
+    const translationReady = !byId('dictation-translation-result')?.classList.contains('hidden');
+    const coaching = coachingSession();
+    const tabs = view === 'meeting'
+      ? [['notes', 'Notes'], ...(result.transcript === false ? [] : [['transcript', 'Transcript']]), ...(coaching ? [['coaching', 'Coaching']] : [])]
+      : [['transcript', 'Transcript'], ...(translationReady ? [['translation', 'English translation']] : [])];
+    renderCoaching(coaching);
+    // The card's "coaching tips" asks for the Coaching tab before the coach note has loaded: keep the ask until it has.
+    const coachingLoading = state.resultTab === 'coaching' && result.coachSessionId && state.coaching?.id !== result.coachSessionId;
+    if (!tabs.some(([id]) => id === state.resultTab) && !coachingLoading) state.resultTab = tabs[0][0];
+    const strip = byId('audio-result-tabs');
+    for (const button of strip.querySelectorAll('[data-audio-result-tab]')) {
+      const tab = tabs.find(([id]) => id === button.dataset.audioResultTab);
+      button.hidden = !tab || tabs.length < 2;
+      button.setAttribute('aria-selected', String(button.dataset.audioResultTab === state.resultTab));
+    }
+    strip.hidden = tabs.length < 2;
+    for (const pane of byId('audio-result').querySelectorAll('[data-audio-result-pane]')) pane.hidden = pane.dataset.audioResultPane !== state.resultTab;
+    const notesPending = byId('notes-result')?.classList.contains('hidden');
+    const stale = byId('meeting-notes-empty-state');
+    if (stale) stale.hidden = !(state.resultTab === 'notes' && notesPending);
+    show(byId('audio-result-length'), result.seconds > 0);
+    if (result.seconds > 0) byId('audio-result-length').textContent = durationText(result.seconds);
+    show(byId('dictation-word-count'), !['notes', 'coaching'].includes(state.resultTab));
+    const saved = byId('audio-result-saved');
+    if (saved) saved.textContent = view === 'meeting' ? (result.snapshotId ? 'Saved to Saved meetings' : 'Not saved yet') : (result.historyId ? 'Saved to History' : 'Not in History');
+    const again = byId('audio-result-new');
+    if (again) again.textContent = view === 'meeting' ? 'Record another' : result.from === 'file' ? 'Transcribe another file' : 'Start a new recording';
+    const edit = byId('audio-result-edit');
+    if (edit) { edit.textContent = state.resultTab === 'notes' ? 'Edit notes' : 'Edit'; edit.hidden = state.resultTab === 'coaching'; }
+    const download = byId('audio-result-download');
+    if (download) download.textContent = state.resultTab === 'notes' ? 'Download .md' : 'Download .txt';
+    const copy = byId('audio-result-copy');
+    const value = activeText();
+    if (copy) copy.disabled = !value.trim();
+    if (download) download.disabled = !value.trim();
+  }
+
+  /** The coached session of the meeting shown, once loaded. */
+  function coachingSession() {
+    const id = state.result?.view === 'meeting' ? state.result.coachSessionId : null;
+    if (!id) return null;
+    if (state.coaching?.id === id) return state.coaching.session;
+    void loadCoaching(id);
+    return null;
+  }
+
+  async function loadCoaching(id) {
+    const call = invoke();
+    if (!call || state.coachingLoading === id) return;
+    state.coachingLoading = id;
+    try {
+      const sessions = await call('speech_coach_notes');
+      const session = Array.isArray(sessions) ? sessions.find(item => item?.id === id) : null;
+      // A note that was cleared or aged out of the coach history leaves no Coaching tab.
+      state.coaching = { id, session: session || null };
+    } catch (_) {
+      state.coaching = { id, session: null };
+    } finally {
+      state.coachingLoading = null;
+    }
+    if (state.result?.coachSessionId === id) render();
+  }
+
+  function renderCoaching(session) {
+    const pane = byId('meeting-coaching');
+    if (!pane || !session) return;
+    const summary = coachingSummary(session);
+    const set = (id, text) => { const node = byId(id); if (node) node.textContent = text; };
+    set('meeting-coaching-pace', summary.pace === null ? '—' : String(summary.pace));
+    set('meeting-coaching-fillers', String(summary.fillers));
+    set('meeting-coaching-filler-rate', summary.fillerRate === null ? 'filler words' : `${summary.fillerRate} per 100 words`);
+    set('meeting-coaching-count', String(summary.corrections));
+    set('meeting-coaching-repeats', summary.repeats ? `${summary.repeats} said again` : 'this meeting');
+    const rows = coachingRows(session);
+    const body = byId('meeting-coaching-rows');
+    if (body) {
+      body.replaceChildren(...rows.map(row => {
+        const tr = make('tr');
+        tr.append(make('td', 'ok-coach-said', `${row.said}${row.times ? ` ×${row.times}` : ''}`), make('td', 'ok-coach-better', row.better), make('td', 'ok-coach-why', row.why));
+        return tr;
+      }));
+    }
+    show(byId('meeting-coaching-table'), rows.length > 0);
+    show(byId('meeting-coaching-empty'), rows.length === 0);
+  }
+
+  function activeText() {
+    if (state.resultTab === 'coaching') {
+      const session = coachingSession();
+      return session ? coachingText(session, state.result?.title) : '';
+    }
+    const id = { transcript: 'dictate-transcript', translation: 'dictation-translation-text', notes: 'notes-markdown-output' }[state.resultTab];
+    if (state.resultTab === 'notes' && byId('notes-result')?.classList.contains('hidden')) return '';
+    return byId(id)?.value || '';
+  }
+
+  function renderSaved() {
+    const list = byId('audio-saved-list');
+    if (!list) return;
+    let saved = [];
+    try {
+      const loaded = typeof global.officekitRecordStore !== 'undefined' ? global.officekitRecordStore?.read() : (typeof officekitRecordStore !== 'undefined' ? officekitRecordStore?.read() : null); // eslint-disable-line no-undef
+      saved = loaded?.ok ? loaded.state.savedResults.filter(item => item.kind === 'meeting-notes') : [];
+    } catch (_) { saved = []; }
+    list.replaceChildren(...saved.map(item => {
+      const row = make('li', 'ok-audio-item');
+      row.dataset.savedMeeting = item.id;
+      const badge = make('span', 'ok-audio-kind', 'MEETING');
+      badge.dataset.kind = 'MEETING';
+      const text = make('div', 'ok-audio-t');
+      const date = new Date(item.createdAt || item.savedAt || '');
+      text.append(make('b', '', item.title), make('span', '', Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
+      const open = textLink('Open', () => openSavedMeeting(item));
+      open.setAttribute('aria-label', `Open ${item.title}`);
+      row.append(badge, text, open);
+      return row;
+    }));
+    show(byId('audio-saved-empty'), saved.length === 0);
+  }
+
+  function renderCoachParts() {
+    const practice = byId('speech-coach-practice');
+    if (practice) {
+      practice.textContent = state.practice ? 'Stop practice session' : 'Start a practice session';
+      practice.disabled = !state.native?.desktop || practice.dataset.busy === 'true';
+    }
+  }
+
+  function render() {
+    const section = byId('tab-dictate');
+    if (!section) return;
+    const view = state.view;
+    const panel = state.panels[view];
+    section.dataset.audioToolView = view;
+    section.dataset.audioPanel = panel;
+    const meta = VIEWS[view];
+    byId('audio-tool-title').textContent = meta.title;
+    byId('audio-tool-description').textContent = meta.description;
+    renderTabs(view, panel);
+    const hasResult = !!(state.result && state.result.view === view);
+    const setupShown = !hasResult && renderSetup(view, panel);
+    renderReady(view, panel, setupShown);
+    renderRecorder(view, panel, setupShown);
+    show(byId('audio-file'), ['file', 'import'].includes(panel) && !hasResult && !setupShown);
+    show(byId('audio-file-meeting-hint'), view === 'voice');
+    const fileButton = byId('dictation-audio-file-button');
+    if (fileButton) fileButton.disabled = recordingActive() || fileButton.dataset.busy === 'true';
+    show(byId('audio-history'), view === 'voice' && panel === 'history' && !hasResult);
+    show(byId('audio-saved'), view === 'meeting' && panel === 'saved' && !hasResult);
+    if (view === 'meeting' && panel === 'saved' && !hasResult) renderSaved();
+    renderResult(view);
+    show(byId('audio-coach-overview'), view === 'coach' && panel === 'overview');
+    show(byId('audio-coach-sessions'), view === 'coach' && panel === 'sessions');
+    renderCoachParts();
+    renderRelated(view);
+    global.OfficeKitToolActions?.schedule?.();
+  }
+
+  // ---------- Native reads ----------
+
+  async function readNative() {
+    const call = invoke();
+    if (!call) { state.native = { desktop: false }; render(); return; }
+    if (state.reading) return;
+    state.reading = true;
+    const safe = async (command, args) => { try { return await call(command, args); } catch (_) { return null; } };
+    try {
+      const [model, microphone, accessibility, screen, hotkey, coach, quick] = await Promise.all([
+        safe('dictation_model_status'), safe('dictation_microphone_permission'), safe('dictation_accessibility_permission'),
+        state.view === 'meeting' ? safe('dictation_screen_recording_permission') : Promise.resolve(null),
+        safe('dictation_hotkey_status'), state.view === 'coach' ? safe('speech_coach_status') : Promise.resolve(null),
+        state.view === 'coach' ? safe('quick_controls_status') : Promise.resolve(null),
+      ]);
+      const label = typeof global.dictationHotkeyLabel === 'function' ? global.dictationHotkeyLabel(hotkey?.key, hotkey?.custom_binding) : 'your key';
+      state.native = {
+        desktop: true,
+        model: model && typeof model === 'object' ? { state: model.state, model: model.model } : null,
+        microphone: microphone?.permission || 'unknown',
+        accessibility: accessibility?.permission || 'unknown',
+        screen: screen?.permission || state.native?.screen || 'unknown',
+        source: source(),
+        hotkey: { on: !!hotkey && hotkey.state && hotkey.state !== 'disabled', label },
+        coach: coach?.settings ? { enabled: !!coach.settings.enabled, paused: !!coach.settings.paused } : state.native?.coach || null,
+      };
+      if (quick && typeof quick.listenIn === 'boolean') state.practice = quick.listenIn;
+      if (state.view === 'meeting') await readCalendar(safe);
+    } finally {
+      state.reading = false;
+    }
+    render();
+    schedulePoll();
+  }
+
+  async function readCalendar(safe) {
+    const snapshot = await safe('ergonomics_get_state');
+    const event = snapshot?.calendar?.selectedEvent;
+    state.calendar = event && typeof event.title === 'string' && event.title.trim() ? { title: event.title.trim().slice(0, 100), start: Number(event.start) } : null;
+  }
+
+  // While a setup step is open, re-read so a download or an Allow in System Settings shows up without a click.
+  function schedulePoll() {
+    clearTimeout(state.poll);
+    const steps = setupSteps(state.view, state.panels[state.view], state.native);
+    if (!missingSteps(steps) || !visible()) return;
+    state.poll = setTimeout(() => { if (visible() && !doc().hidden) readNative(); }, SETUP_POLL_MS);
+  }
+
+  function visible() {
+    const section = byId('tab-dictate');
+    return !!section && !section.classList.contains('hidden');
+  }
+
+  // ---------- Actions ----------
+
+  function setView(view) {
+    state.view = viewFor(view);
+    global.officekitAudioToolView = state.view;
+    global.officekitActiveToolId = VIEWS[state.view].toolId;
+    global.officekitActiveToolTitle = VIEWS[state.view].title;
+    render();
+    readNative();
+    if (state.view === 'coach' && typeof global.refreshSpeechCoachNotes === 'function') global.refreshSpeechCoachNotes();
+    return state.view;
+  }
+
+  // The status line under a result ("Meeting notes are ready…") belongs to that result, so it goes when the result does.
+  function clearResultStatus() {
+    global.officekitOutcome?.clear?.(byId('dictation-transcript-status'));
+  }
+
+  function setPanel(panel) {
+    const next = panelFor(state.view, panel);
+    if (state.result?.view === state.view) { state.result = null; clearResultStatus(); }
+    state.panels[state.view] = next;
+    if (next === 'history' && typeof global.closeDictationHistoryDetail === 'function') global.closeDictationHistoryDetail();
+    render();
+    readNative();
+    byId('audio-panel-tabs')?.querySelector(`[data-audio-panel="${next}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** Shows a finished transcript or notes. `from` is record, file, history or saved. */
+  function showResult(result) {
+    const view = viewFor(result?.view);
+    state.view = view;
+    const from = result.from || 'record';
+    let coachSessionId = typeof result.coachSessionId === 'string' ? result.coachSessionId : null;
+    if (!coachSessionId && view === 'meeting' && from === 'record' && state.pendingCoach && Date.now() - state.pendingCoach.at < PENDING_COACH_MS) {
+      coachSessionId = state.pendingCoach.id;
+    }
+    if (view === 'meeting' && from === 'record') state.pendingCoach = null;
+    state.result = { view, historyId: result.historyId || null, snapshotId: result.snapshotId || null, seconds: Number(result.seconds) || 0, from, transcript: result.transcript !== false, coachSessionId };
+    state.resultTab = view === 'meeting' ? 'notes' : 'transcript';
+    global.officekitAudioToolView = view;
+    render();
+  }
+
+  function clearResult() {
+    state.result = null;
+    render();
+  }
+
+  function recordingChanged(owner, recordSource) {
+    if (owner) { state.owner = owner; state.recordSource = recordSource || 'microphone'; state.seconds = 0; state.result = state.result?.view === owner ? null : state.result; }
+    render();
+  }
+
+  function progress(seconds) {
+    state.seconds = Math.max(0, Number(seconds) || 0);
+    const timer = byId('meeting-timer');
+    if (timer) timer.textContent = clockText(state.seconds);
+  }
+
+  /** Called when a recording stops and its transcript is saved. Meeting recordings go on to make notes. */
+  function recordingFinished({ owner, historyId, text }) {
+    const view = viewFor(owner || state.owner || state.view);
+    const seconds = state.seconds;
+    state.owner = null;
+    if (!text) { render(); return; }
+    finishTranscript(view, { historyId, seconds, from: 'record' });
+  }
+
+  function fileTranscribed({ view, historyId }) {
+    finishTranscript(viewFor(view), { historyId, seconds: 0, from: 'file' });
+  }
+
+  function finishTranscript(view, details) {
+    showResult({ view, ...details });
+    if (view === 'meeting' && typeof global.processMeetingNotes === 'function') global.processMeetingNotes();
+  }
+
+  function meetingTitle() {
+    if (state.calendar?.title) return state.calendar.title;
+    return `Meeting notes · ${new Date().toLocaleDateString()}`;
+  }
+
+  /** The notes were made (or edited): save them, replacing the copy saved for this result. */
+  function notesReady() {
+    if (!state.result || state.result.view !== 'meeting') { render(); return; }
+    if (typeof global.saveMeetingNotes === 'function') {
+      const id = global.saveMeetingNotes({ replaceId: state.result.snapshotId, title: state.result.title || meetingTitle(), quiet: true, coachSessionId: state.result.coachSessionId });
+      if (id) { state.result.snapshotId = id; state.result.title = state.result.title || meetingTitle(); }
+    }
+    render();
+  }
+
+  /** A coached meeting's note was saved as it stopped: it belongs to the result that stop shows. */
+  function coachSaved(sessionId) {
+    const id = typeof sessionId === 'string' && sessionId.length <= 64 ? sessionId : null;
+    if (!id) return;
+    const result = state.result;
+    if (result?.view === 'meeting' && result.from === 'record' && !result.coachSessionId) {
+      // The note came after the result was shown: link it now, and to the saved meeting.
+      result.coachSessionId = id;
+      if (result.snapshotId) notesReady();
+      else render();
+      return;
+    }
+    state.pendingCoach = { id, at: Date.now() };
+  }
+
+  function openSavedMeeting(item) {
+    const markdown = typeof item?.result?.markdown === 'string' ? item.result.markdown : '';
+    const notes = byId('notes-markdown-output');
+    if (notes) notes.value = markdown;
+    byId('notes-result')?.classList.remove('hidden');
+    if (typeof global.syncMeetingNotesActions === 'function') global.syncMeetingNotesActions();
+    const coachSessionId = typeof item?.inputs?.coachSessionId === 'string' ? item.inputs.coachSessionId : null;
+    showResult({ view: 'meeting', snapshotId: item.id, from: 'saved', transcript: false, coachSessionId });
+    state.result.title = item.title;
+    render();
+  }
+
+  async function copyActive() {
+    const text = activeText();
+    const button = byId('audio-result-copy');
+    const status = byId('dictation-transcript-status');
+    if (!text.trim()) return;
+    try {
+      if (typeof global.officekitCopyResultText === 'function') await global.officekitCopyResultText(text);
+      else await global.navigator.clipboard.writeText(text);
+      if (button) {
+        clearTimeout(state.copiedTimer);
+        button.textContent = 'Copied ✓';
+        button.dataset.copied = 'true';
+        state.copiedTimer = setTimeout(() => { button.textContent = 'Copy'; delete button.dataset.copied; }, COPIED_MS);
+      }
+      global.officekitOutcome?.show(status, { state: 'success', text: 'Copied to the clipboard.' });
+    } catch (_) {
+      global.officekitOutcome?.show(status, { state: 'error', text: 'Copy failed. Select the text and copy it with ⌘C.' });
+    }
+  }
+
+  async function downloadActive() {
+    if (state.resultTab === 'notes') { global.downloadMeetingMarkdown?.(); return; }
+    if (state.resultTab === 'translation') { global.downloadDictationTranslation?.(); return; }
+    const text = activeText();
+    if (!text.trim()) return;
+    const what = state.resultTab === 'coaching' ? 'coaching' : 'transcript';
+    const name = `${what}-${new Date().toISOString().slice(0, 10)}.txt`;
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const status = byId('dictation-transcript-status');
+    const label = what === 'coaching' ? 'Coaching' : 'Transcript';
+    try {
+      if (typeof global.officekitDownloadResultBlob === 'function') {
+        const outcome = await global.officekitDownloadResultBlob(blob, name);
+        if (outcome?.state !== 'cancelled') global.officekitOutcome?.show(status, { state: 'success', text: outcome?.state === 'saved' ? `${label} saved.` : `${label} downloaded as a text file.` });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = make('a');
+      anchor.href = url; anchor.download = name;
+      doc().body.append(anchor); anchor.click(); anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      global.officekitOutcome?.show(status, { state: 'success', text: `${label} downloaded as a text file.` });
+    } catch (error) {
+      global.officekitOutcome?.show(status, { state: 'error', text: error?.message || 'The transcript could not be downloaded.' });
+    }
+  }
+
+  function editActive() {
+    const id = { transcript: 'dictate-transcript', translation: 'dictation-translation-text', notes: 'notes-markdown-output' }[state.resultTab];
+    byId(id)?.focus();
+  }
+
+  function startAgain() {
+    const view = state.view;
+    const from = state.result?.from;
+    state.result = null;
+    clearResultStatus();
+    state.panels[view] = view === 'meeting' ? 'record' : from === 'file' ? 'file' : 'record';
+    render();
+  }
+
+  function deleteResult() {
+    const result = state.result;
+    if (!result) return;
+    const what = result.view === 'meeting' ? 'these meeting notes' : 'this transcript';
+    if (!global.confirm(`Delete ${what} from this Mac?`)) return;
+    try {
+      if (result.historyId && typeof global.removeDictationHistoryEntry === 'function') global.removeDictationHistoryEntry(result.historyId);
+      const store = typeof officekitRecordStore !== 'undefined' ? officekitRecordStore : null; // eslint-disable-line no-undef
+      if (result.snapshotId && store) store.deleteSavedResult(result.snapshotId);
+      if (typeof global.renderSavedResults === 'function') global.renderSavedResults();
+    } finally {
+      if (typeof global.clearDictationTranscript === 'function') global.clearDictationTranscript({ quiet: true });
+      const from = result.from;
+      state.result = null;
+      state.panels[result.view] = from === 'history' ? 'history' : from === 'saved' ? 'saved' : state.panels[result.view];
+      global.officekitOutcome?.show(byId('dictation-transcript-status'), { state: 'success', text: result.view === 'meeting' ? 'Meeting notes deleted from this Mac.' : 'Transcript deleted from this Mac.' });
+      render();
+    }
+  }
+
+  async function togglePractice() {
+    const call = invoke();
+    const button = byId('speech-coach-practice');
+    const status = byId('speech-coach-status');
+    if (!call || !button) return;
+    button.dataset.busy = 'true';
+    renderCoachParts();
+    try {
+      const snapshot = await call('quick_controls_set_tool', { tool: 'listenIn', enabled: !state.practice });
+      state.practice = typeof snapshot?.listenIn === 'boolean' ? snapshot.listenIn : !state.practice;
+      if (status) status.textContent = state.practice ? 'Practice session started. The coach window shows your cues; it is not saved as a transcript.' : 'Practice session ended. Its numbers are in Sessions.';
+      if (typeof global.refreshSpeechCoachNotes === 'function') global.refreshSpeechCoachNotes();
+    } catch (error) {
+      if (status) status.textContent = typeof error === 'string' ? error : (error?.message || 'The practice session could not start.');
+    } finally {
+      delete button.dataset.busy;
+      renderCoachParts();
+    }
+  }
+
+  /** Speech Coach Overview tiles and trend, and the Sessions list, from the saved session numbers. */
+  function renderCoach(sessions, settings) {
+    const list = Array.isArray(sessions) ? sessions : [];
+    const paceValue = byId('speech-coach-pace-trend')?.textContent;
+    const pace = paceNote(paceValue === '—' ? null : paceValue, settings);
+    const paceNode = byId('speech-coach-pace-note');
+    if (paceNode) { paceNode.textContent = pace.text; paceNode.dataset.tone = pace.tone; }
+    const change = fillerChange(list);
+    const fillerNode = byId('speech-coach-filler-note');
+    if (fillerNode) {
+      fillerNode.textContent = change === null ? 'Lower is better' : Math.abs(change) < 0.1 ? 'About the same as before' : `${change < 0 ? '↓' : '↑'} ${Math.abs(change).toFixed(1)} since the sessions before`;
+      fillerNode.dataset.tone = change === null || Math.abs(change) < 0.1 ? '' : change < 0 ? 'ok' : 'warn';
+    }
+    const points = trendPoints(list);
+    const line = byId('speech-coach-trend-line');
+    if (line) line.setAttribute('points', points);
+    show(byId('speech-coach-trend-block'), !!points);
+    const rows = byId('speech-coach-sessions');
+    if (rows) {
+      rows.replaceChildren(...list.slice().reverse().map(session => {
+        const row = sessionRow(session);
+        const item = make('li', 'ok-audio-item');
+        const badge = make('span', 'ok-audio-kind', row.kind);
+        badge.dataset.kind = row.kind;
+        const text = make('div', 'ok-audio-t');
+        text.append(make('b', '', row.title), make('span', '', row.meta));
+        // A coached meeting keeps its corrections: the same list as its Coaching tab, folded away.
+        const corrections = coachingRows(session).filter(entry => !entry.filler);
+        if (corrections.length) {
+          const details = make('details', 'ok-coach-details');
+          details.append(make('summary', '', `${corrections.length} ${corrections.length === 1 ? 'correction' : 'corrections'}`));
+          const lines = make('ul');
+          for (const entry of corrections) {
+            const line = make('li');
+            line.append(make('span', 'ok-coach-said', `${entry.said}${entry.times ? ` ×${entry.times}` : ''}`), doc().createTextNode(' → '), make('span', 'ok-coach-better', entry.better));
+            lines.append(line);
+          }
+          details.append(lines);
+          text.append(details);
+        }
+        item.append(badge, text);
+        return item;
+      }));
+    }
+    show(byId('speech-coach-sessions-empty'), list.length === 0);
+    if (settings && typeof settings.enabled === 'boolean' && state.native) {
+      state.native.coach = { enabled: settings.enabled, paused: !!settings.paused };
+      if (state.view === 'coach') renderReady('coach', state.panels.coach, false);
+    }
+  }
+
+  function bind() {
+    byId('meeting-coaching-all')?.addEventListener('click', event => {
+      event.preventDefault();
+      // Speech Coach's sessions keep the same list per meeting; the page's own switch keeps the sidebar in step.
+      if (typeof global.setAudioToolView === 'function') global.setAudioToolView('coach');
+      else setView('coach');
+      setPanel('sessions');
+    });
+    byId('audio-ready-link')?.addEventListener('click', event => {
+      event.preventDefault();
+      openSettings(event.currentTarget.dataset.selector);
+    });
+    for (const radio of doc().querySelectorAll('input[name="meeting-audio-source"]')) {
+      radio.addEventListener('change', () => {
+        if (state.native) state.native.source = source();
+        if (typeof global.handleMeetingAudioSourceChange === 'function') global.handleMeetingAudioSourceChange(source());
+        readNative();
+      });
+    }
+    for (const button of doc().querySelectorAll('#audio-result-tabs [data-audio-result-tab]')) {
+      button.addEventListener('click', () => { state.resultTab = button.dataset.audioResultTab; render(); });
+    }
+    byId('audio-result-copy')?.addEventListener('click', copyActive);
+    byId('audio-result-download')?.addEventListener('click', downloadActive);
+    byId('audio-result-edit')?.addEventListener('click', event => { event.preventDefault(); editActive(); });
+    byId('audio-result-new')?.addEventListener('click', event => { event.preventDefault(); startAgain(); });
+    byId('audio-result-delete')?.addEventListener('click', event => { event.preventDefault(); deleteResult(); });
+    byId('meeting-notes-remake')?.addEventListener('click', event => { event.preventDefault(); global.processMeetingNotes?.(); });
+    byId('speech-coach-practice')?.addEventListener('click', togglePractice);
+    for (const link of doc().querySelectorAll('[data-audio-go]')) {
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        const [view, panel] = link.dataset.audioGo.split(':');
+        openTool(VIEWS[view]?.toolId || 'voice_transcription');
+        setPanel(panel);
+      });
+    }
+    for (const link of doc().querySelectorAll('[data-audio-settings]')) {
+      link.addEventListener('click', event => { event.preventDefault(); openSettings(link.dataset.audioSettings); });
+    }
+    const notes = byId('notes-markdown-output');
+    // Edits are saved shortly after typing stops, not on blur: saving on blur re-renders the page between the
+    // mousedown and mouseup of a click on Copy or Download, and WebKit then drops the click.
+    notes?.addEventListener('input', () => {
+      clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(() => { if (notes.value.trim() && state.result?.view === 'meeting') notesReady(); }, EDIT_SAVE_MS);
+    });
+    for (const id of ['dictate-transcript', 'dictation-translation-text', 'notes-markdown-output']) byId(id)?.addEventListener('input', () => renderResult(state.view));
+    doc().addEventListener('officekit:tab-shown', () => { if (visible()) readNative(); });
+    global.addEventListener('focus', () => { if (visible()) readNative(); });
+    render();
+  }
+
+  global.OfficeKitAudio = Object.freeze({
+    VIEWS, setView, setPanel, showResult, clearResult, recordingChanged, recordingFinished, progress, fileTranscribed,
+    // The saved-meeting card's Open notes / Open transcript pick the tab; its title is the calendar event's.
+    setResultTab: tab => { state.resultTab = String(tab || ''); render(); },
+    calendarTitle: () => state.calendar?.title || '',
+    coachSaved,
+    notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
+    resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
+    // Pure helpers, exported for tests.
+    setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, fillerChange, paceNote, sessionRow, viewFor, panelFor,
+    coachingRows, coachingSummary, coachingText,
+  });
+  if (!global.document) return;
+  if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+})(typeof window !== 'undefined' ? window : globalThis);
+
+})(audio,audio);
+(function(window,globalThis){
+// The saved-meeting card, main-window side (approved mock meeting-saved-popup, 2026-12-16).
+// A meeting recording that stops shows a card in the reminder corner and moves it through each step:
+// finishing → writing the notes → saved (or no speech, or notes that failed). The card window gets only the title,
+// counts and the first lines of the summary; the transcript and notes stay in this window. Its buttons come back
+// here as "meeting-result-action" events and are carried out by the page's handlers.
+(function (global) {
+  'use strict';
+  const MAX_TITLE = 120;
+  const MAX_SUMMARY = 380;
+  const SUMMARY_POINTS = 2;
+
+  const oneLine = text => String(text || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+  // Markdown the notes escape or mark up, shown as plain text on the card.
+  const plain = text => oneLine(text).replace(/\\([\\`*_{}\[\]()#+\-.!|>~])/g, '$1').replace(/\*\*|__|`/g, '');
+
+  /** The calendar event's title, or "Meeting at 10:30" from when the recording stopped. */
+  function titleFor(calendarTitle, stoppedAt) {
+    const fromCalendar = clip(oneLine(calendarTitle), MAX_TITLE);
+    if (fromCalendar) return fromCalendar;
+    const time = new Date(stoppedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `Meeting at ${time}`;
+  }
+
+  /** The first discussion points of the notes, as one short paragraph. */
+  function summaryFrom(markdown) {
+    const lines = String(markdown || '').split('\n');
+    const start = lines.findIndex(line => /^##\s.*Key Discussion Points/.test(line));
+    if (start < 0) return '';
+    const points = [];
+    for (const line of lines.slice(start + 1)) {
+      if (/^##\s/.test(line)) break;
+      const point = /^-\s+(.*)$/.exec(line)?.[1];
+      if (!point || /^No discussion points were extracted\.?$/.test(point.trim())) continue;
+      points.push(plain(point).replace(/([^.!?…])$/, '$1.'));
+      if (points.length === SUMMARY_POINTS) break;
+    }
+    return clip(points.join(' '), MAX_SUMMARY);
+  }
+
+  /** Open action items ("- [ ] …") in the notes; null when the notes have no action-items list. */
+  function actionItemsFrom(markdown) {
+    const text = String(markdown || '');
+    if (!/^##\s.*Action Items/m.test(text)) return null;
+    return Math.min(999, (text.match(/^- \[ \] /gm) || []).length);
+  }
+
+  const wordsIn = text => (String(text || '').trim().match(/\S+/g) || []).length;
+  const minutesOf = seconds => Math.min(24 * 60, Math.max(1, Math.round((Number(seconds) || 0) / 60)));
+
+  /**
+   * invoke: the Tauri invoke function; onScreen(): true when the Meeting recorder is in front, so the result is
+   * already visible and no card is needed; handlers: { 'open-notes', 'open-transcript', 'open-recorder', copy, retry }.
+   */
+  function create({ invoke, onScreen = () => false, handlers = {}, now = () => Date.now() }) {
+    let session = null;
+    let seconds = 0;
+
+    function send(step, extra = {}) {
+      if (!session || session.quiet) return Promise.resolve();
+      session.step = step;
+      session.extra = extra;
+      const card = {
+        id: session.id, step, title: session.title, minutes: minutesOf(session.seconds), words: session.words,
+        ...(step === 'saved' && session.coachingTips > 0 ? { coachingTips: session.coachingTips } : {}), ...extra,
+      };
+      return Promise.resolve(invoke('meeting_result_show', { card })).catch(() => {});
+    }
+
+    return {
+      /** Recording time as it runs, so the card can say how long the meeting was. */
+      progress(value) { if (Number.isFinite(value)) seconds = value; },
+      /** A new recording starts: any card from the last one goes. */
+      reset() {
+        seconds = 0;
+        if (session && !session.quiet) Promise.resolve(invoke('meeting_result_close')).catch(() => {});
+        session = null;
+      },
+      /** Recording stopped; the last seconds are still being turned into text. */
+      stopping(calendarTitle) {
+        const stoppedAt = now();
+        session = { id: `meeting-${stoppedAt}`, title: titleFor(calendarTitle, stoppedAt), seconds, words: 0, step: '', quiet: Boolean(onScreen()) };
+        return send('finishing');
+      },
+      /** The transcript is saved (or nothing was heard). Starts a card if the stop came without "stopping". */
+      transcriptSaved({ text, seconds: total, calendarTitle }) {
+        if (!session) this.stopping(calendarTitle);
+        if (Number.isFinite(total) && total > 0) session.seconds = total;
+        session.words = wordsIn(text);
+        return send(session.words ? 'notes' : 'empty');
+      },
+      notesSaved(markdown) {
+        if (!session || !['notes', 'failed'].includes(session.step)) return Promise.resolve();
+        const actionItems = actionItemsFrom(markdown);
+        return send('saved', { summary: summaryFrom(markdown), ...(actionItems === null ? {} : { actionItems }) });
+      },
+      /** The meeting was coached: the saved card links to its Coaching tab, now or once the notes are saved. */
+      coachingTips(count) {
+        if (!session) return Promise.resolve();
+        session.coachingTips = Math.min(999, Math.max(0, Math.floor(Number(count) || 0)));
+        return session.step === 'saved' ? send('saved', session.extra || {}) : Promise.resolve();
+      },
+      notesFailed(reason) {
+        if (!session || session.step !== 'notes') return Promise.resolve();
+        return send('failed', { note: clip(oneLine(reason) || 'could not finish', 80) });
+      },
+      /** A press on the card, sent back by the desktop shell. */
+      async act(payload) {
+        if (!session || payload?.id !== session.id) return;
+        const action = String(payload.action || '');
+        // Closed on the card: later steps of this meeting stay quiet.
+        if (action === 'close') { session = null; return; }
+        if (action === 'retry') { await send('notes'); handlers.retry?.(); return; }
+        if (action === 'copy') { await handlers.copy?.(); return; }
+        if (!handlers[action]) return;
+        session = null;
+        handlers[action]();
+      },
+      current: () => (session ? { ...session } : null),
+    };
+  }
+
+  global.OfficeKitMeetingCard = Object.freeze({ create, titleFor, summaryFrom, actionItemsFrom, wordsIn, minutesOf });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+})(card,card);
+return Object.freeze({history:storage=>createOfficeKitDictationHistory(storage),when:dictationHistoryWhen,wordDiff:dictationWordDiff,DELIVERY:DICTATION_DELIVERY_LABELS,FAILURE:DICTATION_FAILURE_LABELS,
+  wordCount:dictationWordCount,lostWords:dictationLostWords,levels:dictationLevels,lossLevel:dictationLossLevel,failureSummary:dictationFailureSummary,hotkeyLabel:dictationHotkeyLabel,
+  audio:audio.OfficeKitAudio,card:card.OfficeKitMeetingCard});
+})();
+// The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
+// flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.
+const OfficeKitInvoiceCode=(()=>{
+const window={addEventListener(){},OfficeKitExtensions:{register(d){ window.registered=d; }}};
+(function(window){
+// Invoice workbench. Keep registry destinations explicit for catalogue/routing checks.
+window.OfficeKitExtensions.register({
+  slice: 'invoices',
+  destinations: {
+    invoice_manager: { tab: 'invoices', sliceView: 'documents' },
+    invoice_proforma: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'proforma' } },
+    invoice_receipt: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'receipt' } },
+    invoice_credit_note: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'credit_note' } },
+    invoice_purchase_order: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'purchase_order' } },
+    invoice_packing_slip: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'packing_slip' } },
+    invoice_expense_report: { tab: 'invoices', sliceView: 'documents', preset: { newKind: 'expense_report' } },
+    invoice_amount_in_words: { tab: 'invoices', sliceView: 'documents', preset: { setting: 'amount_in_words' } },
+  },
+  tabs: ['invoices'],
+  openView(view) { return window.OfficeKitInvoices.open(view); },
+});
+
+(function invoiceWorkbenchModule() {
+  'use strict';
+  const ROOT = '/api/invoice-libraries';
+  const DRAFT_KEY = 'officekit.invoice-draft.v1';
+  const WORKSPACES_KEY = 'officekit.invoice-workspaces.v1';
+  const LAST_KEY = 'officekit.invoice-last-workspace.v1';
+  // Named thresholds (approved design): live totals/preview/autosave wait for typing to pause.
+  const SAVE_DELAY_MS = 400;
+  const BACKUP_REMINDER_DAYS = 30;
+  const DAY_MS = 86400000;
+  const DECIMAL = /^\d{1,13}(?:\.\d{1,8})?$/;
+  const ZERO = /^0*(?:\.0*)?$/;
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const TABS = [['documents', 'Documents'], ['clients', 'Contacts'], ['items', 'Items'], ['recurring', 'Recurring'], ['reports', 'Reports']];
+  // Per-kind behaviour mirrors KIND_RULES in officekit/invoices/domain.py (approved table, tools batch 1 §2).
+  const KIND_FIELD_DEFAULTS = Object.freeze({ due_date: null, valid_until: null, source_document_id: null, reason: '', ship_to: '', ship_date: null, deliver_by: null, paid_on: null, payment_method_label: '', period_start: null, period_end: null, reimbursed: false });
+  const COPIED_KIND_FIELDS = ['source_document_id', 'reason', 'ship_to', 'payment_method_label', 'reimbursed'];
+  const MAX_CREDIT_REASON = 280;
+  const MAX_SHIP_TO = 500;
+  const MAX_LINE_CATEGORY = 40;
+  const cell = (key, short, label, head, type = '') => Object.freeze({ key, short, label, head, type });
+  const PRICE_CELLS = [cell('quantity', 'qty', 'Quantity', 'Qty'), cell('rate', 'rate', 'Rate', 'Rate')];
+  const BASE_KIND = { menu: true, date: null, days: 0, prices: true, amount: true, cells: PRICE_CELLS, first: 'Item', role: 'client', party: 'Bill to', quote: false, need: 'Choose who to bill to save this draft.', note: "Issued documents can't be edited; void and duplicate to change them." };
+  const kindRule = (label, extra) => Object.freeze({ ...BASE_KIND, label, ...extra });
+  const KINDS = Object.freeze({
+    invoice: kindRule('Invoice', { date: 'due_date', days: null, note: "Issued invoices can't be edited; void and duplicate to change them." }),
+    quote: kindRule('Quote', { date: 'valid_until', days: 30, quote: true, note: 'Issued quotes can be accepted, declined or converted.' }),
+    estimate: kindRule('Estimate', { menu: false, date: 'valid_until', days: 30, quote: true, note: 'Issued quotes can be accepted, declined or converted.' }),
+    proforma: kindRule('Proforma invoice', { date: 'valid_until', dateLabel: 'Valid until', days: 30 }),
+    receipt: kindRule('Receipt', { date: 'paid_on', dateLabel: 'Paid on', party: 'Received from' }),
+    credit_note: kindRule('Credit note', { party: 'For invoice', need: 'Choose the invoice this credit note is for.' }),
+    purchase_order: kindRule('Purchase order', { date: 'deliver_by', dateLabel: 'Deliver by', days: 14, role: 'supplier', party: 'Supplier', need: 'Choose a supplier to save this draft.' }),
+    packing_slip: kindRule('Packing slip', { date: 'ship_date', dateLabel: 'Ship date', prices: false, amount: false, cells: [cell('ordered_quantity', 'ordered', 'Ordered', 'Ordered'), cell('quantity', 'qty', 'In this box', 'In this box')], role: 'any', party: 'Customer', need: 'Choose the customer to save this draft.' }),
+    expense_report: kindRule('Expense report', { date: 'period', amount: false, first: 'Description', cells: [cell('date', 'date', 'Date', 'Date', 'date'), cell('category', 'category', 'Category', 'Category', 'text'), cell('rate', 'rate', 'Amount', 'Amount')], role: 'any', party: 'Submitted to', need: 'Choose who the report is for to save this draft.' }),
+  });
+  // New document ▾ (approved grouping); ⌘N starts an invoice.
+  const NEW_MENU = [['Sell', [['invoice', 'Invoice'], ['quote', 'Quote'], ['proforma', 'Proforma invoice'], ['receipt', 'Receipt — cash sale'], ['credit_note', 'Credit note']]], ['Buy & ship', [['purchase_order', 'Purchase order'], ['packing_slip', 'Packing slip']]], ['Spend', [['expense_report', 'Expense report']]]];
+  const GROUP_OF_KIND = { credit_note: 'credits', purchase_order: 'purchasing', packing_slip: 'purchasing', expense_report: 'expense', receipt: 'paid' };
+  const ROLE_CHOICES = [['client', 'Client'], ['supplier', 'Supplier'], ['both', 'Client and supplier']];
+  const WORDINGS = [['off', 'Off'], ['currency', 'Follow the currency'], ['western', 'Million and billion'], ['indian', 'Lakh and crore']];
+  const DEFAULT_PREFIXES = Object.freeze({ invoice_prefix: 'INV-', quote_prefix: 'QUO-', estimate_prefix: 'EST-', proforma_prefix: 'PRO-', receipt_prefix: 'REC-', credit_note_prefix: 'CN-', purchase_order_prefix: 'PO-', packing_slip_prefix: 'PS-', expense_report_prefix: 'EXP-' });
+  const PREFIXES = [['invoice_prefix', 'Invoice prefix'], ['quote_prefix', 'Quote prefix'], ['proforma_prefix', 'Proforma prefix'], ['receipt_prefix', 'Receipt prefix'], ['credit_note_prefix', 'Credit note prefix'], ['purchase_order_prefix', 'Purchase order prefix'], ['packing_slip_prefix', 'Packing slip prefix'], ['expense_report_prefix', 'Expense report prefix']];
+  const CONVERTED = { deposit: 'Deposit invoice drafted from the quote.', full: 'Invoice drafted from the quote.', proforma: 'Proforma invoice drafted from the quote.', invoice: 'Invoice drafted from the proforma invoice.', packing_slip: 'Packing slip drafted from the purchase order.' };
+  const PERIODS = [['month', 'This month'], ['quarter', 'This quarter'], ['year', 'This year'], ['last-year', 'Last year'], ['custom', 'Custom…']];
+  const SECTIONS = [['business', 'Business details'], ['design', 'Invoice design'], ['taxes', 'Taxes'], ['currencies', 'Currencies'], ['numbering', 'Numbering'], ['payments', 'Payment details'], ['workspace', 'Workspace & backup']];
+  const FREQUENCIES = [['weekly', 'Every week'], ['monthly', 'Every month'], ['quarterly', 'Every quarter'], ['yearly', 'Every year']];
+  const METHODS = ['Bank transfer', 'Card', 'Cash', 'Cheque', 'UPI', 'Other'];
+  const ACCENTS = ['#16749a', '#2f6fe0', '#111827', '#0f766e', '#b91c1c'];
+  const COLUMNS = [['description', 'Item'], ['quantity', 'Qty'], ['unit', 'Unit'], ['rate', 'Rate'], ['date', 'Date'], ['amount', 'Amount']];
+  const TONES = { Draft: 'draft', Issued: 'sent', 'Partially paid': 'part', Paid: 'paid', Credited: 'paid', Overdue: 'over', Void: 'void', Accepted: 'paid', Declined: 'over', Expired: 'part' };
+  const PRESETS = Object.freeze([
+    ['USD', 'US dollar', '$', 2], ['EUR', 'Euro', '€', 2], ['GBP', 'British pound', '£', 2],
+    ['JPY', 'Japanese yen', '¥', 0], ['INR', 'Indian rupee', '₹', 2], ['CAD', 'Canadian dollar', 'CA$', 2],
+    ['AUD', 'Australian dollar', 'A$', 2], ['CHF', 'Swiss franc', 'CHF', 2], ['AED', 'UAE dirham', 'AED', 2],
+    ['SGD', 'Singapore dollar', 'S$', 2], ['CNY', 'Chinese yuan', 'CN¥', 2], ['KWD', 'Kuwaiti dinar', 'KWD', 3],
+  ]);
+  const copy = value => JSON.parse(JSON.stringify(value));
+
+  // Formatting only: all financial arithmetic stays in the authoritative backend.
+  function formatMoney(raw, currency) {
+    const negative = String(raw).startsWith('-');
+    const [whole, fractional = ''] = String(raw).replace(/^-/, '').split('.');
+    let integer = whole;
+    if (currency.grouping === 'western') integer = whole.replace(/\B(?=(\d{3})+(?!\d))/g, currency.grouping_separator);
+    if (currency.grouping === 'indian' && whole.length > 3) integer = `${whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, currency.grouping_separator)}${currency.grouping_separator}${whole.slice(-3)}`;
+    const fraction = fractional.padEnd(currency.precision, '0').slice(0, currency.precision);
+    const sign = negative ? '−' : '';
+    const amount = `${sign}${integer}${currency.precision ? currency.decimal_separator + fraction : ''}`;
+    return { before: `${currency.symbol}${amount}`, after: `${amount} ${currency.symbol}`, code: `${currency.code} ${amount}` }[currency.placement];
+  }
+
+  function currencyPreset(code, uuid) {
+    const preset = PRESETS.find(item => item[0] === code);
+    if (!preset) throw new Error('Choose a supported preset or enter a custom currency.');
+    return { id: uuid(), code: preset[0], name: preset[1], symbol: preset[2], precision: preset[3], placement: 'before', grouping: code === 'INR' ? 'indian' : 'western', decimal_separator: '.', grouping_separator: ',' };
+  }
+
+  function newBusiness(uuid) {
+    const currency = currencyPreset('USD', uuid);
+    const template = { id: uuid(), name: 'Classic', layout: 'Classic', paper: 'A4', logo_id: null, logo_size: 'medium', logo_placement: 'left', accent: '#16749a', labels: {}, columns: ['description', 'quantity', 'rate', 'amount'], footer: '', amount_in_words: { enabled: false, wording: 'currency' } };
+    const noTax = { id: uuid(), name: 'No tax', inclusive: false, rows: [] };
+    return { profile_name: '', name: '', address: '', contact: '', registrations: [], currencies: [currency], default_currency_id: currency.id, tax_profiles: [noTax], default_tax_profile_id: noTax.id, templates: [template], default_template_id: template.id, payment_methods: [], numbering: { ...DEFAULT_PREFIXES, next_counter: 1, padding: 3, reset: 'never' } };
+  }
+
+  // Calendar helpers work on ISO dates (YYYY-MM-DD) in UTC so no time zone shifts a day.
+  const dateParts = iso => iso.split('-').map(Number);
+  const utc = iso => { const [year, month, day] = dateParts(iso); return Date.UTC(year, month - 1, day); };
+  const isoOf = ms => new Date(ms).toISOString().slice(0, 10);
+  const addDays = (iso, days) => isoOf(utc(iso) + days * DAY_MS);
+  const daysBetween = (from, to) => Math.round((utc(to) - utc(from)) / DAY_MS);
+  function addMonths(iso, count) {
+    const [year, month, day] = dateParts(iso);
+    const index = year * 12 + month - 1 + count;
+    const last = new Date(Date.UTC(Math.floor(index / 12), index % 12 + 1, 0)).getUTCDate();
+    return isoOf(Date.UTC(Math.floor(index / 12), index % 12, Math.min(day, last)));
+  }
+  function shortDate(iso, today) {
+    if (!iso) return '—';
+    const [year, month, day] = dateParts(iso);
+    return `${day} ${MONTHS[month - 1]}${today.startsWith(String(year)) ? '' : ` ${year}`}`;
+  }
+  function ago(then, current) {
+    const minutes = Math.floor((current - then) / 60000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} h ago`;
+    const days = Math.floor(hours / 24);
+    if (days === 1) return 'yesterday';
+    if (days < 14) return `${days} days ago`;
+    if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+    return `${Math.floor(days / 30)} months ago`;
+  }
+  function period(key, today, custom) {
+    const [year, month] = dateParts(today);
+    const monthStart = `${today.slice(0, 7)}-01`;
+    if (key === 'month') return { start: monthStart, end: addDays(addMonths(monthStart, 1), -1) };
+    if (key === 'quarter') { const start = `${year}-${String(Math.floor((month - 1) / 3) * 3 + 1).padStart(2, '0')}-01`; return { start, end: addDays(addMonths(start, 3), -1) }; }
+    if (key === 'year') return { start: `${year}-01-01`, end: `${year}-12-31` };
+    if (key === 'last-year') return { start: `${year - 1}-01-01`, end: `${year - 1}-12-31` };
+    return custom;
+  }
+  function rangeLabel(range) {
+    const [startYear, startMonth, startDay] = dateParts(range.start); const [endYear, endMonth, endDay] = dateParts(range.end);
+    return `${startDay} ${MONTHS[startMonth - 1]}${startYear === endYear ? '' : ` ${startYear}`} – ${endDay} ${MONTHS[endMonth - 1]} ${endYear}`;
+  }
+  function occurrence(anchor, frequency, index) {
+    return frequency === 'weekly' ? addDays(anchor, index * 7) : addMonths(anchor, { monthly: 1, quarterly: 3, yearly: 12 }[frequency] * index);
+  }
+  function nextRun(schedule, today) {
+    for (let index = 0; index < (schedule.end_count || 10000); index += 1) {
+      const date = occurrence(schedule.anchor_date, schedule.frequency, index);
+      if (schedule.end_date && date > schedule.end_date) break;
+      if (date >= today) return date;
+    }
+    return '';
+  }
+
+  // Document grouping drives the chips, tiles and row hints; status text comes from the server.
+  function docGroup(record) {
+    if (record.state === 'draft') return 'draft';
+    if (record.kind !== 'invoice') return GROUP_OF_KIND[record.kind] || 'quote';
+    return { Paid: 'paid', Credited: 'paid', Overdue: 'overdue', Void: 'void' }[record.status] || 'unpaid';
+  }
+  const issuedQuote = record => KINDS[record.kind].quote && record.status === 'Issued';
+  function statusLabel(record, today) {
+    if (record.status === 'Overdue') { const days = daysBetween(record.draft.due_date, today); return `Overdue ${days} day${days === 1 ? '' : 's'}`; }
+    if (record.status === 'Partially paid') return 'Part paid';
+    if (issuedQuote(record)) return 'Quote';
+    return record.status;
+  }
+  const statusTone = record => (issuedQuote(record) ? 'quote' : TONES[record.status] || 'draft');
+  const nextStep = record => ({ draft: 'Issue', unpaid: 'Record payment', overdue: 'Record payment', quote: 'Convert' }[docGroup(record)] || 'Open');
+  function dueText(record, today) {
+    const key = KINDS[record.kind].date;
+    if (key === 'due_date') return shortDate(record.draft.due_date, today);
+    return key === 'valid_until' ? `valid to ${shortDate(record.draft.valid_until, today)}` : '—';
+  }
+  // Every kind-checked field reset, then the kind's own second date (carried across a type change when it has one).
+  function kindFields(kind, issue, terms, carried) {
+    const rule = KINDS[kind]; const fields = { ...KIND_FIELD_DEFAULTS };
+    if (rule.date === 'period') { const range = period('month', issue); fields.period_start = range.start; fields.period_end = range.end; }
+    else if (rule.date) fields[rule.date] = carried || addDays(issue, rule.days ?? terms);
+    return fields;
+  }
+  const nameOf = line => line.description.split('\n')[0];
+  const detailsOf = line => line.description.split('\n').slice(1).join('\n');
+  const joinDescription = (name, details) => (details ? `${name}\n${details}` : name);
+  const blankLine = () => ({ description: '', item_id: null, quantity: '1', rate: '0', unit: '', date: null, tax_exempt: false, section: '', category: '', ordered_quantity: null });
+  // Contacts saved before roles existed are clients.
+  const rolesOf = contact => contact.roles || ['client'];
+  const fitsRole = (contact, role) => role === 'any' || rolesOf(contact).includes(role);
+  function taxSentence(profile) {
+    if (!profile.rows.length) return `${profile.name}: no tax`;
+    return `${profile.rows.map(row => `${row.label} ${row.rate}%`).join(' + ')}, ${profile.inclusive ? 'included in prices' : 'added on top'}`;
+  }
+
+  function create(deps) {
+    const { document: doc, fetch: fetchImpl, invoke, uuid, storage, now, clock, download, objectUrl, revokeUrl, openEmail, apiUrl, setTimer, clearTimer, goToTools } = deps;
+    const state = { library: null, businesses: [], businessId: '', clients: [], items: [], documents: [], schedules: [], bindings: [], missing: {}, view: 'documents', editor: null, settings: null, wizard: null, logoPreviewUrl: '', logoPreviewId: '', search: '', chip: 'all', home: null, report: null, period: 'month', custom: { start: '', end: '' }, reportCurrencyId: '', selection: null, record: null, catalogueSearch: '', section: 'business', expanded: '', panel: '', lineExtras: -1, history: null, restore: null, payments: [], approvals: [], error: '', message: '', busy: false, previewUrl: '', previewNote: '', saveState: null, conflict: false, recovery: null, fieldErrors: {}, focusKey: '', autoOpened: false, profileWizardDismissed: false, pendingPreset: null, opening: false };
+    const fields = new Map();
+    const focusables = new Map();
+    let live = {};
+    const payment = { amount: '', date: '', method: 'Bank transfer', reference: '' };
+    const panelInput = { frequency: 'monthly', anchor: '', reason: '', amount: '' };
+    const screen = doc.createElement('section');
+    screen.id = 'tab-invoices'; screen.className = 'hidden ok-invoices'; screen.setAttribute('aria-labelledby', 'invoice-heading');
+    doc.getElementById('app-main').append(screen);
+    screen.addEventListener('keydown', event => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'n' && state.view === 'documents' && business()) { event.preventDefault(); void run(() => newDocument('invoice')); }
+    });
+    // The New document menu is transient: Escape and a press outside close it; Up and Down move between its items.
+    // In the capture phase, so it runs before the shell's "Escape goes back to Tools" on the document.
+    doc.addEventListener?.('keydown', event => {
+      if (state.panel !== 'new-menu' || !live.menu || !(event.target === doc.body || screen.contains(event.target))) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); state.panel = ''; render('New document ▾'); return; }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const items = live.menuItems;
+      const at = items.indexOf(doc.activeElement);
+      items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length].focus();
+    }, true);
+    // Only the menu is removed: rebuilding the screen on pointerdown would swallow the click that follows.
+    doc.addEventListener?.('pointerdown', event => {
+      if (state.panel !== 'new-menu' || !live.menu || live.menu.contains(event.target) || live.menuButton.contains(event.target)) return;
+      state.panel = ''; live.menu.remove(); live.menu = null; live.menuButton.setAttribute('aria-expanded', 'false');
+    });
+    const prefix = () => `${ROOT}/${encodeURIComponent(state.library.id)}`;
+    const business = () => state.businesses.find(item => item.id === state.businessId);
+    const today = () => now();
+
+    function node(tag, className = '', text = '', parent = null) {
+      const element = doc.createElement(tag);
+      if (className) element.className = className;
+      if (text) element.textContent = text;
+      if (parent) parent.append(element);
+      return element;
+    }
+    function keyed(element, key) { element.dataset.focusKey = key; focusables.set(key, element); return element; }
+    function button(label, handler, parent, primary = false) {
+      const element = keyed(node('button', `btn${primary ? ' btn-primary' : ''}`, label, parent), label);
+      element.type = 'button'; element.disabled = state.busy;
+      element.addEventListener('click', () => run(handler));
+      return element;
+    }
+    function link(label, handler, parent, className = 'ok-text-link') {
+      // .link keeps the shared icon decorator and the action bar from treating it as a button.
+      const element = keyed(node('button', `${className} link`, label, parent), `link:${label}`);
+      element.type = 'button'; element.dataset.inlineAction = 'true';
+      element.addEventListener('click', () => run(handler));
+      return element;
+    }
+    // A labelled control bound to record[key]; text fields update as you type.
+    function field(parent, label, record, key, options = {}) {
+      const wrapper = node('label', `ok-invoice-field${options.className ? ` ${options.className}` : ''}`, '', parent);
+      node('span', 'ok-inv-label', label, wrapper);
+      const tag = options.choices ? 'select' : options.multiline ? 'textarea' : 'input';
+      const input = node(tag, { select: 'select', textarea: 'textarea', input: 'input' }[tag], '', wrapper);
+      const id = `invoice-${fields.size}`; input.id = id; wrapper.htmlFor = id;
+      if (options.choices) options.choices.forEach(([value, text]) => { const option = node('option', '', text, input); option.value = value; });
+      else if (!options.multiline) input.type = options.type || 'text';
+      if (options.type === 'checkbox') input.checked = record[key] === true;
+      else input.value = String(record[key] ?? '');
+      if (options.placeholder) input.placeholder = options.placeholder;
+      if (options.maxLength) input.maxLength = options.maxLength;
+      if (options.required) { input.required = true; input.setAttribute('aria-required', 'true'); }
+      keyed(input, options.focusKey || `field:${label}`);
+      const error = state.fieldErrors[options.errorKey || key];
+      if (error) { input.setAttribute('aria-invalid', 'true'); node('span', 'ok-invoice-field-error', error, wrapper).setAttribute('role', 'alert'); }
+      const typing = !options.choices && options.type !== 'date' && options.type !== 'checkbox' && options.type !== 'color';
+      input.addEventListener(typing ? 'input' : 'change', () => {
+        record[key] = options.type === 'checkbox' ? input.checked : options.number ? Number(input.value) : input.value;
+        delete state.fieldErrors[options.errorKey || key];
+        if (options.onChange) options.onChange(input.value);
+      });
+      fields.set(id, { input, record, key, label });
+      return input;
+    }
+    async function request(path, method = 'GET', body = null, binary = false) {
+      const options = { method, headers: { 'Content-Type': 'application/json' } };
+      if (body !== null) options.body = JSON.stringify(body);
+      const response = await fetchImpl(apiUrl(path), options);
+      if (!response.ok) {
+        let payload;
+        try { payload = (await response.json()) || {}; } catch { payload = {}; }
+        const error = new Error(payload.error?.message || payload.detail || `Invoice request failed (${response.status}).`);
+        error.status = response.status; error.details = payload.error?.details || []; throw error;
+      }
+      if (binary) return response.blob();
+      const result = await response.json();
+      if (!result || typeof result !== 'object') throw new Error('OfficeKit returned an invalid invoice response.');
+      return result;
+    }
+    async function page(resource, query = '') {
+      let cursor = ''; const items = []; const seen = new Set();
+      do {
+        const result = await request(`${prefix()}/${resource}${query}${cursor ? `${query ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : ''}`);
+        if (!Array.isArray(result.items) || (result.next_cursor && seen.has(result.next_cursor))) throw new Error('OfficeKit returned an invalid invoice list.');
+        items.push(...result.items); cursor = result.next_cursor; seen.add(cursor);
+      } while (cursor);
+      return items;
+    }
+    function adopted(result) {
+      const next = result.library_revision;
+      if (!Number.isInteger(next)) throw new Error('OfficeKit returned an invalid library revision.');
+      state.library.revision = next;
+      return result;
+    }
+    async function mutate(resource, body, method = 'POST') { return adopted(await request(`${prefix()}/${resource}`, method, { ...body, expected_revision: state.library.revision })); }
+
+    // Local memory of workspaces (business name, profiles, when opened, last backup); never file contents.
+    function readJson(key, fallback) {
+      try { return JSON.parse(storage.getItem(key) || 'null') || fallback; } catch { return fallback; }
+    }
+    function writeJson(key, value) {
+      try { storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+    }
+    function remembered(id) { return readJson(WORKSPACES_KEY, {})[id] || {}; }
+    function remember(patch) {
+      const all = readJson(WORKSPACES_KEY, {}); const id = state.library.id;
+      all[id] = { firstAt: clock(), ...all[id], ...patch };
+      writeJson(WORKSPACES_KEY, all); writeJson(LAST_KEY, id);
+    }
+    function persistDraft() {
+      if (!state.editor || !state.library) return;
+      if (!writeJson(DRAFT_KEY, { libraryId: state.library.id, businessId: state.editor.business_id, editor: state.editor })) state.message = 'Draft recovery storage is unavailable. Keep this window open until the draft saves.';
+    }
+    function restoreDraft() {
+      try {
+        const saved = JSON.parse(storage.getItem(DRAFT_KEY) || 'null');
+        if (saved && saved.libraryId === state.library.id) state.recovery = saved;
+      } catch { state.message = 'A previous draft recovery copy could not be read.'; }
+    }
+    function forgetDraft() { try { storage.removeItem(DRAFT_KEY); } catch { /* best effort */ } state.recovery = null; }
+
+    // Debounced saving: one request in flight; edits during it trigger one follow-up save.
+    function autosaver(save) {
+      let timer = null; let running = null; let again = false;
+      async function fire() {
+        timer = null;
+        if (running) { again = true; return running; }
+        running = save().finally(() => { running = null; });
+        await running;
+        if (again) { again = false; await fire(); }
+        return undefined;
+      }
+      return {
+        schedule() { if (timer !== null) clearTimer(timer); timer = setTimer(() => { void fire(); }, SAVE_DELAY_MS); },
+        async flush() {
+          while (timer !== null || running) {
+            if (timer !== null) { clearTimer(timer); await fire(); } else await running;
+          }
+        },
+      };
+    }
+    const draftSaver = autosaver(saveDraftNow);
+    const recordSaver = autosaver(saveRecordNow);
+    const settingsSaver = autosaver(saveSettingsNow);
+    async function flushAll() { await draftSaver.flush(); await recordSaver.flush(); await settingsSaver.flush(); }
+
+    async function refresh() {
+      state.library = await request(prefix());
+      state.businesses = await page('businesses');
+      if (!state.businesses.some(item => item.id === state.businessId)) state.businessId = state.businesses[0]?.id || '';
+      if (state.businessId) {
+        const query = `?business_id=${encodeURIComponent(state.businessId)}`;
+        [state.clients, state.items, state.documents, state.schedules] = await Promise.all(['clients', 'items', 'documents', 'schedules'].map(resource => page(resource, query)));
+      } else { state.clients = []; state.items = []; state.documents = []; state.schedules = []; }
+      remember({ name: business()?.name || state.library.label, profiles: state.businesses.length, openedAt: clock() });
+      await loadHome();
+    }
+    async function loadHome() {
+      state.home = null;
+      if (!business()) return;
+      const range = period('month', today());
+      try { state.home = await request(`${prefix()}/reports?business_id=${encodeURIComponent(state.businessId)}&start=${range.start}&end=${today()}&currency_id=${encodeURIComponent(business().default_currency_id)}`); }
+      catch { state.home = null; } // Tiles show "—"; the list still works without the summary.
+    }
+    async function catchUp() {
+      if (!state.schedules.some(schedule => !schedule.paused)) return;
+      const batch = await mutate('recurring-draft-batches', { approved_schedule_ids: [] });
+      state.approvals = batch.approval_required;
+      if (batch.created_document_ids.length) { await refresh(); state.message = `${batch.created_document_ids.length} recurring drafts are ready for review.`; }
+    }
+    async function loadBindings() {
+      const result = await request(ROOT);
+      if (!Array.isArray(result.items)) throw new Error('OfficeKit returned an invalid folder list.');
+      state.bindings = result.items;
+    }
+    async function entered() { state.view = 'documents'; state.editor = null; state.settings = null; state.restore = null; await refresh(); restoreDraft(); await catchUp(); }
+    async function chooseFolder() {
+      const selection = await invoke('file_selection_open', { mode: 'folder', access: 'read-write' });
+      if (selection === null) return;
+      state.library = await request(ROOT, 'POST', { selection_id: selection.id });
+      await entered();
+    }
+    async function reconnect(id) {
+      try { state.library = await invoke('invoice_library_reconnect', { bindingId: id }); }
+      catch (error) { state.missing[id] = true; throw error; }
+      delete state.missing[id];
+      await entered();
+    }
+    async function open(view = 'documents') {
+      screen.className = 'ok-invoices';
+      await run(async () => {
+        state.opening = true;
+        try {
+          if (state.library) { await flushAll(); state.view = view; state.editor = null; state.settings = null; await refresh(); await catchUp(); return; }
+          await loadBindings();
+          const last = readJson(LAST_KEY, '');
+          const binding = state.bindings.find(item => item.id === last);
+          // A missing last folder is shown on its row (Locate…), not as an error.
+          if (binding && !state.autoOpened) { state.autoOpened = true; await reconnect(binding.id).catch(() => {}); }
+        } finally { state.opening = false; await consumePreset(); }
+      });
+    }
+    // Launcher presets (TB-11) arrive as the shell opens the tool: kept until the opening load finishes.
+    function applyPreset(preset) {
+      state.pendingPreset = preset;
+      return state.opening ? undefined : run(consumePreset);
+    }
+    async function consumePreset() {
+      const preset = state.pendingPreset; state.pendingPreset = null;
+      if (!preset || !business()) return;
+      if (Object.hasOwn(KINDS, preset.newKind)) { newDocument(preset.newKind); return; }
+      if (preset.setting !== 'amount_in_words') return;
+      state.section = 'design'; await navigate('settings'); state.focusKey = 'field:Amount in words';
+    }
+    function currentKey() { return doc.activeElement?.dataset?.focusKey || ''; }
+    async function run(work) {
+      if (state.busy) return;
+      const key = currentKey();
+      state.busy = true; state.error = ''; render(key);
+      try { await work(); }
+      catch (error) {
+        state.error = error.message;
+        if (error.status === 409) { persistDraft(); state.error += ' Your draft is kept on this Mac. Reload the folder before reviewing changes.'; }
+        if (error.status === 422 && error.details.length) state.error += ` ${error.details[0].message || 'Review the invoice details and try again.'}`;
+      } finally {
+        state.busy = false;
+        const focus = state.focusKey || key; state.focusKey = '';
+        render(focus);
+      }
+    }
+    async function navigate(view) {
+      await flushAll();
+      state.message = ''; state.error = ''; state.panel = ''; state.saveState = null; state.conflict = false; state.fieldErrors = {}; state.restore = null; state.lineExtras = -1;
+      if (view === 'documents' || view === 'clients' || view === 'items') { state.editor = null; clearPreview(); }
+      if (view === 'clients' || view === 'items') { state.selection = null; state.record = null; state.catalogueSearch = ''; }
+      if (view === 'settings') { state.settings = copy(business()); state.expanded = ''; }
+      state.view = view;
+      if (view === 'reports') await loadReport();
+      if (view === 'settings' && state.section === 'design') await loadDesignPreview();
+    }
+
+    function render(focusKey = currentKey()) {
+      fields.clear(); focusables.clear(); live = {};
+      screen.replaceChildren();
+      if (!state.library) renderStart();
+      else {
+        if (!state.businesses.length && !state.wizard && !state.profileWizardDismissed) startProfileWizard('new');
+        VIEWS[state.view]();
+        if (state.wizard) renderProfileWizard();
+      }
+      focusables.get(focusKey)?.focus();
+      if (live.alert) live.alert.focus();
+    }
+    function banner(parent) {
+      if (state.error && !state.wizard) { const error = node('p', 'ok-invoice-error', state.error, parent); error.setAttribute('role', 'alert'); error.tabIndex = -1; live.alert = error; }
+      if (state.message) node('p', 'ok-inv-banner', state.message, parent).setAttribute('role', 'status');
+    }
+    function footer(status, parent = screen) {
+      const bar = node('footer', 'ok-invoice-actions', '', parent);
+      const text = node('span', 'ok-action-dock__status ok-inv-status', '', bar); text.setAttribute('role', 'status');
+      if (status) paintStatus(text, status);
+      live.status = text;
+      return bar;
+    }
+    function paintStatus(target, status) {
+      target.replaceChildren();
+      node('span', '', status.text, target);
+      // data-tone, not data-state: the shared bar hides data-state="error" messages (they become popups).
+      target.dataset.tone = status.tone || '';
+      if (status.reload) link('Reload', reloadAfterConflict, target);
+    }
+    function setSave(status) { state.saveState = status; if (live.status) paintStatus(live.status, status); }
+
+    function profileLabel(profile) { const currency = profile.currencies.find(item => item.id === profile.default_currency_id); return `${profile.profile_name || profile.name} · ${currency.code}`; }
+    function profileSwitch(parent) {
+      const select = keyed(node('select', 'ok-inv-profile', '', parent), 'profile');
+      select.setAttribute('aria-label', 'Business profile');
+      state.businesses.forEach(item => { const option = node('option', '', profileLabel(item), select); option.value = item.id; });
+      select.value = state.businessId;
+      select.addEventListener('change', () => run(async () => {
+        await flushAll();
+        state.businessId = select.value; state.editor = null; state.selection = null; state.record = null; state.reportCurrencyId = '';
+        await refresh();
+        if (state.view === 'settings') state.settings = copy(business());
+        if (state.view === 'reports') await loadReport();
+      }));
+    }
+    function head(title, crumb) {
+      const bar = node('header', 'ok-inv-head', '', screen);
+      link(crumb === 'tools' ? 'All tools ›' : 'Invoices ›', crumb === 'tools' ? () => goToTools() : () => navigate('documents'), bar, 'ok-inv-crumb');
+      node('h1', 'ok-inv-title', title, bar).id = 'invoice-heading';
+      return bar;
+    }
+    function homeHead() {
+      const bar = head('Invoices', 'tools');
+      if (!business()) return;
+      profileSwitch(bar);
+      node('span', 'ok-inv-spacer', '', bar);
+      const tabs = node('nav', 'ok-inv-tabs', '', bar); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Invoice sections');
+      TABS.forEach(([key, label]) => {
+        const tab = keyed(node('button', 'ok-inv-tab', label, tabs), `tab:${key}`); tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(state.view === key));
+        tab.addEventListener('click', () => run(() => navigate(key)));
+      });
+      const gear = keyed(node('button', 'ok-inv-gear link', '⚙', bar), 'gear'); gear.type = 'button'; gear.title = 'Invoice settings'; gear.setAttribute('aria-label', 'Invoice settings');
+      gear.addEventListener('click', () => run(() => navigate('settings')));
+    }
+    function chip(parent, label, selected, handler) {
+      const element = keyed(node('button', 'ok-inv-chip', label, parent), `chip:${label}`);
+      element.type = 'button'; element.setAttribute('role', 'tab'); element.setAttribute('aria-selected', String(selected));
+      element.addEventListener('click', () => run(handler));
+      return element;
+    }
+    function statusChip(record, parent) { return node('span', `ok-inv-st ${statusTone(record)}`, statusLabel(record, today()), parent); }
+    function moneyOf(record, key) { return formatMoney(record[key], record.currency); }
+
+    // ---- Start: first run, earlier workspaces, restore ----
+    function renderStart() {
+      const wrap = node('div', 'ok-inv-start', '', screen);
+      const card = node('div', 'ok-inv-card', '', wrap);
+      banner(card);
+      if (state.restore) { renderRestore(card); return; }
+      const known = state.bindings;
+      node('h1', 'ok-inv-card-title', known.length ? 'Open an invoice workspace' : 'Start invoicing', card).id = 'invoice-heading';
+      if (!known.length) {
+        node('p', 'ok-inv-muted', 'Invoices, clients and PDFs are kept in one folder on this Mac. Put it in iCloud Drive or Dropbox if you want a copy elsewhere.', card);
+        const steps = node('ol', 'ok-inv-steps', '', card);
+        ['Pick a folder', 'Add your business name, currency and tax (1 minute)', 'Create your first invoice'].forEach((text, index) => { const item = node('li', '', '', steps); node('em', '', String(index + 1), item); node('span', '', text, item); });
+      } else {
+        const list = node('ul', 'ok-inv-workspaces', '', card);
+        known.forEach(binding => {
+          const memory = remembered(binding.id); const missing = state.missing[binding.id];
+          const row = node('li', missing ? 'missing' : '', '', list);
+          node('span', 'ok-inv-ws-icon', missing ? '⚠' : '📒', row);
+          const text = node('span', 'ok-inv-ws-text', '', row);
+          node('b', '', memory.name || binding.label, text);
+          const facts = [`${binding.label} folder`];
+          if (memory.profiles) facts.push(`${memory.profiles} profile${memory.profiles === 1 ? '' : 's'}`);
+          if (missing) facts.push('folder moved or missing');
+          else if (memory.openedAt) facts.push(`opened ${ago(memory.openedAt, clock())}`);
+          node('small', '', facts.join(' · '), text);
+          if (missing) link('Locate…', chooseFolder, row);
+          else link('Open', () => reconnect(binding.id), row).setAttribute('aria-label', `Open ${memory.name || binding.label}`);
+        });
+      }
+      const actions = node('div', 'ok-inv-card-actions', '', card);
+      button('Choose a folder…', chooseFolder, actions, true);
+      node('span', 'ok-inv-muted', 'or', actions);
+      link('Restore from a backup…', () => { state.restore = { backup: null, parent: null }; }, actions);
+    }
+    function renderRestore(card) {
+      const restore = state.restore;
+      node('h1', 'ok-inv-card-title', 'Restore from a backup', card).id = 'invoice-heading';
+      node('p', 'ok-inv-muted', 'The backup becomes a new workspace in a folder you choose. Existing workspaces are never changed.', card);
+      const rows = node('ol', 'ok-inv-steps', '', card);
+      [['backup', 'Backup file', 'Choose backup file', { mode: 'files', access: 'read' }], ['parent', 'Put the new workspace in', 'Choose destination folder', { mode: 'folder', access: 'read-write' }]].forEach(([key, label, action, picker], index) => {
+        const item = node('li', '', '', rows); node('em', '', String(index + 1), item);
+        node('span', '', `${label}: ${restore[key] ? restore[key].displayNames.join(', ') : 'not chosen'}`, item);
+        link(restore[key] ? 'Change…' : 'Choose…', async () => { const selected = await invoke('file_selection_open', picker); if (selected !== null) restore[key] = selected; }, item).setAttribute('aria-label', action);
+      });
+      const bar = footer({ text: 'Includes profiles, clients, items, invoices, payments, logos and history.' }, card);
+      const go = button('Restore & open', async () => {
+        state.library = await request('/api/invoice-restorations', 'POST', { selection_id: restore.parent.id, backup_selection_id: restore.backup.id });
+        await entered(); state.message = 'Backup restored into a new workspace.';
+      }, bar, true);
+      go.disabled = state.busy || !restore.backup || !restore.parent;
+      link('Cancel', () => { state.restore = null; }, bar);
+    }
+
+    // ---- Home: tiles, chips, search, documents ----
+    function renderDocuments() {
+      homeHead();
+      const body = node('div', 'ok-inv-body ok-inv-pad', '', screen);
+      banner(body);
+      if (!business()) {
+        node('p', 'ok-inv-muted', 'Add your business details to start invoicing.', body);
+        if (!state.wizard) button('Add business details', () => startProfileWizard('new'), footer(null, body), true);
+        return;
+      }
+      backupReminder(body);
+      tiles(body);
+      const bar = node('div', 'ok-inv-filter', '', body);
+      const chips = node('div', 'ok-inv-chips', '', bar); chips.setAttribute('role', 'tablist'); chips.setAttribute('aria-label', 'Document status');
+      const counts = { all: 0, draft: 0, unpaid: 0, overdue: 0, paid: 0, quote: 0, void: 0, credits: 0, purchasing: 0, expense: 0 };
+      state.documents.forEach(record => { counts[docGroup(record)] += 1; });
+      counts.unpaid += counts.overdue;
+      [['all', 'All'], ['draft', 'Drafts'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['quote', 'Quotes'], ['credits', 'Credits'], ['purchasing', 'Purchasing']].forEach(([key, label]) => {
+        chip(chips, counts[key] && !['all', 'paid'].includes(key) ? `${label} ${counts[key]}` : label, state.chip === key, () => { state.chip = key; });
+      });
+      const search = keyed(node('input', 'ok-inv-find', '', bar), 'search'); search.type = 'search'; search.value = state.search; search.placeholder = 'Number, client or amount'; search.setAttribute('aria-label', 'Find documents');
+      const host = node('div', 'ok-inv-table-host', '', body);
+      search.addEventListener('input', () => { state.search = search.value; documentTable(host); });
+      documentTable(host);
+      if (state.recovery) link('Review a draft kept on this Mac', async () => { state.businessId = state.recovery.businessId; state.editor = state.recovery.editor; state.view = 'editor'; }, body);
+      const actions = footer({ text: `Saved in the ${state.library.label} folder` }, body);
+      const menuOpen = state.panel === 'new-menu';
+      // Reads the state at click time: an outside press may have closed the menu without rebuilding the screen.
+      const add = button('New document ▾', () => { const open = state.panel === 'new-menu'; state.panel = open ? '' : 'new-menu'; state.focusKey = open ? 'New document ▾' : 'link:Invoice'; }, actions, true);
+      live.menuButton = add;
+      add.setAttribute('aria-haspopup', 'menu'); add.setAttribute('aria-expanded', String(menuOpen));
+      if (menuOpen) newMenu(actions);
+    }
+    function newMenu(parent) {
+      const menu = node('div', 'ok-inv-menu', '', parent); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'New document');
+      live.menu = menu; live.menuItems = [];
+      NEW_MENU.forEach(([group, kinds]) => {
+        const section = node('div', 'ok-inv-menu-group', '', menu); section.setAttribute('role', 'group'); section.setAttribute('aria-label', group);
+        node('span', 'ok-inv-menu-head', group, section);
+        kinds.forEach(([kind, label]) => {
+          const item = link(label, () => newDocument(kind), section, 'ok-text-link ok-inv-menu-item'); item.setAttribute('role', 'menuitem');
+          live.menuItems.push(item);
+          if (kind === 'invoice') node('kbd', 'ok-inv-kbd', '⌘N', section);
+        });
+      });
+    }
+    function backupReminder(parent) {
+      const memory = remembered(state.library.id);
+      const since = memory.backupAt || memory.firstAt;
+      const days = Math.floor((clock() - since) / DAY_MS);
+      if (!state.documents.length || !(days > BACKUP_REMINDER_DAYS)) return;
+      const line = node('p', 'ok-inv-reminder', memory.backupAt ? `Last backup was ${days} days ago. ` : 'This workspace has not been backed up yet. ', parent);
+      link('Back up now', backupNow, line);
+    }
+    function tiles(parent) {
+      const grid = node('div', 'ok-inv-tiles', '', parent);
+      const home = state.home; const currency = business().currencies.find(item => item.id === business().default_currency_id);
+      const value = key => (home ? formatMoney(home[key], currency) : '—');
+      const unpaid = state.documents.filter(record => ['unpaid', 'overdue'].includes(docGroup(record)));
+      const overdue = unpaid.filter(record => record.status === 'Overdue');
+      const oldest = Math.max(0, ...overdue.map(record => daysBetween(record.draft.due_date, today())));
+      const drafts = state.documents.filter(record => record.state === 'draft');
+      const recurring = drafts.filter(record => record.recurrence_key).length;
+      [['unpaid', 'Outstanding', value('outstanding'), `${unpaid.length} invoice${unpaid.length === 1 ? '' : 's'}`, ''],
+        ['overdue', 'Overdue', value('overdue'), overdue.length ? `${overdue.length} · oldest ${oldest} days` : 'Nothing overdue', overdue.length ? 'bad' : ''],
+        ['paid', `Paid in ${MONTH_NAMES[dateParts(today())[1] - 1]}`, value('received'), 'Payments received', ''],
+        ['draft', 'Drafts to review', String(drafts.length), recurring ? `${recurring} from recurring` : 'Not issued yet', drafts.length ? 'warn' : ''],
+      ].forEach(([key, label, amount, note, tone]) => {
+        const tile = keyed(node('button', `ok-inv-tile link${tone ? ` ${tone}` : ''}`, '', grid), `tile:${key}`); tile.type = 'button'; tile.setAttribute('aria-pressed', String(state.chip === key));
+        node('span', 'k', label, tile); node('span', 'v', amount, tile); node('span', 's', note, tile);
+        tile.addEventListener('click', () => run(() => { state.chip = state.chip === key ? 'all' : key; }));
+      });
+    }
+    function documentTable(host) {
+      host.replaceChildren();
+      const query = state.search.trim().toLowerCase();
+      const matches = state.documents.filter(record => {
+        const group = docGroup(record);
+        const inChip = state.chip === 'all' || group === state.chip || (state.chip === 'unpaid' && group === 'overdue');
+        const text = `${record.number} ${KINDS[record.kind].label} ${record.client.name} ${record.totals.total} ${formatMoney(record.totals.total, record.currency)}`.toLowerCase();
+        return inChip && (!query || text.includes(query));
+      });
+      if (!matches.length) { node('p', 'ok-inv-empty', state.documents.length ? 'No matching documents.' : 'No documents yet. New document starts one.', host); return; }
+      const table = node('table', 'ok-inv-table', '', host);
+      const headRow = node('tr', '', '', node('thead', '', '', table));
+      ['Number', 'Type', 'Client', 'Issued', 'Due', 'Amount', 'Balance', 'Status'].forEach((label, index) => node('th', index === 5 || index === 6 ? 'r' : '', label, headRow));
+      const body = node('tbody', '', '', table);
+      matches.forEach(record => {
+        const draft = record.state === 'draft'; const rule = KINDS[record.kind];
+        const row = node('tr', 'ok-inv-row', '', body); row.tabIndex = 0;
+        const openIt = () => run(() => openDocument(record));
+        row.addEventListener('click', openIt);
+        row.addEventListener('keydown', event => { if (event.key === 'Enter') openIt(); });
+        node('td', '', draft ? 'Draft' : record.number, row);
+        node('td', 'ok-inv-type-cell', rule.label, row);
+        node('td', '', record.client.name, row);
+        node('td', '', draft ? '—' : shortDate(record.draft.issue_date, today()), row);
+        node('td', '', dueText(record, today()), row);
+        node('td', 'r', rule.prices ? formatMoney(record.totals.total, record.currency) : '—', row);
+        node('td', 'r', draft || record.kind !== 'invoice' ? '—' : moneyOf(record, 'balance'), row);
+        const cell = node('td', 'ok-inv-status-cell', '', row);
+        statusChip(record, cell);
+        node('span', 'ok-inv-next', nextStep(record), cell);
+      });
+    }
+    async function openDocument(record) {
+      clearPreview(); state.fieldErrors = {}; state.panel = ''; state.saveState = null; state.conflict = false; state.lineExtras = -1;
+      state.editor = adoptDocument(await request(`${prefix()}/documents/${record.id}`));
+      if (state.editor.state === 'draft') { state.view = 'editor'; setSave({ text: `Draft saved · ${ago(Date.parse(state.editor.updated_at), clock())}` }); await loadPreview(); return; }
+      await enterIssued();
+    }
+    function adoptDocument(record) { return { ...record.draft, ...record }; }
+
+    // ---- Editor (drafts) ----
+    function newDocument(kind, preset = {}) {
+      const profile = business(); const issue = today();
+      const client = state.clients.find(item => item.id === preset.client_id);
+      const terms = client ? client.terms_days : 14;
+      const copied = Object.fromEntries(COPIED_KIND_FIELDS.filter(key => key in preset).map(key => [key, preset[key]]));
+      clearPreview();
+      state.editor = { business_id: profile.id, kind, client_id: client ? client.id : '', currency_id: preset.currency_id || profile.default_currency_id, tax_profile_id: preset.tax_profile_id || null, template_id: preset.template_id || null, issue_date: issue, ...kindFields(kind, issue, terms), ...copied, lines: preset.lines || [blankLine()], discount: preset.discount || { kind: 'none', value: '0' }, notes: preset.notes || '', terms: preset.terms || '', payment_method_ids: null, dirty: Boolean(preset.lines) };
+      state.fieldErrors = {}; state.panel = ''; state.lineExtras = -1; state.conflict = false; state.view = 'editor';
+      setSave({ text: client ? 'Add a line to save this draft.' : KINDS[kind].need });
+      state.focusKey = client ? 'line-0-name' : 'bill-to';
+      persistDraft();
+      if (preset.lines) draftSaver.schedule();
+    }
+    function payloadLines(editor) { return editor.lines.filter(line => line.description.trim()); }
+    function draftPayload(editor = state.editor) {
+      const keys = ['business_id', 'kind', 'client_id', 'currency_id', 'tax_profile_id', 'template_id', 'issue_date', 'discount', 'notes', 'terms', 'payment_method_ids'];
+      const payload = Object.fromEntries(keys.map(key => [key, editor[key] ?? null]));
+      Object.entries(KIND_FIELD_DEFAULTS).forEach(([key, empty]) => { payload[key] = editor[key] ?? empty; });
+      payload.lines = payloadLines(editor).map(line => ({ description: line.description, item_id: line.item_id || null, unit: line.unit || '', date: line.date || null, quantity: line.quantity, rate: line.rate, tax_exempt: line.tax_exempt === true, section: line.section || '', category: line.category || '', ordered_quantity: line.ordered_quantity || null }));
+      return copy(payload);
+    }
+    const numberKeys = kind => KINDS[kind].cells.filter(item => !item.type).map(item => item.key);
+    function draftProblem(editor) {
+      if (!editor.client_id) return KINDS[editor.kind].need;
+      const lines = payloadLines(editor);
+      if (!lines.length) return 'Add a line to save this draft.';
+      // An empty Ordered cell on a packing slip is allowed (the line is not checked against an order).
+      if (lines.some(line => numberKeys(editor.kind).some(key => !DECIMAL.test(line[key] ?? '0')))) return 'Check the highlighted quantity or rate.';
+      if (editor.discount.kind !== 'none' && !DECIMAL.test(editor.discount.value)) return 'Check the discount amount.';
+      return '';
+    }
+    // After a conflict the status keeps its Reload link; edits stay local until reloaded.
+    function changed() { state.editor.dirty = true; persistDraft(); if (!state.conflict) setSave({ text: 'Editing…' }); draftSaver.schedule(); }
+    async function saveDraftNow() {
+      const editor = state.editor;
+      if (!editor?.dirty || state.conflict) return;
+      const problem = draftProblem(editor);
+      if (problem) { setSave({ text: problem }); return; }
+      setSave({ text: 'Saving…' });
+      editor.dirty = false;
+      try {
+        const saved = await mutate(editor.id ? `documents/${editor.id}` : 'documents', draftPayload(editor), editor.id ? 'PUT' : 'POST');
+        ['id', 'number', 'state', 'status', 'totals', 'client', 'currency', 'tax_profile', 'template', 'paid', 'balance', 'updated_at'].forEach(key => { editor[key] = saved[key]; });
+        state.documents = [saved, ...state.documents.filter(item => item.id !== saved.id)];
+        if (!editor.dirty) forgetDraft();
+        if (state.editor === editor) { setSave({ text: 'Draft saved · just now' }); paintLive(); await loadPreview(); }
+      } catch (error) {
+        editor.dirty = true; persistDraft();
+        if (error.status === 409) { state.conflict = true; setSave({ text: 'Changed in another window ·', tone: 'error', reload: true }); }
+        else setSave({ text: `Not saved: ${error.message}`, tone: 'error' });
+      }
+    }
+    async function reloadAfterConflict() {
+      const local = state.editor;
+      state.library = await request(`${prefix()}/reloads`, 'POST', {});
+      await refresh(); state.conflict = false;
+      if (state.view === 'editor' && local?.id) {
+        state.editor = adoptDocument(await request(`${prefix()}/documents/${local.id}`));
+        state.recovery = { libraryId: state.library.id, businessId: local.business_id, editor: local };
+        setSave({ text: 'Reloaded the saved version. Your edits are kept: Documents › Review a draft kept on this Mac.' });
+        await loadPreview(); return;
+      }
+      if (state.view === 'settings') state.settings = copy(business());
+      if (state.record?.id) state.record = copy([...state.clients, ...state.items].find(item => item.id === state.record.id));
+      setSave({ text: 'Reloaded from the folder.' });
+    }
+    async function loadPreview() {
+      const editor = state.editor;
+      setPreviewNote('Updating…');
+      try {
+        const blob = editor.state === 'draft'
+          ? await request(`${prefix()}/document-previews`, 'POST', { document_id: editor.id, expected_revision: state.library.revision }, true)
+          : await request(`${prefix()}/documents/${editor.id}/pdf`, 'GET', null, true);
+        if (state.editor !== editor) return;
+        showPreview(blob); setPreviewNote(editor.state === 'draft' ? '● Live' : 'Issued copy · locked');
+      } catch (error) { setPreviewNote(`Preview unavailable: ${error.message}`); }
+    }
+    function showPreview(blob) {
+      if (state.previewUrl) revokeUrl(state.previewUrl);
+      state.previewUrl = objectUrl(blob);
+      if (live.preview) paintPreview(live.preview);
+    }
+    function clearPreview() { if (state.previewUrl) revokeUrl(state.previewUrl); state.previewUrl = ''; state.previewNote = ''; }
+    function setPreviewNote(text) { state.previewNote = text; if (live.preview) paintPreview(live.preview); }
+    function paintPreview(pane) {
+      pane.replaceChildren();
+      if (state.previewNote) node('span', 'ok-inv-live', state.previewNote, pane).setAttribute('role', 'status');
+      if (state.previewUrl) { const frame = node('iframe', 'ok-inv-frame', '', pane); frame.title = 'Invoice PDF preview'; frame.src = state.previewUrl; }
+      else node('p', 'ok-inv-muted ok-inv-preview-empty', pane.dataset.empty, pane);
+    }
+    function editorCurrency() {
+      const editor = state.editor;
+      return editor.currency || business().currencies.find(item => item.id === editor.currency_id);
+    }
+    function renderEditor() {
+      const record = state.editor; const rule = KINDS[record.kind];
+      const bar = head(`${record.id ? 'Draft' : 'New'} ${rule.label.toLowerCase()}`, 'documents');
+      // A Type menu replaces the Invoice/Quote tabs (approved); an estimate from the API still shows its own type.
+      const type = keyed(node('select', 'select ok-inv-type', '', bar), 'type'); type.setAttribute('aria-label', 'Document type');
+      Object.entries(KINDS).filter(([kind, item]) => item.menu || kind === record.kind).forEach(([kind, item]) => { const option = node('option', '', item.label, type); option.value = kind; });
+      type.value = record.kind;
+      type.addEventListener('change', () => { setKind(type.value); render('type'); });
+      node('span', 'ok-inv-spacer', '', bar);
+      node('span', 'ok-inv-muted', record.id ? 'Draft · numbered when issued' : 'Draft', bar);
+      const split = node('div', 'ok-inv-body ok-inv-split', '', screen);
+      const form = node('div', 'ok-inv-form', '', split);
+      banner(form);
+      const row = node('div', 'ok-inv-row2', '', form);
+      if (record.kind === 'credit_note') creditSource(row); else billTo(row);
+      dateField(row);
+      ({ credit_note: creditFields, receipt: receiptFields, packing_slip: slipFields, expense_report: expenseFields })[record.kind]?.(form);
+      linesTable(form);
+      // A packing slip carries quantities only: no totals block.
+      live.totals = rule.prices ? node('div', 'ok-inv-totals', '', form) : null;
+      paintTotals();
+      metaLine(form);
+      const pane = node('div', 'ok-inv-preview', '', split); pane.dataset.empty = 'The PDF preview appears here once the draft has a client and a line.';
+      live.preview = pane; paintPreview(pane);
+      const actions = footer(state.saveState, form);
+      button('Download PDF', exportPdf, actions);
+      button(`Issue ${rule.label.toLowerCase()}`, issueDocument, actions, true);
+    }
+    function setKind(kind) {
+      const editor = state.editor;
+      // Fields the new type does not use are cleared; the second date carries across when both types have one.
+      const carried = editor[KINDS[editor.kind].date];
+      Object.assign(editor, kindFields(kind, editor.issue_date, 14, carried), { kind });
+      editor.lines.forEach(line => {
+        line.ordered_quantity = kind === 'packing_slip' ? line.ordered_quantity || line.quantity : null;
+        // Expense lines have no quantity column: each is one amount.
+        if (kind === 'expense_report') line.quantity = '1'; else line.category = '';
+      });
+      changed();
+    }
+    function creditSource(parent) {
+      const editor = state.editor;
+      const invoices = state.documents.filter(item => item.kind === 'invoice' && item.state === 'issued');
+      field(parent, 'For invoice', editor, 'source_document_id', {
+        choices: [['', 'Choose an issued invoice…'], ...invoices.map(item => [item.id, `${item.number} · ${item.client.name} · ${moneyOf(item, 'balance')} due`])], errorKey: 'client', focusKey: 'bill-to',
+        onChange: () => {
+          const chosen = invoices.find(item => item.id === editor.source_document_id);
+          editor.source_document_id = chosen ? chosen.id : null; editor.client_id = chosen ? chosen.draft.client_id : '';
+          delete state.fieldErrors.client; changed(); render('bill-to');
+        },
+      });
+    }
+    function creditFields(form) {
+      const editor = state.editor; const source = state.documents.find(item => item.id === editor.source_document_id);
+      if (source) node('p', 'ok-inv-muted', `Up to ${moneyOf(source, 'balance')}, the balance of ${source.number}.`, form);
+      field(form, 'Reason (printed)', editor, 'reason', { maxLength: MAX_CREDIT_REASON, placeholder: 'Returned goods, price correction…', onChange: changed });
+    }
+    function receiptFields(form) {
+      field(form, 'Payment method', state.editor, 'payment_method_label', { choices: [['', 'Not stated'], ...METHODS.map(item => [item, item])], onChange: changed });
+    }
+    function slipFields(form) {
+      const editor = state.editor;
+      field(form, 'Ship to', editor, 'ship_to', { multiline: true, maxLength: MAX_SHIP_TO, onChange: changed });
+      link('Copy lines from an invoice or purchase order…', () => { state.panel = state.panel === 'copy-lines' ? '' : 'copy-lines'; }, form);
+      if (state.panel !== 'copy-lines') return;
+      const box = node('div', 'ok-inv-panel', '', form);
+      const sources = state.documents.filter(item => ['invoice', 'purchase_order'].includes(item.kind) && item.state === 'issued');
+      if (!sources.length) node('p', 'ok-inv-muted', 'No issued invoices or purchase orders yet.', box);
+      sources.forEach(source => link(`${source.number} · ${source.client.name}`, () => copyLines(source), box));
+    }
+    function copyLines(source) {
+      const editor = state.editor;
+      // Quantities only: what was ordered, and by default all of it in this box.
+      editor.lines = source.draft.lines.map(line => ({ ...blankLine(), description: line.description, item_id: line.item_id, unit: line.unit, quantity: line.quantity, ordered_quantity: line.quantity }));
+      editor.source_document_id = source.id; editor.client_id = editor.client_id || source.draft.client_id;
+      state.panel = ''; state.focusKey = 'line-0-qty'; changed();
+    }
+    function expenseFields(form) {
+      field(form, 'Reimbursed', state.editor, 'reimbursed', { type: 'checkbox', className: 'ok-inv-check', onChange: changed });
+    }
+    function dateField(parent) {
+      const editor = state.editor; const rule = KINDS[editor.kind];
+      if (rule.date === 'due_date' || rule.date === 'valid_until') { dueField(parent, rule.date === 'valid_until'); return; }
+      // Clearing a date falls back to the issue date, as the due-date picker does.
+      const keep = key => () => { editor[key] = editor[key] || editor.issue_date; changed(); };
+      if (rule.date === 'period') {
+        const cell = node('div', 'ok-inv-row2', '', parent);
+        field(cell, 'Period from', editor, 'period_start', { type: 'date', onChange: keep('period_start') });
+        field(cell, 'Period to', editor, 'period_end', { type: 'date', onChange: keep('period_end') });
+      } else if (rule.date) field(parent, rule.dateLabel, editor, rule.date, { type: 'date', onChange: keep(rule.date) });
+    }
+    function combo(parent, config) {
+      const wrap = node('div', 'ok-inv-combo', '', parent);
+      const input = keyed(node('input', 'ok-inv-input', '', wrap), config.key);
+      input.type = 'text'; input.value = config.value; input.placeholder = config.placeholder; input.autocomplete = 'off';
+      input.setAttribute('aria-label', config.label); input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-expanded', 'false');
+      if (config.invalid) input.setAttribute('aria-invalid', 'true');
+      const list = node('div', 'ok-inv-suggest', '', wrap); list.id = `${config.key}-list`; list.setAttribute('role', 'listbox'); list.hidden = true;
+      input.setAttribute('aria-controls', list.id);
+      let choices = []; let active = 0;
+      const paint = () => {
+        list.replaceChildren(); list.hidden = !choices.length; input.setAttribute('aria-expanded', String(!list.hidden));
+        choices.forEach((choice, index) => {
+          const option = node('div', `ok-inv-option${index === active ? ' active' : ''}`, '', list); option.id = `${list.id}-${index}`;
+          option.setAttribute('role', 'option'); option.setAttribute('aria-selected', String(index === active));
+          node('span', '', choice.label, option); if (choice.hint) node('small', '', choice.hint, option);
+          option.addEventListener('mousedown', event => { event.preventDefault(); void pick(index); });
+        });
+        if (choices.length) input.setAttribute('aria-activedescendant', `${list.id}-${active}`); else input.removeAttribute('aria-activedescendant');
+      };
+      const show = () => { choices = config.options(input.value); active = 0; paint(); };
+      const pick = index => { const choice = choices[index]; choices = []; paint(); return run(choice.pick); };
+      input.addEventListener('input', () => { config.onInput(input.value); show(); });
+      input.addEventListener('focus', show);
+      input.addEventListener('blur', () => { choices = []; paint(); });
+      input.addEventListener('keydown', event => {
+        if (choices.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); active = (active + (event.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length; paint(); return undefined; }
+        if (choices.length && event.key === 'Enter') { event.preventDefault(); return pick(active); }
+        if (choices.length && event.key === 'Escape') { choices = []; paint(); return undefined; }
+        return config.onKey?.(event);
+      });
+      return input;
+    }
+    function billTo(parent) {
+      const editor = state.editor; const client = state.clients.find(item => item.id === editor.client_id);
+      const rule = KINDS[editor.kind]; const noun = { client: 'client', supplier: 'supplier', any: 'contact' }[rule.role];
+      const cell = node('div', 'ok-inv-cellfield', '', parent);
+      node('span', 'ok-inv-label', rule.party, cell);
+      combo(cell, {
+        key: 'bill-to', label: rule.party, value: client ? client.name : '', placeholder: `Type a ${noun} name`, invalid: Boolean(state.fieldErrors.client),
+        onInput: () => {},
+        options: query => {
+          const text = query.trim().toLowerCase();
+          // A purchase order lists suppliers and selling documents list clients (contact roles, TB-03).
+          const matches = state.clients.filter(item => !item.archived && fitsRole(item, rule.role) && `${item.name} ${item.email}`.toLowerCase().includes(text)).slice(0, 8).map(item => ({ label: item.name, hint: item.email, pick: () => chooseClient(item) }));
+          if (text && !state.clients.some(item => item.name.toLowerCase() === text)) matches.push({ label: `+ New ${noun} "${query.trim()}"`, pick: () => createClient(query.trim(), rule.role === 'supplier' ? ['supplier'] : ['client']) });
+          return matches;
+        },
+      });
+      if (client?.email) node('small', 'ok-inv-muted', client.email, cell);
+      if (state.fieldErrors.client) node('span', 'ok-invoice-field-error', state.fieldErrors.client, cell).setAttribute('role', 'alert');
+    }
+    function chooseClient(client) {
+      const editor = state.editor;
+      editor.client_id = client.id; delete state.fieldErrors.client;
+      if (editor.kind === 'invoice') editor.due_date = addDays(editor.issue_date, client.terms_days);
+      state.focusKey = 'line-0-name'; changed();
+    }
+    async function createClient(name, roles) {
+      const saved = await mutate('clients', { business_id: state.businessId, name, address: '', contact: '', email: '', customer_reference: '', tax_profile_id: null, terms_days: 14, archived: false, roles });
+      state.clients = [...state.clients, saved];
+      chooseClient(saved);
+    }
+    function dueField(parent, quote) {
+      const editor = state.editor; const key = quote ? 'valid_until' : 'due_date';
+      const cell = node('div', 'ok-inv-cellfield', '', parent);
+      node('span', 'ok-inv-label', quote ? 'Valid until' : 'Due', cell);
+      const value = editor[key];
+      const offset = daysBetween(editor.issue_date, value);
+      const custom = state.panel === 'due-date' || ![0, 7, 14, 30].includes(offset);
+      const inner = node('div', 'ok-inv-due', '', cell);
+      const select = keyed(node('select', 'select ok-inv-due-select', '', inner), 'due');
+      select.setAttribute('aria-label', quote ? 'Valid until' : 'Due');
+      [[0, quote ? 'Today' : 'On receipt'], [7, 'In 7 days'], [14, 'In 14 days'], [30, 'In 30 days']].forEach(([days, label]) => { const option = node('option', '', `${label} · ${shortDate(addDays(editor.issue_date, days), today())}`, select); option.value = String(days); });
+      node('option', '', 'On a date…', select).value = 'date';
+      select.value = custom ? 'date' : String(offset);
+      select.addEventListener('change', () => {
+        if (select.value === 'date') state.panel = 'due-date';
+        else { state.panel = ''; editor[key] = addDays(editor.issue_date, Number(select.value)); }
+        changed(); render('due');
+      });
+      if (custom) {
+        const date = keyed(node('input', 'input ok-inv-date', '', inner), 'due-date'); date.type = 'date'; date.value = value; date.min = editor.issue_date; date.setAttribute('aria-label', quote ? 'Valid until date' : 'Due date');
+        date.addEventListener('change', () => { editor[key] = date.value || editor.issue_date; changed(); });
+      }
+    }
+    function linesTable(form) {
+      const editor = state.editor;
+      if (!editor.lines.length || nameOf(editor.lines.at(-1))) editor.lines.push(blankLine());
+      const rule = KINDS[editor.kind];
+      const table = node('div', 'ok-inv-lines', '', form); table.setAttribute('role', 'table'); table.setAttribute('aria-label', 'Line items');
+      const headRow = node('div', 'ok-inv-line h', '', table); headRow.setAttribute('role', 'row');
+      // Five columns for every type: item, the type's cells, the amount (or a spacer) when it has two cells, remove.
+      const heads = rule.cells.map(cell => [cell.head, cell.type ? '' : 'r']);
+      if (rule.cells.length < 3) heads.push([rule.amount ? 'Amount' : '', 'r']);
+      [[rule.first, ''], ...heads, ['', '']].forEach(([label, align]) => node('span', align, label, headRow).setAttribute('role', 'columnheader'));
+      live.amounts = [];
+      editor.lines.forEach((line, index) => lineRow(table, line, index));
+      node('p', 'ok-inv-hint', 'Type to search saved items. Tab moves across, Return adds a row, right-click a row for date, section and tax.', form);
+    }
+    function lineRow(table, line, index) {
+      const editor = state.editor; const last = index === editor.lines.length - 1;
+      const row = node('div', 'ok-inv-line', '', table); row.setAttribute('role', 'row');
+      row.addEventListener('contextmenu', event => { event.preventDefault(); state.lineExtras = state.lineExtras === index ? -1 : index; render(`line-${index}-name`); });
+      const onKey = event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        if (nameOf(editor.lines.at(-1))) editor.lines.push(blankLine());
+        render(`line-${index + 1}-name`);
+      };
+      const cell = node('div', 'ok-inv-item', '', row);
+      combo(cell, {
+        key: `line-${index}-name`, label: `Item ${index + 1}`, value: nameOf(line), placeholder: last ? 'Type to add an item' : 'Item', onKey,
+        onInput: value => { line.description = joinDescription(value, detailsOf(line)); changed(); },
+        options: query => {
+          const text = query.trim().toLowerCase();
+          if (!text) return [];
+          const matches = state.items.filter(item => !item.archived && `${item.private_name} ${item.description}`.toLowerCase().includes(text)).slice(0, 6)
+            .map(item => ({ label: item.private_name, hint: `${item.unit ? `${item.unit} · ` : ''}${formatMoney(item.rate, editorCurrency())}`, pick: () => applyItem(line, item, index) }));
+          if (matches.length) matches.push({ label: `+ Use "${query.trim()}" as a one-off line`, pick: () => { state.focusKey = `line-${index}-qty`; } });
+          return matches;
+        },
+      });
+      if (nameOf(line)) {
+        const details = keyed(node('input', 'ok-inv-details', '', cell), `line-${index}-details`); details.type = 'text'; details.value = detailsOf(line); details.placeholder = 'Details (optional)'; details.setAttribute('aria-label', `Item ${index + 1} details`);
+        details.addEventListener('input', () => { line.description = joinDescription(nameOf(line), details.value); changed(); });
+        details.addEventListener('keydown', onKey);
+      }
+      const rule = KINDS[editor.kind];
+      rule.cells.forEach(({ key, short, label, type }) => {
+        const input = keyed(node('input', type ? 'ok-inv-input' : 'ok-inv-num', '', row), `line-${index}-${short}`); input.setAttribute('aria-label', `${label} ${index + 1}`);
+        input.value = line[key] ?? '';
+        if (type) {
+          input.type = type; if (type === 'text') input.maxLength = MAX_LINE_CATEGORY;
+          input.addEventListener(type === 'date' ? 'change' : 'input', () => { line[key] = input.value || (type === 'date' ? null : ''); changed(); });
+        } else {
+          input.type = 'text'; input.inputMode = 'decimal';
+          const valid = () => DECIMAL.test(line[key] ?? '0');
+          if (nameOf(line) && !valid()) input.setAttribute('aria-invalid', 'true');
+          input.addEventListener('input', () => { line[key] = input.value.trim() || (key === 'ordered_quantity' ? null : ''); if (valid()) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true'); changed(); });
+        }
+        input.addEventListener('keydown', onKey);
+      });
+      if (rule.cells.length < 3) {
+        const amount = node('span', 'r ok-inv-amount', '', row);
+        if (rule.amount) live.amounts.push({ amount, line });
+      }
+      if (last && !nameOf(line)) node('span', '', '', row);
+      else {
+        const remove = keyed(node('button', 'ok-inv-x link', '×', row), `line-${index}-remove`); remove.type = 'button'; remove.setAttribute('aria-label', `Remove line ${index + 1}`);
+        remove.addEventListener('click', () => { editor.lines.splice(index, 1); state.lineExtras = -1; changed(); render(`line-${Math.min(index, editor.lines.length - 1)}-name`); });
+      }
+      if (state.lineExtras === index) {
+        const extras = node('div', 'ok-inv-line-extras', '', table);
+        field(extras, 'Line date', line, 'date', { type: 'date', focusKey: `line-${index}-date`, onChange: () => { line.date = line.date || null; changed(); } });
+        field(extras, 'Section', line, 'section', { focusKey: `line-${index}-section`, maxLength: 160, onChange: changed });
+        field(extras, 'No tax on this line', line, 'tax_exempt', { type: 'checkbox', className: 'ok-inv-check', focusKey: `line-${index}-tax`, onChange: changed });
+      }
+    }
+    function applyItem(line, item, index) {
+      Object.assign(line, { item_id: item.id, description: item.description || item.private_name, quantity: item.quantity, rate: item.rate, unit: item.unit, tax_exempt: item.tax_exempt });
+      state.focusKey = `line-${index}-qty`; changed();
+    }
+    function paintLive() {
+      paintTotals();
+      const totals = state.editor.totals; const currency = editorCurrency();
+      const saved = payloadLines(state.editor);
+      live.amounts.forEach(({ amount, line }) => { const index = saved.indexOf(line); amount.textContent = totals && index >= 0 && totals.lines[index] ? formatMoney(totals.lines[index].total, currency) : '—'; });
+    }
+    function paintTotals() {
+      const target = live.totals; const editor = state.editor;
+      if (!target) return;
+      target.replaceChildren();
+      const totals = editor.totals; const currency = editorCurrency();
+      const rows = node('dl', 'ok-inv-sums', '', target);
+      const add = (label, value, className = '') => { node('dt', className, label, rows); node('dd', className, value, rows); };
+      if (!totals) add('Total', '—', 'g');
+      else {
+        // Expense reports show a subtotal per category above the total (printed the same way).
+        (totals.categories || []).forEach(row => add(row.category, formatMoney(row.total, currency)));
+        add('Subtotal', formatMoney(totals.subtotal, currency));
+        if (!ZERO.test(totals.discount)) add(editor.discount.kind === 'percent' ? `Discount ${editor.discount.value}%` : 'Discount', `−${formatMoney(totals.discount, currency)}`);
+        totals.taxes.forEach(tax => add(`${tax.label} ${tax.rate}%`, formatMoney(tax.amount, currency)));
+        add(`Total ${currency.code}`, formatMoney(totals.total, currency), 'g');
+      }
+      if (editor.discount.kind === 'none' && state.panel !== 'discount') { link('+ Discount', () => { state.panel = 'discount'; state.focusKey = 'field:Discount'; }, target); return; }
+      const discount = node('div', 'ok-inv-discount', '', target);
+      field(discount, 'Discount type', editor.discount, 'kind', { choices: [['none', 'No discount'], ['percent', 'Percent'], ['fixed', 'Fixed amount']], onChange: () => { changed(); render('field:Discount type'); } });
+      field(discount, 'Discount', editor.discount, 'value', { onChange: changed, placeholder: '0' });
+    }
+    function metaLine(form) {
+      const editor = state.editor; const profile = business();
+      const tax = editor.tax_profile || profile.tax_profiles.find(item => item.id === (editor.tax_profile_id || profile.default_tax_profile_id));
+      const template = profile.templates.find(item => item.id === (editor.template_id || profile.default_template_id));
+      const line = node('div', 'ok-inv-meta', '', form);
+      const toggle = () => { state.panel = state.panel === 'options' ? '' : 'options'; };
+      [`Issued ${shortDate(editor.issue_date, today())}`, tax.name, editorCurrency().code, `${template.layout} layout`].forEach(text => { link(text, toggle, line, 'ok-inv-meta-link'); node('span', 'ok-inv-dot', '·', line); });
+      link('Notes, terms & payment details', toggle, line);
+      if (state.panel !== 'options') return;
+      const panel = node('div', 'ok-inv-options', '', form);
+      const grid = node('div', 'ok-inv-grid', '', panel);
+      field(grid, 'Issue date', editor, 'issue_date', { type: 'date', onChange: () => { if (editor.due_date && editor.due_date < editor.issue_date) editor.due_date = editor.issue_date; changed(); render('field:Issue date'); } });
+      field(grid, 'Tax', editor, 'tax_profile_id', { choices: [['', 'Client or profile default'], ...profile.tax_profiles.map(item => [item.id, item.name])], onChange: () => { editor.tax_profile_id = editor.tax_profile_id || null; editor.tax_profile = null; changed(); } });
+      field(grid, 'Currency', editor, 'currency_id', { choices: profile.currencies.map(item => [item.id, `${item.code} — ${item.name}`]), onChange: () => { editor.currency = null; editor.totals = null; changed(); render('field:Currency'); } });
+      field(grid, 'Design', editor, 'template_id', { choices: [['', 'Profile default'], ...profile.templates.map(item => [item.id, item.name])], onChange: () => { editor.template_id = editor.template_id || null; changed(); } });
+      field(panel, 'Notes', editor, 'notes', { multiline: true, maxLength: 8000, onChange: changed });
+      field(panel, 'Payment terms', editor, 'terms', { multiline: true, maxLength: 8000, onChange: changed });
+      node('p', 'ok-inv-muted', 'Payment details come from Settings › Payment details.', panel);
+    }
+    async function settled() {
+      await draftSaver.flush();
+      const editor = state.editor;
+      if (!editor.client_id) { state.fieldErrors.client = 'Choose who to bill first.'; state.focusKey = 'bill-to'; return false; }
+      if (!editor.id || editor.dirty) throw new Error(state.saveState.text);
+      return true;
+    }
+    async function issueDocument() {
+      if (!(await settled())) return;
+      state.editor = adoptDocument(await mutate(`documents/${state.editor.id}/transitions`, { action: 'issue' }));
+      forgetDraft(); await refresh(); await enterIssued();
+      state.message = `${state.editor.number} issued.`;
+    }
+    async function exportPdf() {
+      const editor = state.editor;
+      if (!editor.id || editor.state === 'draft') {
+        if (!(await settled())) return;
+        await download(await request(`${prefix()}/document-previews`, 'POST', { document_id: editor.id, expected_revision: state.library.revision }, true), `${editor.kind}-draft.pdf`);
+        return;
+      }
+      if (editor.archive_status === 'pending') state.editor = adoptDocument(await mutate(`documents/${editor.id}/archives`, {}));
+      await download(await request(`${prefix()}/documents/${editor.id}/pdf`, 'GET', null, true), `${editor.number}.pdf`);
+    }
+
+    // ---- Issued documents: timeline, payments, repeat, void, quotes ----
+    async function enterIssued() {
+      state.view = 'issued'; state.panel = ''; state.fieldErrors = {}; clearPreview();
+      const result = await request(`${prefix()}/documents/${state.editor.id}/payments`);
+      state.payments = result.items;
+      Object.assign(payment, { amount: state.editor.balance, date: today(), method: 'Bank transfer', reference: '' });
+      Object.assign(panelInput, { frequency: 'monthly', anchor: addMonths(state.editor.draft.issue_date, 1), reason: '', amount: '' });
+      await loadPreview();
+    }
+    const canPay = record => record.kind === 'invoice' && record.state === 'issued' && !ZERO.test(record.balance);
+    function renderIssued() {
+      const record = state.editor; const invoice = record.kind === 'invoice'; const rule = KINDS[record.kind];
+      const open = record.state !== 'void'; const convertible = ['issued', 'accepted'].includes(record.state);
+      const bar = head(`${record.number} · ${record.client.name}`, 'documents');
+      statusChip(record, bar);
+      node('span', 'ok-inv-spacer', '', bar);
+      const toggle = name => () => { state.panel = state.panel === name ? '' : name; state.focusKey = `panel:${name}`; };
+      if (invoice && open) link('Repeat monthly…', toggle('repeat'), bar);
+      if (invoice && record.state === 'issued' && !ZERO.test(record.balance)) link('Credit note…', creditNote, bar);
+      if (rule.quote && record.state === 'issued') { link('Accept', () => quoteTransition('accept'), bar); link('Decline', () => quoteTransition('decline'), bar); }
+      if (rule.quote && convertible) { link('Deposit invoice…', toggle('deposit'), bar); link('Proforma invoice', () => convert('proforma'), bar); }
+      link('Duplicate', duplicate, bar);
+      if (open) link('Void…', toggle('void'), bar);
+      const split = node('div', 'ok-inv-body ok-inv-split', '', screen);
+      const form = node('div', 'ok-inv-form', '', split);
+      banner(form);
+      timeline(form, record);
+      if (record.source_number) node('p', 'ok-inv-muted', `${record.kind === 'credit_note' ? 'Credit for' : 'From'} ${record.source_number}${record.draft.reason ? ` · ${record.draft.reason}` : ''}`, form);
+      issuedTiles(form, record);
+      if (state.panel) issuedPanel(form, record);
+      if (canPay(record)) paymentForm(form, record);
+      if (invoice) paymentList(form, record);
+      const pane = node('div', 'ok-inv-preview', '', split); pane.dataset.empty = 'Loading the issued PDF…'; live.preview = pane; paintPreview(pane);
+      const actions = footer({ text: rule.note }, form);
+      button('Download PDF', exportPdf, actions);
+      button('Email…', emailDocument, actions);
+      if (canPay(record)) live.record = button(recordLabel(record), recordPayment, actions, true);
+      if (rule.quote && convertible) button('Convert to invoice', () => convert('full'), actions, true);
+      if (record.kind === 'proforma' && record.state === 'issued') button('Convert to invoice', () => convert('invoice'), actions, true);
+      if (record.kind === 'purchase_order' && record.state === 'issued') button('Create packing slip', () => convert('packing_slip'), actions, true);
+    }
+    function issuedTiles(parent, record) {
+      const rule = KINDS[record.kind];
+      if (!rule.prices) return;
+      const tiles = [['Total', formatMoney(record.totals.total, record.currency), '']];
+      // Invoices and quotes keep Paid and Balance; an invoice with a credit note adds Credited.
+      if (record.kind === 'invoice' || rule.quote) {
+        if (!ZERO.test(record.credited)) tiles.push(['Credited', moneyOf(record, 'credited'), '']);
+        tiles.push(['Paid', moneyOf(record, 'paid'), ''], ['Balance', moneyOf(record, 'balance'), record.status === 'Overdue' ? 'bad' : '']);
+      }
+      const box = node('div', `ok-inv-tiles${tiles.length === 3 ? ' three' : ''}`, '', parent);
+      tiles.forEach(([label, value, tone]) => { const tile = node('div', `ok-inv-tile static${tone ? ` ${tone}` : ''}`, '', box); node('span', 'k', label, tile); node('span', 'v', value, tile); });
+    }
+    function creditNote() {
+      const record = state.editor; const draft = record.draft;
+      newDocument('credit_note', { client_id: draft.client_id, source_document_id: record.id, lines: copy(draft.lines), currency_id: draft.currency_id, tax_profile_id: draft.tax_profile_id, template_id: draft.template_id });
+      state.focusKey = 'field:Reason (printed)';
+      state.message = `Credit note for ${record.number}. Up to ${moneyOf(record, 'balance')} can be credited.`;
+    }
+    function recordLabel(record) { return DECIMAL.test(payment.amount) ? `Record ${formatMoney(payment.amount, record.currency)}` : 'Record payment'; }
+    function timeline(parent, record) {
+      const line = node('ol', 'ok-inv-timeline', '', parent); line.setAttribute('aria-label', 'Progress');
+      const rule = KINDS[record.kind];
+      const steps = [[`Issued ${shortDate(record.draft.issue_date, today())}`, 'done']];
+      if (record.kind === 'invoice') steps.push([`Due ${shortDate(record.draft.due_date, today())}`, record.status === 'Overdue' ? 'late' : 'todo'], [record.status === 'Void' ? 'Void' : 'Paid', ['Paid', 'Credited'].includes(record.status) ? 'done' : 'todo']);
+      else if (rule.quote) steps.push([`Valid to ${shortDate(record.draft.valid_until, today())}`, 'todo'], [record.status === 'Issued' ? 'Accepted' : record.status, record.state === 'issued' ? 'todo' : 'done']);
+      else if (rule.dateLabel) steps.push([`${rule.dateLabel} ${shortDate(record.draft[rule.date], today())}`, 'todo']);
+      if (!rule.quote && record.kind !== 'invoice' && record.state === 'void') steps.push(['Void', 'done']);
+      steps.forEach(([text, tone]) => node('li', tone, text, line));
+    }
+    function paymentForm(parent, record) {
+      const box = node('div', 'ok-inv-payform', '', parent);
+      node('h2', '', 'Record a payment', box);
+      const grid = node('div', 'ok-inv-row3', '', box);
+      field(grid, 'Amount', payment, 'amount', { focusKey: 'pay-amount', onChange: () => { if (live.record) live.record.textContent = recordLabel(record); } });
+      field(grid, 'Date', payment, 'date', { type: 'date' });
+      field(grid, 'Method', payment, 'method', { choices: METHODS.map(item => [item, item]) });
+      field(box, 'Reference (optional)', payment, 'reference', { maxLength: 512 });
+    }
+    function paymentList(parent, record) {
+      const box = node('div', 'ok-inv-payments', '', parent);
+      node('h2', '', 'Payments', box);
+      if (!state.payments.length) { node('p', 'ok-inv-muted', 'None yet. A part payment leaves the rest as balance; each payment row has Correct… to fix a mistake.', box); return; }
+      const corrected = new Set(state.payments.map(item => item.reversal_of).filter(Boolean));
+      const list = node('ul', 'ok-inv-paylist', '', box);
+      state.payments.forEach(item => {
+        const row = node('li', '', '', list);
+        node('span', '', shortDate(item.date, today()), row);
+        node('span', 'r', formatMoney(item.amount, record.currency), row);
+        node('span', 'ok-inv-muted', item.reversal_of ? `Correction · ${item.reason}` : [item.method, item.reference].filter(Boolean).join(' · '), row);
+        if (item.reversal_of || corrected.has(item.id)) { node('span', 'ok-inv-muted', item.reversal_of ? '' : 'Reversed', row); return; }
+        // One receipt per payment: the row opens it once made.
+        const receipt = state.documents.find(doc => doc.kind === 'receipt' && doc.source_payment_id === item.id && doc.state !== 'void');
+        link(receipt ? `Receipt ${receipt.number}` : 'Receipt', () => (receipt ? openDocument(receipt) : convert('receipt', { payment_id: item.id })), row).setAttribute('aria-label', `Receipt for payment of ${formatMoney(item.amount, record.currency)}`);
+        link('Correct…', () => { state.panel = `correct:${item.id}`; panelInput.reason = ''; state.focusKey = 'field:Why is it wrong?'; }, row).setAttribute('aria-label', `Correct payment of ${formatMoney(item.amount, record.currency)}`);
+        if (state.panel === `correct:${item.id}`) {
+          const fix = node('div', 'ok-inv-panel', '', list);
+          field(fix, 'Why is it wrong?', panelInput, 'reason', { maxLength: 1000, errorKey: 'reason' });
+          node('p', 'ok-inv-muted', 'The payment is reversed; then record the right amount above.', fix);
+          link('Reverse this payment', () => correctPayment(item.id), fix); link('Cancel', () => { state.panel = ''; }, fix);
+        }
+      });
+    }
+    function issuedPanel(parent, record) {
+      const name = state.panel;
+      if (name.startsWith('correct:')) return;
+      const box = keyed(node('div', 'ok-inv-panel', '', parent), `panel:${name}`); box.tabIndex = -1;
+      if (name === 'repeat') {
+        node('h2', '', 'Repeat this invoice', box);
+        node('p', 'ok-inv-muted', 'Each one is saved as a draft on its date for you to review. Nothing is sent automatically.', box);
+        const grid = node('div', 'ok-inv-row2', '', box);
+        field(grid, 'Frequency', panelInput, 'frequency', { choices: FREQUENCIES });
+        field(grid, 'First repeat', panelInput, 'anchor', { type: 'date' });
+        link('Create schedule', repeatInvoice, box);
+      } else if (name === 'void') {
+        node('h2', '', `Void ${record.number}`, box);
+        node('p', 'ok-inv-muted', 'The number stays used and the PDF is kept. Duplicate it to send a corrected copy.', box);
+        field(box, 'Reason (optional)', panelInput, 'reason', { maxLength: 1000 });
+        link(`Void ${KINDS[record.kind].quote ? 'quote' : KINDS[record.kind].label.toLowerCase()}`, voidDocument, box);
+      } else {
+        node('h2', '', 'Deposit invoice', box);
+        field(box, 'Deposit amount', panelInput, 'amount', { errorKey: 'deposit' });
+        link('Create deposit invoice', () => convert('deposit'), box);
+      }
+      link('Cancel', () => { state.panel = ''; }, box);
+    }
+    async function afterChange(result) { state.editor = adoptDocument(result); await refresh(); await enterIssued(); }
+    async function recordPayment() {
+      const record = state.editor;
+      if (!DECIMAL.test(payment.amount) || ZERO.test(payment.amount)) { state.fieldErrors.amount = 'Enter the amount received, like 250.00.'; state.focusKey = 'pay-amount'; return; }
+      const label = formatMoney(payment.amount, record.currency);
+      const result = await mutate(`documents/${record.id}/payments`, { amount: payment.amount, date: payment.date || today(), method: payment.method, reference: payment.reference, idempotency_key: uuid() });
+      await afterChange(result.document);
+      state.message = `Payment of ${label} recorded.`;
+    }
+    async function correctPayment(id) {
+      if (!panelInput.reason.trim()) { state.fieldErrors.reason = 'Say why so the history explains the change.'; state.focusKey = 'field:Why is it wrong?'; return; }
+      const result = await mutate(`documents/${state.editor.id}/payment-corrections`, { payment_id: id, reason: panelInput.reason.trim() });
+      await afterChange(result.document);
+      state.message = 'Payment reversed. Record the right amount if one was received.';
+    }
+    async function repeatInvoice() {
+      const record = state.editor; const draft = copy(record.draft);
+      const saved = await mutate('schedules', { business_id: record.business_id, draft, frequency: panelInput.frequency, anchor_date: panelInput.anchor || addMonths(draft.issue_date, 1), end_date: null, end_count: null, paused: false, catch_up: 'each' });
+      state.schedules = [...state.schedules, saved]; state.panel = '';
+      state.message = `${FREQUENCIES.find(([key]) => key === saved.frequency)[1]} from ${shortDate(saved.anchor_date, today())}. Each one is saved as a draft for you to review.`;
+    }
+    async function voidDocument() { await afterChange(await mutate(`documents/${state.editor.id}/transitions`, { action: 'void', reason: panelInput.reason.trim() })); state.message = `${state.editor.number} voided.`; }
+    async function quoteTransition(action) { await afterChange(await mutate(`documents/${state.editor.id}/transitions`, { action })); }
+    // Quote → invoice, deposit or proforma; proforma → invoice; payment → receipt; purchase order → packing slip.
+    async function convert(kind, extra = {}) {
+      const record = state.editor;
+      if (kind === 'deposit' && (!DECIMAL.test(panelInput.amount) || ZERO.test(panelInput.amount))) { state.fieldErrors.deposit = 'Enter the deposit amount, like 500.00.'; state.focusKey = 'field:Deposit amount'; return; }
+      if (KINDS[record.kind].quote && record.state === 'issued') await mutate(`documents/${record.id}/transitions`, { action: 'accept' });
+      const result = await mutate('document-conversions', { source_document_id: record.id, kind, amount: kind === 'deposit' ? panelInput.amount : null, payment_id: extra.payment_id || null, idempotency_key: uuid() });
+      await refresh();
+      await openDocument(result.documents[0]);
+      state.message = kind === 'receipt' ? `Receipt ${result.documents[0].number} for the payment.` : CONVERTED[kind];
+    }
+    function duplicate() {
+      const record = state.editor; const draft = record.draft;
+      const kindCopy = Object.fromEntries(COPIED_KIND_FIELDS.map(key => [key, draft[key]]));
+      newDocument(record.kind, { ...kindCopy, client_id: draft.client_id, lines: copy(draft.lines), discount: copy(draft.discount), notes: draft.notes, terms: draft.terms, currency_id: draft.currency_id, tax_profile_id: draft.tax_profile_id, template_id: draft.template_id });
+      state.message = `Copy of ${record.number}. It saves as a new draft.`;
+    }
+    async function emailDocument() {
+      const record = state.editor;
+      await exportPdf();
+      openEmail(`mailto:${encodeURIComponent(record.client.email || '')}?subject=${encodeURIComponent(`${record.number} from ${record.business.name}`)}&body=${encodeURIComponent(`Hello,\n\nPlease find ${record.number} attached.\n\nThank you,\n${record.business.name}`)}`);
+      state.message = `${record.number}.pdf is saved. Attach it to the email that just opened.`;
+    }
+
+    // ---- Clients and items: list and details, autosaved ----
+    function catalogueOf(type) { return type === 'clients' ? state.clients : state.items; }
+    function outstandingFor(clientId) { return state.home?.clients.find(item => item.client_id === clientId)?.outstanding; }
+    function renderCatalogue() {
+      const type = state.view; const clients = type === 'clients';
+      homeHead();
+      const body = node('div', 'ok-inv-body ok-inv-master', '', screen);
+      const side = node('div', 'ok-inv-list', '', body);
+      const search = keyed(node('input', 'ok-inv-find', '', side), 'catalogue-search'); search.type = 'search'; search.value = state.catalogueSearch; search.placeholder = clients ? 'Find a contact' : 'Find an item'; search.setAttribute('aria-label', clients ? 'Find a contact' : 'Find an item');
+      const list = node('div', 'ok-inv-list-rows', '', side);
+      live.list = list;
+      search.addEventListener('input', () => { state.catalogueSearch = search.value; catalogueList(list, type); });
+      catalogueList(list, type);
+      const detail = node('div', 'ok-inv-detail ok-inv-pad', '', body);
+      banner(detail);
+      const record = state.record;
+      if (!record) { node('p', 'ok-inv-empty', clients ? 'Choose a contact, or add one.' : 'Choose an item, or add one. Saved items fill invoice lines as you type.', detail); return; }
+      if (clients) clientDetail(detail, record); else itemDetail(detail, record);
+      live.actions = footer(state.saveState || { text: 'Changes save as you type' }, detail);
+      catalogueAction();
+    }
+    // The one button names the client; it appears once the record exists and follows its name.
+    function catalogueAction() {
+      const record = state.record; const clients = state.view === 'clients';
+      if (!record.id) return;
+      // A supplier-only contact starts a purchase order instead of an invoice.
+      const kindFor = contact => (rolesOf(contact).includes('client') ? 'invoice' : 'purchase_order');
+      const label = clients ? `New ${KINDS[kindFor(record)].label.toLowerCase()} for ${record.name}` : 'New invoice with this item';
+      if (live.newInvoice) { live.newInvoice.textContent = label; return; }
+      live.newInvoice = button(label, () => (clients ? newDocument(kindFor(state.record), { client_id: record.id }) : newDocument('invoice', { lines: [itemLine(record)] })), live.actions, true);
+    }
+    function itemLine(item) { return { ...blankLine(), item_id: item.id, description: item.description || item.private_name, quantity: item.quantity, rate: item.rate, unit: item.unit, tax_exempt: item.tax_exempt }; }
+    function catalogueList(list, type) {
+      list.replaceChildren();
+      const clients = type === 'clients'; const query = state.catalogueSearch.trim().toLowerCase();
+      const currency = business().currencies.find(item => item.id === business().default_currency_id);
+      catalogueOf(type).filter(item => (clients ? `${item.name} ${item.email}` : `${item.private_name} ${item.description}`).toLowerCase().includes(query)).forEach(item => {
+        const row = keyed(node('button', 'ok-inv-list-row link', '', list), `row:${item.id}`); row.type = 'button';
+        if (state.selection === item.id) row.setAttribute('aria-current', 'true');
+        node('span', '', clients ? item.name : item.private_name, row);
+        const due = clients ? outstandingFor(item.id) : null;
+        node('small', 'ok-inv-muted', clients ? (due && !ZERO.test(due) ? `${formatMoney(due, currency)} due` : rolesOf(item).includes('client') ? '' : 'Supplier') : `${item.unit ? `${item.unit} · ` : ''}${formatMoney(item.rate, currency)}`, row);
+        row.addEventListener('click', () => run(async () => { await recordSaver.flush(); state.selection = item.id; state.record = copy(item); state.saveState = null; state.panel = ''; }));
+      });
+      link(clients ? '+ New contact' : '+ New item', async () => {
+        await recordSaver.flush();
+        state.selection = 'new'; state.panel = ''; state.saveState = { text: 'Add a name to save.' };
+        state.record = clients ? { business_id: state.businessId, name: '', address: '', email: '', contact: '', customer_reference: '', terms_days: 14, tax_profile_id: null, archived: false, roles: ['client'] } : { business_id: state.businessId, private_name: '', description: '', unit: '', quantity: '1', rate: '0', tax_exempt: false, archived: false };
+        state.focusKey = clients ? 'field:Name' : 'field:Name (only you see this)';
+      }, list, 'ok-text-link ok-inv-add');
+    }
+    function recordChanged() { setSave({ text: 'Editing…' }); recordSaver.schedule(); }
+    function clientDetail(parent, record) {
+      const grid = node('div', 'ok-inv-row2', '', parent);
+      field(grid, 'Name', record, 'name', { maxLength: 160, onChange: recordChanged });
+      field(grid, 'Email for invoices', record, 'email', { type: 'email', maxLength: 512, onChange: recordChanged });
+      field(parent, 'Address', record, 'address', { multiline: true, maxLength: 4000, onChange: recordChanged });
+      // Each contact is a client, a supplier or both (purchase orders go to suppliers).
+      const role = { value: rolesOf(record).length === 2 ? 'both' : rolesOf(record)[0] };
+      field(parent, 'Role', role, 'value', { choices: ROLE_CHOICES, onChange: () => { record.roles = role.value === 'both' ? ['client', 'supplier'] : [role.value]; recordChanged(); } });
+      const profile = business(); const tax = profile.tax_profiles.find(item => item.id === record.tax_profile_id);
+      const line = node('p', 'ok-inv-muted', `Payment terms ${record.terms_days} days · ${tax ? tax.name : 'tax as profile'} · `, parent);
+      link(state.panel === 'more' ? 'Fewer details' : 'More details', () => { state.panel = state.panel === 'more' ? '' : 'more'; }, line);
+      if (state.panel === 'more') {
+        const more = node('div', 'ok-inv-grid', '', parent);
+        field(more, 'Contact person', record, 'contact', { maxLength: 512, onChange: recordChanged });
+        field(more, 'Customer reference', record, 'customer_reference', { maxLength: 512, onChange: recordChanged });
+        field(more, 'Payment terms (days)', record, 'terms_days', { type: 'number', number: true, onChange: recordChanged });
+        field(more, 'Tax', record, 'tax_profile_id', { choices: [['', 'As profile'], ...profile.tax_profiles.map(item => [item.id, item.name])], onChange: () => { record.tax_profile_id = record.tax_profile_id || null; recordChanged(); } });
+      }
+      if (!record.id) return;
+      const due = outstandingFor(record.id);
+      const currency = profile.currencies.find(item => item.id === profile.default_currency_id);
+      node('h2', 'ok-inv-subhead', `Documents${due && !ZERO.test(due) ? ` · ${formatMoney(due, currency)} outstanding` : ''}`, parent);
+      relatedDocuments(parent, state.documents.filter(item => item.draft.client_id === record.id));
+    }
+    function itemDetail(parent, record) {
+      field(parent, 'Name (only you see this)', record, 'private_name', { maxLength: 160, onChange: recordChanged });
+      field(parent, 'Printed on invoices', record, 'description', { multiline: true, maxLength: 4000, onChange: recordChanged });
+      const grid = node('div', 'ok-inv-row3', '', parent);
+      field(grid, 'Unit', record, 'unit', { maxLength: 40, placeholder: 'hr, day, page', onChange: recordChanged });
+      field(grid, 'Rate', record, 'rate', { onChange: recordChanged });
+      field(grid, 'Default quantity', record, 'quantity', { onChange: recordChanged });
+      field(parent, 'Tax', record, 'tax_exempt', { choices: [['false', 'Use the invoice tax'], ['true', 'No tax on this item']], onChange: () => { record.tax_exempt = record.tax_exempt === 'true'; recordChanged(); } });
+      if (!record.id) return;
+      const used = state.documents.filter(item => item.draft.lines.some(line => line.item_id === record.id));
+      node('h2', 'ok-inv-subhead', `Used on ${used.length} document${used.length === 1 ? '' : 's'}`, parent);
+      relatedDocuments(parent, used);
+    }
+    function relatedDocuments(parent, records) {
+      if (!records.length) { node('p', 'ok-inv-muted', 'Nothing yet.', parent); return; }
+      const table = node('table', 'ok-inv-table compact', '', parent); const body = node('tbody', '', '', table);
+      records.forEach(record => {
+        const row = node('tr', 'ok-inv-row', '', body); row.tabIndex = 0;
+        row.addEventListener('click', () => run(() => openDocument(record)));
+        node('td', '', record.state === 'draft' ? 'Draft' : record.number, row);
+        node('td', '', shortDate(record.draft.issue_date, today()), row);
+        node('td', 'r', formatMoney(record.totals.total, record.currency), row);
+        statusChip(record, node('td', '', '', row));
+      });
+    }
+    async function saveRecordNow() {
+      const record = state.record; const type = state.view;
+      const name = type === 'clients' ? record.name : record.private_name;
+      if (!name.trim()) { setSave({ text: 'Add a name to save.' }); return; }
+      if (type === 'items' && (!DECIMAL.test(record.rate) || !DECIMAL.test(record.quantity))) { setSave({ text: 'Check the rate and quantity, like 120.00.' }); return; }
+      const body = copy(record); ['id', 'created_at', 'updated_at', 'library_revision'].forEach(key => delete body[key]);
+      setSave({ text: 'Saving…' });
+      try {
+        const saved = await mutate(`${type}${record.id ? `/${record.id}` : ''}`, body, record.id ? 'PUT' : 'POST');
+        state[type] = [...state[type].filter(item => item.id !== saved.id), saved];
+        setSave({ text: 'Saved' });
+        record.id = saved.id;
+        if (state.record === record && live.list) { state.selection = saved.id; catalogueList(live.list, type); catalogueAction(); }
+      } catch (error) {
+        if (error.status === 409) setSave({ text: 'Changed in another window ·', tone: 'error', reload: true });
+        else setSave({ text: `Not saved: ${error.message}`, tone: 'error' });
+      }
+    }
+
+    // ---- Recurring ----
+    function renderRecurring() {
+      homeHead();
+      const body = node('div', 'ok-inv-body ok-inv-pad', '', screen);
+      banner(body);
+      node('p', 'ok-inv-muted', 'Each schedule saves a draft on its date for you to review; nothing is sent automatically. New schedules come from an issued invoice: Repeat monthly….', body);
+      if (state.approvals.length) link(`Create missed drafts (${state.approvals.length} waiting)`, async () => {
+        const result = await mutate('recurring-draft-batches', { approved_schedule_ids: state.approvals });
+        state.approvals = result.approval_required; await refresh(); state.message = `${result.created_document_ids.length} recurring drafts created.`;
+      }, body);
+      if (!state.schedules.length) { node('p', 'ok-inv-empty', 'No recurring invoices yet.', body); return; }
+      const table = node('table', 'ok-inv-table', '', body);
+      const headRow = node('tr', '', '', node('thead', '', '', table));
+      ['Client', 'Invoice', 'Repeats', 'Next', ''].forEach(label => node('th', '', label, headRow));
+      const rows = node('tbody', '', '', table);
+      state.schedules.forEach(schedule => {
+        const row = node('tr', schedule.paused ? 'paused' : '', '', rows);
+        node('td', '', state.clients.find(item => item.id === schedule.draft.client_id)?.name || 'Client removed', row);
+        const lines = schedule.draft.lines;
+        node('td', '', `${nameOf(lines[0])}${lines.length > 1 ? ` + ${lines.length - 1} more` : ''}`, row);
+        node('td', '', FREQUENCIES.find(([key]) => key === schedule.frequency)[1], row);
+        const next = nextRun(schedule, today());
+        node('td', '', schedule.paused ? 'Paused' : next ? shortDate(next, today()) : 'Ended', row);
+        link(schedule.paused ? 'Resume' : 'Pause', async () => {
+          const body2 = copy(schedule); ['id', 'created_at', 'updated_at', 'library_revision'].forEach(key => delete body2[key]);
+          body2.paused = !schedule.paused;
+          const saved = await mutate(`schedules/${schedule.id}`, body2, 'PUT');
+          state.schedules = state.schedules.map(item => (item.id === saved.id ? saved : item));
+        }, node('td', '', '', row)).setAttribute('aria-label', `${schedule.paused ? 'Resume' : 'Pause'} ${nameOf(lines[0])}`);
+      });
+    }
+
+    // ---- Reports ----
+    function reportRange() { return period(state.period, today(), state.custom); }
+    async function loadReport() {
+      state.report = null;
+      const range = reportRange();
+      const currency = state.reportCurrencyId || business().default_currency_id;
+      state.report = await request(`${prefix()}/reports?business_id=${encodeURIComponent(state.businessId)}&start=${range.start}&end=${range.end}&currency_id=${encodeURIComponent(currency)}`);
+    }
+    function reportSearch() { const range = reportRange(); return `?business_id=${encodeURIComponent(state.businessId)}&start=${range.start}&end=${range.end}&currency_id=${encodeURIComponent(state.reportCurrencyId || business().default_currency_id)}`; }
+    function renderReports() {
+      homeHead();
+      const body = node('div', 'ok-inv-body ok-inv-pad', '', screen);
+      banner(body);
+      const profile = business();
+      const chips = node('div', 'ok-inv-chips', '', body); chips.setAttribute('role', 'tablist'); chips.setAttribute('aria-label', 'Report period');
+      PERIODS.forEach(([key, label]) => chip(chips, label, state.period === key, async () => {
+        if (key === 'custom' && !state.custom.start) state.custom = period(state.period, today(), state.custom);
+        state.period = key; await loadReport();
+      }));
+      if (profile.currencies.length > 1) {
+        const currencies = node('div', 'ok-inv-chips', '', body); currencies.setAttribute('role', 'tablist'); currencies.setAttribute('aria-label', 'Report currency');
+        const selected = state.reportCurrencyId || profile.default_currency_id;
+        profile.currencies.forEach(item => chip(currencies, item.code, selected === item.id, async () => { state.reportCurrencyId = item.id; await loadReport(); }));
+      }
+      if (state.period === 'custom') {
+        const grid = node('div', 'ok-inv-row2 ok-inv-custom', '', body);
+        ['start', 'end'].forEach(key => field(grid, key === 'start' ? 'From' : 'To', state.custom, key, { type: 'date', onChange: () => run(loadReport) }));
+      }
+      const report = state.report;
+      const currency = report?.currency;
+      if (!report) { node('p', 'ok-inv-empty', state.busy ? 'Loading the report…' : 'The report could not be loaded.', body); }
+      else {
+        const grid = node('div', 'ok-inv-tiles', '', body);
+        [['Invoiced', 'invoiced', ''], ['Received', 'received', ''], ['Outstanding', 'outstanding', ''], ['Overdue', 'overdue', ZERO.test(report.overdue) ? '' : 'bad']].forEach(([label, key, tone]) => { const tile = node('div', `ok-inv-tile static${tone ? ` ${tone}` : ''}`, '', grid); node('span', 'k', label, tile); node('span', 'v', formatMoney(report[key], currency), tile); });
+        if (!report.clients.length) node('p', 'ok-inv-empty', 'No issued invoices in this period.', body);
+        else {
+          const table = node('table', 'ok-inv-table', '', body);
+          const headRow = node('tr', '', '', node('thead', '', '', table));
+          ['Client', 'Invoiced', 'Received', 'Outstanding'].forEach((label, index) => node('th', index ? 'r' : '', label, headRow));
+          const rows = node('tbody', '', '', table);
+          report.clients.forEach(item => { const row = node('tr', '', '', rows); node('td', '', item.name, row); ['invoiced', 'received', 'outstanding'].forEach(key => node('td', 'r', formatMoney(item[key], currency), row)); });
+        }
+      }
+      const { code } = profile.currencies.find(item => item.id === (state.reportCurrencyId || profile.default_currency_id));
+      const actions = footer({ text: `${profile.profile_name || profile.name} · ${code} · ${rangeLabel(reportRange())}` }, body);
+      button('Download CSV', async () => download(await request(`${prefix()}/reports.csv${reportSearch()}`, 'GET', null, true), 'invoice-report.csv'), actions);
+    }
+
+    // ---- Settings behind ⚙ ----
+    function settingsChanged() { setSave({ text: 'Editing…' }); settingsSaver.schedule(); }
+    async function saveSettingsNow() {
+      const record = state.settings;
+      if (!record.name.trim()) { setSave({ text: 'Add the business name to save.', tone: 'error' }); return; }
+      const body = copy(record); const id = body.id;
+      ['id', 'created_at', 'updated_at', 'library_revision'].forEach(key => delete body[key]);
+      setSave({ text: 'Saving…' });
+      try {
+        const saved = await mutate(`businesses/${id}`, body, 'PUT');
+        state.businesses = state.businesses.map(item => (item.id === saved.id ? saved : item));
+        setSave({ text: 'Saved' });
+        if (state.section === 'design') await loadDesignPreview();
+      } catch (error) {
+        if (error.status === 409) setSave({ text: 'Changed in another window ·', tone: 'error', reload: true });
+        else setSave({ text: `Not saved: ${error.message}`, tone: 'error' });
+      }
+    }
+    function sampleDraft() {
+      const profile = business(); const latest = state.documents[0];
+      if (latest) return { ...copy(latest.draft), template_id: profile.default_template_id, template_override: null };
+      const client = state.clients[0];
+      if (!client) return null;
+      return { business_id: profile.id, kind: 'invoice', client_id: client.id, issue_date: today(), due_date: addDays(today(), 14), valid_until: null, currency_id: profile.default_currency_id, tax_profile_id: null, template_id: profile.default_template_id, lines: [{ description: 'Sample item', item_id: null, unit: '', date: null, quantity: '1', rate: '1000', tax_exempt: false, section: '' }], discount: { kind: 'none', value: '0' }, notes: '', terms: '', payment_method_ids: null };
+    }
+    async function loadDesignPreview() {
+      const draft = sampleDraft();
+      if (!draft) { clearPreview(); setPreviewNote('Add a client to see your design on a sample invoice.'); return; }
+      setPreviewNote('Updating…');
+      try { showPreview(await request(`${prefix()}/document-previews`, 'POST', { draft, expected_revision: state.library.revision }, true)); setPreviewNote('● Live'); }
+      catch (error) { setPreviewNote(`Preview unavailable: ${error.message}`); }
+    }
+    function renderSettings() {
+      const record = state.settings;
+      const bar = head('Settings', 'documents');
+      profileSwitch(bar);
+      node('span', 'ok-inv-spacer', '', bar);
+      live.status = node('span', 'ok-inv-muted ok-inv-status', '', bar); live.status.setAttribute('role', 'status');
+      paintStatus(live.status, state.saveState || { text: 'Changes save as you go' });
+      const body = node('div', `ok-inv-body ok-inv-settings${state.section === 'design' ? ' with-preview' : ''}`, '', screen);
+      const side = node('nav', 'ok-inv-side', '', body); side.setAttribute('aria-label', 'Settings sections');
+      SECTIONS.forEach(([key, label]) => {
+        const item = keyed(node('button', `ok-inv-side-item link${key === 'workspace' ? ' sep' : ''}`, label, side), `section:${key}`); item.type = 'button';
+        if (state.section === key) item.setAttribute('aria-current', 'page');
+        item.addEventListener('click', () => run(async () => { await settingsSaver.flush(); state.section = key; state.expanded = ''; state.history = null; state.restore = null; clearPreview(); if (key === 'design') await loadDesignPreview(); }));
+      });
+      link('+ Add business profile', async () => { await settingsSaver.flush(); startProfileWizard('new'); }, side, 'ok-text-link ok-inv-add');
+      const form = node('div', 'ok-inv-form ok-inv-pad', '', body);
+      banner(form);
+      ({ business: businessSection, design: designSection, taxes: taxesSection, currencies: currenciesSection, numbering: numberingSection, payments: paymentsSection, workspace: workspaceSection })[state.section](form, record);
+      if (state.section === 'design') { const pane = node('div', 'ok-inv-preview', '', body); pane.dataset.empty = 'Loading the preview…'; live.preview = pane; paintPreview(pane); }
+    }
+    function businessSection(form, record) {
+      node('h2', '', 'Business details', form);
+      field(form, 'Business name', record, 'name', { required: true, maxLength: 160, onChange: settingsChanged });
+      field(form, 'Profile name', record, 'profile_name', { maxLength: 160, placeholder: record.name, onChange: settingsChanged });
+      field(form, 'Address', record, 'address', { multiline: true, maxLength: 4000, onChange: settingsChanged });
+      field(form, 'Contact details', record, 'contact', { maxLength: 512, onChange: settingsChanged });
+    }
+    function segmented(parent, label, options, selected, handler) {
+      const group = node('div', 'ok-inv-segment', '', parent); group.setAttribute('role', 'group'); group.setAttribute('aria-label', label);
+      options.forEach(([value, text]) => {
+        const option = keyed(node('button', 'ok-inv-chip link', text, group), `${label}:${value}`); option.type = 'button'; option.setAttribute('aria-pressed', String(selected === value));
+        option.addEventListener('click', () => { handler(value); settingsChanged(); render(`${label}:${value}`); });
+      });
+    }
+    function designSection(form, record) {
+      const template = record.templates.find(item => item.id === record.default_template_id);
+      node('h2', '', 'Invoice design', form);
+      if (record.templates.length > 1) {
+        node('span', 'ok-inv-label', 'Design to edit (the default is used for new invoices)', form);
+        segmented(form, 'Saved designs', record.templates.map(item => [item.id, item.name]), template.id, value => { record.default_template_id = value; });
+      }
+      node('span', 'ok-inv-label', 'Layout', form);
+      segmented(form, 'Layout', ['Classic', 'Compact', 'Bold'].map(item => [item, item]), template.layout, value => { template.layout = value; });
+      node('span', 'ok-inv-label', 'Logo', form);
+      const logo = node('div', 'ok-inv-logo-row', '', form);
+      const thumb = node('span', 'ok-inv-logo', '', logo);
+      if (template.logo_id && state.logoPreviewId === template.logo_id && state.logoPreviewUrl) { const image = node('img', '', '', thumb); image.src = state.logoPreviewUrl; image.alt = 'Invoice logo'; }
+      else node('span', '', template.logo_id ? '…' : 'No logo', thumb);
+      if (template.logo_id && state.logoPreviewId !== template.logo_id) loadLogoPreview(template.logo_id).then(() => render()).catch(error => { state.error = error.message; render(); });
+      link(template.logo_id ? 'Replace…' : 'Add a logo…', async () => {
+        const selection = await invoke('file_selection_open', { mode: 'files', access: 'read' });
+        if (selection === null) return;
+        const asset = await mutate('assets', { selection_id: selection.id });
+        template.logo_id = asset.id; await loadLogoPreview(asset.id); settingsChanged();
+      }, logo);
+      if (template.logo_id) {
+        segmented(logo, 'Logo size', [['small', 'S'], ['medium', 'M'], ['large', 'L']], template.logo_size, value => { template.logo_size = value; });
+        segmented(logo, 'Logo placement', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], template.logo_placement, value => { template.logo_placement = value; });
+        link('Remove', () => { template.logo_id = null; settingsChanged(); }, logo);
+      }
+      node('span', 'ok-inv-label', 'Accent colour', form);
+      const swatches = node('div', 'ok-inv-swatches', '', form); swatches.setAttribute('role', 'group'); swatches.setAttribute('aria-label', 'Accent colour');
+      ACCENTS.forEach(colour => {
+        const swatch = keyed(node('button', 'ok-inv-swatch link', '', swatches), `accent:${colour}`); swatch.type = 'button'; swatch.style.background = colour; swatch.setAttribute('aria-label', colour); swatch.setAttribute('aria-pressed', String(template.accent.toLowerCase() === colour));
+        swatch.addEventListener('click', () => { template.accent = colour; settingsChanged(); render(`accent:${colour}`); });
+      });
+      field(swatches, 'Custom…', template, 'accent', { type: 'color', className: 'ok-inv-custom-colour', onChange: () => { settingsChanged(); render('field:Custom…'); } });
+      const grid = node('div', 'ok-inv-row2', '', form);
+      field(grid, 'Paper', template, 'paper', { choices: [['A4', 'A4'], ['Letter', 'US Letter']], onChange: settingsChanged });
+      node('span', 'ok-inv-label', 'Columns', form);
+      const columns = node('div', 'ok-inv-segment', '', form); columns.setAttribute('role', 'group'); columns.setAttribute('aria-label', 'Columns');
+      COLUMNS.forEach(([value, text]) => {
+        const option = keyed(node('button', 'ok-inv-chip link', text, columns), `column:${value}`); option.type = 'button'; option.setAttribute('aria-pressed', String(template.columns.includes(value)));
+        option.addEventListener('click', () => {
+          const next = template.columns.includes(value) ? template.columns.filter(item => item !== value) : COLUMNS.map(([key]) => key).filter(key => key === value || template.columns.includes(key));
+          if (!next.length) return;
+          template.columns = next; settingsChanged(); render(`column:${value}`);
+        });
+      });
+      field(form, 'Footer', template, 'footer', { maxLength: 8000, placeholder: 'Thank you for your business.', onChange: settingsChanged });
+      // Amount in words prints after the totals; off by default, English only.
+      // A design saved before this setting existed reads as off.
+      const words = template.amount_in_words ||= { enabled: false, wording: 'currency' };
+      const choice = { value: words.enabled ? words.wording : 'off' };
+      field(form, 'Amount in words', choice, 'value', { choices: WORDINGS, onChange: () => { words.enabled = choice.value !== 'off'; if (words.enabled) words.wording = choice.value; settingsChanged(); } });
+      const saved = node('p', 'ok-inv-muted', `Saved designs: ${record.templates.map(item => `${item.name}${item.id === record.default_template_id ? ' (default)' : ''}`).join(', ')} · `, form);
+      link('Save as a new design', () => {
+        const next = { ...copy(template), id: uuid(), name: `${template.layout} ${record.templates.length + 1}` };
+        record.templates.push(next); record.default_template_id = next.id; settingsChanged();
+      }, saved);
+    }
+    function taxesSection(form, record) {
+      node('h2', '', 'Taxes', form);
+      field(form, 'Default for new invoices', record, 'default_tax_profile_id', { choices: record.tax_profiles.map(item => [item.id, item.name]), onChange: settingsChanged });
+      const list = node('ul', 'ok-inv-lines-list', '', form);
+      record.tax_profiles.forEach(profile => {
+        const key = `tax:${profile.id}`; const row = node('li', '', '', list);
+        node('span', '', taxSentence(profile), row);
+        link(state.expanded === key ? 'Done' : 'Edit', () => { state.expanded = state.expanded === key ? '' : key; }, row).setAttribute('aria-label', `${state.expanded === key ? 'Done editing' : 'Edit'} ${profile.name}`);
+        if (state.expanded !== key) return;
+        const box = node('div', 'ok-inv-panel', '', list);
+        field(box, 'Name', profile, 'name', { maxLength: 160, onChange: settingsChanged });
+        field(box, 'Prices', profile, 'inclusive', { choices: [['false', 'Tax is added on top'], ['true', 'Prices include tax']], onChange: () => { profile.inclusive = profile.inclusive === 'true'; settingsChanged(); } });
+        profile.rows.forEach((tax, index) => {
+          const grid = node('div', 'ok-inv-row3', '', box);
+          field(grid, `Tax ${index + 1} label`, tax, 'label', { maxLength: 80, onChange: settingsChanged });
+          field(grid, `Tax ${index + 1} rate (%)`, tax, 'rate', { onChange: settingsChanged });
+          field(grid, `Tax ${index + 1} applies to`, tax, 'mode', { choices: [['additive', 'The net amount'], ['compound', 'Net plus earlier taxes']], onChange: settingsChanged });
+          field(grid, `Tax ${index + 1} registration number`, tax, 'registration_number', { maxLength: 160, onChange: settingsChanged });
+        });
+        link('+ Add a tax line', () => { profile.rows.push({ label: 'Tax', rate: '0', registration_label: '', registration_number: '', mode: 'additive' }); settingsChanged(); }, box);
+      });
+      link('+ Add a tax profile', () => { const profile = { id: uuid(), name: 'New tax', inclusive: false, rows: [] }; record.tax_profiles.push(profile); state.expanded = `tax:${profile.id}`; settingsChanged(); }, form);
+    }
+    function currenciesSection(form, record) {
+      node('h2', '', 'Currencies', form);
+      field(form, 'Default currency', record, 'default_currency_id', { choices: record.currencies.map(item => [item.id, item.code]), onChange: settingsChanged });
+      const list = node('ul', 'ok-inv-lines-list', '', form);
+      record.currencies.forEach(currency => {
+        const key = `currency:${currency.id}`; const row = node('li', '', '', list);
+        node('span', 'mono', `${formatMoney('1234567.89', currency)} · ${currency.code}`, row);
+        link(state.expanded === key ? 'Done' : 'Edit', () => { state.expanded = state.expanded === key ? '' : key; }, row).setAttribute('aria-label', `${state.expanded === key ? 'Done editing' : 'Edit'} ${currency.code}`);
+        if (state.expanded !== key) return;
+        const grid = node('div', 'ok-inv-grid ok-inv-panel', '', list);
+        field(grid, 'Code', currency, 'code', { maxLength: 12, onChange: settingsChanged });
+        field(grid, 'Name', currency, 'name', { maxLength: 80, onChange: settingsChanged });
+        field(grid, 'Symbol', currency, 'symbol', { maxLength: 12, onChange: settingsChanged });
+        field(grid, 'Decimal places', currency, 'precision', { type: 'number', number: true, onChange: settingsChanged });
+        field(grid, 'Symbol placement', currency, 'placement', { choices: [['before', 'Before amount'], ['after', 'After amount'], ['code', 'Show code']], onChange: settingsChanged });
+        field(grid, 'Grouping', currency, 'grouping', { choices: [['western', '1,234,567'], ['indian', '12,34,567'], ['none', 'No grouping']], onChange: settingsChanged });
+        field(grid, 'Decimal separator', currency, 'decimal_separator', { choices: [['.', '.'], [',', ',']], onChange: settingsChanged });
+        field(grid, 'Grouping separator', currency, 'grouping_separator', { choices: [[',', ','], ['.', '.'], [' ', 'Space'], ['', 'None']], onChange: settingsChanged });
+      });
+      const add = { code: '' };
+      field(form, 'Add a currency', add, 'code', { choices: [['', 'Choose…'], ...PRESETS.filter(([code]) => !record.currencies.some(item => item.code === code)).map(([code, name]) => [code, `${code} — ${name}`])], onChange: () => { if (!add.code) return; record.currencies.push(currencyPreset(add.code, uuid)); settingsChanged(); render('field:Add a currency'); } });
+    }
+    function numberingSection(form, record) {
+      const numbering = record.numbering;
+      node('h2', '', 'Numbering', form);
+      const sample = node('p', 'ok-inv-muted', '', form);
+      const paintSample = () => { sample.textContent = `Next invoice: ${numbering.invoice_prefix}${String(numbering.next_counter).padStart(numbering.padding, '0')}`; };
+      paintSample();
+      const changedNumbering = () => { paintSample(); settingsChanged(); };
+      const grid = node('div', 'ok-inv-grid', '', form);
+      field(grid, 'Invoice prefix', numbering, 'invoice_prefix', { maxLength: 40, onChange: changedNumbering });
+      field(grid, 'Quote prefix', numbering, 'quote_prefix', { maxLength: 40, onChange: changedNumbering });
+      field(grid, 'Next number', numbering, 'next_counter', { type: 'number', number: true, onChange: changedNumbering });
+      field(grid, 'Digits', numbering, 'padding', { type: 'number', number: true, onChange: changedNumbering });
+      field(grid, 'Start again', numbering, 'reset', { choices: [['never', 'Never'], ['yearly', 'Every year']], onChange: changedNumbering });
+      // The other document types share the counter; their prefixes are optional and default as shown.
+      const more = state.expanded === 'prefixes';
+      link(more ? 'Fewer prefixes' : 'Prefixes for other document types', () => { state.expanded = more ? '' : 'prefixes'; }, form);
+      if (!more) return;
+      const others = node('div', 'ok-inv-grid', '', form);
+      PREFIXES.slice(2).forEach(([key, label]) => {
+        numbering[key] = numbering[key] || DEFAULT_PREFIXES[key];
+        field(others, label, numbering, key, { maxLength: 40, onChange: changedNumbering });
+      });
+    }
+    function paymentsSection(form, record) {
+      node('h2', '', 'Payment details', form);
+      node('p', 'ok-inv-muted', 'Enabled payment details print on every invoice.', form);
+      const list = node('ul', 'ok-inv-lines-list', '', form);
+      record.payment_methods.forEach(method => {
+        const key = `method:${method.id}`; const row = node('li', '', '', list);
+        node('span', '', `${method.label}${method.enabled ? '' : ' (off)'}`, row);
+        link(state.expanded === key ? 'Done' : 'Edit', () => { state.expanded = state.expanded === key ? '' : key; }, row).setAttribute('aria-label', `${state.expanded === key ? 'Done editing' : 'Edit'} ${method.label}`);
+        if (state.expanded !== key) return;
+        const box = node('div', 'ok-inv-panel', '', list);
+        const grid = node('div', 'ok-inv-grid', '', box);
+        field(grid, 'Label', method, 'label', { maxLength: 80, onChange: settingsChanged });
+        field(grid, 'Kind', method, 'type', { choices: [['bank', 'Bank transfer'], ['link', 'Payment link'], ['local', 'Local payment / QR'], ['cash-cheque', 'Cash / cheque'], ['custom', 'Custom']], onChange: settingsChanged });
+        method.fields.forEach(item => field(grid, item.label, item, 'value', { maxLength: 512, onChange: settingsChanged }));
+        field(grid, 'Payment link', method, 'link', { type: 'url', maxLength: 2048, onChange: settingsChanged });
+        field(box, 'Instructions', method, 'instructions', { multiline: true, maxLength: 8000, onChange: settingsChanged });
+        field(box, 'Print on invoices', method, 'enabled', { type: 'checkbox', className: 'ok-inv-check', onChange: settingsChanged });
+      });
+      link('+ Add bank details', () => {
+        const method = { id: uuid(), type: 'bank', label: 'Bank transfer', enabled: true, fields: ['Account holder', 'Bank name', 'Account number', 'IBAN', 'SWIFT / BIC', 'Routing / sort / branch code'].map(label => ({ label, value: '', visible: true })), link: '', qr_payload: '', instructions: '' };
+        record.payment_methods.push(method); state.expanded = `method:${method.id}`; settingsChanged();
+      }, form);
+    }
+    async function backupNow() {
+      await download(await request(`${prefix()}/backups`, 'POST', {}, true), 'officekit-invoices-backup.zip');
+      remember({ backupAt: clock() });
+      state.message = 'Backup saved. Keep it somewhere other than this Mac.';
+    }
+    function workspaceSection(form) {
+      if (state.restore) { renderRestore(form); return; }
+      const memory = remembered(state.library.id);
+      node('h2', '', 'Workspace & backup', form);
+      const facts = node('dl', 'ok-inv-facts', '', form);
+      [['Folder', `${state.library.label} (chosen in Finder; the full path stays private)`], ['Last backup', memory.backupAt ? ago(memory.backupAt, clock()) : 'Never'], ['Profiles', String(state.businesses.length)]].forEach(([label, value]) => { node('dt', '', label, facts); node('dd', '', value, facts); });
+      const actions = node('div', 'ok-inv-links', '', form);
+      link('Back up now', backupNow, actions);
+      link('Restore…', () => { state.restore = { backup: null, parent: null }; }, actions);
+      link('Switch workspace…', async () => { await flushAll(); state.library = null; state.editor = null; state.settings = null; state.restore = null; clearPreview(); await loadBindings(); }, actions);
+      link('Reload from folder', async () => { state.library = await request(`${prefix()}/reloads`, 'POST', {}); await refresh(); state.settings = copy(business()); state.message = 'Reloaded from the folder.'; }, actions);
+      link(state.history ? 'Hide history' : 'History', async () => { state.history = state.history ? null : await page('history'); }, actions);
+      if (!state.history) return;
+      const list = node('ol', 'ok-inv-history', '', form);
+      state.history.slice().reverse().forEach(entry => {
+        const item = node('li', '', '', list);
+        node('span', 'ok-inv-muted', entry.changed_at.slice(0, 16).replace('T', ' '), item);
+        node('span', '', entry.summary || entry.action.replaceAll('_', ' ') || 'Workspace updated', item);
+      });
+    }
+
+    // ---- Business profile wizard (first run step 2, and + Add business profile) ----
+    function startProfileWizard(mode) {
+      const record = newBusiness(uuid);
+      state.wizard = { step: 1, mode, record, currencyCode: 'USD', layout: 'Classic', tax: { label: '', rate: '' } };
+      state.profileWizardDismissed = false; state.error = '';
+    }
+    function closeProfileWizard() {
+      state.wizard = null; state.error = '';
+      if (!state.businesses.length) state.profileWizardDismissed = true;
+      clearLogoPreview();
+    }
+    function clearLogoPreview() { if (state.logoPreviewUrl) revokeUrl(state.logoPreviewUrl); state.logoPreviewUrl = ''; state.logoPreviewId = ''; }
+    async function loadLogoPreview(id) {
+      if (state.logoPreviewUrl) revokeUrl(state.logoPreviewUrl);
+      state.logoPreviewUrl = ''; state.logoPreviewId = id;
+      const blob = await request(`${prefix()}/assets/${encodeURIComponent(id)}`, 'GET', null, true);
+      if (state.logoPreviewId !== id) return;
+      state.logoPreviewUrl = objectUrl(blob);
+    }
+    function renderProfileWizard() {
+      const wizard = state.wizard; const record = wizard.record;
+      const dialog = node('dialog', 'modal ok-invoice-profile-dialog', '', screen);
+      dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'invoice-profile-wizard-title');
+      dialog.addEventListener('cancel', event => event.preventDefault());
+      const content = node('div', 'modal-box', '', dialog);
+      const titleNode = node('h2', '', wizard.step === 1 ? 'Your business' : 'Invoice defaults', content); titleNode.id = 'invoice-profile-wizard-title';
+      node('p', 'ok-invoice-muted', wizard.step === 1 ? 'This is printed on your invoices. You can change it any time in Settings.' : 'Currency, tax and design for new invoices. Every one can be changed later.', content);
+      const steps = node('ol', 'ok-invoice-profile-steps', '', content);
+      [['Business', 1], ['Invoice defaults', 2]].forEach(([label, number], index) => {
+        const item = node('li', number === wizard.step ? 'active' : '', '', steps);
+        if (number === wizard.step) item.setAttribute('aria-current', 'step');
+        node('span', 'ok-invoice-profile-step-number', String(number), item).setAttribute('aria-hidden', 'true');
+        node('span', '', label, item);
+        if (index === 0) node('span', 'ok-invoice-profile-step-line', '', steps);
+      });
+      if (wizard.step === 1) {
+        const name = field(content, 'Business name', record, 'name', { required: true, maxLength: 160, errorKey: 'wizard-name' });
+        name.setAttribute('autofocus', '');
+        field(content, 'Business address', record, 'address', { multiline: true, maxLength: 4000 });
+        field(content, 'Contact details', record, 'contact', { maxLength: 512 });
+      } else {
+        const currency = field(content, 'Currency', wizard, 'currencyCode', { choices: PRESETS.map(([code, name]) => [code, `${code} · ${name}`]) });
+        currency.addEventListener('change', () => { record.currencies = [currencyPreset(wizard.currencyCode, uuid)]; record.default_currency_id = record.currencies[0].id; });
+        const grid = node('div', 'ok-inv-row2', '', content);
+        field(grid, 'Tax name (optional)', wizard.tax, 'label', { maxLength: 80, placeholder: 'GST, VAT…' });
+        field(grid, 'Tax rate %', wizard.tax, 'rate', { placeholder: '18', errorKey: 'wizard-tax' });
+        field(content, 'Invoice design', wizard, 'layout', { choices: ['Classic', 'Compact', 'Bold'].map(item => [item, item]), onChange: () => { record.templates[0].layout = wizard.layout; record.templates[0].name = wizard.layout; } });
+      }
+      const actions = node('div', 'ok-invoice-profile-actions-row', '', content);
+      button(wizard.step === 1 ? 'Cancel' : 'Back', () => { if (wizard.step === 2) wizard.step = 1; else closeProfileWizard(); }, actions);
+      button(wizard.step === 1 ? 'Continue' : 'Finish', async () => {
+        if (wizard.step === 1) {
+          if (!record.name.trim()) { state.fieldErrors['wizard-name'] = 'Business name is required.'; state.focusKey = 'field:Business name'; return; }
+          wizard.step = 2; return;
+        }
+        await saveWizard();
+      }, actions, true);
+      dialog.showModal();
+    }
+    async function saveWizard() {
+      const wizard = state.wizard; const record = copy(wizard.record); const tax = wizard.tax;
+      if (tax.label.trim() || tax.rate.trim()) {
+        if (!tax.label.trim() || !DECIMAL.test(tax.rate.trim())) { state.fieldErrors['wizard-tax'] = 'Give the tax a name and a rate, like GST and 18.'; state.focusKey = 'field:Tax rate %'; return; }
+        const profile = { id: uuid(), name: `${tax.label.trim()} ${tax.rate.trim()}%`, inclusive: false, rows: [{ label: tax.label.trim(), rate: tax.rate.trim(), registration_label: '', registration_number: '', mode: 'additive' }] };
+        record.tax_profiles.unshift(profile); record.default_tax_profile_id = profile.id;
+      }
+      record.profile_name = record.profile_name.trim() || record.name.trim();
+      const saved = await mutate('businesses', record);
+      state.businessId = saved.id; state.wizard = null; state.view = 'documents'; state.settings = null;
+      await refresh();
+      state.message = 'Business profile saved. Create your first invoice with New document.';
+    }
+
+    const VIEWS = { documents: renderDocuments, clients: renderCatalogue, items: renderCatalogue, recurring: renderRecurring, reports: renderReports, settings: renderSettings, editor: renderEditor, issued: renderIssued };
+    return Object.freeze({ state, fields, focusables, screen, open, render, run, request, refresh, chooseFolder, reconnect, navigate, newDocument, openDocument, draftPayload, persistDraft, restoreDraft, flushAll, payment, panelInput, loadReport, applyPreset });
+  }
+
+  let instance;
+  // The shell sends a launcher preset right after opening the view; only presets of this slice are ours.
+  window.addEventListener?.('officekit:tool-preset', event => {
+    const { slice, preset } = event.detail || {};
+    if (instance && slice === 'invoices') void instance.applyPreset(preset);
+  });
+  function open(view) {
+    if (!instance) {
+      const native = window.__TAURI__?.core?.invoke;
+      instance = create({ document, fetch: (...args) => window.fetch(...args), invoke: async (command, args) => { if (typeof native !== 'function') throw new Error('Folder access requires the OfficeKit desktop app.'); return native(command, args); }, uuid: () => crypto.randomUUID(), storage: window.localStorage, now: () => new Date().toLocaleDateString('en-CA'), clock: () => Date.now(), download: (blob, name) => window.officekitDownloadResultBlob(blob, name), objectUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url), openEmail: url => { window.location.href = url; }, apiUrl: path => officekitApiUrl(path), setTimer: (callback, delay) => setTimeout(callback, delay), clearTimer: id => clearTimeout(id), goToTools: () => window.switchTab?.('tools') });
+    }
+    return instance.open(view);
+  }
+  window.OfficeKitInvoices = Object.freeze({ create, open, formatMoney, currencyPreset, newBusiness, presets: PRESETS, helpers: Object.freeze({ addDays, addMonths, daysBetween, shortDate, ago, period, rangeLabel, nextRun, docGroup, statusLabel, statusTone, nextStep, taxSentence }) });
+}());
+
+})(window);
+return Object.freeze({create:window.OfficeKitInvoices.create,formatMoney:window.OfficeKitInvoices.formatMoney,helpers:window.OfficeKitInvoices.helpers,destinations:window.registered.destinations});
 })();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
@@ -33834,6 +37479,8 @@ if(OfficeKitData.source==='real'&&window.__TAURI__&&window.__TAURI__.event&&type
     reportDesktops:v=>{ front(); reportDialog({type:'Report a bug',title:`Desktops unavailable on macOS ${v}`,desc:`The Desktops menu-bar item could not read this Mac’s desktop list. macOS ${v}.`}); },
     notice:m=>toast(m), whatsNew:()=>{ front(); whatsNew(); },
     mediaDrop:sel=>{ NB.media=sel; front(); toTool('media_toolkit'); },
+    // ui/wire/audio.js owns the card in the real source; the sample has no recordings, so a press only opens the tool.
+    meeting:x=>{ if(typeof window.OfficeKitMeetingAct==='function') window.OfficeKitMeetingAct(x); else if(x.action.startsWith('open-')) toTool('meeting_notes'); },
   });
   applyNative();
 }
@@ -38493,6 +42140,796 @@ if(OfficeKitData.source==='real'){
     if(spec&&PAGES.has(spec.custom)&&fresh&&window.OfficeKitFilesBusy()){ toast(BUSY); return; }
     if(spec&&spec.custom==='storage'&&fresh) STO.group=GROUP[spec.openOn]||null;
     return openTool_sto.apply(this,arguments);
+  };
+}
+
+/* ── Ergonomics (Phase D6): the prototype's one page for the five reminder entries (Break & Stretch, Eye Rest, Water,
+   AirPods Head-Angle, Meeting Countdown) runs on 1.0.190's Settings › Ergonomics: its model (OfficeKitErgoCode,
+   assets/officekit-ergonomics.js) and its native commands, as that page called them. State comes from
+   ergonomics_get_state and the ergonomics:state event; every change is checked with the native schema and saved at once
+   through ergonomics_update_settings (newest last; a failed save puts the saved values back). Every ergonomics command is
+   paid: a locked Mac reads nothing and every control asks to activate first. Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'){
+  const C=OfficeKitErgoCode, RESUME_KEY='officekit.ergonomics.resumeAt', SAVED_MS=2500;
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const isLicence=e=>String(e&&e.message||e).includes('license_required');
+  const onPage=()=>st.view==='tool'&&st.spec&&st.spec.custom==='ergonomics-timer';
+  const clone=v=>JSON.parse(JSON.stringify(v));
+  const ER={next:null,view:null,saving:false,pending:null,busy:false,msg:'',tone:'',menu:false,bg:'',listening:false,loaded:false,savedT:0};
+  const readResumeAt=()=>{ try{ const v=Number(localStorage.getItem(RESUME_KEY)); return v>0?v:null; }catch(_){ return null; } };
+  const writeResumeAt=v=>{ try{ if(v) localStorage.setItem(RESUME_KEY,String(v)); else localStorage.removeItem(RESUME_KEY); }catch(_){ /* only a convenience */ } };
+  const paint=()=>{ if(onPage()) BESPOKE['ergonomics-timer'](st.spec,$('#v-tool'),BYID[st.spec.id]); };
+  const say=(text,tone='')=>{ ER.msg=text; ER.tone=tone; clearTimeout(ER.savedT);
+    if(tone==='ok') ER.savedT=setTimeout(()=>{ if(ER.tone==='ok'){ ER.msg=''; ER.tone=''; paint(); } },SAVED_MS); paint(); };
+  const settings=()=>ER.view||(ER.next&&ER.next.settings)||C.defaults();
+
+  function update(next){
+    if(!next||!C.validate(next.settings)){ ER.bg='Could not read reminder settings. Try reopening Settings.'; paint(); return; }
+    ER.next=next; if(!ER.saving) ER.view=clone(next.settings);
+    ER.bg=next.activitySupported===false?'Automatic reminders are supported on macOS only. Try one now still works here.':next.error?'Reminders need attention. Your settings are preserved; try again.':'';
+    checkResume(); paint();
+  }
+  async function load(){
+    const f=native(); if(!f||ER.loaded) return; ER.loaded=true;
+    try{
+      if(!ER.listening&&window.__TAURI__.event&&window.__TAURI__.event.listen){ ER.listening=true; await window.__TAURI__.event.listen('ergonomics:state',e=>update(e&&e.payload)); }
+      const next=await f('ergonomics_get_state',{}); if(next&&next.settings) update(next);
+    }catch(e){ ER.loaded=false; if(!isLicence(e)){ ER.bg='Could not connect to desktop reminders. Reopen Settings to try again.'; paint(); } }
+  }
+  async function call(command,args,success){
+    const f=native(); if(!f||ER.busy) return; ER.busy=true;
+    try{ const next=await f(command,args); if(next&&next.settings) update(next); if(success) say(success,'ok'); return next; }
+    catch(e){ if(!isLicence(e)) say('Could not complete that action. Your settings are preserved. Try again.','bad'); if(ER.next) ER.view=clone(ER.next.settings); paint(); }
+    finally{ ER.busy=false; }
+  }
+  // 1.0.190 save(): check with the native schema, then save at once; changes made meanwhile are saved right after, newest last.
+  async function save(mutate){
+    const f=native(); if(!f) return;
+    const next=clone(settings()); next.meetings=next.meetings||C.defaults().meetings; mutate&&mutate(next);
+    if(!C.validate(next)){
+      say(next.quietHours.startMinutes===next.quietHours.endMinutes?'Quiet hours need different start and end times.':'That value is out of range.','bad');
+      if(ER.next) ER.view=clone(ER.next.settings); paint(); return;
+    }
+    ER.view=next; ER.pending=next; if(ER.saving){ paint(); return; }
+    ER.saving=true; let answer=null;
+    try{
+      while(ER.pending){ const s=ER.pending; ER.pending=null; say('Saving…'); answer=await f('ergonomics_update_settings',{settings:s}); if(answer&&answer.settings) ER.next=answer; }
+      say('Saved.','ok');
+    }catch(e){ ER.pending=null; if(!isLicence(e)) say('Could not save that change. Your other settings are unchanged. Try again.','bad'); }
+    finally{ ER.saving=false; if(ER.next) update(ER.next); }
+    return answer;
+  }
+  function checkResume(){
+    const at=readResumeAt(); if(!at||!ER.next) return;
+    if(!ER.next.settings.quickControlsPaused){ writeResumeAt(null); return; }
+    if(Date.now()>=at){ writeResumeAt(null); save(s=>{ s.quickControlsPaused=false; }); }
+  }
+  // "Until tomorrow" resumes on its own (1.0.190 checked every 30 s from app start). Only a stored resume time reads the
+  // (paid) state, and only on an unlocked Mac: one exists only if this Mac paused while activated.
+  setInterval(()=>{ if(!readResumeAt()) return; if(ER.next) checkResume(); else if(unlocked()) load(); },30000);
+  async function pause(kind){
+    ER.menu=false;
+    if(kind==='hour') return call('ergonomics_reminder_action',{reminderId:'',action:'pause'});
+    writeResumeAt(kind==='tomorrow'?C.nextMorning(Date.now(),ER.next&&ER.next.settings):null);
+    return save(s=>{ s.quickControlsPaused=true; });
+  }
+  async function resume(){
+    writeResumeAt(null);
+    if(ER.next&&ER.next.settings.quickControlsPaused) await save(s=>{ s.quickControlsPaused=false; });
+    if(ER.next&&ER.next.pausedRemainingSeconds!==null&&ER.next.pausedRemainingSeconds!==undefined) await call('ergonomics_reminder_action',{reminderId:'',action:'resume'});
+  }
+  const tryKind=()=>{ const s=settings(); return [['eyes','eyes'],['break','breaks'],['water','water']].find(([,k])=>s[k].enabled)?.[0]||'eyes'; };
+  const CAL_TEXT={disabled:'',refreshing:'Refreshing local calendars…',allowed:'Calendar access allowed.','permission-needed':'Calendar access is needed to see upcoming meetings.',requesting:'Waiting for your calendar permission choice…',denied:'Calendar access is off.',restricted:'Calendar access is restricted by this Mac.',unavailable:'Meeting countdowns are supported on macOS only.',error:'Could not read calendars. Your settings are preserved; try again.',preview:'Showing a sample meeting countdown.'};
+  const PATH={eyes:'eyes.intervalMinutes',eyesDur:'eyes.durationSeconds',brk:'breaks.intervalMinutes',brkDur:'breaks.durationSeconds',water:'water.intervalMinutes',dwell:'posture.dwellSeconds'};
+  const get=(s,p)=>p.split('.').reduce((o,k)=>o&&o[k],s);
+  const put=(s,p,v)=>{ const k=p.split('.'), last=k.pop(); k.reduce((o,x)=>o[x],s)[last]=v; };
+  const KEY={eyes:'eyes',break:'breaks',water:'water',meeting:'meetings',quiet:'quietHours'};
+
+  BESPOKE['ergonomics-timer']=(spec,v,t)=>{
+    const hi=PG_EROW[spec.id], paid=canRun(t);
+    if(paid) load();
+    const S=settings(), N=ER.next, meetings=S.meetings||C.defaults().meetings, info=C.summary(N,readResumeAt());
+    const sel=(k,label)=>`<select class="pg-sel" data-erv="${k}" aria-label="${label}">${C.stepOptions(PATH[k],get(S,PATH[k])).map(o=>`<option value="${o.value}" ${o.value===get(S,PATH[k])?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
+    const qsel=(k,label)=>`<select class="pg-sel" data-erq="${k}" aria-label="${label}">${C.stepOptions('quiet',S.quietHours[k]).map(o=>`<option value="${o.value}" ${o.value===S.quietHours[k]?'selected':''}>${esc(o.label)}</option>`).join('')}</select>`;
+    const sw=(k,label,on)=>`<span class="pg-swc" role="switch" tabindex="0" data-eo="1" data-ers="${k}" aria-label="${label}" aria-checked="${!!on}"><span class="sw"></span></span>`;
+    const row=(id,icon,title,body,control,extra='')=>`<div class="pg-erow${id===hi?' hi':''}${control.includes('aria-checked="false"')?' off':''}" id="pg-er-${id}" role="group" aria-labelledby="pg-et-${id}">${icon?`<span class="pg-eicon" aria-hidden="true">${ico(icon)}</span>`:''}<span class="pg-etext"><b id="pg-et-${id}">${title}</b><small>${body}</small>${extra}</span>${control}</div>`;
+    const motion=N&&N.motion&&N.motion.status;
+    const calLine=()=>{
+      const cal=N&&N.calendar, status=(cal&&cal.status)||(N&&N.activitySupported===false?'unavailable':'disabled');
+      let text=CAL_TEXT[status]??CAL_TEXT.error;
+      if(status==='allowed'){ if(!(cal.calendars||[]).length) text='No calendars available. Add an account in macOS Calendar.'; else if(!cal.selectedEvent) text='No meeting in the next 30 minutes.'; }
+      const ask=meetings.enabled&&['permission-needed','requesting'].includes(status), privacy=['denied','restricted'].includes(status);
+      const chosen=!meetings.allCalendars, list=cal&&status!=='preview'&&Array.isArray(cal.calendars)?cal.calendars:[];
+      const loading=chosen&&(status==='refreshing'||(status==='allowed'&&!Array.isArray(cal&&cal.calendars)));
+      const ticked=c=>meetings.allCalendars||meetings.calendarIds.includes(c.id);
+      return `${text||status==='permission-needed'?`<small class="pg-estate${status==='error'?' err':''}" role="status">${esc(text)} ${ask?'<a class="link acc" data-erc="permission">Allow calendar access</a>':''}${privacy?'<a class="link acc" data-erc="privacy">Open Privacy settings</a>':''}</small>`:''}${loading?'<small class="pg-estate" role="status">Loading your calendars…</small>':''}${chosen&&list.length?`<div class="pg-cals"><div class="pg-calh"><span>Calendars</span><span>${list.filter(ticked).length} of ${list.length} selected · <a class="link" data-erc="open">Open Calendar</a></span></div>${list.map(c=>`<label title="${esc(c.title)}"><input type="checkbox" data-ercal="${esc(c.id)}" ${ticked(c)?'checked':''}> ${esc(c.title)}</label>`).join('')}</div>`:''}`;
+    };
+    v.innerHTML=`<div class="tool" style="max-width:780px">${lockLine(t)}
+      <div class="card pg-enow"><span class="pg-dot" data-tone="${info.on&&!info.away?'ok':'off'}" aria-hidden="true"></span><span class="pg-entext" role="status" aria-live="polite">${esc(info.text)}</span><span class="pg-saved${ER.tone==='bad'?' err':''}" role="status">${esc(ER.msg)}</span>
+        <span class="pg-elinks"><span class="pg-mwrap">${info.paused?'<a class="link acc" data-ere="resume">Resume</a>':info.on?`<a class="link" data-ere="pause" aria-haspopup="menu" aria-expanded="${ER.menu}">Pause ▾</a>${ER.menu?'<div class="pg-menu" role="menu" aria-label="Pause reminders"><a role="menuitem" tabindex="0" class="link" data-erpause="hour">For 1 hour</a><a role="menuitem" tabindex="0" class="link" data-erpause="tomorrow">Until tomorrow</a><a role="menuitem" tabindex="0" class="link" data-erpause="off">Until I turn it back on</a></div>':''}`:''}</span><a class="link acc" data-ere="try">Try one now</a></span></div>
+      ${ER.bg?`<p class="faint pg-fine" role="status">${esc(ER.bg)}</p>`:''}
+      <section class="pg-esec" aria-labelledby="pg-eh1"><h3 id="pg-eh1">Reminders</h3><div class="pg-egroup">
+        ${row('eyes','eye','Rest your eyes',`Every ${sel('eyes','Eye rest interval')}, look away for ${sel('eyesDur','Eye rest duration')} · the 20-20-20 rule`,sw('eyes','Rest your eyes reminders',S.eyes.enabled))}
+        ${row('break','user','Move &amp; stretch',`Every ${sel('brk','Break interval')}, a ${sel('brkDur','Break duration')} break with a stretch to follow`,sw('break','Move & stretch reminders',S.breaks.enabled))}
+        ${row('water','drop','Have some water',`Every ${sel('water','Water interval')}`,sw('water','Have some water reminders',S.water.enabled))}
+        ${row('posture','heart','Head angle (AirPods Pro)',`A nudge when your head stays tilted down for ${sel('dwell','Head tilt dwell')}.`,sw('posture','Head-angle nudges',S.posture.enabled),`<small class="pg-estate${motion==='error'?' err':''}" role="status">${esc(C.motionText[motion]||(N?C.motionText.error:''))} ${S.posture.enabled&&motion==='ready'?'<a class="link" data-ere="recal">Recalibrate</a>':''}</small>`)}
+        ${row('meeting','cal','Meeting countdown',`A countdown 30 min before meetings in <select class="pg-sel" data-erscope aria-label="Which calendars"><option value="all" ${meetings.allCalendars?'selected':''}>All calendars</option><option value="chosen" ${meetings.allCalendars?'':'selected'}>Chosen calendars</option></select> · <label class="pg-icheck"><input type="checkbox" data-eroffer ${meetings.offerRecording?'checked':''} aria-label="Offer to record calls"> offer to record calls</label>`,sw('meeting','Meeting countdowns',meetings.enabled),calLine())}
+      </div><p class="faint pg-fine">Snooze is on the reminder itself. Reminders need OfficeKit running. Calendar and motion data stay on this Mac.</p></section>
+      <section class="pg-esec" aria-labelledby="pg-eh2"><h3 id="pg-eh2">When not to remind me</h3><div class="pg-egroup">
+        ${row('quiet','','Quiet hours',`From ${qsel('startMinutes','Quiet hours start')} to ${qsel('endMinutes','Quiet hours end')}`,sw('quiet','Quiet hours',S.quietHours.enabled))}
+        ${row('away','','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','<span class="pg-fixed">Always</span>')}
+      </div></section>
+      <section class="pg-esec" aria-labelledby="pg-eh3"><h3 id="pg-eh3">Companion</h3><div class="pg-egroup">
+        ${row('corner','','Where it appears',`${{'top-left':'Top-left','top-right':'Top-right','bottom-left':'Bottom-left','bottom-right':'Bottom-right'}[S.corner]} corner of the screen`,`<span class="pg-corners" role="radiogroup" aria-label="Companion corner">${['top-left','top-right','bottom-left','bottom-right'].map(c=>`<span role="radio" tabindex="0" class="pg-corner c-${c}" data-ercorner="${c}" aria-checked="${S.corner===c}" aria-label="${c.replace('-',' ')}"><i></i></span>`).join('')}</span>`)}
+        ${row('motion','','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',sw('reduce','Reduce companion motion',S.reducedMotion))}
+      </div></section></div>`;
+    hydrate(v); ownBar('Changes save on their own',[]);
+    const ask=fn=>{ if(gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) fn(); };
+    v.onclick=e=>{
+      const q=s=>e.target.closest(s); let el;
+      if(ER.menu&&!q('.pg-mwrap')){ ER.menu=false; paint(); return; }
+      if((el=q('[data-ers]'))){ const k=el.dataset.ers; ask(()=>{
+        if(k==='posture'){ call('ergonomics_motion_action',{action:settings().posture.enabled?'disable':'enable'}); return; }
+        if(k==='reduce'){ save(s=>{ s.reducedMotion=!s.reducedMotion; }); return; }
+        const key=KEY[k], turningOn=k==='meeting'&&!settings().meetings.enabled;
+        save(s=>{ s[key].enabled=!s[key].enabled; }).then(next=>{
+          // Switching meeting countdowns on asks macOS for calendar access when it has not been asked yet (1.0.190).
+          if(turningOn&&next&&next.calendar&&next.calendar.status==='permission-needed') call('ergonomics_calendar_action',{action:'permission'}); }); }); return; }
+      if((el=q('[data-ercorner]'))){ const c=el.dataset.ercorner; ask(()=>save(s=>{ s.corner=c; })); return; }
+      if((el=q('[data-erpause]'))){ const k=el.dataset.erpause; ask(()=>pause(k)); return; }
+      if((el=q('[data-erc]'))){ const k=el.dataset.erc; ask(()=>call('ergonomics_calendar_action',{action:k})); return; }
+      if((el=q('[data-ere]'))){ const k=el.dataset.ere;
+        if(k==='pause'){ ER.menu=!ER.menu; paint(); if(ER.menu) $('[data-erpause]',v)?.focus(); }
+        else if(k==='resume') ask(resume);
+        else if(k==='recal') ask(()=>call('ergonomics_motion_action',{action:'calibrate'}));
+        else if(k==='try') ask(()=>call('ergonomics_preview',{kind:tryKind()},'Showing a sample reminder.'));
+        return; }
+    };
+    v.onchange=e=>{ const x=e.target;
+      const undo=()=>paint();
+      if(x.dataset.erv){ const p=PATH[x.dataset.erv], val=+x.value; if(!gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) return undo(); save(s=>put(s,p,val)); }
+      else if(x.dataset.erq){ const k=x.dataset.erq, val=+x.value; if(!gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) return undo(); save(s=>{ s.quietHours[k]=val; }); }
+      else if(x.matches('[data-erscope]')){ const all=x.value==='all'; if(!gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) return undo();
+        // "Chosen" starts from what was on: every listed calendar while all were on (1.0.190 kept the boxes' ticks).
+        const list=(N&&N.calendar&&N.calendar.calendars)||[];
+        save(s=>{ if(!all&&s.meetings.allCalendars&&list.length) s.meetings.calendarIds=list.map(c=>c.id); s.meetings.allCalendars=all; }); }
+      else if(x.matches('[data-eroffer]')){ const on=x.checked; if(!gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) return undo(); save(s=>{ s.meetings.offerRecording=on; }); }
+      else if(x.dataset.ercal){ const id=x.dataset.ercal, on=x.checked; if(!gate('Ergonomics reminders','heart',()=>openTool(t.id,true))) return undo();
+        save(s=>{ const ids=new Set(s.meetings.calendarIds); if(on) ids.add(id); else ids.delete(id); s.meetings.calendarIds=[...ids]; }); }
+    };
+    v.onkeydown=e=>{
+      const s=e.target.closest('[data-ers],[data-ercorner],[data-erpause]'); if(s&&(e.key===' '||e.key==='Enter')){ e.preventDefault(); s.click(); return; }
+      const items=[...v.querySelectorAll('[data-erpause]')], i=items.indexOf(document.activeElement);
+      if(i<0) return;
+      if(e.key==='Escape'){ e.preventDefault(); ER.menu=false; paint(); $('[data-ere="pause"]',v)?.focus(); }
+      else if(e.key==='ArrowDown'){ e.preventDefault(); items[(i+1)%items.length].focus(); }
+      else if(e.key==='ArrowUp'){ e.preventDefault(); items[(i-1+items.length)%items.length].focus(); }
+    };
+  };
+}
+
+/* ── Audio (Phase D6): Voice Transcription, Meeting Notes and Speech Coach run on 1.0.190's flows (legacy/index.html
+   toggleMeetingRecording, the dictation-meeting-* events, transcribeDictationAudioFile, processMeetingNotes,
+   saveMeetingNotes, the transcript History, refreshSpeechCoachNotes) and model (OfficeKitAudioCode: the History store, the
+   steps helpers, assets/officekit-audio-tools.js and the saved-meeting card), in the prototype's markup. Recording,
+   file transcription, permissions and the speech model are the native commands 1.0.190 called; the notes come from
+   POST /api/dictate/format-notes. Transcripts stay where 1.0.190 kept them (this Mac's History store, the record store's
+   saved meeting notes) and are never logged. Every command here is paid: a locked Mac reads nothing native and asks to
+   activate first. One recording at a time; leaving the page does not stop it, and Quit asks while it runs. ── */
+if(OfficeKitData.source==='real'){
+  const AC=OfficeKitAudioCode, AU=AC.audio;
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const errText=(e,fallback)=>typeof e==='string'&&e?e:(e&&e.message)||fallback;
+  const isLicence=e=>String(e&&e.message||e).includes('license_required');
+  const VIEW={dictation:'voice','meeting-notes':'meeting','speech-coach':'coach'};
+  const TOOL={voice:'voice_transcription',meeting:'meeting_notes',coach:'speech_coach'};
+  const PANEL={voice:{Record:'record','Transcribe a file':'file',History:'history'},meeting:{Record:'record','Import a recording':'import','Saved meetings':'saved'},coach:{Overview:'overview',Sessions:'sessions'}};
+  const viewOf=()=>st.view==='tool'&&st.spec?VIEW[st.spec.custom]||null:null;
+  // Redraws the open audio page only; reading this Mac's state happens when a page opens, a tab changes or the window gains focus.
+  const paint=()=>{ if(viewOf()&&PG.redraw&&PG.redrawSpec===st.spec) PG.redraw(); };
+  const day=()=>new Date().toISOString().slice(0,10);
+  const words=s=>AC.wordCount(s);
+  const ask=(t,label,fn)=>{ if(gate(label,toolIcon(t),()=>{ openTool(t.id,true); fn(); })) fn(); };
+
+  const A={native:null,reading:false,poll:0,rec:null,calendar:null,pendingCoach:null,coaching:null,coachingLoading:null,
+    voice:{result:null,fileBusy:false,fileMsg:'',fileTone:'',recErr:'',msg:'',tone:'',copied:false,busy:false},
+    meeting:{result:null,fileBusy:false,fileMsg:'',fileTone:'',recErr:'',msg:'',tone:'',copied:false,busy:false,source:'dual',seq:0},
+    coach:{status:null,notes:[],rules:[],loaded:false,loading:false,msg:'',practice:false,busy:false},
+    hist:{msg:'',tone:'',fb:{}}};
+  const say=(view,msg,tone='')=>{ A[view].msg=msg; A[view].tone=tone; };
+
+  /* ══ Stores: 1.0.190's transcript History (officekit.dictation.history.v1) and the record store's saved meeting notes ══ */
+  let HS=null; try{ HS=AC.history(window.localStorage); }catch(_){ HS=null; }
+  let REC=null; try{ REC=OfficeKitRecords.create(window.localStorage,()=>crypto.randomUUID(),()=>new Date().toISOString()); }catch(_){ REC=null; }
+  const histList=()=>{ try{ return HS?HS.list():[]; }catch(e){ A.hist.msg=e.message; A.hist.tone='bad'; return []; } };
+  const histPolicy=()=>{ try{ return HS?HS.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
+  // The ⌘⌥V panel's Dictation tab reads these from memory (1.0.190 syncDictationPanel); never the clipboard database.
+  function syncPanel(){ const f=native(); if(!f||!unlocked()) return;
+    const items=histList().filter(e=>typeof e.text==='string'&&e.text.trim()).slice(0,50).map(e=>({id:String(e.id),text:e.text,createdAt:Date.parse(e.createdAt)||0}));
+    Promise.resolve(f('global_panel_set_dictations',{items})).catch(()=>{}); }
+  // Returns the saved entry's id, or false when it could not be saved (1.0.190 saveDictationHistory).
+  function saveHistory(text,source,steps,extra){
+    try{ if(!HS) throw Error('Transcript history is unavailable in this window.');
+      const list=extra===undefined?HS.add(text,source,steps):HS.add(text,source,steps,extra); syncPanel(); return (list&&list[0]&&list[0].id)||true; }
+    catch(e){ A.hist.msg=e.message; A.hist.tone='bad'; return false; }
+  }
+  const savedMeetings=()=>{ try{ const l=REC&&REC.read(); return l&&l.ok?l.state.savedResults.filter(x=>x.kind==='meeting-notes'):[]; }catch(_){ return []; } };
+  const meetingTitle=()=>A.calendar&&A.calendar.title?A.calendar.title:`Meeting notes · ${new Date().toLocaleDateString()}`;
+  // 1.0.190 saveMeetingNotes: only the Markdown is kept (never the transcript or audio); an edit replaces the earlier copy.
+  function saveMeetingNotes(r){
+    const markdown=r.notes||''; if(!markdown.trim()||markdown.length>262144||!REC) return null;
+    const loaded=REC.read(); if(!loaded||!loaded.ok){ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; }
+    const same=loaded.state.savedResults.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown); if(same) return same.id;
+    const createdAt=new Date().toISOString(), title=(r.title||meetingTitle()).trim().slice(0,120);
+    // 1.0.190 also sent inputs.coachSessionId, but its store (ui/data/records.js, unchanged) refuses any meeting-notes inputs,
+    // so a coached meeting never saved there. Saving with none keeps the notes; the Coaching tab lasts while the result is open.
+    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt,inputs:{},result:{markdown}});
+    if(!saved.ok){ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; }
+    if(r.snapshotId&&r.snapshotId!==saved.snapshot.id) REC.deleteSavedResult(r.snapshotId);
+    return saved.snapshot.id;
+  }
+  function notesReady(){ const r=A.meeting.result; if(!r) return; const id=saveMeetingNotes(r); if(id){ r.snapshotId=id; r.title=r.title||meetingTitle(); } }
+
+  /* ══ This Mac's speech setup (assets/officekit-audio-tools.js readNative) ══ */
+  async function readNative(view,t){
+    const f=native(); if(!f){ A.native={desktop:false}; paint(); return; }
+    if(!canRun(t)||A.reading) return; A.reading=true;
+    const safe=async(c,a)=>{ try{ return await f(c,a); }catch(_){ return null; } };
+    try{
+      const [model,mic,acc,screen,hotkey,coach,quick]=await Promise.all([safe('dictation_model_status'),safe('dictation_microphone_permission'),safe('dictation_accessibility_permission'),
+        view==='meeting'?safe('dictation_screen_recording_permission'):null,safe('dictation_hotkey_status'),view==='coach'?safe('speech_coach_status'):null,view==='coach'?safe('quick_controls_status'):null]);
+      A.native={desktop:true,model:model&&typeof model==='object'?{state:model.state,model:model.model,message:model.message,progress:model.progress}:null,
+        microphone:(mic&&mic.permission)||'unknown',inputMissing:!!mic&&mic.permission==='granted'&&mic.input_available===false,accessibility:(acc&&acc.permission)||'unknown',
+        screen:(screen&&screen.permission)||(A.native&&A.native.screen)||'unknown',source:A.meeting.source,
+        hotkey:{on:!!hotkey&&!!hotkey.state&&hotkey.state!=='disabled',label:AC.hotkeyLabel(hotkey&&hotkey.key,hotkey&&hotkey.custom_binding)},
+        coach:coach&&coach.settings?{enabled:!!coach.settings.enabled,paused:!!coach.settings.paused}:(A.native&&A.native.coach)||null};
+      if(quick&&typeof quick.listenIn==='boolean') A.coach.practice=quick.listenIn;
+      if(view==='meeting'){ const s=await safe('ergonomics_get_state'), ev=s&&s.calendar&&s.calendar.selectedEvent;
+        A.calendar=ev&&typeof ev.title==='string'&&ev.title.trim()?{title:ev.title.trim().slice(0,100),start:Number(ev.start)}:null; }
+    }finally{ A.reading=false; }
+    paint(); schedulePoll(view,t);
+  }
+  // While a setup step is open, re-read every 2 s so a download or an Allow in System Settings shows without a click.
+  function schedulePoll(view,t){
+    clearTimeout(A.poll); const panel=panelOf(view);
+    const steps=AU.setupSteps(view,panel,A.native), preparing=A.native&&A.native.model&&A.native.model.state==='preparing';
+    if(!steps.some(s=>s.required&&!s.done)&&!preparing) return;
+    A.poll=setTimeout(()=>{ if(viewOf()===view&&!document.hidden) readNative(view,BYID[TOOL[view]]); },preparing?1000:2000);
+  }
+  const panelOf=view=>{ const s=SPECS[TOOL[view]]; const tab=s&&tstate(s).tab; return PANEL[view][tab]||Object.values(PANEL[view])[0]; };
+  window.addEventListener('focus',()=>{ const v=viewOf(); if(v) readNative(v,BYID[TOOL[v]]); });
+
+  /* ══ The recorder: one at a time across Voice Transcription and Meeting Notes (1.0.190 toggleMeetingRecording) ══ */
+  const quitFlag=on=>OfficeKitMenuFeed.setRecording(on);
+  const card=AC.card.create({invoke:(c,a)=>native()(c,a),onScreen:()=>document.hasFocus()&&!document.hidden&&viewOf()==='meeting',
+    handlers:{'open-notes':()=>openResult('notes'),'open-transcript':()=>openResult('transcript'),'open-coaching':()=>openResult('coaching'),'open-recorder':()=>openResult(null),
+      copy:()=>{ const r=A.meeting.result, text=r&&r.notes||''; if(!text.trim()) return undefined; return Promise.resolve(native()('result_copy_text',{text})).catch(()=>{}); },
+      retry:()=>{ makeNotes(); }}});
+  function openResult(tab){ if(tab&&A.meeting.result) A.meeting.result.tab=tab; if(BYID.meeting_notes) openToolNav('meeting_notes'); }
+  window.OfficeKitMeetingAct=payload=>card.act(payload);
+
+  function startRec(owner,source){
+    card.reset(); A.rec={owner,source,seconds:0,draft:'',translation:'',stopping:false};
+    A[owner].result=null; A[owner].recErr=''; A[owner].msg=''; quitFlag(true);
+  }
+  async function toggle(view){
+    const f=native(), V=A[view]; if(!f||V.busy) return;
+    V.busy=true; V.recErr=''; paint();
+    try{
+      if(!A.rec){ const source=view==='meeting'?A.meeting.source:'microphone';
+        await f('dictation_meeting_record_start',{source}); startRec(view,source); }
+      else if(A.rec.owner===view&&!A.rec.stopping){ await f('dictation_meeting_record_stop'); A.rec.stopping=true; quitFlag(false); }
+    }catch(e){ V.recErr=errText(e,'Recording failed.'); }
+    finally{ V.busy=false; paint(); }
+  }
+  async function bindRecorder(){
+    const listen=window.__TAURI__&&window.__TAURI__.event&&window.__TAURI__.event.listen; if(typeof listen!=='function') return;
+    const on=(name,fn)=>Promise.resolve(listen(name,e=>fn(e&&e.payload))).catch(()=>{});
+    // A recording started outside the page (the reminder's Record, Quick controls, the launcher) is a meeting.
+    await on('dictation-meeting-started',p=>{ card.reset(); if(A.rec) return; startRec('meeting',p&&p.source==='dual'?'dual':'microphone'); paint(); });
+    await on('dictation-meeting-chunk',p=>{ if(!A.rec||!p||typeof p.text!=='string'||!p.text.trim()) return;
+      A.rec.draft=A.rec.draft?`${A.rec.draft} ${p.text.trim()}`:p.text.trim();
+      const tr=typeof p.translated_text==='string'?p.translated_text.trim():''; if(tr) A.rec.translation=A.rec.translation?`${A.rec.translation} ${tr}`:tr;
+      const live=$('#v-tool [data-audlive]'); if(live) live.textContent=A.rec.draft; });
+    await on('dictation-meeting-progress',p=>{ if(!p||!Number.isFinite(p.duration_seconds)) return; if(A.rec) A.rec.seconds=p.duration_seconds; card.progress(p.duration_seconds);
+      const tm=$('#v-tool [data-audtimer]'); if(tm) tm.textContent=AU.clockText(p.duration_seconds); });
+    await on('dictation-meeting-stopping',()=>{ if((A.rec?A.rec.owner:'meeting')==='meeting') card.stopping(A.calendar?A.calendar.title:''); });
+    await on('dictation-meeting-stopped',p=>{
+      const r=A.rec||{owner:viewOf()==='meeting'?'meeting':'voice',draft:'',translation:'',seconds:0}, owner=r.owner;
+      const seconds=p&&Number.isFinite(p.duration_seconds)?p.duration_seconds:r.seconds, text=r.draft.trim(), translation=r.translation.trim();
+      A.rec=null; quitFlag(false);
+      let historyId=null;
+      if(text) historyId=saveHistory(text,'meeting',undefined,owner==='voice'?{tool:'voice'}:undefined)||null;
+      if(owner==='meeting') card.transcriptSaved({text,seconds,calendarTitle:A.calendar?A.calendar.title:''});
+      if(!text){ A[owner].recErr='Recording stopped. No speech has been recognized yet.'; paint(); return; }
+      if(owner==='voice'){ A.voice.result={text,translation,historyId,seconds,from:'record',tab:'transcript'};
+        say('voice',translation?'The transcript and its English translation are ready and saved on this Mac.':'The transcript is ready and saved on this Mac.'); paint(); return; }
+      showMeeting({transcript:text,historyId,seconds,from:'record'}); say('meeting','The meeting transcript is saved on this Mac. Making the notes…'); makeNotes();
+    });
+    // A coached meeting's note was saved as it stopped: the meeting's result gets a Coaching tab, and the card its tips.
+    await on('speech-coach-meeting-saved',async p=>{ const id=p&&typeof p.sessionId==='string'&&p.sessionId.length<=64?p.sessionId:null; if(!id) return;
+      const r=A.meeting.result;
+      if(r&&r.from==='record'&&!r.coachSessionId){ r.coachSessionId=id; paint(); } else A.pendingCoach={id,at:Date.now()};
+      try{ const notes=await native()('speech_coach_notes'), s=Array.isArray(notes)?notes.find(x=>x&&x.id===id):null, tips=s?AU.coachingSummary(s).tips:0; if(tips>0) await card.coachingTips(tips); }catch(_){ /* the card still shows the saved notes */ } });
+    await on('dictation-error',p=>{ if(p&&p.speech_model===true&&typeof p.message==='string'&&p.meeting){ A.meeting.recErr=p.message; paint(); } });
+  }
+  bindRecorder();
+  // The bar's wave while recording (the prototype's own motion); still under Reduce motion.
+  setInterval(()=>{ if(!A.rec||A.rec.stopping||RM.matches) return; $$('#v-tool .pg-wave i').forEach(i=>i.style.height=(4+Math.random()*34)+'px'); },250);
+
+  /* ══ Audio files (1.0.190 transcribeDictationAudioFile): the shell's own picker, transcribed on this Mac ══ */
+  async function transcribeFile(view){
+    const f=native(), V=A[view]; if(V.fileBusy) return;
+    if(!f){ V.fileMsg='Audio-file transcription is available in the macOS desktop app.'; V.fileTone=''; paint(); return; }
+    V.fileBusy=true; V.fileMsg='Choose an audio file to transcribe on this Mac…'; V.fileTone=''; paint();
+    try{
+      const p=await f('dictation_transcribe_audio_file');
+      const text=typeof (p&&p.text)==='string'?p.text.trim():''; if(!text) throw Error('No speech was recognized in this audio file.');
+      const translation=typeof (p&&p.translated_text)==='string'?p.translated_text.trim():'';
+      const historyId=saveHistory(text,view==='meeting'?'meeting':'audio-file')||null;
+      V.fileMsg='';
+      if(view==='meeting'){ showMeeting({transcript:text,historyId,seconds:0,from:'file'}); say('meeting','Audio transcribed on this Mac. Making the notes…'); makeNotes(); }
+      else { A.voice.result={text,translation,historyId,seconds:0,from:'file',tab:'transcript'};
+        say('voice',translation?'Audio transcribed on this Mac, with an English translation.':'Audio transcribed on this Mac and saved to History.'); }
+    }catch(e){ const m=errText(e,'Audio could not be transcribed.');
+      if(/cancel/i.test(m)){ V.fileMsg='No file was chosen.'; V.fileTone=''; }
+      else if(/prepare|model/i.test(m)){ V.fileMsg='Download the speech model in Settings › Dictation, then try again.'; V.fileTone='err'; }
+      else { V.fileMsg=m; V.fileTone='err'; } }
+    finally{ V.fileBusy=false; paint(); }
+  }
+
+  /* ══ Meeting notes (1.0.190 processMeetingNotes): a local formatter picks out decisions and action items ══ */
+  function showMeeting(d){
+    let coach=null; if(d.from==='record'&&A.pendingCoach&&Date.now()-A.pendingCoach.at<600000) coach=A.pendingCoach.id; if(d.from==='record') A.pendingCoach=null;
+    A.meeting.result={transcript:d.transcript||'',notes:d.notes||'',notesState:d.notes?'ready':'idle',historyId:d.historyId||null,snapshotId:d.snapshotId||null,seconds:d.seconds||0,from:d.from,
+      hasTranscript:d.from!=='saved',coachSessionId:d.coachSessionId||coach,title:d.title||'',tab:'notes'};
+  }
+  async function makeNotes(){
+    const r=A.meeting.result; if(!r) return; const transcript=r.transcript.trim();
+    if(!transcript){ say('meeting','There is no transcript to make notes from yet.'); paint(); return; }
+    if(A.rec){ say('meeting','Stop the recording before making notes.'); paint(); return; }
+    const seq=++A.meeting.seq; r.notesState='making'; r.notes=''; if(!A.meeting.msg) say('meeting','Making the meeting notes on this Mac…'); paint();
+    let res=null, data=null;
+    try{ res=await window.fetch(OfficeKitApi.url('/api/dictate/format-notes'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({transcript}),cache:'no-store'});
+      try{ data=await res.json(); }catch(_){ data=null; } }
+    catch(_){ res=null; }
+    const cur=A.meeting.result; if(seq!==A.meeting.seq||cur!==r||r.transcript.trim()!==transcript) return;
+    const md=data&&data.markdown;
+    if(!res||!res.ok||typeof md!=='string'||!md.trim()||md.length>262144){
+      r.notesState='failed'; card.notesFailed('could not finish');
+      say('meeting',!res?'The notes could not be made. The local service is not answering. Try again.':!res.ok?String((data&&typeof data.detail==='string'&&data.detail)||'Error processing notes').slice(0,300):'The notes service returned an invalid Markdown result.','bad'); paint(); return; }
+    r.notes=md; r.notesState='ready'; say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
+  }
+
+  /* ══ Coaching (Speech Coach notes, 1.0.190 refreshSpeechCoachNotes) ══ */
+  async function loadCoaching(id){
+    const f=native(); if(!f||A.coachingLoading===id) return; A.coachingLoading=id;
+    try{ const n=await f('speech_coach_notes'); A.coaching={id,session:(Array.isArray(n)?n.find(x=>x&&x.id===id):null)||null}; }
+    catch(_){ A.coaching={id,session:null}; } finally{ A.coachingLoading=null; }
+    paint();
+  }
+  const coachingOf=r=>{ if(!r||!r.coachSessionId) return null; if(A.coaching&&A.coaching.id===r.coachSessionId) return A.coaching.session; loadCoaching(r.coachSessionId); return null; };
+  async function refreshCoach(t){
+    const f=native(), C=A.coach; if(!f||!canRun(t)||C.loading) return; C.loading=true;
+    try{ const [status,notes]=await Promise.all([f('speech_coach_status'),f('speech_coach_notes')]);
+      C.notes=Array.isArray(notes)?notes:[]; C.status=status&&typeof status==='object'?status:null;
+      if(!C.rules.length){ try{ const r=await f('speech_coach_rules'); C.rules=Array.isArray(r)?r:[]; }catch(_){ C.rules=[]; } }
+      C.loaded=true; C.err='';
+      if(A.native&&C.status&&C.status.settings) A.native.coach={enabled:!!C.status.settings.enabled,paused:!!C.status.settings.paused}; }
+    catch(e){ C.loaded=true; if(!isLicence(e)) C.err='Speech Coach history is unavailable. Your transcripts are unaffected.'; }
+    finally{ C.loading=false; paint(); }
+  }
+
+  /* ══ Shared pieces of the three pages ══ */
+  const readyHTML=(view,panel)=>{
+    const recording=!!A.rec&&A.rec.owner===view&&!A.rec.stopping;
+    const lang=(()=>{ try{ const c=localStorage.getItem('officekit.dictation.language'); return c&&c!=='auto'?new Intl.DisplayNames(['en'],{type:'language'}).of(c):'Auto-detect'; }catch(_){ return 'Auto-detect'; } })();
+    const info=AU.readyLine(view,panel,A.native||{desktop:!!native()},{recording,language:lang,source:recording?A.rec.source:'microphone'});
+    return pgReadyLine(info.tone,info.parts,info.link&&info.link.label);
+  };
+  // The setup steps (1.0.190 renderSetup): the model, the microphone, this Mac's audio for a call, Accessibility to type.
+  function stepsHTML(view,panel){
+    if(A.rec&&!A.rec.stopping) return '';
+    const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
+    let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
+    const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
+    const row=s=>{ const mark=s.done?ico('check'):String(++n);
+      const [title,sub,act]=s.id==='model'?['Download a speech model',m.message||(s.done?'Model ready. Speech to text works offline.':'Checking local model…'),s.done||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+        :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
+        :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
+        :['Accessibility','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
+      return `<li class="pg-step${s.done?' done':''}"><span class="pg-n" aria-hidden="true">${mark}</span><span class="pg-st"><b>${title}</b><small class="${s.id==='model'&&m.state==='failed'?'err':''}">${esc(sub)}</small>${s.id==='model'&&m.state==='preparing'?`<span class="prog" role="progressbar" aria-label="Speech model setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${frac??0}"><i style="width:${frac??35}%"></i></span>`:''}</span>${act}</li>`; };
+    return `<div class="pg-setup" role="group" aria-labelledby="pg-stt"><p class="pg-stt" id="pg-stt">${miss} ${miss===1?'step':'steps'} before you can ${panel==='record'?'record':'transcribe'}</p><ol>${steps.map(row).join('')}</ol></div>`;
+  }
+  async function setupAct(el,view,t){
+    const f=native(); if(!f) return;
+    if(el.dataset.aud==='model'){ try{ await f('dictation_prepare_model'); }catch(e){ if(A.native&&A.native.model) A.native.model={...A.native.model,state:'failed',message:errText(e,'The speech model could not be prepared.')}; } A.reading=false; readNative(view,t); return; }
+    const kind=el.dataset.audperm;
+    if(A.native&&A.native[kind]==='denied'){ f('dictation_open_permission_settings',{kind}).catch(()=>{}); return; }
+    const cmd={microphone:'dictation_request_microphone_permission',accessibility:'dictation_request_accessibility_permission',screen:'dictation_request_screen_recording_permission'}[kind];
+    try{ await f(cmd); }catch(e){ A[view].recErr=errText(e,'Permission request failed.'); }
+    A.reading=false; readNative(view,t);
+  }
+  const live=view=>`<div class="timer" data-audtimer role="timer" aria-label="Recording time">${AU.clockText(A.rec.seconds)}</div><div class="wave pg-wave" aria-hidden="true">${'<i></i>'.repeat(40)}</div><p class="pg-livelbl">Live transcript</p><p class="muted pg-live" data-audlive role="status" aria-live="polite">${esc(A.rec.draft||'Recording; recognized words will appear here as each segment is transcribed.')}</p>`;
+  const recName=()=>A.rec?(BYID[TOOL[A.rec.owner]]||{n:'another tool'}).n:'';
+  const resTabs=(tabs,cur)=>tabs.length<2?'':`<div class="ttabs pg-rtabs" role="tablist" aria-label="Result">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${k===cur}" data-audrt="${k}">${l}</button>`).join('')}</div>`;
+  const msgLine=V=>V.msg?`<p class="pg-msg ${V.tone==='bad'?'err':V.tone||''}" role="status">${esc(V.msg)}</p>`:'';
+  async function copyText(view,text){
+    const V=A[view]; if(!text.trim()) return;
+    try{ await resultCopy(text); V.copied=true; say(view,'Copied to the clipboard.','ok'); paint(); clearTimeout(V.ct); V.ct=setTimeout(()=>{ V.copied=false; paint(); },1500); }
+    catch(_){ say(view,'Copy failed. Select the text and copy it with ⌘C.','bad'); paint(); }
+  }
+  async function saveText(view,text,name,type,done,saved){
+    if(!text.trim()) return;
+    try{ const o=await resultSave(new Blob([text],{type}),name); if(o.state!=='cancelled') say(view,o.state==='saved'?saved:done,'ok'); }
+    catch(e){ say(view,errText(e,'The transcript could not be downloaded.'),'bad'); }
+    paint();
+  }
+  function remove(view){
+    const r=A[view].result; if(!r) return; const what=view==='meeting'?'these meeting notes':'this transcript';
+    pgConfirm(`Delete ${what} from this Mac?`,view==='meeting'?'The notes and transcript are removed from Saved meetings.':'It is removed from History too.','Delete',()=>{
+      try{ if(r.historyId&&HS){ try{ HS.remove(r.historyId); }catch(_){ /* already gone */ } syncPanel(); }
+        if(r.snapshotId&&REC) REC.deleteSavedResult(r.snapshotId); }
+      finally{ A[view].result=null; A[view].msg=''; const s=SPECS[TOOL[view]];
+        if(s&&r.from==='history') tstate(s).tab='History'; if(s&&r.from==='saved') tstate(s).tab='Saved meetings';
+        toast(view==='meeting'?'Meeting notes deleted from this Mac.':'Transcript deleted from this Mac.'); paint(); } });
+  }
+
+  /* ══ Voice Transcription ══ */
+  const FLAG_BAD=['no-speech','capture-error','model-error'];
+  function historyHTML(){
+    const list=histList(), pol=histPolicy(), n=list.length, fb=A.hist.fb;
+    const rows=list.map(h=>{ const date=new Date(h.createdAt), when=AC.when(date), lost=h.steps?AC.lossLevel(h):null, fail=h.steps&&h.steps.failure;
+      const src=h.source==='meeting'?(h.tool==='voice'?'Recording':'Meeting recording'):h.source==='audio-file'?'Audio file':'Push-to-talk', kind=AU.historyKind(h);
+      const left=pol.enabled&&!Number.isNaN(date.getTime())?Math.max(0,Math.ceil((date.getTime()+pol.days*86400000-Date.now())/86400000)):null;
+      const exp=left===null?'Auto-clear off':left===0?'Clears when history refreshes':`Auto-clears in ${left} ${left===1?'day':'days'}`;
+      const can=h.text||h.steps, id=esc(h.id);
+      return `<li class="pg-hrow"><span class="pg-kind" data-kind="${kind}">${kind}</span><div class="pg-hbody"><p class="pg-htext${can?' open':''}${h.text?'':' fail'}" ${can?`tabindex="0" role="button" data-aud${h.text?'open':'steps'}="${id}" title="${h.text?'Open this transcript':'See how this attempt went'}"`:''}>${esc(h.text||AC.failureSummary(h))}</p>
+        <span class="pg-hmeta"><span>${esc(when)}</span><span>${src}</span><span>${exp}</span>${fail||lost?`<span class="pg-flag ${fail&&FLAG_BAD.includes(fail.kind)?'bad':'warn'}">${fail?esc(AC.FAILURE[fail.kind]||''):'Words lost'}</span>`:''}${h.steps?`<a class="link" data-audsteps="${id}" aria-label="Show how the transcript from ${esc(when)} was made">How it was made</a>`:h.source==='push-to-talk'?'<span>No steps recorded</span>':''}</span>${h.text&&fail?`<span class="pg-fb">${esc(AC.failureSummary(h))}</span>`:''}${fb[h.id]?`<span class="pg-fb" role="status">${esc(fb[h.id])}</span>`:''}</div>
+        <div class="pg-hact">${h.text?`<a class="link" data-audopen="${id}" aria-label="Open the transcript from ${esc(when)}">Open</a><button class="row-act pg-ia" data-audhcopy="${id}" title="Copy transcript" aria-label="Copy transcript">${ico('copy')}</button><button class="row-act pg-ia" data-audhdl="${id}" title="Download transcript" aria-label="Download transcript">${ico('download')}</button>`:''}<button class="row-act pg-ia" data-audrm="${id}" title="Remove transcript" aria-label="Remove transcript from ${esc(when)}">${ico('trash')}</button></div></li>`; }).join('');
+    return `<div class="card pg-hist"><h2 id="pg-hh">History</h2>${n?`<ul class="pg-hlist" aria-labelledby="pg-hh">${rows}</ul>`:'<p class="muted pg-empty">Recordings, files and dictation from other apps appear here.</p>'}
+      <p class="pg-foot">${n} ${n===1?'transcript':'transcripts'} · stored on this Mac · ${pol.enabled?`Kept ${pol.days} days`:'Kept until you remove them'} · <a class="link" data-act="gotoset" data-s="dictation">Change in Settings</a>${n?' · <a class="link red" data-aud="clearall">Clear all</a>':''}</p>${A.hist.msg?`<p class="pg-msg ${A.hist.tone==='bad'?'err':A.hist.tone}" role="status">${esc(A.hist.msg)}</p>`:''}</div>`;
+  }
+  // "How it was made" (1.0.190 showDictationHistoryDetail) in the prototype's steps view.
+  function stepsView(h){
+    const S=h.steps, fail=S.failure, lv=AC.levels(h); let num=0;
+    const badge=(t,tone)=>`<span class="pg-badge ${tone||''}">${esc(t)}</span>`, skip=t=>`<p class="faint pg-skip">${esc(t)}</p>`, diag=(t,tone)=>`<p class="pg-diag ${tone}">${esc(t)}</p>`;
+    const sec=(t,badges,body,numbered=true)=>`<li class="pg-sec"><p class="pg-sech">${numbered?`<span class="pg-sn">${++num}</span>`:''}<b>${esc(t)}</b>${badges||''}</p>${body}</li>`;
+    const diff=(a,b)=>{ const toks=AC.wordDiff(a,b); if(!toks) return {html:`<p class="pg-quote">${esc(b)}</p>`,added:0,removed:0,same:a===b};
+      let added=0,removed=0; const html=toks.map(x=>x.kind==='added'?(added++,`<ins>${esc(x.word)}</ins>`):x.kind==='removed'?(removed++,`<del>${esc(x.word)}</del>`):esc(x.word)).join(' ');
+      return {html:`<p class="pg-quote">${html}</p>`,added,removed,same:!added&&!removed}; };
+    const chg=d=>d.added?badge(`${d.added} changed`):d.removed?badge(`${d.removed} removed`):'';
+    const flow=(a,b)=>badge(`${words(a)} → ${words(b)}`,AC.lostWords(a,b)?'warn':'');
+    const SAME='No changes from the step above.', parts=[], cap=S.capture, sec1=v=>`${v.toFixed(1)} s`;
+    if(cap){ const level=cap.levelDb===null?'silent':`${cap.levelDb} dB`;
+      let body=`<p class="pg-meta">${cap.hadSpeech?`Recorded ${sec1(cap.recordedSeconds)} · speech found ${sec1(cap.speechSeconds)} (${sec1(Math.max(0,cap.recordedSeconds-cap.speechSeconds))} of silence trimmed) · loudest level ${level}`:`Recorded ${sec1(cap.recordedSeconds)} · no speech detected · loudest level ${level}`}</p>`;
+      if(cap.rawAudioExpiresAt&&cap.rawAudioExpiresAt*1000>Date.now()) body+=`<p class="pg-meta">Raw audio kept until ${esc(new Date(cap.rawAudioExpiresAt*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}))} · <a class="link" data-aud="rawaudio">Show in Finder</a></p>`;
+      if(fail&&fail.kind==='no-speech') body+=diag('The recording was too quiet to count as speech, so nothing was sent to the speech model. Check the input device and its volume in System Settings → Sound.','bad');
+      parts.push(sec('Microphone',cap.hadSpeech?'':badge('no speech','bad'),body)); }
+    else if(fail) parts.push(sec('Microphone',badge('no recording','bad'),`<p>${esc(fail.message)}</p>`));
+    const model=S.model?`<span class="pg-sm">${esc(S.model)}</span>`:'';
+    if(fail&&!S.heard){ const stopped=fail.kind==='model-error';
+      parts.push(sec('Speech model',model+(stopped?badge('failed','bad'):''),stopped?diag(`${fail.message} Nothing was pasted.`,'bad'):skip(fail.kind==='no-speech'?'Skipped, there was no speech.':'Skipped.')),
+        sec('Cleanup, translation and polish','',skip('Skipped.'),false),sec('Final text','',skip('Nothing was pasted.'),false)); }
+    else {
+      parts.push(sec('Speech model (raw)',`${model}<span class="pg-sm">${words(S.heard)} words</span>`,`<p class="pg-quote">${esc(S.heard)}</p>${S.pieces&&S.pieces.length>1?`<p class="faint">Faster results was on, so it was decoded in ${S.pieces.length} pieces:</p><p class="pg-meta">${S.pieces.map(esc).join(' | ')}</p>`:''}`));
+      if(S.translated!==undefined){ const d=diff(S.heard,S.translated); parts.push(sec('English translation',chg(d)+badge(`${words(S.translated)} words`),d.same?skip(SAME):d.html)); }
+      if(fail&&fail.kind==='cleanup-failed') parts.push(sec('Cleanup',badge('failed','bad'),diag(fail.message,'bad')),sec('Final text','',skip('Raw text kept here; nothing was pasted.'),false));
+      else if(fail) parts.push(sec('Final text','',skip('Cancelled before pasting; nothing was pasted.'),false));
+      else {
+        if(!lv.smart) parts.push(sec('Smart cleanup',badge('off'),skip('Not used.')));
+        else { const d=diff(lv.smart.before,lv.smart.after), lost=AC.lostWords(lv.smart.before,lv.smart.after);
+          parts.push(sec('Smart cleanup',`<span class="pg-sm">removed ${d.removed} ${d.removed===1?'word':'words'}</span>${chg(d)}${flow(lv.smart.before,lv.smart.after)}`,(d.same?skip(SAME):d.html)+(lost?diag(`This level removed ${lost.percent}% of the words. Turn off Smart cleanup in Speech-to-Text and dictate again to compare.`,'warn'):''))); }
+        const ch=S.dictionaryChanges||[], td=diff(lv.tidy.before,lv.tidy.after), tl=AC.lostWords(lv.tidy.before,lv.tidy.after);
+        parts.push(sec('Dictionary and tidy',`<span class="pg-sm">${ch.length?`${ch.length} dictionary ${ch.length===1?'change':'changes'}`:'no dictionary changes'}</span>${chg(td)}${flow(lv.tidy.before,lv.tidy.after)}`,
+          (td.same?skip(SAME):td.html)+ch.map(c=>`<p class="faint">Dictionary: “${esc(c.from)}” → ${esc(c.to)}</p>`).join('')+(tl?diag(`This level dropped ${tl.percent}% of the words. Check the Replace entries in your personal dictionary.`,'warn'):'')));
+        if(lv.grammar){ const d=diff(lv.grammar.before,lv.grammar.after), fx=S.grammarFixes||[];
+          parts.push(sec('Fix grammar',chg(d)+flow(lv.grammar.before,lv.grammar.after),(d.same?skip(`${SAME} (Harper only changes mistakes it is sure about.)`):d.html)+(fx.length?`<p class="faint">${esc(fx.map(x=>`“${x.from}” → “${x.to}” (${x.hint})`).join(' · '))}</p>`:''))); }
+        else parts.push(sec('Fix grammar',badge('off'),skip('Not used.')));
+        if(!lv.polish) parts.push(sec('On-device polish',badge('off'),skip('Not used.')));
+        else { const d=diff(lv.polish.before,lv.polish.after), lost=AC.lostWords(lv.polish.before,lv.polish.after);
+          parts.push(sec('On-device polish',badge('used')+chg(d)+flow(lv.polish.before,lv.polish.after),(d.same?skip(SAME):d.html)+(lost?diag(`Polish shortened the text by ${lost.percent}%. Turn off on-device polish in Speech-to-Text to keep your wording.`,'warn'):''))); }
+        const last=(lv.polish||lv.grammar||lv.tidy||lv.smart||{}).after, fd=last===undefined?null:diff(last,h.text);
+        parts.push(sec('Final text',`<span class="pg-sm">${esc(AC.DELIVERY[S.delivery]||'')}</span>`,(fd?fd.html:`<p class="pg-quote">${esc(h.text)}</p>`)+(fd&&fd.same?skip('Same as the step above.'):''),false));
+      }
+    }
+    if(S.settings){ const o=v=>v?'on':'off'; parts.push(sec('Settings at the time','',`<p class="faint">Smart cleanup ${o(S.settings.smartCleanup)} · Faster results ${o(S.settings.fasterResults)} · App context ${o(S.settings.appContext)} · Fix grammar ${o(S.settings.fixGrammar)}</p>`,false)); }
+    const date=new Date(h.createdAt);
+    return `<div class="card pg-detail" role="region" aria-label="How this transcript was made"><a class="link" data-aud="back">← History</a><p class="pg-dtitle">${esc(Number.isNaN(date.getTime())?'Push-to-talk':`${date.toLocaleString()} · Push-to-talk`)}</p><p class="faint"><ins>added or changed</ins> <del>removed</del> · compared with the step above</p><ol class="pg-secs">${parts.join('')}</ol>
+      <p class="pg-meta"><a class="link" data-audcopyraw="${esc(h.id)}">Copy raw</a>${fail?'':` · <a class="link" data-audcopyfinal="${esc(h.id)}">Copy final</a>`}</p>${A.hist.fb.detail?`<p class="pg-fb" role="status">${esc(A.hist.fb.detail)}</p>`:''}<p class="faint pg-fine">Esc closes this view.</p></div>`;
+  }
+
+  BESPOKE.dictation=(spec,v,t)=>{
+    const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.voice, paid=canRun(t);
+    const draw=()=>{
+      pgPage(spec,draw); const panel=PANEL.voice[ts.tab]||'record';
+      const r=V.result, mine=!!A.rec&&A.rec.owner==='voice'&&!A.rec.stopping, other=!!A.rec&&A.rec.owner!=='voice', steps=r||mine||!paid?'':stepsHTML('voice',panel);
+      let body='';
+      if(r){
+        const tabs=[['transcript','Transcript'],...(r.translation?[['translation','English translation']]:[])], rt=tabs.some(x=>x[0]===r.tab)?r.tab:'transcript', text=rt==='translation'?r.translation:r.text;
+        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody"><textarea class="ta pg-ta" data-audedit maxlength="262144" aria-label="${rt==='transcript'?'Transcript text':'Editable English translation'}" placeholder="The transcript appears here.">${esc(text)}</textarea>
+          <p class="pg-meta" data-audmeta>${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}<span data-audwords>${words(text)} ${words(text)===1?'word':'words'}</span> · ${r.historyId?'Saved to History':'Not in History'} · <a class="link" data-aud="edit">Edit</a> · <a class="link" data-aud="again">${r.from==='file'?'Transcribe another file':'Start a new recording'}</a> · <a class="link red" data-aud="del">Delete</a></p>${msgLine(V)}</div></div>`;
+      } else if(panel==='record'){
+        body=steps||`<div class="card rec pg-rec">${mine?live('voice'):`<button class="recbtn" data-aud="start" aria-label="Start recording" ${other||(A.rec&&A.rec.stopping)?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start recording'}</b><p class="faint pg-mich">${other?'Stop that recording first.':A.native&&A.native.hotkey&&A.native.hotkey.on?`Or hold ${esc(A.native.hotkey.label)} in any app to dictate where you type`:'To dictate into any app, turn on <a class="link" data-act="gotoset" data-s="dictation">Hold a key to dictate</a> in Settings.'}</p>`}
+          ${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`;
+      } else if(panel==='file'){
+        body=steps||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Transcribe a recording on this Mac</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-aud="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>
+          <p class="faint pg-hint">A recorded meeting? <a class="link" data-audgo="meeting">Make meeting notes from it in Meeting Notes</a></p>`;
+      } else { const h=ts.detail&&histList().find(x=>x.id===ts.detail&&x.steps); if(!h) ts.detail=null; body=h?stepsView(h):historyHTML(); }
+      v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${steps&&!mine?'':readyHTML('voice',panel)}${lockLine(t)}${body}${mine?'':'<p class="faint" style="font-size:12.5px;margin-top:16px">Related: <a class="link" data-tool="meeting_notes">Meeting Notes</a> records a call and gets decisions and action items. <a class="link" data-tool="speech_coach">Speech Coach</a> shows how you’re pacing.</p>'}</div>`;
+      hydrate(v);
+      if(mine) ownBar('Recording on this Mac',[{l:'Stop',red:1,dis:V.busy,fn:()=>toggle('voice')}]);
+      else if(A.rec&&A.rec.stopping&&A.rec.owner==='voice') ownBar('Recording stopped. The transcript is being finished.',[]);
+      else if(r){ const text=r.tab==='translation'?r.translation:r.text;
+        ownBar(`${ico('check')}Transcribed on this Mac`,[{l:V.copied?'Copied ✓':'Copy',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>copyText('voice',r.tab==='translation'?r.translation:r.text))},
+          {l:'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Speech to text',()=>r.tab==='translation'?saveText('voice',r.translation,`officekit-translation-${day()}.txt`,'text/plain;charset=utf-8','English translation downloaded as a text file.','English translation saved.')
+            :saveText('voice',r.text,`transcript-${day()}.txt`,'text/plain;charset=utf-8','Transcript downloaded as a text file.','Transcript saved.'))}],'ok'); }
+      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'',[{l:'Start recording',p:1,dis:!!steps||other||V.busy||!!A.rec,fn:paidOr(t,'Speech to text',()=>toggle('voice'))}]);
+      else ownBar('',[]);
+    };
+    const histById=id=>histList().find(x=>x.id===id);
+    v.onclick=e=>{
+      const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; ts.detail=null; if(V.result){ V.result=null; V.msg=''; } draw(); readNative('voice',t); return; }
+      if((el=q('[data-audrt]'))){ V.result.tab=el.dataset.audrt; V.msg=''; draw(); return; }
+      if((el=q('[data-aud="model"],[data-audperm]'))){ ask(t,'Speech to text',()=>setupAct(el,'voice',t)); return; }
+      if((el=q('[data-audgo]'))){ const s=SPECS.meeting_notes; if(s) tstate(s).tab='Import a recording'; openToolNav('meeting_notes'); return; }
+      if((el=q('[data-audopen]'))){ const h=histById(el.dataset.audopen); if(!h||!h.text) return;
+        V.result={text:h.text,translation:'',historyId:h.id,seconds:0,from:'history',tab:'transcript'}; say('voice','Transcript reopened from this Mac’s history.'); draw(); return; }
+      if((el=q('[data-audsteps]'))){ ts.detail=el.dataset.audsteps; A.hist.fb.detail=''; draw(); $('[data-aud="back"]',v)?.focus(); return; }
+      if((el=q('[data-audhcopy]'))){ const h=histById(el.dataset.audhcopy); ask(t,'Speech to text',async()=>{ try{ await resultCopy(h.text); A.hist.fb[h.id]='Complete transcript copied.'; }catch(x){ A.hist.fb[h.id]=x.message; } draw(); }); return; }
+      if((el=q('[data-audhdl]'))){ const h=histById(el.dataset.audhdl); ask(t,'Speech to text',async()=>{ try{ const o=await resultSave(new Blob([h.text],{type:'text/plain;charset=utf-8'}),`transcript-${h.createdAt.slice(0,10)}.txt`); if(o.state!=='cancelled') A.hist.fb[h.id]=o.state==='saved'?'Transcript saved.':'Transcript downloaded as a text file.'; }catch(x){ A.hist.fb[h.id]=x.message; } draw(); }); return; }
+      if((el=q('[data-audrm]'))){ const id=el.dataset.audrm; ask(t,'Speech to text',()=>{ try{ HS.remove(id); syncPanel(); A.hist.msg='Transcript removed from history.'; A.hist.tone='ok'; }catch(x){ A.hist.msg=x.message; A.hist.tone='bad'; } draw(); }); return; }
+      if((el=q('[data-audcopyraw],[data-audcopyfinal]'))){ const h=histById(el.dataset.audcopyraw||el.dataset.audcopyfinal), raw=!!el.dataset.audcopyraw, text=raw?h&&h.steps.heard:h&&h.text;
+        if(!text) return; ask(t,'Speech to text',async()=>{ try{ await resultCopy(text); A.hist.fb.detail=`${raw?'Raw':'Final'} text copied.`; }catch(x){ A.hist.fb.detail=x.message; } draw(); }); return; }
+      if((el=q('[data-aud]'))){ const k=el.dataset.aud;
+        if(k==='start') paidOr(t,'Speech to text',()=>toggle('voice'))();
+        else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Speech to text',()=>transcribeFile('voice'))(); }
+        else if(k==='back'){ ts.detail=null; draw(); }
+        else if(k==='rawaudio') ask(t,'Speech to text',()=>{ native()&&native()('raw_audio_show').catch(()=>{ A.hist.fb.detail='The raw audio folder could not be opened.'; draw(); }); });
+        else if(k==='edit') $('[data-audedit]',v)?.focus();
+        else if(k==='again'){ const from=V.result&&V.result.from; V.result=null; V.msg=''; ts.tab=from==='file'?'Transcribe a file':'Record'; draw(); }
+        else if(k==='del') remove('voice');
+        else if(k==='clearall') ask(t,'Speech to text',()=>pgConfirm('Clear all transcripts?','Every transcript in History is removed from this Mac. Saved meeting notes are kept.','Clear all',()=>{
+          try{ HS.clear(); syncPanel(); A.hist.msg='Transcript history cleared from this Mac.'; A.hist.tone='ok'; }catch(x){ A.hist.msg=x.message; A.hist.tone='bad'; } draw(); }));
+        return; }
+    };
+    // Typing in the result keeps the editor: only the word count changes. A changed transcript drops its translation (1.0.190).
+    v.oninput=e=>{ const r=V.result; if(!r||!e.target.matches('[data-audedit]')) return;
+      if(r.tab==='translation') r.translation=e.target.value;
+      else { r.text=e.target.value; if(r.translation){ r.translation=''; say('voice','Source transcript changed. Translate it again to refresh the English result.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } }
+      const n=words(e.target.value), w=$('[data-audwords]',v); if(w) w.textContent=`${n} ${n===1?'word':'words'}`; };
+    v.onkeydown=e=>{ const el=e.target.closest('[data-audopen],[data-audsteps]'); if(el&&e.key==='Enter'&&el.tagName==='P'){ e.preventDefault(); el.click(); } };
+    draw();
+    if(paid&&!A.reading) readNative('voice',t);
+  };
+
+  /* ══ Meeting Notes ══ */
+  BESPOKE['meeting-notes']=(spec,v,t)=>{
+    const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.meeting, paid=canRun(t);
+    const draw=()=>{
+      pgPage(spec,draw); const panel=PANEL.meeting[ts.tab]||'record';
+      const r=V.result, mine=!!A.rec&&A.rec.owner==='meeting'&&!A.rec.stopping, other=!!A.rec&&A.rec.owner!=='meeting', making=r&&r.notesState==='making';
+      const steps=r||mine||!paid?'':stepsHTML('meeting',panel);
+      let body='';
+      if(making){
+        body=`${msgLine(V)}<div class="card"><h2>${esc(r.title||meetingTitle())}</h2>${[r.from==='file'?'Recording transcribed':'Recording saved',r.historyId?'Transcript saved (in History)':'Transcript ready','Making the notes (about 20 s)'].map((s,i)=>`<div class="checkrow" style="cursor:default" aria-checked="${i<2}" role="checkbox" aria-disabled="true"><span class="ck">${ico('check')}</span><span class="t">${s}</span>${i===2?'<span class="pg-spin" aria-hidden="true"></span>':''}</div>`).join('')}</div>`;
+      } else if(r){
+        const coaching=coachingOf(r), tabs=[['notes','Notes'],...(r.hasTranscript?[['transcript','Transcript']]:[]),...(coaching?[['coaching','Coaching']]:[])];
+        const rt=tabs.some(x=>x[0]===r.tab)?r.tab:'notes';
+        let pane='';
+        if(rt==='notes') pane=r.notesState==='ready'?`<textarea class="ta pg-ta" data-audnotes maxlength="262144" spellcheck="false" aria-label="Editable meeting notes Markdown" style="min-height:300px">${esc(r.notes)}</textarea>`
+          :`<p class="pg-empty">${r.notesState==='stale'?'The transcript changed.':'The notes are not ready.'} <a class="link acc" data-audmn="remake">Make the notes again</a></p>`;
+        else if(rt==='transcript') pane=`<textarea class="ta pg-ta" data-audtr maxlength="262144" aria-label="Transcript text">${esc(r.transcript)}</textarea>`;
+        else { const s=AU.coachingSummary(coaching), rows=AU.coachingRows(coaching);
+          pane=`<div class="pg-ctiles"><div><span>Pace</span><b>${s.pace===null?'—':s.pace} <small>words/min</small></b></div><div><span>Filler words</span><b>${s.fillers}</b><small>${s.fillerRate===null?'filler words':`${s.fillerRate} per 100 words`}</small></div><div><span>Corrections</span><b>${s.corrections}</b><small>${s.repeats?`${s.repeats} said again`:'this meeting'}</small></div></div>
+            ${rows.length?`<table class="pg-ctable" aria-label="Language corrections"><thead><tr><th scope="col">You said</th><th scope="col">Better</th><th scope="col">Why</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x.filler?esc(x.said):`<s>${esc(x.said)}</s>`}${x.times?` <span class="faint">×${x.times}</span>`:''}</td><td><b>${esc(x.better)}</b></td><td class="faint">${esc(x.why)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Nothing to correct in this meeting.</p>'}
+            <p class="faint pg-fine">Private to you. Not part of the notes, Copy notes or the notes’ download. <a class="link" data-audmn="allcoaching">See all coaching</a></p>`; }
+        r.shown=rt;
+        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody">${pane}
+          <p class="pg-meta">${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}${rt==='transcript'?`<span data-audwords>${words(r.transcript)} words</span> · `:''}${r.snapshotId?'Saved to Saved meetings':'Not saved yet'}${rt==='coaching'?'':` · <a class="link" data-audmn="edit">${rt==='notes'?'Edit notes':'Edit'}</a>`} · <a class="link" data-audmn="again">Record another</a> · <a class="link red" data-audmn="del">Delete</a></p>
+          ${msgLine(V)}</div></div>`;
+      } else if(panel==='record'){
+        const src=`<div class="card"><span class="lbl" id="pg-src">What to record</span><div role="radiogroup" aria-labelledby="pg-src">${[['dual','Microphone + this Mac’s audio','For calls in Zoom, Meet, Teams…'],['microphone','Microphone only','For a meeting in the room']].map(o=>`<div class="model" role="radio" tabindex="0" aria-checked="${V.source===o[0]}" data-audsrc="${o[0]}" style="padding:8px 0"><span class="rd"></span><span class="t"><b>${o[1]}</b><span>${o[2]}</span></span></div>`).join('')}</div></div>`;
+        const ev=A.calendar, at=ev&&Number.isFinite(ev.start)?new Date(ev.start*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'';
+        const hint=other?'Stop that recording first.':ev?`Your calendar meeting: <b>${esc(ev.title)}</b>${at?` at ${esc(at)}`:''}. Its title is used as the note’s name.`:'Notes are made when you stop. Decisions and action items are picked out of the transcript.';
+        body=(mine?'':src)+(steps?`<div style="margin-top:12px">${steps}</div>`:`<div class="card rec pg-rec" style="margin-top:12px">${mine?live('meeting'):`<button class="recbtn" data-audmn="start" aria-label="Start the meeting recording" ${other||(A.rec&&A.rec.stopping)?'disabled':''}>${ico('mic')}</button><b class="pg-mict">${other?`Recording in ${esc(recName())}`:'Start the meeting recording'}</b><p class="faint pg-mich">${hint}</p>`}${V.recErr?`<p class="pg-err" role="alert">${esc(V.recErr)}</p>`:''}</div>`);
+      } else if(panel==='import'){
+        body=steps||`<div class="drop"><span class="di">${ico('wave')}</span><div><b>Make notes from a recording</b><span>WAV, MP3 or M4A · up to 64 MB and five minutes · <a class="link" data-audmn="file" ${V.fileBusy||A.rec?'aria-disabled="true"':''}>Choose file…</a></span>${V.fileMsg?`<span class="pg-fmsg ${V.fileTone}" role="status">${esc(V.fileMsg)}</span>`:''}</div></div>`;
+      } else { const list=savedMeetings();
+        body=`<div class="card">${list.length?`<ul class="pg-mlist" aria-label="Saved meetings">${list.map(m=>{ const d=new Date(m.createdAt||m.savedAt||''); return `<li><span class="pg-kind" data-kind="MEETING">MEETING</span><span class="pg-mt"><b>${esc(m.title)}</b><span>${Number.isNaN(d.getTime())?'':esc(d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</span></span><a class="link" data-audmopen="${esc(m.id)}" aria-label="Open ${esc(m.title)}">Open</a></li>`; }).join('')}</ul>`:'<p class="muted pg-empty">No saved meetings yet. Notes are saved here as soon as a recording stops.</p>'}</div>`; }
+      const ready=mine||(!steps&&!r&&panel!=='saved')?readyHTML('meeting',panel):'';
+      v.innerHTML=`<div class="tool">${making?'':tabsHTML(spec,ts)}${ready}${lockLine(t)}${body}</div>`;
+      hydrate(v);
+      if(mine) ownBar('Recording · notes are made when you stop',[{l:'Stop',red:1,dis:V.busy,fn:()=>toggle('meeting')}]);
+      else if(A.rec&&A.rec.stopping&&A.rec.owner==='meeting') ownBar('Recording stopped. The transcript is being finished.',[]);
+      else if(making) ownBar('Making the notes…',[]);
+      else if(r){ const rt=r.shown, text=activeMeetingText(r);
+        ownBar(r.snapshotId?`${ico('check')}Notes saved`:'',[{l:V.copied?'Copied ✓':rt==='notes'?'Copy notes':'Copy',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>copyText('meeting',activeMeetingText(r)))},
+          {l:rt==='notes'?'Download .md':'Download .txt',p:1,ic:'download',dis:!text.trim(),fn:paidOr(t,'Meeting Notes',()=>downloadMeeting(r))}],r.snapshotId?'ok':''); }
+      else if(panel==='record') ownBar(steps?'Finish the steps above to record':other?`Recording in ${esc(recName())}`:'Decisions and action items are picked out of the transcript',[{l:'Start recording',p:1,dis:!!steps||other||V.busy||!!A.rec,fn:paidOr(t,'Meeting Notes',()=>toggle('meeting'))}]);
+      else ownBar('',[]);
+    };
+    v.onclick=e=>{
+      const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; if(V.result&&V.result.notesState!=='making'){ V.result=null; V.msg=''; } draw(); readNative('meeting',t); return; }
+      if((el=q('[data-audrt]'))){ V.result.tab=el.dataset.audrt; V.msg=''; draw(); return; }
+      if((el=q('[data-audsrc]'))){ V.source=el.dataset.audsrc; if(A.native) A.native.source=V.source; draw(); A.reading=false; readNative('meeting',t); return; }
+      if((el=q('[data-aud="model"],[data-audperm]'))){ ask(t,'Meeting Notes',()=>setupAct(el,'meeting',t)); return; }
+      if((el=q('[data-audmopen]'))){ const m=savedMeetings().find(x=>x.id===el.dataset.audmopen); if(!m) return;
+        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
+        V.msg=''; draw(); return; }
+      if((el=q('[data-audmn]'))){ const k=el.dataset.audmn;
+        if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();
+        else if(k==='file'){ if(el.getAttribute('aria-disabled')!=='true') paidOr(t,'Meeting Notes',()=>transcribeFile('meeting'))(); }
+        else if(k==='remake') paidOr(t,'Meeting Notes',makeNotes)();
+        else if(k==='edit'){ const f=$('[data-audnotes],[data-audtr]',v); f&&f.focus(); }
+        else if(k==='again'){ V.result=null; V.msg=''; ts.tab='Record'; draw(); }
+        else if(k==='del') remove('meeting');
+        else if(k==='allcoaching'){ const s=SPECS.speech_coach; if(s) tstate(s).tab='Sessions'; openToolNav('speech_coach'); }
+        return; }
+    };
+    v.oninput=e=>{ const r=V.result; if(!r) return;
+      // Notes edits are saved shortly after typing stops (1.0.190: saving on blur dropped clicks on Copy in WebKit).
+      if(e.target.matches('[data-audnotes]')){ r.notes=e.target.value; clearTimeout(V.saveT); V.saveT=setTimeout(()=>{ if(r.notes.trim()&&V.result===r){ notesReady(); const m=$('.pg-meta',v); if(m&&r.snapshotId) m.innerHTML=m.innerHTML.replace('Not saved yet','Saved to Saved meetings'); } },700); }
+      if(e.target.matches('[data-audtr]')){ r.transcript=e.target.value; const n=words(r.transcript), w=$('[data-audwords]',v); if(w) w.textContent=`${n} words`;
+        // A changed transcript invalidates the notes (1.0.190 invalidateMeetingNotes).
+        if(r.notesState!=='stale'){ A.meeting.seq++; const had=r.notesState==='ready'||r.notesState==='making'; r.notesState='stale'; r.notes='';
+          if(had){ say('meeting','The transcript changed. Make the notes again from the Notes tab.'); const m=$('.pg-msg',v); if(m) m.textContent=V.msg; else $('.rbody',v).insertAdjacentHTML('beforeend',msgLine(V)); } } } };
+    v.onkeydown=e=>{ const s=e.target.closest('[data-audsrc]'); if(s&&(e.key===' '||e.key==='Enter')){ e.preventDefault(); s.click(); } };
+    draw();
+    if(paid&&!A.reading) readNative('meeting',t);
+  };
+  function activeMeetingText(r){
+    const rt=r.shown||'notes';
+    if(rt==='coaching'){ const s=coachingOf(r); return s?AU.coachingText(s,r.title):''; }
+    return rt==='transcript'?r.transcript:r.notesState==='ready'?r.notes:'';
+  }
+  function downloadMeeting(r){
+    const rt=r.shown||'notes', text=activeMeetingText(r);
+    if(rt==='notes') return saveText('meeting',text,`officekit-meeting-notes-${day()}.md`,'text/markdown;charset=utf-8','Meeting notes downloaded as Markdown.','Meeting notes saved.');
+    return saveText('meeting',text,`${rt==='coaching'?'coaching':'transcript'}-${day()}.txt`,'text/plain;charset=utf-8',`${rt==='coaching'?'Coaching':'Transcript'} downloaded as a text file.`,`${rt==='coaching'?'Coaching':'Transcript'} saved.`);
+  }
+
+  /* ══ Speech Coach (1.0.190 renderSpeechCoachNoteDetails and the audio module's renderCoach) ══ */
+  const LANG_PATTERNS={'grammar.subject_verb':'subject–verb agreement','grammar.tense':'verb tense','grammar.articles':'article use','grammar.prepositions':'preposition choice','grammar.sentence_clarity':'sentence clarity',
+    'vocabulary.vague_word':'vague word choice','vocabulary.repetition':'repeated wording','vocabulary.precision':'word precision','vocabulary.word_choice':'word choice'};
+  const GOALS={pace:'Stay near your pace range and pause between key points.',fillers:'Replace a filler word with a brief pause when you notice one.',pauses:'Leave a brief pause between main points.',grammar:'Check a possible grammar suggestion, then try the corrected phrasing in your next sentence.'};
+  function coachModel(){
+    const C=A.coach, settings=C.status&&C.status.settings||null, context=settings&&settings.context||'casual', focus=settings&&settings.focus||'pace', state=C.status&&C.status.state||'unavailable';
+    const sessions=C.notes.filter(x=>x&&x.context===context&&(x.focus||'pace')===focus), eligible=sessions.filter(x=>Number.isFinite(x.paceWpm)&&x.recognizedWords>=20&&x.speechSeconds>=10);
+    const recent=sessions.slice(-5).filter(x=>!(x.dismissedPatterns||[]).includes('filler_words'));
+    const wsum=recent.reduce((a,x)=>a+(Number(x.recognizedWords)||0),0), fsum=recent.reduce((a,x)=>a+(Number(x.fillerWords)||0),0);
+    const med=l=>l.length?l[Math.floor(l.length/2)]:null;
+    const pace=med(eligible.slice(-5).map(x=>Number(x.paceWpm)).filter(Number.isFinite).sort((a,b)=>a-b)), pitch=med(sessions.map(x=>x.pitchMedianHz).filter(Number.isFinite).sort((a,b)=>a-b));
+    const paceModel=state==='waiting_for_model'?'Live pace cues need a prepared local speech model. Download one in Settings › Dictation; microphone audio stays on this Mac.':'';
+    const langModel=['grammar','vocabulary'].includes(focus)&&!(C.status&&C.status.languageModelAvailable)?'Grammar and vocabulary suggestions need Apple’s on-device language model (macOS 26 and supported Apple Intelligence settings). Pace and pitch monitoring remain available.':'';
+    const notice=[paceModel,langModel].filter(Boolean).join(' ');
+    let status='', retro='';
+    if(state==='unavailable'){ status='Speech Coach is enabled, but microphone monitoring is unavailable. Check microphone permission and input device in System Settings.'; retro='Your saved session notes remain available. Re-enable the coach after microphone access is restored.'; }
+    else if(sessions.length<4){ status=notice||(sessions.length?`Baseline building: ${sessions.length} of 4 comparable ${context} sessions. Short samples do not count toward pace.`:'No completed sessions yet. Enable Speech Coach, then dictate naturally to build a private baseline.');
+      if(notice&&sessions.length) status+=` Baseline building: ${sessions.length} of 4 comparable sessions.`;
+      retro=`Progress will appear after four comparable sessions. Until then, no improvement is inferred. Next-session focus: ${focus}.`; }
+    else { const split=Math.floor(sessions.length/2), first=sessions.slice(0,split), second=sessions.slice(split);
+      const rate=g=>{ const vis=g.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')), d=vis.reduce((a,x)=>a+(Number(x.recognizedWords)||0),0); return d?vis.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)*100/d:null; };
+      const gp=g=>med(g.map(x=>x.paceWpm).filter(Number.isFinite).sort((a,b)=>a-b));
+      const bf=rate(first), af=rate(second), bp=gp(first), ap=gp(second), notes=[];
+      if(bf!==null&&af!==null){ const c=af-bf; notes.push(c<-0.1?`Filler words decreased from ${bf.toFixed(1)} to ${af.toFixed(1)} per 100 words.`:c>0.1?`Filler words increased from ${bf.toFixed(1)} to ${af.toFixed(1)} per 100 words.`:`Filler words stayed about the same at ${af.toFixed(1)} per 100 words.`); }
+      if(bp!==null&&ap!==null) notes.push(`Median pace changed from ${bp} to ${ap} words per minute. Compare this with your chosen target; faster is not automatically better.`);
+      status=notice?`${notice} ${sessions.length} comparable sessions retained.`:`${sessions.length} comparable sessions · ${eligible.length} had enough speech for a pace estimate.`;
+      retro=notes.length?`${notes.join(' ')} Practice goal: ${GOALS[focus]||'Try one more precise word when it makes your point clearer.'}`:'There is not enough comparable data for a progress claim yet. Keep recording sessions in this context.'; }
+    const pats=[];
+    if(state!=='unavailable'&&sessions.reduce((a,x)=>a+(Number(x.fillerWords)||0),0)>=3){ const part=sessions.filter(x=>(Number(x.fillerWords)||0)>0);
+      pats.push({id:'filler_words',label:'filler',dismissed:part.length>0&&part.every(x=>(x.dismissedPatterns||[]).includes('filler_words')),useful:part.some(x=>(x.usefulPatterns||[]).includes('filler_words')),
+        text:(n=>n?`Filler words (um, uh, erm) appeared ${n} times in this context. Try a short pause when you notice one.`:'You hid this filler pattern. Turn it back on to include it in your notes and trend.')(sessions.filter(x=>!(x.dismissedPatterns||[]).includes('filler_words')).reduce((a,x)=>a+(Number(x.fillerWords)||0),0))}); }
+    if(state!=='unavailable') for(const [id,label] of Object.entries(LANG_PATTERNS)){ const part=sessions.filter(x=>(x.languagePatterns||[]).includes(id)); if(!part.length) continue;
+      const count=part.filter(x=>!(x.dismissedPatterns||[]).includes(id)).reduce((a,x)=>a+x.languagePatterns.filter(p=>p===id).length,0), dismissed=part.every(x=>(x.dismissedPatterns||[]).includes(id));
+      pats.push({id,label,dismissed,useful:part.some(x=>(x.usefulPatterns||[]).includes(id)),rule:dismissed?null:C.rules.find(r=>r&&r.id===id),
+        text:dismissed?`You hid the possible ${label} pattern. It remains excluded from this view.`:`Possible ${label} appeared ${count} times in recognized speech. Check each suggestion against the transcript and your meaning.`}); }
+    return {settings,state,sessions,pace,pitch,fillers:wsum>0?(fsum*100/wsum).toFixed(1):'—',status,retro,pats};
+  }
+  BESPOKE['speech-coach']=(spec,v,t)=>{
+    const ts=tstate(spec); ts.tab=ts.tab||'Overview'; const C=A.coach, paid=canRun(t);
+    const draw=()=>{
+      pgPage(spec,draw); const panel=PANEL.coach[ts.tab]||'overview';
+      const M=coachModel(), micOff=!!A.native&&A.native.desktop&&A.native.microphone!=='granted'&&A.native.microphone!=='unknown';
+      const banner=micOff?`<div class="pg-banner" role="status"><span class="pg-bi" aria-hidden="true">!</span><span class="pg-bt"><b>Needs Microphone access</b><small>Speech to text and Speech Coach cannot hear you without it.</small></span><a class="link acc" data-audperm="microphone">${A.native.microphone==='denied'?'Open System Settings':'Allow'}</a></div>`:'';
+      let body='';
+      if(ts.tab==='Overview'){
+        const pn=AU.paceNote(M.pace,M.settings), fc=AU.fillerChange(M.sessions), pts=AU.trendPoints(M.sessions);
+        const fnote=fc===null?'Lower is better':Math.abs(fc)<0.1?'About the same as before':`${fc<0?'↓':'↑'} ${Math.abs(fc).toFixed(1)} since the sessions before`;
+        const tiles=C.loaded&&M.sessions.length&&M.state!=='unavailable'?`<div class="dash" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><h3>Pace</h3><div class="big">${M.pace===null?'—':M.pace}<small>words/min</small></div><div class="sub${pn.tone==='ok'?' pg-ok':''}">${esc(pn.text)}</div></div><div class="tile"><h3>Filler words</h3><div class="big">${M.fillers}<small>per 100 words</small></div><div class="sub">${esc(fnote)}</div></div><div class="tile"><h3>Sessions</h3><div class="big">${M.sessions.length}</div><div class="sub">${M.pitch===null?'Pitch median —':`Pitch median ${M.pitch} Hz`}</div></div></div>
+          ${pts?`<div class="card" style="margin-top:12px"><h2>Filler words per 100 words, last 10 sessions</h2><svg viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Filler words trend across your recent sessions" style="width:100%;height:70px"><polyline points="${pts}" fill="none" stroke="var(--chart)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>`:''}`:'';
+        const status=!C.loaded?(paid?'Loading local coaching history…':'Speech Coach history appears here once OfficeKit is activated.'):C.err||M.status;
+        body=`${tiles}<div class="card" style="margin-top:12px"><p class="pg-cstatus" role="status" aria-live="polite">${esc(status)}</p>${C.loaded&&M.state==='paused'?'<p class="pg-cnote">Speech Coach is paused. Resume it from the OfficeKit menu bar controls.</p>':''}${C.loaded&&!C.err&&M.retro?`<p class="pg-retro">${esc(M.retro)}</p>`:''}
+          ${M.pats.length?`<ul class="pg-pats" aria-label="Common speaking patterns">${M.pats.map(p=>`<li class="pg-pat"><p>${esc(p.text)}</p>${p.rule?`<p class="pg-rule"><span>Rule: ${esc(p.rule.rule)}</span><span>Not: ${esc(p.rule.wrong)}</span><b>Say: ${esc(p.rule.right)}</b></p>`:''}<div class="pg-patacts"><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="dismissed" ${p.dismissed?'checked':''} aria-label="${esc(p.label)} pattern Dismiss pattern"> Dismiss pattern</label><label><input type="checkbox" class="pg-cb" data-audpat="${esc(p.id)}" data-k="useful" ${p.useful?'checked':''} aria-label="${esc(p.label)} pattern Useful insight"> Useful insight</label></div></li>`).join('')}</ul>`:''}</div>
+          ${C.msg?`<p class="pg-msg ${C.tone||''}" role="status">${esc(C.msg)}</p>`:''}`;
+      } else {
+        const S=M.sessions.slice().reverse();
+        body=`<div class="card"><h2 id="pg-csh">Speech Coach sessions</h2>${S.length?`<ul class="pg-slist" aria-labelledby="pg-csh">${S.map(s=>{ const row=AU.sessionRow(s), corr=AU.coachingRows(s).filter(x=>!x.filler);
+          return `<li><span class="pg-kind" data-kind="${row.kind}">${row.kind}</span><span class="pg-mt"><b>${esc(row.title)}</b><span>${esc(row.meta)}</span>${corr.length?`<details class="pg-fold"><summary>${corr.length} ${corr.length===1?'correction':'corrections'}</summary><ul>${corr.map(c=>`<li><s>${esc(c.said)}${c.times?` ×${c.times}`:''}</s> → <b>${esc(c.better)}</b></li>`).join('')}</ul></details>`:''}</span></li>`; }).join('')}</ul>`
+          :'<p class="muted pg-empty">No sessions yet. Turn on Speech Coach in Settings, then speak in any app or start a practice session.</p>'}
+          <p class="pg-foot">Kept on this Mac: the numbers and a coached meeting’s corrections, never the audio${C.notes.length?' · <a class="link red" data-audc="clear">Clear coach history</a>':''}</p></div>${C.msg?`<p class="pg-msg ${C.tone||''}" role="status">${esc(C.msg)}</p>`:''}`;
+      }
+      v.innerHTML=`<div class="tool">${tabsHTML(spec,ts)}${readyHTML('coach',panel)}${lockLine(t)}${banner}${body}</div>`;
+      hydrate(v);
+      ownBar(C.practice?'Practice session started':'',[{l:C.practice?'Stop practice session':'Start a practice session',p:!C.practice,red:C.practice,dis:C.busy||(!!A.native&&!A.native.desktop),fn:paidOr(t,'Speech Coach',practice)}]);
+    };
+    async function practice(){
+      const f=native(); if(!f||C.busy) return; C.busy=true; draw();
+      try{ const snap=await f('quick_controls_set_tool',{tool:'listenIn',enabled:!C.practice}); C.practice=typeof (snap&&snap.listenIn)==='boolean'?snap.listenIn:!C.practice;
+        C.msg=C.practice?'Practice session started. The coach window shows your cues; it is not saved as a transcript.':'Practice session ended. Its numbers are in Sessions.'; C.tone=''; refreshCoach(t); }
+      catch(e){ C.msg=errText(e,'The practice session could not start.'); C.tone='err'; }
+      finally{ C.busy=false; draw(); }
+    }
+    v.onclick=e=>{
+      const q=s=>e.target.closest(s); let el;
+      if((el=q('[data-ttab]'))){ ts.tab=el.dataset.ttab; draw(); return; }
+      if((el=q('[data-audperm]'))){ ask(t,'Speech Coach',()=>setupAct(el,'coach',t)); return; }
+      if(q('[data-audc="clear"]')){ ask(t,'Speech Coach',()=>pgConfirm('Clear coach history?','Clear all saved Speech Coach notes and progress from this Mac?','Clear',async()=>{
+        try{ await native()('speech_coach_clear_notes'); C.notes=[]; C.msg=''; }catch(_){ C.msg='Speech Coach history could not be cleared.'; C.tone='err'; } draw(); })); return; }
+    };
+    v.onchange=e=>{ const c=e.target.closest('[data-audpat]'); if(!c) return;
+      if(!gate('Speech Coach','mic',()=>openTool(t.id,true))){ c.checked=!c.checked; return; }
+      const dismissed=c.dataset.k==='dismissed', cmd=dismissed?'speech_coach_set_pattern_dismissed':'speech_coach_set_pattern_useful';
+      c.disabled=true;
+      Promise.resolve(native()(cmd,{patternId:c.dataset.audpat,[dismissed?'dismissed':'useful']:c.checked})).then(()=>refreshCoach(t)).catch(()=>{ c.checked=!c.checked; c.disabled=false; C.msg='Feedback could not be saved.'; C.tone='err'; draw(); }); };
+    draw();
+    if(paid){ if(!A.reading) readNative('coach',t); refreshCoach(t); }
+  };
+}
+
+/* ── Invoices (Phase D6b): the 8 Invoices entries run 1.0.190's invoice workbench (assets/officekit-slice-invoices.js,
+   whole, in OfficeKitInvoiceCode) on its /api/invoice-libraries* routes, so a folder made by 1.0.190 opens as it did.
+   The workbench draws its own page into the tool page (its stylesheet mapped onto the prototype's tokens, ui/invoices.css)
+   with its own bottom bar; the prototype's bar is hidden here. It is opened when the page is entered (1.0.190 opened it
+   on every visit to the tab), never on a re-render, so a theme change keeps an open draft. Each entry's launcher preset
+   follows (ui/data/invoices.js). Every entry is paid: a locked or checking Mac sends nothing (no invoice route, no
+   folder picker, no reconnect) and Choose a folder… asks to activate first. Invoice records are never logged, toasted
+   or listed on Home. Fixture mode keeps the prototype. ── */
+if(OfficeKitData.source==='real'){
+  const D=OfficeKitInvoiceData, C=OfficeKitInvoiceCode;
+  const IV={bench:null,wrap:null,host:null,fresh:true};
+  const isInv=spec=>!!spec&&spec.custom==='invoices';
+  const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
+  const store=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
+  function bench(){
+    if(IV.bench) return IV.bench;
+    IV.wrap=document.createElement('div'); IV.wrap.className='tool ok-app ok-inv-page'; IV.wrap.style.maxWidth='none';
+    IV.host=document.createElement('div'); IV.host.id='app-main'; IV.wrap.append(IV.host);
+    // The workbench appends its screen to #app-main once; the rest of the document is the window's.
+    const doc={createElement:t=>document.createElement(t),get activeElement(){ return document.activeElement; },get body(){ return document.body; },
+      addEventListener:(...a)=>document.addEventListener(...a),getElementById:id=>id==='app-main'?IV.host:document.getElementById(id)};
+    IV.bench=C.create(D.deps({document:doc,fetch:(...a)=>window.fetch(...a),apiUrl:p=>OfficeKitApi.url(p),invoke:native(),save:resultSave,storage:store(),
+      goToTools:()=>navTo('tools'),openEmail:url=>{ window.location.href=url; }}));
+    return IV.bench;
+  }
+  function enter(spec){
+    const b=IV.bench, preset=D.presetFor(spec.id,C.destinations), opened=b.open('documents');
+    // As the 1.0.190 shell did: the preset arrives while the opening load runs and is applied when it ends.
+    if(preset) b.applyPreset(preset);
+    return opened;
+  }
+  const START='Invoices, clients and PDFs are kept in one folder on this Mac. Put it in iCloud Drive or Dropbox if you want a copy elsewhere.';
+  function locked(spec,v,t){
+    v.innerHTML=`<div class="tool" style="max-width:720px">${lockLine(t)}<div class="card"><h2 style="font:600 19px var(--display);color:var(--ink)">Start invoicing</h2><p class="muted" style="font-size:13.5px;margin-top:6px">${esc(START)}</p>
+      <div style="margin-top:16px"><button class="btn primary" type="button" data-ivlock>Choose a folder…</button></div></div></div>`;
+    noBar();
+    v.onclick=e=>{ if(e.target.closest('[data-ivlock]')) gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
+  }
+  BESPOKE.invoices=(spec,v,t)=>{
+    ['onclick','onchange','oninput','onkeydown','ondrop','ondragover','ondragstart','ondblclick','onpointerdown','onfocusin','onmouseover'].forEach(k=>{ v[k]=null; });
+    if(!canRun(t)){ locked(spec,v,t); return; }
+    const b=bench(); noBar();
+    v.append(IV.wrap);
+    if(IV.fresh){ IV.fresh=false; enter(spec); } else b.render();
+  };
+  // A visit is a new entry when another page was open; a re-render of this page (theme, licence) is not.
+  const openTool_inv=openTool;
+  openTool=function(id,rerender){
+    const spec=SPECS[id];
+    if(isInv(spec)&&(st.view!=='tool'||st.spec!==spec)) IV.fresh=true;
+    return openTool_inv.apply(this,arguments);
   };
 }
 
