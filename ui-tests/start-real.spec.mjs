@@ -15,6 +15,7 @@ const METRICS = {
   cpu_topology: { model: 'Apple M4' }, bluetooth: [{ name: 'Trackpad', percent: 15 }],
 };
 const INFO = { os_version: '26.1', model_name: 'Mac Studio', memory_total_gb: 18 };
+const ENERGY = { applications: [{ name: 'Keynote', pid: 77, memory_bytes: GIB }, { name: 'Music', pid: 78, memory_bytes: GIB }] };
 const PROCESSES = { applications: [{ name: 'Numbers', pid: 4242, memory_bytes: 2.5 * GIB }, { name: 'Pages', pid: 4343, memory_bytes: 1.25 * GIB }] };
 
 async function serve(page, { metrics = METRICS, down = false } = {}) {
@@ -26,7 +27,7 @@ async function serve(page, { metrics = METRICS, down = false } = {}) {
     if (down) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"System information is unavailable."}' });
     if (pathname.endsWith('/metrics')) return route.fulfill({ json: metrics });
     if (pathname.endsWith('/info')) return route.fulfill({ json: INFO });
-    if (pathname.endsWith('/processes')) return route.fulfill({ json: PROCESSES });
+    if (pathname.endsWith('/processes')) return route.fulfill({ json: new URL(route.request().url()).searchParams.get('sort_by') === 'energy' ? ENERGY : PROCESSES });
     if (pathname.endsWith('/processes/terminate')) return route.fulfill({ json: { success: true, pid: 4242, name: 'Numbers', message: 'Process terminated.' } });
     return route.fulfill({ status: 404, json: {} });
   });
@@ -134,4 +135,70 @@ test('System overview still opens while this Mac\'s readings are empty', async (
   await expect(page.locator('#v-tool')).toContainText('What’s using your Mac');
   await page.waitForTimeout(1500);
   expect(problems).toEqual([]);
+});
+
+// The four facts open panels with what is behind them (Task B4), from this Mac only.
+const fact = async (page, k) => { await page.locator(`[data-fact="${k}"]`).click(); const p = page.locator('#factpop'); await expect(p).toBeVisible(); return p; };
+
+test('Battery panel: this Mac\'s charge, health and cycles, and the apps using the most energy by name only', async ({ page }) => {
+  await serve(page, { metrics: { ...METRICS, battery: { ...METRICS.battery, designed_capacity_mah: 6000, full_charge_capacity_mah: 5280, temperature_c: 29.5, power_w: 7.2, voltage_v: 12.3, current_a: -0.6 } } });
+  await open(page);
+  await expect(page.locator('#d-batt')).toHaveText('82%');
+  const p = await fact(page, 'batt');
+  await expect(p).toContainText('On battery · 5 h 12 min left');
+  await expect(p).toContainText('Health88%');
+  await expect(p).toContainText('Cycles212');
+  await expect(p).toContainText('29.5 °C');
+  await expect(p.locator('.fp-en')).toHaveText(['Keynote', 'Music']);
+  await expect(p.locator('.fp-en b')).toHaveCount(0);
+  for (const sample of ['Safari', '6.8 W']) expect(await p.innerText()).not.toContain(sample);
+});
+
+test('Temperature panel: only the sensors this Mac has; no thermal state or fans without the native reading', async ({ page }) => {
+  await serve(page);
+  await open(page);
+  await expect(page.locator('#d-temp')).toHaveText('51°C');
+  const p = await fact(page, 'temp');
+  await expect(p.locator('.fp-row')).toHaveCount(1);
+  await expect(p).toContainText('51 °C');
+  const text = await p.innerText();
+  for (const gone of ['GPU', 'SSD', 'Thermal state', 'Fans', 'too cool']) expect(text).not.toContain(gone);
+});
+
+test('Temperature panel: thermal state and fans from the native shell', async ({ page }) => {
+  await stubNativeLicense(page, 'active');
+  await page.addInitScript(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (command, args) => command === 'officekit_api_token' ? Promise.resolve('0123456789abcdef0123456789abcdef')
+      : command === 'officekit_api_origin' ? Promise.resolve('http://127.0.0.1:8000')
+      : command === 'system_hardware_metrics' ? Promise.resolve({ thermal_state: 'fair', fans: [{ name: 'Left fan', rpm: 2100 }] }) : invoke(command, args);
+  });
+  await serve(page);
+  await open(page);
+  await expect(page.locator('#d-temp')).toHaveText('51°C');
+  const p = await fact(page, 'temp');
+  await expect(p).toContainText('Thermal stateFair');
+  await expect(p).toContainText('FansLeft fan 2,100 RPM');
+});
+
+test('Up for panel: when this Mac started and its macOS, with no made-up update date', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T10:40:00'));
+  await serve(page);
+  await open(page);
+  await expect(page.locator('#d-up')).toHaveText('2 d 3 h 5 min');
+  const p = await fact(page, 'up');
+  await expect(p).toContainText('StartedWed 16 Dec, 07:35');
+  await expect(p).toContainText('macOS26.1');
+  expect(await p.innerText()).not.toContain('Last update');
+});
+
+test('Bluetooth panel: each device with the one level macOS gives', async ({ page }) => {
+  await serve(page, { metrics: { ...METRICS, bluetooth: [{ name: 'AirPods Pro', percent: 70 }, { name: 'Trackpad', percent: 15 }] } });
+  await open(page);
+  const p = await fact(page, 'bt');
+  await expect(p.locator('.fp-dev')).toHaveCount(2);
+  await expect(p.locator('.fp-dev').first()).toContainText('AirPods Pro');
+  await expect(p.locator('.fp-dev').first()).toContainText('70%');
+  await expect(p.locator('.fp-dev').nth(1)).toContainText('Charge soon');
+  for (const part of ['Left', 'Right', 'Case']) expect(await p.innerText()).not.toContain(part);
 });

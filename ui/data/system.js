@@ -36,6 +36,8 @@
       battHealth: round(num(b.health_percent, 0, 100), 0),
       cycles: Number.isInteger(b.cycle_count) && b.cycle_count >= 0 ? b.cycle_count : null,
       onBattery: b.power_source === 'battery' ? true : b.power_source === 'ac' ? false : null,
+      battDetail: { design: num(b.designed_capacity_mah, 1), max: num(b.full_charge_capacity_mah, 1), temp: num(b.temperature_c, -20, 150),
+        watts: num(b.power_w), volts: num(b.voltage_v), mA: num(b.current_a, -100, 100) == null ? null : Math.round(b.current_a * 1000) },
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
       gpu: num(m.gpu && m.gpu.utilization_percent, 0, 100),
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
@@ -61,5 +63,22 @@
       freeable: round(report.candidates.filter(c => c && c.eligible).reduce((sum, c) => sum + (num(c.sizeBytes) || 0), 0) / GB, 1),
     };
   }
-  window.OfficeKitSystem = { toReadings, toStorage };
+  // system_hardware_metrics, as the old window read it (officekit-workspace.js:418, :479).
+  const THERMAL = { nominal: 'Normal', fair: 'Fair', serious: 'Serious', critical: 'Critical' };
+  function toHardware(hardware) {
+    const h = hardware || {};
+    const fans = (Array.isArray(h.fans) ? h.fans : []).filter(f => f && text(f.name) && num(f.rpm) != null);
+    return {
+      thermal: THERMAL[h.thermal_state] || null,
+      fans: !fans.length ? null : fans.every(f => f.rpm === 0) ? 'Off' : fans.map(f => `${f.name} ${Math.round(f.rpm).toLocaleString('en-US')} RPM`).join(' · '),
+    };
+  }
+
+  // /api/system/processes?sort_by=energy: the order is the ranking; the API gives no energy number (owner ruling 2).
+  function toEnergy(processes) {
+    const apps = processes && Array.isArray(processes.applications) ? processes.applications : [];
+    return apps.filter(a => a && text(a.name)).slice(0, 3).map(a => [a.name, colour(a.name)]);
+  }
+
+  window.OfficeKitSystem = { toReadings, toStorage, toHardware, toEnergy };
 })();

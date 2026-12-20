@@ -722,16 +722,18 @@ const fTone=p=>p<=20?'var(--bad)':p<=40?'var(--warn)':'var(--ok)';
 function factBody(k){
   if(k==='batt'){ const h=Math.floor(M.battMin/60), m=M.battMin%60;
     const en=battEnergy().slice(0,3);
-    return `<div class="fp-hero"><span class="fp-batt"><i style="width:${M.batt}%"></i></span><b>${M.batt}%</b><span>On battery · ${h} h ${m} min left</span></div>
+    const state=[M.onBattery===true?'On battery':M.onBattery===false?'On power':'',M.battMin!=null?`${h} h ${m} min left`:''].filter(Boolean).join(' · ');
+    return `<div class="fp-hero"><span class="fp-batt"><i style="width:${M.batt}%"></i></span><b>${M.batt}%</b><span>${state}</span></div>
       ${battView()}
       <div class="fp-sub">Using the most energy</div>
-      <div class="fp-list">${en.map(r=>`<div class="fp-en"><span class="ap" style="background:${r.c}"></span><span>${esc(r.n)}</span>${fBar(r.f*100,'var(--chart)')}<b>${r.v}</b></div>`).join('')}</div>
+      <div class="fp-list">${en.map(r=>`<div class="fp-en"><span class="ap" style="background:${r.c}"></span><span>${esc(r.n)}</span>${r.v!=null?`${fBar(r.f*100,'var(--chart)')}<b>${r.v}</b>`:''}</div>`).join('')}</div>
       <p class="fp-why">${ico('info')}<span>Health is the charge the battery holds now against when it was new. macOS suggests service below 80%.</span></p>`; }
-  if(k==='temp'){ const S=[['cpu','CPU',M.temp.cpu],['gpu','GPU',M.temp.gpu],['disk','SSD',M.temp.ssd],['batt','Battery',31]];
+  if(k==='temp'){ const S=[['cpu','CPU',M.temp.cpu],['gpu','GPU',M.temp.gpu],['disk','SSD',M.temp.ssd],['batt','Battery',M.temp.batt]].filter(x=>x[2]!=null);
+    const kv=[M.thermal&&`<dt>Thermal state</dt><dd><span class="${M.thermal==='Normal'?'chip-ok':M.thermal==='Fair'?'chip-warn':'chip-bad'}">${esc(M.thermal)}</span></dd>`,M.fans&&`<dt>Fans</dt><dd>${esc(M.fans)}</dd>`].filter(Boolean).join('');
     return `<div class="fp-list">${S.map(([ic,n,v])=>`<div class="fp-row"><span class="fp-ic">${ico(ic)}</span><span class="fp-n">${n}</span>${fBar((v-20)/80*100,v>=95?'var(--bad)':v>=80?'var(--warn)':'var(--chart)')}<b>${v} °C</b></div>`).join('')}</div>
-      <dl class="fp-kv"><dt>Thermal state</dt><dd><span class="chip-ok">Normal</span></dd><dt>Fans</dt><dd>Off, too cool to need them</dd></dl>
+      ${kv?`<dl class="fp-kv">${kv}</dl>`:''}
       <p class="fp-why">${ico('info')}<span>Normal for light work. Past about 95 °C, macOS slows the chip down to cool it.</span></p>`; }
-  if(k==='up') return `<dl class="fp-kv"><dt>Started</dt><dd>Tue 16 Dec, 10:29</dd><dt>Running for</dt><dd>${fmtUp(M.uptime)}</dd><dt>macOS</dt><dd>26.2</dd><dt>Last update</dt><dd>Fri 12 Dec</dd></dl>
+  if(k==='up') return `<dl class="fp-kv">${[['Started',M.since],['Running for',M.uptime!=null?fmtUp(M.uptime):null],['macOS',M.os],['Last update',M.lastUpdate]].filter(x=>x[1]).map(([t,d])=>`<dt>${t}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
       <p class="fp-why">${ico('info')}<span>Restarting about once a week clears memory and finishes installing updates.</span></p>`;
   if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p])=>{ const d=BT_DEV[n]||{ic:'bt'};
       return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${d.parts?d.parts.map(([l,v])=>`${l} ${v}%`).join(' · '):p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${fBar(p,fTone(p))}<b class="fp-pc">${p}%</b></div>`; }).join('')}</div>

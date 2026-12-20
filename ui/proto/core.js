@@ -117,8 +117,8 @@ function toast(msg){ $('#toastt').textContent=msg; const t=$('#toast'); t.classL
 
 /* ── live metrics (sample readings; the app reads /api/system/metrics) ── */
 const M={cpu:14,cpuH:[],cores:Array.from({length:12},(_,i)=>i<8?18:9),load:[2.1,2.4,2.6],memUsed:11.4,memTot:18,app:6.9,wired:2.6,comp:1.9,pressure:'Normal',swap:.4,
-  disk:{tot:494.4,sys:38.2,apps:61.5,docs:142.7,other:99.6},freeable:20.0,down:420,up:36,downH:[],upH:[],batt:82,battMin:312,temp:{cpu:48,gpu:44,ssd:39},gpu:9,uptime:3*86400+4*3600+12*60,
-  battHealth:91,onBattery:true,model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
+  disk:{tot:494.4,sys:38.2,apps:61.5,docs:142.7,other:99.6},freeable:20.0,down:420,up:36,downH:[],upH:[],batt:82,battMin:312,temp:{cpu:48,gpu:44,ssd:39,batt:31},gpu:9,uptime:3*86400+4*3600+12*60,
+  battHealth:91,onBattery:true,thermal:'Normal',fans:'Off, too cool to need them',os:'26.2',lastUpdate:'Fri 12 Dec',model:'MacBook Pro',chip:'Apple M3 Pro',memGB:18,since:'Tue 16 Dec, 10:29',netLabel:'Wi-Fi',volume:'Macintosh HD',
   procs:[['Safari',2.41,'oklch(62% .15 240)'],['Xcode',1.88,'oklch(60% .15 250)'],['Slack',0.92,'oklch(52% .18 320)'],['Figma',0.81,'oklch(58% .2 20)'],['Mail',0.38,'oklch(62% .15 240)']]};
 for(let i=0;i<48;i++){M.cpuH.push(10+Math.random()*12);M.downH.push(200+Math.random()*500);M.upH.push(20+Math.random()*40)}
 const walk=(v,lo,hi,step)=>Math.min(hi,Math.max(lo,v+(Math.random()-.5)*step));

@@ -100,3 +100,28 @@ test('a finished storage check gives the split and what can be freed; anything e
   assert.equal(toStorage(null), null);
   assert.equal(toStorage({ state: 'ready', report: { categories: 'x', candidates: [] } }), null);
 });
+
+test('the battery\'s own readings come through for its panel', () => {
+  const battery = { ...METRICS.battery, designed_capacity_mah: 6249, full_charge_capacity_mah: 5687, temperature_c: 30.4, power_w: 6.8, voltage_v: 12.41, current_a: -0.548 };
+  assert.deepEqual(toReadings({ ...METRICS, battery }, INFO, PROCESSES).battDetail, { design: 6249, max: 5687, temp: 30.4, watts: 6.8, volts: 12.41, mA: -548 });
+  assert.deepEqual(toReadings(METRICS, INFO, PROCESSES).battDetail, { design: null, max: null, temp: null, watts: null, volts: null, mA: null });
+});
+
+// system_hardware_metrics (src-tauri/src/system_hardware.rs): thermal state and fans, when the shell answers.
+const toHardware = (...args) => JSON.parse(JSON.stringify(window.OfficeKitSystem.toHardware(...args)));
+test('thermal state and fans read as the old window showed them; nothing known gives nulls', () => {
+  assert.deepEqual(toHardware({ thermal_state: 'fair', fans: [{ name: 'Left fan', rpm: 1850 }, { name: 'Right fan', rpm: 1920.4 }] }), { thermal: 'Fair', fans: 'Left fan 1,850 RPM · Right fan 1,920 RPM' });
+  assert.deepEqual(toHardware({ thermal_state: 'nominal', fans: [{ name: 'Fan', rpm: 0 }] }), { thermal: 'Normal', fans: 'Off' });
+  assert.deepEqual(toHardware({ thermal_state: 'nominal', fans: [] }), { thermal: 'Normal', fans: null });
+  assert.deepEqual(toHardware(null), { thermal: null, fans: null });
+  assert.deepEqual(toHardware({ thermal_state: 'melting', fans: 'x' }), { thermal: null, fans: null });
+});
+
+// Owner ruling 2: the API ranks apps by energy but gives no energy number, so the panel lists names only.
+const toEnergy = (...args) => JSON.parse(JSON.stringify(window.OfficeKitSystem.toEnergy(...args)));
+test('the apps using the most energy keep the API\'s order, three at most, with their colour', () => {
+  const e = toEnergy(PROCESSES);
+  assert.deepEqual(e.map(x => x[0]), ['Xcode', 'Safari', 'Slack']);
+  assert.equal(e[1][1], toReadings(METRICS, INFO, PROCESSES).procs[0][2]);
+  assert.deepEqual(toEnergy(null), []);
+});

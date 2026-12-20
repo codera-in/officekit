@@ -26,17 +26,18 @@ const MB_COLOURS=['blue','teal','green','yellow','orange','red','pink','violet']
 const MB_COUNT={Safari:7,Xcode:3,Slack:4};
 const MB_BT=[['AirPods Pro',64],['Magic Mouse',18],['Magic Keyboard',72]];
 const BATT={max:5687,design:6249,cycles:212,temp:30.4,watts:6.8,mA:-548,volts:12.41};
-const battHealth=()=>Math.round(BATT.max/BATT.design*100);
+const battHealth=()=>BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):M.battHealth;
 /* Energy impact, as Activity Monitor's Energy tab shows it. */
 function battView(){
-  const hp=battHealth(), now=M.batt*hp/100, warm=BATT.temp>=40;
-  const T=[['bheart','Health',hp+'%',hp>=80?'Normal':'Service suggested'],['cycle','Cycles',String(BATT.cycles),'of about 1,000'],
-    ['temp','Temperature',BATT.temp+' °C',warm?'Warm':'Cool'],['power','Power',BATT.watts+' W',`${BATT.volts} V · ${Math.abs(BATT.mA)} mA`]];
-  return `<div class="bview"><div class="bcap" role="img" aria-label="Charge ${M.batt}%. The battery holds ${hp}% of its charge when new."><i class="now" style="width:${now}%"></i><i class="worn" style="width:${100-hp}%"></i></div>
-    <div class="bcap-leg"><span><i class="now"></i>Charge ${M.batt}%</span><span><i class="worn"></i>Lost to wear ${100-hp}%</span></div>
+  /* Tiles this Mac has no reading for are left out. */
+  const hp=battHealth(), known=hp!=null, now=known?M.batt*hp/100:M.batt, warm=BATT.temp>=40;
+  const T=[known&&['bheart','Health',hp+'%',hp>=80?'Normal':'Service suggested'],BATT.cycles!=null&&['cycle','Cycles',String(BATT.cycles),'of about 1,000'],
+    BATT.temp!=null&&['temp','Temperature',BATT.temp+' °C',warm?'Warm':'Cool'],BATT.watts!=null&&['power','Power',BATT.watts+' W',[BATT.volts!=null?`${BATT.volts} V`:'',BATT.mA!=null?`${Math.abs(BATT.mA)} mA`:''].filter(Boolean).join(' · ')]].filter(Boolean);
+  return `<div class="bview"><div class="bcap" role="img" aria-label="Charge ${M.batt}%.${known?` The battery holds ${hp}% of its charge when new.`:''}"><i class="now" style="width:${now}%"></i>${known?`<i class="worn" style="width:${100-hp}%"></i>`:''}</div>
+    <div class="bcap-leg"><span><i class="now"></i>Charge ${M.batt}%</span>${known?`<span><i class="worn"></i>Lost to wear ${100-hp}%</span>`:''}</div>
     <div class="btiles">${T.map(([ic,l,v,s])=>`<div class="btile">${ico(ic)}<span class="l">${l}</span><b>${v}</b><span class="s">${s}</span></div>`).join('')}</div></div>`;
 }
-function battEnergy(){ return M.procs.filter(p=>!MB.gone.has(p[0])).map(p=>({n:p[0],c:p[2],raw:p[1]*7.6})).sort((a,b)=>b.raw-a.raw).map((r,i,a)=>({...r,v:r.raw.toFixed(1),f:r.raw/a[0].raw})); }
+function battEnergy(){ if(M.energy) return M.energy.map(([n,c])=>({n,c})); return M.procs.filter(p=>!MB.gone.has(p[0])).map(p=>({n:p[0],c:p[2],raw:p[1]*7.6})).sort((a,b)=>b.raw-a.raw).map((r,i,a)=>({...r,v:r.raw.toFixed(1),f:r.raw/a[0].raw})); }
 const mbTime=(d=new Date())=>d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 const mbPct=v=>Math.round(v)+'%';
 const mbDiskUsed=()=>M.disk.sys+M.disk.apps+M.disk.docs+M.disk.other;
