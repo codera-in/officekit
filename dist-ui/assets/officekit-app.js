@@ -16306,4 +16306,55 @@ if(OfficeKitData.source==='real'){
   searchStart(); catRepaint(); catLoad();
 }
 
+/* ── File intake (Phase C4): the native picker, ⌘O, drops and Finder hand the app a selection; the tool choice lists
+   its real files (assets/file-intake-capabilities.js did the same). Fixture mode keeps the prototype's samples. ── */
+if(OfficeKitData.source==='real'){
+  const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, listen=T.event&&T.event.listen;
+  const ORIGIN={open_with:'Opened from Finder',launcher:'Selected in Finder',drop:'Dropped into OfficeKit',pick:'Chosen in OfficeKit'};
+  const release=id=>{ if(id) OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
+  async function intakeOpen(sel,source){
+    if(!sel||typeof sel.id!=='string') return;
+    let set;
+    try{ set={origin:ORIGIN[source]||ORIGIN.drop,selection:sel.id,files:OfficeKitCatalogue.toIntakeFiles(await OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(sel.id)}?limit=30`))}; }
+    catch(e){ release(sel.id); toast(e&&/at most 30/.test(e.message)?e.message:'OfficeKit could not read the selected file list.'); return; }
+    if(st.view==='intake'&&st.intake){
+      const cur=st.intake, more=set.files.length-1;
+      PG.confirmFn=()=>{ release(cur.selection); intakeShow(set); };
+      sheet(`<h2>Replace this file?</h2><p class="sub">You also opened ${esc(set.files[0].name)}${more?` and ${more} more`:''}.</p><p class="sub">Replace ${esc(cur.files[0].name)} with it, or finish this one first.</p><div class="acts"><button class="btn" data-act="close" data-ok-keep="${esc(sel.id)}">Keep current</button><button class="btn primary" data-pgdo>Replace</button></div>`);
+      return;
+    }
+    intakeShow(set);
+  }
+  document.addEventListener('click',e=>{ const k=e.target.closest&&e.target.closest('[data-ok-keep]'); if(k&&k.dataset.okKeep) release(k.dataset.okKeep); });
+  async function pick(){
+    if(typeof invoke!=='function'){ toast('Choosing files needs the OfficeKit app.'); return; }
+    let sel=null;
+    try{ sel=await invoke('file_selection_open',{mode:'files',access:'read'}); }
+    catch(_){ toast('OfficeKit could not open these files.'); return; }
+    intakeOpen(sel,'pick');
+  }
+  // file_selection_open and file_intake_* are paid native commands: a locked Mac asks to activate, checking waits.
+  intake=function(){ if(gate('Work on files','drop',()=>pick())) pick(); };
+  let draining=false;
+  async function drain(){
+    if(typeof invoke!=='function'||draining) return;
+    draining=true;
+    try{
+      const pending=await invoke('file_intake_pending');
+      for(const sel of Array.isArray(pending)?pending:[]){
+        if(sel&&typeof sel.id==='string') Promise.resolve(invoke('file_intake_ack',{selectionId:sel.id})).catch(()=>{});
+        await intakeOpen(sel,sel&&sel.intakeSource);
+      }
+    }catch(_){ /* locked, or the shell has none: the queue keeps them */ }
+    finally{ draining=false; }
+  }
+  if(typeof listen==='function'){
+    Promise.resolve().then(()=>listen('officekit-file-intake',()=>{ if(gate('Work on files','drop',()=>drain())) drain(); })).catch(()=>{});
+    Promise.resolve().then(()=>listen('officekit-file-intake-error',ev=>toast((ev&&ev.payload&&ev.payload.message)||'OfficeKit could not open these files.'))).catch(()=>{});
+  }
+  // Files handed over before the window was ready: read them once the licence is known (locked Macs leave them queued).
+  (function startDrain(){ if(st.lic==='checking') return setTimeout(startDrain,250); if(unlocked()) drain(); })();
+}
+
 });
