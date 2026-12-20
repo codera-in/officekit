@@ -230,6 +230,10 @@ test('a notes failure is said inline and the card is told; an empty recording sa
   await bar(page).getByRole('button', { name: 'Stop' }).click();
   await fire(page, 'dictation-meeting-stopped', { duration_seconds: 3 });
   await expect(v(page).locator('.pg-msg')).toContainText('Error processing notes');
+  // 1.0.190 also opened "This operation didn't finish" for a notes failure (showAppleCrashReport).
+  await expect(page.locator('#sheet.on h2')).toHaveText('This operation didn’t finish');
+  await expect(page.locator('#sheet.on .ok-errsum')).toContainText('Error processing notes');
+  await page.locator('#sheet.on [data-act="close"]').click();
   await expect(v(page)).toContainText('Make the notes again');
 });
 

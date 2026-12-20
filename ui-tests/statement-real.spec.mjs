@@ -141,12 +141,47 @@ test('1.0.190\'s input errors, a server error and the API down show on the page;
   await choose(page, statement('blank.pdf'));
   await expect(err).toHaveText('Couldn’t find transaction rows in blank.pdf. Choose a statement with readable rows.');
   await expect(err.locator('.ok-rb')).toHaveCount(0);
+  await expect(page.locator('#sheet.on')).toHaveCount(0);
   await choose(page, statement('odd.pdf'));
   await expect(err).toContainText('Parser exploded');
   await expect(err.locator('.ok-rb')).toHaveText('Report bug');
+  await expect(page.locator('#sheet.on h2')).toHaveText('This operation didn’t finish');
+  await page.locator('#sheet.on [data-act="close"]').click();
   await choose(page, statement('down.pdf'));
   await expect(err).toContainText('OfficeKit’s local service didn’t answer. Try again.');
+  await expect(page.locator('#sheet.on h2')).toHaveText('This operation didn’t finish');
   await expect(page.locator('#v-tool table')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+// 1.0.190 opened "This operation didn't finish" (showAppleCrashReport) when an extraction or an export failed for a
+// reason other than the file: the summary is the error, Copy diagnostic details copies its report, Report bug prefills
+// Help & feedback.
+test('a failed extraction or export opens "This operation didn’t finish" with real details, Copy and Report bug', async ({ page }) => {
+  const { problems } = await start(page, { extract: (_, n) => n === 1 ? { status: 500, json: { detail: 'Parser exploded' } } : { json: DATA },
+    routes: { '/api/export/csv': { status: 500, json: { detail: 'Export engine stopped' } } } });
+  await choose(page, statement('odd.pdf'));
+  const dlg = page.locator('#sheet.on');
+  await expect(dlg.locator('h2')).toHaveText('This operation didn’t finish');
+  await expect(dlg.locator('.ok-errsum')).toContainText('Parser exploded');
+  await expect(dlg).not.toContainText('Compress PDF');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await dlg.locator('[data-ok-copydiag]').click();
+  await expect(dlg.locator('#ok-cmsg')).toHaveText('Copied to clipboard. No report was sent.');
+  const [copied] = await calls(page, 'result_copy_text');
+  expect(copied.text).toBe('OfficeKit diagnostic report\nError: Parser exploded\nTechnical details:\nNo raw stack trace captured.');
+  await dlg.locator('[data-ok-bug]').click();
+  await expect(page.locator('#sheet.on h2')).toHaveText('Help & feedback');
+  await expect(page.locator('#fb-title')).toHaveValue('This operation didn’t finish');
+  await expect(page.locator('#fb-desc')).toHaveValue(/Parser exploded/);
+  await page.locator('#sheet.on [data-act="close"]').first().click();
+  await choose(page, statement('good.pdf'));
+  await expect(page.locator('#v-tool .rhead b')).toContainText('3 transactions');
+  await page.locator('#abar .btn', { hasText: 'Download' }).click();
+  await page.locator('#sheet [data-stfmt="csv"]').click();
+  await page.locator('#stx-dl').click();
+  await expect(page.locator('#sheet.on h2')).toHaveText('This operation didn’t finish');
+  await expect(page.locator('#sheet.on .ok-errsum')).toContainText('Export engine stopped');
   expect(problems).toEqual([]);
 });
 

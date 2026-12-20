@@ -200,7 +200,11 @@ if(OfficeKitData.source==='real'){
     const cur=A.meeting.result; if(seq!==A.meeting.seq||cur!==r||r.transcript.trim()!==transcript) return;
     if(!res||!res.ok||typeof md!=='string'||!md.trim()||md.length>262144){
       r.notesState='failed'; card.notesFailed('could not finish');
-      say('meeting',!res?'The notes could not be made. The local service is not answering. Try again.':!res.ok?String((data&&typeof data.detail==='string'&&data.detail)||'Error processing notes').slice(0,300):'The notes service returned an invalid Markdown result.','bad'); paint(); return; }
+      const why=!res?'The notes could not be made. The local service is not answering. Try again.':!res.ok?String((data&&typeof data.detail==='string'&&data.detail)||'Error processing notes').slice(0,300):'The notes service returned an invalid Markdown result.';
+      say('meeting',why,'bad'); paint();
+      // 1.0.190 processMeetingNotes opened "This operation didn't finish" for every notes failure but a licence refusal.
+      if(!(res&&res.status===403)&&st.view==='tool'&&st.tool&&st.tool.id==='meeting_notes'&&window.OfficeKitOpError) window.OfficeKitOpError(why);
+      return; }
     r.notes=md; r.notesState='ready'; say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
   }
 

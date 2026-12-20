@@ -26,13 +26,16 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
       const r=await post('/api/extract/statement',{body:form}), data=await readJson(r);
       if(X.file!==file) return;
       // 1.0.190: input errors stay on the page without a bug report; anything else went to its bug-report dialog.
-      if(!r.ok){ const input=SC.inputError(r.status,data.detail,file.name); X.err=input||(typeof data.detail==='string'&&data.detail)||'Statement Extraction Failure'; X.bug=!input; X.again=true; }
+      X.trace='';
+      if(!r.ok){ const input=SC.inputError(r.status,data.detail,file.name); X.err=input||(typeof data.detail==='string'&&data.detail)||'Statement Extraction Failure'; X.bug=!input&&r.status!==403; X.again=true; }
       else X.data=data;
-    }catch(_){ if(X.file===file){ X.err='OfficeKit’s local service didn’t answer. Try again.'; X.bug=true; X.again=true; } }
+    }catch(e){ if(X.file===file){ X.err='OfficeKit’s local service didn’t answer. Try again.'; X.bug=true; X.again=true; X.trace=`Process: OfficeKit\nClient Error: ${(e&&e.message)||e}`; } }
     finally{ clearInterval(tick); if(X.file===file) X.busy=false; }
     if(X.file!==file) return;
     draw();
     if(X.err){ SND.play('error'); notify({title:`${t.n} couldn’t finish`,body:X.err,tool:t.id,bad:true,away:!here()}); }
+    // 1.0.190 opened "This operation didn't finish" for any failure that wasn't the file's (showAppleCrashReport).
+    if(X.err&&X.bug&&here()&&window.OfficeKitOpError) window.OfficeKitOpError(X.err,X.trace);
     else{ SND.play('done'); notify({title:`${t.n} finished`,body:SD.reconciliation(X.data).headline,tool:t.id,away:!here()}); }
   }
   const pickFile=()=>new Promise(res=>{ const i=document.createElement('input'); i.type='file'; i.accept=SPEC.input.accept.join(','); i.onchange=()=>res(i.files&&i.files[0]||null); i.click(); });
@@ -85,14 +88,17 @@ if(OfficeKitData.source==='real'&&SPECS.bank_statement){
     const f=SD.FORMATS.find(x=>x.id===id), data=X.data; if(!f||!data) return;
     try{
       let blob;
-      if(f.path){ const r=await post(f.path,{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-        if(!r.ok){ const b=await readJson(r); throw Error(typeof b.detail==='string'?b.detail:'Export Failed'); }
+      if(f.path){ let r;
+        // 1.0.190 exportStatement opened "This operation didn't finish" for a failed export or an unanswered request.
+        try{ r=await post(f.path,{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}); }
+        catch(e){ throw Object.assign(Error('OfficeKit’s local service didn’t answer. Try again.'),{op:true,trace:`Process: OfficeKit [Export]\nError: ${(e&&e.message)||e}`}); }
+        if(!r.ok){ const b=await readJson(r); throw Object.assign(Error(typeof b.detail==='string'?b.detail:'Export Failed'),{op:r.status!==403}); }
         blob=await r.blob(); }
       else blob=new Blob([f.text(data)],{type:f.mime});
       const o=await resultSave(blob,`statement_export.${f.ext}`);
       if(o.state==='cancelled') return;
       const m=o.state==='saved'?`Saved ${o.name}.`:`Download started: ${o.name}.`; toast(m); say(m,'ok');
-    }catch(e){ say(e.message||'The statement could not be downloaded.','bad'); }
+    }catch(e){ const m=e.message||'The statement could not be downloaded.'; say(m,'bad'); if(e.op&&here()&&window.OfficeKitOpError) window.OfficeKitOpError(m,e.trace); }
   }
 
   /* ── Review & correct (1.0.190 beginStatementCorrection, the column mapping and applyStatementCorrection) ── */

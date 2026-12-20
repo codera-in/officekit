@@ -3573,10 +3573,10 @@
    "kind": "screen",
    "name": "This operation didn't finish (report it)",
    "prod_source": "legacy/index.html:17664",
-   "new_home": "ui/proto/parity-fix-app.js:138",
+   "new_home": "ui/wire/help.js:245",
    "phase": "G",
-   "status": "sample",
-   "note": "Phase G: kept sample. No screen of the new window opens this dialog: tool errors show in place with Report bug (parity-fix-app.js:317), which opens Help & feedback prefilled and now sends for real. Owner call: drop the dialog, or route tool failures to it (morning-decisions, Phase G)."
+   "status": "real",
+   "note": "Final review: real. Opened by the failures that opened it in 1.0.190 (showAppleCrashReport): a Bank Statement Extractor extraction or export that failed for a reason other than the file, and a Meeting Notes notes failure (licence refusals excepted); the in-place error stays. Copy diagnostic details copies 1.0.190's report text through result_copy_text; Report bug opens Help & feedback prefilled. 1.0.190's other callers (the old Unlock/Protect tab) had no entry point in 1.0.190."
   },
   {
    "id": "screen.update-banner",

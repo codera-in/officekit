@@ -238,6 +238,26 @@ if(OfficeKitData.source==='real'){
     const m=$('#ok-crmsg'); if(m){ m.className='amsg'+(CR.err?' err':''); m.textContent=CR.msg; }
   }
 
+  /* ── "This operation didn't finish" (1.0.190 showAppleCrashReport): the tools whose failures opened it there call
+     OfficeKitOpError (the Bank Statement Extractor's extraction and export, Meeting Notes' notes). Copy diagnostic
+     details copies 1.0.190's report text; Report bug opens Help & feedback with it. Nothing is sent by itself. ── */
+  const OE={summary:'',trace:''};
+  window.OfficeKitOpError=function(summary,details){
+    OE.summary=String(summary||'An unexpected internal error occurred.').slice(0,500);
+    OE.trace=String(details||'No raw stack trace captured.').slice(0,8000);
+    sheet(`<h2 data-ok-operr>This operation didn’t finish</h2><p class="sub">Review the error details and choose whether to copy them.</p>
+      <div class="ok-errsum"><b>Error summary</b><p>${esc(OE.summary)}</p></div>
+      <details class="ok-what"><summary>Technical details</summary><pre class="mono ok-pre">${esc(OE.trace)}</pre></details>
+      <p class="faint ok-hint2" id="ok-cmsg" role="status">Your diagnostic details stay on this Mac unless you choose to copy them into a report.</p>
+      <div class="acts"><button class="btn" data-act="close">Close</button><button class="btn" data-ok-copydiag>Copy diagnostic details</button><button class="btn primary" data-ok-bug="crash_modal" data-ctx="${esc(`${OE.summary}\n\nTechnical details:\n${OE.trace}`.slice(0,2000))}">Report bug</button></div>`);
+    growFrom($('#sheet'));
+  };
+  async function copyDiagnostic(){
+    const m=$('#ok-cmsg');
+    try{ await resultCopy(`OfficeKit diagnostic report\nError: ${OE.summary}\nTechnical details:\n${OE.trace}`); if(m){ m.className='faint ok-hint2'; m.textContent='Copied to clipboard. No report was sent.'; } }
+    catch(_){ if(m){ m.className='amsg err'; m.textContent='Clipboard unavailable. Select the technical details above and copy them manually.'; } }
+  }
+
   /* ── clicks on these sheets come here first (capture), so the prototype's sample handlers never run ── */
   document.addEventListener('click',e=>{
     const q=s=>e.target.closest&&e.target.closest(s); let el;
@@ -247,7 +267,8 @@ if(OfficeKitData.source==='real'){
       else if(k==='install') install(false); else if(k==='openinst') install(true); else if(k==='finder') openInstaller(true); return; }
     if((el=q('#sheet [data-ok-fbsend]'))){ stop(); send(); return; }
     if((el=q('#sheet [data-ok-crsend]'))){ stop(); if(CR.sent) closeSheet(); else crashSend(); return; }
-    if((el=q('#sheet [data-ok-crlater]'))){ stop(); crashLater(); }
+    if((el=q('#sheet [data-ok-crlater]'))){ stop(); crashLater(); return; }
+    if((el=q('#sheet [data-ok-copydiag]'))&&$('#sheet [data-ok-operr]')){ stop(); copyDiagnostic(); }
   },true);
   document.addEventListener('change',e=>{ if(e.target.id==='ok-crrestart') crashRestart(e.target); });
 
