@@ -150,3 +150,38 @@ test('setup opened from ?setup=auto leads into the tour when it is due, once', a
   await page.keyboard.press('Escape');
   await expect(page.locator('#tourtip.on')).toBeVisible();
 });
+
+// Activating from a tool page on a locked first run: Continue goes back to the tool, setup opens over it, and closing
+// setup leaves the person on that tool (it used to send them to Home and drop what they came for).
+test('setup after activating from a tool page closes back to that tool, not Home', async ({ page }) => {
+  await shell(page, { lic: 'locked' });
+  await page.locator('.ni[data-nav="tools"]').click();
+  await page.locator('#v-tools .tl[data-tool="pdf_merge"]').first().click();
+  await expect(page.locator('#v-tool')).toBeVisible();
+  await page.locator('#pg-pill').click();
+  await page.locator('#a-email').fill('buyer@example.com');
+  await page.locator('#a-key').fill('OKIT-SECRET-KEY-1234');
+  await page.locator('#a-go').click();
+  await page.locator('#a-cont').click();
+  await expect(dialog(page).locator('#pg-st')).toHaveText('What OfficeKit needs, and why');
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await expect(page.locator('#v-tool')).toBeVisible();
+  await expect(page.locator('#v-start')).toBeHidden();
+});
+
+// Settings › General's Run setup on a Mac that isn't activated: every setup step is a paid command, so it asks to
+// activate and sends none of them.
+test('Run setup on a locked Mac asks to activate and sends no paid command', async ({ page }) => {
+  await shell(page, { lic: 'locked', path: '/' });
+  await page.locator('[data-nav="settings"]').click();
+  await page.locator('#v-settings [data-set="general"]').click();
+  const run = page.locator('#v-settings [data-act="setup"]');
+  if (await run.count()) await run.first().click();
+  else await page.evaluate(() => ACT.setup());
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.locator('#v-activate h1')).toHaveText('Activate OfficeKit');
+  const sent = await page.evaluate(() => window.__calls.map(c => c[0]));
+  expect(sent.filter(c => /^(global_desktop|dictation_|app_settings)/.test(c))).toEqual([]);
+});

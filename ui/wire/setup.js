@@ -28,7 +28,7 @@ if(OfficeKitData.source==='real'){
   }
   // 1.0.190 applyTools: a tool whose permission was skipped stays off; its page offers Allow later.
   async function applyTools(){
-    const f=native(); if(!f) return;
+    const f=native(); if(!f||!unlocked()) return; // every step is paid: a licence lost while setup is open writes nothing
     const allowed=id=>{ const t=SU.TOOLS.find(x=>x.id===id); return !!PG.setupOn[id]&&(!t.needs||pgOk(t.needs)); };
     try{ const s=await f('global_desktop_status');
       await f('global_desktop_configure',{settings:{...s.settings,enabled:allowed('desktop'),windowsEnabled:allowed('windows'),openAtLogin:!!PG.setupOn.login}}); }
@@ -40,6 +40,8 @@ if(OfficeKitData.source==='real'){
   const setup0=setup;
   setup=function(step){
     const opening=!isOn(), from=setupStep;
+    // Every setup step is a paid command: on a Mac that isn't activated, Run setup asks to activate and opens after.
+    if(opening&&!unlocked()){ activate({label:'Setup',icon:'gear',then:()=>setup(step)}); return; }
     setup0.apply(this,arguments);
     if(opening) opened();
     else if(from===2&&setupStep===3) applyTools();
@@ -57,7 +59,7 @@ if(OfficeKitData.source==='real'){
   // Recording a shortcut chip: the next key press is saved on this Mac (1.0.190 onRecordKey); a clash comes back as a
   // sentence and shows under the row. The speech to text key is a held modifier.
   pgRecordKey=async function(e){
-    const id=PG.recKey, f=native();
+    const id=PG.recKey, f=unlocked()?native():null;
     if(id==='dictation'){
       const r=SU.dictationKeyFromEvent(e); if(r.pending) return;
       PG.recKey=null; setup(2); if(r.cancel||!f) return;
@@ -78,7 +80,7 @@ if(OfficeKitData.source==='real'){
 
   // Download: the chosen model is selected and kept, then prepared in the background (1.0.190 startDownload).
   pgDownload=async function(){
-    const m=PG.model, f=native(); if(!f||['starting','downloading','ready'].includes(m.state)) return;
+    const m=PG.model, f=unlocked()?native():null; if(!f||['starting','downloading','ready'].includes(m.state)) return;
     m.state='starting'; m.pct=0; m.err=''; pgRefresh();
     try{ const cur=DXA&&DXA.state.model; if(!cur||cur.model_id!==m.choice) await f('dictation_model_select',{modelId:m.choice});
       await SU.saveSettings({modelId:m.choice}); ls.set('officekit.dictation.model',m.choice); }
@@ -97,7 +99,8 @@ if(OfficeKitData.source==='real'){
     const was=isOn(); close0.apply(this,arguments); if(!was) return;
     clearInterval(SS.poll);
     if(st.setupDone) SU.markDone();
-    if(SS.first){ SS.first=false; navTo('start'); }
+    // A first run leads to Home, unless setup opened over the tool the person activated for (Continue went back to it).
+    if(SS.first){ SS.first=false; if(st.view!=='tool') navTo('start'); }
     tourLater();
   };
 
