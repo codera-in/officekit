@@ -16,13 +16,13 @@ function loadAgents() {
   return window.OfficeKitAgents;
 }
 
-test('Settings is a top bar destination beside the ? menu, with no sidebar or disk footprint', () => {
-  const settingsAt = html.indexOf('data-sidebar-tab="settings"');
-  const helpAt = html.indexOf('id="officekit-help-button"');
-  assert.ok(settingsAt > 0 && settingsAt < helpAt, 'the Settings button sits before the ? button');
+// Redesign (2026-12-19): Settings left the top bar for the sidebar's bottom row (assets/officekit-sidebar.js).
+test('Settings is the sidebar\'s bottom item with its ⌘, key, and the sidebar shows no disk footprint', () => {
+  const sidebar = fs.readFileSync(new URL('../assets/officekit-sidebar.js', import.meta.url), 'utf8');
+  assert.match(sidebar, /\{ id: 'settings', label: 'Settings', icon: 'fa-gear', route: 'settings', key: '⌘,' \}/);
+  assert.match(sidebar, /settings\(\) \{ page\('switchTab', 'settings'\); \}/);
   assert.doesNotMatch(html, /class="ok-sidebar-footprint/);
-  assert.match(html, /data-officekit-click="switchTab\('settings'\)"/);
-  assert.match(html, /fa-gear/);
+  assert.doesNotMatch(html.slice(html.indexOf('<header'), html.indexOf('</header>')), /data-sidebar-tab=/, 'the top bar has no Settings button');
 });
 
 test('switchTab and the release profile know the settings tab', () => {

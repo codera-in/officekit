@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
 import { stubNativeLicense } from './license-state.mjs';
 
-// UI item 16 (approved 2026-12-04): one slim 40 px top bar, no sidebar, no footer, a ? menu.
+// UI item 16 (approved 2026-12-04): one slim top bar, no footer, a ? menu. Redesign (2026-12-19): the navigation moved
+// to a sidebar (ui-tests/sidebar-nav.spec.mjs) and the bar became 52 px: Back, the screen title, search and ?.
 
 async function openApp(page, licence = 'active', update = null) {
   await stubNativeLicense(page, licence);
@@ -17,21 +18,21 @@ async function openApp(page, licence = 'active', update = null) {
 
 const bar = page => page.locator('#officekit-topbar');
 const menu = page => page.locator('#officekit-help-menu');
+const side = page => page.locator('#officekit-sidebar');
 
-test('the bar holds Tools, Activity, a centred search, Settings and ?, and is 40 px tall', async ({ page }) => {
+test('the bar holds the title, a centred search and ?, beside the sidebar, and is 52 px tall', async ({ page }) => {
   await openApp(page);
   await expect(bar(page)).toBeVisible();
   const box = await bar(page).boundingBox();
-  expect(Math.round(box.height)).toBe(40);
+  expect(Math.round(box.height)).toBe(52);
   expect(Math.round(box.y)).toBe(0);
-  await expect(bar(page).getByRole('button', { name: 'Tools', exact: true })).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: /^Activity/ })).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: 'Settings' })).toBeVisible();
+  expect(Math.round(box.x)).toBe(224);
+  await expect(bar(page).locator('#officekit-title')).toHaveCount(1);
   await expect(bar(page).getByRole('button', { name: 'Help and more' })).toBeVisible();
+  await expect(bar(page).locator('[data-sidebar-tab]')).toHaveCount(0);
   await expect(page.locator('#global-search-trigger')).toBeVisible();
   const search = await page.locator('#global-search-trigger').boundingBox();
-  const viewport = page.viewportSize();
-  expect(Math.abs(search.x + search.width / 2 - viewport.width / 2)).toBeLessThan(120); // centred in the space between the nav and the end controls
+  expect(Math.abs(search.x + search.width / 2 - (box.x + box.width / 2))).toBeLessThan(120); // centred in the bar
   // Empty bar space drags the window.
   await expect(bar(page)).toHaveAttribute('data-tauri-drag-region', '');
   // Nothing from the old header remains.
@@ -53,14 +54,14 @@ test('there is no sidebar and no footer, and the work area runs from the bar to 
   expect(layout.shellBottom).toBe(layout.viewport);
 });
 
-test('Tools, Activity and Settings switch pages and mark the current one; the keyboard shortcuts do the same', async ({ page }) => {
+test('Start, Activity and Settings switch pages and mark the current one; the keyboard shortcuts do the same', async ({ page }) => {
   await openApp(page);
-  await bar(page).getByRole('button', { name: /^Activity/ }).click();
+  await side(page).locator('[data-sidebar-item="activity"]').click();
   await expect(page.locator('#tab-activity')).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: /^Activity/ })).toHaveAttribute('aria-current', 'page');
-  await bar(page).getByRole('button', { name: 'Settings' }).click();
+  await expect(side(page).locator('[data-sidebar-item="activity"]')).toHaveAttribute('aria-current', 'page');
+  await side(page).locator('[data-sidebar-item="settings"]').click();
   await expect(page.locator('#tab-settings')).toBeVisible();
-  await expect(bar(page).getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+  await expect(side(page).locator('[data-sidebar-item="settings"]')).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('ControlOrMeta+1');
   await expect(page.locator('#tab-tools')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+2');
@@ -69,7 +70,7 @@ test('Tools, Activity and Settings switch pages and mark the current one; the ke
   await expect(page.locator('#tab-settings')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+1');
   await expect(page.locator('#tab-tools')).toBeVisible();
-  await bar(page).getByRole('button', { name: /OfficeKit, open Tools/ }).click();
+  await side(page).getByRole('button', { name: /OfficeKit, open Tools/ }).click();
   await expect(page.locator('#tab-tools')).toBeVisible();
 });
 

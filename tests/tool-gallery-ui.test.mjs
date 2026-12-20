@@ -14,8 +14,8 @@ const searchOnly = html.match(/const officekitBrowsableTools =[^\n]+\n(?:\s+\/\/
 
 test('the app opens on one Tools page: heading, chips, Recent, Favorites and every tool by category', () => {
   assert.match(html, /<section id="tab-tools"[^>]*>/);
-  assert.match(html, /data-sidebar-tab="tools"/);
-  assert.match(html, /data-sidebar-tab="activity"/);
+  // The sidebar's Start and Activity items keep the old tab names (redesign, 2026-12-19).
+  assert.match(fs.readFileSync(new URL('../assets/officekit-sidebar.js', import.meta.url), 'utf8'), /LEGACY_TABS = Object\.freeze\(\{ start: 'tools', activity: 'activity', settings: 'settings' \}\)/);
   assert.match(html, /id="tab-activity"/);
   assert.doesNotMatch(html, /data-sidebar-tab="history"/);
   // Home, All Tools, Favorites and Recent tools are one page now.

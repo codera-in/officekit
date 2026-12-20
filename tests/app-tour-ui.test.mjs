@@ -15,11 +15,12 @@ test('the tour starts from the ? menu, not from a button in the bar', () => {
   assert.doesNotMatch(html, /id="officekit-tour-trigger"/);
   assert.match(header, /<button type="button" role="menuitem" data-officekit-click="startAppTour\(\)">Take the tour<\/button>/);
 
-  // The bar has no microphone shortcut; Activity is a bar button with its running-task count.
+  // The bar has no microphone shortcut; Activity is a sidebar item with its running-task count (redesign, 2026-12-19).
   assert.doesNotMatch(header, /switchTab\('dictate'\)/, 'Microphone shortcut must not be in the bar');
   assert.doesNotMatch(html, /data-sidebar-tab="dictate"/);
-  assert.match(header, /data-sidebar-tab="activity"/);
-  assert.match(header, /<span data-officekit-activity-count/);
+  const sidebar = fs.readFileSync(new URL('../assets/officekit-sidebar.js', import.meta.url), 'utf8');
+  assert.match(sidebar, /activity: 'activity'/);
+  assert.match(sidebar, /if \(item\.id === 'activity'\) \{[\s\S]*?setAttribute\('data-officekit-activity-count', ''\)/);
 });
 
 test('dist-ui/index.html stays in sync with the top bar and the tour script', () => {

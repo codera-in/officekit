@@ -61,10 +61,14 @@ test('every available screen shares control sizing and primary action color', as
             }
             return tops.size || 1;
           };
+          // The browser's own serialisation of a token (hex, oklch or var()), so it compares with computed backgrounds.
           const computedColor = value => {
-            if (!/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value)) return value;
-            const hex = value.length === 4 ? [...value.slice(1)].map(channel => `${channel}${channel}`).join('') : value.slice(1);
-            return `rgb(${parseInt(hex.slice(0, 2), 16)}, ${parseInt(hex.slice(2, 4), 16)}, ${parseInt(hex.slice(4, 6), 16)})`;
+            const probe = document.createElement('i');
+            probe.style.color = value;
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
           };
           const content = active || document.querySelector('main');
           // Settings › Ergonomics step menus ("every 20 min") sit inside a sentence at text height (UI item 18, approved mock).

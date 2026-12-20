@@ -7,8 +7,8 @@
   const ITEMS = Object.freeze([
     { id: 'start', label: 'Start', icon: 'fa-house', route: 'tools' },
     { id: 'allTools', label: 'All tools', icon: 'fa-grip', route: 'tools' },
+    { id: 'activity', label: 'Activity', icon: 'fa-list-check', route: 'activity' },
     { id: 'favorites', label: 'Favorites', icon: 'fa-star', route: 'tools' },
-    { id: 'activity', label: 'Activity', icon: 'fa-clock-rotate-left', route: 'activity' },
   ]);
   // Short forms of the licence notices in index.html (OFFICEKIT_LICENSE_NOTICES and the badge words).
   const FOOTERS = Object.freeze({
@@ -43,63 +43,128 @@
     return { items, categories, footer: FOOTERS[s.licence] || FREE_FOOTER };
   }
 
-  const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-  function itemHtml(item) {
-    const current = item.current ? ' aria-current="page"' : '';
-    const count = item.count !== undefined ? `<span class="ok-side__count">${escapeHtml(item.count)}</span>` : '';
-    const key = item.key ? `<kbd class="ok-side__key">${escapeHtml(item.key)}</kbd>` : '';
-    return `<button type="button" class="ok-side__item" data-sidebar-tab="${item.id}"${current}>`
-      + `<i class="fa-solid ${item.icon}" aria-hidden="true"></i><span class="ok-side__label">${escapeHtml(item.label)}</span>${count}${key}</button>`;
-  }
-
-  function render(m) {
-    const settings = m.items.find(item => item.id === 'settings');
-    const categories = m.categories.length
-      ? `<p class="ok-side__group">Tools</p>${m.categories.map(c => `<button type="button" class="ok-side__item ok-side__item--category" data-sidebar-category="${escapeHtml(c.name)}"${c.current ? ' aria-current="page"' : ''}><span class="ok-side__label">${escapeHtml(c.name)}</span></button>`).join('')}`
-      : '';
-    const f = m.footer;
-    return `<div class="ok-side__list">${m.items.filter(item => item.id !== 'settings').map(itemHtml).join('')}${categories}</div>`
-      + `<div class="ok-side__bottom">${itemHtml(settings)}`
-      + `<div class="ok-side__sig ok-side__sig--${f.tone}" role="button" tabindex="0" data-sidebar-licence>`
-      + `<span class="ok-side__sig-title">${escapeHtml(f.title)}</span>${f.detail ? `<span class="ok-side__sig-detail">${escapeHtml(f.detail)}</span>` : ''}</div></div>`;
-  }
+  // The old tab names, kept on the items that open them: switchTab, the lock chips and the tour find buttons by them.
+  const LEGACY_TABS = Object.freeze({ start: 'tools', activity: 'activity', settings: 'settings' });
 
   let nav = null;
   let actions = {};
-  let state = {};
+  let state = { route: 'tools', view: 'start', chip: '' };
+  let builtCategories = null;
 
-  function dispatch(target) {
-    const hit = target && target.closest && target.closest('[data-sidebar-tab], [data-sidebar-category], [data-sidebar-licence]');
-    if (!hit || !nav.contains(hit)) return false;
-    const call = (name, ...args) => typeof actions[name] === 'function' && actions[name](...args);
-    if (hit.hasAttribute('data-sidebar-licence')) call('licence');
-    else if (hit.hasAttribute('data-sidebar-category')) call('category', hit.getAttribute('data-sidebar-category'));
-    else call(hit.getAttribute('data-sidebar-tab'));
-    return true;
+  const call = (name, ...args) => { if (typeof actions[name] === 'function') actions[name](...args); };
+
+  function make(tag, className, text) {
+    const node = nav.ownerDocument.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function itemButton(item) {
+    const button = make('button', 'ok-side__item');
+    button.setAttribute('type', 'button');
+    button.setAttribute('data-sidebar-item', item.id);
+    if (LEGACY_TABS[item.id]) button.setAttribute('data-sidebar-tab', LEGACY_TABS[item.id]);
+    const icon = make('i', `fa-solid ${item.icon}`);
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon, make('span', 'ok-side__label', item.label));
+    if (item.key) button.append(make('kbd', 'ok-side__key', item.key));
+    if (item.id === 'activity') {
+      // assets/officekit-activity.js fills every element with this attribute with the running-task count.
+      const badge = make('span', 'ok-side__badge', '0');
+      badge.setAttribute('data-officekit-activity-count', '');
+      badge.hidden = true;
+      button.append(badge);
+    }
+    button.addEventListener('click', () => call(item.id));
+    return button;
+  }
+
+  function categoryButton(name) {
+    const button = make('button', 'ok-side__item ok-side__item--category');
+    button.setAttribute('type', 'button');
+    button.setAttribute('data-sidebar-category', name);
+    button.append(make('span', 'ok-side__label', name));
+    button.addEventListener('click', () => call('category', name));
+    return button;
+  }
+
+  function build(m) {
+    const list = make('div', 'ok-side__list');
+    m.items.filter(item => item.id !== 'settings').forEach(item => list.append(itemButton(item)));
+    list.append(make('div', 'ok-side__categories'));
+    const sig = make('div', 'ok-side__sig');
+    sig.setAttribute('role', 'button');
+    sig.setAttribute('tabindex', '0');
+    sig.setAttribute('data-sidebar-licence', '');
+    sig.addEventListener('click', () => call('licence'));
+    sig.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      call('licence');
+    });
+    const bottom = make('div', 'ok-side__bottom');
+    bottom.append(itemButton(m.items.find(item => item.id === 'settings')), sig);
+    nav.replaceChildren(list, bottom);
+    builtCategories = null;
+  }
+
+  const setCurrent = (node, on) => (on ? node.setAttribute('aria-current', 'page') : node.removeAttribute('aria-current'));
+
+  // Changes only what moved, so the focused button and the lock chips the page adds to it survive an update.
+  function patch(m) {
+    for (const item of m.items) {
+      const button = nav.querySelector(`[data-sidebar-item="${item.id}"]`);
+      if (!button) continue;
+      setCurrent(button, item.current);
+      let count = button.querySelector('.ok-side__count');
+      if (item.count === undefined) { if (count) count.remove(); continue; }
+      if (!count) { count = make('span', 'ok-side__count'); button.querySelector('.ok-side__label').after(count); }
+      count.textContent = String(item.count);
+    }
+    const names = m.categories.map(c => c.name).join('\n');
+    if (names !== builtCategories) {
+      const host = nav.querySelector('.ok-side__categories');
+      host.replaceChildren(...(m.categories.length ? [make('p', 'ok-side__group', 'Tools')] : []), ...m.categories.map(c => categoryButton(c.name)));
+      builtCategories = names;
+    }
+    for (const c of m.categories) {
+      const button = Array.from(nav.querySelectorAll('[data-sidebar-category]')).find(node => node.getAttribute('data-sidebar-category') === c.name);
+      if (button) setCurrent(button, c.current);
+    }
+    const sig = nav.querySelector('[data-sidebar-licence]');
+    sig.className = `ok-side__sig ok-side__sig--${m.footer.tone}`;
+    sig.replaceChildren(make('span', 'ok-side__sig-title', m.footer.title), ...(m.footer.detail ? [make('span', 'ok-side__sig-detail', m.footer.detail)] : []));
   }
 
   function mount(navElement, nextActions) {
     if (!navElement) return;
-    const first = nav !== navElement;
     nav = navElement;
     actions = nextActions || {};
-    if (first) {
-      nav.addEventListener('click', event => { dispatch(event.target); });
-      nav.addEventListener('keydown', event => {
-        if ((event.key === 'Enter' || event.key === ' ') && event.target.hasAttribute && event.target.hasAttribute('data-sidebar-licence')) {
-          event.preventDefault();
-          dispatch(event.target);
-        }
-      });
-    }
-    nav.innerHTML = render(model(state));
+    const m = model(state);
+    build(m);
+    patch(m);
   }
 
   function update(partial) {
     state = Object.assign({}, state, partial);
-    if (nav) nav.innerHTML = render(model(state));
+    if (nav) patch(model(state));
   }
 
   global.OfficeKitSidebar = { model, mount, update, FAVORITES_CHIP };
+
+  // In the app: mount into the sidebar and route through the page's own functions (index.html).
+  const doc = global.document;
+  if (!doc || typeof doc.getElementById !== 'function') return;
+  const page = (name, ...args) => (typeof global[name] === 'function' ? global[name](...args) : undefined);
+  const boot = () => mount(doc.getElementById('officekit-sidebar-items'), {
+    start() { update({ view: 'start' }); page('switchTab', 'tools'); page('officekitShowToolsSection', ''); },
+    allTools() { update({ view: 'all' }); page('selectCategoryPill', ''); page('switchTab', 'tools'); },
+    favorites() { page('switchTab', 'tools'); page('selectCategoryPill', FAVORITES_CHIP); },
+    category(name) { page('openToolCategory', name); },
+    activity() { page('switchTab', 'activity'); },
+    settings() { page('switchTab', 'settings'); },
+    licence() { page('openLicenseBadge'); },
+  });
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : globalThis);

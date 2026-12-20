@@ -1,0 +1,50 @@
+/* The redesigned sidebar (owner-approved prototype, 2026-12-19; DESIGN_SYSTEM.md → Shell). Tokens only, so the dark
+   theme and window glass follow. The grid that places it is in officekit.input.css (.ok-app). */
+.ok-side { box-sizing: border-box; display: flex; flex-direction: column; width: 224px; min-height: 0; padding: 0 10px 10px; overflow: hidden; border-right: 1px solid var(--ok-line); background: var(--ok-side); color: var(--ok-ink); font-family: var(--ok-font); -webkit-user-select: none; user-select: none; }
+/* The macOS window buttons sit here (tauri.conf.json trafficLightPosition); the strip drags the window. */
+.ok-side__lights { flex: none; height: 52px; margin: 0 -10px; }
+/* .ok-app button gives every control a 40 px minimum and block padding; sidebar rows are 30 px. */
+.ok-app .ok-side button { min-width: 0; min-height: 0; padding-block: 0; line-height: 1.25; }
+.ok-side button { box-sizing: border-box; margin: 0; border: 0; background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.ok-side__brand { display: flex; flex: none; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 8px; font-family: var(--ok-font-display); font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.ok-side__brand svg { flex: none; width: 20px; height: 20px; border-radius: 5px; }
+.ok-side__beta { padding: 1px 6px; border: 1px solid var(--ok-line); border-radius: 999px; color: var(--ok-ink-3); font-family: var(--ok-font); font-size: 10px; font-weight: 600; }
+.ok-side__beta.hidden { display: none; }
+.ok-side__items { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: 10px; }
+.ok-side__list { flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px; overflow: auto; }
+.ok-side__item { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; color: var(--ok-ink-2); font-size: 13px; transition: background-color .15s var(--ok-ease), color .15s var(--ok-ease); }
+.ok-side__item + .ok-side__item { margin-top: 1px; }
+.ok-side__item > i { flex: none; width: 16px; color: var(--ok-ink-3); font-size: 14px; text-align: center; transition: color .15s var(--ok-ease); }
+.ok-side__item:hover { background: var(--ok-hover); }
+.ok-side__item:hover > i { color: var(--ok-accent); }
+.ok-side__item[aria-current="page"] { background: var(--ok-sel); color: var(--ok-ink); }
+.ok-side__item[aria-current="page"] > i { color: var(--ok-accent-ink); }
+.ok-app .ok-side :is(button, [role="button"]):focus-visible { outline: 2px solid var(--ok-focus); outline-offset: -2px; }
+.ok-side__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ok-side__count, .ok-side__key { flex: none; padding: 0; border: 0; background: none; color: var(--ok-ink-3); font: 11.5px/1 var(--ok-font-mono); }
+.ok-side__badge { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ok-accent); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.ok-side__badge[hidden] { display: none; }
+/* A locked item keeps a small lock glyph, not the word. */
+.ok-side__item .ok-lock-chip { flex: none; min-height: 0; padding: 0; border: 0; background: none; color: var(--ok-ink-3); font-size: 0; }
+.ok-side__item .ok-lock-chip i { margin: 0; font-size: 11px; }
+.ok-side__group { margin: 18px 0 6px; padding: 0 8px; color: var(--ok-ink-3); font-size: 12px; font-weight: 500; line-height: 16px; }
+.ok-side__bottom { flex: none; padding-top: 6px; }
+/* The licence line. Its divider is a straight inset hairline (owner rule: no curved separators). */
+.ok-side__sig { position: relative; display: flex; flex-direction: column; gap: 1px; margin-top: 8px; padding: 12px 8px 2px; border-radius: 8px; color: var(--ok-ink-2); font-size: 12.5px; line-height: 17px; cursor: pointer; }
+.ok-side__sig::before { content: ""; position: absolute; top: 0; right: 8px; left: 8px; height: 1px; background: var(--ok-line); }
+.ok-side__sig:hover .ok-side__sig-title { color: var(--ok-ink); }
+.ok-side__sig-detail { color: var(--ok-ink-3); font-size: 12px; line-height: 16px; }
+.ok-side__sig--attention .ok-side__sig-title { color: var(--ok-warning); }
+/* On window glass the sidebar lets the same glass through as the content. */
+:root:is([data-window-glass="clear"], [data-window-glass="tinted"]) .ok-side { background: transparent; }
+
+/* Narrower than the window's 1100 px minimum (200% zoom): one row of the main items, labels kept; the categories and
+   the licence line wait for the full width (the Tools page has the same categories as chips). The row scrolls. */
+@media (max-width: 1099px) {
+  .ok-side { flex-direction: row; align-items: center; width: auto; min-width: 0; padding: 0 10px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ok-line); }
+  .ok-side__lights { width: 64px; height: 44px; margin: 0; }
+  .ok-side__name, .ok-side__beta, .ok-side__categories, .ok-side__sig, .ok-side__key { display: none; }
+  .ok-side__items, .ok-side__list, .ok-side__bottom { display: flex; flex: none; flex-direction: row; align-items: center; gap: 2px; margin: 0; padding: 0; overflow: visible; }
+  .ok-side__item { flex: none; width: auto; }
+  .ok-side__item + .ok-side__item { margin-top: 0; }
+}

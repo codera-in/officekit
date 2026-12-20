@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from './helpers/vm.mjs';
+import { FakeDocument } from './helpers/fake-dom.mjs';
 
 // The redesigned sidebar (owner-approved prototype, 2026-12-19; plan 2026-12-19-redesign-phase-1-shell, Task 2).
 const script = fs.readFileSync(new URL('../assets/officekit-sidebar.js', import.meta.url), 'utf8');
@@ -66,68 +67,113 @@ test('no categories yields an empty list, not a crash', () => {
   assert.deepEqual(plain(load().model({ ...base, categories: undefined }).categories), []);
 });
 
-// A <nav> stand-in: records the markup and the listeners; a fake target answers closest() like the button it names.
-function stubNav() {
-  const listeners = {};
-  return {
-    innerHTML: '', listeners,
-    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    contains: () => true,
-  };
+// Mounted on the repo's small DOM (tests/helpers/fake-dom.mjs), like the other view modules.
+function mounted(state = {}, actions = {}) {
+  const sidebar = load();
+  const doc = new FakeDocument();
+  const nav = doc.createElement('nav');
+  doc.body.append(nav);
+  sidebar.update({ ...base, ...state });
+  sidebar.mount(nav, actions);
+  const item = id => nav.querySelector(`[data-sidebar-item="${id}"]`);
+  return { sidebar, doc, nav, item };
 }
-const target = attrs => ({
-  closest: () => target(attrs), hasAttribute: name => name in attrs, getAttribute: name => attrs[name],
+
+test('mount builds the items in order, Settings at the bottom, with the old tab names kept for routing', () => {
+  const { nav, item } = mounted();
+  assert.deepEqual(plain(nav.querySelectorAll('[data-sidebar-item]').map(b => b.getAttribute('data-sidebar-item'))),
+    ['start', 'allTools', 'activity', 'favorites', 'settings']);
+  // switchTab, the lock chips and the tour find these by their tab: Start opens the Tools page.
+  assert.equal(item('start').getAttribute('data-sidebar-tab'), 'tools');
+  assert.equal(item('activity').getAttribute('data-sidebar-tab'), 'activity');
+  assert.equal(item('settings').getAttribute('data-sidebar-tab'), 'settings');
+  assert.equal(item('allTools').getAttribute('data-sidebar-tab'), null);
+  assert.equal(item('start').getAttribute('aria-current'), 'page');
+  assert.equal(item('start').getAttribute('type'), 'button');
+  assert.equal(item('settings').querySelector('kbd').textContent, '⌘,');
+  assert.ok(nav.querySelector('.ok-side__bottom').contains(item('settings')));
 });
 
-test('mount renders the items, the count, the categories and the footer', () => {
-  const sidebar = load();
-  const nav = stubNav();
-  sidebar.update({ ...base, favoritesCount: 3 });
-  sidebar.mount(nav, {});
-  assert.match(nav.innerHTML, /data-sidebar-tab="start" aria-current="page"/);
-  assert.match(nav.innerHTML, /<span class="ok-side__count">3<\/span>/);
-  assert.match(nav.innerHTML, /<p class="ok-side__group">Tools<\/p>/);
-  assert.match(nav.innerHTML, /data-sidebar-category="Images"/);
-  assert.match(nav.innerHTML, /data-sidebar-tab="settings"><i [^>]+><\/i><span class="ok-side__label">Settings<\/span><kbd class="ok-side__key">⌘,<\/kbd>/);
-  assert.match(nav.innerHTML, /class="ok-side__sig ok-side__sig--active" role="button" tabindex="0"/);
+test('mount builds the Tools group from the categories, as text', () => {
+  const { nav } = mounted({ categories: ['PDF', 'A "b" <c>'] });
+  assert.equal(nav.querySelector('.ok-side__group').textContent, 'Tools');
+  const names = nav.querySelectorAll('[data-sidebar-category]').map(b => b.getAttribute('data-sidebar-category'));
+  assert.deepEqual(plain(names), ['PDF', 'A "b" <c>']);
+  assert.equal(nav.querySelectorAll('[data-sidebar-category]')[1].textContent, 'A "b" <c>');
 });
 
-test('update re-renders with the merged state', () => {
-  const sidebar = load();
-  const nav = stubNav();
-  sidebar.mount(nav, {});
-  sidebar.update({ ...base });
-  sidebar.update({ route: 'activity' });
-  assert.match(nav.innerHTML, /data-sidebar-tab="activity" aria-current="page"/);
-  assert.doesNotMatch(nav.innerHTML, /data-sidebar-tab="start" aria-current/);
+test('no categories, no Tools group', () => {
+  const { nav } = mounted({ categories: [] });
+  assert.equal(nav.querySelector('.ok-side__group'), null);
 });
 
-test('category names are escaped in the markup', () => {
-  const sidebar = load();
-  const nav = stubNav();
-  sidebar.update({ ...base, categories: ['A "b" <c>'] });
-  sidebar.mount(nav, {});
-  assert.match(nav.innerHTML, /data-sidebar-category="A &quot;b&quot; &lt;c&gt;"/);
-  assert.doesNotMatch(nav.innerHTML, /<c>/);
+test('the footer is a keyboard button that names the licence state', () => {
+  const { nav } = mounted({ licence: 'active' });
+  const sig = nav.querySelector('[data-sidebar-licence]');
+  assert.equal(sig.getAttribute('role'), 'button');
+  assert.equal(sig.getAttribute('tabindex'), '0');
+  assert.match(sig.className, /ok-side__sig--active/);
+  assert.equal(sig.textContent, 'ActivatedFiles stay on this Mac');
 });
 
-test('clicks call the matching action, once, and mounting again binds no second listener', () => {
-  const sidebar = load();
-  const nav = stubNav();
+test('update patches the same buttons in place, so focus and lock chips survive', () => {
+  const { sidebar, nav, item } = mounted({ favoritesCount: 0 });
+  const settings = item('settings');
+  const chip = nav.ownerDocument.createElement('span');
+  chip.setAttribute('data-license-chip', '');
+  settings.append(chip);
+  sidebar.update({ route: 'settings', favoritesCount: 4, licence: 'expired' });
+  assert.equal(item('settings'), settings, 'same element');
+  assert.ok(settings.querySelector('[data-license-chip]'), 'the lock chip stays');
+  assert.equal(settings.getAttribute('aria-current'), 'page');
+  assert.equal(item('start').getAttribute('aria-current'), null);
+  assert.equal(item('favorites').querySelector('.ok-side__count').textContent, '4');
+  sidebar.update({ favoritesCount: 0 });
+  assert.equal(item('favorites').querySelector('.ok-side__count'), null);
+  const sig = nav.querySelector('[data-sidebar-licence]');
+  assert.match(sig.className, /ok-side__sig--attention/);
+});
+
+test('a category chosen on the Tools page is marked current', () => {
+  const { sidebar, nav } = mounted();
+  sidebar.update({ chip: 'Images' });
+  const current = nav.querySelectorAll('[data-sidebar-category]').filter(b => b.getAttribute('aria-current') === 'page');
+  assert.deepEqual(plain(current.map(b => b.getAttribute('data-sidebar-category'))), ['Images']);
+});
+
+test('clicks and Enter or Space on the footer call the matching action once', () => {
   const calls = [];
   const actions = Object.fromEntries(['start', 'allTools', 'activity', 'favorites', 'settings', 'licence']
     .map(name => [name, () => calls.push(name)]));
   actions.category = name => calls.push(`category:${name}`);
+  const { sidebar, nav, item } = mounted({}, actions);
   sidebar.mount(nav, actions);
-  sidebar.mount(nav, actions);
-  assert.equal(nav.listeners.click.length, 1);
-  const click = attrs => nav.listeners.click[0]({ target: target(attrs) });
-  click({ 'data-sidebar-tab': 'allTools' });
-  click({ 'data-sidebar-tab': 'favorites' });
-  click({ 'data-sidebar-category': 'PDF' });
-  click({ 'data-sidebar-licence': '' });
-  nav.listeners.keydown[0]({ key: 'Enter', target: target({ 'data-sidebar-licence': '' }), preventDefault() {} });
-  nav.listeners.keydown[0]({ key: 'a', target: target({ 'data-sidebar-licence': '' }), preventDefault() {} });
-  nav.listeners.click[0]({ target: { closest: () => null } });
-  assert.deepEqual(calls, ['allTools', 'favorites', 'category:PDF', 'licence', 'licence']);
+  item('allTools').click();
+  item('favorites').click();
+  nav.querySelector('[data-sidebar-category="PDF"]').click();
+  const sig = nav.querySelector('[data-sidebar-licence]');
+  sig.dispatch('click');
+  sig.dispatch('keydown', { key: 'Enter' });
+  sig.dispatch('keydown', { key: ' ' });
+  sig.dispatch('keydown', { key: 'a' });
+  assert.deepEqual(calls, ['allTools', 'favorites', 'category:PDF', 'licence', 'licence', 'licence']);
+});
+
+test('a missing action is ignored, not thrown', () => {
+  const { item } = mounted({}, {});
+  assert.doesNotThrow(() => item('activity').click());
+});
+
+test('Activity carries the running-tasks badge that officekit-activity.js fills', () => {
+  const { item, nav } = mounted();
+  const badge = item('activity').querySelector('[data-officekit-activity-count]');
+  assert.ok(badge, 'the badge is inside the Activity item');
+  assert.equal(badge.hidden, true);
+  assert.equal(nav.querySelectorAll('[data-officekit-activity-count]').length, 1);
+});
+
+test('the Favorites chip is the one the Tools page uses', () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const chip = /const OFFICEKIT_TOOLS_FAVORITES_CHIP = '([^']+)';/.exec(html)?.[1];
+  assert.equal(load().FAVORITES_CHIP, chip);
 });

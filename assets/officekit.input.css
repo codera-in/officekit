@@ -1,4 +1,5 @@
 @import '../design/officekit-tokens.css';
+@import './officekit-shell.css';
 @import "tailwindcss" source(none);
 
 @source "../index.html";
@@ -73,12 +74,22 @@
   --noise: 0;
 }
 
-.ok-app { width: 100vw; min-width: 0; height: 100dvh; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; font-family: var(--ok-font); background: var(--ok-bg); color: var(--ok-text); }
+.ok-app { width: 100vw; min-width: 0; height: 100dvh; min-height: 0; display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; font-family: var(--ok-font); background: var(--ok-bg); color: var(--ok-text); }
 /* Each part keeps its own row, so a hidden announcement banner never lets the footer take the stretchy row. */
-.ok-app > header { grid-row: 1; }
-.ok-app > #inapp-announcement-banner { grid-row: 2; }
-.ok-app > #app-shell { grid-row: 3; }
-.ok-app > header { position: static; width: 100%; min-width: 0; background: var(--ok-surface); }
+/* The sidebar takes the first column from the window top; the title bar, banner and content share the second. */
+.ok-app > #officekit-sidebar { grid-column: 1; grid-row: 1 / -1; }
+.ok-app > header { grid-column: 2; grid-row: 1; }
+.ok-app > #inapp-announcement-banner { grid-column: 2; grid-row: 2; }
+.ok-app > #app-shell { grid-column: 2; grid-row: 3; }
+/* Narrower than the window's 1100 px minimum (200% zoom): the sidebar becomes a row above the title bar. */
+@media (max-width: 1099px) {
+  .ok-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
+  .ok-app > #officekit-sidebar { grid-column: 1; grid-row: 1; }
+  .ok-app > header { grid-column: 1; grid-row: 2; }
+  .ok-app > #inapp-announcement-banner { grid-column: 1; grid-row: 3; }
+  .ok-app > #app-shell { grid-column: 1; grid-row: 4; }
+}
+.ok-app > header { position: static; width: 100%; min-width: 0; background: var(--ok-bg); }
 .ok-image-converter-preview { display: grid; min-width: 0; gap: 8px; }
 .ok-image-converter-preview[hidden] { display: none; }
 .ok-image-converter-preview__stage { display: grid; width: 100%; min-width: 0; min-height: 180px; max-height: 360px; place-items: center; overflow: hidden; border: 1px solid var(--ok-line); border-radius: 0.75rem; background-color: var(--ok-surface-raised); background-image: conic-gradient(var(--ok-line) 25%, transparent 0 50%, var(--ok-line) 0 75%, transparent 0); background-size: 20px 20px; background-position: 0 0, 10px 10px; }
@@ -1439,33 +1450,25 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  height: 40px;
-  min-height: 40px;
-  padding: 0 12px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--ok-line);
-  background: var(--ok-surface);
+  background: var(--ok-bg);
   -webkit-backdrop-filter: var(--ok-backdrop-blur);
   backdrop-filter: var(--ok-backdrop-blur);
   -webkit-user-select: none;
   user-select: none;
 }
-/* The overlay title bar puts the macOS window buttons over the left of this row. */
-html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 .ok-topbar button { box-sizing: border-box; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ok-text); font: inherit; cursor: pointer; }
 .ok-topbar button:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 1px; }
-.ok-topbar__brand { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px !important; border-radius: var(--ok-radius-control); font-size: 13px; font-weight: 700; letter-spacing: -.01em; flex: none; }
-.ok-topbar__brand svg { width: 22px; height: 22px; flex: none; }
-.ok-topbar__brand:hover, .ok-topbar__icon:hover { background: var(--ok-accent-wash); }
-.ok-topbar__beta { margin-left: 2px; padding: 1px 6px; border: 1px solid var(--ok-line); border-radius: var(--ok-radius-pill); color: var(--ok-muted); font-size: 10px; font-weight: 600; }
-.ok-topbar__nav, .ok-topbar__end { display: flex; align-items: center; gap: 2px; flex: none; }
+.ok-topbar__icon:hover { background: var(--ok-hover); }
+.ok-topbar__title { flex: none; min-width: 0; max-width: 32%; margin: 0; overflow: hidden; color: var(--ok-ink); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ok-topbar__back[hidden] { display: none; }
+.ok-topbar__end { display: flex; align-items: center; gap: 2px; flex: none; }
 .ok-topbar__end { margin-left: auto; gap: 4px; }
 .ok-topbar__icon { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--ok-radius-control); color: var(--ok-muted) !important; font-size: 14px; flex: none; }
-.ok-topbar__icon:hover, .ok-topbar__icon[aria-current="page"], .ok-topbar__icon[aria-expanded="true"] { color: var(--ok-accent) !important; }
-.ok-topbar__icon[aria-current="page"] { background: var(--ok-accent-wash); }
-.ok-topbar__icon .ok-activity-badge { position: absolute; top: -3px; right: -4px; margin: 0; min-width: 14px; height: 14px; font-size: 9px; }
-/* A locked Settings button keeps a small lock mark instead of the word "Locked". */
-.ok-topbar__icon .ok-lock-chip { position: absolute; top: 1px; right: 0; width: 10px; height: 10px; min-height: 0; padding: 0; justify-content: center; border-radius: 50%; font-size: 0; }
-.ok-topbar__icon .ok-lock-chip i { font-size: 6px; margin: 0; }
+.ok-topbar__icon:hover, .ok-topbar__icon[aria-expanded="true"] { color: var(--ok-accent) !important; }
 .ok-topbar__dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok-success, #216742); box-shadow: 0 0 0 2px var(--ok-surface-opaque); }
 .ok-topbar__dot.hidden { display: none; }
 .ok-topbar__search { display: flex; flex: 1 1 auto; justify-content: center; min-width: 0; }

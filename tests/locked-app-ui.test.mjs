@@ -1055,5 +1055,6 @@ test('the markup carries the live region, the update button id and no new contro
     assert.ok(css.includes(selector), `${selector} is styled`);
   }
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.ok-lock-notice \.fa-spin \{ animation: none; \}/);
-  assert.match(css, /\.ok-topbar__icon \.ok-lock-chip \{ position: absolute;/, 'a locked bar icon shows a small dot, not the word');
+  // A locked sidebar item keeps a small lock glyph, not the word (redesign, 2026-12-19).
+  assert.match(fs.readFileSync('assets/officekit-shell.css', 'utf8'), /\.ok-side__item \.ok-lock-chip \{[^}]*font-size: 0;/, 'a locked sidebar item shows a glyph, not the word');
 });

@@ -992,18 +992,22 @@
 </head>
 <body class="ok-app bg-slate-50/70 text-slate-800 min-h-screen flex flex-col font-sans antialiased selection:bg-indigo-500 selection:text-white">
 
-    <!-- One slim top bar (item 16). It sits in the title-bar row: the native window uses an overlay title bar, so the
-         traffic lights share this row and the empty parts of the bar drag the window. -->
-    <header id="officekit-topbar" class="ok-topbar" data-tauri-drag-region>
-        <button type="button" aria-label="OfficeKit, open Tools" class="ok-topbar__brand" data-officekit-click="switchTab('tools')">
+    <!-- The sidebar (redesign, owner-approved prototype 2026-12-19). It runs from the window top: its first 48 px hold the
+         macOS window buttons (overlay title bar) and drag the window. assets/officekit-sidebar.js fills the items. -->
+    <nav id="officekit-sidebar" class="ok-side" aria-label="OfficeKit">
+        <div class="ok-side__lights" data-tauri-drag-region></div>
+        <button type="button" aria-label="OfficeKit, open Tools" class="ok-side__brand" data-officekit-click="switchTab('tools')">
             <svg id="officekit-brand-mark" aria-label="OfficeKit monogram" role="img" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><rect width="1024" height="1024" rx="230" fill="#4f46e5"/><rect x="108" y="220" width="376" height="584" rx="176" fill="#fff"/><rect x="214" y="326" width="164" height="372" rx="70" fill="#4f46e5"/><path d="M570 250v524M578 510 852 242M578 510l274 272" fill="none" stroke="#fff" stroke-width="82" stroke-linecap="round"/><rect x="696" y="858" width="172" height="32" rx="16" fill="#f59e0b"/></svg>
-            <span class="ok-topbar__name">OfficeKit</span>
-            <span id="release-profile-badge" class="hidden ok-topbar__beta">Private beta</span>
+            <span class="ok-side__name">OfficeKit</span>
+            <span id="release-profile-badge" class="hidden ok-side__beta">Private beta</span>
         </button>
-        <nav class="ok-topbar__nav" aria-label="Primary" data-tauri-drag-region>
-            <button type="button" data-sidebar-tab="tools" data-officekit-click="switchTab('tools')" class="ok-topbar__icon" aria-label="Tools" title="Tools · ⌘1" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg></button>
-            <button type="button" data-sidebar-tab="activity" data-officekit-click="switchTab('activity')" class="ok-topbar__icon" aria-label="Activity" title="Activity · ⌘2"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span data-officekit-activity-count hidden class="ok-activity-badge">0</span></button>
-        </nav>
+        <div id="officekit-sidebar-items" class="ok-side__items"></div>
+    </nav>
+
+    <!-- The title bar: Back, the screen's name, search and the ? menu. Its empty parts drag the window. -->
+    <header id="officekit-topbar" class="ok-topbar" data-tauri-drag-region>
+        <button type="button" id="officekit-back" class="ok-topbar__icon ok-topbar__back" aria-label="Back" title="Back · ⌘[" hidden><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <h1 id="officekit-title" class="ok-topbar__title" data-tauri-drag-region></h1>
         <div class="ok-topbar__search" data-tauri-drag-region>
             <button id="global-search-trigger" type="button" aria-label="Search tools" aria-haspopup="dialog" aria-controls="search-modal">
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
@@ -1015,7 +1019,6 @@
             <button data-officekit-click="openLicenseBadge()" id="license-badge-btn" class="ok-topbar__pill" hidden>
                 <i class="fa-solid fa-key" aria-hidden="true"></i> <span id="license-status-text">Activate</span>
             </button>
-            <button type="button" data-sidebar-tab="settings" data-officekit-click="switchTab('settings')" class="ok-topbar__icon" aria-label="Settings" title="Settings · ⌘,"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
             <div class="ok-topbar__help">
                 <button id="officekit-help-button" type="button" class="ok-topbar__icon" aria-label="Help and more" title="Help" aria-haspopup="menu" aria-expanded="false" aria-controls="officekit-help-menu"><i class="fa-solid fa-circle-question" aria-hidden="true"></i><span id="update-badge-dot" class="hidden ok-topbar__dot" aria-hidden="true"></span></button>
                 <div id="officekit-help-menu" role="menu" hidden class="ok-help-menu" aria-label="Help">
@@ -15671,6 +15674,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             container.innerHTML = chip('', 'All', allToolsCache.length)
                 + chip(OFFICEKIT_TOOLS_FAVORITES_CHIP, '★ Favorites', favorites.length)
                 + [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => chip(name, name, count)).join('');
+            // The sidebar lists the same categories, in the same order (redesign, 2026-12-19).
+            window.OfficeKitSidebar?.update({ categories: [...counts.keys()].sort((a, b) => a.localeCompare(b)), favoritesCount: favorites.length, chip: toolGalleryCategory });
         }
 
         // Picks a chip (a category name, "★ Favorites" or '' for All); the choice is remembered on this Mac.
@@ -18066,6 +18071,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 <link rel="stylesheet" href="./assets/officekit-result-state.css">
 <script src="./assets/officekit-result-state.js"></script>
 <script src="./assets/officekit-workspace.js"></script>
+<script src="./assets/officekit-sidebar.js"></script>
 <script src="./assets/officekit-chrome.js"></script>
 <script src="./assets/officekit-window-glass.js"></script>
 <link rel="stylesheet" href="./assets/officekit-tool-layout.css">

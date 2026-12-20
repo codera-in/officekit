@@ -54,27 +54,32 @@ test('the shell is one top bar and the work area: no sidebar, no footer', () => 
   assert.match(html, /<span id="app-build-version"[\s\S]*?id="officekit-help-licence-state"/);
 });
 
-test('the bar is 40 px tall and the overlay title bar leaves room for the window buttons', () => {
-  assert.match(css, /\.ok-app > header\.ok-topbar \{[^}]*height: 40px;/);
-  assert.match(css, /html\.ok-native-titlebar \.ok-topbar \{ padding-left: 8\d?px; \}/);
+// Redesign (2026-12-19): the window buttons sit in the sidebar head, level with the 52 px title bar.
+test('the bar is 52 px tall and the window buttons sit in the sidebar head, centred on it', () => {
+  assert.match(css, /\.ok-app > header\.ok-topbar \{[^}]*height: 52px;/);
+  assert.match(fs.readFileSync('assets/officekit-shell.css', 'utf8'), /\.ok-side__lights \{ flex: none; height: 52px;/);
+  assert.match(html, /<div class="ok-side__lights" data-tauri-drag-region><\/div>/, 'the head drags the window');
+  assert.doesNotMatch(css, /ok-native-titlebar \.ok-topbar \{ padding-left/, 'the bar no longer leaves room for them');
   const tauri = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'));
   const window = tauri.app.windows[0];
   assert.equal(window.titleBarStyle, 'Overlay');
   assert.equal(window.hiddenTitle, true);
-  // The lights are centred on the 40 px bar (measured with Loupe, 2026-12-05): y 14 sat 8 px high.
-  assert.deepEqual(window.trafficLightPosition, { x: 14, y: 22 });
+  // Measured with Loupe on 2026-12-05: y 14 sat 8 px high on a 40 px bar and y 22 was centred, so the centre is
+  // y - 2. The 52 px row needs y 28; x 20 matches the sidebar's 10 px inset plus the item padding.
+  assert.deepEqual(window.trafficLightPosition, { x: 20, y: 28 });
   const capability = JSON.parse(fs.readFileSync('src-tauri/capabilities/default.json', 'utf8'));
   assert.ok(capability.permissions.includes('core:window:allow-start-dragging'), 'the bar can drag the window');
   assert.ok(capability.permissions.includes('core:window:allow-toggle-maximize'), 'double-click zooms the window');
 });
 
-test('Tools has an inline grid icon independent of the icon font, and Activity and Settings sit beside it', () => {
-  const button = html.match(/<button[^>]*data-sidebar-tab="tools"[^>]*>[\s\S]*?<\/button>/)?.[0];
-  assert.ok(button);
-  assert.match(button, /<svg[^>]*viewBox="0 0 16 16"[^>]*aria-hidden="true"/);
-  assert.match(button, /<rect[^>]*x="1\.5"[^>]*y="1\.5"/);
-  assert.match(button, /aria-label="Tools"/);
-  assert.match(button, /title="Tools · ⌘1"/);
-  assert.match(html, /data-sidebar-tab="activity"[^>]*aria-label="Activity"[^>]*title="Activity · ⌘2"/);
-  assert.match(html, /data-sidebar-tab="settings"[^>]*aria-label="Settings"[^>]*title="Settings · ⌘,"/);
+// The old icon-only Tools button carried an inline SVG so it read without the icon font. Sidebar items carry their
+// names as text, so they read without it; the icons are decoration (aria-hidden).
+test('the sidebar is in the page, filled by its script, and every item names itself in text', () => {
+  assert.match(html, /<nav id="officekit-sidebar" class="ok-side" aria-label="OfficeKit">/);
+  assert.match(html, /<div id="officekit-sidebar-items" class="ok-side__items"><\/div>/);
+  assert.ok(html.indexOf('assets/officekit-sidebar.js') < html.indexOf('assets/officekit-chrome.js'), 'the sidebar script loads before the chrome');
+  const sidebar = fs.readFileSync('assets/officekit-sidebar.js', 'utf8');
+  for (const label of ['Start', 'All tools', 'Activity', 'Favorites', 'Settings']) assert.match(sidebar, new RegExp(`label: '${label}'`));
+  assert.match(sidebar, /button\.append\(icon, make\('span', 'ok-side__label', item\.label\)\)/);
+  assert.match(sidebar, /icon\.setAttribute\('aria-hidden', 'true'\)/);
 });

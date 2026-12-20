@@ -17,14 +17,14 @@ test('the ? menu switches Light, Dark and Auto, marks the choice, and Auto follo
 
   await setTheme(page, 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(19, 31, 41)');
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok-accent').trim())).toBe('#86c8eb');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('oklch(0.195 0.006 270)') // dark --ok-bg (redesign, 2026-12-19);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok-accent').trim())).toBe('oklch(64% .19 277)');
   expect(await page.evaluate(() => localStorage.getItem('officekit.theme'))).toBe('dark');
 
   await setTheme(page, 'light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(238, 243, 246)');
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok-accent').trim())).toBe('#16749a');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('oklch(0.988 0.002 270)'); // light --ok-bg
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok-accent').trim())).toBe('oklch(51% .22 277)');
 
   await setTheme(page, 'system');
   await page.locator('#officekit-help-button').click();
@@ -69,7 +69,7 @@ test('every registered tool destination opens with the dark app palette', async 
     return results;
   });
   expect(failures).toEqual([]);
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(19, 31, 41)');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('oklch(0.195 0.006 270)') // dark --ok-bg (redesign, 2026-12-19);
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('#officekit-topbar')).backdropFilter)).toContain('blur');
   expect(await page.evaluate(() => {
     const surface = document.querySelector('#app-main .bg-white');

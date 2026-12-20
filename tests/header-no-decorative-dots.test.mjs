@@ -4,28 +4,32 @@ import test from 'node:test';
 
 const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('the header draws no fake window buttons; the real ones are in the macOS title bar', () => {
+// Redesign (2026-12-19): the brand moved to the sidebar head; the top bar is Back, the title, search and ?.
+const sidebarHead = html => html.slice(html.indexOf('<nav id="officekit-sidebar"'), html.indexOf('</nav>', html.indexOf('<nav id="officekit-sidebar"')));
+
+test('the sidebar head and the header draw no fake window buttons; the real ones are in the macOS title bar', () => {
   const html = read('index.html');
   const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-  assert.ok(header.includes('ok-topbar__brand'), 'the header and its brand button are found');
-  assert.doesNotMatch(header, /traffic-(?:lights|dot)|dot-(?:red|yellow|green)/);
+  assert.ok(sidebarHead(html).includes('ok-side__brand'), 'the sidebar and its brand button are found');
+  assert.doesNotMatch(header + sidebarHead(html), /traffic-(?:lights|dot)|dot-(?:red|yellow|green)/);
   assert.doesNotMatch(read('assets/officekit.input.css'), /\.traffic-(?:lights|dot)|\.dot-(?:red|yellow|green)/);
 });
 
-test('the brand button is the first control in the header and opens Tools', () => {
+test('the brand button is the first control in the sidebar and opens Tools', () => {
   const html = read('index.html');
-  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-  const first = header.slice(header.indexOf('<button'), header.indexOf('</button>'));
+  const head = sidebarHead(html);
+  const first = head.slice(head.indexOf('<button'), head.indexOf('</button>'));
   assert.ok(first.includes('aria-label="OfficeKit, open Tools"'), 'nothing sits before the brand button');
   assert.ok(first.includes(`switchTab('tools')`));
 });
 
-test('the bar holds exactly Tools, Activity, search, the licence pill, Settings and ? (and nothing that was removed)', () => {
+test('the bar holds exactly Back, search, the licence pill and ? (and nothing that was removed)', () => {
   const html = read('index.html');
   const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
   const bar = header.slice(0, header.indexOf('id="officekit-help-menu"'));
   const ids = [...bar.matchAll(/<button[^>]*?(?:id="([^"]+)"|data-sidebar-tab="([^"]+)")/g)].map(match => match[1] || match[2]);
-  assert.deepEqual(ids, ['tools', 'activity', 'global-search-trigger', 'license-badge-btn', 'settings', 'officekit-help-button']);
+  assert.deepEqual(ids, ['officekit-back', 'global-search-trigger', 'license-badge-btn', 'officekit-help-button']);
+  assert.match(bar, /<h1 id="officekit-title"/, 'the screen title sits in the bar');
   for (const removed of ['officekit-tour-trigger', 'officekit-theme-toggle', 'officekit-window-snap', 'update-check-button', 'officekit-privacy-badge', 'Help &amp; Bug Report']) {
     assert.ok(!header.includes(removed), `${removed} is gone from the bar`);
   }
