@@ -367,6 +367,36 @@ export function ergonomicsCodeSource(source) {
   return source;
 }
 
+// The 1.0.190 invoice workbench (Phase D6b) runs whole: its view and its flows are one closure (create(deps)), the same
+// code 1.0.190 shipped and tests/invoices-ui.test.mjs covers. It is run and asked what 1.0.190 answered (money format,
+// statuses, kinds, the launcher destinations); a change stops the build by name.
+export function invoiceCodeSource(source) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 invoice workbench in assets/officekit-slice-invoices.js could not be used (${why}). Update invoiceCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
+  const window = { addEventListener() {}, OfficeKitExtensions: { register(d) { window.registered = d; } } };
+  try { vm.runInNewContext(source, { window, Object, Array, Number, Math, String, Date, JSON, Map, Set, Promise, Error }); }
+  catch (error) { fail(`the file does not run: ${error.message}`); }
+  const api = window.OfficeKitInvoices, dest = window.registered && window.registered.destinations;
+  if (!api || typeof api.create !== 'function') fail('it no longer exports OfficeKitInvoices.create');
+  let ok = false;
+  try {
+    let n = 0; const uuid = () => `u${++n}`;
+    const usd = api.currencyPreset('USD', uuid), inr = api.currencyPreset('INR', uuid), h = api.helpers;
+    const business = api.newBusiness(uuid);
+    const kinds = { invoice_proforma: 'proforma', invoice_receipt: 'receipt', invoice_credit_note: 'credit_note', invoice_purchase_order: 'purchase_order', invoice_packing_slip: 'packing_slip', invoice_expense_report: 'expense_report' };
+    ok = api.formatMoney('1234.5', usd) === '$1,234.50' && api.formatMoney('-1234567.5', inr) === '₹−12,34,567.50' && api.presets.length === 12
+      && business.templates[0].layout === 'Classic' && business.currencies[0].code === 'USD' && business.tax_profiles[0].name === 'No tax'
+      && h.statusLabel({ status: 'Partially paid', kind: 'invoice' }, '2026-12-20') === 'Part paid' && h.statusTone({ status: 'Partially paid', kind: 'invoice' }) === 'part'
+      && h.statusLabel({ status: 'Overdue', kind: 'invoice', draft: { due_date: '2026-12-18' } }, '2026-12-20') === 'Overdue 2 days'
+      && h.docGroup({ state: 'issued', kind: 'invoice', status: 'Paid' }) === 'paid' && h.docGroup({ state: 'issued', kind: 'purchase_order' }) === 'purchasing'
+      && h.nextStep({ state: 'draft', kind: 'invoice' }) === 'Issue' && h.shortDate('2026-03-04', '2026-12-20') === '4 Mar'
+      && h.taxSentence({ name: 'GST', inclusive: false, rows: [{ label: 'GST', rate: '18' }] }) === 'GST 18%, added on top'
+      && dest.invoice_manager.tab === 'invoices' && !dest.invoice_manager.preset && dest.invoice_amount_in_words.preset.setting === 'amount_in_words'
+      && Object.entries(kinds).every(([id, kind]) => dest[id].preset.newKind === kind);
+  } catch (_) { ok = false; }
+  if (!ok) fail('it no longer answers as 1.0.190 did');
+  return source;
+}
+
 // The 1.0.190 audio code (Phase D6): the transcript History store and the "How it was made" helpers are cut from
 // legacy/index.html; the audio tools' model (assets/officekit-audio-tools.js) and the saved-meeting card's driver
 // (assets/officekit-meeting-card.js) run whole, their page halves inert (no document). Each is run and asked what 1.0.190
@@ -444,7 +474,7 @@ export async function writeAppBundle({ root, outDir }) {
   const app = (await Promise.all(order.map(f => read('proto', f)))).join('\n');
   // The app's own wiring, run after the prototype's startup in the same scope.
   const wire = (await Promise.all(['licence.js', 'system.js', 'home.js', 'catalogue.js', 'intake.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'editors.js', 'pdf.js', 'statement.js', 'pdf-editor.js', 'images.js', 'media.js', 'privacy.js', 'system-tools.js', 'files.js', 'storage.js', 'ergonomics.js', 'audio.js'].map(f => read('wire', f)))).join('\n');
-  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js'].map(f => read('data', f)))).join('\n');
+  const data = (await Promise.all(['api.js', 'source.js', 'licence.js', 'system.js', 'catalogue.js', 'records.js', 'home.js', 'native.js', 'results.js', 'calculators.js', 'developer.js', 'clipboard.js', 'pdf.js', 'statement.js', 'images.js', 'media.js', 'invoices.js'].map(f => read('data', f)))).join('\n');
   const asset = f => readFile(path.join(root, 'assets', f), 'utf8');
   const legacyHtml = await readFile(path.join(root, 'legacy', 'index.html'), 'utf8');
   const audio = audioCodeSource(legacyHtml, await asset('officekit-audio-tools.js'), await asset('officekit-meeting-card.js'));
@@ -641,6 +671,15 @@ return Object.freeze({history:storage=>createOfficeKitDictationHistory(storage),
   wordCount:dictationWordCount,lostWords:dictationLostWords,levels:dictationLevels,lossLevel:dictationLossLevel,failureSummary:dictationFailureSummary,hotkeyLabel:dictationHotkeyLabel,
   audio:audio.OfficeKitAudio,card:card.OfficeKitMeetingCard});
 })();
+// The 1.0.190 invoice workbench (Phase D6b), unchanged in a private scope: create(deps) is its whole page, view and
+// flows, mounted by ui/wire/invoices.js. Its launcher destinations are kept for the entry presets.
+const OfficeKitInvoiceCode=(()=>{
+const window={addEventListener(){},OfficeKitExtensions:{register(d){ window.registered=d; }}};
+(function(window){
+${invoiceCodeSource(await asset('officekit-slice-invoices.js'))}
+})(window);
+return Object.freeze({create:window.OfficeKitInvoices.create,formatMoney:window.OfficeKitInvoices.formatMoney,helpers:window.OfficeKitInvoices.helpers,destinations:window.registered.destinations});
+})();
 const OfficeKitEditorCode=(()=>{
 const store=()=>{ try{ return globalThis.localStorage; }catch(_){ return null; } };
 const document={createElement:t=>globalThis.document.createElement(t),createTextNode:t=>globalThis.document.createTextNode(t),getElementById(){ return null; },addEventListener(){}};
@@ -679,7 +718,8 @@ ${wire}
   const fontFaces = FONTS.map(([family, file, weight]) =>
     `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(./fonts/${file}) format('woff2');}`).join('\n');
   const cssFiles = ['base.css', ...parity('.css'), 'polish.css'];
-  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}`;
+  // Invoices (Phase D6b) keep 1.0.190's stylesheet, mapped onto the prototype's tokens by ui/invoices.css.
+  const css = `${fontFaces}\n${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${await asset('officekit-slice-invoices.css')}\n${await read('invoices.css')}`;
 
   await mkdir(outDir, { recursive: true });
   await Promise.all([
