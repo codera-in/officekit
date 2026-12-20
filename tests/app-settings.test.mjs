@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { settingsCodeSource } from '../scripts/build-app-ui.mjs';
+import { settingsCodeSource, settingsIndexSource } from '../scripts/build-app-ui.mjs';
 
 // Settings (plan 2026-12-20-redesign-phase-f-settings): 1.0.190's setup, global desktop and agent helpers run whole in the
 // bundle. Each is asked what 1.0.190 answered; a change stops the build by the file's name.
@@ -19,4 +19,12 @@ test('the build stops by name when a settings file answers differently', () => {
   assert.throws(() => settingsCodeSource(setup, change(desktop, 'Keep between 50 and 5000 clips.', 'Keep 50 to 5000 clips.'), agents), named('officekit-global-desktop.js'));
   assert.throws(() => settingsCodeSource(setup, desktop, change(agents, "'dev', 'system'", "'dev', 'system', 'net'")), named('officekit-agents.js'));
   assert.throws(() => settingsCodeSource(setup, desktop, 'syntax error ('), named('officekit-agents.js'));
+});
+
+test('the settings list is parsed whole, and a broken list stops the build by name', () => {
+  const list = read('officekit-settings-index.js'), data = JSON.parse(settingsIndexSource(list));
+  assert.ok(data.settings.length >= 100 && data.settings.every(e => e.id && e.label && data.categories[e.category]));
+  const named = /build-app-ui: the settings list in assets\/officekit-settings-index\.js could not be used/;
+  assert.throws(() => settingsIndexSource(change(list, '"version": 1,', '"version": 1,,')), named);
+  assert.throws(() => settingsIndexSource(change(list, '"ergonomics": "Ergonomics"', '"ergo": "Ergonomics"')), named);
 });
